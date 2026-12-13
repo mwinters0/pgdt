@@ -1,7 +1,7 @@
 use super::*;
 use crate::insert::DeclaredColumn;
 use crate::scan::{Event, Scanner};
-use pgdt_core::BlockHeader;
+use pgdt_core::{BlockHeader, Position};
 use pgdt_model::{
     CompressedContainer, DataBlock, DiagnosticKind, FileLine, Finding, LabelPlacement, RowSyntax,
     Span, SpanBody, StandardStrings, StatementLine, TocHeader, TypeKind,
@@ -24,7 +24,8 @@ fn feed_to(builder: &mut Builder, offset: &mut u64, lines: &[&str], eof: bool) {
     }
     // Numbering from the first line wherever it resumes: no test feeding
     // through here reads a block's line.
-    let mut scanner = Scanner::resume(*offset, None, StandardStrings::On, FileLine::FIRST);
+    let mut scanner =
+        Scanner::resume(Position::in_file(*offset), None, StandardStrings::On, FileLine::FIRST);
     while let Some(event) = scanner.next_event(&text, eof).unwrap() {
         match event {
             Event::Line(line) => builder.feed_line(&line),
@@ -360,7 +361,9 @@ fn a_run_s_tag_records_the_strings_it_opened_under() {
         tags(Scanner::new()),
         [("a".into(), insert(off)), ("empty".into(), insert(off)), ("b".into(), insert(on))]
     );
-    let resumed = |strings| tags(Scanner::resume(offset_of(1), None, strings, FileLine::FIRST));
+    let resumed = |strings| {
+        tags(Scanner::resume(Position::in_file(offset_of(1)), None, strings, FileLine::FIRST))
+    };
     assert_eq!(resumed(off)[0], ("a".into(), insert(off)));
     assert_eq!(resumed(on)[0], ("a".into(), insert(on)));
 }

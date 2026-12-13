@@ -43,9 +43,10 @@ use width::{Cut, Shape, Window};
 pub(crate) struct Region<'a> {
     /// The block's table, as a refusal inside it names it.
     pub table: &'a str,
-    /// Where the block's header begins, carried only to name the block in
-    /// [`Error::UnterminatedCopyBlock`].
-    pub header_offset: u64,
+    /// Where the block's header begins, naming the block in
+    /// [`Error::UnterminatedCopyBlock`], and every refusal inside it in what
+    /// this is in.
+    pub header: Position,
     /// The block's first data byte, after `COPY … FROM stdin;`.
     pub data_offset: u64,
     /// The block's recorder, which a closed region has handed every row
@@ -277,7 +278,7 @@ pub(crate) async fn scan_region(
     let Some(arrangement) = arrangement else {
         return Ok(RegionOutcome { scan: RegionScan::Declined, report });
     };
-    let header_offset = region.header_offset;
+    let header_offset = region.header.clone();
     let scanned = granting_wait(ctx, run_region(ctx, region, &arrangement)).await;
 
     let scan = match scanned? {
@@ -293,10 +294,7 @@ pub(crate) async fn scan_region(
         // The fix is the leader reading the unconsumed tail, two or three
         // bytes, and judging it against `BlockEndings`' first row as
         // `Scanner` does.
-        None => {
-            let header_offset = Position::in_file(header_offset);
-            return Err(Error::UnterminatedCopyBlock { header_offset });
-        }
+        None => return Err(Error::UnterminatedCopyBlock { header_offset }),
     };
     Ok(RegionOutcome { scan, report })
 }
@@ -331,7 +329,7 @@ pub(crate) fn arrange(
 /// [`arrange`]'s cut, and what it delivers short of what was asked
 /// ([`Shortfall`]).
 fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Option<Shortfall>) {
-    let (source, options) = (ctx.source, &ctx.scan);
+    let (source, options) = (ctx.source.as_ref(), &ctx.scan);
     let Some(size) = ctx.extent.exact() else {
         let shortfall = (options.parallelism.jobs() > 1).then(|| Shortfall {
             asked: options.parallelism.jobs(),
@@ -440,7 +438,7 @@ async fn run_region(
     region: Region<'_>,
     arrangement: &Arrangement,
 ) -> Result<Option<CopyEnd>> {
-    let Region { table, data_offset, recorder, .. } = region;
+    let Region { table, header, data_offset, recorder } = region;
     let Arrangement { advice, workers, size } = arrangement;
     let (workers, size) = (*workers, *size);
     let mut rows = 0u64;
@@ -448,7 +446,7 @@ async fn run_region(
     let mut frontier = data_offset;
     let mut entry = PieceEntry::RowStart;
     let mut endings = BlockEndings::default();
-    let mut probe = ctx.width.probe(ctx.source, workers, Shape::Rows);
+    let mut probe = ctx.width.probe(ctx.source.as_ref(), workers, Shape::Rows);
 
     while frontier < size {
         // Once per window, on the same argument the mapping loop checks once
@@ -470,8 +468,8 @@ async fn run_region(
             .enumerate()
             .map(|(i, range)| {
                 let entry = if i == 0 { entry } else { PieceEntry::Resync };
-                let piece = recorder.piece();
-                scan_partition(ctx, advice.partition_read(), entry, range, size, piece)
+                let (read, piece) = (advice.partition_read(), recorder.piece());
+                scan_partition(ctx, read, entry, (&header, range), size, piece)
             })
             .collect();
         // Each partition's recorder, and whether it read a terminator.
@@ -507,7 +505,7 @@ async fn run_region(
             // both in one block at `--jobs` above one.
             for scan in &partition_scans {
                 if let Some((line, line_offset, refusal)) = endings.hold(scan) {
-                    let (table, line_offset) = (table.to_owned(), Position::in_file(line_offset));
+                    let (table, line_offset) = (table.to_owned(), header.at(line_offset));
                     return Err(Error::RowEndingRefused { table, line, line_offset, refusal });
                 }
             }
@@ -600,18 +598,26 @@ async fn scan_partition(
     ctx: &ReadContext<'_>,
     read: PartitionRead,
     entry: PieceEntry,
-    range: Range<u64>,
+    (header, range): (&Position, Range<u64>),
     size: u64,
     recorder: Recorder<dyn RowObserver>,
 ) -> Result<(Vec<PieceScan>, Recorder<dyn RowObserver>)> {
-    let source = ctx.source;
+    let source = ctx.source.as_ref();
     let (chunk, bound) = (ctx.scan.read.chunk(), ctx.scan.read.line_bound());
     let reads = Reads { limit: range.end, size, chunk: (chunk as u64).max(1), bound };
     let carry = ChunkCarry::new(chunk);
     let holder = ctx.ledger.holder();
-    let at = range.start;
-    let mut piece =
-        Box::new(Piece { carry, recorder, holder, out: Vec::new(), entry, at, done: false });
+    let (header, at) = (header.clone(), range.start);
+    let mut piece = Box::new(Piece {
+        carry,
+        recorder,
+        holder,
+        out: Vec::new(),
+        entry,
+        header,
+        at,
+        done: false,
+    });
     let mut want = match read {
         PartitionRead::Whole { unit } => {
             range.end.saturating_sub(range.start).min(unit).min(bound as u64).max(1)
@@ -639,8 +645,8 @@ async fn scan_partition(
                 let (len, eof) = (usize::try_from(end - at).unwrap_or(usize::MAX), end >= size);
                 let (read, held) = thread
                     .read_then(at, len, move |bytes| {
-                        let Piece { carry, recorder, .. } = &mut *piece;
-                        (took_piece(carry, recorder, bytes, at, eof, bound), piece)
+                        let Piece { carry, recorder, header, .. } = &mut *piece;
+                        (took_piece(carry, recorder, bytes, (header, at), eof, bound), piece)
                     })
                     .await?;
                 piece = held;
@@ -650,10 +656,10 @@ async fn scan_partition(
         // Drawn here, which can wait — the draw the job before began taken up
         // where it was left: what it drops is read again on the piece's
         // thread, and the scan absorbs it.
-        let Piece { carry, holder, .. } = &mut *piece;
+        let Piece { carry, holder, header, .. } = &mut *piece;
         let drawing = Drawing::held(holder).parking().begun(begun.take());
         // A `COPY` block's rows: no run's row excess to draw.
-        draw_absorbed(carry, drawing, &thread, at, &mut bytes, absorbing, None).await?;
+        draw_absorbed(carry, drawing, &thread, (header, at), &mut bytes, absorbing, None).await?;
         // The piece goes to its thread with the bytes and comes back with the
         // scan, one read of the piece at a time, the scan reading each next
         // chunk and scanning on where its draw waits on nothing.
@@ -681,6 +687,8 @@ struct Piece {
     out: Vec<PieceScan>,
     /// How the next read's scan is entered.
     entry: PieceEntry,
+    /// Its block's header, which a position it names is made from.
+    header: Position,
     /// Where the chunk in hand, or else the next read, begins.
     at: u64,
     /// Whether it has read the line ending at or past its limit, found the
@@ -740,16 +748,17 @@ impl Piece {
             let Some(read) = read else { return Ok((None, None)) };
             let (next_at, next_end) = (end, (end + reads.chunk).min(reads.size));
             let len = usize::try_from(next_end - next_at).unwrap_or(usize::MAX);
-            let Piece { carry, recorder, holder, .. } = self;
+            let Piece { carry, recorder, holder, header, .. } = self;
+            let read_at = (&*header, next_at);
             let taken = read.read_range(next_at, len).and_then(|bytes| {
-                took_piece(carry, recorder, bytes, next_at, next_end >= reads.size, reads.bound)
+                took_piece(carry, recorder, bytes, read_at, next_end >= reads.size, reads.bound)
             });
             let (next, absorbing) = match taken {
                 Ok(taken) => taken,
                 Err(e) => return Ok((Some(Err(e)), None)),
             };
             // A `COPY` block's rows: no run's row excess to draw.
-            match draw_here(Drawing::held(holder).parking(), next_at, absorbing, None) {
+            match draw_here(Drawing::held(holder).parking(), read_at, absorbing, None) {
                 Here::Met => (bytes, end) = (next, next_end),
                 Here::Ends(begun) => return Ok((Some(Ok((next, absorbing))), begun)),
             }
@@ -765,12 +774,12 @@ fn took_piece(
     carry: &mut ChunkCarry,
     recorder: &mut Recorder<dyn RowObserver>,
     bytes: Bytes,
-    at: u64,
+    (within, at): (&Position, u64),
     eof: bool,
     bound: usize,
 ) -> Result<(Bytes, Absorbing)> {
     if carry.passes_bound(&bytes, bound) {
-        let offset = Position::in_file(at - carry.carried() as u64);
+        let offset = within.at(at - carry.carried() as u64);
         return Err(Error::LineTooLong { offset, table: None, bound });
     }
     let absorbing = carry.absorbing(at, &bytes, eof, folding(recorder).as_deref());

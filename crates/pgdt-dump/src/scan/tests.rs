@@ -153,7 +153,8 @@ fn the_rows_a_restore_reads_are_read_without_their_endings() {
         assert_eq!(got, expected.map(<[u8]>::to_vec), "chunk_size {chunk_size}");
     }
     let interior: &[u8] = b"1\n2\r\n3\n\\.\n";
-    let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On, FileLine::FIRST);
+    let resumed =
+        Scanner::resume(Position::in_file(0), Some((0, 1)), StandardStrings::On, FileLine::FIRST);
     assert_eq!(rows_of(resumed, interior, 3).unwrap(), [&b"1"[..], b"2", b"3"].map(<[u8]>::to_vec));
 }
 
@@ -205,7 +206,8 @@ fn a_terminator_ending_the_file_with_no_lf_is_refused_where_a_restore_refuses_it
             assert_eq!(got.ok(), Some(expected), "{file:?} at chunk_size {chunk_size}");
         }
     }
-    let resumed = Scanner::resume(0, Some((0, 1)), StandardStrings::On, FileLine::FIRST);
+    let resumed =
+        Scanner::resume(Position::in_file(0), Some((0, 1)), StandardStrings::On, FileLine::FIRST);
     assert!(matches!(
         rows_of(resumed, b"2\n\\.", 3),
         Err(Error::UnendedCopyTerminator { offset, table: None }) if offset.offset() == 2

@@ -142,7 +142,7 @@ fn holding(jobs: usize, statistics: u64) -> Arrangement {
 /// ([`backfill_block`]) and `arrangement`, reading as by default and failing
 /// at a field PostgreSQL refuses.
 async fn backfilled(
-    source: &dyn ByteRangeSource,
+    source: &Arc<dyn ByteRangeSource>,
     arrangement: &Arrangement,
     request: &StatisticsRequest,
     metadata: Option<&Arc<DumpMetadata>>,
@@ -1119,13 +1119,15 @@ async fn a_text_column_held_without_bounds_is_reread_for_them() {
         }
     }
     // The block alone, back-filled, is what the pass below makes of it.
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
     let mut unbounded = block(&older, "public.ordered").clone();
     let (request, metadata) = (StatisticsRequest::DATA, older.metadata.as_ref());
     let read = backfilled(&source, &serial(), &request, metadata, &mut unbounded).await;
     assert!(read.unwrap(), "a bounded column held without bounds lacks them");
     assert_eq!(&unbounded, block(&fresh, "public.ordered"));
-    pgdt_dump::internal::save(&cache::colocated_path(&dump), &source, &older).await.unwrap();
+    pgdt_dump::internal::save(&cache::colocated_path(&dump), source.as_ref(), &older)
+        .await
+        .unwrap();
 
     let run = mapped_into_cache(
         &dump,
@@ -1251,7 +1253,7 @@ async fn one_block_is_gathered_on_its_own() {
     let wanted = request(StatisticsSelection::DATA, SMALL_GROUP);
     let bare = gathered(&dump, &StatisticsRequest::METADATA).await;
     let reference = gathered(&dump, &wanted).await;
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
     let mut ordered = block(&bare, "public.ordered").clone();
     assert!(ordered.record.census.is_none(), "mapped at the metadata level");
     let read = backfilled(&source, &serial(), &wanted, bare.metadata.as_ref(), &mut ordered).await;
@@ -2718,7 +2720,7 @@ async fn a_block_rewritten_at_the_same_size_is_refused() {
 
     let (request, metadata) = (StatisticsRequest::DATA, mapped.metadata.as_ref());
     let mut moved = mapped_block.clone();
-    let read = backfilled(source.as_ref(), &serial(), &request, metadata, &mut moved).await;
+    let read = backfilled(&source, &serial(), &request, metadata, &mut moved).await;
     let err = read.expect_err("the block moved");
     assert!(
         matches!(
@@ -2733,7 +2735,7 @@ async fn a_block_rewritten_at_the_same_size_is_refused() {
     // the only one to reach: every scan entry point refuses the cache first,
     // by its stored size.
     std::fs::write(&dump, &before[..mapped_block.address.data_offset as usize - 1]).unwrap();
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
     let read = backfilled(&source, &serial(), &request, metadata, &mut moved).await;
     let err = read.expect_err("the block no longer ends where the map says");
     assert!(
@@ -2901,7 +2903,7 @@ async fn one_block_backfilled_past_its_allowance_declines_until_a_larger_one() {
     let bare = gathered(&dump, &StatisticsRequest::METADATA).await;
     let metadata = bare.metadata.as_ref();
     let mut held = block(&bare, "public.t").clone();
-    let source = source.as_ref();
+    let source = &source;
     let read = backfilled(source, &tight, &wanted, metadata, &mut held).await;
     assert!(read.unwrap(), "it holds no statistics");
     assert_eq!(held.record.statistics_declined, Some(allowance));

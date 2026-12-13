@@ -95,13 +95,13 @@ Evidence: `pgdt-mapping`'s `tests/longest_line.rs`, `runs/count-pair-33.26-20261
 ### D167 A block's identity is derived from its address, ordered in dump order, and never persisted
 `BlockId` is what every site keying, matching or ordering a block holds: the replay plan's maps, a dynamic filter's,
 `EarlyStop`, `InCopyResume`, the back-fill's loaded set, the partition-order edges and the through-root sorts. It is
-derived wherever an address is held (`BlockAddress::id`, `CopyStart::id`), so the replay recognises a block by the
-header it scans, with no lookup. Opaque, and `Ord` in dump order, its header's `Position` within (D298). A display site
-prints the address: an error is `pgdt-core`'s and names no model type (D68). Never persisted, since nothing holding one
-outlives its process (D49's token). Rejected: an ordinal, which needs an address-to-id map to recognise a scanned block
-and a renumbering on every append; the address as its own key, which orders an enum across arms once a block can be
-addressed by an archive entry. Reopens: an identity that must outlive its process. Code: `pgdt_model::BlockId`.
-Evidence: `pgdt-query`'s replay unit tests and `tests/pruning.rs`, which key on it.
+derived wherever an address is held (`BlockAddress::id`), so the replay recognises a block by the header it scans, with
+no lookup. Opaque, and `Ord` in dump order, its header's `Position` within (D298). A display site prints the address: an
+error is `pgdt-core`'s and names no model type (D68). Never persisted, since nothing holding one outlives its process
+(D49's token). Rejected: an ordinal, which needs an address-to-id map to recognise a scanned block and a renumbering on
+every append; the address as its own key, which orders an enum across arms once a block can be addressed by an archive
+entry. Reopens: an identity that must outlive its process. Code: `pgdt_model::BlockId`. Evidence: `pgdt-query`'s replay
+unit tests and `tests/pruning.rs`, which key on it.
 
 ### D298 A position is an offset and the archive entry it counts in, one type the errors, the ledger and a block's identity hold
 `pgdt_core::Position` is an offset and what it counts in: an archive's entry, or the file, which a plain dump is all of.
@@ -113,6 +113,16 @@ entry's name is shared, so a plain dump's position allocates nothing. Rejected: 
 bits, where no printed offset or extent means anything; an address its raiser renders, leaving nothing to match on;
 order by dump ID, which the contents do not follow; a comparison with a `u64`, an offset in nothing. Code:
 `position.rs`. Evidence: `position/tests.rs`, `the_earliest_waiting_line_is_the_earliest_entry_s`.
+
+### D299 A block is read through its own source, resolved in one place, and its positions come from its address
+What an address's offsets count in is settled in one place, `block_source`, off the address and the file's source, so no
+reader says where a block lies. A back-fill and a query's census ask it as they reach a block (`ReadContext::over`); a
+replay's plan holds one a block (`BlockSources`), so a block's advice is asked of the source its pieces read. One that
+is not the file's is told a loop's reads and floor before it is read, on the thread its reader keeps (D281). Every
+position in a block is made from its header's (D298): the entry comes with the address, never with the source. The
+arrangement, and what the notes say of compression, are the file's. Rejected: a source that knows its entry, saying
+twice what the address does; a resolver a reader; one resolved a segment, its decoder lost between a block's pieces.
+Code: `block_source.rs`. Evidence: `a_replay_reads_each_block_through_its_own_source`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is

@@ -14,10 +14,9 @@
 //! (`ChunkedRunPiece`, `RunFold`; "D194", "D196", "D198"), and what records
 //! them `crate::open`'s (`OpenRun`; "D197").
 
-use std::ops::Range;
 use std::sync::Arc;
 
-use pgdt_core::Result;
+use pgdt_core::{Position, Result};
 use pgdt_dump::internal::{
     ChunkedRunPiece, Drawing, PieceEnd, RunChunk, RunEntry, RunExit, RunFold,
 };
@@ -96,8 +95,9 @@ async fn read_run(
     let RunRegion { start, entry, mut run, opening, thread } = region;
     let Arrangement { advice, workers, size } = arrangement;
     let mut fold = RunFold::default();
+    let data = run.data().clone();
     let (mut exact, mut at, mut line) = (entry, start.offset, start.line);
-    let mut probe = ctx.width.probe(ctx.source, *workers, Shape::Run);
+    let mut probe = ctx.width.probe(ctx.source.as_ref(), *workers, Shape::Run);
     loop {
         // Once per window or piece read alone, as a `COPY` region checks
         // once per window (`docs/design/decisions.md`, "D26").
@@ -117,7 +117,8 @@ async fn read_run(
         let Some(first) = opened else {
             fold.enter(line);
             let read = Alone { run, fold, opening: Arc::clone(&opening) };
-            let (end, read) = read_alone(ctx, thread, read, (&exact, (at, line)), limit).await?;
+            let (end, read) =
+                read_alone(ctx, thread, read, (&exact, (data.at(at), line)), limit).await?;
             (run, fold) = (read.run, read.fold);
             match folded(&mut run, &mut fold, end, None)? {
                 Folded::End(end) => return closed(run, *end, &opening),
@@ -135,10 +136,12 @@ async fn read_run(
             let bytes = through.saturating_sub(window_at);
             probe.window(Window { pieces, bytes, elapsed: started.elapsed(), closes });
         };
-        let mut asks = vec![(Ask::Exact { entry: exact.clone(), at: (at, line), limit }, first)];
+        let mut asks =
+            vec![(Ask::Exact { entry: exact.clone(), at: (data.at(at), line), limit }, first)];
         for range in ranges.into_iter().skip(1) {
             let recorder = run.piece(FileLine::FIRST).expect("an opened run");
-            asks.push((Ask::Guessed { base: exact.clone(), range }, recorder));
+            let bounds = (data.at(range.start), range.end);
+            asks.push((Ask::Guessed { base: exact.clone(), bounds }, recorder));
         }
         // One future per piece, each a read followed by the parse of what it
         // read, on a blocking thread the piece keeps: the fused worker (D52,
@@ -181,9 +184,9 @@ async fn read_run(
                 // Refuted: what it read and met is not the run's.
                 drop(read);
                 let recorder = run.piece(before.line()).expect("an opened run");
-                let (entry, entered) = (before.exact(), (cut, before.line()));
+                let (entry, entered) = (before.exact(), (data.at(cut), before.line()));
                 let piece = ChunkedRunPiece::cut(entry, entered, limit, ctx.extent, ctx.scan.read);
-                let thread = ReaderThread::new(ctx.source, PIECE_READER);
+                let thread = ReaderThread::new(ctx.source.as_ref(), PIECE_READER);
                 let (end, recorder) = record_piece(ctx, &thread, piece, recorder).await?;
                 (end, recorder, before.line())
             };
@@ -212,10 +215,10 @@ fn closed(run: OpenRun, end: RunEnd, opening: &Opening) -> Result<RunScan> {
 enum Ask {
     /// Entered exactly at `entry`, at `at`'s line start on its line, to the
     /// first cut line at or past `limit`.
-    Exact { entry: RunEntry, at: (u64, FileLine), limit: u64 },
-    /// Guessed over `base`'s run at the first cut line in `range`, to the
-    /// first at or past its end.
-    Guessed { base: RunEntry, range: Range<u64> },
+    Exact { entry: RunEntry, at: (Position, FileLine), limit: u64 },
+    /// Guessed over `base`'s run at the first cut line within `bounds`, to
+    /// the first at or past their end.
+    Guessed { base: RunEntry, bounds: (Position, u64) },
 }
 
 /// What a worker read of a piece: the cut line and guess it was entered at,
@@ -240,15 +243,15 @@ async fn read_asked(
     recorder: OpenRunPiece,
 ) -> Result<Option<Read>> {
     let (extent, read) = (ctx.extent, ctx.scan.read);
-    let thread = ReaderThread::new(ctx.source, PIECE_READER);
+    let thread = ReaderThread::new(ctx.source.as_ref(), PIECE_READER);
     match ask {
         Ask::Exact { entry, at, limit } => {
             let piece = ChunkedRunPiece::cut(&entry, at, limit, extent, read);
             let read = record_piece(ctx, &thread, piece, recorder).await;
             Ok(Some(Read { guess: None, limit, read }))
         }
-        Ask::Guessed { base, range } => {
-            let (bounds, limit) = ((range.start, range.end), range.end);
+        Ask::Guessed { base, bounds } => {
+            let limit = bounds.1;
             let found = ChunkedRunPiece::at_cut(&base, bounds, limit, (&thread, extent), read);
             let Some((guess, piece)) = found.await? else { return Ok(None) };
             let guess = Some((piece.at(), guess));
@@ -351,7 +354,7 @@ pub(super) async fn read_alone(
     ctx: &ReadContext<'_>,
     thread: &ReaderThread<'_>,
     read: Alone,
-    (entry, at): (&RunEntry, (u64, FileLine)),
+    (entry, at): (&RunEntry, (Position, FileLine)),
     limit: u64,
 ) -> Result<(PieceEnd, Alone)> {
     let mut piece = Box::new(ChunkedRunPiece::cut(entry, at, limit, ctx.extent, ctx.scan.read));

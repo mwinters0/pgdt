@@ -89,14 +89,14 @@ pub struct OpenBlock {
 }
 
 /// **Open the block whose `COPY` header is `header`, on `line`, and whose
-/// first data byte is at `data_offset`** under `policy`: its census counted against the
+/// first data byte is at `data`** under `policy`: its census counted against the
 /// DDL `metadata` states for it in `database`, its observer attached, its
 /// rows recorded where the policy says, and whether it streams and is
 /// offered to the interior derived from what it records, the eager pass
 /// offering none.
 pub fn open(
     header: &BlockHeader,
-    (data_offset, line): (u64, FileLine),
+    (data, line): (Position, FileLine),
     metadata: Option<&DumpMetadata>,
     database: Option<&str>,
     policy: Policy<'_>,
@@ -131,7 +131,7 @@ pub fn open(
         }
         Policy::Rereads(Reread::Censuses) => (true, None, false),
     };
-    let mut recorder = Recorder::new(data_offset, line);
+    let mut recorder = Recorder::new(data, line);
     if census {
         let counter = counter_for(header, metadata, database);
         recorder = recorder.with_census(header.columns.len(), counter);
@@ -178,13 +178,14 @@ impl HeldGathering {
 
 /// [`Opener`]'s open: a block's header, where its data begins and its line,
 /// and the metadata and database it is opened against.
-type OpenFn = dyn Fn(&BlockHeader, (u64, FileLine), Option<&DumpMetadata>, Option<&str>) -> OpenBlock
+type OpenFn = dyn Fn(&BlockHeader, (Position, FileLine), Option<&DumpMetadata>, Option<&str>) -> OpenBlock
     + Send
     + Sync;
 
 /// What opens a block of a run its reader reads on a thread of its own:
 /// [`Opener::within`] the metadata and database the run is read against.
-pub(crate) type Opening = Arc<dyn Fn(&BlockHeader, (u64, FileLine)) -> OpenBlock + Send + Sync>;
+pub(crate) type Opening =
+    Arc<dyn Fn(&BlockHeader, (Position, FileLine)) -> OpenBlock + Send + Sync>;
 
 impl Opener {
     /// [`open`] under [`Policy::Maps`] of `pass`, its gathering's request
@@ -223,7 +224,7 @@ impl Opener {
     /// Opens a block as `open` does: a test's, recording what it is told to.
     #[cfg(test)]
     pub(crate) fn new(
-        open: impl Fn(&BlockHeader, (u64, FileLine)) -> OpenBlock + Send + Sync + 'static,
+        open: impl Fn(&BlockHeader, (Position, FileLine)) -> OpenBlock + Send + Sync + 'static,
     ) -> Self {
         Self(Arc::new(move |header, at, _, _| open(header, at)))
     }
@@ -233,7 +234,7 @@ impl Opener {
     pub(crate) fn open(
         &self,
         header: &BlockHeader,
-        at: (u64, FileLine),
+        at: (Position, FileLine),
         metadata: Option<&DumpMetadata>,
         database: Option<&str>,
     ) -> OpenBlock {
@@ -322,6 +323,8 @@ pub fn run_group_size(
 pub struct OpenRun {
     /// The run's start: its table, its first byte, its data's, and its line.
     start: RunStart,
+    /// Where that first byte is, in what its reader reads.
+    data: Position,
     /// Its header and recorder, once opened.
     opened: Option<(BlockHeader, Recorder)>,
     /// Whether a tuple or statement of it is our shortfall, never a `\v`:
@@ -330,14 +333,21 @@ pub struct OpenRun {
 }
 
 impl OpenRun {
-    /// The run `start` opens, recording nothing until its first row.
-    pub fn new(start: &RunStart) -> Self {
-        Self { start: start.clone(), opened: None, short: false }
+    /// The run `start` opens, read in what `within` is in, recording nothing
+    /// until its first row.
+    pub fn new(start: &RunStart, within: &Position) -> Self {
+        let data = within.at(start.offset);
+        Self { start: start.clone(), data, opened: None, short: false }
+    }
+
+    /// Where its first byte is, which every position in it is made from.
+    pub(crate) fn data(&self) -> &Position {
+        &self.data
     }
 
     /// Where its block stands: its first data byte and the line it is on.
-    fn at(&self) -> (u64, FileLine) {
-        (self.start.offset, self.start.line)
+    fn at(&self) -> (Position, FileLine) {
+        (self.data.clone(), self.start.line)
     }
 
     /// The header its rows are recorded under: its table, and `columns`.
@@ -362,7 +372,7 @@ impl OpenRun {
         tuple: &RunTuple,
         row: std::result::Result<RunRow<'_>, Unwritten>,
         columns: impl FnOnce() -> Option<Vec<String>>,
-        open: impl FnOnce(&BlockHeader, (u64, FileLine)) -> OpenBlock,
+        open: impl FnOnce(&BlockHeader, (Position, FileLine)) -> OpenBlock,
     ) -> Option<bool> {
         let Ok(row) = row else {
             self.short = true;
@@ -435,8 +445,7 @@ impl OpenRun {
         if let Some(at) = &mut raised.statement {
             at.end_lines += join.lines;
         }
-        let data = Position::in_file(self.start.offset);
-        Err(raised.into_error(header, &data, self.start.line.get()))
+        Err(raised.into_error(header, &self.data, self.start.line.get()))
     }
 
     /// **Close the run at `end` into what its pass recorded**, the record
@@ -453,7 +462,7 @@ impl OpenRun {
     pub fn finish(
         mut self,
         end: &RunEnd,
-        open: impl FnOnce(&BlockHeader, (u64, FileLine)) -> OpenBlock,
+        open: impl FnOnce(&BlockHeader, (Position, FileLine)) -> OpenBlock,
     ) -> Result<BlockRecord> {
         if let Some(unclosed) = &end.unclosed {
             self.statement_end(unclosed)?;

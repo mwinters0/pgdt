@@ -32,7 +32,7 @@ use crate::{BlockGathered, BlockRecord, FieldRefusal, FileLine, LongestLine};
 /// recorder holding each field as a block's does.
 pub struct Recorder<O: ?Sized = dyn BlockObserver> {
     /// The block's first data byte, which its observer places a row against.
-    data_offset: u64,
+    data: Position,
     /// The line its header begins on, its address's, which an `INSERT` run's
     /// refusal counts its statement's `;` line from.
     line: FileLine,
@@ -48,10 +48,10 @@ pub struct Recorder<O: ?Sized = dyn BlockObserver> {
 }
 
 impl Recorder {
-    /// A recorder of the block whose first data byte is at `data_offset`
+    /// A recorder of the block whose first data byte is at `data`
     /// and whose header begins on `line`, recording nothing until told.
-    pub fn new(data_offset: u64, line: FileLine) -> Self {
-        Self { data_offset, line, census: None, rows: None, observer: None }
+    pub fn new(data: Position, line: FileLine) -> Self {
+        Self { data, line, census: None, rows: None, observer: None }
     }
 
     /// Census the block's rows, `width` columns wide, and count their
@@ -90,7 +90,7 @@ impl Recorder {
     pub fn piece(&self) -> Recorder<dyn RowObserver> {
         debug_assert!(self.rows.is_none(), "a block recording its rows is read whole (D133)");
         Recorder {
-            data_offset: self.data_offset,
+            data: self.data.clone(),
             line: self.line,
             census: self.census.as_ref().map(CensusFold::fresh),
             rows: None,
@@ -168,7 +168,7 @@ impl Recorder {
             // sealed inside the scope too, its allocation being part of what
             // the account retains.
             let _attributed = StatisticsScope::enter();
-            let observed = observer.close(terminator_offset - self.data_offset);
+            let observed = observer.close(terminator_offset - self.data.offset());
             match observed.gathered {
                 BlockGathered::Gathered(statistics) => {
                     debug_assert_eq!(
@@ -183,8 +183,7 @@ impl Recorder {
                     record.statistics_declined = Some(allowance);
                 }
                 BlockGathered::Refused(refusal) => {
-                    let data = Position::in_file(self.data_offset);
-                    return Err(refusal.into_error(header, &data, self.line.get()));
+                    return Err(refusal.into_error(header, &self.data, self.line.get()));
                 }
                 BlockGathered::Checked => {}
             }
@@ -221,7 +220,7 @@ impl Recorder {
 impl<O: ?Sized + RowObserver> Recorder<O> {
     /// The block's first data byte.
     pub fn data_offset(&self) -> u64 {
-        self.data_offset
+        self.data.offset()
     }
 
     /// Whether any part folds a row's fields — the census or the observer —
@@ -271,7 +270,7 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
     ) {
         self.split_row(offset, raw, refused);
         if let Some(observer) = &mut self.observer {
-            let data_offset = self.data_offset;
+            let data_offset = self.data.offset();
             observer.place_tuple(place, &|column| fields[column] - data_offset);
         }
     }
@@ -292,10 +291,7 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
     ) -> Result<()> {
         let Some(observer) = &mut self.observer else { return Ok(()) };
         match observer.end_statement(end.get() - self.line.get(), vertical_tab) {
-            Some(refusal) => {
-                let data = Position::in_file(self.data_offset);
-                Err(refusal.into_error(header, &data, self.line.get()))
-            }
+            Some(refusal) => Err(refusal.into_error(header, &self.data, self.line.get())),
             None => Ok(()),
         }
     }
@@ -339,7 +335,7 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
             return;
         }
         if let Some(observer) = &mut self.observer {
-            observer.begin_row(offset - self.data_offset);
+            observer.begin_row(offset - self.data.offset());
         }
         let mut recorded = self.rows.as_ref().map(|_| Vec::new());
         let mut fields = 0;
@@ -374,7 +370,7 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
     pub fn begin_row(&mut self, offset: u64) {
         debug_assert!(self.rows.is_none(), "a recorded row is held whole");
         if let Some(observer) = &mut self.observer {
-            observer.begin_row(offset - self.data_offset);
+            observer.begin_row(offset - self.data.offset());
         }
     }
 

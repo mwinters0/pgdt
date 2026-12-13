@@ -23,7 +23,7 @@ use super::{
     ReadsChunks, absorbing_charge, admitted, line_rows,
 };
 use crate::scan::{Event, PieceEnd, RunEntry, RunRow, Scanner, Unwritten};
-use pgdt_core::Result;
+use pgdt_core::{Position, Result};
 use pgdt_io::internal::ReaderThread;
 use pgdt_io::{Admission, BlockingRead, Extent};
 use pgdt_model::FileLine;
@@ -56,12 +56,13 @@ impl ChunkedRunPiece {
     /// first byte `entry` holds, or at `at`.
     pub fn cut(
         entry: &RunEntry,
-        (at, line): (u64, FileLine),
+        (at, line): (Position, FileLine),
         limit: u64,
         extent: Extent,
         read: ReadOptions,
     ) -> Self {
-        let scanner = Scanner::enter_run(entry, at, line, (limit, true));
+        let scanner = Scanner::enter_run(entry, at.clone(), line, (limit, true));
+        let at = at.offset();
         let held = scanner.held_from()..at;
         let mut chunked = ChunkedScanner {
             carry: ChunkCarry::new(read.chunk()).standing(&scanner),
@@ -110,16 +111,15 @@ impl ChunkedRunPiece {
     /// ("D198").
     pub async fn at_cut(
         base: &RunEntry,
-        (from, to): (u64, u64),
+        (from, to): (Position, u64),
         limit: u64,
         (thread, extent): (&ReaderThread<'_>, Extent),
         read: ReadOptions,
     ) -> Result<Option<(RunEntry, Self)>> {
-        let Some((at, guess, kept)) = find_cut_line(base, (from, to), thread, extent, read).await?
-        else {
-            return Ok(None);
-        };
-        let mut piece = Self::cut(&guess, (at, FileLine::FIRST), limit, extent, read);
+        let found = find_cut_line(base, (from.offset(), to), thread, extent, read).await?;
+        let Some((at, guess, kept)) = found else { return Ok(None) };
+        let at = (from.at(at), FileLine::FIRST);
+        let mut piece = Self::cut(&guess, at, limit, extent, read);
         piece.chunked.kept = kept;
         Ok(Some((guess, piece)))
     }
@@ -199,7 +199,7 @@ impl ChunkedRunPiece {
         debug_assert!(!self.done, "a chunk read past a piece's end");
         let Some(held) = self.held.take() else { return Ok(()) };
         let (carry, scanner) = (&mut self.chunked.carry, &self.chunked.scanner);
-        read_back(carry, drawing, thread, held)
+        read_back(carry, drawing, thread, (scanner, held))
             .await
             .map_err(|e| e.in_run_of(|| scanner.run_table()))
     }
@@ -285,7 +285,7 @@ impl<'a> RunPieceEvents<'a> {
     }
 }
 
-/// **Read back `held`, the bytes an exact entry holds**, into `carry`, whose
+/// **Read back `held`, the bytes `scanner`'s exact entry holds**, into `carry`, whose
 /// unit they are, once `drawing`, where its loop draws, has drawn for them
 /// alone by the first absorb's formula — the unit past its chunk with its
 /// row, beside its line's rows ([`absorbing_charge`]) — a chunk at a time, as a unit given up
@@ -296,7 +296,7 @@ async fn read_back(
     carry: &mut ChunkCarry,
     drawing: Option<&mut Drawing<'_>>,
     thread: &ReaderThread<'_>,
-    held: Range<u64>,
+    (scanner, held): (&Scanner, Range<u64>),
 ) -> Result<()> {
     let outgrows = carry.line.outgrows();
     if let Some(Drawing { holder, charge, .. }) = drawing {
@@ -305,7 +305,7 @@ async fn read_back(
         let rows = carry.writes_rows().then(|| line_rows(outgrows));
         if let Some(drawn) = absorbing_charge(past, rows, None, *charge) {
             // Holding nothing, it has nothing to give up.
-            let (mut none, charge) = (Bytes::new(), drawn.at(held.start, carry));
+            let (mut none, charge) = (Bytes::new(), drawn.at(scanner.at(held.start), carry));
             while admitted(holder, &charge, &mut none, None).await? == Admission::GiveUp {}
         }
     }

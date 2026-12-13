@@ -9,7 +9,7 @@ use pgdt_io::internal::worker_count;
 use pgdt_io::{BatchSpan, ByteRangeSource, Parallelism, WorkerMemory};
 use pgdt_model::{Block, BlockAddress, BlockRecord, Finding};
 
-use super::{distribute, plan_partitions};
+use super::{BlockSources, distribute, plan_partitions};
 use crate::stream::replay::segment::{Segment, SegmentEntry};
 use crate::stream::tests::two_blocks;
 use crate::stream::{PlanLever, PlanNoteKind};
@@ -147,7 +147,8 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     use pgdt_io::LocalFileSource;
 
     let dir = tempfile::tempdir().unwrap();
-    let source = LocalFileSource::open(two_blocks(dir.path())).unwrap();
+    let source: Arc<dyn ByteRangeSource> =
+        Arc::new(LocalFileSource::open(two_blocks(dir.path())).unwrap());
     let block = Block {
         syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (a, b) FROM stdin;").unwrap(),
@@ -169,7 +170,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     let planned = |chunk: usize, parallelism, span| {
         source.hint_read_size(chunk);
         let (_, notes, span, _) = plan_partitions(
-            &source,
+            &BlockSources::new(&source, std::slice::from_ref(&block)),
             std::slice::from_ref(&block),
             &BTreeMap::new(),
             parallelism,
@@ -282,9 +283,10 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
         }),
     };
     let chunk = 1 << 20;
+    let unadvised: Arc<dyn ByteRangeSource> = Arc::new(Unadvised);
     let plan = |chunk: usize, budget: u64, span: usize| {
         plan_partitions(
-            &Unadvised,
+            &BlockSources::new(&unadvised, std::slice::from_ref(&block)),
             std::slice::from_ref(&block),
             &BTreeMap::new(),
             Parallelism::workers(8, budget),

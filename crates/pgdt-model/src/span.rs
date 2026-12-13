@@ -25,14 +25,14 @@ pub const SPAN_STORED_TEXT_MAX_BYTES: usize = 64 * 1024;
 /// **A block's identity**: what every site keying, matching or ordering a
 /// block holds, in dump order, and nothing it prints — a display site prints
 /// the block's address (`docs/design/decisions.md`, "D167"). Derived from
-/// the address wherever one is held ([`BlockAddress::id`], and the scanner's
-/// `CopyStart`), and never persisted: nothing holding one outlives its
+/// the address wherever one is held ([`BlockAddress::id`]), by a replay from
+/// the header it scans, and never persisted: nothing holding one outlives its
 /// process.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlockId(Position);
 
-/// What builds a [`BlockId`] outside this crate: the scanner deriving one
-/// from the header it reads.
+/// What builds a [`BlockId`] outside this crate: a replay deriving one from
+/// the header it scans.
 pub trait BlockIdExt {
     /// The identity of the block whose `COPY` header starts at `header`.
     fn at_header(header: Position) -> Self;

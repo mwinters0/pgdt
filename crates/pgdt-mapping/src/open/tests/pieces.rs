@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use pgdt_core::Result;
+use pgdt_core::{Position, Result};
 use pgdt_dump::internal::{Builder, PieceEnd, RunEntry, RunExit, RunFold, RunPiece};
 use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, RunEnd, RunStart, Scanner, dump_metadata_from_spans,
@@ -93,7 +93,7 @@ fn serial(
                     }
                     chunk.declare_run(declared);
                     let entry = chunk.scanner().run_entry().unwrap();
-                    let (run, failed) = (OpenRun::new(&start), None);
+                    let (run, failed) = (OpenRun::new(&start, &Position::in_file(0)), None);
                     reading = Some(Reading { start: *start, database, entry, run, failed });
                 }
                 Event::RunTuple(tuple) => {
@@ -212,7 +212,8 @@ fn recorded_in_pieces(
     let database = serial.database.as_deref();
     let opening =
         |header: &BlockHeader, at| open(header, at, Some(metadata), database, Policy::Maps(pass));
-    let (mut fold, mut run) = (RunFold::default(), OpenRun::new(&serial.start));
+    let (mut fold, mut run) =
+        (RunFold::default(), OpenRun::new(&serial.start, &Position::in_file(0)));
     let (start, run_end) = (serial.start.offset, serial.end.end_offset);
     let bounds: Vec<u64> = [start].into_iter().chain(cuts.iter().copied()).collect();
     let limit = |k: usize| bounds.get(k + 1).copied().unwrap_or(u64::MAX);

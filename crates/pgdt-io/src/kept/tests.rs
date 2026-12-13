@@ -136,3 +136,25 @@ fn a_pass_reads_on_across_two_runtimes() {
     assert_eq!(last.block_on(kept.run(|| 2)).unwrap(), 2);
     drop(kept);
 }
+
+/// **A reader going on to a block in another source reads it on the thread it
+/// keeps** (`docs/design/decisions.md`, "D299"): told the source it reads
+/// already, it is reading no other; told another, its reads there are that
+/// one's, on the same thread.
+#[tokio::test(flavor = "current_thread")]
+async fn a_reader_goes_on_to_another_source_on_the_same_thread() {
+    use crate::{BlockingRead, test_support::source_of};
+
+    let ((_one, one), (_two, two)) = (source_of(b"one"), source_of(b"two"));
+    let mut reader = ReaderThread::new(&one, WHOSE);
+    let read = |read: Option<&dyn BlockingRead>| {
+        let bytes = read.expect("a local file's").read_range(0, 3).unwrap();
+        (bytes, std::thread::current().id())
+    };
+    let (first, on) = reader.run_reading(read).await.unwrap();
+    assert_eq!(first, "one");
+    assert!(!reader.reads(&one), "the source it reads already");
+    assert!(reader.reads(&two), "another");
+    let (second, then_on) = reader.run_reading(read).await.unwrap();
+    assert_eq!((second, then_on), (bytes::Bytes::from_static(b"two"), on));
+}

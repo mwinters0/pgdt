@@ -91,7 +91,7 @@ impl Table {
         let ledger = arrangement.ledger().clone();
         let width = Width::of(arrangement);
         let pass = ColdPass {
-            source: source.as_ref(),
+            source: &source,
             watch: &watch,
             mode: &mode,
             scan,
@@ -119,7 +119,7 @@ impl Table {
 /// caller's read options, parallelism and token, and the ledger its readers
 /// draw a line held past its chunk from, the caller's arrangement's.
 struct ColdPass<'a> {
-    source: &'a dyn ByteRangeSource,
+    source: &'a Arc<dyn ByteRangeSource>,
     watch: &'a SourceWatch,
     mode: &'a CacheMode,
     scan: ScanOptions,
@@ -139,7 +139,7 @@ impl ColdPass<'_> {
         extent: ScanExtent,
         schema_mode: SchemaMode,
     ) -> Result<Option<Settled>> {
-        let (source, watch, mode) = (self.source, self.watch, self.mode);
+        let (source, watch, mode) = (self.source.as_ref(), self.watch, self.mode);
         let source_extent = source.extent().await?;
         let mut index = match held {
             Held::Loaded(loaded) => loaded.index,
@@ -194,7 +194,7 @@ impl ColdPass<'_> {
         };
         let ctx = PassContext {
             read: ReadContext {
-                source,
+                source: self.source,
                 scan: self.scan,
                 ledger: &self.ledger,
                 cancel: self.cancel,
@@ -260,7 +260,7 @@ impl ColdPass<'_> {
             blocks = lacking.len(),
             "table mapped at the metadata level: reading its rows again for this query's census",
         );
-        announce_read_loop(self.source, self.scan.read, self.scan.parallelism);
+        announce_read_loop(self.source.as_ref(), self.scan.read, self.scan.parallelism);
         let mut arrangement_reported = false;
         for at in lacking {
             let path = self.mode.path();

@@ -139,7 +139,7 @@ impl TablePartitions {
         query_options.validate()?;
         watch.require_checkable(source.as_ref())?;
         let PlannedReplay { plan, groups, plan_notes, advice } = plan_replay(
-            source.as_ref(),
+            &source,
             table.database.clone(),
             &table.qualified_name(),
             blocks,
@@ -330,7 +330,6 @@ impl TablePartitions {
         let ledger = self.ledger.clone();
         let inner = try_stream! {
             let mut rows = Box::pin(replay(
-                source.as_ref(),
                 plan,
                 ledger,
                 max_rows,
@@ -502,7 +501,6 @@ impl TablePartitions {
             };
             let segments = groups.get(partition).cloned().unwrap_or_default();
             let mut rows = Box::pin(replay(
-                source.as_ref(),
                 plan,
                 ledger,
                 max_rows,

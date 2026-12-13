@@ -5,7 +5,7 @@ use super::*;
 use crate::options::QueryOptions;
 use pgdt_core::Position;
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::Parallelism;
+use pgdt_io::{ByteRangeSource, Parallelism};
 use pgdt_model::{Block, BlockAddress, BlockRecord, Finding, Severity, TableName};
 use std::sync::Arc;
 
@@ -291,10 +291,11 @@ async fn a_replay_holds_no_block_s_statistics() {
     use pgdt_model::{BlockStatistics, GroupSizing};
 
     let dir = tempfile::tempdir().unwrap();
-    let source = LocalFileSource::open(two_blocks(dir.path())).unwrap();
+    let source: Arc<dyn ByteRangeSource> =
+        Arc::new(LocalFileSource::open(two_blocks(dir.path())).unwrap());
     let query_options = QueryOptions::default();
     let parallelism = Parallelism::workers(4, pgdt_io::DEFAULT_MEMORY_BUDGET);
-    let index = pgdt_fixtures::build_index(&source, &ScanOptions::default()).await.unwrap();
+    let index = pgdt_fixtures::build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
     let mut matches: Vec<Block> = index.blocks().cloned().collect();
     assert_eq!(matches.len(), 2);
     for block in &mut matches {

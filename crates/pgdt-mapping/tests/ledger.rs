@@ -359,7 +359,7 @@ async fn a_back_fill_parking_its_readers_checks_every_block() {
         let fixture = types_fixture(version, "default");
         let source = Parks::open(&fixture);
         let shared: Arc<dyn ByteRangeSource> = Arc::clone(&source) as _;
-        let opened = CacheMode::DISABLED.open_source(shared).await.unwrap();
+        let opened = CacheMode::DISABLED.open_source(Arc::clone(&shared)).await.unwrap();
         let (metadata, cancel) = (&StatisticsRequest::METADATA, CancellationToken::new());
         let default = PostgresInvalidValues::Default;
         let run = map_file(opened, read, &arranged(1), default, metadata, &cancel).await.unwrap();
@@ -370,7 +370,7 @@ async fn a_back_fill_parking_its_readers_checks_every_block() {
             assert!(!block.record.checked_in_full, "{table}");
             let request = &StatisticsRequest::DATA;
             let filled = pgdt_fixtures::backfill_block(
-                source.as_ref(),
+                &shared,
                 read,
                 &arrangement,
                 strict,

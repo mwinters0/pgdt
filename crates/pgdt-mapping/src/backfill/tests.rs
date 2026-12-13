@@ -20,6 +20,11 @@ use crate::statistics::request::{
 };
 use crate::statistics::stored::bounded_columns;
 
+/// Where `block`'s data begins.
+fn data_of(block: &Block) -> Position {
+    block.address.header().at(block.address.data_offset)
+}
+
 /// Every table and column at the data level, gathered at `group_size`.
 fn stated(group_size: u64) -> StatisticsRequest {
     let sizing = StatisticsSizing::Stated(RowGroupSize::new(group_size).unwrap());
@@ -43,7 +48,7 @@ async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsRequest) -
 /// One read of `block` gathering what `plan` names, under `options` and no
 /// allowance: what a back-fill's read of it gathers.
 async fn gathered_at(
-    source: &dyn ByteRangeSource,
+    source: &Arc<dyn ByteRangeSource>,
     options: ScanOptions,
     metadata: Option<&Arc<DumpMetadata>>,
     database: Option<&str>,
@@ -124,7 +129,7 @@ fn every_fixture_block_past_its_cap_gathers_what_its_final_size_gathers() {
                 ..backfill
             };
             let gather = |options: ScanOptions, plan: StatisticsBackfill| {
-                let source = source.as_ref();
+                let source = &source;
                 async move { gathered_at(source, options, held, database, block, &plan).await }
             };
             let reference = gather(serial(), capped.clone()).await;
@@ -211,7 +216,7 @@ fn every_fixture_block_sized_by_its_minimum_gathers_what_its_final_size_gathers(
                 ..backfill
             };
             let gather = |options: ScanOptions, plan: StatisticsBackfill| {
-                let source = source.as_ref();
+                let source = &source;
                 async move { gathered_at(source, options, held, database, block, &plan).await }
             };
             let label = format!("{}: {}", fixture.display(), block.header.table);
@@ -440,14 +445,15 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
     for blocking in [true, false] {
         let arm = if blocking { "kept" } else { "declined" };
         let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
-        let recording = if blocking { recording } else { recording.declining() };
+        let recording = Arc::new(if blocking { recording } else { recording.declining() });
+        let file: Arc<dyn ByteRangeSource> = recording.clone();
         // One job, so a block's re-read is its serial one.
         let scan = scheduled(&recording.inner, 1);
         let (ledger, cancel, width) =
             (Ledger::unlimited(), CancellationToken::new(), Width::fixed());
         let extent = Extent::Exact(text.len() as u64);
         let ctx = ReadContext {
-            source: &recording,
+            source: &file,
             scan,
             ledger: &ledger,
             cancel: &cancel,
@@ -477,7 +483,7 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
 
         let on_copy = scanned();
         let counter: Arc<dyn FieldCount> = Arc::clone(&on_copy) as Arc<dyn FieldCount>;
-        let recorder = Recorder::new(copy.address.data_offset, copy.address.line)
+        let recorder = Recorder::new(data_of(copy), copy.address.line)
             .with_census(copy.header.columns.len(), counter);
         let rows = record_rows(&ctx, copy, recorder, true);
         let (rows, jobs) = pgdt_io::internal::counting_jobs(rows).await;
@@ -544,21 +550,22 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
     let run = index.blocks().find(|b| b.syntax.is_insert()).expect("the run");
     let declared =
         crate::open::open_run(&run.header.qualified_name(), index.metadata.as_deref(), None);
-    let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
+    let recording = Arc::new(Recording::new(LocalFileSource::open(&path).unwrap(), None));
+    let file: Arc<dyn ByteRangeSource> = recording.clone();
     let scan = scheduled(&recording.inner, 1);
     let (cancel, width) = (CancellationToken::new(), Width::fixed());
     let extent = Extent::Exact(text.len() as u64);
 
     let (ledger, earlier) = waiting_ledger(64);
     let ctx = ReadContext {
-        source: &recording,
+        source: &file,
         scan,
         ledger: &ledger,
         cancel: &cancel,
         extent,
         width: &width,
     };
-    let recorder = Recorder::new(copy.address.data_offset, copy.address.line);
+    let recorder = Recorder::new(data_of(copy), copy.address.line);
     let rows = record_rows(&ctx, copy, recorder, false);
     let (rows, jobs) =
         waits_behind(rows, &ledger, earlier, Position::in_file(row), "the block").await;
@@ -570,7 +577,7 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
 
     let (ledger, earlier) = waiting_ledger(512);
     let ctx = ReadContext {
-        source: &recording,
+        source: &file,
         scan,
         ledger: &ledger,
         cancel: &cancel,

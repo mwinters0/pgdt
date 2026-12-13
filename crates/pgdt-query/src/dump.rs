@@ -476,7 +476,7 @@ impl Table {
     /// refusals, none of `plan_table`'s.
     pub fn span_charge(&self, read: ReadOptions, options: &QueryOptions) -> Result<BatchSpan> {
         let blocks = self.read(options)?;
-        Ok(table_span_charge(self.source.as_ref(), &blocks, options, read.chunk()))
+        Ok(table_span_charge(&self.source, &blocks, options, read.chunk()))
     }
 
     /// The partitioned replay of this table under `options`, each piece read

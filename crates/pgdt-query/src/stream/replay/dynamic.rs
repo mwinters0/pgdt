@@ -23,6 +23,7 @@ use pgdt_model::{BlockAddress, BlockId, BlockRecord, PostgresInvalidValues, RunC
 
 use super::plan::{ReplayPlan, query_reads, resolve_block};
 use super::segment::Segment;
+use crate::batch::RowsOf;
 use crate::predicate::{Expr, ResolvedExpr, resolve_loosened};
 use crate::prune::{DynamicPruning, SortedStop};
 
@@ -393,14 +394,14 @@ impl DynamicRead {
         &self,
         raw_row: RawRow<'_>,
         split: &mut RowSplit,
-        table: &str,
+        block: &RowsOf,
         row_offset: u64,
     ) -> bool {
         let Some(state) = self.state() else { return false };
         // Timed whole where the instrument is built in
         // (`pgdt_core::row_evaluated!`).
         row_evaluated!({
-            let rejected = matches!(state.matches(raw_row, split, table, row_offset), Ok(false));
+            let rejected = matches!(state.matches(raw_row, split, block, row_offset), Ok(false));
             if rejected {
                 self.rows.fetch_add(1, Ordering::Relaxed);
             }

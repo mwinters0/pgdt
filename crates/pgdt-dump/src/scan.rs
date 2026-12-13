@@ -60,8 +60,7 @@ use crate::lex::{Region, opens_with_line_comment, standard_conforming_strings};
 use pgdt_core::{BlockHeader, is_terminator, parse_copy_header};
 use pgdt_core::{Error, LINE_BOUND, LineOf, Position, Result, RowEndingRefusal};
 use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-use pgdt_model::internal::BlockIdExt;
-use pgdt_model::{BlockAddress, BlockId, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
+use pgdt_model::{BlockAddress, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
 
 pub use self::chunked::{
     Absorbing, Begun, ChunkCarry, ChunkEvents, ChunkPass, ChunkedRunPiece, ChunkedScanner, Drawing,
@@ -112,14 +111,6 @@ pub struct CopyStart {
     pub data_offset: u64,
     /// The line the header is on, as psql numbers it (I102).
     pub line: FileLine,
-}
-
-impl CopyStart {
-    /// The identity of the block this header opens, as the map's own
-    /// [`BlockAddress::id`](pgdt_model::BlockAddress::id) derives it.
-    pub fn id(&self) -> BlockId {
-        BlockId::at_header(Position::in_file(self.header_offset))
-    }
 }
 
 /// One raw data row inside a COPY block.
@@ -457,11 +448,17 @@ enum Endings {
 
 impl Endings {
     /// Hold row `rows` of the open block, at `line_offset`, ending as
-    /// `ending`, to its block's first row's ending.
+    /// `ending`, to its block's first row's ending; a refusal names the row's
+    /// place in what `start` is in.
     // An inline hint no count pair has priced, which D108 refuses: priced by
     // `--count-pair` or removed (`docs/design/decisions.md`, "D108").
     #[inline(always)]
-    fn hold(&mut self, ending: RowEnding, rows: u64, line_offset: u64) -> Result<()> {
+    fn hold(
+        &mut self,
+        ending: RowEnding,
+        rows: u64,
+        (start, line_offset): (&Position, u64),
+    ) -> Result<()> {
         match self {
             Endings::Unchecked => {}
             Endings::Refused { table, first } => match *first {
@@ -471,7 +468,7 @@ impl Endings {
                         return Err(Error::RowEndingRefused {
                             table: std::mem::take(table),
                             line: rows + 1,
-                            line_offset: Position::in_file(line_offset),
+                            line_offset: start.at(line_offset),
                             refusal,
                         });
                     }
@@ -540,6 +537,10 @@ enum State {
 /// (`docs/design/decisions.md`, "D173").
 #[derive(Debug)]
 pub struct Scanner {
+    /// Where it was resumed, in the file or in an archive's entry: every
+    /// offset it counts is in the same, and a position it names is made from
+    /// this one ([`at`](Self::at)).
+    start: Position,
     /// Absolute file offset that `buf[0]` corresponds to.
     base: u64,
     /// Bytes of the current buffer already scanned: turned into events, or
@@ -615,8 +616,10 @@ impl Default for Scanner {
 }
 
 impl Scanner {
+    /// A scanner at the file's first byte.
     pub fn new() -> Self {
         Self {
+            start: Position::in_file(0),
             base: 0,
             pos: 0,
             held: None,
@@ -638,8 +641,8 @@ impl Scanner {
         }
     }
 
-    /// Resume scanning at `offset`, as if `take_consumed` had just been
-    /// called there. `in_copy` carries `(header_offset, rows)` when `offset`
+    /// Resume scanning at `at`, as if `take_consumed` had just been
+    /// called there. `in_copy` carries `(header_offset, rows)` when `at`
     /// falls inside an already-open COPY block — `rows` is how many data
     /// rows of that block have already been consumed, matching what
     /// [`in_copy_rows`](Self::in_copy_rows) reported at the point the caller
@@ -660,7 +663,7 @@ impl Scanner {
     /// under `off` lexes alike under either (I50), and a value it holds does
     /// not.
     ///
-    /// It numbers the lines past `offset` from `line`, the one `offset`
+    /// It numbers the lines past `at` from `line`, the one `at`
     /// stands on, which every caller states too: the map's frontier for the
     /// mapping pass's resume, and a block's for a reader resuming at its
     /// address (`docs/design/decisions.md`, "D180"). One resumed inside a
@@ -672,8 +675,12 @@ impl Scanner {
     /// the pass that entered the block at its header did, and what is resumed
     /// is a block that pass mapped. One entered at a later header checks that
     /// block's.
+    ///
+    /// **Every position it names is in what `at` is in** — the file, or an
+    /// archive's entry, its offsets then that entry's
+    /// (`docs/design/decisions.md`, "D298").
     pub fn resume(
-        offset: u64,
+        at: Position,
         in_copy: Option<(u64, u64)>,
         strings: StandardStrings,
         line: FileLine,
@@ -683,7 +690,8 @@ impl Scanner {
             None => State::Outside,
         };
         Self {
-            base: offset,
+            base: at.offset(),
+            start: at,
             pos: 0,
             held: None,
             bound: LINE_BOUND,
@@ -721,10 +729,10 @@ impl Scanner {
         head: &[u8],
     ) -> Option<Self> {
         let run = Run::resumed((header, address, syntax), checkpoint, declared, head)?;
-        let offset = address.data_offset + checkpoint.offset;
+        let at = address.header().at(address.data_offset + checkpoint.offset);
         let line = address.line.after(checkpoint.lines);
         // The setting the run opened under, as its tag records (D179).
-        let mut scanner = Self::resume(offset, None, run.strings(), line);
+        let mut scanner = Self::resume(at, None, run.strings(), line);
         scanner.state = State::InRun(Box::new(run));
         Some(scanner)
     }
@@ -735,15 +743,15 @@ impl Scanner {
     /// first byte the entry holds, or else at `at`.
     pub(crate) fn enter_run(
         entry: &RunEntry,
-        at: u64,
+        at: Position,
         line: FileLine,
         (limit, cuts): (u64, bool),
     ) -> Self {
         let held = entry.held_from();
-        let base = held.unwrap_or(at);
-        let run = Run::entered(entry, at, line, (limit, cuts));
-        let mut scanner = Self::resume(base, None, run.strings(), line);
-        scanner.pos = (at - base) as usize;
+        let base = held.unwrap_or(at.offset());
+        let run = Run::entered(entry, at.offset(), line, (limit, cuts));
+        let mut scanner = Self::resume(at.at(base), None, run.strings(), line);
+        scanner.pos = (at.offset() - base) as usize;
         scanner.held = held;
         scanner.state = State::InRun(Box::new(run));
         scanner
@@ -886,6 +894,17 @@ impl Scanner {
         self
     }
 
+    /// A position in what it reads, the file or an entry, which each one a
+    /// read loop driving it names is made from.
+    pub(crate) fn within(&self) -> &Position {
+        &self.start
+    }
+
+    /// The position `offset` bytes into what it reads.
+    pub(crate) fn at(&self, offset: u64) -> Position {
+        self.start.at(offset)
+    }
+
     /// Absolute file offset of the next byte it scans: past the last event
     /// it handed out, and the next it has not consumed but where it holds a
     /// unit, which [`held_from`](Self::held_from) says.
@@ -928,7 +947,7 @@ impl Scanner {
             && self.position() - held > self.bound as u64
         {
             let table = self.line_of();
-            let offset = Position::in_file(held);
+            let offset = self.at(held);
             return Err(Error::LineTooLong { offset, table, bound: self.bound });
         }
         self.held = from;
@@ -1091,7 +1110,7 @@ impl Scanner {
             unreachable!("a row streamed outside a block");
         };
         let line_offset = self.position();
-        self.endings.hold(ending, rows, line_offset)?;
+        self.endings.hold(ending, rows, (&self.start, line_offset))?;
         self.measure(line_offset, len);
         self.base += len;
         self.newlines += u64::from(terminated);
@@ -1282,11 +1301,11 @@ impl Scanner {
         loop {
             if self.pos >= buf.len() {
                 if eof && let State::InCopy { header_offset, .. } = self.state {
-                    let header_offset = Position::in_file(header_offset);
+                    let header_offset = self.at(header_offset);
                     return Err(Error::UnterminatedCopyBlock { header_offset });
                 }
                 if eof && let State::InLargeObjectRegion { start_offset } = self.state {
-                    let start_offset = Position::in_file(start_offset);
+                    let start_offset = self.at(start_offset);
                     return Err(Error::UnterminatedLargeObjectRegion { start_offset });
                 }
                 // An entry the file's end follows ends with no statement.
@@ -1501,7 +1520,7 @@ impl Scanner {
                     if is_terminator(line) {
                         if advance == unstripped.len() && self.endings.refuses_unended(unstripped) {
                             return Err(Error::UnendedCopyTerminator {
-                                offset: Position::in_file(line_offset),
+                                offset: self.at(line_offset),
                                 table: self.copy_table().map(str::to_owned),
                             });
                         }
@@ -1515,7 +1534,7 @@ impl Scanner {
                         }))));
                     }
                     let ending = if holds_cr { RowEnding::of(unstripped) } else { RowEnding::Lf };
-                    self.endings.hold(ending, rows, line_offset)?;
+                    self.endings.hold(ending, rows, (&self.start, line_offset))?;
                     // A CR a backslash escapes is the last field's byte; one
                     // ending a bare-CR block's line is stripped (`KD101`).
                     let raw = match unstripped.split_last() {

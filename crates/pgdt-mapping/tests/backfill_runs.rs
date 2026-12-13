@@ -171,8 +171,8 @@ async fn a_back_filled_run_keeping_nothing_records_the_fields_it_went_past() {
 async fn a_run_that_moved_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = written(dir.path(), "run.sql", &refusing("2"));
-    let source = LocalFileSource::open(&path).unwrap();
-    let index = build_index(&source, &ScanOptions::default()).await.unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let index = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
     let run = runs(&index)[0].clone();
     let metadata = index.metadata.as_ref();
     let (read, data) = (ReadOptions::default(), &StatisticsRequest::DATA);
@@ -186,7 +186,7 @@ async fn a_run_that_moved_is_refused() {
     let moved = [refusing("2), (3"), format!("\n{}", refusing("2"))];
     for (n, text) in moved.iter().enumerate() {
         let path = written(dir.path(), &format!("moved-{n}.sql"), text);
-        let source = LocalFileSource::open(&path).unwrap();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
         let mut block = run.clone();
         let read_back =
             backfill_block(&source, read, &arrangement, default, data, metadata, None, &mut block);

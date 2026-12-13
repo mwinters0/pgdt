@@ -27,7 +27,7 @@ fn a_run_s_recorder_says_as_it_opens_whether_it_reads_the_run_s_rows() {
     let tuple = RunTuple { offset: 0, end: 3, index: 0, place: 0 };
     let row = RunRow { raw: b"1", fields: &[1], refused: &[], vertical_tab: None };
     let reads = |pass: Pass<'_>| {
-        let mut run = OpenRun::new(&start);
+        let mut run = OpenRun::new(&start, &Position::in_file(0));
         let open = |header: &BlockHeader, at| open(header, at, None, None, Policy::Maps(pass));
         let opened = run.tuple(&tuple, Ok(row), || Some(vec!["id".into()]), open);
         let again = run.tuple(&tuple, Ok(row), || None, |_, _| unreachable!("opened once"));

@@ -13,8 +13,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use pgdt_core::BlockHeader;
-use pgdt_core::Result;
+use pgdt_core::{BlockHeader, Position, Result};
 use pgdt_dump::internal::{
     Builder, FieldFold, ReadsChunks, announce_read_loop, derived_diagnostics, finish_block,
 };
@@ -150,7 +149,7 @@ impl Eager {
                 Event::CopyStart(start) => {
                     let boundary = builder.pending_comment_start().unwrap_or(start.header_offset);
                     let header = start.header.clone();
-                    let at = (start.data_offset, start.line);
+                    let at = (Position::in_file(start.data_offset), start.line);
                     builder.on_copy_start(*start);
                     let (db, metadata) = state(stated, builder, boundary);
                     let OpenBlock { recorder, .. } = open(&header, at, metadata, db, Policy::Eager);
@@ -179,7 +178,7 @@ impl Eager {
                 Event::RunStart(start) => {
                     let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
-                    *run = Some(OpenRun::new(&start));
+                    *run = Some(OpenRun::new(&start, &Position::in_file(0)));
                     builder.on_run_start(*start);
                     let (db, metadata) = state(stated, builder, boundary);
                     chunk.declare_run(open_run(&table, metadata, db));
@@ -253,7 +252,7 @@ fn stated_ddl<'s>(
 // context to take.
 #[allow(clippy::too_many_arguments)]
 pub async fn backfill_block(
-    source: &dyn ByteRangeSource,
+    source: &Arc<dyn ByteRangeSource>,
     read: ReadOptions,
     arrangement: &Arrangement,
     invalid: PostgresInvalidValues,

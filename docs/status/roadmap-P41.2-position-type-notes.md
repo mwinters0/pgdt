@@ -16,14 +16,9 @@ What the next slices inherit. The type is `pgdt_core::Position`, its reasons
 
 ## What still counts in the file alone
 
-- **A reader's arithmetic is `u64`, and `Position::in_file` marks where it meets a
-  position.** Outside tests, `rg 'Position::in_file' crates` is the list: the
-  scanner's refusals and draws, the mapping pass's and its recorder's, the replay's
-  draws, tokens and batch starts, and the filter's field errors. The batch builder's
-  errors are derived already, from the block's position it is made with. Over an
-  entry's own source (41.3) each is an offset in that entry, so the entry has to reach
-  each of them with the source; a block's own position is `BlockAddress::header`, from
-  which `at` and `past` derive the rest.
+- **A reader's arithmetic is `u64`, and it makes each position from its block's**:
+  `BlockAddress::header`, from which `at` and `past` derive the rest. What makes one in
+  the file is 41.3's notes' ([what still reads it](roadmap-P41.3-block-source-notes.md)).
 - **`BlockAddress::header` answers in the file**, the persisted address holding
   offsets alone. Giving it the entry is the cache's change, 41.7's; what reads
   `header` or `id` then follows with no edit.
@@ -55,6 +50,6 @@ two rows resolved a rise, one was unresolved and the rest fell.
   3449, 3451, 3448). A position made with the dump ID there orders lines wrongly and
   fails nothing.
 - **A position clones a shared name in an archive**, an atomic count each, so one is
-  made a chunk, a block or an error at a time, never a row.
+  made a draw, a block or an error at a time, never a row.
 - **`Error` stays within 120 bytes**, a test holding it: `FieldRefused` and
   `InsertFieldRefused` box their declared type for the word a position added.

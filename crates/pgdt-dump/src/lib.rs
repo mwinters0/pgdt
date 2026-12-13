@@ -2,6 +2,7 @@
 //! grammar, the `INSERT` reader, the map builder, the preamble's prepass, and
 //! persisting and reloading the model (`docs/design/decisions.md`, "D68"). No Arrow (D74).
 
+mod block_source;
 pub mod cache;
 mod ddl;
 mod insert;
@@ -24,6 +25,7 @@ pub use scan::{
 /// because a crate boundary forced it, and named here so a caller reaching
 /// past the API names the word.
 pub mod internal {
+    pub use crate::block_source::block_source;
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::file::{
         CACHE_MAGIC, CacheFile, CacheFileRef, ContainerKind, read_cache_file, write_cache_file,

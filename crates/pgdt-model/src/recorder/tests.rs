@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use pgdt_core::{BlockHeader, split_fields};
+use pgdt_core::{BlockHeader, Position, split_fields};
 
 use super::Recorder;
 use crate::block::{CensusFold, FieldCount, Kept};
@@ -152,8 +152,9 @@ const ROWS: [&[u8]; 9] = [
 /// wider than its header, a row holding no array.
 #[test]
 fn a_row_held_whole_is_censused_as_one_folded_in_runs() {
-    let mut alone = Recorder::new(0, FileLine::FIRST).with_census(3, Arc::new(Infs));
-    let mut observed = Recorder::new(0, FileLine::FIRST)
+    let mut alone =
+        Recorder::new(Position::in_file(0), FileLine::FIRST).with_census(3, Arc::new(Infs));
+    let mut observed = Recorder::new(Position::in_file(0), FileLine::FIRST)
         .with_census(3, Arc::new(Infs))
         .with_observer(Box::new(Rows::default()));
     for raw in ROWS {
@@ -194,7 +195,7 @@ fn a_row_held_whole_is_censused_as_one_folded_in_runs() {
 fn pieces_absorbed_in_file_order_record_the_whole_block() {
     let data_offset = 100;
     let whole = || {
-        Recorder::new(data_offset, FileLine::FIRST)
+        Recorder::new(Position::in_file(data_offset), FileLine::FIRST)
             .with_census(3, Arc::new(Infs))
             .with_observer(Box::new(Rows::default()))
     };
@@ -235,7 +236,7 @@ fn observed_rows(recorder: &mut Recorder) -> Vec<(u64, Vec<Vec<u8>>)> {
 #[test]
 fn a_run_row_hands_its_refused_fields_over_as_such() {
     let observed = || {
-        let recorder = Recorder::new(10, FileLine::FIRST.after(4));
+        let recorder = Recorder::new(Position::in_file(10), FileLine::FIRST.after(4));
         recorder.with_census(3, Arc::new(Infs)).with_observer(Box::new(Rows::default()))
     };
     let (mut run, mut copy) = (observed(), observed());
@@ -265,7 +266,7 @@ fn a_run_row_hands_its_refused_fields_over_as_such() {
 /// NULL `None`.
 #[test]
 fn a_recorded_row_undoes_copy_escapes() {
-    let mut recorder = Recorder::new(0, FileLine::FIRST).with_rows();
+    let mut recorder = Recorder::new(Position::in_file(0), FileLine::FIRST).with_rows();
     recorder.row(0, b"a\\tb\t\\N\tc\\\\d");
     let record = recorder.finish(&header(), 1, 0, None).expect("nothing refuses");
     let rows = record.recorded_rows.expect("rows recorded").rows;
@@ -355,7 +356,8 @@ impl BlockObserver for Counts {
 
 /// A recorder gathering the block, handed `ROWS` but the last.
 fn gathering_all_but_one() -> Recorder {
-    let mut recorder = Recorder::new(0, FileLine::FIRST).with_observer(Box::new(Counts::default()));
+    let mut recorder = Recorder::new(Position::in_file(0), FileLine::FIRST)
+        .with_observer(Box::new(Counts::default()));
     for raw in &ROWS[..ROWS.len() - 1] {
         recorder.row(0, raw);
     }

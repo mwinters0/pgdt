@@ -5,13 +5,14 @@ use crate::predicate::test_support::*;
 use crate::predicate::{Expr, Predicate};
 use pgdt_codec::ResolvedSchema;
 use pgdt_codec::compare::CompareKind;
+use pgdt_core::Position;
 use pgdt_core::escape_field;
 use pgdt_model::UnrepresentableTier;
 
 /// One text term's own truth value over `raw_row`.
 fn truth(p: &Predicate, raw_row: &[u8], index: usize) -> Truth {
     text_term(p, index)
-        .eval(RawRow::unchecked(raw_row), &mut RowSplit::default(), "public.t", 0)
+        .eval(RawRow::unchecked(raw_row), &mut RowSplit::default(), &public_t(), 0)
         .unwrap()
 }
 
@@ -20,7 +21,7 @@ fn matches_all(filters: &[Predicate], indices: &[usize], raw_row: &[u8]) -> bool
     let expr = ResolvedExpr::And(
         filters.iter().zip(indices).map(|(p, &i)| ResolvedExpr::Term(text_term(p, i))).collect(),
     );
-    expr.matches(RawRow::unchecked(raw_row), &mut RowSplit::default(), "public.t", 0).unwrap()
+    expr.matches(RawRow::unchecked(raw_row), &mut RowSplit::default(), &public_t(), 0).unwrap()
 }
 
 #[test]
@@ -66,12 +67,12 @@ fn is_distinct_from_counts_null_as_a_value() {
     let negated = ResolvedExpr::Not(Box::new(ResolvedExpr::Term(text_term(&eq, 1))));
     assert!(
         !negated
-            .matches(RawRow::unchecked(b"other\t\\N"), &mut RowSplit::default(), "public.t", 0)
+            .matches(RawRow::unchecked(b"other\t\\N"), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
     );
     assert!(
         ResolvedExpr::Term(text_term(&idf, 1))
-            .matches(RawRow::unchecked(b"other\t\\N"), &mut RowSplit::default(), "public.t", 0)
+            .matches(RawRow::unchecked(b"other\t\\N"), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
     );
 }
@@ -88,7 +89,7 @@ fn is_null_and_is_not_null() {
 
 fn row_truth(expr: &ResolvedExpr, field: &str) -> Truth {
     let row = escape_field((field != "\\N").then_some(field));
-    expr.eval(true, RawRow::unchecked(&row), &mut RowSplit::default(), "public.t", 0).unwrap()
+    expr.eval(true, RawRow::unchecked(&row), &mut RowSplit::default(), &public_t(), 0).unwrap()
 }
 
 /// **`IS UNREPRESENTABLE` asks of the text, in the tiers its front end
@@ -218,7 +219,7 @@ fn the_root_verdict_survives_the_short_circuit() {
             expr.matches(
                 RawRow::unchecked(THREE_VALUED_ROW),
                 &mut RowSplit::default(),
-                "public.t",
+                &public_t(),
                 0
             )
             .unwrap(),
@@ -246,23 +247,25 @@ fn a_decode_failure_surfaces_only_where_it_is_reached() {
     let ok = |value| term("a", PredicateOp::Eq, value, 0);
 
     assert!(
-        corrupt().matches(RawRow::unchecked(row), &mut RowSplit::default(), "public.t", 0).is_err()
+        corrupt()
+            .matches(RawRow::unchecked(row), &mut RowSplit::default(), &public_t(), 0)
+            .is_err()
     );
     // Settled by a field that did decode, in both directions.
     assert!(
         ResolvedExpr::Or(vec![ok("1"), corrupt()])
-            .matches(RawRow::unchecked(row), &mut RowSplit::default(), "public.t", 0)
+            .matches(RawRow::unchecked(row), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
     );
     assert!(
         !ResolvedExpr::And(vec![ok("2"), corrupt()])
-            .matches(RawRow::unchecked(row), &mut RowSplit::default(), "public.t", 0)
+            .matches(RawRow::unchecked(row), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
     );
     // Not settled: the walk reaches the corrupt field.
     assert!(
         ResolvedExpr::And(vec![ok("1"), corrupt()])
-            .matches(RawRow::unchecked(row), &mut RowSplit::default(), "public.t", 0)
+            .matches(RawRow::unchecked(row), &mut RowSplit::default(), &public_t(), 0)
             .is_err()
     );
 
@@ -276,12 +279,12 @@ fn a_decode_failure_surfaces_only_where_it_is_reached() {
     };
     assert!(
         !unknown()
-            .matches(RawRow::unchecked(row), &mut RowSplit::default(), "public.t", 0)
+            .matches(RawRow::unchecked(row), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
     );
     assert!(
         ResolvedExpr::Not(Box::new(unknown()))
-            .matches(RawRow::unchecked(row), &mut RowSplit::default(), "public.t", 0)
+            .matches(RawRow::unchecked(row), &mut RowSplit::default(), &public_t(), 0)
             .is_err()
     );
 }
@@ -542,9 +545,9 @@ fn a_tree_and_its_row_form_keep_the_same_rows() {
                     dropped += usize::from(shape(&row_form) != shape(&tree));
                     for row in &rows {
                         let at = RawRow::unchecked(row);
-                        let full = tree.matches(at, &mut RowSplit::default(), "public.t", 0);
+                        let full = tree.matches(at, &mut RowSplit::default(), &public_t(), 0);
                         let Ok(full) = full else { continue };
-                        let got = row_form.matches(at, &mut RowSplit::default(), "public.t", 0);
+                        let got = row_form.matches(at, &mut RowSplit::default(), &public_t(), 0);
                         assert_eq!(
                             got.ok(),
                             Some(full),
@@ -616,7 +619,7 @@ fn a_value_outside_any_row_is_answered_as_the_row_holding_it_is() {
         for value in values {
             let row = escape_field(value);
             let by_row =
-                term.eval(RawRow::unchecked(&row), &mut RowSplit::default(), "public.t", 0);
+                term.eval(RawRow::unchecked(&row), &mut RowSplit::default(), &public_t(), 0);
             match (term.eval_value(value), by_row) {
                 (Some(answer), Ok(by_row)) => assert_eq!(answer, by_row, "{arm} {value:?}"),
                 (None, Err(Error::FieldDecode { .. })) => undecodable += 1,
@@ -830,4 +833,32 @@ fn a_list_collects_an_escaped_field_no_further_than_its_longest_literal() {
     assert_eq!(answered(&list, blanks.as_bytes()), Ok(Truth::True));
     let inner = format!("a\\t{}b", " ".repeat(100));
     assert_eq!(answered(&list, inner.as_bytes()), Ok(Truth::False));
+}
+
+/// **A field a filter refuses is named in what its block lies in**
+/// (`docs/design/decisions.md`, "D298"): its table's, and its row's start in
+/// the entry the block's header is in.
+#[test]
+fn a_field_a_filter_refuses_is_named_in_its_block_s_entry() {
+    let schema = one_column("integer", DataType::Int32);
+    let p = order_predicate(PredicateOp::Gt, "1");
+    let term = ResolvedExpr::Term(resolve_term(&p, 0, &schema, &Position::in_file(0)).unwrap());
+    let entry = pgdt_core::EntryName {
+        place: 4,
+        dump_id: 12,
+        kind: "TABLE DATA".into(),
+        table: Some("public.t".into()),
+    };
+    let block = RowsOf {
+        table: "public.t".into(),
+        header: Position::in_entry(std::sync::Arc::new(entry), 0),
+    };
+    let row = RawRow::unchecked(b"nine");
+    let refused = term.matches(row, &mut RowSplit::default(), &block, 93);
+    match refused {
+        Err(Error::FieldDecode { table, line_offset, .. }) => {
+            assert_eq!((table.as_str(), line_offset), ("public.t", block.header.at(93)));
+        }
+        other => panic!("{other:?}"),
+    }
 }

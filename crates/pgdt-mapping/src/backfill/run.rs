@@ -52,7 +52,7 @@ pub(super) async fn reread_run(
     let opening = Opener::rereads(reread).within(metadata.cloned(), database.map(str::to_owned));
     if address.end_offset == address.data_offset {
         let OpenBlock { recorder, .. } =
-            opening(&block.header, (address.data_offset, address.line));
+            opening(&block.header, (address.header().at(address.data_offset), address.line));
         return recorder.finish(&block.header, 0, address.end_offset, None).map(Some);
     }
     let group_size = match reread {
@@ -77,7 +77,7 @@ pub(super) async fn read_run(
 ) -> Result<Option<BlockRecord>> {
     #[cfg(feature = "introspect")]
     rereading.chunked.place(pgdt_core::internal::Reader::Backfill);
-    let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
+    let thread = ReaderThread::new(ctx.source.as_ref(), BACKFILL_READER);
     loop {
         if ctx.cancel.is_cancelled() {
             return Ok(None);
@@ -166,7 +166,8 @@ impl Rereading {
             unreachable!("a run's re-read is handed a run");
         };
         let address = block.address;
-        let scanner = Scanner::resume(address.data_offset, None, strings, address.line);
+        let data = address.header().at(address.data_offset);
+        let scanner = Scanner::resume(data, None, strings, address.line);
         // To the source's end, not the recorded one: where the run ends is the
         // first line after it that does not continue it, which a run grown past
         // its record continues.
@@ -223,7 +224,7 @@ impl Rereading {
                         chunk.gather_run(size);
                     }
                     chunk.declare_run(declared.take());
-                    *run = Some(OpenRun::new(&start));
+                    *run = Some(OpenRun::new(&start, &address.header()));
                 }
                 Event::RunTuple(tuple) => {
                     if let (Some(run), Some(row)) = (run.as_mut(), chunk.run_row()) {

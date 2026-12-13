@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use pgdt_core::{Error, Result};
-use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
+use pgdt_dump::internal::{
+    Drawing, FieldFold, ReadsChunks, announce_read_loop, block_source, finish_block,
+};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_io::internal::ReaderThread;
 use pgdt_io::{BlockingRead, Holder};
@@ -291,7 +293,7 @@ pub async fn backfill_one(
     if plan.is_none() && !unchecked {
         return Ok(false);
     }
-    announce_read_loop(read.source, read.scan.read, read.scan.parallelism);
+    announce_read_loop(read.source.as_ref(), read.scan.read, read.scan.parallelism);
     // What the block holds is alive beside what a read gathers, as a
     // loaded block's statistics are in a pass, until a read replaces them.
     let account = Arc::new(StatisticsAccount::charging(allowance, read.ledger.clone()));
@@ -399,7 +401,8 @@ impl Rereads<'_> {
     }
 }
 
-/// Read every row of `block` again, as a mapping pass reads them — offered
+/// Read every row of `block` again, through the block's own source
+/// (`ReadContext::over`), as a mapping pass reads them — offered
 /// to the leader, and serially where it declines — recording them as a
 /// mapping pass records them ([`Recorder`]): censused and counted against the
 /// DDL `metadata` states for the block in `database`, and observed as
@@ -427,6 +430,8 @@ pub async fn reread_rows(
     reread: Reread<'_>,
     arrangement_reported: &mut bool,
 ) -> Result<Option<BlockRecord>> {
+    let own = block_source(ctx.source, &block.address);
+    let ctx = &ctx.over(&own).await?;
     let moved = || Error::CachedBlockChanged {
         path: cache_path.map(Path::to_path_buf),
         header_offset: block.address.header(),
@@ -440,7 +445,8 @@ pub async fn reread_rows(
     if block.syntax.is_insert() {
         return run::reread_run(ctx, (metadata, database), block, reread, moved).await;
     }
-    let at = (block.address.data_offset, block.address.line);
+    let header = block.address.header();
+    let at = (header.at(block.address.data_offset), block.address.line);
     let ddl = metadata.map(Arc::as_ref);
     let OpenBlock { mut recorder, streams, offers_interior } =
         open(&block.header, at, ddl, database, Policy::Rereads(reread));
@@ -448,7 +454,7 @@ pub async fn reread_rows(
     debug_assert!(offers_interior);
     let region = Region {
         table: &block.header.qualified_name(),
-        header_offset: block.address.header_offset,
+        header,
         data_offset: block.address.data_offset,
         recorder: &mut recorder,
     };
@@ -507,13 +513,14 @@ async fn record_rows(
     // from the line after its header's.
     let in_copy = Some((block.address.header_offset, 0));
     let line = block.address.line.after(1);
-    let scanner = Scanner::resume(block.address.data_offset, in_copy, StandardStrings::On, line);
+    let data = block.address.header().at(block.address.data_offset);
+    let scanner = Scanner::resume(data, in_copy, StandardStrings::On, line);
     let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
     let holder = ctx.ledger.holder();
     let mut rows = Box::new(Rows { chunked, recorder, streams, holder });
     #[cfg(feature = "introspect")]
     rows.chunked.place(pgdt_core::internal::Reader::Backfill);
-    let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
+    let thread = ReaderThread::new(ctx.source.as_ref(), BACKFILL_READER);
     let in_copy = |e: Error| e.in_copy_of(|| block.header.qualified_name());
     loop {
         if cancel.is_cancelled() {

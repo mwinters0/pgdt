@@ -392,15 +392,14 @@ impl Holder {
             self.release();
             self.line = Some(start.clone());
         }
-        let wait = self.ledger.shared.clone().map(|shared| Wait {
-            shared,
-            key: (start.clone(), self.id),
-            settled: false,
-        });
         Draw {
-            wait,
             #[cfg(feature = "introspect")]
-            start,
+            start: start.clone(),
+            wait: self.ledger.shared.clone().map(|shared| Wait {
+                shared,
+                key: (start, self.id),
+                settled: false,
+            }),
             charge,
         }
     }

@@ -329,9 +329,9 @@ pub fn held_charge(held: u64, rows: bool, charged: impl Fn(u64) -> u64) -> u64 {
 }
 
 /// **Draw from `drawing` what `carry` will hold past its chunk once it
-/// absorbs `chunk`**, the bytes a read loop read from `read_pos`, before it
-/// absorbs them, an `INSERT` run's rows beside it ([`held_charge`], "D187"):
-/// the line it carries, or the field of a streamed row its fold holds whole,
+/// absorbs `chunk`**, the bytes a read loop read from `read_pos` in what
+/// `within` is in, before it absorbs them, an `INSERT` run's rows beside it
+/// ([`held_charge`], "D187"): the line it carries, or the field of a streamed row its fold holds whole,
 /// keyed by where that starts ([`ChunkCarry::holding_from`]), or nothing,
 /// which returns the last draw (`docs/design/decisions.md`, "D157",
 /// "D158"). What it holds is `absorbing`, measured where the chunk was read
@@ -377,13 +377,13 @@ pub async fn draw_absorbed(
     carry: &mut ChunkCarry,
     drawing: Drawing<'_>,
     reads: &ReaderThread<'_>,
-    read_pos: u64,
+    (within, read_pos): (&Position, u64),
     chunk: &mut Bytes,
     absorbing: Absorbing,
     excess: Option<Excess>,
 ) -> Result<()> {
     let Drawing { holder, charge: charged, parks, kept, begun } = drawing;
-    if begun.is_none() && parks && holder.stand(Position::in_file(read_pos)) {
+    if begun.is_none() && parks && holder.stand(within.at(read_pos)) {
         let len = chunk.len();
         *chunk = Bytes::new();
         holder.park(reads.source(), kept).await;
@@ -398,7 +398,7 @@ pub async fn draw_absorbed(
         return Ok(());
     };
     debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
-    let charge = drawn.at(start, carry);
+    let charge = drawn.at(within.at(start), carry);
     let len = chunk.len();
     if admitted(holder, &charge, chunk, begun).await? == Admission::GiveUp {
         // Holding nothing past its chunk, it has nothing to give up.
@@ -474,11 +474,11 @@ struct Drawn {
 }
 
 impl Drawn {
-    /// This charge, drawn for what `carry` holds from `start`: a run's
+    /// This charge, drawn for what `carry` holds from `start` on: a run's
     /// statements named by the table its opening line names, where the
     /// carry holds that line, and by the scanner's run otherwise
     /// ([`Error::in_run_of`]).
-    fn at(self, start: u64, carry: &ChunkCarry) -> Charge {
+    fn at(self, start: Position, carry: &ChunkCarry) -> Charge {
         let holding = match self.rows {
             false => Holding::Line,
             true => Holding::Rows { table: carry.opened_table() },
@@ -489,7 +489,7 @@ impl Drawn {
 
 /// What a holder draws for: the line or run at `start`, and what it holds.
 struct Charge {
-    start: u64,
+    start: Position,
     charge: NonZeroU64,
     holding: Holding,
 }
@@ -511,14 +511,13 @@ async fn admitted(
     chunk: &mut Bytes,
     begun: Option<Begun>,
 ) -> Result<Admission> {
-    let Charge { start, charge, ref holding } = *charge;
-    let start = Position::in_file(start);
+    let Charge { start, charge, holding } = charge;
     let admission = match begun {
         Some(Begun::Answered(admission)) => admission,
         begun => {
             let mut draw = match begun {
                 Some(Begun::Waits(draw)) => draw,
-                _ => holder.begin(start.clone(), charge),
+                _ => holder.begin(start.clone(), *charge),
             };
             let admission = match futures::poll!(&mut draw) {
                 Poll::Ready(admission) => admission,
@@ -533,7 +532,7 @@ async fn admitted(
     };
     match admission {
         Admission::Refused(floor) => {
-            Err(holder.refusal(floor, start, charge.get(), holding.clone()))
+            Err(holder.refusal(floor, start.clone(), charge.get(), holding.clone()))
         }
         admission => Ok(admission),
     }
@@ -572,13 +571,13 @@ pub enum Here {
 /// makes a module cycle.
 pub fn draw_here(
     drawing: Drawing<'_>,
-    read_pos: u64,
+    (within, read_pos): (&Position, u64),
     absorbing: Absorbing,
     excess: Option<Excess>,
 ) -> Here {
     let Drawing { holder, charge: charged, parks, begun, .. } = drawing;
     debug_assert!(begun.is_none(), "a draw begun twice");
-    if parks && holder.stand(Position::in_file(read_pos)) {
+    if parks && holder.stand(within.at(read_pos)) {
         return Here::Ends(None);
     }
     let Absorbing { held, start, rows } = absorbing;
@@ -587,7 +586,7 @@ pub fn draw_here(
         return Here::Met;
     };
     debug_assert!(excess.is_none_or(|excess| excess.offset == start), "a row's excess at its `(`");
-    let mut draw = holder.begin(Position::in_file(start), drawn.charge);
+    let mut draw = holder.begin(within.at(start), drawn.charge);
     // Polled where it was measured: pending, it is registered under its key,
     // and the runtime's poll, which follows, is the one that waits.
     match std::pin::Pin::new(&mut draw).poll(&mut Context::from_waker(Waker::noop())) {
@@ -1413,7 +1412,7 @@ impl ChunkedScanner {
         debug_assert!(self.begun.is_none(), "a draw begun twice");
         let Some(Ok((_, Some(absorbing)))) = &self.next else { return None };
         let (absorbing, excess) = (*absorbing, self.scanner.run_drawn());
-        match draw_here(drawing, self.read_pos, absorbing, excess) {
+        match draw_here(drawing, (self.scanner.within(), self.read_pos), absorbing, excess) {
             Here::Met => match self.next.take() {
                 Some(Ok((bytes, _))) => Some(bytes),
                 _ => unreachable!("a chunk read here is drawn for here"),
@@ -1438,7 +1437,8 @@ impl ChunkedScanner {
         absorbing: Absorbing,
     ) -> Result<()> {
         let drawing = drawing.begun(self.begun.take());
-        let (carry, at, excess) = (&mut self.carry, self.read_pos, self.scanner.run_drawn());
+        let (carry, excess) = (&mut self.carry, self.scanner.run_drawn());
+        let at = (self.scanner.within(), self.read_pos);
         draw_absorbed(carry, drawing, thread, at, bytes, absorbing, excess)
             .await
             .map_err(|e| e.in_run_of(|| self.scanner.run_table()))
@@ -1508,7 +1508,7 @@ impl ChunkedScanner {
     pub(super) fn hold_to_bound(&self, bytes: &[u8]) -> Result<()> {
         if self.carry.passes_bound(bytes, self.line_bound) {
             return Err(Error::LineTooLong {
-                offset: Position::in_file(self.scanner.held_from()),
+                offset: self.scanner.at(self.scanner.held_from()),
                 table: self.scanner.line_of(),
                 bound: self.line_bound,
             });
@@ -1580,8 +1580,8 @@ impl ChunkedScanner {
 
     /// Where its next chunk is read from: the position a reader stands at
     /// before that read ([`Holder::stand`]).
-    pub fn read_pos(&self) -> u64 {
-        self.read_pos
+    pub fn read_pos(&self) -> Position {
+        self.scanner.at(self.read_pos)
     }
 
     /// Whether the chunk last handed out ran to the end.
@@ -1602,7 +1602,7 @@ impl ChunkedScanner {
     /// those bytes; the `standard_conforming_strings` reached is kept.
     pub fn skip_to(&mut self, at: u64, line: FileLine) {
         let strings = self.scanner.standard_strings();
-        self.scanner = Scanner::resume(at, None, strings, line)
+        self.scanner = Scanner::resume(self.scanner.at(at), None, strings, line)
             .held_to(self.line_bound)
             .spaced(self.spacing)
             .chunked(self.chunk_size);

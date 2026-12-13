@@ -23,7 +23,7 @@ use pgdt_model::{
     ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier, union_census,
 };
 
-use super::partition::plan_partitions;
+use super::partition::{BlockSources, plan_partitions};
 use super::segment::Segment;
 use crate::Predicate;
 use crate::batch::{Factor, column_factor};
@@ -45,6 +45,8 @@ use crate::stream::note::{PlanNote, PlanNoteKind};
 /// (`docs/design/decisions.md`, "D35").
 #[derive(Clone)]
 pub(in crate::stream) struct ReplayPlan {
+    /// What each block, and so each piece of it, is read through.
+    pub(in crate::stream) sources: BlockSources,
     /// The chunk every piece of the replay reads with.
     pub(in crate::stream) read: ReadOptions,
     pub(in crate::stream) query_options: QueryOptions,
@@ -90,13 +92,16 @@ pub(in crate::stream) struct ReplayPlan {
 }
 
 impl ReplayPlan {
-    /// The plan for replaying `matches`: the table's columns
-    /// ([`TableColumns::settle`]), and every one of its blocks resolved
-    /// against them and the DDL before any sub-stream exists — or the table's
-    /// refusal, or else the first refusing block's ([`plan_blocks`]), or else,
-    /// under the refuse mode, its first materialized column holding a value
-    /// the query cannot hold ([`materialized_unrepresentable`]).
+    /// The plan for replaying `matches` of the dump `file` reads: what each
+    /// is read through, the table's columns ([`TableColumns::settle`]), and
+    /// every one of its blocks resolved against them and the DDL before any
+    /// sub-stream exists — or the table's refusal, or else the first refusing
+    /// block's ([`plan_blocks`]), or else, under the refuse mode, its first
+    /// materialized column holding a value the query cannot hold
+    /// ([`materialized_unrepresentable`]).
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::stream) fn new(
+        file: &Arc<dyn ByteRangeSource>,
         read: ReadOptions,
         query_options: QueryOptions,
         parallelism: Parallelism,
@@ -126,6 +131,7 @@ impl ReplayPlan {
                 database.as_deref(),
             );
         Ok(Self {
+            sources: BlockSources::new(file, matches),
             read,
             query_options,
             parallelism,
@@ -1043,7 +1049,7 @@ pub(in crate::stream) struct PlannedReplay {
 /// [`Table::plan`](crate::Table::plan) plans.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::stream) fn plan_replay(
-    source: &dyn ByteRangeSource,
+    file: &Arc<dyn ByteRangeSource>,
     database: Option<String>,
     table: &str,
     matches: &[Block],
@@ -1052,14 +1058,22 @@ pub(in crate::stream) fn plan_replay(
     query_options: QueryOptions,
     parallelism: Parallelism,
 ) -> Result<PlannedReplay> {
-    let mut plan =
-        ReplayPlan::new(read, query_options, parallelism, database, table, matches, metadata)?;
+    let mut plan = ReplayPlan::new(
+        file,
+        read,
+        query_options,
+        parallelism,
+        database,
+        table,
+        matches,
+        metadata,
+    )?;
     // What an instrumented binary reports of the plan (`long-line-resident`'s
     // legs read it there rather than restating it).
     #[cfg(feature = "introspect")]
     pgdt_core::internal::factor_planned(plan.factor().map(Factor::parts));
     let (groups, mut plan_notes, span, advice) = plan_partitions(
-        source,
+        &plan.sources,
         matches,
         &plan.kept,
         plan.parallelism,

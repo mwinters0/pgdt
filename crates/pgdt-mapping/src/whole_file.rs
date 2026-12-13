@@ -271,7 +271,7 @@ pub async fn map_file(
     let width = Width::of(arrangement);
     let ctx = PassContext {
         read: ReadContext {
-            source: source.as_ref(),
+            source: &source,
             scan: ScanOptions { read, parallelism: arrangement.parallelism() },
             ledger: arrangement.ledger(),
             cancel,

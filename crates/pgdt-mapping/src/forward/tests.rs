@@ -157,7 +157,7 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
     let (cancel, width) = (CancellationToken::new(), Width::fixed());
     let ctx = PassContext {
         read: ReadContext {
-            source: opened.source.as_ref(),
+            source: &opened.source,
             scan,
             ledger,
             cancel: &cancel,

@@ -47,7 +47,7 @@ fn nested_verdict(
     resolve_term(&p, 0, &nested_column(declared, types), &Position::in_file(0))?.eval(
         RawRow::unchecked(field.as_bytes()),
         &mut RowSplit::default(),
-        "public.t",
+        &public_t(),
         0,
     )
 }
@@ -349,7 +349,7 @@ fn an_integer_literal_past_its_width_is_not_refused_in_datafusion_semantics() {
         )
         .unwrap();
         let truth = term
-            .eval(RawRow::unchecked(b"32767"), &mut RowSplit::default(), "public.t", 0)
+            .eval(RawRow::unchecked(b"32767"), &mut RowSplit::default(), &public_t(), 0)
             .unwrap();
         assert_eq!(truth, Truth::False, "{}", op.symbol());
     }
@@ -2003,13 +2003,13 @@ fn a_column_with_no_comparison_answers_equality_and_says_when_that_is_a_guess() 
     assert_eq!(note.divergence, ComparisonDivergence::UnmodelledType);
     assert!(note.message().contains("`box` compares areas"), "{}", note.message());
     assert!(
-        term.eval(RawRow::unchecked(b"(1,1),(0,0)"), &mut RowSplit::default(), "public.t", 0)
+        term.eval(RawRow::unchecked(b"(1,1),(0,0)"), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
             .is_true()
     );
     assert!(
         !term
-            .eval(RawRow::unchecked(b"(3,3),(2,2)"), &mut RowSplit::default(), "public.t", 0)
+            .eval(RawRow::unchecked(b"(3,3),(2,2)"), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
             .is_true()
     );
@@ -2077,14 +2077,14 @@ fn a_nested_uncomparable_position_announces_under_equality() {
         )
         .unwrap();
         assert!(
-            term.eval(RawRow::unchecked(b"{1,2}"), &mut RowSplit::default(), "public.t", 0)
+            term.eval(RawRow::unchecked(b"{1,2}"), &mut RowSplit::default(), &public_t(), 0)
                 .unwrap()
                 .is_true(),
             "{declared}"
         );
         assert!(
             !term
-                .eval(RawRow::unchecked(b"{1,3}"), &mut RowSplit::default(), "public.t", 0)
+                .eval(RawRow::unchecked(b"{1,3}"), &mut RowSplit::default(), &public_t(), 0)
                 .unwrap()
                 .is_true(),
             "{declared}"
@@ -2177,13 +2177,13 @@ fn a_non_deterministic_collation_announces_under_equality_and_ordering() {
             .unwrap();
     assert!(only_note(&term).is_some());
     assert!(
-        term.eval(RawRow::unchecked(b"a"), &mut RowSplit::default(), "public.t", 0)
+        term.eval(RawRow::unchecked(b"a"), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
             .is_true()
     );
     assert!(
         !term
-            .eval(RawRow::unchecked(b"A"), &mut RowSplit::default(), "public.t", 0)
+            .eval(RawRow::unchecked(b"A"), &mut RowSplit::default(), &public_t(), 0)
             .unwrap()
             .is_true()
     );
@@ -2763,7 +2763,7 @@ mod oracle {
         };
         let announced = !term.comparison_notes().is_empty();
         let got = term
-            .eval(RawRow::unchecked(&escape_field(field)), &mut RowSplit::default(), "public.t", 0)
+            .eval(RawRow::unchecked(&escape_field(field)), &mut RowSplit::default(), &public_t(), 0)
             .map_err(|e| e.to_string());
         (got, announced)
     }
@@ -3747,7 +3747,7 @@ mod oracle {
                             let Ok(got) = term.eval(
                                 RawRow::unchecked(&escape_field(Some(field))),
                                 &mut RowSplit::default(),
-                                "public.t",
+                                &public_t(),
                                 0,
                             ) else {
                                 continue;
@@ -4055,7 +4055,7 @@ mod oracle {
                                     true,
                                     RawRow::unchecked(&escape_field(*v)),
                                     &mut RowSplit::default(),
-                                    "public.t",
+                                    &public_t(),
                                     0,
                                 )
                                 .unwrap_or_else(|e| {

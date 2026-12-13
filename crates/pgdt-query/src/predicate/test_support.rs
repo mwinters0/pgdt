@@ -8,6 +8,7 @@ use super::resolve::{
 };
 use super::truths::TruthSet;
 use super::*;
+use crate::batch::RowsOf;
 use pgdt_codec::compare::comparison_for;
 use pgdt_codec::compare::{CompareKind, ComparisonPlan, ComparisonSemantics};
 use pgdt_codec::internal::{Equality, Spellings, column_of, scalar_read, schema_of};
@@ -189,6 +190,11 @@ pub(super) fn order_predicate(op: Comparing, value: &str) -> Predicate {
     Predicate { column: "v".into(), op: op(value.into()) }
 }
 
+/// The block every row below is said to be of.
+pub(super) fn public_t() -> RowsOf {
+    RowsOf { table: "public.t".into(), header: Position::in_file(0) }
+}
+
 /// Resolve `op value` against a one-column schema and evaluate it over a
 /// single-field row holding `field`.
 pub(super) fn ordered(
@@ -201,7 +207,7 @@ pub(super) fn ordered(
     let p = order_predicate(op, value);
     let term = resolve_term(&p, 0, &one_column(declared, data_type), &Position::in_file(0))?;
     Ok(term
-        .eval(RawRow::unchecked(field.as_bytes()), &mut RowSplit::default(), "public.t", 0)?
+        .eval(RawRow::unchecked(field.as_bytes()), &mut RowSplit::default(), &public_t(), 0)?
         .is_true())
 }
 
@@ -233,7 +239,7 @@ pub(super) fn leaf(want: Truth) -> ResolvedExpr {
 }
 
 pub(super) fn exact(expr: &ResolvedExpr) -> Truth {
-    expr.eval(true, RawRow::unchecked(THREE_VALUED_ROW), &mut RowSplit::default(), "public.t", 0)
+    expr.eval(true, RawRow::unchecked(THREE_VALUED_ROW), &mut RowSplit::default(), &public_t(), 0)
         .unwrap()
 }
 
@@ -301,5 +307,5 @@ pub(super) fn membership(
 
 /// A tree's exact value over `row`, as a `Not` above it asks for it.
 pub(super) fn exact_over(expr: &ResolvedExpr, row: &[u8]) -> Result<Truth> {
-    expr.eval(true, RawRow::unchecked(row), &mut RowSplit::default(), "public.t", 0)
+    expr.eval(true, RawRow::unchecked(row), &mut RowSplit::default(), &public_t(), 0)
 }

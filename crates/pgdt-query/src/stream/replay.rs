@@ -29,6 +29,7 @@ use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::internal::ReaderThread;
 use pgdt_io::{Admission, BlockingRead, ByteRangeSource, Holder, Ledger};
 use pgdt_mapping::internal::open_run;
+use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockId, Construct, FileLine, RowSyntax, StandardStrings};
 
 use self::dynamic::{DynamicRead, Skip};
@@ -37,7 +38,7 @@ use self::segment::{Segment, SegmentEntry, first_row_start};
 use super::note::EarlyStop;
 use super::resume::{InCopyResume, ResumeToken};
 use super::table::StreamShared;
-use crate::batch::{RetainedChunks, RowBatcher};
+use crate::batch::{RetainedChunks, RowBatcher, RowsOf};
 use crate::predicate::ResolvedExpr;
 use crate::prune::SortedStop;
 
@@ -106,8 +107,7 @@ const UNNUMBERED: FileLine = FileLine::FIRST;
 // copies charges one holding none (UF5's rejections). **(c) unowned**;
 // promoted by UF5's fix landing or a phase taking up `pgdt sql`'s resident.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn replay<'a>(
-    source: &'a dyn ByteRangeSource,
+pub(super) fn replay(
     plan: Arc<ReplayPlan>,
     ledger: Ledger,
     max_rows: usize,
@@ -116,7 +116,7 @@ pub(super) fn replay<'a>(
     resume: Option<ResumeToken>,
     fingerprint: u64,
     dynamic: Option<DynamicRead>,
-) -> impl Stream<Item = Result<RecordBatch>> + Send + 'a {
+) -> impl Stream<Item = Result<RecordBatch>> + Send {
     try_stream! {
         let read = plan.read;
         let semantics = plan.query_options.semantics;
@@ -130,11 +130,15 @@ pub(super) fn replay<'a>(
         // until it flushes or its reader parks, so this loop can never be the
         // task that frees one it waits on. Stated rather than left to the
         // default, so whatever the mapping pass granted is un-stated on the
-        // same source.
-        announce_read_loop(source, read, plan.parallelism);
-        // And the replay's ledger, whose floor a source sizing its decode as
-        // it reads checks it against (`docs/design/decisions.md`, "D289").
-        source.hint_floor(ledger.run_floor());
+        // same source. And the replay's ledger, whose floor a source sizing
+        // its decode as it reads checks it against
+        // (`docs/design/decisions.md`, "D289").
+        let floor = ledger.run_floor();
+        let announce = |source: &dyn ByteRangeSource| {
+            announce_read_loop(source, read, plan.parallelism);
+            source.hint_floor(floor.clone());
+        };
+        announce(plan.sources.file().as_ref());
 
         let mut emits =
             Emits::new(&shared, resume.as_ref().map_or(0, |t| t.rows_emitted), fingerprint);
@@ -179,10 +183,11 @@ pub(super) fn replay<'a>(
             }
         }
 
-        // This sub-stream's thread, asked for its source's read as it starts,
-        // and what its scan holds, carried there with each job
-        // (`docs/design/decisions.md`, "D281").
-        let thread = ReaderThread::new(source, "a replay's reader");
+        // This sub-stream's thread, asked for its source's read as it starts
+        // and as it goes on to a block lying in another, and what its scan
+        // holds, carried there with each job (`docs/design/decisions.md`,
+        // "D281", "D299").
+        let mut thread = ReaderThread::new(plan.sources.file().as_ref(), "a replay's reader");
         let mut state = Box::new(Replaying {
             plan: Arc::clone(&plan),
             max_rows,
@@ -203,6 +208,10 @@ pub(super) fn replay<'a>(
             let seg_limit = segment.limit;
             let seg_end = address.end_offset;
             let block_database = plan.database.clone();
+            let source = plan.sources.of(&id).as_ref();
+            if thread.reads(source) {
+                announce(source);
+            }
             if let Some(dynamic) = state.dynamic.as_mut() {
                 dynamic.enter((header, &address), &plan);
             }
@@ -227,14 +236,14 @@ pub(super) fn replay<'a>(
                             RowSyntax::Insert { strings } => strings,
                             RowSyntax::Copy => COPY_ONLY,
                         };
-                        Scanner::resume(address.header_offset, None, strings, address.line)
+                        Scanner::resume(address.header(), None, strings, address.line)
                     }
                     // Inside an `INSERT` run, at a checkpoint: its
                     // statement's head read first, the table declared as the
                     // pass that mapped it declared it, and the run's tuples
                     // counted on from the checkpoint's row.
                     SegmentEntry::Checkpoint(checkpoint) => {
-                        let from = address.data_offset + checkpoint.statement;
+                        let from = address.header().at(address.data_offset + checkpoint.statement);
                         let head = read_exactly(source, from, checkpoint.head).await?;
                         let declared = open_run(
                             &header.qualified_name(),
@@ -294,7 +303,7 @@ pub(super) fn replay<'a>(
                             max_rows,
                         )?);
                         let in_copy = Some((address.header_offset, 0));
-                        Scanner::resume(row_start, in_copy, COPY_ONLY, UNNUMBERED)
+                        Scanner::resume(address.header().at(row_start), in_copy, COPY_ONLY, UNNUMBERED)
                     }
                 },
             };
@@ -362,6 +371,7 @@ pub(super) fn replay<'a>(
                         Scanned::Emit(flushed, after) => {
                             yield emits.publish(*flushed, &mut state.holder);
                             if let Some(line) = after.hold {
+                                let line = (address.header().at(line.0), line.1);
                                 hold_again(&mut state.holder, line).await?;
                             }
                             job = Job::Resume(after.then);
@@ -699,13 +709,10 @@ impl Replaying {
                     let tail = Step::Tail { counted, at_row };
                     match event {
                         Event::CopyStart(start) => {
+                            let at = address.header().at(start.header_offset);
                             let opened = activate(
-                                start.id(),
-                                (
-                                    start.header,
-                                    Position::in_file(start.header_offset),
-                                    RowSyntax::Copy,
-                                ),
+                                BlockId::at_header(at.clone()),
+                                (start.header, at, RowSyntax::Copy),
                                 plan.database.clone(),
                                 plan,
                                 max_rows,
@@ -754,7 +761,7 @@ impl Replaying {
                             let keep = open.filter.matches(
                                 raw,
                                 split,
-                                open.batcher.table(),
+                                open.batcher.block(),
                                 row.offset,
                             )?;
                             // A kept row a dynamic filter's state rejects is
@@ -762,7 +769,7 @@ impl Replaying {
                             // (`DynamicRead::rejects`).
                             let rejected = keep
                                 && dynamic.as_ref().is_some_and(|dynamic| {
-                                    dynamic.rejects(raw, split, open.batcher.table(), row.offset)
+                                    dynamic.rejects(raw, split, open.batcher.block(), row.offset)
                                 });
                             // A row a filter keeps makes every term of its
                             // stop `True`, so the static stop is asked only of
@@ -815,7 +822,7 @@ impl Replaying {
                         // block's width as a held row's are.
                         Event::StreamedRow(row) => {
                             if let Some(open) = active.as_mut()
-                                && open.filter.matches_unread(open.batcher.table(), row.offset)?
+                                && open.filter.matches_unread(open.batcher.block(), row.offset)?
                             {
                                 open.batcher.push_counted_row(row.offset, row.fields, row.len)?;
                             }
@@ -915,11 +922,11 @@ impl Replaying {
                                 break 'tuple Step::Next;
                             }
                             let raw = RawRow::unchecked(row.raw);
-                            let table = open.batcher.table();
-                            let keep = open.filter.matches(raw, split, table, tuple.offset)?;
+                            let block = open.batcher.block();
+                            let keep = open.filter.matches(raw, split, block, tuple.offset)?;
                             let rejected = keep
                                 && dynamic.as_ref().is_some_and(|dynamic| {
-                                    dynamic.rejects(raw, split, table, tuple.offset)
+                                    dynamic.rejects(raw, split, block, tuple.offset)
                                 });
                             // As a `COPY` row's stops are asked, above.
                             let dynamic_stop = dynamic.as_ref().and_then(DynamicRead::stop);
@@ -1138,7 +1145,7 @@ impl Replaying {
         }
         Next::Read(match active.as_mut() {
             Some(open) if !open.batcher.is_empty() => holder
-                .stand(Position::in_file(reading.chunked.read_pos()))
+                .stand(reading.chunked.read_pos())
                 .then(|| open.batcher.own_views(&mut reading.chunks)),
             _ => Some(0),
         })
@@ -1254,7 +1261,7 @@ impl RefusedField {
             declared_type: declared.unwrap_or_default().into_boxed_str(),
             line: line.get(),
             tuple: self.tuple,
-            field_offset: Position::in_file(self.field_offset),
+            field_offset: active.header_offset.at(self.field_offset),
             value: self.value,
         }
     }
@@ -1285,8 +1292,7 @@ fn draining(active: Option<&Active>) -> bool {
 /// whose row the batch held (`docs/design/decisions.md`, "D159"), or a run's
 /// rows ("D191") — waiting where an earlier line holds the room, and refused
 /// past the ledger's floor.
-async fn hold_again(holder: &mut Holder, (start, charge): (u64, NonZeroU64)) -> Result<()> {
-    let start = Position::in_file(start);
+async fn hold_again(holder: &mut Holder, (start, charge): (Position, NonZeroU64)) -> Result<()> {
     loop {
         match holder.draw(start.clone(), charge).await {
             Admission::Held => return Ok(()),
@@ -1299,17 +1305,17 @@ async fn hold_again(holder: &mut Holder, (start, charge): (u64, NonZeroU64)) -> 
     }
 }
 
-/// `len` bytes of `source` from `offset`, read whole: a run's checkpoint's
+/// `len` bytes of `source` from `from`, read whole: a run's checkpoint's
 /// statement head, which the map recorded, so a source short of it no
 /// longer holds the run it mapped.
-async fn read_exactly(source: &dyn ByteRangeSource, offset: u64, len: u64) -> Result<Vec<u8>> {
+async fn read_exactly(source: &dyn ByteRangeSource, from: Position, len: u64) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
     while (bytes.len() as u64) < len {
-        let at = offset + bytes.len() as u64;
+        let at = from.offset() + bytes.len() as u64;
         let want = usize::try_from(len - bytes.len() as u64).unwrap_or(usize::MAX);
         let read = source.read_range(at, want).await?;
         if read.is_empty() {
-            return Err(moved(Position::in_file(offset)));
+            return Err(moved(from));
         }
         bytes.extend_from_slice(&read);
     }
@@ -1404,7 +1410,7 @@ fn activate(
     };
     let batcher = RowBatcher::new(
         &block.resolved,
-        (header.qualified_name(), header_offset.clone()),
+        RowsOf { table: header.qualified_name(), header: header_offset.clone() },
         plan.query_options.clone(),
         max_rows,
         plan.read.chunk(),
@@ -1435,7 +1441,7 @@ fn resume_state(
     max_rows: usize,
 ) -> Result<(Scanner, Option<Active>)> {
     let scanner = Scanner::resume(
-        token.offset.offset(),
+        token.offset.clone(),
         token.in_copy.as_ref().map(|ic| (ic.header_offset.offset(), ic.rows_in_block)),
         COPY_ONLY,
         UNNUMBERED,
@@ -1486,9 +1492,9 @@ impl Emits {
         let Flushed { batch, begins_at, offset, in_copy } = flushed;
         holder.release();
         self.rows_emitted += batch.num_rows() as u64;
-        *self.batch_position.lock().unwrap() = Position::in_file(begins_at);
+        *self.batch_position.lock().unwrap() = begins_at;
         *self.position.lock().unwrap() = ResumeToken {
-            offset: Position::in_file(offset),
+            offset,
             rows_emitted: self.rows_emitted,
             query_fingerprint: self.fingerprint,
             generation: 0,
@@ -1506,8 +1512,8 @@ impl Emits {
 /// dynamic filter's skip ends it.
 struct Flushed {
     batch: RecordBatch,
-    begins_at: u64,
-    offset: u64,
+    begins_at: Position,
+    offset: Position,
     in_copy: Option<InCopyResume>,
 }
 
@@ -1520,7 +1526,8 @@ fn flush(
     offset: u64,
     in_copy: Option<InCopyResume>,
 ) -> Result<Box<Flushed>> {
-    let begins_at = open.batcher.batch_start().unwrap_or(offset);
+    let begins_at = open.header_offset.at(open.batcher.batch_start().unwrap_or(offset));
+    let offset = open.header_offset.at(offset);
     let batch = open.batcher.flush()?;
     chunks.invalidate_block_cache();
     Ok(Box::new(Flushed { batch, begins_at, offset, in_copy }))

@@ -269,7 +269,7 @@ pub(crate) fn table_reader_charge(
     Ok(reader_charge(&planned, blocks, query_options, metadata, database, chunk))
 }
 
-/// **The span each reader of a replay of `blocks` from `source` holds
+/// **The span each reader of a replay of `blocks` from `file` holds
 /// through its batch beside its charge**, each piece read `chunk` bytes at a
 /// time ([`Table::span_charge`](crate::Table::span_charge)): the stated
 /// `max_source_span`, its floor the chunk or the span where stated below it,
@@ -277,12 +277,12 @@ pub(crate) fn table_reader_charge(
 /// advice retains by the partition or no span was stated
 /// (`docs/design/decisions.md`, "D84"). No byte of the dump is read.
 pub(crate) fn table_span_charge(
-    source: &dyn ByteRangeSource,
+    file: &Arc<dyn ByteRangeSource>,
     blocks: &[Block],
     query_options: &QueryOptions,
     chunk: usize,
 ) -> BatchSpan {
-    span_term(source, blocks, query_options.max_source_span, chunk)
+    span_term(file, blocks, query_options.max_source_span, chunk)
 }
 
 /// Blocking [`Iterator`] wrapper over a [`TableStream`], for sync callers

@@ -48,7 +48,7 @@ impl FieldCount for Infinities {
 /// counting it `columns` wide as the serial pass does here, and nothing at
 /// the metadata level, `None`.
 fn recorder(columns: Option<usize>, data_offset: u64) -> Recorder {
-    let recorder = Recorder::new(data_offset, FileLine::FIRST);
+    let recorder = Recorder::new(Position::in_file(data_offset), FileLine::FIRST);
     match columns {
         Some(width) => recorder.with_census(width, Infinities::new()),
         None => recorder,
@@ -371,7 +371,7 @@ fn a_cut_inside_a_row_whose_tail_is_a_backslash_dot_is_resynced_past() {
 /// What a pass over a file of `size` bytes reads `source` under: `options`,
 /// `ledger` and `cancel`.
 fn reads<'a>(
-    source: &'a dyn ByteRangeSource,
+    source: &'a Arc<dyn ByteRangeSource>,
     options: &ScanOptions,
     ledger: &'a Ledger,
     cancel: &'a CancellationToken,
@@ -389,8 +389,8 @@ static FIXED: width::Width = width::Width::fixed();
 /// bytes, read under `options` and `cancel` with no ledger limit, censused
 /// `columns` wide where they are stated ([`recorder`]) and observed by
 /// nobody.
-async fn region(
-    source: &dyn ByteRangeSource,
+async fn region<S: ByteRangeSource + 'static>(
+    source: &Arc<S>,
     options: &ScanOptions,
     cancel: &CancellationToken,
     header_offset: u64,
@@ -404,8 +404,8 @@ async fn region(
 }
 
 /// [`region`], and the census its recorder recorded.
-async fn region_recorded(
-    source: &dyn ByteRangeSource,
+async fn region_recorded<S: ByteRangeSource + 'static>(
+    source: &Arc<S>,
     options: &ScanOptions,
     cancel: &CancellationToken,
     header_offset: u64,
@@ -414,9 +414,11 @@ async fn region_recorded(
     size: u64,
 ) -> Result<(RegionOutcome, Option<BlockCensus>)> {
     let ledger = Ledger::unlimited();
-    let ctx = reads(source, options, &ledger, cancel, size);
+    let file: Arc<dyn ByteRangeSource> = source.clone();
+    let ctx = reads(&file, options, &ledger, cancel, size);
     let mut recorder = recorder(columns, data_offset);
-    let region = Region { table: "public.t", header_offset, data_offset, recorder: &mut recorder };
+    let header = Position::in_file(header_offset);
+    let region = Region { table: "public.t", header, data_offset, recorder: &mut recorder };
     let outcome = scan_region(&ctx, region).await?;
     Ok((outcome, census_of(recorder)))
 }
@@ -462,7 +464,7 @@ async fn a_scheduled_region_answers_what_the_serial_scanner_answers() {
         let file = std::fs::read(&path).unwrap();
         let size = file.len() as u64;
         let blocks = reference(&file);
-        let source = LocalFileSource::open(&path).unwrap();
+        let source = Arc::new(LocalFileSource::open(&path).unwrap());
         for block in &blocks {
             for jobs in [2usize, 3, 8] {
                 let options = scheduled(&source, jobs);
@@ -622,7 +624,7 @@ async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same(
         let size = file.len() as u64;
         let seating = Arc::new(std::sync::Mutex::new(Seating::default()));
         let inner = LocalFileSource::open(&path).unwrap();
-        let source = ShortPool { inner, seating: Arc::clone(&seating) };
+        let source = Arc::new(ShortPool { inner, seating: Arc::clone(&seating) });
         for block in reference(&file) {
             let options = scheduled(&source.inner, 8);
             let (got, census) = region_recorded(
@@ -782,6 +784,7 @@ async fn no_read_a_worker_makes_exceeds_the_chunk_size() {
     let open = || LocalFileSource::open(&path).unwrap();
     let mut scheduled_blocks = 0usize;
     for source in [Recording::new(open(), None), Recording::new(open(), None).declining()] {
+        let source = Arc::new(source);
         for block in &blocks {
             for jobs in [2usize, 3, 8] {
                 source.reads.lock().unwrap().clear();
@@ -839,7 +842,7 @@ async fn no_read_a_worker_makes_exceeds_the_stated_unit() {
     let size = file.len() as u64;
     let blocks = reference(&file);
     let inner = LocalFileSource::open(&path).unwrap();
-    let source = Recording::new(inner, Some(UNIT));
+    let source = Arc::new(Recording::new(inner, Some(UNIT)));
     let mut scheduled_blocks = 0usize;
     let mut wide_pieces = 0usize;
     for block in &blocks {
@@ -894,7 +897,7 @@ async fn a_region_too_small_to_cut_is_left_to_the_serial_scanner() {
     let file = std::fs::read(&path).unwrap();
     let size = file.len() as u64;
     let block = &reference(&file)[0];
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = Arc::new(LocalFileSource::open(&path).unwrap());
 
     let serial = scheduled(&source, 1);
     assert!(serial.parallelism.is_serial(), "one job is the serial value, not a Workers of 1");
@@ -938,7 +941,7 @@ async fn a_cancelled_region_closes_nothing_and_raises_nothing() {
     let file = std::fs::read(&path).unwrap();
     let size = file.len() as u64;
     let block = &reference(&file)[0];
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = Arc::new(LocalFileSource::open(&path).unwrap());
     let options = scheduled(&source, 4);
     let got = region(
         &source,
@@ -964,7 +967,7 @@ async fn a_budget_affording_fewer_readers_than_asked_for_answers_a_shortfall() {
     let file = std::fs::read(&path).unwrap();
     let size = file.len() as u64;
     let block = &reference(&file)[0];
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = Arc::new(LocalFileSource::open(&path).unwrap());
     source.hint_read_size(8);
     // `scheduled` announces an 8-byte chunk, so a reader is billed 8 bytes,
     // and a 16-byte budget buys two readers where four were asked for.
@@ -1003,14 +1006,15 @@ async fn a_budget_affording_fewer_readers_than_asked_for_answers_a_shortfall() {
 #[test]
 fn a_probed_pass_reports_the_ceiling_its_cut_seats() {
     let path = fixture(16, "types", "default");
-    let file = std::fs::read(&path).unwrap();
-    let size = file.len() as u64;
-    let block = &reference(&file)[0];
-    let source = LocalFileSource::open(&path).unwrap();
+    let text = std::fs::read(&path).unwrap();
+    let size = text.len() as u64;
+    let block = &reference(&text)[0];
+    let source = Arc::new(LocalFileSource::open(&path).unwrap());
+    let file: Arc<dyn ByteRangeSource> = source.clone();
     let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
     let probed = width::Width::probed();
     let report = |options: &ScanOptions| {
-        let ctx = ReadContext { width: &probed, ..reads(&source, options, &ledger, &cancel, size) };
+        let ctx = ReadContext { width: &probed, ..reads(&file, options, &ledger, &cancel, size) };
         arrange(&ctx, block.data_offset)
     };
 
@@ -1031,7 +1035,7 @@ fn a_probed_pass_reports_the_ceiling_its_cut_seats() {
 
     // A fixed pass says no ceiling at the same cut.
     let options = scheduled(&source, 4);
-    let (_, got) = arrange(&reads(&source, &options, &ledger, &cancel, size), block.data_offset);
+    let (_, got) = arrange(&reads(&file, &options, &ledger, &cancel, size), block.data_offset);
     assert_eq!(got, ArrangementReport::default());
 }
 
@@ -1046,7 +1050,7 @@ async fn an_arrangement_that_delivers_what_was_asked_answers_no_shortfall() {
     let file = std::fs::read(&path).unwrap();
     let size = file.len() as u64;
     let block = &reference(&file)[0];
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = Arc::new(LocalFileSource::open(&path).unwrap());
 
     let serial = scheduled(&source, 1);
     let got = region(
@@ -1100,7 +1104,7 @@ async fn a_block_the_file_ends_inside_is_unterminated() {
     let path = dir.path().join("truncated.sql");
     std::fs::write(&path, &file).unwrap();
 
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = Arc::new(LocalFileSource::open(&path).unwrap());
     let options = scheduled(&source, 4);
     let err = region(
         &source,
@@ -1132,7 +1136,7 @@ async fn a_row_longer_than_a_tail_read_is_still_one_row() {
     let block = &reference(&file)[0];
     assert_eq!(block.interior.end.row_count, 3);
 
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = Arc::new(LocalFileSource::open(&path).unwrap());
     for jobs in [2usize, 4, 8] {
         let options = scheduled(&source, jobs);
         let (got, census) = region_recorded(
@@ -1190,20 +1194,16 @@ fn assert_read_once(reads: &[(u64, usize)], from: u64, chunk: usize) {
 #[tokio::test]
 async fn a_worker_reads_a_line_longer_than_a_read_once() {
     let dir = tempfile::tempdir().unwrap();
-    let (file, data_offset, source) = long_line(dir.path());
+    let (text, data_offset, source) = long_line(dir.path());
+    let source = Arc::new(source);
+    let file: Arc<dyn ByteRangeSource> = source.clone();
     let options = scheduled(&source.inner, 2);
     let (scans, _) = scan_partition(
-        &reads(
-            &source,
-            &options,
-            &Ledger::unlimited(),
-            &CancellationToken::new(),
-            file.len() as u64,
-        ),
+        &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
         PartitionRead::Chunked,
         PieceEntry::RowStart,
-        data_offset..data_offset + 16,
-        file.len() as u64,
+        (&Position::in_file(0), data_offset..data_offset + 16),
+        text.len() as u64,
         recorder(Some(1), data_offset).piece(),
     )
     .await
@@ -1225,22 +1225,18 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
 #[tokio::test]
 async fn a_piece_inside_a_line_reads_its_own_range_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let (file, data_offset, source) = long_line(dir.path());
+    let (text, data_offset, source) = long_line(dir.path());
+    let source = Arc::new(source);
+    let file: Arc<dyn ByteRangeSource> = source.clone();
     let options = scheduled(&source.inner, 2);
     let start = data_offset + 2 + 64;
     let limit = start + 64;
     let (scans, _) = scan_partition(
-        &reads(
-            &source,
-            &options,
-            &Ledger::unlimited(),
-            &CancellationToken::new(),
-            file.len() as u64,
-        ),
+        &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
         PartitionRead::Chunked,
         PieceEntry::Resync,
-        start..limit,
-        file.len() as u64,
+        (&Position::in_file(0), start..limit),
+        text.len() as u64,
         recorder(Some(1), data_offset).piece(),
     )
     .await
@@ -1258,32 +1254,39 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
 /// refused at its start a byte under it, a read whole past the bound read in
 /// reads of it, the table left to the region that knows it
 /// ([`Error::in_copy_of`]), whether the piece measures it on its own thread
-/// or on the runtime.
+/// or on the runtime, and wherever its block lies, the start it names being
+/// in the entry its block's header is in (`docs/design/decisions.md`,
+/// "D298").
 #[tokio::test]
 async fn a_worker_holds_a_line_to_the_bound_exactly() {
     let dir = tempfile::tempdir().unwrap();
-    let (file, data_offset, source) = long_line(dir.path());
+    let (text, data_offset, source) = long_line(dir.path());
     let declining = long_line(dir.path()).2.declining();
     let row = (LONG + 1) as u64;
     let end = data_offset + 2 + row + 2;
+    let entry =
+        pgdt_core::EntryName { place: 2, dump_id: 9, kind: "TABLE DATA".into(), table: None };
+    let header = Position::in_entry(Arc::new(entry), 0);
     let reads_of = [PartitionRead::Chunked, PartitionRead::Whole { unit: 1 << 20 }];
-    for (source, read) in [&source, &declining].into_iter().flat_map(|s| reads_of.map(|r| (s, r))) {
+    let sources = [Arc::new(source), Arc::new(declining)];
+    for (source, read) in sources.iter().flat_map(|s| reads_of.map(|r| (s, r))) {
+        let file: Arc<dyn ByteRangeSource> = source.clone();
         for (bound, refused) in [(LONG + 1, false), (LONG, true)] {
             let mut options = scheduled(&source.inner, 2);
             options.read = with_line_bound(options.read, bound);
             source.reads.lock().unwrap().clear();
             let scanned = scan_partition(
                 &reads(
-                    source,
+                    &file,
                     &options,
                     &Ledger::unlimited(),
                     &CancellationToken::new(),
-                    file.len() as u64,
+                    text.len() as u64,
                 ),
                 read,
                 PieceEntry::RowStart,
-                data_offset..end,
-                file.len() as u64,
+                (&header, data_offset..end),
+                text.len() as u64,
                 recorder(Some(1), data_offset).piece(),
             )
             .await
@@ -1291,7 +1294,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
             match (scanned, refused) {
                 (Ok(rows), false) => assert_eq!(rows, 3, "{read:?} at {bound}"),
                 (Err(Error::LineTooLong { offset, table: None, bound: b }), true) if b == bound => {
-                    assert_eq!(offset, Position::in_file(data_offset + 2), "{read:?} at {bound}");
+                    assert_eq!(offset, header.at(data_offset + 2), "{read:?} at {bound}");
                 }
                 (other, _) => panic!("{read:?} at {bound}: {other:?}"),
             }
@@ -1374,6 +1377,8 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
         Recording::new(open_local(&path), None),
         Recording::new(open_local(&path), None).declining(),
     ] {
+        let source = Arc::new(source);
+        let file: Arc<dyn ByteRangeSource> = source.clone();
         let options = scheduled(&source.inner, 2);
         let scanned = Arc::new(ScannedOn {
             tested: vec![(0, Kept::Whole)],
@@ -1381,10 +1386,11 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
         });
         let columns = block.columns.expect("a block with a column");
         let counter: Arc<dyn FieldCount> = Arc::clone(&scanned) as Arc<dyn FieldCount>;
-        let whole = Recorder::new(block.data_offset, FileLine::FIRST).with_census(columns, counter);
+        let whole = Recorder::new(Position::in_file(block.data_offset), FileLine::FIRST)
+            .with_census(columns, counter);
         let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
-        let ctx = reads(&source, &options, &ledger, &cancel, size);
-        let range = block.data_offset..block.end_offset;
+        let ctx = reads(&file, &options, &ledger, &cancel, size);
+        let range = (&Position::in_file(0), block.data_offset..block.end_offset);
         let piece = scan_partition(
             &ctx,
             PartitionRead::Chunked,
@@ -1443,7 +1449,11 @@ fn opened_run(
                 Event::RunStart(start) => {
                     chunk.declare_run(None);
                     let entry = chunk.scanner().run_entry().expect("a run's start opens it");
-                    opened = Some(((*start).clone(), entry, crate::open::OpenRun::new(&start)));
+                    opened = Some((
+                        (*start).clone(),
+                        entry,
+                        crate::open::OpenRun::new(&start, &Position::in_file(0)),
+                    ));
                 }
                 Event::RunTuple(tuple) => {
                     let (start, entry, mut run) = opened.expect("a tuple of an opened run");
@@ -1483,6 +1493,8 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         Recording::new(open_local(&path), None),
         Recording::new(open_local(&path), None).declining(),
     ] {
+        let source = Arc::new(source);
+        let file: Arc<dyn ByteRangeSource> = source.clone();
         let scanned = Arc::new(ScannedOn {
             tested: vec![(0, Kept::Whole)],
             threads: std::sync::Mutex::new(Vec::new()),
@@ -1493,8 +1505,8 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         scanned.threads.lock().unwrap().clear();
         let (options, ledger, cancel) =
             (scheduled(&source.inner, 2), Ledger::unlimited(), CancellationToken::new());
-        let ctx = reads(&source, &options, &ledger, &cancel, size);
-        let at = (start.offset, start.line);
+        let ctx = reads(&file, &options, &ledger, &cancel, size);
+        let at = (Position::in_file(start.offset), start.line);
         let piece = pgdt_dump::internal::ChunkedRunPiece::cut(
             &entry,
             at,
@@ -1503,7 +1515,7 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
             options.read,
         );
         let recorder = run.piece(start.line).expect("an opened run");
-        let thread = ReaderThread::new(&source, "a test's run piece");
+        let thread = ReaderThread::new(source.as_ref(), "a test's run piece");
         let recording = run::record_piece(&ctx, &thread, piece, recorder);
         let (recorded, jobs) = pgdt_io::internal::counting_jobs(recording).await;
         let (end, _) = recorded.unwrap();
@@ -1540,7 +1552,7 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         fold.enter(start.line);
         let alone = run::Alone { run, fold, opening };
         source.reads.lock().unwrap().clear();
-        let at = (start.offset, start.line);
+        let at = (Position::in_file(start.offset), start.line);
         let reading = run::read_alone(&ctx, &thread, alone, (&entry, at), u64::MAX);
         let (read, jobs) = pgdt_io::internal::counting_jobs(reading).await;
         let (end, _) = read.unwrap();
@@ -1565,19 +1577,21 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
     std::fs::write(&path, &text).unwrap();
     let (size, data_offset) = (text.len() as u64, header.len() as u64);
     let line = data_offset + 4;
-    let source = Recording::new(open_local(&path), None);
+    let source = Arc::new(Recording::new(open_local(&path), None));
+    let file: Arc<dyn ByteRangeSource> = source.clone();
     let options = scheduled(&source.inner, 2);
     // Room for every line but the long row, whose field the census holds
     // whole as it streams.
     let (ledger, earlier) = pgdt_io::internal::waiting_ledger(64);
     let cancel = CancellationToken::new();
-    let ctx = reads(&source, &options, &ledger, &cancel, size);
+    let ctx = reads(&file, &options, &ledger, &cancel, size);
     let counter: Arc<dyn FieldCount> = Arc::new(ScannedOn {
         tested: vec![(0, Kept::Whole)],
         threads: std::sync::Mutex::new(Vec::new()),
     });
-    let whole = Recorder::new(data_offset, FileLine::FIRST).with_census(1, counter);
-    let range = data_offset..size - 4;
+    let whole =
+        Recorder::new(Position::in_file(data_offset), FileLine::FIRST).with_census(1, counter);
+    let range = (&Position::in_file(0), data_offset..size - 4);
     let piece = scan_partition(
         &ctx,
         PartitionRead::Chunked,
@@ -1635,7 +1649,8 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     let (text, line) = insert_run_with_a_long_line();
     std::fs::write(&path, &text).unwrap();
     let size = text.len() as u64;
-    let source = Recording::new(open_local(&path), None);
+    let source = Arc::new(Recording::new(open_local(&path), None));
+    let file: Arc<dyn ByteRangeSource> = source.clone();
     let options = scheduled(&source.inner, 2);
     let cancel = CancellationToken::new();
     let counter: Arc<dyn FieldCount> = Arc::new(ScannedOn {
@@ -1644,17 +1659,17 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     });
 
     let (ledger, earlier) = pgdt_io::internal::waiting_ledger(RUN_ROOM);
-    let ctx = reads(&source, &options, &ledger, &cancel, size);
+    let ctx = reads(&file, &options, &ledger, &cancel, size);
     let (start, entry, run) = opened_run(&path, size, Arc::clone(&counter));
     let piece = pgdt_dump::internal::ChunkedRunPiece::cut(
         &entry,
-        (start.offset, start.line),
+        (Position::in_file(start.offset), start.line),
         u64::MAX,
         ctx.extent,
         options.read,
     );
     let recorder = run.piece(start.line).expect("an opened run");
-    let thread = ReaderThread::new(&source, "a test's run piece");
+    let thread = ReaderThread::new(source.as_ref(), "a test's run piece");
     let recording = run::record_piece(&ctx, &thread, piece, recorder);
     let (recorded, jobs) = pgdt_io::internal::waits_behind(
         recording,
@@ -1670,7 +1685,7 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     assert_eq!(jobs, 4, "{jobs} jobs over {chunks} reads");
 
     let (ledger, earlier) = pgdt_io::internal::waiting_ledger(RUN_ROOM);
-    let ctx = reads(&source, &options, &ledger, &cancel, size);
+    let ctx = reads(&file, &options, &ledger, &cancel, size);
     let (start, entry, run) = opened_run(&path, size, Arc::clone(&counter));
     let opening: crate::open::Opening =
         Arc::new(move |header: &BlockHeader, (offset, line)| crate::open::OpenBlock {
@@ -1682,7 +1697,7 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     let mut fold = pgdt_dump::internal::RunFold::default();
     fold.enter(start.line);
     let alone = run::Alone { run, fold, opening };
-    let at = (start.offset, start.line);
+    let at = (Position::in_file(start.offset), start.line);
     let reading = run::read_alone(&ctx, &thread, alone, (&entry, at), u64::MAX);
     let (read, jobs) = pgdt_io::internal::waits_behind(
         reading,
@@ -1725,7 +1740,7 @@ async fn a_split_block_refuses_the_row_a_serial_scan_refuses() {
             }
             file.extend_from_slice(TAIL);
             std::fs::write(&path, &file).unwrap();
-            let source = LocalFileSource::open(&path).unwrap();
+            let source = Arc::new(LocalFileSource::open(&path).unwrap());
             for jobs in [2usize, 3, 8] {
                 let options = scheduled(&source, jobs);
                 let got = region_recorded(

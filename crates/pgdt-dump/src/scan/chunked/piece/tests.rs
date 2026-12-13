@@ -135,9 +135,14 @@ fn answers(end: &PieceEnd, draws: bool) -> String {
     format!("{end:?} {exit:?}")
 }
 
+/// A line's start in the file, as a piece is told where it is entered.
+fn in_file((at, line): (u64, FileLine)) -> (Position, FileLine) {
+    (Position::in_file(at), line)
+}
+
 impl Pieces for Chunked<'_> {
     fn read(&mut self, entry: &RunEntry, at: (u64, FileLine), limit: u64) -> (Vec<Raw>, PieceEnd) {
-        let piece = ChunkedRunPiece::cut(entry, at, limit, self.extent(), self.read);
+        let piece = ChunkedRunPiece::cut(entry, in_file(at), limit, self.extent(), self.read);
         let buffered = Buffer(self.text).read(entry, at, limit);
         self.held(piece, buffered)
     }
@@ -150,8 +155,14 @@ impl Pieces for Chunked<'_> {
     ) -> Option<(u64, RunEntry, (Vec<Raw>, PieceEnd))> {
         let thread = ReaderThread::new(&self.source, "a test's run piece");
         let found = (&thread, self.extent());
-        let found =
-            ready(ChunkedRunPiece::at_cut(base, (from, to), limit, found, self.read)).unwrap();
+        let found = ready(ChunkedRunPiece::at_cut(
+            base,
+            (Position::in_file(from), to),
+            limit,
+            found,
+            self.read,
+        ))
+        .unwrap();
         let buffered = Buffer(self.text).guessed(base, (from, to), limit);
         let chunk = self.read.chunk();
         match (found, buffered) {
@@ -279,7 +290,8 @@ async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
 
     let source = InMemory::of(text.as_bytes());
     let extent = Extent::Exact(text.len() as u64);
-    let piece = Box::new(ChunkedRunPiece::cut(&entry, at, u64::MAX, extent, options(chunk)));
+    let piece =
+        Box::new(ChunkedRunPiece::cut(&entry, in_file(at), u64::MAX, extent, options(chunk)));
     let thread = ReaderThread::new(&source, "a test's run piece");
     let mut cx = Context::from_waker(Waker::noop());
     let reads = || source.read.load(std::sync::atomic::Ordering::SeqCst);
@@ -306,7 +318,7 @@ async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
     let source = InMemory::of(text.as_bytes());
     let ledger = Ledger::unlimited();
     let mut holder = ledger.holder();
-    let piece = ChunkedRunPiece::cut(&entry, at, u64::MAX, extent, options(chunk));
+    let piece = ChunkedRunPiece::cut(&entry, in_file(at), u64::MAX, extent, options(chunk));
     let ((raws, end), _) = read_chunked(&source, piece, Some(&mut holder)).await;
     let (whole, whole_end) = crate::scan::piece::tests::read_piece(
         text.as_bytes(),
@@ -421,7 +433,8 @@ fn exact_chain(text: &[u8], serial: &Serial, cuts: &[u64], read: ReadOptions) ->
     loop {
         let limit = limits.find(|&limit| limit > at).expect("the last limit is past every exit");
         fold.enter(line);
-        let mut piece = Box::new(ChunkedRunPiece::cut(&entry, (at, line), limit, extent, read));
+        let mut piece =
+            Box::new(ChunkedRunPiece::cut(&entry, in_file((at, line)), limit, extent, read));
         let thread = ReaderThread::new(&source, "a test's run piece");
         while !piece.done() {
             let got = on_runtime(piece.read_chunk_on(&thread, Some(Drawing::held(&mut holder))));

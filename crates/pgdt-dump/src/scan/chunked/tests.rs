@@ -131,6 +131,38 @@ fn long_lines(len: usize) -> Vec<u8> {
     file
 }
 
+/// The start of an archive's entry, its own source's first byte.
+fn entry_start() -> Position {
+    let table = Some("public.t".into());
+    let name = pgdt_core::EntryName { place: 3, dump_id: 41, kind: "TABLE DATA".into(), table };
+    Position::in_entry(Arc::new(name), 0)
+}
+
+/// **Every position a scanner gives is in what it was resumed in**
+/// (`docs/design/decisions.md`, "D298"): over an entry's own bytes, a line
+/// refused, a marker with no line ending and where a chunk is read from are
+/// each in that entry, at an offset counted from its start.
+#[test]
+fn a_scanner_s_positions_are_in_what_it_was_resumed_in() {
+    let start = entry_start();
+    let resumed = || Scanner::resume(start.clone(), None, StandardStrings::On, FileLine::FIRST);
+    let long = long_lines(46);
+    let row_start = long.windows(2).position(|w| w == b"2\t").unwrap() as u64;
+    let unended: &[u8] = b"COPY public.t (a) FROM stdin;\n1\n\\.";
+    for chunk_size in [1usize, 16, 4096] {
+        match feed_all(resumed(), &long, bounded(chunk_size, 48), |_, _| {}) {
+            Err(Error::LineTooLong { offset, .. }) => assert_eq!(offset, start.at(row_start)),
+            other => panic!("chunk {chunk_size}: {other:?}"),
+        }
+        match feed_all(resumed(), unended, options(chunk_size), |_, _| {}) {
+            Err(Error::UnendedCopyTerminator { offset, .. }) => assert_eq!(offset, start.at(32)),
+            other => panic!("chunk {chunk_size}: {other:?}"),
+        }
+        let chunked = ChunkedScanner::new(resumed(), long.len() as u64, options(chunk_size));
+        assert_eq!(chunked.read_pos(), start);
+    }
+}
+
 /// A line many chunks long is handed to the scanner once, when the chunk
 /// holding its newline — or the end of the file — arrives, so the bytes
 /// scanned are linear in the file and not in the square of the line.
@@ -1110,7 +1142,7 @@ fn hold_units(file: &[u8], read: ReadOptions, give_up: bool) -> Result<Units> {
     };
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, read);
     loop {
-        let read_pos = chunked.read_pos() as usize;
+        let read_pos = chunked.read_pos().offset() as usize;
         let bytes = if chunked.kept.is_empty() {
             let want = read.chunk().min(file.len() - read_pos);
             out.read += want;
@@ -1446,7 +1478,11 @@ fn read(file: &[u8], chunk_size: usize, draws: bool) -> (Vec<String>, Vec<Excess
         if let Some(excess) = chunked.scanner().run_drawn()
             && drawn.last() != Some(&excess)
         {
-            assert_eq!(chunked.read_pos(), excess.offset, "a stop's next chunk is at its `(`");
+            assert_eq!(
+                chunked.read_pos().offset(),
+                excess.offset,
+                "a stop's next chunk is at its `(`"
+            );
             drawn.push(excess);
         }
         let mut chunk = chunked.next_chunk_of(file).unwrap();
@@ -1705,7 +1741,7 @@ async fn a_run_s_reader_draws_its_line_s_rows_per_chunk() {
             ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
         let (mut events, mut drew) = (Vec::new(), Vec::new());
         while !chunked.at_end() {
-            let (at, writes) = (chunked.read_pos(), chunked.carry.writes_rows());
+            let (at, writes) = (chunked.read_pos().offset(), chunked.carry.writes_rows());
             let drawing = match query {
                 true => Drawing::charged(&mut reader, &tripled),
                 false => Drawing::held(&mut reader),
@@ -1920,7 +1956,7 @@ async fn a_parked_reader_holds_no_read() {
         // Once the reader stands past the lines longer than its chunk, whose
         // draws it holds, a line before it, alone past the room, asks it to
         // park.
-        if chunked.read_pos() >= 4 * chunk_size as u64
+        if chunked.read_pos().offset() >= 4 * chunk_size as u64
             && let Some(mut line) = line.take()
         {
             let mut waits =

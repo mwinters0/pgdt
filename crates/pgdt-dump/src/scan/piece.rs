@@ -61,7 +61,7 @@
 //! Synchronous, and no I/O: a piece is read out of a buffer its caller hands
 //! it.
 
-use pgdt_core::{Result, RowEndingRefusal};
+use pgdt_core::{Position, Result, RowEndingRefusal};
 use pgdt_model::internal::{Recorder, RowObserver};
 use pgdt_model::{Construct, FileLine, StandardStrings};
 
@@ -179,9 +179,12 @@ pub fn scan_piece(
     // Deciding that is the leader's, the only party that knows.
     // A `COPY` block's rows, which no `standard_conforming_strings` reads,
     // numbered from the piece's own start: each is a line, so the leader
-    // counts the region's lines from its rows.
-    let mut scanner = Scanner::resume(start, Some((0, 0)), StandardStrings::On, FileLine::FIRST)
-        .recording_endings();
+    // counts the region's lines from its rows. Nor does it raise an error
+    // naming a position, an ending being recorded for the leader and no
+    // buffer its last, so it is told of none but its own offsets.
+    let at = Position::in_file(start);
+    let mut scanner =
+        Scanner::resume(at, Some((0, 0)), StandardStrings::On, FileLine::FIRST).recording_endings();
     let mut rows = 0u64;
     let mut terminator = None;
 
@@ -399,7 +402,7 @@ pub fn merge(pieces: &[PieceScan]) -> Option<CopyEnd> {
     None
 }
 
-/// **A piece of an `INSERT` run read out of a buffer**: a scanner entered at
+/// **A piece of an `INSERT` run read out of a buffer of the file's**: a scanner entered at
 /// its [`RunEntry`], handing out its tuples and statement ends as the run's
 /// read does, relative to its entry, until its limit or the run's end.
 #[derive(Debug)]
@@ -413,7 +416,10 @@ impl RunPiece {
     /// `line` inside the run, to `limit`**: it reads every line starting
     /// before `limit`, and past it a tuple straddling it.
     pub fn new(entry: &RunEntry, at: u64, line: FileLine, limit: u64) -> Self {
-        Self { scanner: Scanner::enter_run(entry, at, line, (limit, false)), done: false }
+        Self {
+            scanner: Scanner::enter_run(entry, Position::in_file(at), line, (limit, false)),
+            done: false,
+        }
     }
 
     /// **The piece entered at `entry`, at `at`, a line's start it numbers
@@ -423,7 +429,10 @@ impl RunPiece {
     /// ([`RunEntry::at_cut`]), tile their run (`docs/design/decisions.md`,
     /// "D196").
     pub fn cut(entry: &RunEntry, at: u64, line: FileLine, limit: u64) -> Self {
-        Self { scanner: Scanner::enter_run(entry, at, line, (limit, true)), done: false }
+        Self {
+            scanner: Scanner::enter_run(entry, Position::in_file(at), line, (limit, true)),
+            done: false,
+        }
     }
 
     /// The absolute offset the buffer it reads must begin at: the first

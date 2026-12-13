@@ -97,3 +97,20 @@ where its member index lives — the cache, beside the seek table — is its to
 decide knowing the walk is a decode, not a read, of every unit a header lies in.
 
 **Origin.** `xz-seek`'s sketched `P5`, harvested 2026-12-02.
+
+---
+
+## A held statement's draws each count an entry's shared name
+
+**Fact.** A position in an entry holds its name by a shared count, so each one a draw
+makes for the ledger is an atomic count (`crates/pgdt-dump/src/scan/chunked.rs`,
+`draw_here`; `Holder::begin`). An `INSERT` statement held past its chunk is joined and
+drawn for a line at a time (D157), so there that is paid a line, where a `COPY` block
+pays it a chunk.
+
+**Why P50 cares.** An `--inserts` archive's entries read beside one another count on one
+name an entry, from every thread reading a piece of it. No count of it exists: a plain
+dump's positions hold no name.
+
+**Origin.** 41.3, 2026-12-13
+([notes](../status/roadmap-P41.3-block-source-notes.md), "What it costs a plain dump").

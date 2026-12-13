@@ -15,7 +15,7 @@ use pgdt_codec::internal::{
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::timed_span;
 use pgdt_core::internal::{RawField, RawRow, RowSplit, Unescape, printout, printout_head};
-use pgdt_core::{Error, Position, Result};
+use pgdt_core::{Error, Result};
 use pgdt_core::{instrument::EvaluationPart as Part, internal::timed};
 use pgdt_model::PostgresInvalidValues;
 
@@ -23,10 +23,11 @@ use super::resolve::{
     Comparison, Lookup, NestedComparison, ResolvedExpr, ResolvedMembership, ResolvedTerm, Texts,
 };
 use super::{PredicateOp, Truth};
+use crate::batch::RowsOf;
 
 impl ResolvedTerm {
     /// Evaluate this term against `raw_row`, in SQL's three-valued domain.
-    /// `table` and `row_offset` are context for the error a field raises that
+    /// `block` and `row_offset` are context for the error a field raises that
     /// does not decode as its mapped type under a comparison that reads it,
     /// `Error::FieldDecode`, worded exactly as the typed build path words it,
     /// and for the `Error::NullRefused` a NULL its column's `NOT NULL`
@@ -54,7 +55,7 @@ impl ResolvedTerm {
         &self,
         raw_row: RawRow<'_>,
         split: &mut RowSplit,
-        table: &str,
+        block: &RowsOf,
         row_offset: u64,
     ) -> Result<Truth> {
         let field = timed!(Part::Locate, split.field(raw_row.bytes(), self.index));
@@ -68,11 +69,11 @@ impl ResolvedTerm {
             Read::Escaped(bytes) => {
                 return self
                     .eval_escaped(reader, bytes)?
-                    .ok_or_else(|| self.field_decode(table, row_offset, printout_head(bytes)));
+                    .ok_or_else(|| self.field_decode(block, row_offset, printout_head(bytes)));
             }
             Read::Null => {
                 if let Some(refused) =
-                    null_refused(self.not_null.as_deref(), self.invalid, table, row_offset)
+                    null_refused(self.not_null.as_deref(), self.invalid, block, row_offset)
                 {
                     return Err(refused);
                 }
@@ -81,19 +82,19 @@ impl ResolvedTerm {
             Read::Missing => None,
         };
         self.eval_value(value)
-            .ok_or_else(|| self.field_decode(table, row_offset, value.map(printout)))
+            .ok_or_else(|| self.field_decode(block, row_offset, value.map(printout)))
     }
 
     /// The `Error::FieldDecode` a comparing term raises over a value that
     /// is not of its column's type, `quoted` as the typed build path quotes
     /// it. A value of the type its column's Arrow type cannot hold keys in
     /// PostgreSQL's order, or is read as NULL, and never reaches here (`docs/design/decisions.md`, "D56", "D98").
-    fn field_decode(&self, table: &str, row_offset: u64, quoted: Option<String>) -> Error {
+    fn field_decode(&self, block: &RowsOf, row_offset: u64, quoted: Option<String>) -> Error {
         let compared = self.compared.as_ref().expect("an operator taking no value decodes nothing");
         Error::FieldDecode {
-            table: table.to_string(),
+            table: block.table.clone(),
             column: compared.column.clone(),
-            line_offset: Position::in_file(row_offset),
+            line_offset: block.header.at(row_offset),
             declared_type: compared.declared_type.clone(),
             value: quoted.unwrap_or_default(),
         }
@@ -393,7 +394,7 @@ impl ResolvedMembership {
         &self,
         raw_row: RawRow<'_>,
         split: &mut RowSplit,
-        table: &str,
+        block: &RowsOf,
         row_offset: u64,
     ) -> Result<Truth> {
         let Some(first) = self.terms.first() else { return Ok(self.unmatched()) };
@@ -412,7 +413,7 @@ impl ResolvedMembership {
             }
             Read::Null => {
                 if let Some(refused) =
-                    null_refused(self.not_null.as_deref(), self.invalid, table, row_offset)
+                    null_refused(self.not_null.as_deref(), self.invalid, block, row_offset)
                 {
                     return Err(refused);
                 }
@@ -421,7 +422,7 @@ impl ResolvedMembership {
             Read::Missing => None,
         };
         self.eval_value(value)
-            .ok_or_else(|| first.field_decode(table, row_offset, value.map(printout)))
+            .ok_or_else(|| first.field_decode(block, row_offset, value.map(printout)))
     }
 
     /// The literals this membership's lookup probes a field's text for, and
@@ -511,18 +512,18 @@ impl ResolvedExpr {
         &self,
         raw_row: RawRow<'_>,
         split: &mut RowSplit,
-        table: &str,
+        block: &RowsOf,
         row_offset: u64,
     ) -> Result<bool> {
-        Ok(self.eval(false, raw_row, split, table, row_offset)?.is_true())
+        Ok(self.eval(false, raw_row, split, block, row_offset)?.is_true())
     }
 
     /// [`Self::matches`] of a row this tree reads no field of
     /// ([`Self::reads_fields`]), which a replay counts without holding its
     /// bytes: the answer is the tree's alone, the same for every row.
-    pub(crate) fn matches_unread(&self, table: &str, row_offset: u64) -> Result<bool> {
+    pub(crate) fn matches_unread(&self, block: &RowsOf, row_offset: u64) -> Result<bool> {
         debug_assert!(!self.reads_fields(), "a filter reading a field was asked of no row");
-        self.matches(RawRow::unchecked(&[]), &mut RowSplit::default(), table, row_offset)
+        self.matches(RawRow::unchecked(&[]), &mut RowSplit::default(), block, row_offset)
     }
 
     /// Kleene evaluation, left to right, stopping as soon as **the root's**
@@ -543,16 +544,16 @@ impl ResolvedExpr {
         exact: bool,
         raw_row: RawRow<'_>,
         split: &mut RowSplit,
-        table: &str,
+        block: &RowsOf,
         row_offset: u64,
     ) -> Result<Truth> {
         Ok(match self {
-            Self::Term(term) => term.eval(raw_row, split, table, row_offset)?,
-            Self::In(membership) => membership.eval(raw_row, split, table, row_offset)?,
+            Self::Term(term) => term.eval(raw_row, split, block, row_offset)?,
+            Self::In(membership) => membership.eval(raw_row, split, block, row_offset)?,
             Self::And(children) => {
                 let mut unknown = false;
                 for child in children {
-                    match child.eval(exact, raw_row, split, table, row_offset)? {
+                    match child.eval(exact, raw_row, split, block, row_offset)? {
                         Truth::True => {}
                         Truth::False => return Ok(Truth::False),
                         Truth::Unknown if exact => unknown = true,
@@ -564,7 +565,7 @@ impl ResolvedExpr {
             Self::Or(children) => {
                 let mut unknown = false;
                 for child in children {
-                    match child.eval(exact, raw_row, split, table, row_offset)? {
+                    match child.eval(exact, raw_row, split, block, row_offset)? {
                         Truth::True => return Ok(Truth::True),
                         Truth::Unknown if exact => unknown = true,
                         Truth::False | Truth::Unknown => {}
@@ -572,7 +573,7 @@ impl ResolvedExpr {
                 }
                 if unknown { Truth::Unknown } else { Truth::False }
             }
-            Self::Not(inner) => inner.eval(true, raw_row, split, table, row_offset)?.not(),
+            Self::Not(inner) => inner.eval(true, raw_row, split, block, row_offset)?.not(),
         })
     }
 
@@ -828,15 +829,15 @@ impl Collected {
 fn null_refused(
     not_null: Option<&str>,
     invalid: PostgresInvalidValues,
-    table: &str,
+    block: &RowsOf,
     row_offset: u64,
 ) -> Option<Error> {
     let column = not_null.filter(|_| invalid != PostgresInvalidValues::Ignore)?;
     Some(Error::NullRefused {
-        table: table.to_string(),
+        table: block.table.clone(),
         column: column.to_string(),
         line: None,
-        line_offset: Position::in_file(row_offset),
+        line_offset: block.header.at(row_offset),
     })
 }
 

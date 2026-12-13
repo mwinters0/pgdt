@@ -30,7 +30,7 @@ fn one_column_batcher_fed_by(
     )]);
     RowBatcher::new(
         &resolved,
-        ("public.t".into(), Position::in_file(0)),
+        RowsOf { table: "public.t".into(), header: Position::in_file(0) },
         options,
         usize::MAX,
         usize::MAX,
@@ -161,7 +161,7 @@ fn a_zero_column_batch_carries_only_its_row_count() {
     let resolved = ResolvedSchema::default();
     let mut batcher = RowBatcher::new(
         &resolved,
-        ("public.t".into(), Position::in_file(0)),
+        RowsOf { table: "public.t".into(), header: Position::in_file(0) },
         QueryOptions::default(),
         usize::MAX,
         usize::MAX,
@@ -324,7 +324,7 @@ fn nested_batcher_reading(
     )]);
     RowBatcher::new(
         &resolved,
-        ("public.t".into(), Position::in_file(0)),
+        RowsOf { table: "public.t".into(), header: Position::in_file(0) },
         Default::default(),
         usize::MAX,
         usize::MAX,

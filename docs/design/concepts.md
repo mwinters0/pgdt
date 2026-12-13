@@ -323,6 +323,10 @@ What an archive adds to a dump: entries, each a plaintext of its own
   entry it counts in or the file, which orders, compares and prints itself;
   its errors hold it, and the ledger, a block's identity and every reader
   above take it from there (D68).
+- **pgdt-dump** — `block_source.rs`: what a block's address is read through,
+  resolved once for the back-fill, a query's census and the replay
+  ([`decisions.md`](decisions.md), "D299"). Above the model, whose address it
+  reads, and below both crates that read a mapped block.
 
 ## The mapping pass
 

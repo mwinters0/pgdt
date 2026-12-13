@@ -76,17 +76,22 @@ fn offset_bounded(data_type: &DataType) -> bool {
     }
 }
 
+/// **The block rows being read are of**, as an error a row raises names it:
+/// its qualified table, and where its header starts, which each position in
+/// it is made from (`docs/design/decisions.md`, "D298").
+pub(crate) struct RowsOf {
+    pub(crate) table: String,
+    pub(crate) header: Position,
+}
+
 /// Accumulates rows from a single `COPY` block or `INSERT` run into typed
 /// `RecordBatch`es,
 /// one [`ColumnBuilder`] per field of the query's
 /// [`pgdt_codec::ResolvedSchema`].
 pub(crate) struct RowBatcher {
     schema: SchemaRef,
-    /// Qualified table name, for `Error::FieldDecode`'s context.
-    table: String,
-    /// Where its block's header starts, which a refused row's position is
-    /// derived from (`docs/design/decisions.md`, "D298").
-    header: Position,
+    /// The block, as a refused row's error names it.
+    block: RowsOf,
     /// One entry per field of the **block's own** column list, in file
     /// order: the `columns` index that field feeds, or `None` for a field no
     /// projection asked for. Its length — not `columns.len()` — is the field
@@ -153,8 +158,7 @@ pub(crate) struct RowBatcher {
 }
 
 impl RowBatcher {
-    /// `table` and `header` are the block's qualified table and where its
-    /// header starts, and `resolved` is the **projected** schema — what this
+    /// `block` names the block, and `resolved` is the **projected** schema — what this
     /// batcher's `RecordBatch`es carry — and `field_targets` maps the block's
     /// own fields onto it. Both come from
     /// `crate::stream::replay::plan::project`; `unrepresentable` is parallel
@@ -167,7 +171,7 @@ impl RowBatcher {
     /// already.
     pub(crate) fn new(
         resolved: &ResolvedSchema,
-        (table, header): (String, Position),
+        block: RowsOf,
         options: QueryOptions,
         max_rows: usize,
         long_field: usize,
@@ -202,8 +206,7 @@ impl RowBatcher {
             resolved.columns().iter().map(|c| (c.data_type().clone(), c.plan().clone())).collect();
         Self {
             schema,
-            table,
-            header,
+            block,
             decodes_fields: field_targets.iter().any(Option::is_some),
             field_targets,
             declared_types,
@@ -252,11 +255,11 @@ impl RowBatcher {
         self.span.map(|(start, _)| start)
     }
 
-    /// The block's qualified table name — context for the
-    /// `Error::FieldDecode` an ordering predicate raises on a value that is
-    /// not of its mapped type, worded as this batcher words its own.
-    pub(crate) fn table(&self) -> &str {
-        &self.table
+    /// The block — context for the `Error::FieldDecode` an ordering
+    /// predicate raises on a value that is not of its mapped type, worded as
+    /// this batcher words its own.
+    pub(crate) fn block(&self) -> &RowsOf {
+        &self.block
     }
 
     /// Whether pushing a row here decodes anything — see the field.
@@ -439,8 +442,8 @@ impl RowBatcher {
         let expected = self.field_targets.len();
         if found != expected {
             return Err(Error::ColumnCountMismatch {
-                header_offset: self.header.clone(),
-                row_offset: self.header.at(row_offset),
+                header_offset: self.block.header.clone(),
+                row_offset: self.block.header.at(row_offset),
                 expected,
                 // Saturated one past the width, though every field of the row
                 // was counted.
@@ -535,11 +538,10 @@ impl RowBatcher {
         }
         let decoded = row.decode(field)?;
         // Disjoint-field borrow: `columns[col]` is mutated below while
-        // `schema`/`table` are only ever read, on the (rare) error path.
+        // `schema`/`block` are only ever read, on the (rare) error path.
         let Self {
             schema,
-            table,
-            header,
+            block,
             columns,
             unrepresentable,
             not_null,
@@ -552,10 +554,10 @@ impl RowBatcher {
         let Some(text) = decoded else {
             if not_null[col] && options.postgres_invalid_values != PostgresInvalidValues::Ignore {
                 return Err(Error::NullRefused {
-                    table: table.clone(),
+                    table: block.table.clone(),
                     column: schema.field(col).name().clone(),
                     line: None,
-                    line_offset: header.at(row_offset),
+                    line_offset: block.header.at(row_offset),
                 });
             }
             append_null(builder);
@@ -591,9 +593,9 @@ impl RowBatcher {
     /// `value` says.
     fn field_decode(&self, col: usize, row_offset: u64, value: Option<String>) -> Error {
         Error::FieldDecode {
-            table: self.table.clone(),
+            table: self.block.table.clone(),
             column: self.schema.field(col).name().clone(),
-            line_offset: self.header.at(row_offset),
+            line_offset: self.block.header.at(row_offset),
             declared_type: self.declared_types[col].clone().unwrap_or_default(),
             value: value.unwrap_or_default(),
         }

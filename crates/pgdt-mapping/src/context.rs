@@ -7,6 +7,7 @@ use std::sync::Arc;
 use pgdt_core::Result;
 use pgdt_dump::ScanOptions;
 use pgdt_dump::cache::{CacheMode, SourceWatch};
+use pgdt_dump::internal::announce_read_loop;
 use pgdt_io::{ByteRangeSource, Extent, Ledger};
 use pgdt_model::{DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
@@ -18,16 +19,17 @@ use crate::statistics::request::StatisticsRequest;
 /// What every reader of a pass reads under: the source, the read options
 /// and parallelism, the run's ledger, which each reader draws a line held
 /// past its chunk from (`docs/design/decisions.md`, "D157"), the caller's ask
-/// that it stop (`docs/design/decisions.md`, "D26"), where the file ends,
-/// where the source has said so, and the pass's window width.
+/// that it stop (`docs/design/decisions.md`, "D26"), where what they read
+/// ends, where the source has said so, and the pass's window width.
 ///
 /// **The half of a [`PassContext`] a read needs**, apart because a block read
 /// again outside a pass ([`backfill_one`](crate::internal::backfill_one)) reads
 /// under one and saves nowhere.
 #[derive(Clone, Copy)]
 pub struct ReadContext<'a> {
-    /// The source every reader reads.
-    pub source: &'a dyn ByteRangeSource,
+    /// The source every reader reads: the file's, or under a block's re-read
+    /// the block's own (`Self::over`).
+    pub source: &'a Arc<dyn ByteRangeSource>,
     /// The chunk every read loop reads with, and the concurrency the leader
     /// may use.
     pub scan: ScanOptions,
@@ -36,7 +38,7 @@ pub struct ReadContext<'a> {
     /// The caller's ask that the pass stop, polled once per chunk, leader
     /// window and closed block.
     pub cancel: &'a CancellationToken,
-    /// Where the file ends, or that it is not known yet.
+    /// Where that source ends, or that it is not known yet.
     pub extent: Extent,
     /// How the interior split sets each window's width, and what the pass
     /// carries between blocks of each shape (`docs/design/decisions.md`,
@@ -49,6 +51,28 @@ impl<'a> ReadContext<'a> {
     /// map has reached the end reads to the end the map found.
     pub(crate) fn ending_at(self, extent: Extent) -> Self {
         Self { extent, ..self }
+    }
+
+    /// **This context reading a block through `own`, the block's source**
+    /// ([`block_source`](pgdt_dump::internal::block_source)): as it stands
+    /// where that is the source it reads, which its pass announced its reads
+    /// to and found the end of, and otherwise `own` announced to as that one
+    /// was, its floor and the caller's cancel with it, and read to the end it
+    /// states.
+    pub(crate) async fn over<'b>(
+        &self,
+        own: &'b Arc<dyn ByteRangeSource>,
+    ) -> Result<ReadContext<'b>>
+    where
+        'a: 'b,
+    {
+        if Arc::ptr_eq(own, self.source) {
+            return Ok(*self);
+        }
+        announce_read_loop(own.as_ref(), self.scan.read, self.scan.parallelism);
+        own.hint_floor(self.ledger.run_floor());
+        own.hint_cancellation(self.cancel.clone());
+        Ok(ReadContext { source: own, extent: own.extent().await?, ..*self })
     }
 }
 
@@ -69,7 +93,7 @@ pub struct PassContext<'a> {
 impl<'a> PassContext<'a> {
     /// The source the pass reads.
     pub(crate) fn source(&self) -> &'a dyn ByteRangeSource {
-        self.read.source
+        self.read.source.as_ref()
     }
 
     /// The caller's ask that the pass stop.
@@ -85,7 +109,7 @@ impl<'a> PassContext<'a> {
     /// Persist `index` per the pass's mode, checking the source first where
     /// the mode writes ([`CacheMode::save`]).
     pub(crate) async fn save(&self, index: &DumpIndex) -> Result<()> {
-        self.cache.save(self.watch, self.read.source, index).await
+        self.cache.save(self.watch, self.source(), index).await
     }
 }
 
@@ -113,3 +137,6 @@ impl Gathering<'_> {
         self.invalid == PostgresInvalidValues::Strict
     }
 }
+
+#[cfg(test)]
+mod tests;

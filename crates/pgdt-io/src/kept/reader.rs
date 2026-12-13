@@ -40,6 +40,18 @@ impl<'a> ReaderThread<'a> {
         Self { source, read: source.blocking_read(), kept: Kept::new(whose) }
     }
 
+    /// **Read `source` from now on, on the same thread**, whose read there is
+    /// asked of it as its reader starts on it, and whether it is another than
+    /// the one read until now, to which a read loop then announces itself —
+    /// a reader of several blocks going on to one lying in another source.
+    pub fn reads(&mut self, source: &'a dyn ByteRangeSource) -> bool {
+        let another = !std::ptr::addr_eq(self.source, source);
+        if another {
+            (self.source, self.read) = (source, source.blocking_read());
+        }
+        another
+    }
+
     /// The source it reads.
     pub fn source(&self) -> &'a dyn ByteRangeSource {
         self.source

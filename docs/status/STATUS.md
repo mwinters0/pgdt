@@ -94,7 +94,7 @@ the plain reader alone.
 
 - [x] **41.1** Each schema dumped plain and custom off one load at every major, `edge_cases` carrying the variants, and the format's invariants, each with its re-verification; no reader ([notes](roadmap-P41.1-paired-fixtures-notes.md))
 - [x] **41.2** The position type, an entry and an offset, in `pgdt-core`: the errors, the ledger, block identity and the resume token hold it, a plain dump's messages and behaviour unchanged ([notes](roadmap-P41.2-position-type-notes.md))
-- [ ] **41.3** Every reader takes its block's own source rather than the file's, behaviour unchanged
+- [x] **41.3** Every reader takes its block's own source rather than the file's, behaviour unchanged ([notes](roadmap-P41.3-block-source-notes.md))
 - [ ] **41.4** Parsed statements a type apart from the kinds that tile a file, and the schema fold over them, its cut-off a parameter
 - [ ] **41.5** The database's collation read from its `CREATE DATABASE`, closing `KD40`
 - [ ] **41.6** A block the map lists and no pass has read, which the back-fill can read

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use pgdt_core::{BlockHeader, Error, Result};
+use pgdt_core::{BlockHeader, Error, Position, Result};
 use pgdt_dump::attach_text;
 use pgdt_dump::dump_metadata_from_spans;
 use pgdt_dump::internal::Builder;
@@ -299,7 +299,8 @@ pub(crate) async fn forward(
     announce_read_loop(source, scan_options.read, scan_options.parallelism);
     // Lexing under the setting the map recorded at its frontier (D176), and
     // numbering lines from its line there (D180).
-    let resumed = Scanner::resume(start, None, index.standard_strings, index.line);
+    let resumed =
+        Scanner::resume(Position::in_file(start), None, index.standard_strings, index.line);
     let mut serial = Box::new(Serial {
         chunked: ChunkedScanner::to_source_end(resumed, extent, scan_options.read),
         builder: Builder::with_database(database),
@@ -407,7 +408,8 @@ pub(crate) async fn forward(
                     // After the restatement, so the count and the
                     // observer resolve the block against its database's
                     // DDL — the first segment of its name's (`KD133`).
-                    let (metadata, at) = (index.metadata.as_deref(), (data_offset, line));
+                    let at = (Position::in_file(data_offset), line);
+                    let metadata = index.metadata.as_deref();
                     let opened = serial.opener.open(&header, at, metadata, db.as_deref());
                     serial.chunked.events().stream_rows(opened.streams);
                     let (header, recorder) = serial.open.insert((header, opened.recorder));
@@ -433,7 +435,7 @@ pub(crate) async fn forward(
                             serial.holder.release();
                             let region = Region {
                                 table: &header.qualified_name(),
-                                header_offset,
+                                header: Position::in_file(header_offset),
                                 data_offset,
                                 recorder,
                             };
@@ -516,7 +518,7 @@ pub(crate) async fn forward(
                     };
                     open_block_targets =
                         target.is_some_and(|target| target(builder.database(), &header));
-                    serial.run = Some(OpenRun::new(&start));
+                    serial.run = Some(OpenRun::new(&start, &Position::in_file(0)));
                     let opened = (*start).clone();
                     builder.on_run_start(*start);
                     restate_metadata(index, &mut metadata_covers, &segment, builder, boundary);

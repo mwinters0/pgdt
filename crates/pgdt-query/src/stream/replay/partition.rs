@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
+use pgdt_dump::internal::block_source;
 use pgdt_io::{
     BatchSpan, ByteRangeSource, Parallelism, Partitioning, RetainedUnit,
     internal::{cut, worker_count},
@@ -12,6 +14,54 @@ use pgdt_model::{Block, BlockId};
 
 use super::segment::{Segment, on_checkpoints};
 use crate::stream::note::PlanNote;
+
+/// **What each block of a plan is read through**, its own source
+/// ([`block_source`]), settled once so every piece of a block reads the one
+/// its advice was asked of (`docs/design/decisions.md`, "D299") — and the
+/// file's, which the arrangement was carved by.
+#[derive(Clone)]
+pub(in crate::stream) struct BlockSources {
+    file: Arc<dyn ByteRangeSource>,
+    pub(super) blocks: BTreeMap<BlockId, Arc<dyn ByteRangeSource>>,
+}
+
+impl BlockSources {
+    /// What each of `matches` is read through in the dump `file` reads.
+    pub(in crate::stream) fn new(file: &Arc<dyn ByteRangeSource>, matches: &[Block]) -> Self {
+        let own = |block: &Block| (block.address.id(), block_source(file, &block.address));
+        Self { file: Arc::clone(file), blocks: matches.iter().map(own).collect() }
+    }
+
+    /// The file's.
+    pub(in crate::stream) fn file(&self) -> &Arc<dyn ByteRangeSource> {
+        &self.file
+    }
+
+    /// The source `block` is read through, one of the plan's.
+    pub(in crate::stream) fn of(&self, block: &BlockId) -> &Arc<dyn ByteRangeSource> {
+        self.blocks.get(block).expect("a block read is one its plan was made over")
+    }
+
+    /// Announce a replay's reads, `chunk` bytes each under `parallelism`, to
+    /// the file's and to each block's that is another.
+    fn announce(&self, chunk: usize, parallelism: Parallelism) {
+        let others = self.blocks.values().filter(|own| !Arc::ptr_eq(own, &self.file));
+        for source in std::iter::once(&self.file).chain(others) {
+            source.hint_read_size(chunk);
+            source.hint_parallelism(parallelism);
+        }
+    }
+
+    /// How each of `matches`, the plan's blocks, may be cut, as its own
+    /// source advises.
+    fn advice(&self, matches: &[Block]) -> Vec<Partitioning> {
+        let of = |block: &Block| {
+            let address = &block.address;
+            self.of(&address.id()).partitions(address.data_offset..address.end_offset)
+        };
+        matches.iter().map(of).collect()
+    }
+}
 
 /// Whether this source is a compressed one that *could* be read a
 /// block at a time and is not, because the budget in force leaves no room to
@@ -141,7 +191,7 @@ fn compressed_first_pass(source: &dyn ByteRangeSource) -> Option<PlanNote> {
 /// promoted by a phase taking up query-path memory, the repair reversing a
 /// recorded decision either way.
 pub(super) fn plan_partitions(
-    source: &dyn ByteRangeSource,
+    sources: &BlockSources,
     matches: &[Block],
     kept: &BTreeMap<BlockId, Vec<Range<u64>>>,
     parallelism: Parallelism,
@@ -157,15 +207,13 @@ pub(super) fn plan_partitions(
     // from its chunk prices this plan's own, not whatever chunk a read before
     // it announced — none at all over a complete cache. Each sub-stream
     // re-announces the same values, idempotently.
-    source.hint_read_size(chunk_size);
-    source.hint_parallelism(parallelism);
+    sources.announce(chunk_size, parallelism);
     // A block's own advice is read once per block: the largest per-worker
     // charge among them decides the sub-stream count (`charge` below), the
     // widest footprint what the notes say.
-    let advice: Vec<Partitioning> = matches
-        .iter()
-        .map(|b| source.partitions(b.address.data_offset..b.address.end_offset))
-        .collect();
+    let advice = sources.advice(matches);
+    // What the arrangement was carved by, and what the notes say of the file.
+    let source = sources.file().as_ref();
     let widest = advice.iter().max_by_key(|advice| advice.partition_bytes());
     let footprint = widest.map_or(0, Partitioning::partition_bytes);
     // What the notes below offer, read off the source's cost and the budget
@@ -349,21 +397,19 @@ fn charged_span(advice: &[Partitioning], max_source_span: Option<usize>) -> Opti
 /// path states no span and one without, or a plain file, states it. A source
 /// recommending no cost is asked under the library's default.
 pub(in crate::stream) fn span_term(
-    source: &dyn ByteRangeSource,
+    file: &Arc<dyn ByteRangeSource>,
     matches: &[Block],
     max_source_span: Option<usize>,
     chunk: usize,
 ) -> BatchSpan {
-    source.hint_read_size(chunk);
-    let one = source.default_worker_memory().filter(|memory| !memory.is_zero());
-    source.hint_parallelism(
+    let sources = BlockSources::new(file, matches);
+    file.hint_read_size(chunk);
+    let one = file.default_worker_memory().filter(|memory| !memory.is_zero());
+    sources.announce(
+        chunk,
         one.map_or_else(Parallelism::default, |memory| Parallelism::workers(1, memory.at(1))),
     );
-    let advice: Vec<Partitioning> = matches
-        .iter()
-        .map(|b| source.partitions(b.address.data_offset..b.address.end_offset))
-        .collect();
-    charged_span(&advice, max_source_span)
+    charged_span(&sources.advice(matches), max_source_span)
         .map_or_else(BatchSpan::default, |span| BatchSpan::new(chunk as u64, span as u64))
 }
 
