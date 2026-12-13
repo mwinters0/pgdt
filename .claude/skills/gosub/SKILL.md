@@ -50,8 +50,8 @@ report. Where the report and the tree disagree, the tree wins.
 **4. Commit, if the round is clean** — box ticked, `mise run check` passing
 (a red repoint meter passes it: a stop condition, not a defect of the round),
 tree actually changed. Subject `<N>.<M> <slice title>`, body two or three sentences on
-what landed and any call the notes doc flags, then `Co-Authored-By: Claude Opus 5
-<noreply@anthropic.com>`. **An out-of-band round is clean on a different signal**:
+what landed and any call the notes doc flags, then the attribution
+lines this session was given, its own model named. **An out-of-band round is clean on a different signal**:
 it ticks no box, its ledger row's Date filling in instead, so read the row, check
 the Blocks column was cleared and the history entry it points at exists, and
 subject the commit `<M<k>> <what changed>` with that entry named in the body.
