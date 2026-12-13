@@ -105,7 +105,7 @@ including that the admitted work is not in it and a non-empty frontier commits
 nothing. Subject `dwal: <n> entries settled by stand-in`; one body line per entry
 saying what it asked, what was settled and where it was filed; then *Answers
 adjudicated against the record by /gm, not by the maintainer; transcript:
-`<path>`* and `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`. Commit
+`<path>`* and the attribution lines this session was given. Commit
 only the closure's files; leave anything unrelated and say so.
 
 **7. Report**: the entries settled and how each was answered, the verdict counts,
