@@ -31,7 +31,7 @@ fn the_default_budget_declines_a_unit_of_the_spacing() {
 /// **The checkpoints are held at a stated cost per entry** — what is left of
 /// `KD26` for gzip, an index the size of its offsets: a checkpoint is its
 /// plaintext offset, its bit, its kind with its window's length and its unit's
-/// CRC-32, and a change to `pgdt_gzip_seek` growing it fails here rather than silently
+/// checks, and a change to `pgdt_gzip_seek` growing it fails here rather than silently
 /// moving the account.
 #[test]
 fn a_checkpoint_is_held_at_a_stated_cost() {
@@ -125,7 +125,11 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     assert!(!refuses_index(&error), "{error}");
 
     let file = std::fs::read(compressed.path()).unwrap();
-    let mut pass = pgdt_gzip_seek::Forward::new(NonZeroU64::new(SPACING).unwrap()).unwrap();
+    let mut pass = pgdt_gzip_seek::Forward::new(
+        pgdt_gzip_seek::Framing::Gzip,
+        NonZeroU64::new(SPACING).unwrap(),
+    )
+    .unwrap();
     let mut out = vec![0u8; 4096];
     pass.read(&file, &mut out).unwrap();
     let partial = GzipIndex { index: pass.index(), windows: layout.windows.clone() };
@@ -360,12 +364,13 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_gzip_seek_would
         end: Some(checkpoints::End { plaintext: 10, compressed: 20 }),
     };
     let refusal = pgdt_gzip_seek::Index::from_parts(
+        pgdt_gzip_seek::Framing::Gzip,
         spacing,
         vec![pgdt_gzip_seek::Checkpoint {
             plaintext: 1,
             bit: 0,
             start: pgdt_gzip_seek::Start::Member,
-            crc: None,
+            check: None,
         }],
         1,
         Some(pgdt_gzip_seek::End { plaintext: 10, compressed: 20 }),

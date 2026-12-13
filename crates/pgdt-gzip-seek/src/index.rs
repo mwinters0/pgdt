@@ -1,6 +1,8 @@
-//! The index: a gzip file's checkpoints, and the units between them.
+//! The index: a gzip file's checkpoints, or a zlib stream's, and the units
+//! between them.
 //!
-//! **One layout for every shape a gzip file takes.** A checkpoint is a place a
+//! **One layout for every shape a gzip file takes**, a zlib stream being a
+//! file of one member. A checkpoint is a place a
 //! decode can begin: a plaintext offset, the compressed bit the deflate data
 //! resumes at, and the window of history a back-reference there may reach —
 //! none at a member's start, which begins with no history. A single member's
@@ -24,13 +26,16 @@ use std::num::NonZeroU64;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::check::Check;
 use crate::error::{Error, Result};
+use crate::framing::Framing;
 use crate::zlib::WINDOW_SIZE;
 
 /// Where a checkpoint's decode begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Start {
-    /// At a member's header, with no history. Its bit is a byte's start.
+    /// At a member's header, or a zlib stream's, with no history. Its bit is a
+    /// byte's start.
     Member,
     /// Inside a member's deflate data, at the start of a block, with the
     /// member's last `window` bytes of plaintext as history — all of it, up
@@ -60,11 +65,11 @@ pub struct Checkpoint {
     pub bit: u64,
     /// Whether the decode begins at a header or inside a member.
     pub start: Start,
-    /// The CRC-32 of the unit this checkpoint begins, where one was recorded:
-    /// a forward pass records every unit's but one of whole BGZF members,
-    /// which their own trailers check, and a walk none, its units being all
-    /// such; the last unit of an unfinished pass has none yet.
-    pub crc: Option<u32>,
+    /// The checks of the unit this checkpoint begins, where they were
+    /// recorded: a forward pass records every unit's but one of whole BGZF
+    /// members, which their own trailers check, and a walk none, its units
+    /// being all such; the last unit of an unfinished pass has none yet.
+    pub check: Option<Check>,
 }
 
 impl Checkpoint {
@@ -107,6 +112,7 @@ pub struct Index {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Inner {
+    framing: Framing,
     spacing: NonZeroU64,
     checkpoints: Vec<Checkpoint>,
     /// For each checkpoint, the checkpoint its member begins at.
@@ -117,9 +123,9 @@ struct Inner {
 }
 
 impl Index {
-    /// Rebuild an index from what [`Index::spacing`], [`Index::checkpoints`],
-    /// [`Index::member_count`] and [`Index::end`] answered, as a caller that
-    /// persisted it hands it back.
+    /// Rebuild an index from what [`Index::framing`], [`Index::spacing`],
+    /// [`Index::checkpoints`], [`Index::member_count`] and [`Index::end`]
+    /// answered, as a caller that persisted it hands it back.
     ///
     /// # Errors
     ///
@@ -127,9 +133,11 @@ impl Index {
     /// this crate builds holds: no checkpoint at the file's start, offsets running
     /// backward, a member start inside a byte, a window other than its member's
     /// last 32 KiB, more checkpoints than a `u32` counts, a unit that no check
-    /// would cover, an end before the last checkpoint, or a count of fewer
-    /// members than the checkpoints begin.
+    /// would cover, an Adler-32 missing from a zlib stream's unit or on a gzip
+    /// file's, an end before the last checkpoint, a count of fewer members than
+    /// the checkpoints begin, or a zlib stream of more than one.
     pub fn from_parts(
+        framing: Framing,
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
         members: u64,
@@ -137,7 +145,7 @@ impl Index {
     ) -> Result<Index> {
         let invalid = |reason| Error::InvalidIndex { reason };
         let first = checkpoints.first().ok_or(invalid("no checkpoint"))?;
-        if *first != (Checkpoint { crc: first.crc, ..Checkpoint::member(0, 0) }) {
+        if *first != (Checkpoint { check: first.check, ..Checkpoint::member(0, 0) }) {
             return Err(invalid("the first checkpoint is not a member start at the file's start"));
         }
         let mut member_of = Vec::with_capacity(checkpoints.len());
@@ -175,11 +183,17 @@ impl Index {
         if members < starts as u64 {
             return Err(invalid("the index counts fewer members than its checkpoints begin"));
         }
-        let index =
-            Index { inner: Arc::new(Inner { spacing, checkpoints, member_of, members, end }) };
+        if framing == Framing::Zlib && members != 1 {
+            return Err(invalid("a zlib stream is one member"));
+        }
+        let wanted = framing == Framing::Zlib;
+        if checkpoints.iter().filter_map(|c| c.check).any(|c| c.adler.is_some() != wanted) {
+            return Err(invalid("an Adler-32 is a zlib stream's units' alone, and each one's"));
+        }
+        let index = Index::of(Inner { framing, spacing, checkpoints, member_of, members, end });
         for unit in 0..index.unit_count() {
             let task = index.unit(unit).expect("a counted unit");
-            if task.start.crc.is_none()
+            if task.start.check.is_none()
                 && !(task.start.start == Start::Member && task.ends_at_member)
             {
                 return Err(invalid("a unit that is not whole members carries no CRC-32"));
@@ -191,13 +205,14 @@ impl Index {
     /// Built by this crate, so every invariant [`Index::from_parts`] checks
     /// holds; checked anyway under `debug_assertions`.
     pub(crate) fn built(
+        framing: Framing,
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
         members: u64,
         end: Option<End>,
     ) -> Index {
         if cfg!(debug_assertions) {
-            return Index::from_parts(spacing, checkpoints, members, end)
+            return Index::from_parts(framing, spacing, checkpoints, members, end)
                 .expect("an index this crate built");
         }
         let mut member = 0u32;
@@ -211,7 +226,16 @@ impl Index {
                 member
             })
             .collect();
-        Index { inner: Arc::new(Inner { spacing, checkpoints, member_of, members, end }) }
+        Index::of(Inner { framing, spacing, checkpoints, member_of, members, end })
+    }
+
+    fn of(inner: Inner) -> Index {
+        Index { inner: Arc::new(inner) }
+    }
+
+    /// What surrounds the deflate data of the file it describes.
+    pub fn framing(&self) -> Framing {
+        self.inner.framing
     }
 
     /// The plaintext spacing checkpoints were placed at.
@@ -293,6 +317,7 @@ impl Index {
             };
         Some(UnitTask {
             unit,
+            framing: self.inner.framing,
             start,
             end_plaintext,
             end_bit,
@@ -303,32 +328,32 @@ impl Index {
         })
     }
 
-    /// The CRC-32 of the plaintext from the member holding checkpoint
+    /// The checks of the plaintext from the member holding checkpoint
     /// `checkpoint` to that checkpoint, from the units between: what a pass
     /// resumed there compares the member's trailer against. `None` where a
     /// unit between carries none.
-    pub(crate) fn member_prefix(&self, checkpoint: usize) -> Option<u32> {
+    pub(crate) fn member_prefix(&self, checkpoint: usize) -> Option<Check> {
         let checkpoints = &self.inner.checkpoints;
         let member = self.inner.member_of[checkpoint] as usize;
-        let mut crc = 0;
+        let mut check = Check::empty(self.inner.framing);
         for unit in member..checkpoint {
             let len = checkpoints[unit + 1].plaintext - checkpoints[unit].plaintext;
-            crc = crate::zlib::crc32_combine(crc, checkpoints[unit].crc?, len);
+            check = check.then(checkpoints[unit].check?, len);
         }
-        Some(crc)
+        Some(check)
     }
 }
 
 impl Checkpoint {
     pub(crate) fn member(plaintext: u64, offset: u64) -> Checkpoint {
-        Checkpoint { plaintext, bit: offset * 8, start: Start::Member, crc: None }
+        Checkpoint { plaintext, bit: offset * 8, start: Start::Member, check: None }
     }
 
     /// A block's start at compressed `bit`, `window` bytes of its member's
     /// history before it.
     pub(crate) fn block(plaintext: u64, bit: u64, window: usize) -> Checkpoint {
         let window = u16::try_from(window).expect("a window is at most 32 KiB");
-        Checkpoint { plaintext, bit, start: Start::Block { window }, crc: None }
+        Checkpoint { plaintext, bit, start: Start::Block { window }, check: None }
     }
 
     /// A static block's symbol at compressed `bit`, `window` bytes of its
@@ -336,7 +361,7 @@ impl Checkpoint {
     /// final one.
     pub(crate) fn symbol(plaintext: u64, bit: u64, window: usize, last: bool) -> Checkpoint {
         let window = u16::try_from(window).expect("a window is at most 32 KiB");
-        Checkpoint { plaintext, bit, start: Start::Symbol { window, last }, crc: None }
+        Checkpoint { plaintext, bit, start: Start::Symbol { window, last }, check: None }
     }
 }
 
@@ -344,6 +369,7 @@ impl Checkpoint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UnitTask {
     pub(crate) unit: usize,
+    pub(crate) framing: Framing,
     pub(crate) start: Checkpoint,
     pub(crate) end_plaintext: u64,
     pub(crate) end_bit: u64,

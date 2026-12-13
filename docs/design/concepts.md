@@ -53,8 +53,8 @@ the compressed file pulled or fetched, the remote object
   entry, its plaintext walked out of the file's chunks.
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
   `speculate/`, `find.rs`, `native/`, `chunk.rs`, `unit.rs`, `bgzf.rs`,
-  `engine.rs`, `member.rs`, `zlib.rs`, `error.rs`: a gzip file's positioned
-  read — its index of checkpoints, the forward pass that builds one and the
+  `engine.rs`, `member.rs`, `framing.rs`, `check.rs`, `zlib.rs`, `error.rs`:
+  a gzip file's positioned read, and a zlib stream's — its index of checkpoints, the forward pass that builds one and the
   parallel pass that builds the same one, the placement rule both apply, the
   tasks the parallel pass hands its caller and the chain resolving each
   chunk's window in order, the speculations guessing where a chunk begins and
@@ -63,7 +63,8 @@ the compressed file pulled or fetched, the remote object
   crate's own deflate decoder they run, which also walks a static block for
   where a checkpoint inside it goes, a chunk decoded by the engine from
   its window, a unit decoded from
-  its checkpoint, the BGZF walk, the decode under them, gzip's framing, and
+  its checkpoint, the BGZF walk, the decode under them, gzip's framing and
+  zlib's, the checks a unit carries and how two units' combine, and
   the inflater over the zlib API, whichever engine a feature names — a leaf beneath io naming no `pg_dump`, as
   `pgdt-xz-seek` is the `.xz` one's, so the source over it is io's and the
   container's addressing its own (D68).
@@ -340,7 +341,8 @@ What an archive adds to a dump: entries, each a plaintext of its own
 `ArchiveRefusal`, under "Failure" with every error; and an entry's plaintext is
 de-framed by an arm of the read contract, under "The byte sources" with the rest
 ([`decisions.md`](decisions.md), "D304"), told where the entry is by what reads
-the table of contents above it.
+the table of contents above it, a gzip entry's zlib stream being decoded by
+`pgdt-gzip-seek` as a gzip member is (D305).
 
 ## The mapping pass
 

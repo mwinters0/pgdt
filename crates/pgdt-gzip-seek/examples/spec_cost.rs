@@ -52,7 +52,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use pgdt_gzip_seek::{
-    ChunkDone, ChunkTask, Forward, Parallel, Progress, SPECULATION_LIMIT, TaskId,
+    ChunkDone, ChunkTask, Forward, Framing, Parallel, Progress, SPECULATION_LIMIT, TaskId,
 };
 
 const MIB: usize = 1 << 20;
@@ -82,7 +82,7 @@ fn main() {
 
 /// The serial first pass: the plaintext it produced.
 fn forward(file: &[u8]) -> u64 {
-    let mut pass = Forward::new(SPACING).expect("a pass");
+    let mut pass = Forward::new(Framing::Gzip, SPACING).expect("a pass");
     let mut out = vec![0u8; MIB];
     let (mut taken, mut delivered) = (0usize, 0u64);
     loop {

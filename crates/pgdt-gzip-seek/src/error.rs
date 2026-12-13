@@ -27,6 +27,17 @@ pub enum Error {
         /// What is wrong with it.
         reason: &'static str,
     },
+    /// The bytes a zlib stream must begin with are not a zlib header, or are
+    /// one's this crate cannot decode.
+    ZlibHeader {
+        /// What is wrong with them.
+        reason: &'static str,
+    },
+    /// Bytes follow a zlib stream's end, which is its file's.
+    PastStream {
+        /// Compressed offset of the first.
+        offset: u64,
+    },
     /// The deflate data is invalid; `offset` is where the failing step's input
     /// began, a byte past it where a resumed decode's first step took the
     /// byte its checkpoint begins inside.
@@ -53,6 +64,13 @@ pub enum Error {
         /// The trailer's value.
         stored: u32,
         /// The plaintext's length, modulo 2³².
+        computed: u32,
+    },
+    /// A zlib stream's trailer Adler-32 does not match its plaintext.
+    StreamCheck {
+        /// The trailer's value.
+        stored: u32,
+        /// What the plaintext gives.
         computed: u32,
     },
     /// A unit's plaintext does not match the CRC-32 the index recorded for it.
@@ -124,6 +142,10 @@ impl fmt::Display for Error {
             Error::Header { offset, reason } => {
                 write!(f, "gzip member at offset {offset}: {reason}")
             }
+            Error::ZlibHeader { reason } => write!(f, "{reason}"),
+            Error::PastStream { offset } => {
+                write!(f, "bytes at offset {offset} follow the zlib stream's end")
+            }
             Error::Deflate { offset, message } => {
                 write!(f, "invalid deflate data near offset {offset}: {message}")
             }
@@ -136,6 +158,10 @@ impl fmt::Display for Error {
                 f,
                 "gzip member at offset {offset}: length {computed} (mod 2^32) does not match \
                  its trailer's {stored}"
+            ),
+            Error::StreamCheck { stored, computed } => write!(
+                f,
+                "zlib stream: Adler-32 {computed:08x} does not match its trailer's {stored:08x}"
             ),
             Error::UnitCheck { plaintext, stored, computed } => write!(
                 f,

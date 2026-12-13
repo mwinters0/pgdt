@@ -8,7 +8,7 @@ use crate::engine::{Engine, Event as EngineEvent};
 use crate::member::Trailer;
 use crate::speculate::{Event, Point};
 use crate::zlib::WINDOW_SIZE;
-use crate::{Forward, Index, Result};
+use crate::{Forward, Framing, Index, Result};
 
 pub(crate) fn spacing(n: u64) -> NonZeroU64 {
     NonZeroU64::new(n).expect("a nonzero spacing")
@@ -69,6 +69,14 @@ pub(crate) fn gzip(bytes: &[u8], level: u32) -> Vec<u8> {
     encoder.finish().unwrap()
 }
 
+/// `bytes` as one zlib stream, written by `flate2` at `level` as [`gzip`]
+/// writes a member: the same deflate data, behind a header of two bytes.
+pub(crate) fn zlib(bytes: &[u8], level: u32) -> Vec<u8> {
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(level));
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
 /// One member, each of `parts` compressed at its own level by `flate2` over
 /// zlib-rs — level 1 writing one static block across its part, the others
 /// whatever blocks zlib-rs chooses — each but the last ended by a sync flush,
@@ -119,7 +127,7 @@ pub(crate) struct Pass {
 /// A forward pass over all of `file`, fed at most `input` bytes and given at
 /// most `out` bytes of room a step.
 pub(crate) fn forward(file: &[u8], spacing: u64, input: usize, out: usize) -> Result<Pass> {
-    drive(Forward::new(self::spacing(spacing))?, file, input, out, Vec::new(), None)
+    drive(Forward::new(Framing::Gzip, self::spacing(spacing))?, file, input, out, Vec::new(), None)
 }
 
 /// Drive `pass` to the end of `file`, `windows` holding those of the
@@ -172,7 +180,7 @@ pub(crate) struct Truth {
 }
 
 pub(crate) fn truth(file: &[u8]) -> Truth {
-    let mut engine = Engine::at_member(0, 0).unwrap();
+    let mut engine = Engine::at_member(Framing::Gzip, 0, 0).unwrap();
     let (mut plaintext, mut events, mut members) = (Vec::new(), Vec::new(), Vec::new());
     let mut out = vec![0u8; 1 << 16];
     let mut trailer_at = 0;

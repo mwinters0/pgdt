@@ -6846,8 +6846,8 @@ decompressed whole with its check compared (`scripts/test_custom_archive.py`,
 `test_i112_…`).
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"What is refused, and what a damaged archive answers" and "Placement"
-(`pgdt-gzip-seek`'s zlib framing).
+"What is refused, and what a damaged archive answers";
+[`decisions.md`](decisions.md), "D305".
 
 **Re-verify.**
 

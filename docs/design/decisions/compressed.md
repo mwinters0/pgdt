@@ -330,6 +330,17 @@ generic over the one part each owns; a module of `pgdt-io` (D127); the shell lef
 reaching into gzip's. Reopens: two codecs whose checkpoint state is one. Code: `crates/pgdt-zstd-seek/`,
 `crates/pgdt-lz4-seek/`, `pgdt_io`'s `first_pass.rs` (`CodecPass`). Evidence: `scripts/layering.py`.
 
+### D305 A zlib stream is read as a gzip file of one member, each unit's Adler-32 beside its CRC-32
+An archive's gzip entry is a zlib stream (I112): the same deflate data in other framing. So the decode, its walk of a
+static block and the placement rule are gzip's, an index states which framing it is of, and its first checkpoint is the
+stream's header. No CRC-32 gives an Adler-32, so each unit records both and a resumed pass combines them to compare the
+trailer (D297); a unit decode compares the CRC-32. Bytes after the stream are refused. The walk and the parallel
+pass read gzip's framing alone. Rejected: recognising the framing by its first bytes, which the caller is told; the
+inflater's own zlib mode, whose check is its state and cannot be seeded at a resume; the Adler-32 in place of the
+CRC-32, the weaker check of a unit. Reopens: P50, whose entries inflate ahead. Code: `pgdt_gzip_seek::Framing`,
+`Check`. Evidence: `a_resumed_pass_compares_the_whole_stream_s_adler`,
+`a_stream_is_indexed_as_a_member_of_the_same_data_is`.
+
 ### D297 A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks
 A first pass verifies every check its writer left, a zstd frame's content checksum, lz4's content and block checksums
 and a seek table's per-frame ones, but a whole frame's where it resumes inside, and records each unit's CRC-32 besides,

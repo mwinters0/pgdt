@@ -1,6 +1,7 @@
 use super::huffman::{Huffman, Kind};
 use super::*;
 use crate::engine::{Engine, Event};
+use crate::framing::Framing;
 use crate::test_support::{gzip, payload};
 use crate::zlib::WINDOW_SIZE;
 
@@ -11,7 +12,7 @@ const LEVELS: [u32; 4] = [0, 1, 6, 9];
 /// boundary's bit and plaintext offset, and the bit its deflate data begins
 /// at.
 fn engine_view(file: &[u8]) -> (Vec<u8>, Vec<(u64, u64)>, u64) {
-    let mut engine = Engine::at_member(0, 0).unwrap();
+    let mut engine = Engine::at_member(Framing::Gzip, 0, 0).unwrap();
     let (mut plaintext, mut boundaries, mut out) = (Vec::new(), Vec::new(), vec![0u8; 1 << 16]);
     let mut deflate_start = 0;
     loop {

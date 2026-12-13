@@ -28,6 +28,7 @@
 use std::num::NonZeroU64;
 
 use crate::error::{Error, Result};
+use crate::framing::Framing;
 use crate::index::{Checkpoint, End, Index};
 use crate::member::GZIP_MAGIC;
 
@@ -159,6 +160,7 @@ impl Walk {
             if self.pos == self.size {
                 let end = End { plaintext: self.plaintext, compressed: self.size };
                 return Ok(WalkStep::Done(Index::built(
+                    Framing::Gzip,
                     self.spacing,
                     std::mem::take(&mut self.checkpoints),
                     self.members,

@@ -1,10 +1,11 @@
 use super::*;
 use crate::engine::{Engine, Event};
+use crate::framing::Framing;
 use crate::test_support::{gzip, gzip_members, payload};
 
 /// Every block boundary the engine stops at in `file`.
 fn boundaries(file: &[u8]) -> Vec<u64> {
-    let mut engine = Engine::at_member(0, 0).unwrap();
+    let mut engine = Engine::at_member(Framing::Gzip, 0, 0).unwrap();
     let (mut found, mut out) = (Vec::new(), vec![0u8; 1 << 16]);
     loop {
         let at = engine.compressed_position() as usize;

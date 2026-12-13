@@ -100,7 +100,7 @@ the plain reader alone.
 - [x] **41.6** A block the map lists and no pass has read, a type of its own: read by a parse as the mapping pass reads one, refused to a query, said by `pgdt info` ([notes](roadmap-P41.6-unread-blocks-notes.md))
 - [x] **41.7** The header and TOC reader, the map built from it and held to `pg_restore -l`, `pgdt info` over it, and the refusals: a version, HTTP, a wrapped archive ([notes](roadmap-P41.7-archive-map-notes.md))
 - [x] **41.8** An uncompressed archive's entries read: parse, `query` and `sql`, `--inserts` included, each held to its plain twin ([notes](roadmap-P41.8-uncompressed-entries-notes.md))
-- [ ] **41.9** zlib's framing in `pgdt-gzip-seek` beside gzip's, its Adler-32 recorded a unit and checked across a resume
+- [x] **41.9** zlib's framing in `pgdt-gzip-seek` beside gzip's, its Adler-32 recorded a unit and checked across a resume ([notes](roadmap-P41.9-zlib-framing-notes.md))
 - [ ] **41.10** gzip, zstd and lz4 entries read start to finish, held to their plain twin
 - [ ] **41.11** Archives whose offsets are missing, walked as far as a read needs, and ones cut short
 - [ ] **41.12** The koji check, and the user's record: the manual, the compatibility matrix, the README

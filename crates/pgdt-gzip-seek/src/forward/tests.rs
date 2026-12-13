@@ -1,8 +1,11 @@
 use super::*;
+use crate::check::Check;
 use crate::index::Start;
 use crate::test_support::{
     bgzf, drive, forward, gzip, gzip_levels, gzip_members, payload, slice, spacing, truth,
 };
+
+mod zlib;
 
 const SPACING: u64 = 64 * 1024;
 
@@ -26,7 +29,11 @@ fn a_pass_yields_the_plaintext_and_checks_each_unit() {
             // Someone else's CRC-32, so the engine's is checked too.
             let mut crc = flate2::Crc::new();
             crc.update(bytes);
-            assert_eq!(task.checkpoint().crc, Some(crc.sum()), "level {level} unit {unit}");
+            assert_eq!(
+                task.checkpoint().check,
+                Some(Check::gzip(crc.sum())),
+                "level {level} unit {unit}"
+            );
         }
     }
 }
@@ -39,7 +46,7 @@ fn every_checkpoint_follows_the_placement_rule_and_holds_its_window() {
         let checkpoints = pass.index.checkpoints();
         assert_eq!(
             checkpoints[0],
-            Checkpoint { crc: checkpoints[0].crc, ..Checkpoint::member(0, 0) }
+            Checkpoint { check: checkpoints[0].check, ..Checkpoint::member(0, 0) }
         );
         for pair in checkpoints.windows(2) {
             let mark = (pair[0].plaintext / SPACING + 1) * SPACING;
@@ -173,7 +180,7 @@ fn a_resumed_pass_builds_the_uninterrupted_index() {
         let whole = forward(&file, 32 * 1024, 1 << 20, 1 << 20).unwrap();
         for stop in 1..whole.index.checkpoints().len() {
             let first = drive(
-                Forward::new(spacing(32 * 1024)).unwrap(),
+                Forward::new(Framing::Gzip, spacing(32 * 1024)).unwrap(),
                 &file,
                 5000,
                 7000,
@@ -203,9 +210,15 @@ fn a_resume_refuses_what_no_pass_left() {
     let file = gzip(&payload(200_000, 41), 6);
     let whole = forward(&file, SPACING, 1 << 20, 1 << 20).unwrap();
     assert!(matches!(Forward::resume(&whole.index, &[]), Err(Error::InvalidIndex { .. })));
-    let partial =
-        drive(Forward::new(spacing(SPACING)).unwrap(), &file, 4096, 4096, Vec::new(), Some(2))
-            .unwrap();
+    let partial = drive(
+        Forward::new(Framing::Gzip, spacing(SPACING)).unwrap(),
+        &file,
+        4096,
+        4096,
+        Vec::new(),
+        Some(2),
+    )
+    .unwrap();
     assert!(matches!(Forward::resume(&partial.index, &[]), Err(Error::WindowLength { .. })));
 }
 
@@ -244,19 +257,19 @@ fn bgzf_members_are_coalesced_on_both_sides_of_a_plain_member() {
     let checkpoints = pass.index.checkpoints();
     let head = moved(&before, 0, 0);
     let tail = moved(&after, a.len() + b.len(), before.len() + plain.len());
-    assert!(tail.len() > 1 && tail.iter().all(|c| c.crc.is_none()), "{tail:?}");
+    assert!(tail.len() > 1 && tail.iter().all(|c| c.check.is_none()), "{tail:?}");
     assert_eq!(checkpoints[..head.len()], head[..], "the run before, as its own file");
     assert_eq!(checkpoints[checkpoints.len() - tail.len()..], tail[..], "the run after");
     let middle = &checkpoints[head.len()..checkpoints.len() - tail.len()];
     assert_eq!(
         middle[0],
         Checkpoint {
-            crc: middle[0].crc,
+            check: middle[0].check,
             ..Checkpoint::member(a.len() as u64, before.len() as u64)
         }
     );
     assert!(middle[1..].iter().all(|c| matches!(c.start, Start::Block { .. })), "{middle:?}");
-    assert!(middle.len() > 1 && middle.iter().all(|c| c.crc.is_some()), "{middle:?}");
+    assert!(middle.len() > 1 && middle.iter().all(|c| c.check.is_some()), "{middle:?}");
     let count =
         |part: &[u8]| forward(part, SPACING, 1 << 20, 1 << 20).unwrap().index.member_count();
     assert_eq!(pass.index.member_count(), count(&before) + 1 + count(&after));
@@ -327,7 +340,7 @@ fn a_static_block_is_checkpointed_at_the_spacing() {
         let stops = if spacing == SPACING { 1..checkpoints.len() } else { 1..40 };
         for stop in stops.chain([checkpoints.len() - 2, checkpoints.len() - 1]) {
             let first = drive(
-                Forward::new(self::spacing(spacing)).unwrap(),
+                Forward::new(Framing::Gzip, self::spacing(spacing)).unwrap(),
                 &file,
                 777,
                 5000,

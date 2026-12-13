@@ -1,4 +1,4 @@
-//! Random access into gzip files: decode from a checkpoint without decoding
+//! Random access into gzip files and zlib streams: decode from a checkpoint without decoding
 //! from the file's start.
 //!
 //! A gzip file is one or more members, each a header, a deflate stream and a
@@ -6,6 +6,11 @@
 //! boundaries given the bit it begins at and the 32 KiB of plaintext before it,
 //! so an index of such places — [`Index`], a list of [`Checkpoint`]s — makes
 //! every span between two of them, a **unit**, decodable on its own.
+//!
+//! **A zlib stream is a file of one member** to a forward pass and a unit
+//! decode ([`Framing::Zlib`]): its deflate data is indexed and resumed as a
+//! member's is, its header and trailer its own. A walk and a parallel pass
+//! read gzip's framing alone.
 //!
 //! **Two ways to an index.** A single member states nothing about its own
 //! interior, so its index is a by-product of decoding it once: [`Forward`] is
@@ -32,13 +37,14 @@
 //! caller decodes on whatever thread and over whatever transport it has.
 //!
 //! **Every byte handed out is checked.** The forward pass compares each
-//! member's CRC-32 and `ISIZE` and records each unit's own CRC-32 as it goes,
-//! but a unit of whole BGZF members', which their trailers check; a unit
-//! decode compares the CRC-32 its index recorded, and the trailer of every
-//! member it holds whole, before it reports itself finished; and a unit that
-//! ends anywhere but where its index says is refused — but inside a static
-//! block, where it is held to its plaintext length and CRC-32, the inflater's
-//! place in the file there unknown.
+//! member's CRC-32 and `ISIZE`, or a zlib stream's Adler-32, and records each
+//! unit's own [`Check`] as it goes, but a unit of whole BGZF members', which
+//! their trailers check, so a pass resumed inside a member still compares its
+//! trailer; a unit decode compares the CRC-32 its index recorded, and the
+//! trailer of every member it holds whole, before it reports itself finished;
+//! and a unit that ends anywhere but where its index says is refused — but
+//! inside a static block, where it is held to its plaintext length and CRC-32,
+//! the inflater's place in the file there unknown.
 //!
 //! **The plaintext's size is open until a pass reaches the end** ([`Size`]): a
 //! single member's length modulo 2³² is all its trailer says, so only a decode
@@ -55,7 +61,8 @@
 //! let file = encoder.finish()?;
 //!
 //! // The first pass: the plaintext, the index, and each checkpoint's window.
-//! let mut pass = pgdt_gzip_seek::Forward::new(NonZeroU64::new(128 * 1024).unwrap())?;
+//! let spacing = NonZeroU64::new(128 * 1024).unwrap();
+//! let mut pass = pgdt_gzip_seek::Forward::new(pgdt_gzip_seek::Framing::Gzip, spacing)?;
 //! let (mut taken, mut out, mut windows) = (0, vec![0u8; 64 * 1024], Vec::new());
 //! loop {
 //!     let step = pass.read(&file[taken..], &mut out)?;
@@ -93,11 +100,13 @@
 #![warn(missing_docs)]
 
 mod bgzf;
+mod check;
 mod chunk;
 mod engine;
 mod error;
 mod find;
 mod forward;
+mod framing;
 mod index;
 mod member;
 mod native;
@@ -110,8 +119,10 @@ mod unit;
 mod zlib;
 
 pub use bgzf::{BGZF_HEADER_LEN, BGZF_MAX_PLAINTEXT, Request, Walk, WalkStep, bgzf_member_len};
+pub use check::Check;
 pub use error::{Error, Result};
 pub use forward::{Forward, ForwardStep};
+pub use framing::Framing;
 pub use index::{Checkpoint, End, Index, Size, Start, UnitTask};
 pub use member::GZIP_MAGIC;
 pub use parallel::{ChunkDone, ChunkTask, Parallel, ParallelStep, TaskId};

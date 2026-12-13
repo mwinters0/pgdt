@@ -14,7 +14,7 @@ use std::io::Write;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pgdt_gzip_seek::{DECODER_BYTES, Forward, Start, WINDOW_SIZE};
+use pgdt_gzip_seek::{DECODER_BYTES, Forward, Framing, Start, WINDOW_SIZE};
 
 /// The system allocator, counting what is live and the most that has been.
 struct Counting;
@@ -64,7 +64,7 @@ fn one_decode_holds_no_more_than_the_stated_charge() {
 
     // The first pass, every window kept, so a unit inside the member can be
     // resumed with its history.
-    let mut pass = Forward::new(NonZeroU64::new(256 * 1024).unwrap()).unwrap();
+    let mut pass = Forward::new(Framing::Gzip, NonZeroU64::new(256 * 1024).unwrap()).unwrap();
     let (mut taken, mut out, mut windows) = (0, vec![0u8; 64 * 1024], Vec::new());
     loop {
         let step = pass.read(&file[taken..], &mut out).unwrap();
@@ -111,7 +111,7 @@ fn a_forward_pass_walking_a_static_block_holds_no_more_than_its_charge() {
 
     let before = LIVE.load(Ordering::SeqCst);
     PEAK.store(before, Ordering::SeqCst);
-    let mut pass = Forward::new(NonZeroU64::new(256 * 1024).unwrap()).unwrap();
+    let mut pass = Forward::new(Framing::Gzip, NonZeroU64::new(256 * 1024).unwrap()).unwrap();
     let (mut taken, mut symbols) = (0, 0);
     loop {
         let step = pass.read(&file[taken..], &mut out).unwrap();

@@ -58,6 +58,29 @@ and what a save rewrites is then the whole archive's windows.
 
 ---
 
+## Only gzip's framing is inflated ahead, or persisted
+
+**Fact.** `pgdt-gzip-seek`'s serial pass and unit decode read a zlib stream
+([`decisions.md`](decisions.md), "D305"); `Parallel::resume` refuses its index, and
+`Parallel::new` reads gzip. What ties the parallel pass to a member: a speculation looks for
+a BGZF chain and a member's magic (`speculate/members.rs`, `find.rs`), reads an
+eight-byte trailer and goes on to another member (`speculate.rs`), and its decoder takes
+a symbol only with 64 bits held past it (`native/inflate.rs`, `SYMBOL_LOOKAHEAD`), where a
+zlib trailer holds 32, so a speculation reaching a stream's end is refused; a decode's
+trailer event, and what compares it, hold a CRC-32 and a length (`chunk.rs`, `parallel.rs`).
+The serial pass meets none of these: its walk of a static block needs no bits past a
+symbol. `GzipIndex`'s persisted parts state no framing and no Adler-32
+(`deflate/checkpoints.rs`).
+
+**Why P50 cares.** A gzip entry's first pass inflating ahead needs each of these taught
+zlib's framing, and a saved index of one needs both fields, the units' Adler-32 being what a
+resumed pass compares the trailer by.
+
+**Origin.** 41.9, 2026-12-13
+([notes](../status/roadmap-P41.9-zlib-framing-notes.md)).
+
+---
+
 ## The local first pass is concrete over the dump's file
 
 **Fact.** The gzip, zstd and lz4 crates are fed slices and number a stream from

@@ -21,6 +21,7 @@
 //! meets those bytes and refuses them as the serial pass does.
 
 use crate::engine::{Engine, Event as EngineEvent, Member};
+use crate::framing::Framing;
 use crate::speculate::{EVENTS_A_GUESS, Event, Point, STATE_BYTES};
 use crate::zlib::{DECODER_BYTES, WINDOW_SIZE};
 
@@ -274,10 +275,14 @@ impl ChunkDecode {
 
     fn begin(&mut self) -> Option<Running> {
         let engine = match self.start {
-            Point::Block(bit) => {
-                Engine::at_block(bit, 0, &self.window, Member::resumed(0, 0, None, 0)).ok()?
-            }
-            Point::Member(bit) => Engine::at_member(bit / 8, 0).ok()?,
+            Point::Block(bit) => Engine::at_block(
+                bit,
+                0,
+                &self.window,
+                Member::resumed(Framing::Gzip, 0, 0, None, 0),
+            )
+            .ok()?,
+            Point::Member(bit) => Engine::at_member(Framing::Gzip, bit / 8, 0).ok()?,
             Point::End => return None,
         };
         // A lent buffer already has the room; one not lent is made for it.
@@ -377,7 +382,7 @@ impl Running {
 
     /// End the piece being decoded here.
     fn cut(&mut self) {
-        let crc = self.engine.cut();
+        let crc = self.engine.cut().crc;
         let to = self.out.len() as u64;
         if to > self.piece_from {
             self.pieces.push((self.piece_from, to, crc));

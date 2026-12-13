@@ -35,7 +35,7 @@ fn a_walk_indexes_by_headers_alone_and_every_unit_decodes() {
     assert_eq!(index.size(), Size::Exact(plaintext.len() as u64));
     assert_eq!(index.end().unwrap().compressed, file.len() as u64);
     let checkpoints = index.checkpoints();
-    assert!(checkpoints.iter().all(|c| c.start == Start::Member && c.crc.is_none()));
+    assert!(checkpoints.iter().all(|c| c.start == Start::Member && c.check.is_none()));
     // Every member is counted, not only those beginning a unit: the walk at a
     // spacing of one byte places a checkpoint at each.
     assert_eq!(index.member_count(), walk_exactly(&file, 1).unwrap().checkpoints().len() as u64);

@@ -1,5 +1,6 @@
 //! The parallel first pass: [`Forward`](crate::Forward)'s pass, with chunks of
-//! the file ahead of it decoded on the caller's threads.
+//! the file ahead of it decoded on the caller's threads. It reads gzip's
+//! framing alone: what a speculation searches for and stops at is a member's.
 //!
 //! **Its frontier is a forward pass**, handing out plaintext and checkpoints in
 //! file order, exactly as [`Forward`](crate::Forward) does. Beside it, the
@@ -72,9 +73,11 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
+use crate::check::Check;
 use crate::chunk::{ChunkDecoded, Decoded};
 use crate::engine::{Engine, Event as EngineEvent, Member};
 use crate::error::{Error, Result};
+use crate::framing::Framing;
 use crate::index::{Checkpoint, End, Index, Size, Start};
 use crate::placement::{Placement, Resumed};
 use crate::speculate::{Event as ChunkEvent, Point, Speculation};
@@ -292,9 +295,10 @@ impl Parallel {
         limit: usize,
         file_len: u64,
     ) -> Result<Parallel> {
-        let engine = Box::new(Engine::at_member(0, 0)?);
+        let engine = Box::new(Engine::at_member(Framing::Gzip, 0, 0)?);
         let frontier = Frontier::Engine { engine, skip_start: false };
-        Ok(Parallel::over(Placement::new(spacing), frontier, chunk_bytes, limit, file_len))
+        let placement = Placement::new(Framing::Gzip, spacing);
+        Ok(Parallel::over(placement, frontier, chunk_bytes, limit, file_len))
     }
 
     /// A pass resumed at the last checkpoint of an incomplete `index`, whose
@@ -303,7 +307,8 @@ impl Parallel {
     ///
     /// # Errors
     ///
-    /// As [`Forward::resume`](crate::Forward::resume).
+    /// As [`Forward::resume`](crate::Forward::resume), and
+    /// [`Error::InvalidIndex`] for a zlib stream's index.
     pub fn resume(
         index: &Index,
         window: &[u8],
@@ -311,10 +316,15 @@ impl Parallel {
         limit: usize,
         file_len: u64,
     ) -> Result<Parallel> {
+        if index.framing() != Framing::Gzip {
+            return Err(Error::InvalidIndex {
+                reason: "a parallel pass reads gzip's framing alone",
+            });
+        }
         let (placement, resumed) = Placement::resume(index, window)?;
         let (engine, at, plaintext) = match resumed {
             Resumed::Member { offset, plaintext } => {
-                (Engine::at_member(offset, plaintext)?, 8 * offset, plaintext)
+                (Engine::at_member(Framing::Gzip, offset, plaintext)?, 8 * offset, plaintext)
             }
             Resumed::Block { bit, plaintext, member } => {
                 (Engine::at_block(bit, plaintext, window, member)?, bit, plaintext)
@@ -332,7 +342,7 @@ impl Parallel {
             pass.history.push(window);
             pass.member_at = (member.offset, member.plaintext);
             let prefix = member.prefix.expect("a resumed member's prefix");
-            pass.member = Crc { crc: prefix, len: plaintext - member.plaintext };
+            pass.member = Crc { crc: prefix.crc, len: plaintext - member.plaintext };
         }
         Ok(pass)
     }
@@ -682,17 +692,17 @@ impl Parallel {
             }
             Some(EngineEvent::Header { bgzf }) => self.event(PassEvent::Header { bgzf }),
             Some(EngineEvent::Block { bit }) => {
-                self.fold(engine.cut());
+                self.fold(engine.cut().crc);
                 let placed = self.event(PassEvent::Block { bit });
                 self.standing = Some(Point::Block(bit));
                 placed
             }
             Some(EngineEvent::Symbol { bit, last }) => {
-                self.fold(engine.cut());
+                self.fold(engine.cut().crc);
                 self.event(PassEvent::Symbol { bit, last })
             }
             Some(EngineEvent::MemberEnd) => {
-                self.fold(engine.cut());
+                self.fold(engine.cut().crc);
                 self.event(PassEvent::MemberEnd)
             }
             Some(EngineEvent::Static { .. }) | None => None,
@@ -832,12 +842,13 @@ impl Parallel {
             Point::Block(bit) => {
                 let window = self.history.to_vec();
                 let (offset, start) = self.member_at;
-                let member = Member::resumed(offset, start, Some(self.member.crc), self.plaintext);
+                let prefix = Some(Check::gzip(self.member.crc));
+                let member = Member::resumed(Framing::Gzip, offset, start, prefix, self.plaintext);
                 let engine = Engine::at_block(bit, self.plaintext, &window, member)?;
                 Frontier::Engine { engine: Box::new(engine), skip_start: false }
             }
             Point::Member(bit) => {
-                let engine = Engine::at_member(bit / 8, self.plaintext)?;
+                let engine = Engine::at_member(Framing::Gzip, bit / 8, self.plaintext)?;
                 Frontier::Engine { engine: Box::new(engine), skip_start: true }
             }
             Point::End => Frontier::End,
@@ -917,17 +928,17 @@ impl Parallel {
             }
             PassEvent::Header { bgzf } => self.placement.header(bgzf),
             PassEvent::Block { bit } if self.placement.owes_block(plaintext) => {
-                self.placement.close(self.unit.crc);
+                self.placement.close(Check::gzip(self.unit.crc));
                 self.window_len = self.history.copy_to(&mut self.window);
                 Some(Checkpoint::block(plaintext, bit, self.window_len))
             }
             PassEvent::Symbol { bit, last } if self.placement.owes_block(plaintext) => {
-                self.placement.close(self.unit.crc);
+                self.placement.close(Check::gzip(self.unit.crc));
                 self.window_len = self.history.copy_to(&mut self.window);
                 Some(Checkpoint::symbol(plaintext, bit, self.window_len, last))
             }
             PassEvent::MemberEnd if self.placement.member_end_records_crc() => {
-                self.placement.close(self.unit.crc);
+                self.placement.close(Check::gzip(self.unit.crc));
                 None
             }
             _ => None,

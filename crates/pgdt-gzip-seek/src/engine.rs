@@ -1,6 +1,7 @@
 //! The decode both the forward pass and a unit decode are: a run of gzip
-//! members — header, raw deflate, trailer — fed by the caller a slice at a
-//! time, stopping at each event an index is made of.
+//! members — header, raw deflate, trailer — or one zlib stream, read as one
+//! member, fed by the caller a slice at a time, stopping at each event an
+//! index is made of.
 //!
 //! The engine reads nothing itself. Each [`Engine::step`] takes the next bytes
 //! of the file, starting at [`Engine::compressed_position`], and space for
@@ -24,7 +25,9 @@
 //! "RT23").
 
 use crate::bgzf::bgzf_member_len;
+use crate::check::Check;
 use crate::error::{Error, Result};
+use crate::framing::{ADLER_LEN, Framing, zlib_header};
 use crate::member::{Header, Trailer};
 use crate::native::{Walk, Walked};
 use crate::zlib::{Out, Raw, WINDOW_SIZE};
@@ -46,7 +49,8 @@ pub(crate) enum Event {
     /// says whether the block is its member's final one.
     Symbol { bit: u64, last: bool },
     /// A member's trailer was read and matched: its `ISIZE` always, its CRC-32
-    /// where the decode knows the CRC of the member's plaintext before it began
+    /// or a zlib stream's Adler-32 where the decode knows that check of the
+    /// member's plaintext before it began
     /// — or, by an [`Engine::unchecked`] engine, only read.
     MemberEnd,
 }
@@ -70,43 +74,52 @@ enum Phase {
     /// Before a member's first byte: after a trailer, or at the start.
     Between,
     Header(Header),
+    /// A zlib stream's two header bytes, the first once read.
+    StreamHeader {
+        first: Option<u8>,
+    },
     Deflate,
+    /// A member's trailer, or a zlib stream's, which is the shorter.
     Trailer {
         bytes: [u8; Trailer::LEN],
         have: usize,
     },
+    /// Past a zlib stream's trailer, which nothing follows.
+    Ended,
 }
 
-/// The member being decoded, and the CRC-32 of its plaintext so far — kept as
-/// the CRC of a prefix ending where the current run began, and the run's own,
+/// The member being decoded, and the checks of its plaintext so far — kept as
+/// those of a prefix ending where the current run began, and the run's own,
 /// so that cutting a unit costs a combine rather than a second pass.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Member {
+    framing: Framing,
     /// Compressed offset of the member's header.
     pub(crate) offset: u64,
     /// Plaintext offset the member begins at.
     pub(crate) plaintext: u64,
-    /// CRC-32 of the member's plaintext before `run_start`, where known: a
-    /// decode resumed inside a member without its earlier units' values does
-    /// not know it, and compares no trailer CRC.
-    pub(crate) prefix: Option<u32>,
+    /// The checks of the member's plaintext before `run_start`, where known:
+    /// a decode resumed inside a member without its earlier units' values does
+    /// not know them, and compares neither with the trailer.
+    pub(crate) prefix: Option<Check>,
     run_start: u64,
-    run_crc: u32,
+    run: Check,
 }
 
 impl Member {
-    /// A member whose plaintext before `run_start` has CRC `prefix`.
+    /// A member whose plaintext before `run_start` has the checks `prefix`.
     pub(crate) fn resumed(
+        framing: Framing,
         offset: u64,
         plaintext: u64,
-        prefix: Option<u32>,
+        prefix: Option<Check>,
         run_start: u64,
     ) -> Member {
-        Member { offset, plaintext, prefix, run_start, run_crc: 0 }
+        Member { framing, offset, plaintext, prefix, run_start, run: Check::empty(framing) }
     }
 
-    fn fresh(offset: u64, plaintext: u64) -> Member {
-        Member::resumed(offset, plaintext, Some(0), plaintext)
+    fn fresh(framing: Framing, offset: u64, plaintext: u64) -> Member {
+        Member::resumed(framing, offset, plaintext, Some(Check::empty(framing)), plaintext)
     }
 }
 
@@ -170,14 +183,14 @@ pub(crate) struct Engine {
     /// Whether a trailer is compared, or only read for whoever knows what
     /// the member held before the decode began.
     checks_trailers: bool,
-    /// The last trailer read.
+    /// The last gzip trailer read.
     trailer: Option<Trailer>,
 }
 
 impl Engine {
-    /// An engine whose next byte begins a member, at compressed `offset` and
-    /// plaintext `plaintext`.
-    pub(crate) fn at_member(offset: u64, plaintext: u64) -> Result<Engine> {
+    /// An engine whose next byte begins a member of `framing`, at compressed
+    /// `offset` and plaintext `plaintext`.
+    pub(crate) fn at_member(framing: Framing, offset: u64, plaintext: u64) -> Result<Engine> {
         Ok(Engine {
             raw: Raw::new()?,
             phase: Phase::Between,
@@ -189,7 +202,7 @@ impl Engine {
             mark: None,
             walking: None,
             plaintext,
-            member: Member::fresh(offset, plaintext),
+            member: Member::fresh(framing, offset, plaintext),
             last_boundary: None,
             checks_trailers: true,
             trailer: None,
@@ -268,7 +281,7 @@ impl Engine {
         self
     }
 
-    /// The last trailer read.
+    /// The last gzip trailer read.
     pub(crate) fn last_trailer(&self) -> Option<Trailer> {
         self.trailer
     }
@@ -283,29 +296,29 @@ impl Engine {
         self.fed
     }
 
-    /// Between members, with nothing of the next one read.
+    /// Between members, with nothing of the next one read, or past a zlib
+    /// stream.
     pub(crate) fn is_between(&self) -> bool {
-        matches!(self.phase, Phase::Between)
+        matches!(self.phase, Phase::Between | Phase::Ended)
     }
 
     pub(crate) fn member(&self) -> &Member {
         &self.member
     }
 
-    /// The CRC-32 of the plaintext produced since the run began: the member's
+    /// The checks of the plaintext produced since the run began: the member's
     /// start, the resume point, or the last [`Engine::cut`].
-    pub(crate) fn run_crc(&self) -> u32 {
-        self.member.run_crc
+    pub(crate) fn run(&self) -> Check {
+        self.member.run
     }
 
     /// End the current run here, folding it into the member's prefix, and
-    /// answer its CRC-32.
-    pub(crate) fn cut(&mut self) -> u32 {
-        let run = self.member.run_crc;
+    /// answer its checks.
+    pub(crate) fn cut(&mut self) -> Check {
+        let run = self.member.run;
         let len = self.plaintext - self.member.run_start;
-        self.member.prefix =
-            self.member.prefix.map(|prefix| crate::zlib::crc32_combine(prefix, run, len));
-        self.member.run_crc = 0;
+        self.member.prefix = self.member.prefix.map(|prefix| prefix.then(run, len));
+        self.member.run = Check::empty(self.member.framing);
         self.member.run_start = self.plaintext;
         run
     }
@@ -331,8 +344,11 @@ impl Engine {
         match self.phase {
             Phase::Between => Ok(self.between(input)),
             Phase::Header(_) => self.header(input),
+            Phase::StreamHeader { .. } => self.stream_header(input),
             Phase::Deflate => self.inflate(input, out),
             Phase::Trailer { .. } => self.trailer(input),
+            Phase::Ended if input.is_empty() => Ok(Stepped::default()),
+            Phase::Ended => Err(Error::PastStream { offset: self.fed }),
         }
     }
 
@@ -341,8 +357,12 @@ impl Engine {
             return Stepped::default();
         }
         let offset = self.fed;
-        self.member = Member::fresh(offset, self.plaintext);
-        self.phase = Phase::Header(Header::new(offset));
+        let framing = self.member.framing;
+        self.member = Member::fresh(framing, offset, self.plaintext);
+        self.phase = match framing {
+            Framing::Gzip => Phase::Header(Header::new(offset)),
+            Framing::Zlib => Phase::StreamHeader { first: None },
+        };
         Stepped { event: Some(Event::MemberStart), ..Stepped::default() }
     }
 
@@ -355,13 +375,37 @@ impl Engine {
         let mut event = None;
         if header.is_done() {
             event = Some(Event::Header { bgzf: bgzf_member_len(header.head()).is_some() });
-            self.raw.reset()?;
-            self.last_boundary = None;
-            self.pending = Some(Pending::Header(8 * self.fed));
-            self.walking = None;
-            self.phase = Phase::Deflate;
+            self.begin_deflate()?;
         }
         Ok(Stepped { consumed, event, ..Stepped::default() })
+    }
+
+    fn stream_header(&mut self, input: &[u8]) -> Result<Stepped> {
+        let Phase::StreamHeader { first } = &mut self.phase else {
+            unreachable!("called in a zlib stream's header phase")
+        };
+        let mut stepped = Stepped::default();
+        for &byte in input.iter().take(2) {
+            stepped.consumed += 1;
+            self.fed += 1;
+            if let Some(cmf) = first.replace(byte) {
+                zlib_header([cmf, byte])?;
+                self.begin_deflate()?;
+                stepped.event = Some(Event::Header { bgzf: false });
+                break;
+            }
+        }
+        Ok(stepped)
+    }
+
+    /// The next byte begins the member's deflate data.
+    fn begin_deflate(&mut self) -> Result<()> {
+        self.raw.reset()?;
+        self.last_boundary = None;
+        self.pending = Some(Pending::Header(8 * self.fed));
+        self.walking = None;
+        self.phase = Phase::Deflate;
+        Ok(())
     }
 
     fn inflate(&mut self, input: &[u8], out: &mut Out<'_>) -> Result<Stepped> {
@@ -467,7 +511,7 @@ impl Engine {
     fn took(&mut self, input: &[u8], out: &[u8]) {
         self.remember(input);
         self.fed += input.len() as u64;
-        self.member.run_crc = crate::zlib::crc32(self.member.run_crc, out);
+        self.member.run.update(out);
         self.plaintext += out.len() as u64;
     }
 
@@ -560,40 +604,64 @@ impl Engine {
         let Phase::Trailer { bytes, have } = &mut self.phase else {
             unreachable!("called in the trailer phase")
         };
-        let consumed = (Trailer::LEN - *have).min(input.len());
+        let len = match self.member.framing {
+            Framing::Gzip => Trailer::LEN,
+            Framing::Zlib => ADLER_LEN,
+        };
+        let consumed = (len - *have).min(input.len());
         bytes[*have..*have + consumed].copy_from_slice(&input[..consumed]);
         *have += consumed;
         self.fed += consumed as u64;
-        if *have < Trailer::LEN {
+        if *have < len {
             return Ok(Stepped { consumed, ..Stepped::default() });
         }
-        let trailer = Trailer::parse(bytes);
-        self.phase = Phase::Between;
-        self.trailer = Some(trailer);
-        if !self.checks_trailers {
-            return Ok(Stepped { consumed, produced: 0, event: Some(Event::MemberEnd) });
-        }
-        let member = self.member;
-        let len = self.plaintext - member.plaintext;
-        if trailer.isize != len as u32 {
-            return Err(Error::MemberLength {
-                offset: member.offset,
-                stored: trailer.isize,
-                computed: len as u32,
-            });
-        }
-        if let Some(prefix) = member.prefix {
-            let run_len = self.plaintext - member.run_start;
-            let computed = crate::zlib::crc32_combine(prefix, member.run_crc, run_len);
-            if computed != trailer.crc {
-                return Err(Error::MemberCheck {
-                    offset: member.offset,
-                    stored: trailer.crc,
-                    computed,
-                });
+        let bytes = *bytes;
+        match self.member.framing {
+            Framing::Gzip => {
+                self.phase = Phase::Between;
+                let trailer = Trailer::parse(&bytes);
+                self.trailer = Some(trailer);
+                if self.checks_trailers {
+                    self.matches(trailer)?;
+                }
+            }
+            Framing::Zlib => {
+                self.phase = Phase::Ended;
+                let [a, b, c, d, ..] = bytes;
+                self.matches_stream(u32::from_be_bytes([a, b, c, d]))?;
             }
         }
         Ok(Stepped { consumed, produced: 0, event: Some(Event::MemberEnd) })
+    }
+
+    /// The checks of the member's plaintext, where those before the run are
+    /// known.
+    fn member_check(&self) -> Option<Check> {
+        let run_len = self.plaintext - self.member.run_start;
+        Some(self.member.prefix?.then(self.member.run, run_len))
+    }
+
+    /// Hold the member that ended to `trailer`.
+    fn matches(&self, trailer: Trailer) -> Result<()> {
+        let offset = self.member.offset;
+        let len = (self.plaintext - self.member.plaintext) as u32;
+        if trailer.isize != len {
+            return Err(Error::MemberLength { offset, stored: trailer.isize, computed: len });
+        }
+        match self.member_check() {
+            Some(check) if check.crc != trailer.crc => {
+                Err(Error::MemberCheck { offset, stored: trailer.crc, computed: check.crc })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Hold the zlib stream that ended to `stored`, its trailer's Adler-32.
+    fn matches_stream(&self, stored: u32) -> Result<()> {
+        match self.member_check().and_then(|check| check.adler) {
+            Some(computed) if computed != stored => Err(Error::StreamCheck { stored, computed }),
+            _ => Ok(()),
+        }
     }
 }
 

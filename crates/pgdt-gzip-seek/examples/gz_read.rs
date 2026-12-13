@@ -62,7 +62,7 @@ use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use pgdt_gzip_seek::{Forward, Index};
+use pgdt_gzip_seek::{Forward, Framing, Index};
 
 /// Compressed bytes read from the file at a time by the first pass.
 const READ_BUFFER: usize = 1 << 20;
@@ -122,7 +122,7 @@ fn parse_args() -> Result<Args, String> {
 /// The first pass over `file`: its index, each unit's window, and the
 /// plaintext it produced.
 fn first_pass(file: &mut File, spacing: NonZeroU64) -> Result<(Index, Vec<Vec<u8>>, u64), String> {
-    let mut pass = Forward::new(spacing).map_err(|e| e.to_string())?;
+    let mut pass = Forward::new(Framing::Gzip, spacing).map_err(|e| e.to_string())?;
     let mut input = vec![0u8; READ_BUFFER];
     let mut out = vec![0u8; OUT_BUFFER];
     let (mut held, mut taken, mut eof) = (0usize, 0usize, false);

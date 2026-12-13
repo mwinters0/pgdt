@@ -63,9 +63,10 @@ impl UnitTask {
             return Err(Error::WindowLength { expected: start.window_len(), given: window.len() });
         }
         let engine = match start.start {
-            Start::Member => Engine::at_member(start.bit / 8, start.plaintext)?,
+            Start::Member => Engine::at_member(self.framing, start.bit / 8, start.plaintext)?,
             Start::Block { .. } | Start::Symbol { .. } => {
                 let member = Member::resumed(
+                    self.framing,
                     self.member_offset,
                     self.member_plaintext,
                     None,
@@ -128,8 +129,9 @@ impl UnitRead {
     /// without more; [`Error::BufferSize`] for an empty `out` while plaintext
     /// remains; [`Error::IndexMismatch`] where the unit runs past or stops
     /// short of where its index says it ends; [`Error::UnitCheck`],
-    /// [`Error::MemberCheck`] and [`Error::MemberLength`] where a check does not
-    /// match; and the framing's and the inflater's refusals.
+    /// [`Error::MemberCheck`], [`Error::MemberLength`] and
+    /// [`Error::StreamCheck`] where a check does not match; and the framing's
+    /// and the inflater's refusals.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<Progress> {
         let mut progress = Progress::default();
         while !self.finished {
@@ -201,8 +203,9 @@ impl UnitRead {
     }
 
     fn finish(&mut self) -> Result<()> {
-        if let Some(stored) = self.task.start.crc {
-            let computed = self.engine.run_crc();
+        // Its CRC-32 alone, an Adler-32 being the trailer's to be compared with.
+        if let Some(stored) = self.task.start.check.map(|check| check.crc) {
+            let computed = self.engine.run().crc;
             if computed != stored {
                 return Err(Error::UnitCheck {
                     plaintext: self.task.start.plaintext,

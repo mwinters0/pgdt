@@ -174,7 +174,7 @@ impl std::fmt::Debug for GzipIndex {
 /// The persisted form: the parts `pgdt_gzip_seek::Index::from_parts` takes back,
 /// which validates their structure, so a cache damaged there is refused as
 /// undecodable rather than handed out as an index; a damaged CRC-32 is
-/// refused by its unit's decode.
+/// refused by its unit's decode. A gzip file's alone: it states no framing.
 /// The parts the cache persists, which the tests build damaged ones from.
 #[cfg(all(test, feature = "serde"))]
 pub(super) use persisted::{End, Parts, Point};
@@ -228,7 +228,8 @@ mod persisted {
                             (Some(window), Some(last))
                         }
                     };
-                    Point { plaintext: c.plaintext, bit: c.bit, window, symbol, crc: c.crc }
+                    let crc = c.check.map(|check| check.crc);
+                    Point { plaintext: c.plaintext, bit: c.bit, window, symbol, crc }
                 })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
@@ -260,16 +261,21 @@ mod persisted {
                         plaintext: p.plaintext,
                         bit: p.bit,
                         start,
-                        crc: p.crc,
+                        check: p.crc.map(|crc| pgdt_gzip_seek::Check { crc, adler: None }),
                     })
                 })
                 .collect::<Result<_, D::Error>>()?;
             let end = parts
                 .end
                 .map(|e| pgdt_gzip_seek::End { plaintext: e.plaintext, compressed: e.compressed });
-            let index =
-                pgdt_gzip_seek::Index::from_parts(parts.spacing, checkpoints, parts.members, end)
-                    .map_err(serde::de::Error::custom)?;
+            let index = pgdt_gzip_seek::Index::from_parts(
+                pgdt_gzip_seek::Framing::Gzip,
+                parts.spacing,
+                checkpoints,
+                parts.members,
+                end,
+            )
+            .map_err(serde::de::Error::custom)?;
             Ok(GzipIndex { index, windows: None })
         }
     }

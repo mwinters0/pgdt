@@ -10,6 +10,7 @@ fn pass_index() -> Index {
 fn an_index_rebuilt_from_its_parts_is_the_same_index() {
     let index = pass_index();
     let rebuilt = Index::from_parts(
+        Framing::Gzip,
         index.spacing(),
         index.checkpoints().to_vec(),
         index.member_count(),
@@ -27,7 +28,10 @@ fn parts_no_pass_builds_are_refused() {
     let (s, members, end) = (index.spacing(), index.member_count(), index.end());
     let good = index.checkpoints().to_vec();
     let counted = |checkpoints: Vec<Checkpoint>, members: u64, end: Option<End>| {
-        matches!(Index::from_parts(s, checkpoints, members, end), Err(Error::InvalidIndex { .. }))
+        matches!(
+            Index::from_parts(Framing::Gzip, s, checkpoints, members, end),
+            Err(Error::InvalidIndex { .. })
+        )
     };
     let refused =
         |checkpoints: Vec<Checkpoint>, end: Option<End>| counted(checkpoints, members, end);
@@ -43,7 +47,7 @@ fn parts_no_pass_builds_are_refused() {
     window[i].start = Start::Block { window: 7 };
     assert!(refused(window, end));
     let mut unchecked = good.clone();
-    unchecked[i].crc = None;
+    unchecked[i].check = None;
     assert!(refused(unchecked, end));
     let early = End { plaintext: good.last().unwrap().plaintext - 1, ..end.unwrap() };
     assert!(refused(good.clone(), Some(early)));
@@ -53,6 +57,32 @@ fn parts_no_pass_builds_are_refused() {
     let m = inside.iter().rposition(|c| c.start == Start::Member).unwrap();
     inside[m].bit += 3;
     assert!(refused(inside, end));
+}
+
+/// **An index states one framing's checks**: a zlib stream's units each carry
+/// an Adler-32 and are one member's, a gzip file's none.
+#[test]
+fn an_adler_32_is_a_zlib_stream_s_alone() {
+    let end = Some(End { plaintext: 2000, compressed: 1000 });
+    let block = Checkpoint::block(1000, 4000, 1000);
+    let index = |framing, adler, members, second: Checkpoint| {
+        let check = Some(Check { crc: 1, adler });
+        let checkpoints =
+            vec![Checkpoint { check, ..Checkpoint::member(0, 0) }, Checkpoint { check, ..second }];
+        Index::from_parts(framing, spacing(1000), checkpoints, members, end)
+    };
+    assert!(index(Framing::Gzip, None, 1, block).is_ok());
+    assert!(index(Framing::Zlib, Some(1), 1, block).is_ok());
+    let member = Checkpoint::member(1000, 500);
+    assert!(index(Framing::Gzip, None, 2, member).is_ok());
+    for refused in [
+        index(Framing::Gzip, Some(1), 1, block),
+        index(Framing::Zlib, None, 1, block),
+        index(Framing::Zlib, Some(1), 2, block),
+        index(Framing::Zlib, Some(1), 2, member),
+    ] {
+        assert!(matches!(refused, Err(Error::InvalidIndex { .. })), "{refused:?}");
+    }
 }
 
 #[test]
@@ -79,8 +109,8 @@ fn an_unfinished_index_is_open_and_its_last_unit_undecodable() {
     let index = pass_index();
     let checkpoints = index.checkpoints()[..4].to_vec();
     let mut open = checkpoints.clone();
-    open[3].crc = None;
-    let partial = Index::from_parts(spacing(40_000), open, 1, None).unwrap();
+    open[3].check = None;
+    let partial = Index::from_parts(Framing::Gzip, spacing(40_000), open, 1, None).unwrap();
     assert_eq!(partial.size(), Size::Open { at_least: checkpoints[3].plaintext });
     assert_eq!(partial.unit_count(), 3);
     assert!(partial.unit(3).is_none());

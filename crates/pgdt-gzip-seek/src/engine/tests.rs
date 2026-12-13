@@ -11,7 +11,7 @@ fn a_member_s_end_is_found_at_every_place_in_a_supply() {
     for level in [0, 6] {
         let file = gzip_members(&refs, level);
         for input in 1..=40 {
-            let mut engine = Engine::at_member(0, 0).unwrap();
+            let mut engine = Engine::at_member(Framing::Gzip, 0, 0).unwrap();
             let mut out = vec![0u8; 4096];
             let (mut plaintext, mut ends) = (Vec::new(), 0);
             loop {
@@ -46,7 +46,7 @@ fn a_step_appending_to_spare_capacity_decodes_as_one_into_a_slice() {
             for room in [1, 97, 4096] {
                 let what = format!("level {level}, input {input}, room {room}");
                 let decode = |appending: bool| {
-                    let mut engine = Engine::at_member(0, 0).unwrap();
+                    let mut engine = Engine::at_member(Framing::Gzip, 0, 0).unwrap();
                     let (mut plaintext, mut slice) = (Vec::new(), vec![0u8; room]);
                     let mut events = Vec::new();
                     loop {

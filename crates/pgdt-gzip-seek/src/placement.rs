@@ -40,12 +40,15 @@
 
 use std::num::NonZeroU64;
 
+use crate::check::Check;
 use crate::engine::Member;
 use crate::error::{Error, Result};
+use crate::framing::Framing;
 use crate::index::{Checkpoint, End, Index, Start};
 
 /// The placement rule's state over one pass.
 pub(crate) struct Placement {
+    framing: Framing,
     spacing: NonZeroU64,
     /// The next multiple of the spacing a checkpoint is owed at.
     next_mark: u64,
@@ -82,9 +85,10 @@ pub(crate) enum Resumed {
 }
 
 impl Placement {
-    /// The rule over a pass from the file's first byte.
-    pub(crate) fn new(spacing: NonZeroU64) -> Placement {
+    /// The rule over a pass from the first byte of a file of `framing`.
+    pub(crate) fn new(framing: Framing, spacing: NonZeroU64) -> Placement {
         Placement {
+            framing,
             spacing,
             next_mark: 0,
             checkpoints: Vec::new(),
@@ -126,8 +130,13 @@ impl Placement {
                     .rposition(|c| c.start == Start::Member)
                     .expect("the first checkpoint is a member start");
                 let member = checkpoints[member_at];
-                let member =
-                    Member::resumed(member.bit / 8, member.plaintext, Some(prefix), last.plaintext);
+                let member = Member::resumed(
+                    index.framing(),
+                    member.bit / 8,
+                    member.plaintext,
+                    Some(prefix),
+                    last.plaintext,
+                );
                 let (bit, plaintext) = (last.bit, last.plaintext);
                 match last.start {
                     Start::Symbol { last, .. } => Resumed::Symbol { bit, last, plaintext, member },
@@ -137,6 +146,7 @@ impl Placement {
         };
         let members = index.member_count();
         let mut placement = Placement {
+            framing: index.framing(),
             spacing: index.spacing(),
             next_mark: 0,
             checkpoints,
@@ -156,7 +166,7 @@ impl Placement {
             placement.members -= 1;
             placement.replacing = Some((last, members));
         } else {
-            placement.checkpoints[at].crc = None;
+            placement.checkpoints[at].check = None;
             placement.marked(last.plaintext);
         }
         Ok((placement, resumed))
@@ -213,9 +223,9 @@ impl Placement {
         !self.member_bgzf
     }
 
-    /// The unit since the last checkpoint ends here with CRC-32 `crc`.
-    pub(crate) fn close(&mut self, crc: u32) {
-        self.checkpoints.last_mut().expect("a member began").crc = Some(crc);
+    /// The unit since the last checkpoint ends here, its checks `check`.
+    pub(crate) fn close(&mut self, check: Check) {
+        self.checkpoints.last_mut().expect("a member began").check = Some(check);
     }
 
     /// Place `checkpoint`, which an event above answered.
@@ -238,9 +248,9 @@ impl Placement {
             None => self.members_at_last,
         };
         if let Some(last) = checkpoints.last_mut() {
-            last.crc = None;
+            last.check = None;
         }
-        Index::built(self.spacing, checkpoints, members, None)
+        Index::built(self.framing, self.spacing, checkpoints, members, None)
     }
 
     /// Whether a member start the pass began at is still to be placed: a pass
@@ -251,7 +261,7 @@ impl Placement {
 
     /// The complete index, the file ending at `end`.
     pub(crate) fn finish(self, end: End) -> Index {
-        Index::built(self.spacing, self.checkpoints, self.members, Some(end))
+        Index::built(self.framing, self.spacing, self.checkpoints, self.members, Some(end))
     }
 
     /// Whether a member beginning at `plaintext` begins a unit before its

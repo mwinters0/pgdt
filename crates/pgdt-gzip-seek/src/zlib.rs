@@ -113,6 +113,31 @@ pub(crate) fn crc32_combine(first: u32, second: u32, second_len: u64) -> u32 {
     combined as u32
 }
 
+/// The Adler-32 of no bytes.
+pub(crate) const ADLER32_EMPTY: u32 = 1;
+
+/// The Adler-32 of `bytes`, continuing `adler`: zlib's framing's check, the
+/// same engine's.
+pub(crate) fn adler32(adler: u32, bytes: &[u8]) -> u32 {
+    // A call takes a `c_uint` of bytes, and none is made for no bytes, whose
+    // pointer the API may read as a request for the start value.
+    bytes.chunks(c_uint::MAX as usize).fold(adler, |adler, bytes| {
+        let len = c_uint::try_from(bytes.len()).expect("a chunk's length fits a c_uint");
+        // SAFETY: `bytes` is a live, non-empty slice of `len` bytes.
+        unsafe { sys::adler32(adler.into(), bytes.as_ptr(), len) as u32 }
+    })
+}
+
+/// The Adler-32 of two runs of plaintext end to end, from each one's Adler-32
+/// and the second's length.
+pub(crate) fn adler32_combine(first: u32, second: u32, second_len: u64) -> u32 {
+    let len = z_off_t::try_from(second_len).expect("a run's length fits z_off_t");
+    // SAFETY: a pure function of its three arguments; zlib-rs declares it safe.
+    #[allow(unused_unsafe)]
+    let combined = unsafe { sys::adler32_combine(first.into(), second.into(), len) };
+    combined as u32
+}
+
 /// A raw deflate stream: no zlib or gzip framing, a 32 KiB window.
 const RAW_WINDOW_BITS: c_int = -15;
 

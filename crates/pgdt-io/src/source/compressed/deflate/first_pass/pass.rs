@@ -253,8 +253,9 @@ impl Pass {
             Some(task) => Behind::Closed(task.begin(&window).map_err(gzip_error)?),
             None => {
                 let mut parts = checkpoints[..=at].to_vec();
-                parts[at].crc = None;
+                parts[at].check = None;
                 let prefix = pgdt_gzip_seek::Index::from_parts(
+                    index.framing(),
                     index.spacing(),
                     parts,
                     index.member_count(),

@@ -23,7 +23,8 @@ pub(crate) fn index_and_windows(
     spacing: u64,
 ) -> (pgdt_gzip_seek::Index, Vec<Vec<u8>>) {
     let spacing = NonZeroU64::new(spacing).expect("a nonzero spacing");
-    let mut pass = pgdt_gzip_seek::Forward::new(spacing).expect("a forward pass begins");
+    let mut pass = pgdt_gzip_seek::Forward::new(pgdt_gzip_seek::Framing::Gzip, spacing)
+        .expect("a forward pass begins");
     let (mut out, mut windows) = (vec![0u8; 16 * 1024], Vec::new());
     loop {
         let at = pass.compressed_position() as usize;

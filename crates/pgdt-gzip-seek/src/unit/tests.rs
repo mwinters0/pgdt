@@ -1,6 +1,8 @@
 use std::num::NonZeroU64;
 
 use super::*;
+use crate::check::Check;
+use crate::framing::Framing;
 use crate::index::{Checkpoint, Index};
 use crate::test_support::{Pass, forward, gzip, gzip_members, payload, slice};
 
@@ -93,9 +95,10 @@ fn a_recorded_crc_is_compared() {
     let (_, file, pass) = passes().remove(2);
     let mut checkpoints = pass.index.checkpoints().to_vec();
     let unit = checkpoints.len() / 2;
-    let stored = checkpoints[unit].crc.unwrap();
-    checkpoints[unit].crc = Some(stored ^ 1);
+    let stored = checkpoints[unit].check.unwrap().crc;
+    checkpoints[unit].check = Some(Check::gzip(stored ^ 1));
     let index = Index::from_parts(
+        Framing::Gzip,
         pass.index.spacing(),
         checkpoints,
         pass.index.member_count(),
@@ -133,6 +136,7 @@ fn a_unit_ending_elsewhere_than_its_index_says_is_refused() {
         checkpoints[unit + 1].plaintext =
             checkpoints[unit + 1].plaintext.wrapping_add_signed(shift);
         let index = Index::from_parts(
+            Framing::Gzip,
             pass.index.spacing(),
             checkpoints,
             pass.index.member_count(),
@@ -173,6 +177,7 @@ fn a_checkpoint_moved_inside_a_static_block_is_refused() {
         checkpoints[k].plaintext = checkpoints[k].plaintext.wrapping_add_signed(plaintext);
         checkpoints[k].bit = checkpoints[k].bit.wrapping_add_signed(bit);
         Index::from_parts(
+            Framing::Gzip,
             pass.index.spacing(),
             checkpoints,
             pass.index.member_count(),
@@ -232,6 +237,7 @@ fn a_unit_of_whole_members_needs_no_crc_of_its_own() {
     // One unit of all six members, as a walk would coalesce them.
     let end = pass.index.end().unwrap();
     let index = Index::from_parts(
+        Framing::Gzip,
         NonZeroU64::new(1 << 30).unwrap(),
         vec![Checkpoint::member(0, 0)],
         pass.index.member_count(),

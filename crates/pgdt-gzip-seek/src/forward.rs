@@ -1,4 +1,4 @@
-//! The forward pass: a whole gzip file decoded in order, its index built as a
+//! The forward pass: a whole gzip file, or a zlib stream, decoded in order, its index built as a
 //! by-product, its checkpoints where the placement rule puts them
 //! (`placement.rs`) — at a block boundary, or before a static block's symbol,
 //! the engine walking the block to stop there.
@@ -8,14 +8,16 @@
 //! The plaintext, into the caller's buffer, and each checkpoint as it is
 //! placed, with its window readable from [`Forward::window`] until the next
 //! step. A step that places a checkpoint returns at it. Every member's CRC-32
-//! and `ISIZE` are compared as its trailer is read, the member's CRC-32 being
-//! the combination of its units', so each unit's value is recorded at no
-//! second pass over its bytes.
+//! and `ISIZE`, and a zlib stream's Adler-32, are compared as its trailer is
+//! read, a member's check being the combination of its units' (`check.rs`), so
+//! each unit's is recorded at no second pass over its bytes, and a pass
+//! resumed inside a member compares its trailer too.
 
 use std::num::NonZeroU64;
 
 use crate::engine::{Engine, Event, Stepped};
 use crate::error::{Error, Result};
+use crate::framing::Framing;
 use crate::index::{Checkpoint, End, Index, Size};
 use crate::placement::{Placement, Resumed};
 use crate::unit::Progress;
@@ -30,7 +32,7 @@ pub struct ForwardStep {
     pub checkpoint: Option<Checkpoint>,
 }
 
-/// A forward pass over one gzip file.
+/// A forward pass over one gzip file or zlib stream.
 pub struct Forward {
     engine: Engine,
     placement: Placement,
@@ -39,12 +41,12 @@ pub struct Forward {
 }
 
 impl Forward {
-    /// A pass from the file's first byte, placing checkpoints by the placement
-    /// rule at `spacing` (`placement.rs`).
-    pub fn new(spacing: NonZeroU64) -> Result<Forward> {
+    /// A pass from the first byte of a file of `framing`, placing checkpoints
+    /// by the placement rule at `spacing` (`placement.rs`).
+    pub fn new(framing: Framing, spacing: NonZeroU64) -> Result<Forward> {
         Ok(Forward {
-            engine: Engine::at_member(0, 0)?,
-            placement: Placement::new(spacing),
+            engine: Engine::at_member(framing, 0, 0)?,
+            placement: Placement::new(framing, spacing),
             window: Box::new([0; WINDOW_SIZE]),
             window_len: 0,
         })
@@ -57,12 +59,14 @@ impl Forward {
     /// # Errors
     ///
     /// [`Error::InvalidIndex`] for a complete index, or one whose member
-    /// holding the last checkpoint has a unit with no CRC-32 — one no forward
+    /// holding the last checkpoint has a unit with no checks — one no forward
     /// pass built; [`Error::WindowLength`] for a window of another length.
     pub fn resume(index: &Index, window: &[u8]) -> Result<Forward> {
         let (placement, resumed) = Placement::resume(index, window)?;
         let engine = match resumed {
-            Resumed::Member { offset, plaintext } => Engine::at_member(offset, plaintext)?,
+            Resumed::Member { offset, plaintext } => {
+                Engine::at_member(index.framing(), offset, plaintext)?
+            }
             Resumed::Block { bit, plaintext, member } => {
                 Engine::at_block(bit, plaintext, window, member)?
             }
@@ -107,8 +111,8 @@ impl Forward {
     ///
     /// # Errors
     ///
-    /// The framing's and the inflater's refusals, and a member whose trailer
-    /// does not match its plaintext.
+    /// The framing's and the inflater's refusals, a member whose trailer does
+    /// not match its plaintext, and bytes after a zlib stream's end.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<ForwardStep> {
         let mut progress = Progress::default();
         loop {
@@ -150,7 +154,7 @@ impl Forward {
             }
             // A unit of whole BGZF members is checked by their trailers.
             Some(Event::MemberEnd) if self.placement.member_end_records_crc() => {
-                self.placement.close(self.engine.run_crc());
+                self.placement.close(self.engine.run());
                 None
             }
             _ => None,

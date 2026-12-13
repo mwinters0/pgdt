@@ -5,7 +5,7 @@ use super::*;
 use crate::Forward;
 use crate::test_support::{
     Pass, bgzf, bgzf_member_of_empty_blocks, drive, forward, gzip, gzip_levels, gzip_members,
-    payload, spacing,
+    payload, spacing, zlib,
 };
 
 /// A limit past every test file's plaintext, so none is reached: the pass
@@ -697,7 +697,7 @@ fn a_resumed_pass_builds_the_uninterrupted_index() {
         let count = whole.index.checkpoints().len();
         for stop in (1..count).step_by(count.div_ceil(6)) {
             let first = drive(
-                Forward::new(spacing(64 * 1024)).unwrap(),
+                Forward::new(Framing::Gzip, spacing(64 * 1024)).unwrap(),
                 &file,
                 5000,
                 7000,
@@ -831,4 +831,16 @@ fn bytes_after_the_last_member_are_refused() {
     file.extend_from_slice(&[0, 0, 0, 0]);
     let result = parallel(&file, 64 * 1024, 8 * 1024, NO_LIMIT, Driver::Ahead, (4096, 4096));
     assert_eq!(result.err(), Some(Error::NotGzip { offset: end }));
+}
+
+/// **A zlib stream's index is refused**, its speculations and trailers being
+/// read as gzip's: a forward pass is what resumes one.
+#[test]
+fn a_zlib_stream_s_index_is_not_resumed() {
+    let file = zlib(&payload(50_000, 137), 6);
+    let pass = Forward::new(Framing::Zlib, spacing(64 * 1024)).unwrap();
+    let first = drive(pass, &file, 4096, 4096, Vec::new(), Some(1)).unwrap();
+    let chunk = NonZeroU64::new(4096).unwrap();
+    let resumed = Parallel::resume(&first.index, &[], chunk, 1 << 20, file.len() as u64);
+    assert!(matches!(resumed.err(), Some(Error::InvalidIndex { .. })));
 }
