@@ -24,13 +24,13 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::BlockHeader;
 use pgdt_core::internal::{RawRow, RowSplit, validated_prefix};
 use pgdt_core::{Error, Holding, Position, Result};
-use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop};
+use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, read_out};
 use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::internal::ReaderThread;
 use pgdt_io::{Admission, BlockingRead, ByteRangeSource, Holder, Ledger};
 use pgdt_mapping::internal::open_run;
 use pgdt_model::internal::BlockIdExt;
-use pgdt_model::{BlockId, Construct, FileLine, RowSyntax, StandardStrings};
+use pgdt_model::{BlockAddress, BlockId, Construct, FileLine, RowSyntax, StandardStrings};
 
 use self::dynamic::{DynamicRead, Skip};
 use self::plan::{ReplayPlan, charged, resolve_for_query};
@@ -201,7 +201,12 @@ pub(super) fn replay(
         // A segment a dynamic filter cut short is followed by the rest of it
         // the filter keeps, re-entered ahead of the segments after it.
         let mut queue = VecDeque::from(segments);
+        // The last block read in an archive's entry, and whether to its end.
+        let mut entered: Option<(BlockAddress, bool)> = None;
         while let Some(segment) = queue.pop_front() {
+            if let Some((left, whole)) = entered.take_if(|(at, _)| at.id() != segment.address.id()) {
+                leave(&plan, &left, whole).await?;
+            }
             let (header, address) = (&segment.header, segment.address.clone());
             let id = address.id();
             let seg_start = segment.start;
@@ -211,6 +216,9 @@ pub(super) fn replay(
             let source = plan.sources.of(&id).as_ref();
             if thread.reads(source) {
                 announce(source);
+            }
+            if address.entry.is_some() {
+                entered = Some((address.clone(), false));
             }
             if let Some(dynamic) = state.dynamic.as_mut() {
                 dynamic.enter((header, &address), &plan);
@@ -390,6 +398,11 @@ pub(super) fn replay(
                     record_unread(&mut early_stops, id.clone(), unread);
                 }
             }
+            if let Some((_, whole)) = &mut entered {
+                *whole = reading.stopped_at.is_none()
+                    && reading.rest_from.is_none()
+                    && seg_limit.saturating_add(1) >= address.terminator_offset;
+            }
             if let Some(start) = reading.rest_from {
                 let checkpoints = dynamic.as_ref().map_or(&[][..], |d| d.checkpoints(&id));
                 queue.push_front(reading.segment.rest_from(start, checkpoints));
@@ -413,7 +426,23 @@ pub(super) fn replay(
             state.active = None;
             state.reading = None;
         }
+        if let Some((left, whole)) = entered {
+            leave(&plan, &left, whole).await?;
+        }
     }
+}
+
+/// **Leave the entry holding the block at `address`**, a sub-stream's last
+/// read of it made: read out where its rows were read to their end, the checks
+/// its writer left then compared ([`read_out`]), and what its source holds for
+/// a reader given back, a plan holding one source an entry for as long as it
+/// lives (`docs/design/decisions.md`, "D306").
+async fn leave(plan: &ReplayPlan, address: &BlockAddress, whole: bool) -> Result<()> {
+    let source = plan.sources.of(&address.id()).as_ref();
+    if whole {
+        read_out(source, &address.start(), address.end_offset).await?;
+    }
+    source.complete_reads().await
 }
 
 /// What [`Replaying`]'s scan expects of a replay between a segment's

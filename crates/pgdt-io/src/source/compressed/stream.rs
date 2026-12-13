@@ -1,0 +1,63 @@
+//! What an archive's entry is read through: one compressed stream, decoded
+//! from its first byte to its last with no index kept, each codec's adapter
+//! giving it over its crate's forward pass.
+
+use std::num::NonZeroU64;
+
+use pgdt_core::{Position, Result};
+
+use crate::ledger::RunFloor;
+
+/// **How an archive compresses its entries' data**, each entry one stream of
+/// its own (`docs/design/postgres-invariants.md`, I112).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryCodec {
+    /// A zlib stream, not the gzip member a compressed plain dump is.
+    Gzip,
+    Lz4,
+    Zstd,
+}
+
+/// **A forward pass asked for no checkpoint past its first**: what it would
+/// keep one for is a read going back, and nothing keeps an entry's
+/// (`docs/design/decisions.md`, "D306").
+pub(super) const NO_CHECKPOINTS: NonZeroU64 = NonZeroU64::MAX;
+
+/// What one step of a decode took and gave.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Fed {
+    /// Compressed bytes taken.
+    pub(crate) consumed: usize,
+    /// Plaintext bytes written.
+    pub(crate) produced: usize,
+}
+
+/// One entry's stream as its decode goes through it, fed the stream's bytes in
+/// order.
+pub(crate) trait EntryStream: Send {
+    /// The plaintext offset of the next byte it gives.
+    fn position(&self) -> u64;
+
+    /// Take bytes from `input`, those after the last taken, and write
+    /// plaintext into `out`. Neither, with room in `out`, is a decode needing
+    /// more than `input` holds: a pass's step that only placed a checkpoint is
+    /// gone on past.
+    fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<Fed>;
+
+    /// The stream's bytes have ended: refused where the stream has not, every
+    /// check its writer left being compared as the read reaching it goes by.
+    fn finish(self: Box<Self>) -> Result<()>;
+}
+
+/// What a decode sized by a frame's header is held to
+/// (`docs/design/decisions.md`, "D289").
+pub(crate) struct StreamBound {
+    /// The run's floor, past the decode its readers are charged.
+    pub(crate) floor: RunFloor,
+    /// The decode a reader is charged, all it holds counted.
+    pub(crate) charged: u64,
+    /// What it holds beside the decoder.
+    pub(crate) beside: u64,
+    /// Where the stream's plaintext starts, as a refusal names it.
+    pub(crate) at: Position,
+}

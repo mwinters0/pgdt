@@ -2,8 +2,8 @@
 //! decoded from its checkpoint with the window its provider reads, and the
 //! bridge from a [`Positioned`] read to the bytes a `pgdt_lz4_seek` decode is
 //! fed — with its submodules, the serial first pass that finds a file's
-//! checkpoints and the layout the index names, the only modules of the
-//! compressed layer naming `pgdt_lz4_seek`.
+//! checkpoints, the layout the index names and an archive entry's stream, the
+//! only modules of the compressed layer naming `pgdt_lz4_seek`.
 
 use std::ops::Range;
 
@@ -15,10 +15,12 @@ mod checkpoints;
 mod first_pass;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod held;
+mod stream;
 
 pub use self::checkpoints::Lz4Index;
 pub(crate) use self::checkpoints::{is_lz4, skippable_len};
 pub(crate) use self::first_pass::Lz4FirstPass;
+pub(crate) use self::stream::{STREAM_BYTES, entry_stream};
 
 /// The format's name, which the codec error and a message carry.
 const LZ4: &str = "lz4";

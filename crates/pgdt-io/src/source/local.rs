@@ -7,6 +7,7 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use bytes::Bytes;
@@ -74,6 +75,10 @@ pub struct LocalFileSource {
     /// The readers the pool's depth seats
     /// ([`LocalFileSource::hint_parallelism`]).
     seats: Seats,
+    /// What a reader of the archive this holds decodes an entry in, zero where
+    /// it holds none or decodes nothing
+    /// ([`ByteRangeSource::hint_entry_decode`]).
+    entry_decode: AtomicU64,
 }
 
 impl LocalFileSource {
@@ -85,6 +90,7 @@ impl LocalFileSource {
             file: Arc::new(file),
             pool: Arc::new(BufferPool::default()),
             seats: Seats::default(),
+            entry_decode: AtomicU64::new(0),
         })
     }
 
@@ -214,7 +220,15 @@ impl ByteRangeSource for LocalFileSource {
     /// one: whether a second reader pays is the device's and the dump's,
     /// never this file's to know (`docs/design/decisions.md`, "D2", "D201").
     /// A failure to read the count answers a ceiling of one.
+    ///
+    /// **One, of an archive whose entries are compressed**: a mapping pass
+    /// reads them one after another, each by one reader, so a second would be
+    /// charged its decode and read nothing (`docs/design/decisions.md`,
+    /// "D306").
     fn default_workers(&self) -> Recommendation {
+        if self.entry_decode.load(Ordering::Relaxed) > 0 {
+            return Recommendation::Workers(1);
+        }
         let cpus = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
         Recommendation::Ceiling(cpus)
     }
@@ -227,9 +241,20 @@ impl ByteRangeSource for LocalFileSource {
     /// and a parked reader is credited the chunk its seat gives back
     /// (`docs/design/decisions.md`, "D4", "D83", "D162"); a replay's batch is
     /// carved beside it by the replay (`ArrangementRequest::span`, "D84").
+    ///
+    /// **Of an archive whose entries are compressed, what a reader of one
+    /// holds**: its decode, which no floor shrinks ("D288"), and the last
+    /// chunk it kept beside the one it reads ([`EntrySource`](crate::EntrySource)).
     fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        let chunk = self.pool.announced_bytes().unwrap_or(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-        Some(WorkerMemory::per_worker(chunk as u64))
+        let chunk = self.pool.announced_bytes().unwrap_or(SCAN_CHUNK_DEFAULT_SIZE_BYTES) as u64;
+        Some(match self.entry_decode.load(Ordering::Relaxed) {
+            0 => WorkerMemory::per_worker(chunk),
+            decoder => WorkerMemory::per_worker(2 * chunk + decoder).decoding(decoder),
+        })
+    }
+
+    fn hint_entry_decode(&self, decoder: u64) {
+        self.entry_decode.store(decoder, Ordering::Relaxed);
     }
 
     /// **The pool seats the readers announced, `POOL_DEPTH` its floor, where

@@ -105,28 +105,50 @@ fn refused(args: &[&str]) -> String {
     stderr_of(&output)
 }
 
-/// **Compressed rows are refused by the entry holding them**, by a `parse` and
-/// by a `query`, and neither leaves a cache.
+/// **An entry whose stream does not match the check its writer left is refused
+/// by its ID**, by a `parse` and by a `query`, though every row of it reads,
+/// and what either read of it is not saved.
 #[test]
-fn an_archive_s_compressed_rows_are_refused_by_name() {
-    let (dir, path) = sandboxed(&archive_fixture(16, "edge_cases", "custom").0, "a.dump");
+fn an_entry_failing_its_check_is_refused_and_not_saved() {
+    let (_dir, path) = sandboxed(&archive_fixture(16, "edge_cases", "custom").0, "a.dump");
     let source = path.to_str().unwrap();
-    let parse = refused(&["parse", "--source", source]);
-    assert!(parse.contains("a.dump: the rows of entry 3449 (TABLE DATA logs.events)"), "{parse}");
-    assert!(parse.contains("they are compressed"), "{parse}");
-    let query = refused(&["query", "--source", source, "--table", "public.widgets"]);
-    assert!(query.contains("(TABLE DATA public.widgets) are not read"), "{query}");
-    assert!(!dir.path().join("a.dump.pgdt").exists());
+    let document: serde_json::Value =
+        serde_json::from_str(&run_ok(&["info", "--source", source, "--json"])).unwrap();
+    let entries = document["archive"]["entries"].as_array().unwrap();
+    // The archive's last entry ends in its chunk's, the stream's trailer, and
+    // the length of 0 that ends it.
+    let last = entries.iter().rfind(|entry| entry["data"]["At"].is_u64()).unwrap();
+    assert_eq!(last["name"]["kind"], "TABLE DATA");
+    let table = last["name"]["table"].as_str().unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.len() - 6;
+    bytes[at] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    let names =
+        format!("a.dump: the data of entry {} is damaged: in its gzip", last["name"]["dump_id"]);
+    for args in [&["parse"][..], &["query", "--table", table]] {
+        let said = refused(&[args, &["--source", source]].concat());
+        assert!(said.contains(&names) && said.contains("Adler-32"), "{said}");
+    }
+    let held = run_ok(&["info", "--source", source]);
+    assert!(held.contains(&format!("{table} (not read)")), "{held}");
 }
 
-/// **`query` and `sql` over an uncompressed archive print what they print over
-/// its plain twin**, a filtered read and an aggregate among them, with no
-/// parse before the one and one before the other; and `info` counts what each
-/// read.
+/// **`query` and `sql` over an archive print what they print over
+/// its plain twin**, whatever compresses it, a filtered read and an aggregate
+/// among them, with no parse before the one and one before the other; and
+/// `info` counts what each read.
 #[test]
-fn an_uncompressed_archive_answers_as_its_plain_twin() {
-    for version in [13, 18] {
-        let archive = archive_fixture(version, "edge_cases", "custom-uncompressed").0;
+fn an_archive_answers_as_its_plain_twin() {
+    for (version, flag_set) in [
+        (13, "custom"),
+        (13, "custom-uncompressed"),
+        (18, "custom"),
+        (18, "custom-uncompressed"),
+        (18, "custom-lz4"),
+        (18, "custom-zstd"),
+    ] {
+        let archive = archive_fixture(version, "edge_cases", flag_set).0;
         let (dir, path) = sandboxed(&archive, "a.dump");
         let plain = dir.path().join("a.sql");
         std::fs::copy(edge_cases_fixture(version, "default"), &plain).unwrap();

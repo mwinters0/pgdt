@@ -23,16 +23,12 @@ What the next slices inherit. What a block is read through is
   Outside tests `rg 'Position::in_file' crates` is those three, `BlockAddress::header`, the
   scanner's own default start, `RunPiece` (the piece out of one buffer, tests alone), a
   fresh resume token and batch position, the arrangement's refusal of a file's decoder,
-  and `RunFloor`'s below.
-- **`RunFloor::wider_decode_refusal`** names an offset in the file, the source raising
-  it knowing no entry. A zstd entry whose window passes the floor would be refused at an
-  offset with no entry named: 41.10's.
+  and a zstd first pass's of a frame wider than it was charged.
 - **The watch is asked of the file alone**: what a query checks as it ends
-  (`TablePartitions`) and what completes a first pass's reads. An entry's own first pass
-  has nobody completing it: 41.10's.
+  (`TablePartitions`) and what completes a first pass's reads; an entry's is completed by
+  the reader leaving it ([41.10](roadmap-P41.10-compressed-entries-notes.md)).
 - **The plan's notes on compression and a source's recommended worker memory** are the
-  file's, an archive's entries each having a decoder of their own the arrangement does
-  not carve for: 41.10's too.
+  file's, which is told what an entry's decode takes as its archive is opened.
 
 ## What it costs a plain dump
 

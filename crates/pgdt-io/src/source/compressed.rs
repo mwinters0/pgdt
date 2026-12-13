@@ -20,6 +20,7 @@ mod first_pass;
 mod index;
 mod lz4;
 mod spacing;
+mod stream;
 pub(crate) mod window;
 mod xz;
 mod zstd;
@@ -46,11 +47,13 @@ pub(crate) use self::deflate::{GzipFirstPass, is_bgzf};
 pub(crate) use self::first_pass::Feed;
 pub(crate) use self::lz4::Lz4FirstPass;
 use self::spacing::CHECKPOINT_SPACING;
+pub use self::stream::EntryCodec;
+pub(crate) use self::stream::{EntryStream, Fed, StreamBound};
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::xz::walk_seek_table;
 #[cfg(feature = "http")]
 pub(crate) use self::zstd::fetch_table as fetch_zstd_table;
-pub(crate) use self::zstd::{FrameHead, ZstdFirstPass};
+pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
 
 /// The live piecewise decode: one [`UnitRead`] and the unit it sits in, kept
 /// between reads.
@@ -177,6 +180,32 @@ fn codec_over(index: CompressionIndex, stored_size: u64) -> Result<std::sync::Ar
         }
         CompressionIndex::Zstd(index) => {
             Ok(std::sync::Arc::new(zstd::ZstdCodec::over(index, stored_size)?))
+        }
+    }
+}
+
+impl EntryCodec {
+    /// A decode of an entry's one stream from its first byte, refusing a frame
+    /// `bound` cannot hold the decode of.
+    pub(crate) fn begin(self, bound: Option<StreamBound>) -> Result<Box<dyn EntryStream>> {
+        Ok(match self {
+            Self::Gzip => Box::new(deflate::entry_stream()?),
+            Self::Lz4 => Box::new(lz4::entry_stream()),
+            Self::Zstd => Box::new(zstd::ZstdStream::new(bound)),
+        })
+    }
+
+    /// What a decode of a stream opening with `head` holds besides the
+    /// plaintext it hands out and the compressed bytes it is fed: for zstd
+    /// what the window its first frame declares sizes, which the least is
+    /// taken of where `head` is no frame's header, its decode refusing it
+    /// (`docs/design/decisions.md`, "D287"); for lz4 the most any frame makes
+    /// it hold ("D285").
+    pub(crate) fn decoder_bytes(self, head: &[u8]) -> u64 {
+        match self {
+            Self::Gzip => deflate::STREAM_BYTES,
+            Self::Lz4 => lz4::STREAM_BYTES,
+            Self::Zstd => zstd::stream_bytes(head),
         }
     }
 }

@@ -1,6 +1,6 @@
 //! **A table read out of an archive is its plain twin's**
 //! (`docs/design/decisions.md`, "D304"): every table of every generated
-//! archive, its entries uncompressed, under either mode, cold and over a
+//! archive, as written and its entries uncompressed, under either mode, cold and over a
 //! complete map, answering the plain dump's rows or refusing as it does; its
 //! groups pruned, skipped and resumed into from an entry's first byte, where a
 //! plain block has a header; and a cold query reading its own blocks alone.
@@ -28,8 +28,8 @@ use pgdt_query::{
 };
 
 use common::{
-    Cold, all_archives, archive_fixture, arranged, mapped, rows_of, sweep_request,
-    uncompressed_archive,
+    Cold, EntryMethod, all_archives, archive_fixture, arranged, last_stored_byte, mapped,
+    recompressed_archive, rows_of, sweep_request,
 };
 
 fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
@@ -37,12 +37,11 @@ fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
 }
 
 /// The archive at `path` written again into `dir`, a row a chunk and
-/// uncompressed, or `None` where its data is under another method than gzip or
-/// where it does not say.
+/// uncompressed, or `None` where its data is under another method than gzip.
 async fn uncompressed(path: &Path, dir: &Path) -> Option<PathBuf> {
     let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
     let archive = opened.contents.unwrap().index.archive.unwrap();
-    if archive.unplaced() || matches!(archive.method, ArchiveMethod::Lz4 | ArchiveMethod::Zstd) {
+    if matches!(archive.method, ArchiveMethod::Lz4 | ArchiveMethod::Zstd) {
         return None;
     }
     let place = |data: EntryData| match data {
@@ -52,7 +51,8 @@ async fn uncompressed(path: &Path, dir: &Path) -> Option<PathBuf> {
     let places: Vec<u64> = archive.entries.iter().filter_map(|e| place(e.data)).collect();
     let row = |rest: &[u8]| rest.iter().position(|b| *b == b'\n').map_or(rest.len(), |at| at + 1);
     let written = dir.join("a.dump");
-    std::fs::write(&written, uncompressed_archive(&std::fs::read(path).unwrap(), &places, row))
+    let bytes = std::fs::read(path).unwrap();
+    std::fs::write(&written, recompressed_archive(&bytes, &places, EntryMethod::None, row))
         .unwrap();
     Some(written)
 }
@@ -75,32 +75,46 @@ async fn outcome(table: &Table, inheritance: Inheritance) -> Result<RecordBatch,
     })
 }
 
-/// **Each table of each archive answers as its plain twin's does.**
+/// Whether the archive at `path` says where each entry's data is.
+fn places_stated(path: &Path) -> bool {
+    !matches!(path.file_stem().unwrap().to_str().unwrap(), "custom-pipe" | "custom-cut")
+}
+
+/// **Each table of each archive answers as its plain twin's does**, as
+/// `pg_dump` wrote it and with its entries uncompressed.
 #[tokio::test]
 async fn every_table_of_an_archive_reads_as_its_plain_twin_s() {
     let (mut tables, mut rows, mut refused) = (0, 0, 0);
-    for (archive, _, twin) in all_archives() {
+    for (archive, _, twin) in all_archives().into_iter().filter(|(path, ..)| places_stated(path)) {
         let dir = tempfile::tempdir().unwrap();
-        let Some(path) = uncompressed(&archive, dir.path()).await else { continue };
+        let rewritten = uncompressed(&archive, dir.path()).await;
+        let paths: Vec<PathBuf> = std::iter::once(archive.clone()).chain(rewritten).collect();
         let request = sweep_request(&twin);
         let plain = mapped(source(&twin), &request).await;
-        let whole = mapped(source(&path), &request).await;
         let names = |dump: &Dump| -> Vec<String> {
             dump.tables().iter().map(|name| name.qualified_name()).collect()
         };
-        assert_eq!(names(&whole), names(&plain), "{}", archive.display());
+        let mut wholes = Vec::new();
+        for path in &paths {
+            let whole = mapped(source(path), &request).await;
+            assert_eq!(names(&whole), names(&plain), "{}", path.display());
+            wholes.push(whole);
+        }
         for name in plain.tables() {
             let qualified = name.qualified_name();
             let select = TableSelector::named(&name.table)
                 .in_schema(name.schema.clone().expect("every fixture's table has a schema"));
-            let cold = Cold::default().table(source(&path), &qualified, SchemaMode::Typed).await;
-            let cold = cold.unwrap().unwrap();
-            let complete = whole.table(&select).unwrap().unwrap();
+            let mut read = Vec::new();
+            for (path, whole) in paths.iter().zip(&wholes) {
+                let cold = Cold::default().table(source(path), &qualified, SchemaMode::Typed).await;
+                read.push(cold.unwrap().unwrap());
+                read.push(whole.table(&select).unwrap().unwrap());
+            }
             let expected = plain.table(&select).unwrap().unwrap();
             for inheritance in [Inheritance::Descendants, Inheritance::Only] {
                 let at = format!("{}: {qualified}, {inheritance:?}", archive.display());
                 let expected = outcome(&expected, inheritance).await;
-                for table in [&cold, &complete] {
+                for table in &read {
                     let found = outcome(table, inheritance).await;
                     assert_eq!(found, expected, "{at}");
                 }
@@ -145,12 +159,23 @@ impl DynamicFilter for Constant {
 /// over `ordered`, whose `id` ascends, at groups from a byte up, under filters
 /// keeping its first rows, some inside it, its last, and two runs apart; each
 /// plan skipping what the plain one skips, and each token of a read a few rows
-/// a batch resuming at the next.
+/// a batch resuming at the next; and all that is read of a compressed one is
+/// one sub-stream's, however many are asked for.
 #[tokio::test]
 async fn an_entry_is_entered_where_a_block_is() {
     let dir = tempfile::tempdir().unwrap();
     let (archive, _) = archive_fixture(16, "statistics", "custom");
-    let path = uncompressed(&archive, dir.path()).await.unwrap();
+    let rewritten = uncompressed(&archive, dir.path()).await.unwrap();
+    let mut cut = 0;
+    for (path, compressed) in [(rewritten, false), (archive, true)] {
+        cut += entered_as_a_block(&path, compressed).await;
+    }
+    assert!(cut > 0, "an uncompressed entry is cut where its runs are apart");
+}
+
+/// [`an_entry_is_entered_where_a_block_is`] over the archive at `path`: how
+/// many plans cut its one entry.
+async fn entered_as_a_block(path: &Path, compressed: bool) -> usize {
     let twin = common::statistics_fixture(16, "default");
     let select = TableSelector::named("ordered").in_schema("public");
     let filters = [
@@ -160,7 +185,7 @@ async fn an_entry_is_entered_where_a_block_is() {
         Expr::Or(vec![term("id", PredicateOp::Lt, "3"), term("id", PredicateOp::Gt, "700")]),
         Expr::default(),
     ];
-    let mut skipped = 0;
+    let (mut skipped, mut cut) = (0, 0);
     for size in [1, 64, 1024] {
         let request = StatisticsRequest {
             selection: StatisticsSelection::DATA,
@@ -169,7 +194,7 @@ async fn an_entry_is_entered_where_a_block_is() {
         let table = async |path: &Path| -> Table {
             mapped(source(path), &request).await.table(&select).unwrap().unwrap()
         };
-        let (own, plain) = (table(&path).await, table(&twin).await);
+        let (own, plain) = (table(path).await, table(&twin).await);
         for (filter, jobs) in filters.iter().flat_map(|filter| [(filter, 1), (filter, 3)]) {
             let at = format!("groups of {size}, {filter:?}, {jobs} readers");
             let options = QueryOptions { filter: filter.clone(), ..QueryOptions::default() };
@@ -178,10 +203,14 @@ async fn an_entry_is_entered_where_a_block_is() {
                 Arc::new(table.plan(read, options.clone(), &arranged(jobs)).unwrap())
             };
             let (own_plan, plain_plan) = (plan(&own, &options), plan(&plain, &options));
+            assert!(!compressed || own_plan.len() == 1, "{at}");
+            cut += usize::from(own_plan.len() > 1);
             let expected = drained(plain_plan.in_file_order(100)).await;
             assert_eq!(drained(own_plan.in_file_order(100)).await, expected, "{at}");
+            // Less a span narrowed for a decode, which the plain file has none of.
             let notes = |plan: &pgdt_query::TablePartitions| -> Vec<String> {
-                plan.plan_notes().iter().map(|note| format!("{note:?}")).collect()
+                let notes = plan.plan_notes().iter().map(|note| format!("{note:?}"));
+                notes.filter(|note| !compressed || !note.contains("BatchSpanNarrowed")).collect()
             };
             assert_eq!(notes(&own_plan), notes(&plain_plan), "{at}");
             skipped += usize::from(notes(&own_plan).concat().contains("StatisticsPruned"));
@@ -212,6 +241,46 @@ async fn an_entry_is_entered_where_a_block_is() {
         }
     }
     assert!(skipped >= 24, "{skipped} plans pruned");
+    cut
+}
+
+/// **A replay of every row of an entry compares its check**, though its reads
+/// end where the rows do, and one stopping at a `LIMIT` answers without it.
+#[tokio::test]
+async fn a_replay_to_an_entry_s_end_compares_its_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.dump");
+    std::fs::copy(archive_fixture(16, "statistics", "custom").0, &path).unwrap();
+    let dump = mapped(source(&path), &StatisticsRequest::default()).await;
+    let select = TableSelector::named("ordered").in_schema("public");
+    let table = dump.table(&select).unwrap().unwrap();
+    let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
+    let archive = opened.contents.unwrap().index.archive.unwrap();
+    let ordered = |entry: &&pgdt_model::ArchiveEntry| {
+        entry.name.kind == "TABLE DATA" && entry.name.table.as_deref() == Some("public.ordered")
+    };
+    let EntryData::At(start) = archive.entries.iter().find(ordered).unwrap().data else {
+        panic!("a placed entry")
+    };
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = last_stored_byte(&bytes, start);
+    bytes[last] ^= 1;
+    // In place and dated as it was, so that the read alone can tell.
+    let written = std::fs::metadata(&path).unwrap().modified().unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(written).unwrap();
+
+    let end = table.blocks().last().unwrap().address.end_offset as usize;
+    for jobs in [1, 3] {
+        let read = ReadOptions::default().with_chunk_size(end);
+        let plan = table.plan(read, QueryOptions::default(), &arranged(jobs)).unwrap();
+        let mut stream = plan.in_file_order(100);
+        assert_eq!(stream.next().await.unwrap().unwrap().num_rows(), 100);
+        drop(stream);
+        let read: Vec<_> = plan.in_file_order(100).collect().await;
+        let refused = read.into_iter().find_map(Result::err).expect("refused at its end");
+        assert!(refused.to_string().contains("Adler-32"), "{refused}");
+    }
 }
 
 /// The map the cache beside `path` holds.

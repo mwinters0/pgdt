@@ -15,12 +15,12 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{Error, Result};
+use pgdt_core::{Error, Position, Result};
 
 use super::super::super::WindowProvider;
 use super::super::super::first_pass::{CodecPass, Lift, PassWindows, Route, Served};
 use super::super::super::{CompressionIndex, DumpFile, INPUT_CHUNK, Positioned};
-use super::super::{ZSTD, ZstdIndex, zstd_error};
+use super::super::{ZSTD, ZstdIndex, widest_window, zstd_error};
 use super::feeding::{Decode, Feeding, Filled, Step};
 use crate::ledger::RunFloor;
 use crate::source::Extent;
@@ -144,19 +144,7 @@ impl Pass {
     /// frames declare wider windows than its first, met in use.
     fn ceiling(&self, holds: u64) -> u64 {
         let charged = decode_bytes(self.charged);
-        let admits = |window: u64| decode_bytes(window) - charged <= holds;
-        if admits(pgdt_zstd_seek::WINDOW_MAX) {
-            return pgdt_zstd_seek::WINDOW_MAX;
-        }
-        let (mut admitted, mut refused) = (self.charged, pgdt_zstd_seek::WINDOW_MAX);
-        while refused - admitted > 1 {
-            let mid = admitted + (refused - admitted) / 2;
-            match admits(mid) {
-                true => admitted = mid,
-                false => refused = mid,
-            }
-        }
-        admitted
+        widest_window(self.charged, |window| decode_bytes(window) - charged <= holds)
     }
 
     /// `error` as the run's refusal where it is a forward decode meeting a
@@ -168,7 +156,7 @@ impl Pass {
         match (cause, &self.bound) {
             (Some(&pgdt_zstd_seek::Error::WindowCeiling { offset, window, .. }), Some(floor)) => {
                 let (decode, charged) = (decode_bytes(window), decode_bytes(self.charged));
-                floor.wider_decode_refusal(offset, decode, charged)
+                floor.wider_decode_refusal(Position::in_file(offset), decode, charged)
             }
             _ => error,
         }

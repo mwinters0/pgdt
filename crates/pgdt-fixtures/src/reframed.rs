@@ -1,24 +1,68 @@
-//! An archive written again with its entries uncompressed, each in chunks a
-//! test cuts: the shapes `pg_dump` writes that no fixture holds — an
-//! uncompressed entry of every schema, and of `INSERT` statements, a value a
-//! chunk.
+//! An archive written again with its entries under another method, each in
+//! chunks a test cuts: the shapes `pg_dump` writes that no fixture holds — an
+//! uncompressed, an lz4 and a zstd entry of every schema, and an uncompressed
+//! one of `INSERT` statements, a value a chunk.
 
-use std::io::Read;
+use std::io::{Read, Write};
 
 use flate2::read::ZlibDecoder;
+
+/// The byte of `archive` the last of an entry's compressed bytes is, the
+/// entry's data block starting at `start`: in a gzip one, its check's.
+pub fn last_stored_byte(archive: &[u8], start: u64) -> usize {
+    let mut at = start as usize + 1 + 5;
+    loop {
+        let length = u32::from_le_bytes(archive[at + 1..at + 5].try_into().unwrap()) as usize;
+        if length == 0 {
+            return at - 1;
+        }
+        at += 5 + length;
+    }
+}
+
+/// How a written archive's entries are compressed, each by the byte its header
+/// states it as (`docs/design/postgres-invariants.md`, I106).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryMethod {
+    None = 0,
+    Lz4 = 2,
+    Zstd = 3,
+}
+
+impl EntryMethod {
+    /// `plain` as `pg_dump` writes an entry under this method: one stream, an
+    /// lz4 frame of 64 KiB linked blocks, a zstd one streamed, neither stating
+    /// a size or a check (I112).
+    fn written(self, plain: Vec<u8>) -> Vec<u8> {
+        match self {
+            Self::None => plain,
+            Self::Lz4 => {
+                let info = lz4_flex::frame::FrameInfo::new()
+                    .block_size(lz4_flex::frame::BlockSize::Max64KB)
+                    .block_mode(lz4_flex::frame::BlockMode::Linked);
+                let mut out = lz4_flex::frame::FrameEncoder::with_frame_info(info, Vec::new());
+                out.write_all(&plain).unwrap();
+                out.finish().unwrap()
+            }
+            Self::Zstd => zstd::stream::encode_all(&plain[..], 3).unwrap(),
+        }
+    }
+}
 
 /// `WriteInt`'s length (`docs/design/postgres-invariants.md`, I106).
 const INTEGER: usize = 5;
 
-/// **`archive` with its data uncompressed**, each entry's plaintext in chunks
-/// of the length `cut` answers of what is left of it: the same table of
+/// **`archive` with its data under `to`**, each entry's bytes in chunks
+/// of the length `cut` answers of what is left of them: the same table of
 /// contents, its method and each data offset alone changed. `places` is where
 /// each entry's data block starts, in the file's order, as the table of
 /// contents states them, and the archive one `pg_dump` 13 to 18 wrote
-/// uncompressed or under gzip.
-pub fn uncompressed_archive(
+/// uncompressed or under gzip — from 16, where `to` is a method 1.14 does not
+/// name.
+pub fn recompressed_archive(
     archive: &[u8],
     places: &[u64],
+    to: EntryMethod,
     cut: impl Fn(&[u8]) -> usize,
 ) -> Vec<u8> {
     let end = places.first().map_or(archive.len(), |first| *first as usize);
@@ -26,7 +70,9 @@ pub fn uncompressed_archive(
     // 1.14 states zlib's level as an integer where later ones name the method.
     let method = if archive[6] < 15 { 11..11 + INTEGER } else { 11..12 };
     let gzip = archive[method.clone()].iter().any(|byte| *byte != 0);
-    out[method].fill(0);
+    assert!(to == EntryMethod::None || method.len() == 1, "1.14 states no other method");
+    out[method.clone()].fill(0);
+    out[method.start] = to as u8;
     for &place in places {
         let was = [&[2][..], &place.to_le_bytes()].concat();
         let field = archive[..end].windows(was.len()).position(|field| field == was);
@@ -59,7 +105,8 @@ pub fn uncompressed_archive(
                 true => ZlibDecoder::new(&framed[..]).read_to_end(&mut plain).map(drop).unwrap(),
                 false => plain = framed,
             }
-            let mut rest = &plain[..];
+            let written = to.written(plain);
+            let mut rest = &written[..];
             while !rest.is_empty() {
                 let (chunk, after) = rest.split_at(cut(rest).clamp(1, rest.len()));
                 out.push(0);

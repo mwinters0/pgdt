@@ -3,8 +3,8 @@
 //! bridge from a [`Positioned`] read to the bytes a `pgdt_zstd_seek` decode is
 //! fed — with its submodules, the serial first pass that finds a file's
 //! checkpoints, the seek table a local seekable-format file's index is read
-//! from instead, and the layout the index names, the only modules of the
-//! compressed layer naming `pgdt_zstd_seek`.
+//! from instead, the layout the index names and an archive entry's stream, the
+//! only modules of the compressed layer naming `pgdt_zstd_seek`.
 
 use std::ops::Range;
 
@@ -17,6 +17,7 @@ mod first_pass;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod held;
 mod seekable;
+mod stream;
 
 pub use self::checkpoints::ZstdIndex;
 pub(crate) use self::checkpoints::{FrameHead, ZSTD_HEADER_MAX, is_zstd};
@@ -24,6 +25,7 @@ pub(crate) use self::first_pass::ZstdFirstPass;
 #[cfg(feature = "http")]
 pub(crate) use self::seekable::fetch_table;
 pub(crate) use self::seekable::{Table, read_table};
+pub(crate) use self::stream::{ZstdStream, stream_bytes};
 
 /// The format's name, which the codec error and a message carry.
 const ZSTD: &str = "zstd";
@@ -39,6 +41,25 @@ const SKIP_CHUNK: usize = 4096;
 /// (`docs/design/decisions.md`, "D287").
 fn decoder_bytes(window: u64) -> u64 {
     pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window)
+}
+
+/// **The widest window `admits` admits**, `least` where it admits none wider:
+/// what a decode held to a run's floor is told to refuse a frame past
+/// (`docs/design/decisions.md`, "D289"). What a decode holds grows with its
+/// window, so every one up to the answer is admitted.
+fn widest_window(least: u64, admits: impl Fn(u64) -> bool) -> u64 {
+    if admits(pgdt_zstd_seek::WINDOW_MAX) {
+        return pgdt_zstd_seek::WINDOW_MAX;
+    }
+    let (mut admitted, mut refused) = (least, pgdt_zstd_seek::WINDOW_MAX);
+    while refused - admitted > 1 {
+        let mid = admitted + (refused - admitted) / 2;
+        match admits(mid) {
+            true => admitted = mid,
+            false => refused = mid,
+        }
+    }
+    admitted
 }
 
 impl FrameHead<'_> {

@@ -24,15 +24,16 @@ pub enum ArchiveRefusal {
     /// The header or the table of contents does not read, at `offset` bytes
     /// into the file, where the archive holds `found`.
     Damaged { offset: u64, found: String },
-    /// The rows this entry holds are compressed, which this build does not
-    /// read yet.
-    EntryCompressed(Arc<EntryName>),
     /// The rows this entry holds are where the table of contents does not
     /// say, which this build does not look for yet.
     EntryUnplaced(Arc<EntryName>),
     /// The data of the entry `dump_id` does not read: `offset` bytes into the
     /// file is `found`.
     EntryDamaged { dump_id: u32, offset: u64, found: String },
+    /// The data of the entry `dump_id` does not decode: `found` is what its
+    /// `codec` says of it, an offset in it counting the entry's compressed
+    /// bytes.
+    EntryUndecodable { dump_id: u32, codec: &'static str, found: String },
 }
 
 impl fmt::Display for ArchiveRefusal {
@@ -67,11 +68,6 @@ impl fmt::Display for ArchiveRefusal {
             Self::Damaged { offset, found } => {
                 write!(f, "the archive's table of contents is damaged: at byte {offset}, {found}")
             }
-            Self::EntryCompressed(entry) => write!(
-                f,
-                "the rows of {entry} are not read: they are compressed, and this build reads an \
-                 uncompressed archive's alone, as `pg_dump --compress=0` writes"
-            ),
             Self::EntryUnplaced(entry) => write!(
                 f,
                 "the rows of {entry} are not read: the archive does not say where they are, \
@@ -81,6 +77,9 @@ impl fmt::Display for ArchiveRefusal {
                 f,
                 "the data of entry {dump_id} is damaged: at byte {offset} of the file is {found}"
             ),
+            Self::EntryUndecodable { dump_id, codec, found } => {
+                write!(f, "the data of entry {dump_id} is damaged: in its {codec} data, {found}")
+            }
         }
     }
 }

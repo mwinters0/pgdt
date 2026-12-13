@@ -11,8 +11,8 @@ use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_dump::cache::{CacheMode, Held, Opened, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions, check_tiling, preamble_only};
 use pgdt_fixtures::{
-    all_archives, archive_fixture, arranged, build_index, edge_cases_fixture, sandboxed,
-    uncompressed_archive,
+    EntryMethod, all_archives, archive_fixture, arranged, build_index, edge_cases_fixture,
+    last_stored_byte, recompressed_archive, sandboxed,
 };
 use pgdt_io::{LocalFileSource, Origin};
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -237,8 +237,8 @@ async fn parsed_at(path: &Path, jobs: usize, read: ReadOptions) -> pgdt_core::Re
 }
 
 /// **A parse of an archive holding no rows saves its map**, which loads as it
-/// was saved, its schema the one its open folded; one whose rows are not read
-/// yet is refused at the first entry of them, saving nothing.
+/// was saved, its schema the one its open folded; one whose rows are where it
+/// does not say is refused at the first entry of them, saving nothing.
 #[tokio::test]
 async fn a_parse_saves_a_map_of_no_rows_and_refuses_what_it_does_not_read() {
     let (_dir, path) =
@@ -254,29 +254,15 @@ async fn a_parse_saves_a_map_of_no_rows_and_refuses_what_it_does_not_read() {
     assert!(loaded.is_complete());
     assert_eq!(loaded.index, built);
 
-    // Its rows compressed, or where it does not say.
-    for (flag_set, unplaced) in [("custom", false), ("custom-pipe", true)] {
-        let fixture = archive_fixture(18, "edge_cases", flag_set).0;
-        let (_dir, path) = sandboxed(&fixture, "b.dump");
-        if unplaced {
-            let mut bytes = std::fs::read(&path).unwrap();
-            // 1.16's method byte, none.
-            bytes[11] = 0;
-            std::fs::write(&path, bytes).unwrap();
+    let (_dir, path) = sandboxed(&archive_fixture(18, "edge_cases", "custom-pipe").0, "b.dump");
+    match parsed(&path).await.map(drop) {
+        Err(Error::ArchiveRefused(ArchiveRefusal::EntryUnplaced(entry))) => {
+            assert_eq!(entry.kind, "TABLE DATA");
+            assert!(entry.table.is_some());
         }
-        match parsed(&path).await.map(drop) {
-            Err(Error::ArchiveRefused(
-                ref why @ (ArchiveRefusal::EntryCompressed(ref entry)
-                | ArchiveRefusal::EntryUnplaced(ref entry)),
-            )) => {
-                assert_eq!(matches!(why, ArchiveRefusal::EntryUnplaced(_)), unplaced);
-                assert_eq!(entry.kind, "TABLE DATA");
-                assert!(entry.table.is_some());
-            }
-            other => panic!("not refused so: {other:?}"),
-        }
-        assert!(!colocated_path(&path).exists());
+        other => panic!("not refused so: {other:?}"),
     }
+    assert!(!colocated_path(&path).exists());
 }
 
 /// Where each entry's data of the archive at `path` starts.
@@ -289,9 +275,10 @@ async fn places(path: &Path) -> Vec<u64> {
     archive.entries.iter().filter_map(place).collect()
 }
 
-/// **Every table of an uncompressed archive reads as its plain twin's**, over
-/// every generated archive whose places are stated, its entries cut a row a
-/// chunk and a few bytes a chunk: each block's rows counted, censused,
+/// **Every table of an archive reads as its plain twin's**, over
+/// every generated archive whose places are stated, as `pg_dump` wrote it, its
+/// entries uncompressed, cut a row a chunk and a few bytes a chunk, and under
+/// lz4 and zstd where its version names them: each block's rows counted, censused,
 /// gathered and checked alike, its record the plain block's whole, and its
 /// offsets counted from its entry's start where the plain block's are from its
 /// data's. What a parse saves loads as it was.
@@ -301,19 +288,28 @@ async fn every_entry_s_rows_are_its_plain_twin_s() {
     for (archive, _, twin) in all_archives() {
         let index = contents(&archive).await;
         let stated = index.archive.as_ref().unwrap();
-        if stated.unplaced() || matches!(stated.method, ArchiveMethod::Lz4 | ArchiveMethod::Zstd) {
+        if stated.unplaced() {
             continue;
         }
+        let rewrites = matches!(stated.method, ArchiveMethod::None | ArchiveMethod::Gzip);
         let (bytes, places) = (std::fs::read(&archive).unwrap(), places(&archive).await);
         let row =
             |rest: &[u8]| rest.iter().position(|b| *b == b'\n').map_or(rest.len(), |at| at + 1);
         let (_plain_dir, plain) = sandboxed(&twin, "plain.sql");
         let plain = parsed(&plain).await.unwrap().index;
-        for (framing, written, jobs, read) in [
-            ("a row", uncompressed_archive(&bytes, &places, row), 1, 1 << 20),
-            ("7 bytes", uncompressed_archive(&bytes, &places, |_| 7), 4, 1 << 10),
-        ] {
-            let at = format!("{}, {framing} a chunk", archive.display());
+        let mut shapes = vec![("as written", bytes.clone(), 1, 1 << 20)];
+        if rewrites {
+            let under =
+                |to, cut: &dyn Fn(&[u8]) -> usize| recompressed_archive(&bytes, &places, to, cut);
+            shapes.push(("a row a chunk", under(EntryMethod::None, &row), 1, 1 << 20));
+            shapes.push(("7 bytes a chunk", under(EntryMethod::None, &|_| 7), 4, 1 << 10));
+            if stated.version.minor > 14 {
+                shapes.push(("lz4", under(EntryMethod::Lz4, &|_| 100), 4, 1 << 10));
+                shapes.push(("zstd", under(EntryMethod::Zstd, &|_| 100), 1, 1 << 12));
+            }
+        }
+        for (shape, written, jobs, read) in shapes {
+            let at = format!("{}, {shape}", archive.display());
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("a.dump");
             std::fs::write(&path, written).unwrap();
@@ -349,6 +345,38 @@ async fn every_entry_s_rows_are_its_plain_twin_s() {
         }
     }
     assert!(blocks > 1000 && runs > 50, "{blocks} blocks, {runs} of them runs");
+}
+
+/// **An entry's check is compared before its rows are kept, wherever the reads
+/// of them end**: a chunk reaching its last row's end and no further is read
+/// on from, and a check that does not match refuses the parse, nothing of the
+/// entry saved.
+#[tokio::test]
+async fn an_entry_s_check_is_compared_past_its_rows() {
+    let (_dir, path) = sandboxed(&archive_fixture(16, "statistics", "custom").0, "a.dump");
+    let whole = parsed(&path).await.unwrap().index;
+    std::fs::remove_file(colocated_path(&path)).unwrap();
+    let ordered = whole.blocks().find(|block| block.header.table == "ordered").unwrap();
+    let name = ordered.address.entry.clone().unwrap();
+    let EntryData::At(start) = whole.archive.as_ref().unwrap().entries[name.place as usize].data
+    else {
+        panic!("a placed entry")
+    };
+    let mut bytes = std::fs::read(&path).unwrap();
+    let last = last_stored_byte(&bytes, start);
+    bytes[last] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    let rows = ReadOptions::default().with_chunk_size(ordered.address.end_offset as usize);
+    match parsed_at(&path, 1, rows).await.map(drop) {
+        Err(Error::ArchiveRefused(ArchiveRefusal::EntryUndecodable { dump_id, .. })) => {
+            assert_eq!(dump_id, name.dump_id);
+        }
+        other => panic!("not refused so: {other:?}"),
+    }
+    let mode = CacheMode::enabled(colocated_path(&path));
+    if let Held::Loaded(saved) = mode.open(&Origin::local(&path)).await.unwrap().cache {
+        assert!(saved.index.unread().any(|block| block.start.entry.as_ref() == Some(&name)));
+    }
 }
 
 /// **A line is counted from the entry's first**, as the server counts a

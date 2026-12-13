@@ -2,20 +2,14 @@
 
 What the next slices inherit. The source is `pgdt_io::EntrySource`, handed out by
 `block_source`, its reasons [`../design/decisions.md`](../design/decisions.md), "D304". Every
-gzip fixture written again uncompressed is the oracle: `pgdt_fixtures::uncompressed_archive`
+gzip fixture written again uncompressed is the oracle: `pgdt_fixtures::recompressed_archive`
 changes the method byte and each place and re-cuts the chunks, so `--inserts` entries a few
-bytes a chunk, which no fixture holds, are read too, and 41.10 can hold its entries to the
-same sweeps (`tests/archive.rs` of `pgdt-mapping` and `pgdt-query`).
+bytes a chunk, which no fixture holds, are read too (`tests/archive.rs` of `pgdt-mapping`
+and `pgdt-query`).
 
-## Under another method (41.9, 41.10)
+## Each read's own source
 
-- **`block_source` has the arm to change**, and `ArchiveRefusal::EntryCompressed` and its tests
-  go with it. The de-framing is `Walk`, which is handed the file's bytes and fills a buffer:
-  what it fills is what a codec reads, its own offsets the compressed stream's.
-- **A cold query saves what it read with the watch unfinished** (`ColdPass::settle`), right
-  while no entry's bytes carry a check: one read to a trailer not yet compared must be
-  compared before that save, as a parse's last one is (`SourceWatch::finish`), and that
-  watch asks the file's source alone ([41.3](roadmap-P41.3-block-source-notes.md)).
+- **What a compressed entry adds is [41.10's notes'](roadmap-P41.10-compressed-entries-notes.md)**.
 - **Each ask of `block_source` is a source of its own**: a query's read for the map and its
   replay walk the entry once each, and so does each back-fill of a block.
 
@@ -34,7 +28,6 @@ same sweeps (`tests/archive.rs` of `pgdt-mapping` and `pgdt-query`).
 
 - **A cold `query` over an archive leaves a cache of the tables it read**: `info` counts them,
   and `pgdt sql` lists the rest and refuses each until a `parse`.
-- **What is read is `pg_dump -Fc --compress=0`'s alone** as this lands, which the refusal says.
 
 ## What it holds
 

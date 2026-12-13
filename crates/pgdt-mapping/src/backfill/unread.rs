@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pgdt_core::Result;
-use pgdt_dump::internal::{announce_read_loop, finish_block};
+use pgdt_dump::internal::{announce_read_loop, finish_block, read_out};
 use pgdt_model::{Block, DataBlock, DumpIndex, DumpMetadata, Span, SpanBody, UnreadBlock};
 
 use super::{Rereads, cached_block_changed, read_copy, run};
@@ -122,9 +122,10 @@ pub async fn read_unread(
 /// **`block` read as `pass` maps one**, through its own source
 /// (`ReadContext::over`), against `metadata`'s DDL for `database`: offered to
 /// the leader as a pass offers it, an `INSERT` run read by one reader
-/// ([`run::read_unread_run`]). `None` is the token stopping it; bytes not the
-/// block the map lists are [`pgdt_core::Error::CachedBlockChanged`], naming
-/// `cache_path`.
+/// ([`run::read_unread_run`]), and its source read out, the checks of an entry
+/// it fills compared before anything read of it is kept ([`read_out`]).
+/// `None` is the token stopping it; bytes not the block the map lists are
+/// [`pgdt_core::Error::CachedBlockChanged`], naming `cache_path`.
 async fn read_block(
     ctx: &ReadContext<'_>,
     cache_path: Option<&Path>,
@@ -137,13 +138,18 @@ async fn read_block(
     let ctx = &ctx.over(&own).await?;
     if block.syntax.is_insert() {
         let moved = || cached_block_changed(cache_path, block);
-        return run::read_unread_run(ctx, (metadata, database), block, pass, moved).await;
+        let read = run::read_unread_run(ctx, (metadata, database), block, pass, moved).await?;
+        if let Some(read) = &read {
+            read_out(own.as_ref(), &block.start, read.address.end_offset).await?;
+        }
+        return Ok(read);
     }
     let (ddl, policy) = ((metadata.map(Arc::as_ref), database), Policy::Maps(pass));
     let Some((end, recorder)) = read_copy(ctx, ddl, block, policy, arrangement_reported).await?
     else {
         return Ok(None);
     };
+    read_out(own.as_ref(), &block.start, end.end_offset).await?;
     let record = Arc::new(finish_block(recorder, &block.header, &end)?);
     let UnreadBlock { syntax, header, partition_root, start } = block.clone();
     let address = start.ending(end.terminator_offset, end.end_offset);

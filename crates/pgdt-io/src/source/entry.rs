@@ -1,34 +1,40 @@
 //! One entry of a `--format=custom` archive, read as a file of its own: its
-//! chunks de-framed out of the archive's file into a plaintext whose offsets
-//! count from zero (`docs/design/decisions.md`, "D304").
+//! chunks de-framed out of the archive's file ([`walk`]) and, where they are
+//! compressed, decoded ([`decode`]), into a plaintext whose offsets count from
+//! zero (`docs/design/decisions.md`, "D304", "D306").
 
-use std::collections::VecDeque;
 use std::future::Future;
 use std::io::{Error as IoError, ErrorKind};
 use std::ops::Range;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
 
-use pgdt_core::{ArchiveRefusal, Error, Result};
+use pgdt_core::{EntryName, Error, Result};
 
 use crate::ledger::RunFloor;
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 
+use self::decode::{Decode, decode_bytes};
+use self::walk::Entry;
+use super::compressed::ZSTD_HEADER_MAX;
 use super::pool::{BufferPool, Seats, budget_bytes};
 use super::{
-    BlockingRead, ByteRangeSource, Extent, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-    WaitPolicy,
+    BlockingRead, ByteRangeSource, EntryCodec, Extent, RemoteIdentity,
+    SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
 };
 
-/// **The rows of one uncompressed entry of an archive**, as its plain dump
-/// writes them (`docs/design/postgres-invariants.md`, I108): the source its
-/// block is read through, over the archive's own. It is told where the entry
-/// is and which it is, and knows nothing of the table of contents.
+mod decode;
+mod walk;
+
+/// **The rows of one entry of an archive**, as its plain dump writes them
+/// (`docs/design/postgres-invariants.md`, I108): the source its block is read
+/// through, over the archive's own. It is told where the entry is, which it is
+/// and how it is compressed, and knows nothing of the table of contents.
 ///
 /// **It is read start to finish**: what byte of the file an offset is at is
 /// found by walking the chunks before it, a chunk being as short as a value
@@ -36,29 +42,86 @@ use super::{
 /// one ended walks nothing, one past that walks from there, and one behind
 /// every place kept walks from the entry's start. So it advises one
 /// partition, and its extent is [`Extent::Open`] until a read meets the end.
+///
+/// **A compressed one is decoded so**: by one decode, kept between reads, which
+/// a read going on continues and one going back past what the last answered
+/// begins again from the entry's start. So it is one reader's, which its advice
+/// says ([`Partitioning::by_one_reader`]). The read that meets its end has
+/// compared every check its writer left, and nothing short of it has.
 pub struct EntrySource {
     file: Arc<dyn ByteRangeSource>,
     entry: Arc<Entry>,
+    /// What decodes it, where it is compressed.
+    decode: Option<Arc<Decode>>,
     /// What its plaintext is read into. The archive's own pool serves the
-    /// framed bytes, [`FRAMED_READ`] at most at a time.
+    /// framed bytes, [`walk::FRAMED_READ`] at most at a time.
     pool: Arc<BufferPool>,
     seats: Seats,
 }
 
 impl EntrySource {
-    /// The uncompressed entry `dump_id` of the archive `file` reads, its data
-    /// block starting `start` bytes into it. Reads nothing: that the block is
-    /// there, and is that entry's, is checked by each walk from its start.
-    pub fn new(file: Arc<dyn ByteRangeSource>, start: u64, dump_id: u32) -> Self {
-        let entry = Entry { start, dump_id, end: OnceLock::new(), places: Mutex::default() };
+    /// The entry `name` of the archive `file` reads, its data block starting
+    /// `start` bytes into it and compressed by `codec`, `None` where it is
+    /// not. Reads nothing: that the block is there, and is that entry's, is
+    /// checked by each walk from its start.
+    pub fn new(
+        file: Arc<dyn ByteRangeSource>,
+        start: u64,
+        name: Arc<EntryName>,
+        codec: Option<EntryCodec>,
+    ) -> Self {
+        let decode = codec.map(|codec| {
+            let charged = file.default_worker_memory().map_or(0, WorkerMemory::decoder);
+            Arc::new(Decode::new(codec, charged))
+        });
         let (pool, seats) = (Arc::new(BufferPool::default()), Seats::default());
-        Self { file, entry: Arc::new(entry), pool, seats }
+        Self { file, entry: Arc::new(Entry::at(start, name)), decode, pool, seats }
+    }
+
+    /// **What a reader of an archive's entries holds to decode one**, its
+    /// plaintext aside, `first` where one of them starts and which it is, as
+    /// [`Self::new`] takes it: what its file is told
+    /// ([`ByteRangeSource::hint_entry_decode`]) before a run is carved. Its
+    /// first bytes are read where `codec` sizes a decode by them, as zstd does
+    /// its window (`docs/design/decisions.md`, "D306"); one that does not read
+    /// is taken to ask the least, the read of its rows saying why.
+    pub async fn decode_bytes(
+        file: &Arc<dyn ByteRangeSource>,
+        codec: EntryCodec,
+        first: Option<(u64, Arc<EntryName>)>,
+    ) -> u64 {
+        let head = match (codec, first) {
+            (EntryCodec::Zstd, Some((start, name))) => {
+                let stream = Self::new(Arc::clone(file), start, name, None);
+                stream.read_at_most(0, ZSTD_HEADER_MAX).await.unwrap_or_default()
+            }
+            (EntryCodec::Gzip | EntryCodec::Lz4 | EntryCodec::Zstd, _) => Bytes::new(),
+        };
+        decode_bytes(codec, &head)
+    }
+
+    /// What a reader holds of it: the chunk it reads into, and where it is
+    /// compressed its decode and the last read's bytes kept beside.
+    fn reader_bytes(&self, chunk: usize) -> u64 {
+        match &self.decode {
+            None => chunk as u64,
+            Some(decode) => 2 * chunk as u64 + decode.charged(),
+        }
     }
 
     /// Up to `len` bytes at `offset`, through a file that gives no
     /// synchronous read.
     async fn fill(&self, offset: u64, len: usize) -> Result<Bytes> {
         let mut out = vec![0; len];
+        if let Some(decode) = &self.decode {
+            if self.entry.end().is_some_and(|end| offset >= end) {
+                return Ok(Bytes::new());
+            }
+            let file = self.file.as_ref();
+            let filled = decode.read_awaiting(&self.entry, offset, &mut out, file).await?;
+            out.truncate(filled);
+            return Ok(out.into());
+        }
         let mut walk = self.entry.walk(offset);
         while let Some((at, want)) = walk.wants(len) {
             let framed = self.file.read_at_most(at, want).await?;
@@ -84,202 +147,11 @@ fn exactly(read: Bytes, offset: u64, len: usize) -> Result<Bytes> {
     }
 }
 
-/// The most framed bytes one read of the archive asks for: what a reader
-/// holds of them beside the chunk of plaintext it fills, whatever that
-/// chunk's length.
-const FRAMED_READ: usize = 64 * 1024;
-
-/// The fewest, so that the last bytes of a chunk cut into values a few bytes
-/// long are not a read each.
-const FRAMED_READ_LEAST: usize = 4 * 1024;
-
-/// The places kept in an entry, one a reader going on through it: more than
-/// the sub-streams a plan cuts one block into, its pruned runs apart, on any
-/// machine this reads on. A place dropped costs its reader one walk from the
-/// entry's start.
-const PLACES: usize = 64;
-
-/// `BLK_DATA` (I109).
-const ROWS: u8 = 1;
-/// `WriteInt`'s: a sign and four bytes of magnitude (I106).
-const INTEGER: usize = 5;
-/// A data block's type byte and its entry's dump ID.
-const HEAD: usize = 1 + INTEGER;
-
-/// Which entry, and what reads of it have found.
-struct Entry {
-    start: u64,
-    dump_id: u32,
-    /// Its plaintext's length, once a read has met its end.
-    end: OnceLock<u64>,
-    /// Where reads ended, the latest last.
-    places: Mutex<VecDeque<Place>>,
-}
-
-/// An offset of an entry's plaintext, and the byte of the file a walk reads
-/// on from there.
-#[derive(Debug, Clone, Copy)]
-struct Place {
-    offset: u64,
-    at: u64,
-    next: Next,
-}
-
-/// What a walk meets at a [`Place`].
-#[derive(Debug, Clone, Copy)]
-enum Next {
-    /// The data block's head.
-    Head,
-    /// A chunk's length.
-    Length,
-    /// This many bytes of a chunk, never none.
-    Chunk(u64),
-    /// The entry's end.
-    End,
-}
-
-impl Entry {
-    /// A walk filling a read from `offset`: from the place kept nearest
-    /// before it, which that walk's end replaces where the read goes on from
-    /// there, or from the entry's start.
-    fn walk(&self, offset: u64) -> Walk {
-        let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
-        let before = places.iter().enumerate().filter(|(_, place)| place.offset <= offset);
-        let nearest = before.max_by_key(|(_, place)| place.offset).map(|(i, place)| (i, *place));
-        let place = match nearest {
-            Some((i, place)) => {
-                if place.offset == offset {
-                    places.remove(i);
-                }
-                place
-            }
-            None => Place { offset: 0, at: self.start, next: Next::Head },
-        };
-        Walk { place, from: offset, filled: 0 }
-    }
-
-    /// Keep where `walk` ended, and answer how many bytes it filled.
-    fn leave(&self, walk: Walk) -> usize {
-        let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
-        if places.len() == PLACES {
-            places.pop_front();
-        }
-        places.push_back(walk.place);
-        walk.filled
-    }
-
-    fn damaged(&self, offset: u64, found: String) -> Error {
-        let dump_id = self.dump_id;
-        Error::ArchiveRefused(ArchiveRefusal::EntryDamaged { dump_id, offset, found })
-    }
-}
-
-/// `WriteInt`'s integer at the front of `framed`: its sign and magnitude.
-fn integer(framed: &[u8]) -> (u8, u32) {
-    (framed[0], u32::from_le_bytes([framed[1], framed[2], framed[3], framed[4]]))
-}
-
-/// **One read of an entry's plaintext**, handed the file's bytes as it asks
-/// for them: the whole of the de-framing, whichever way the file is read.
-struct Walk {
-    place: Place,
-    /// The first byte wanted; those before it are walked over.
-    from: u64,
-    filled: usize,
-}
-
-impl Walk {
-    /// The next of the file's bytes it needs to fill `len`, and at most how
-    /// many, or `None` once it has filled them or met the entry's end.
-    fn wants(&mut self, len: usize) -> Option<(u64, usize)> {
-        // What is walked over inside a chunk is passed unread.
-        if let Next::Chunk(left) = self.place.next {
-            self.pass(left.min(self.from.saturating_sub(self.place.offset)));
-        }
-        let left = self.from.saturating_sub(self.place.offset) + (len - self.filled) as u64;
-        if left == 0 || matches!(self.place.next, Next::End) {
-            return None;
-        }
-        let want = usize::try_from(left).unwrap_or(FRAMED_READ);
-        Some((self.place.at, want.clamp(FRAMED_READ_LEAST, FRAMED_READ)))
-    }
-
-    /// Take `framed`, the file's bytes from where it asked and fewer than it
-    /// asked for only where the file ends, filling `out` as far as they go.
-    fn take(&mut self, entry: &Entry, framed: &[u8], out: &mut [u8]) -> Result<()> {
-        let began = self.place.at;
-        loop {
-            let framed =
-                usize::try_from(self.place.at - began).ok().and_then(|at| framed.get(at..));
-            let framed = framed.unwrap_or_default();
-            match self.place.next {
-                Next::Head if framed.len() >= HEAD => {
-                    let (kind, (sign, id)) = (framed[0], integer(&framed[1..]));
-                    if (kind, sign, id) != (ROWS, 0, entry.dump_id) {
-                        let sign = if sign == 0 { "" } else { "-" };
-                        let found = format!("a data block of type {kind}, entry {sign}{id}'s");
-                        return Err(entry.damaged(self.place.at, found));
-                    }
-                    self.place.at += HEAD as u64;
-                    self.place.next = Next::Length;
-                }
-                Next::Length if framed.len() >= INTEGER => {
-                    self.place.next = match integer(framed) {
-                        (0, 0) => {
-                            // The one value every walk to it finds.
-                            entry.end.get_or_init(|| self.place.offset);
-                            Next::End
-                        }
-                        (0, length) => Next::Chunk(length.into()),
-                        (sign, _) => {
-                            let found = format!("a chunk's length whose sign is the byte {sign}");
-                            return Err(entry.damaged(self.place.at, found));
-                        }
-                    };
-                    self.place.at += INTEGER as u64;
-                }
-                Next::Chunk(left) if !framed.is_empty() => {
-                    let over = self.from.saturating_sub(self.place.offset);
-                    if over > 0 {
-                        self.pass(left.min(over));
-                        continue;
-                    }
-                    let room = &mut out[self.filled..];
-                    let held = framed.len().min(room.len());
-                    let held = usize::try_from(left).map_or(held, |left| left.min(held));
-                    if held == 0 {
-                        return Ok(());
-                    }
-                    room[..held].copy_from_slice(&framed[..held]);
-                    self.filled += held;
-                    self.pass(held as u64);
-                }
-                Next::End => return Ok(()),
-                Next::Head | Next::Length | Next::Chunk(_) if self.place.at == began => {
-                    let found = "the file's end".to_string();
-                    return Err(entry.damaged(began + framed.len() as u64, found));
-                }
-                Next::Head | Next::Length | Next::Chunk(_) => return Ok(()),
-            }
-        }
-    }
-
-    /// Go on `bytes` of the chunk it is in.
-    fn pass(&mut self, bytes: u64) {
-        let Next::Chunk(left) = self.place.next else { return };
-        self.place.offset += bytes;
-        self.place.at += bytes;
-        self.place.next = match left - bytes {
-            0 => Next::Length,
-            left => Next::Chunk(left),
-        };
-    }
-}
-
 /// [`EntrySource`]'s read on the thread that calls it, through its file's.
 struct EntryRead {
     file: Arc<dyn BlockingRead>,
     entry: Arc<Entry>,
+    decode: Option<Arc<Decode>>,
     pool: Arc<BufferPool>,
 }
 
@@ -292,10 +164,17 @@ impl BlockingRead for EntryRead {
     /// is given back before the next is asked for, so a loop that granted a
     /// wait holds one of either.
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
-        if self.entry.end.get().is_some_and(|end| offset >= *end) {
+        if self.entry.end().is_some_and(|end| offset >= end) {
             return Ok(Bytes::new());
         }
         let mut slot = self.pool.obtain(len);
+        if let Some(decode) = &self.decode {
+            let read = |at, want| self.file.read_at_most(at, want);
+            let filled = decode.read(&self.entry, offset, &mut slot.as_mut()[..len], read)?;
+            #[cfg(feature = "introspect")]
+            slot.wrote(filled, pgdt_core::internal::Wrote::Decode);
+            return Ok(Bytes::from_owner(slot).slice(..filled));
+        }
         let mut walk = self.entry.walk(offset);
         while let Some((at, want)) = walk.wants(len) {
             let framed = self.file.read_at_most(at, want)?;
@@ -336,13 +215,14 @@ impl ByteRangeSource for EntrySource {
 
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         let (entry, pool) = (Arc::clone(&self.entry), Arc::clone(&self.pool));
-        Some(Arc::new(EntryRead { file: self.file.blocking_read()?, entry, pool }))
+        let (file, decode) = (self.file.blocking_read()?, self.decode.clone());
+        Some(Arc::new(EntryRead { file, entry, decode, pool }))
     }
 
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         Box::pin(async move {
-            Ok(match self.entry.end.get() {
-                Some(end) => Extent::Exact(*end),
+            Ok(match self.entry.end() {
+                Some(end) => Extent::Exact(end),
                 None => Extent::Open { at_least: 0 },
             })
         })
@@ -360,14 +240,16 @@ impl ByteRangeSource for EntrySource {
         self.pool.hint(len);
     }
 
-    /// None: an entry of another method is not read through this.
+    /// None: no entry's is kept (`docs/design/decisions.md`, "D306").
     fn compression_index(&self) -> Option<super::CompressionIndex> {
         None
     }
 
-    /// One, a reader starting further on walking everything before it.
+    /// One, a reader starting further on walking everything before it, and a
+    /// compressed entry's all one reader's, each more decoding it all again.
     fn partitions(&self, _range: Range<u64>) -> Partitioning {
-        Partitioning::single(self.pool.slot_bytes() as u64)
+        let whole = Partitioning::single(self.reader_bytes(self.pool.slot_bytes()));
+        if self.decode.is_some() { whole.by_one_reader() } else { whole }
     }
 
     fn block_decode_bytes(&self) -> Option<u64> {
@@ -378,18 +260,29 @@ impl ByteRangeSource for EntrySource {
         super::Recommendation::Workers(1)
     }
 
-    /// A chunk, as a plain file's reader holds.
+    /// A chunk, as a plain file's reader holds, and what a decode adds.
     fn default_worker_memory(&self) -> Option<WorkerMemory> {
         let chunk = self.pool.announced_bytes().unwrap_or(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-        Some(WorkerMemory::per_worker(chunk as u64))
+        let decoder = self.decode.as_ref().map_or(0, |decode| decode.charged());
+        Some(WorkerMemory::per_worker(self.reader_bytes(chunk)).decoding(decoder))
+    }
+
+    /// The file's to hear, whose readers are charged it.
+    fn hint_entry_decode(&self, decoder: u64) {
+        self.file.hint_entry_decode(decoder);
     }
 
     fn hint_parallelism(&self, parallelism: Parallelism) {
+        self.pool.reserve(0);
         self.seats.announce(parallelism);
         self.pool.set_limits(budget_bytes(parallelism), self.seats.depth());
     }
 
+    /// Its decode hears it too, which its stream may size as it is read.
     fn hint_floor(&self, floor: Option<RunFloor>) {
+        if let Some(decode) = &self.decode {
+            decode.bound(floor.clone());
+        }
         self.file.hint_floor(floor);
     }
 
@@ -397,7 +290,12 @@ impl ByteRangeSource for EntrySource {
         self.pool.set_policy(policy);
     }
 
+    /// A parked reader's decode goes with its seat, the entry decoded again
+    /// from its start as it resumes.
     fn hint_parked(&self, parked: bool) {
+        if let Some(decode) = self.decode.as_ref().filter(|_| parked) {
+            decode.drop_live();
+        }
         self.seats.park(parked);
         self.pool.set_depth(self.seats.depth());
     }
@@ -418,7 +316,17 @@ impl ByteRangeSource for EntrySource {
         self.file.in_flight_unchecked()
     }
 
+    /// **Gives back all a reader left here**, its decode and its chunks, until
+    /// a read loop announces itself again, an entry being one of many a run
+    /// goes through. It compares nothing: a read meeting the entry's end has,
+    /// and one stopped short of it would have the rest to decode, as a first
+    /// pass would.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        if let Some(decode) = &self.decode {
+            decode.drop_live();
+        }
+        self.pool.reserve(usize::MAX);
+        self.pool.set_depth(self.seats.depth());
         self.file.complete_reads()
     }
 }

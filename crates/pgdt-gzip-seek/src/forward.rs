@@ -106,8 +106,9 @@ impl Forward {
 
     /// Take compressed bytes from `input`, which begins at
     /// [`Forward::compressed_position`], and produce plaintext into `out`. A
-    /// step that makes no progress with room in `out` needs more input: the
-    /// caller supplies it or, having none, calls [`Forward::finish`].
+    /// step that makes no progress with room in `out` and places no
+    /// checkpoint needs more input: the caller supplies it or, having none,
+    /// calls [`Forward::finish`].
     ///
     /// # Errors
     ///

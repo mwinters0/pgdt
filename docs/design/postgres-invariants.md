@@ -6683,7 +6683,7 @@ found whole in its plain twin (`scripts/test_custom_archive.py`, `test_i108_…`
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "The map is whole at open"; `scripts/generate_fixtures.py`, `twin_problems`;
 [`decisions.md`](decisions.md), "D303", a block's table, columns and syntax, and
-"D304", its first row opening its entry.
+"D304", its first row opening its entry, and "D306", its rows ending before its data does.
 
 **Re-verify.**
 
@@ -6847,7 +6847,7 @@ decompressed whole with its check compared (`scripts/test_custom_archive.py`,
 
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "What is refused, and what a damaged archive answers";
-[`decisions.md`](decisions.md), "D305".
+[`decisions.md`](decisions.md), "D305" and "D306", an entry one stream with its own end.
 
 **Re-verify.**
 

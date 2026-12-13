@@ -137,6 +137,9 @@ pub struct Partitioning {
     piece_bytes: u64,
     retained: RetainedUnit,
     read: PartitionRead,
+    /// Whether one reader is to read all that is read of it
+    /// ([`Partitioning::by_one_reader`]).
+    one_reader: bool,
 }
 
 impl Partitioning {
@@ -150,6 +153,7 @@ impl Partitioning {
             piece_bytes,
             retained: RetainedUnit::default(),
             read: PartitionRead::default(),
+            one_reader: false,
         }
     }
 
@@ -165,12 +169,29 @@ impl Partitioning {
             piece_bytes: 0,
             retained: RetainedUnit::default(),
             read: PartitionRead::default(),
+            one_reader: false,
         }
     }
 
     /// One partition: this range is not to be split at all.
     pub fn single(partition_bytes: u64) -> Self {
         Self::at(Vec::new(), partition_bytes)
+    }
+
+    /// State that **one reader is to read all a plan reads of this range**,
+    /// the pieces of it that plan keeps included, each reader more making the
+    /// source decode what lies before its first piece again
+    /// (`docs/design/decisions.md`, "D306"). One partition alone says the range
+    /// is not cut, not who reads the runs a filter leaves of it.
+    pub fn by_one_reader(mut self) -> Self {
+        self.one_reader = true;
+        self
+    }
+
+    /// Whether one reader is to read all that is read of this range
+    /// ([`Partitioning::by_one_reader`]).
+    pub fn is_one_readers(&self) -> bool {
+        self.one_reader
     }
 
     /// State that what a retained batch pins on this source is `unit`, rather

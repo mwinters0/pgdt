@@ -1,0 +1,282 @@
+//! A compressed entry against its plaintext, under each codec: whatever its
+//! chunks and its reads; how often its start is decoded again; the checks met
+//! at its end and the damage named; and what its reader is charged.
+
+use std::io::Write;
+
+use flate2::write::ZlibEncoder;
+
+use super::*;
+use crate::test_support::{lz4_frame, zstd_frame};
+use crate::{Allowance, Arrangement, ArrangementRequest, Jobs, LocalFileSource};
+
+const CODECS: [EntryCodec; 3] = [EntryCodec::Gzip, EntryCodec::Lz4, EntryCodec::Zstd];
+
+/// `plain` as one stream of `codec`.
+fn stream(codec: EntryCodec, plain: &[u8]) -> Vec<u8> {
+    match codec {
+        EntryCodec::Gzip => {
+            let mut encoder = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(plain).unwrap();
+            encoder.finish().unwrap()
+        }
+        EntryCodec::Lz4 => lz4_frame(plain),
+        EntryCodec::Zstd => zstd_frame(plain),
+    }
+}
+
+/// Entry 7 under `codec` at `start` of `file`.
+fn entry(file: Arc<dyn ByteRangeSource>, start: u64, codec: EntryCodec) -> EntrySource {
+    EntrySource::new(file, start, named(7), Some(codec))
+}
+
+/// **Every read answers the plaintext's own bytes**, short only at its end,
+/// whatever its stream's chunks, the read's length and its place, and
+/// whichever way the file is read; and the extent is open until a read meets
+/// the end.
+#[tokio::test]
+async fn a_read_answers_the_entry_s_plaintext() {
+    let plain = plaintext(700_000);
+    for codec in CODECS {
+        let stream = stream(codec, &plain);
+        for (chunk, blocks) in [(1, true), (4096, true), (4096, false), (1 << 20, true)] {
+            let at = format!("{codec:?}, {chunk} a chunk");
+            let (_file, local) = source_of(&framed(&stream, chunk, 1000, 7));
+            let entry = entry(Watched::over(local, blocks), 1000, codec);
+            assert_eq!(entry.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{at}");
+            for len in [1, 100_000, 800_000] {
+                for from in [0, 1, 350_000, 340_000, 699_999, 700_000, 700_007] {
+                    let want = &plain[from.min(plain.len())..(from + len).min(plain.len())];
+                    let read = entry.read_at_most(from as u64, len).await.unwrap();
+                    assert!(read == want, "{at}: {len} at {from}, {} read", read.len());
+                    let exact = entry.read_range(from as u64, len).await;
+                    match want.len() == len {
+                        true => assert!(exact.unwrap() == want, "{at}"),
+                        false => match exact {
+                            Err(Error::Io(e)) => assert_eq!(e.kind(), ErrorKind::UnexpectedEof),
+                            other => panic!("{at}: {len} at {from}: {other:?}"),
+                        },
+                    }
+                }
+            }
+            assert_eq!(entry.extent().await.unwrap(), Extent::Exact(700_000), "{at}");
+        }
+    }
+}
+
+/// **A stream handed over whole is decoded whole**, however short: none of
+/// its passes' steps that take nothing is its end.
+#[tokio::test]
+async fn a_stream_shorter_than_a_read_is_read_whole() {
+    for codec in CODECS {
+        for len in [1, 5, 300, 20_000] {
+            let plain = plaintext(len);
+            let (_file, local) = source_of(&framed(&stream(codec, &plain), 1 << 20, 0, 7));
+            let entry = entry(Arc::new(local), 0, codec);
+            let read = entry.read_at_most(0, 1 << 20).await.unwrap();
+            assert!(read == plain, "{codec:?}, {len}: {} read", read.len());
+        }
+    }
+}
+
+/// **A read inside the last answer leaves what follows it as it was**: a
+/// short one, then one going on from it, past what the longer one answered.
+#[tokio::test]
+async fn a_short_read_inside_the_last_moves_nothing_after_it() {
+    let plain = plaintext(300_000);
+    for codec in CODECS {
+        let (_file, local) = source_of(&framed(&stream(codec, &plain), 4096, 0, 7));
+        let entry = entry(Arc::new(local), 0, codec);
+        let reads =
+            [(0, 100_000), (50, 10), (60, 0), (60, 20), (99_990, 10), (80, 150_000), (400_000, 5)];
+        for (from, len) in reads.into_iter().chain([(299_990, 50), (299_995, 1), (300_000, 4)]) {
+            let read = entry.read_at_most(from as u64, len).await.unwrap();
+            let want = &plain[from.min(plain.len())..(from + len).min(plain.len())];
+            assert!(read == want, "{codec:?}: {len} at {from}, {} read", read.len());
+        }
+    }
+}
+
+/// **An entry is decoded from its start once by a reader going on through
+/// it**, one reading again what its last read answered included, and again
+/// only by one going back past that, or by one whose source gave its decode
+/// back: as it parked, or as its reads of the entry were over.
+#[tokio::test]
+async fn only_a_read_going_back_decodes_the_start_again() {
+    let plain = plaintext(4 << 20);
+    for codec in CODECS {
+        let stream = stream(codec, &plain);
+        let whole = framed(&stream, 4096, 0, 7);
+        let (_file, local) = source_of(&whole);
+        let file = Watched::over(local, true);
+        let entry = entry(Arc::clone(&file) as _, 0, codec);
+        let chunk = 128 * 1024;
+        let check = async |at: u64| {
+            let read = entry.read_at_most(at, chunk).await.unwrap();
+            let at = at as usize;
+            assert!(read == plain[at..(at + chunk).min(plain.len())], "{codec:?} at {at}");
+        };
+        for from in (0..plain.len() as u64).step_by(chunk) {
+            // Searched for a row's start, then read from it.
+            check(from).await;
+            check(from + 100).await;
+        }
+        let read = file.read();
+        // The least an unread stretch is asked for passes the file's end.
+        assert!(read < whole.len() + 4 * FRAMED_READ, "{codec:?}: {read} of {}", whole.len());
+
+        let again = || file.heard.lock().unwrap().reads.iter().any(|(at, _)| *at == 0);
+        check(2 << 20).await;
+        assert!(again(), "{codec:?}: back past the last read");
+        file.read();
+        check((2 << 20) + 5).await;
+        assert!(!again(), "{codec:?}");
+        entry.hint_parked(true);
+        entry.hint_parked(false);
+        check((2 << 20) + 10).await;
+        assert!(again(), "{codec:?}: parked");
+        file.read();
+        entry.complete_reads().await.unwrap();
+        check((2 << 20) + 15).await;
+        assert!(again(), "{codec:?}: left");
+    }
+}
+
+/// What reading `bytes`, entry 7's data block, refuses at once, or once read
+/// to its end.
+async fn refused(bytes: &[u8], codec: EntryCodec, len: usize) -> (bool, ArchiveRefusal) {
+    let (_file, local) = source_of(bytes);
+    let entry = entry(Arc::new(local), 0, codec);
+    let first = entry.read_at_most(0, len).await;
+    let rows = first.is_ok();
+    let error = match first {
+        Err(error) => error,
+        Ok(_) => entry.read_at_most(len as u64, 10).await.unwrap_err(),
+    };
+    match error {
+        Error::ArchiveRefused(why) => (rows, why),
+        other => panic!("{codec:?}: {other:?}"),
+    }
+}
+
+/// **Damage is the entry's, named by its codec**: a stream ending early, one
+/// followed by bytes, one that is not the codec's; and a check that does not
+/// match is met by the read that reaches the stream's end, the rows before it
+/// read.
+#[tokio::test]
+async fn a_damaged_stream_is_refused_as_the_entry_s() {
+    let plain = plaintext(300_000);
+    for codec in CODECS {
+        let whole = stream(codec, &plain);
+        let said =
+            async |stream: &[u8]| match refused(&framed(stream, 1000, 0, 7), codec, plain.len())
+                .await
+            {
+                (_, ArchiveRefusal::EntryUndecodable { dump_id: 7, codec, found }) => {
+                    (codec, found)
+                }
+                other => panic!("{codec:?}: {other:?}"),
+            };
+        for cut in [0, 1, 10, whole.len() / 2, whole.len() - 1] {
+            let (_, found) = said(&whole[..cut]).await;
+            assert!(found.contains("ends early"), "{codec:?}, {cut}: {found}");
+        }
+        said(&[&whole[..], b"trailing"].concat()).await;
+        said(&plain).await;
+        // Cut in the file rather than in its chunks, it is the file's end.
+        let framed = framed(&whole, 1000, 0, 7);
+        let (_, why) = refused(&framed[..framed.len() / 2], codec, plain.len()).await;
+        let at = framed.len() as u64 / 2;
+        assert!(matches!(why, ArchiveRefusal::EntryDamaged { offset, .. } if offset == at));
+    }
+
+    let mut zlib = stream(EntryCodec::Gzip, &plain);
+    *zlib.last_mut().unwrap() ^= 1;
+    let (rows, why) = refused(&framed(&zlib, 4096, 0, 7), EntryCodec::Gzip, plain.len()).await;
+    let ArchiveRefusal::EntryUndecodable { codec: "gzip", found, .. } = why else { panic!() };
+    assert!(rows && found.contains("Adler-32"), "{found}");
+}
+
+/// `plain` as a zstd frame declaring a window of `1 << log` bytes.
+fn windowed(plain: &[u8], log: u32) -> Vec<u8> {
+    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+    encoder.window_log(log).unwrap();
+    encoder.write_all(plain).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// **An archive's file charges a reader its entries' decode**: zstd's by the
+/// window its first entry's frame declares, the other codecs' whatever it
+/// holds; one reader recommended, a whole decode and a chunk kept beside the
+/// one it reads, which the entry's own advice repeats.
+#[tokio::test]
+async fn a_reader_is_charged_the_decode_its_archive_asks() {
+    let plain = plaintext(100_000);
+    let narrow = framed(&windowed(&plain, 20), 4096, 0, 7);
+    let wide = framed(&windowed(&plain, 25), 4096, 0, 7);
+    let asked = async |codec, bytes: &[u8]| {
+        let (_file, local) = source_of(bytes);
+        let file: Arc<dyn ByteRangeSource> = Arc::new(local);
+        EntrySource::decode_bytes(&file, codec, Some((0, named(7)))).await
+    };
+    let [gzip, lz4, zstd] = CODECS;
+    assert!(asked(gzip, &narrow).await < 1 << 20);
+    assert!(asked(lz4, &narrow).await < 32 << 20);
+    let (narrow, wide) = (asked(zstd, &narrow).await, asked(zstd, &wide).await);
+    assert!(narrow > 3 << 20 && wide - narrow == 3 * (31 << 20), "{narrow}, {wide}");
+    // Damaged, or held nowhere yet, it asks the least.
+    assert!(asked(zstd, b"#").await < narrow);
+
+    let (_file, local) = source_of(b"#");
+    let file: Arc<dyn ByteRangeSource> = Arc::new(local);
+    assert_eq!(file.default_worker_memory().unwrap().decoder(), 0);
+    file.hint_entry_decode(wide);
+    let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
+    let memory = file.default_worker_memory().unwrap();
+    assert_eq!((memory.bytes_per_worker(), memory.decoder()), (2 * chunk + wide, wide));
+    assert_eq!(file.default_workers(), super::super::super::Recommendation::Workers(1));
+    let entry = entry(file, 0, zstd);
+    assert_eq!(entry.default_worker_memory(), Some(memory));
+    entry.hint_read_size(1 << 10);
+    let advice = entry.partitions(0..10);
+    assert!(advice.max_partitions() == Some(1) && advice.is_one_readers());
+    assert_eq!(advice.partition_bytes(), (2 << 10) + wide);
+}
+
+/// **An entry declaring a wider window than the archive's first is refused
+/// where its run's floor cannot hold the difference**, by name and before it
+/// decodes a byte, in the least allowance that reads it.
+#[tokio::test]
+async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
+    let plain = plaintext(100_000);
+    let (_file, local) = source_of(&framed(&windowed(&plain, 27), 4096, 0, 7));
+    let file: Arc<dyn ByteRangeSource> = Arc::new(local);
+    let wide = EntrySource::decode_bytes(&file, EntryCodec::Zstd, Some((0, named(7)))).await;
+    file.hint_entry_decode(wide - 3 * (127 << 20));
+    let request =
+        ArrangementRequest { jobs: Jobs::Stated(1), ..ArrangementRequest::of(&*file, None) };
+    let reads = async |allowance: u64| {
+        let arrangement = Arrangement::resolve(&Allowance::Stated(allowance), request).unwrap();
+        let entry = entry(Arc::clone(&file), 0, EntryCodec::Zstd);
+        entry.hint_floor(arrangement.ledger().run_floor());
+        entry.read_at_most(0, plain.len()).await
+    };
+    let refused = reads(400 << 20).await.unwrap_err();
+    let said = refused.to_string();
+    let Error::LineOutgrowsMemory { offset, needs, least: Some(least), .. } = refused else {
+        panic!("{refused:?}")
+    };
+    assert_eq!((offset.offset(), needs), (0, wide));
+    assert!(said.contains("to decode entry 7 (TABLE DATA public.t): one decode"), "{said}");
+    assert!(reads(least).await.unwrap() == plain[..]);
+    assert!(matches!(reads(least - (1 << 20)).await, Err(Error::LineOutgrowsMemory { .. })));
+}
+
+/// The source an archive's file is opened as.
+#[test]
+fn a_local_file_takes_the_hint_of_its_archive() {
+    let (file, _) = source_of(b"#");
+    let file = LocalFileSource::open(file.path()).unwrap();
+    file.hint_entry_decode(5);
+    assert_eq!(file.default_worker_memory().unwrap().decoder(), 5);
+}

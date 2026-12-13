@@ -97,8 +97,10 @@ custom entry also needs its chunk's place in the file, chunk sizes varying by
 method ([`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "Facts the design rests on").
 
-**Origin.** P41's grilling, 2026-12-12. *Contingent on* what P41's entry source
-made of it.
+P41's entry source reuses none of them: it feeds each crate's serial pass itself, over a
+trait of its own (`source/compressed/stream.rs`).
+
+**Origin.** P41's grilling, 2026-12-12, and 41.10. *Contingent on* both files.
 
 ---
 
@@ -137,6 +139,42 @@ dump's positions hold no name.
 
 **Origin.** 41.3, 2026-12-13
 ([notes](../status/roadmap-P41.3-block-source-notes.md), "What it costs a plain dump").
+
+---
+
+## A compressed entry is one reader's, and a read going back decodes it all again
+
+**Fact.** An entry's source keeps one decode and no checkpoint
+([`decisions.md`](decisions.md), "D306"; `crates/pgdt-io/src/source/entry/decode.rs`): a read
+behind its last answer, a reader resumed from being parked, a repeat query and each back-fill
+decode the entry from its start. All a plan keeps of one is one sub-stream's
+(`Partitioning::by_one_reader`), two sub-streams otherwise taking turns at one decode. What it
+runs is each codec's whole forward pass at the widest spacing, so zstd's walk and history ring
+are paid for checkpoints nobody keeps.
+
+**Why P50 cares.** A selective query over a large entry decodes up to its last kept run on
+one core, and a resumed token decodes to where it stopped. Checkpoints would make either a
+unit's, and the marker is what to lift then.
+
+**Origin.** 41.10, 2026-12-13
+([notes](../status/roadmap-P41.10-compressed-entries-notes.md)). *Contingent on* that file.
+
+---
+
+## A stated `--jobs` bills each worker an entry's decode a parse never runs
+
+**Fact.** The file's source of a compressed archive recommends one worker and charges each a
+decode (`crates/pgdt-io/src/source/local.rs`, `default_workers`, `default_worker_memory`). A
+stated count is carved as stated, though a mapping pass reads one entry at a time, so its
+pieces' chunks are cut for decodes that do not run, and a query's batch span is
+narrowed for readers its one sub-stream an entry never seats. lz4's is charged at its legacy maximum
+("D285"), zstd's at the first entry's window.
+
+**Why P50 cares.** Once entries are read beside one another the charge a worker is right and
+the recommendation wrong; which entry sizes it, where their windows differ, is this phase's.
+
+**Origin.** 41.10, 2026-12-13
+([notes](../status/roadmap-P41.10-compressed-entries-notes.md)). *Contingent on* that file.
 
 ---
 

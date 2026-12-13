@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use pgdt_core::{Error, Result};
-use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
+use pgdt_dump::internal::{
+    Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block, read_out,
+};
 use pgdt_dump::{ChunkedScanner, CopyEnd, Event, Scanner};
 use pgdt_io::internal::ReaderThread;
 use pgdt_io::{BlockingRead, Holder};
@@ -420,7 +422,8 @@ impl Rereads<'_> {
 /// reader made that read, and nothing else answers it; a block no
 /// longer ending where the map says is [`Error::CachedBlockChanged`], naming
 /// `cache_path`, or one with no terminator where none comes before the
-/// source's end. Each reader draws what it holds past its chunk from
+/// source's end. An entry is read out past its rows, as its first read is
+/// ([`read_out`]). Each reader draws what it holds past its chunk from
 /// `ctx`'s ledger (`docs/design/decisions.md`, "D157").
 pub async fn reread_rows(
     ctx: &ReadContext<'_>,
@@ -442,7 +445,11 @@ pub async fn reread_rows(
         return Err(moved());
     }
     if block.syntax.is_insert() {
-        return run::reread_run(ctx, (metadata, database), block, reread, moved).await;
+        let read = run::reread_run(ctx, (metadata, database), block, reread, moved).await?;
+        if read.is_some() {
+            read_out(own.as_ref(), &listed.start, block.address.end_offset).await?;
+        }
+        return Ok(read);
     }
     let (ddl, policy) = ((metadata.map(Arc::as_ref), database), Policy::Rereads(reread));
     let Some((end, recorder)) = read_copy(ctx, ddl, &listed, policy, arrangement_reported).await?
@@ -459,6 +466,7 @@ pub async fn reread_rows(
     if (end.terminator_offset, end.end_offset, end.row_count, longest_line) != recorded {
         return Err(moved());
     }
+    read_out(own.as_ref(), &listed.start, end.end_offset).await?;
     finish_block(recorder, &block.header, &end).map(Some)
 }
 

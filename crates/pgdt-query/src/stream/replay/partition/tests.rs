@@ -355,13 +355,14 @@ fn sub_streams_get_contiguous_runs_balanced_by_bytes() {
     };
     let segments = vec![piece(0, 10), piece(10, 20), piece(20, 30), piece(30, 40), piece(40, 50)];
 
-    let groups = distribute(segments.clone(), 5);
+    let alone = |segments: &[Segment]| segments.iter().map(|s| vec![s.clone()]).collect();
+    let groups = distribute(alone(&segments), 5);
     assert_eq!(groups.len(), 5);
     assert!(groups.iter().all(|g| g.len() == 1));
 
     // Contiguity and order: flattening the groups gives the input list.
     for streams in [1usize, 2, 3, 4, 5, 9] {
-        let groups = distribute(segments.clone(), streams);
+        let groups = distribute(alone(&segments), streams);
         assert!(groups.len() <= streams.max(1));
         assert!(groups.iter().all(|g| !g.is_empty()));
         let flat: Vec<u64> = groups.iter().flatten().map(|s| s.start).collect();
@@ -370,8 +371,13 @@ fn sub_streams_get_contiguous_runs_balanced_by_bytes() {
 
     // One piece carrying most of the bytes: two groups, two pieces each.
     let lopsided = vec![piece(0, 1), piece(1, 2), piece(2, 1002), piece(1002, 1003)];
-    let groups = distribute(lopsided, 2);
+    let groups = distribute(alone(&lopsided), 2);
     assert_eq!(groups.iter().map(Vec::len).collect::<Vec<_>>(), vec![2, 2]);
+
+    // A share of several pieces is one sub-stream's, however many are asked.
+    let shares = vec![segments[..4].to_vec(), segments[4..].to_vec()];
+    let groups = distribute(shares, 5);
+    assert_eq!(groups.iter().map(Vec::len).collect::<Vec<_>>(), vec![4, 1]);
 }
 
 /// No blocks at all is one sub-stream that yields nothing, so a caller

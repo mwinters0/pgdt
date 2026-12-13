@@ -31,8 +31,8 @@ mod remote;
 mod tests;
 
 pub use self::compressed::{
-    CompressedFileSource, CompressionIndex, FetchedCompressedSource, GzipIndex, Lz4Index,
-    SeekTable, WindowProvider, ZstdIndex,
+    CompressedFileSource, CompressionIndex, EntryCodec, FetchedCompressedSource, GzipIndex,
+    Lz4Index, SeekTable, WindowProvider, ZstdIndex,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_indexed_in_memory};
@@ -261,6 +261,16 @@ pub trait ByteRangeSource: Send + Sync {
     fn default_worker_memory(&self) -> Option<WorkerMemory> {
         None
     }
+    /// **What a reader of the archive this file holds must hold to decode one
+    /// of its entries**, the plaintext aside, announced once as the archive is
+    /// opened: part of what this source then recommends a reader is charged
+    /// ([`ByteRangeSource::default_worker_memory`]), an arrangement being
+    /// carved by the file's source whatever its readers read through
+    /// (`docs/design/decisions.md`, "D299", "D306").
+    ///
+    /// **Advisory, and it defaults to doing nothing**, right for every source
+    /// but the local file's, the one an archive's entries are read out of.
+    fn hint_entry_decode(&self, _decoder: u64) {}
     /// How much concurrency this caller allows, and how many bytes the source
     /// may hold while serving it — announced once before a read loop starts,
     /// beside [`ByteRangeSource::hint_read_size`].

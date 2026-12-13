@@ -5,7 +5,7 @@ What the next slices inherit. A zlib stream is `pgdt_gzip_seek::Framing::Zlib`, 
 holding the same deflate data: a stream's index is that member's moved by the header's
 difference, at every level `flate2` writes (`forward/tests/zlib.rs`).
 
-## For a gzip entry's reader (41.10)
+## For a gzip entry's reader
 
 - **`Forward::new(Framing::Zlib, spacing)` is the pass**, fed an entry's de-framed chunks.
   It starts no thread and wants no length, so an entry, which states none, feeds it as it
@@ -15,7 +15,7 @@ difference, at every level `flate2` writes (`forward/tests/zlib.rs`).
 - **The trailer is compared as the pass reads it, by the step reaching it**, which can be
   after the step that wrote the last plaintext: a reader that has its last row has not yet
   compared the stream, so it is read to its end before what it read is saved
-  ([41.8](roadmap-P41.8-uncompressed-entries-notes.md), "Under another method").
+  ([`../design/decisions.md`](../design/decisions.md), "D306").
 - **A pass placing no index is not offered**: one checkpoint a spacing is placed and its
   window copied whether or not the caller keeps either.
 

@@ -12,6 +12,7 @@ use super::identity::SourceWatch;
 use super::mode::CacheMode;
 use super::store::{against_source, as_loaded, drop_attributed, settled_by};
 use crate::archive;
+use crate::block_source::announce_entry_decode;
 use pgdt_core::{Error, Result, Unusable};
 use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized};
 use pgdt_model::DumpIndex;
@@ -255,7 +256,8 @@ impl CacheMode {
 
     /// What an open hands back, under this mode: the last step of each, an
     /// archive's table of contents read where `cache` holds no map, its damage
-    /// put down to the source's having changed where it did.
+    /// put down to the source's having changed where it did, and its source
+    /// told what decoding its entries holds ([`announce_entry_decode`]).
     async fn opened(
         &self,
         source: Arc<dyn ByteRangeSource>,
@@ -272,6 +274,13 @@ impl CacheMode {
                 }
             }
         };
+        let map = match (&cache, &contents) {
+            (Held::Loaded(held), _) | (_, Some(held)) => Some(&held.index),
+            _ => None,
+        };
+        if let Some(archive) = map.and_then(|map| map.archive.as_deref()) {
+            announce_entry_decode(&source, archive).await;
+        }
         Ok(Opened { source, watch, cache, contents, mode: self.clone() })
     }
 

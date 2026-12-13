@@ -332,15 +332,20 @@ pub(super) fn plan_partitions(
 /// `workers` sub-streams ([`distribute`]), byte-balanced over what they read.
 /// An `INSERT` run is cut at its checkpoints ([`on_checkpoints`]); a block
 /// whose statistics keep none of its groups is not read
-/// ([`crate::prune::BlockPruning::kept`]).
+/// ([`crate::prune::BlockPruning::kept`]), and what is read of one its source
+/// advises for one reader goes to one sub-stream
+/// ([`Partitioning::by_one_reader`]).
 pub(in crate::stream) fn cut_blocks(
     matches: &[Block],
     kept: &BTreeMap<BlockId, Vec<Range<u64>>>,
     advice: &[Partitioning],
     workers: usize,
 ) -> Vec<Vec<Segment>> {
-    let mut segments = Vec::new();
+    // What one sub-stream reads together: a piece, or every piece of a block
+    // that is one reader's.
+    let mut shares: Vec<Vec<Segment>> = Vec::new();
     for (block, advice) in matches.iter().zip(advice) {
+        let mut segments = Vec::new();
         let want = match advice.max_partitions() {
             Some(max) => workers.min(max),
             None => workers,
@@ -359,6 +364,7 @@ pub(in crate::stream) fn cut_blocks(
                 let start = if i == 0 { block.address.header_offset } else { piece.start };
                 segments.push(Segment::over(block, start..piece.end));
             }
+            share(&mut shares, segments, advice);
             continue;
         };
         let remaining: u64 = runs.iter().map(|run| run.end - run.start).sum();
@@ -373,8 +379,19 @@ pub(in crate::stream) fn cut_blocks(
                 segments.push(Segment::over(block, start..piece.end));
             }
         }
+        share(&mut shares, segments, advice);
     }
-    distribute(segments, workers)
+    distribute(shares, workers)
+}
+
+/// Add a block's `segments` to `shares`: one share where its `advice` is one
+/// reader's, and one each otherwise.
+fn share(shares: &mut Vec<Vec<Segment>>, segments: Vec<Segment>, advice: &Partitioning) {
+    match advice.is_one_readers() {
+        true if segments.is_empty() => {}
+        true => shares.push(segments),
+        false => shares.extend(segments.into_iter().map(|segment| vec![segment])),
+    }
 }
 
 /// **The span a sub-stream's batch is charged beside its reader, where the
@@ -423,29 +440,30 @@ pub(in crate::stream) fn span_term(
         .map_or_else(BatchSpan::default, |span| BatchSpan::new(chunk as u64, span as u64)))
 }
 
-/// Group `segments` into at most `streams` contiguous, byte-balanced runs,
-/// dropping the empty ones. **Contiguous rather than round-robin**, so
-/// concatenating the sub-streams in order equals the serial replay
-/// (`docs/design/decisions.md`, "D51"). The group is chosen from a segment's
-/// **midpoint** in the running total, so one huge piece beside many small ones
-/// does not push everything after it into the last group.
-fn distribute(segments: Vec<Segment>, streams: usize) -> Vec<Vec<Segment>> {
-    let streams = streams.max(1).min(segments.len().max(1));
+/// Group `shares`, each one sub-stream's whole, into at most `streams`
+/// contiguous, byte-balanced runs, dropping the empty ones. **Contiguous
+/// rather than round-robin**, so concatenating the sub-streams in order equals
+/// the serial replay (`docs/design/decisions.md`, "D51"). The group is chosen
+/// from a share's **midpoint** in the running total, so one huge piece beside
+/// many small ones does not push everything after it into the last group.
+fn distribute(shares: Vec<Vec<Segment>>, streams: usize) -> Vec<Vec<Segment>> {
+    let streams = streams.max(1).min(shares.len().max(1));
     if streams == 1 {
-        return vec![segments];
+        return vec![shares.into_iter().flatten().collect()];
     }
-    let total: u64 = segments.iter().map(Segment::weight).sum();
+    let weight = |share: &Vec<Segment>| share.iter().map(Segment::weight).sum::<u64>();
+    let total: u64 = shares.iter().map(weight).sum();
     let mut groups: Vec<Vec<Segment>> = vec![Vec::new(); streams];
     let mut walked = 0u64;
-    for segment in segments {
-        let weight = segment.weight();
+    for share in shares {
+        let weight = weight(&share);
         // Zero total is every piece empty, which is one group's worth of work
         // however many pieces there are.
         let group = ((walked + weight / 2) * streams as u64)
             .checked_div(total)
             .and_then(|g| usize::try_from(g).ok())
             .unwrap_or(0);
-        groups[group.min(streams - 1)].push(segment);
+        groups[group.min(streams - 1)].extend(share);
         walked += weight;
     }
     groups.retain(|group| !group.is_empty());

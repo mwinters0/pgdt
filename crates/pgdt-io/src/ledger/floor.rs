@@ -73,17 +73,22 @@ impl RunFloor {
     }
 
     /// **The refusal of a decode of `decode` bytes, from `offset`, in a run
-    /// carved for one of `charged`** — a later frame of a first pass wider
-    /// than the one it was charged — the floor being net of `charged`
-    /// already: worded as the arrangement's refusal of a decode is, the whole
-    /// decode beside what the floor holds before the charged one, and ending
-    /// in the least allowance whose floor holds what `decode` adds to
-    /// `charged` (`docs/design/decisions.md`, "D288", "D289").
-    pub(crate) fn wider_decode_refusal(&self, offset: u64, decode: u64, charged: u64) -> Error {
+    /// carved for one of `charged`** — a later frame of a first pass, or an
+    /// archive's entry, wider than the one it was charged — the floor being
+    /// net of `charged` already: worded as the arrangement's refusal of a
+    /// decode is, the whole decode beside what the floor holds before the
+    /// charged one, and ending in the least allowance whose floor holds what
+    /// `decode` adds to `charged` (`docs/design/decisions.md`, "D288",
+    /// "D289").
+    pub(crate) fn wider_decode_refusal(
+        &self,
+        offset: Position,
+        decode: u64,
+        charged: u64,
+    ) -> Error {
         let (from, least) = self.refusing.said(decode.saturating_sub(charged));
         let Floor { holds, beside, allowance } = self.floor;
         let (needs, holds, holding) = (decode, holds.saturating_add(charged), Holding::Decoder);
-        let offset = Position::in_file(offset);
         Error::LineOutgrowsMemory { offset, needs, holds, beside, allowance, holding, from, least }
     }
 }

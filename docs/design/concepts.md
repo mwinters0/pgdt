@@ -50,7 +50,9 @@ the compressed file pulled or fetched, the remote object
   directory `open`'s caller names, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
   behind them. Beside them is an arm over another source: an archive's
-  entry, its plaintext walked out of the file's chunks.
+  entry, its plaintext walked out of the file's chunks and, where they are
+  compressed, decoded by one forward pass of the codec's leaf crate, over a
+  trait each codec's adapter implements (D306).
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
   `speculate/`, `find.rs`, `native/`, `chunk.rs`, `unit.rs`, `bgzf.rs`,
   `engine.rs`, `member.rs`, `framing.rs`, `check.rs`, `zlib.rs`, `error.rs`:
@@ -334,14 +336,16 @@ What an archive adds to a dump: entries, each a plaintext of its own
   ([`decisions.md`](decisions.md), "D303"), which keeps it here;
   `block_source.rs`: what a block's address is read through,
   resolved once for the back-fill, a query's census and the replay
-  ([`decisions.md`](decisions.md), "D299"). Above the model, whose address it
+  ([`decisions.md`](decisions.md), "D299"), and how each leaves an entry, read
+  out to its end (D306). Above the model, whose address it
   reads, and below both crates that read a mapped block.
 
 **Not in one place.** Why an archive is not read is `pgdt-core`'s
 `ArchiveRefusal`, under "Failure" with every error; and an entry's plaintext is
 de-framed by an arm of the read contract, under "The byte sources" with the rest
 ([`decisions.md`](decisions.md), "D304"), told where the entry is by what reads
-the table of contents above it, a gzip entry's zlib stream being decoded by
+the table of contents above it, and how it is compressed, which picks the codec
+whose adapter decodes it there (D306); a gzip entry's zlib stream is decoded by
 `pgdt-gzip-seek` as a gzip member is (D305).
 
 ## The mapping pass
@@ -656,8 +660,8 @@ every arrangement `pgdt` resolves holds beside its readers
 The fixture tree and its generator, and what every crate's tests address the
 fixtures by: the tree's enumerator, the sandboxes a test writes a cache beside, the multi-database
 concatenation, the fields PostgreSQL refuses and how a sweep maps past them, a
-fixture mapped beside its cache, an archive written again uncompressed at the
-chunks a test cuts, the eager pass the mapping pass is held to,
+fixture mapped beside its cache, an archive written again under another method
+at the chunks a test cuts, the eager pass the mapping pass is held to,
 the server's answers beside a dump, the pool an every-fixture test runs its
 fixtures on, and the hand-written dumps
 ([`decisions.md`](decisions.md), "D68", "D69", "D293").

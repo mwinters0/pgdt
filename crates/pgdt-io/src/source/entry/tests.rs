@@ -4,8 +4,24 @@
 
 use std::sync::Mutex;
 
+use pgdt_core::ArchiveRefusal;
+
+use super::walk::FRAMED_READ;
 use super::*;
 use crate::test_support::source_of;
+
+mod compressed;
+
+/// Entry `dump_id`, holding a table's rows.
+fn named(dump_id: u32) -> Arc<EntryName> {
+    let (kind, table) = ("TABLE DATA".into(), Some("public.t".into()));
+    Arc::new(EntryName { place: 3, dump_id, kind, table })
+}
+
+/// The uncompressed entry `dump_id` at `start` of `file`.
+fn plain_entry(file: Arc<dyn ByteRangeSource>, start: u64, dump_id: u32) -> EntrySource {
+    EntrySource::new(file, start, named(dump_id), None)
+}
 
 /// `WriteInt`'s encoding of a length.
 fn length(bytes: usize) -> Vec<u8> {
@@ -109,6 +125,9 @@ impl ByteRangeSource for Watched {
     fn hint_floor(&self, _: Option<RunFloor>) {
         self.note("hint_floor");
     }
+    fn hint_entry_decode(&self, _: u64) {
+        self.note("hint_entry_decode");
+    }
     fn hint_cancellation(&self, _: CancellationToken) {
         self.note("hint_cancellation");
     }
@@ -137,7 +156,7 @@ async fn a_read_answers_the_entry_s_plaintext() {
     let plain = plaintext(300_000);
     for (chunk, blocks) in [(1, true), (3, false), (90, true), (4096, true), (1 << 20, false)] {
         let (_file, local) = source_of(&framed(&plain, chunk, 1000, 77));
-        let entry = EntrySource::new(Watched::over(local, blocks), 1000, 77);
+        let entry = plain_entry(Watched::over(local, blocks), 1000, 77);
         assert_eq!(entry.extent().await.unwrap(), Extent::Open { at_least: 0 });
         for len in [1, 5, 100_000, 400_000] {
             for at in [0, 1, 89, 90, 91, 150_000, 299_999, 300_000, 300_007] {
@@ -162,7 +181,7 @@ async fn a_read_answers_the_entry_s_plaintext() {
 #[tokio::test]
 async fn an_entry_of_no_chunk_is_empty() {
     let (_file, local) = source_of(&framed(b"", 1, 0, 1));
-    let entry = EntrySource::new(Arc::new(local), 0, 1);
+    let entry = plain_entry(Arc::new(local), 0, 1);
     assert!(entry.read_at_most(0, 10).await.unwrap().is_empty());
     assert_eq!(entry.extent().await.unwrap(), Extent::Exact(0));
 }
@@ -175,7 +194,7 @@ async fn a_reader_goes_on_from_where_it_stopped() {
     let plain = plaintext(4 << 20);
     let (_file, local) = source_of(&framed(&plain, 100, 0, 5));
     let file = Watched::over(local, true);
-    let entry = EntrySource::new(Arc::clone(&file) as _, 0, 5);
+    let entry = plain_entry(Arc::clone(&file) as _, 0, 5);
     let (chunk, half) = (64 * 1024, 2u64 << 20);
     entry.read_range(half, chunk).await.unwrap();
     file.read();
@@ -191,7 +210,7 @@ async fn a_reader_goes_on_from_where_it_stopped() {
 
     let (_file, local) = source_of(&framed(&plain, 4 << 20, 0, 5));
     let file = Watched::over(local, true);
-    let entry = EntrySource::new(Arc::clone(&file) as _, 0, 5);
+    let entry = plain_entry(Arc::clone(&file) as _, 0, 5);
     entry.read_range(3 << 20, 10).await.unwrap();
     assert!(file.read() < 4 * FRAMED_READ);
 }
@@ -204,7 +223,7 @@ async fn data_that_is_not_the_entry_s_is_damaged() {
     let whole = framed(&plain, 1000, 20, 9);
     let refused = |bytes: Vec<u8>, dump_id| async move {
         let (_file, local) = source_of(&bytes);
-        let entry = EntrySource::new(Arc::new(local), 20, dump_id);
+        let entry = plain_entry(Arc::new(local), 20, dump_id);
         match entry.read_at_most(0, 10_000).await {
             Err(Error::ArchiveRefused(ArchiveRefusal::EntryDamaged {
                 dump_id: named,
@@ -251,10 +270,11 @@ async fn every_method_of_the_trait_is_answered() {
 
     let (_file, local) = source_of(&framed(b"1\n", 2, 0, 1));
     let file = Watched::over(local, true);
-    let entry = EntrySource::new(Arc::clone(&file) as _, 0, 1);
+    let entry = plain_entry(Arc::clone(&file) as _, 0, 1);
     entry.modified().await.unwrap();
     entry.stored_size().await.unwrap();
     entry.hint_floor(None);
+    entry.hint_entry_decode(1);
     entry.hint_cancellation(CancellationToken::new());
     entry.remote_identity();
     entry.hint_in_flight_identity(true);
@@ -265,6 +285,7 @@ async fn every_method_of_the_trait_is_answered() {
         "modified",
         "stored_size",
         "hint_floor",
+        "hint_entry_decode",
         "hint_cancellation",
         "remote_identity",
         "hint_in_flight_identity",

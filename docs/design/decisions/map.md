@@ -120,9 +120,10 @@ archive's entries, so no reader says where a block lies. A back-fill and a query
 (`ReadContext::over`); a replay's plan holds one a block (`BlockSources`), so a block's advice is asked of the source
 its pieces read. One that is not the file's is told a loop's reads and floor before it is read, on the thread its reader
 keeps (D281). Every position in a block is made from its header's (D298): the entry comes with the address, never with
-the source. The arrangement, and what the notes say of compression, are the file's. Rejected: a source that knows its
-entry, saying twice what the address does; a resolver a reader; one resolved a segment, its decoder lost between a
-block's pieces. Code: `block_source.rs`. Evidence: `a_replay_reads_each_block_through_its_own_source`.
+the source. The arrangement is the file's, told what an entry's decode takes (D306); so is what the notes say of
+compression. Rejected: a source that knows its entry, saying twice what the address does; a resolver a reader; one
+resolved a segment, its decoder lost between a block's pieces. Code: `block_source.rs`. Evidence:
+`a_replay_reads_each_block_through_its_own_source`.
 
 ### D300 A statement the schema is folded from is a type apart from what tiles a file, and the fold is told its cut-off
 `SchemaStatement` is what the grammar parses a statement to and the fold reads; `SpanBody` holds one as a kind of span
@@ -176,6 +177,17 @@ checks each in its place among the unread. Rejected: a whole walk first, or an i
 virtual header byte, moving every offset printed; a query saving nothing, its next reading the table twice again.
 Reopens: P50. Code: `source/entry.rs`, `dump/settle.rs`. Evidence: `every_entry_s_rows_are_its_plain_twin_s`,
 `every_table_of_an_archive_reads_as_its_plain_twin_s`.
+
+### D306 A compressed entry is decoded start to finish by one reader, its checks met before what it read is kept
+`EntrySource` holds one decode, kept between reads: a read going on continues it, one behind the last begins again. The
+last answer is kept, so a chunk searched for a row then read, or dropped and read again, restarts nothing. No checkpoint
+is kept, so all a plan reads of an entry is one sub-stream's (`by_one_reader`). Rows end before the trailer, so a
+reader of them all reads to the end (`read_out`) before it saves or a replay leaves; one stopped short compares
+nothing. The file's source carves the arrangement, so opening an archive tells it what a decode takes
+(`hint_entry_decode`), zstd's by the first entry's window; a wider one past the floor is refused by name (D289).
+Rejected: a decode a sub-stream, quadratic in a pruned entry's runs; decoding the rest of an entry a query left; a
+charge by the widest window, a seek an entry. Reopens: P50. Code: `source/entry/decode.rs`, `block_source.rs`.
+Evidence: `only_a_read_going_back_decodes_the_start_again`, `an_entry_s_check_is_compared_past_its_rows`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is

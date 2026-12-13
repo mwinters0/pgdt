@@ -2,8 +2,9 @@
 //! from its checkpoint with the window its provider reads, the bridge from a
 //! [`Positioned`] read to the bytes a `pgdt_gzip_seek` decode is fed, and the
 //! plaintext spacing this crate hands `pgdt_gzip_seek` — with its submodules, the
-//! first pass and the BGZF walk that find a file's checkpoints, the only
-//! modules of the compressed layer naming `pgdt_gzip_seek`.
+//! first pass and the BGZF walk that find a file's checkpoints and an archive
+//! entry's zlib stream, the only modules of the compressed layer naming
+//! `pgdt_gzip_seek`.
 //!
 //! **The codec is deflate; gzip is the framing**, as a custom-format
 //! archive's zlib-framed entries are another framing over the same inflater,
@@ -22,11 +23,13 @@ mod checkpoints;
 mod first_pass;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod held;
+mod stream;
 mod walk;
 
 pub use self::checkpoints::GzipIndex;
 pub(crate) use self::checkpoints::{BGZF_HEADER_LEN, GZIP_MAGIC};
 pub(crate) use self::first_pass::GzipFirstPass;
+pub(crate) use self::stream::{STREAM_BYTES, entry_stream};
 pub(crate) use self::walk::{is_bgzf, walk_file};
 
 /// The container's name, which the codec error and a message carry.

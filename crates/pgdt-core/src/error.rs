@@ -89,9 +89,11 @@ pub enum Error {
     /// dearest line or run is, and by `pgdt_io::Arrangement::resolve` where
     /// one decode of the source passes what the allowance leaves one reader
     /// ([`Holding::Decoder`], "D288"), or by a zstd first pass reaching a
-    /// frame whose decode passes it, `offset` that frame's ("D289"). `beside` is what came off `holds` as
-    /// staying beside the line: the statistics the run keeps, other live
-    /// scans' line charges and what the allocator retains.
+    /// frame whose decode passes it, `offset` that frame's, or by the decode of
+    /// an archive's zstd entry that does, `offset` the entry's start ("D289",
+    /// "D306"). `beside` is what came off `holds` as staying beside the line:
+    /// the statistics the run keeps, other live scans' line charges and what
+    /// the allocator retains.
     ///
     /// **It ends in the least allowance that reads it**, `least`, carved as
     /// this one was with the run's other holdings fixed, `None` where none

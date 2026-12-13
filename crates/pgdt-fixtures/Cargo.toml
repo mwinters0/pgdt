@@ -27,8 +27,11 @@ mapping = [
 [dependencies]
 # The chunk the eager pass's scan job is handed.
 bytes = { workspace = true, optional = true }
-# A gzip entry of an archive, inflated to be written again uncompressed.
+# An archive's entries, decompressed and written again under another method by
+# encoders not ours, pinned as `pgdt-io`'s tests pin them.
 flate2 = { workspace = true }
+lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"] }
+zstd = { version = "0.14.0", default-features = false }
 pgdt-core = { path = "../pgdt-core", optional = true }
 pgdt-dump = { path = "../pgdt-dump", optional = true }
 # `test-support` for an arrangement at a budget a test states (`arranged_as`).

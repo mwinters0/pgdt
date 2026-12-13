@@ -29,9 +29,9 @@ pub use memory::{DEFAULT_MEMORY_BUDGET, MemoryLimit, available_memory, discover_
 pub use parallelism::{BatchSpan, Parallelism, WorkerMemory};
 pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUnit};
 pub use source::{
-    BlockingRead, ByteRangeSource, CompressedFileSource, CompressionIndex, EntrySource, Extent,
-    FetchedCompressedSource, GzipIndex, KnownCompression, LocalFileSource, Lz4Index, Origin,
-    OriginProbe, ParkedReader, Recognized, Recommendation, RemoteIdentity,
+    BlockingRead, ByteRangeSource, CompressedFileSource, CompressionIndex, EntryCodec, EntrySource,
+    Extent, FetchedCompressedSource, GzipIndex, KnownCompression, LocalFileSource, Lz4Index,
+    Origin, OriginProbe, ParkedReader, Recognized, Recommendation, RemoteIdentity,
     SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, WaitPolicy, WindowProvider, ZstdIndex, open,
 };
 #[cfg(feature = "http")]

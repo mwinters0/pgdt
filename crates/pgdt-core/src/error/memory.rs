@@ -21,7 +21,8 @@ pub enum Holding {
     /// One decode of the source, refused while its run is planned, before a
     /// byte is read, the error's `offset` then meaningless; or where a first
     /// pass reaches a frame whose decode is wider than the one it was charged,
-    /// `offset` that frame's (`docs/design/decisions.md`, "D289").
+    /// `offset` that frame's (`docs/design/decisions.md`, "D289"); or of one
+    /// entry of an archive, `offset` its start ("D306").
     Decoder,
 }
 
@@ -93,10 +94,16 @@ impl Outgrows<'_> {
                      its `COPY` form"
                 )
             }
-            Holding::Decoder => format!(
-                "not enough memory to decode this compressed input: one decode of it takes \
-                 {needs}, whatever the allowance, and {allowance} leaves one reader {holds}{aside}"
-            ),
+            Holding::Decoder => {
+                let input = match offset.entry() {
+                    Some(entry) => entry.to_string(),
+                    None => "this compressed input".to_string(),
+                };
+                format!(
+                    "not enough memory to decode {input}: one decode of it takes {needs}, \
+                     whatever the allowance, and {allowance} leaves one reader {holds}{aside}"
+                )
+            }
         };
         let guidance = match (least, from) {
             (None, _) => "read it under a larger allowance".to_string(),
