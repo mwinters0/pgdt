@@ -1,22 +1,22 @@
 //! [`DumpMetadata`] derived from a finished map's spans, never a second scan
-//! (`docs/design/decisions.md`, "D34"): one segment per database, the
-//! version headers staged across a `\connect`, and the `ALTER` statements
-//! folded into the definitions they amend.
+//! (`docs/design/decisions.md`, "D34"): [`dump_metadata_from_spans`] settles
+//! what a plain dump states of each database — its name, its versions, its
+//! stretch of the file and where its first data lies — and [`fold_schema`]
+//! folds the statements of one into its schema, up to a cut-off it is told.
 
 use pgdt_model::internal::{DatabaseMetadataExt, TableDefExt};
 use pgdt_model::{
-    DatabaseMetadata, DumpMetadata, Extension, LabelPlacement, Span, SpanBody, TypeDef, TypeKind,
+    DatabaseMetadata, DumpMetadata, Extension, LabelPlacement, SchemaStatement, Span, SpanBody,
+    TypeDef, TypeKind,
 };
 
 /// Build a [`DumpMetadata`] by walking already-classified [`pgdt_model::Span`]s
 /// instead of raw lines — the derived view `docs/design/decisions.md`'s "D34"
 /// calls for: multi-database segmenting on
 /// [`pgdt_model::SpanBody::Connect`], version-header staging across that
-/// boundary on [`pgdt_model::SpanBody::VersionHeader`], and `--binary-upgrade`
-/// enum-label folding on [`pgdt_model::SpanBody::AlterTypeAddValue`] and
-/// [`pgdt_model::SpanBody::EnumLabelsUnread`], dropped-attribute folding on
-/// [`pgdt_model::SpanBody::AlterTypeDropAttribute`]
-/// and table-reference folding on [`pgdt_model::SpanBody::AlterTableReference`].
+/// boundary on [`pgdt_model::SpanBody::VersionHeader`], and each segment's
+/// [`pgdt_model::SpanBody::Statement`]s folded by `fold_schema` up to its
+/// first [`pgdt_model::SpanBody::Data`], which per I1 no declaration follows.
 ///
 /// `spans` must come from a scan that stops at one of two safe boundaries:
 /// end of file, or (per I1) the start of the current database's first `COPY`
@@ -26,11 +26,11 @@ use pgdt_model::{
 /// `pgdt_query::Table::settle`, at its stop) would make the trailing database's `preamble_complete` a lie.
 pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
     let mut seen_connect = false;
-    let mut current = DatabaseMetadata::empty(None);
+    let mut current = Segment::default();
     let mut databases = Vec::new();
     let mut pending_headers: (Option<String>, Option<String>) = (None, None);
 
-    for span in spans {
+    for (at, span) in spans.iter().enumerate() {
         match &span.body {
             // I58: one `pg_dump` invocation `\connect`s only the database it
             // created, again after its `DATABASE PROPERTIES` entry and before
@@ -42,21 +42,22 @@ pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
             // `DumpMetadata::database` answers the first for both (`KD133`).
             SpanBody::Connect { database }
                 if seen_connect
-                    && current.name.as_deref() == Some(database.as_str())
+                    && current.stated.name.as_deref() == Some(database.as_str())
                     && pending_headers == (None, None)
-                    && !current.preamble_complete => {}
+                    && current.first_data.is_none() => {}
             SpanBody::Connect { database } => {
-                let mut next = DatabaseMetadata::empty(Some(database.clone()));
+                let mut next = Stated { name: Some(database.clone()), ..Stated::default() };
                 if pending_headers.0.is_some() || pending_headers.1.is_some() {
                     next.server_version = pending_headers.0.take();
                     next.pg_dump_version = pending_headers.1.take();
                 } else if !seen_connect {
-                    next.server_version = current.server_version.take();
-                    next.pg_dump_version = current.pg_dump_version.take();
+                    next.server_version = current.stated.server_version.take();
+                    next.pg_dump_version = current.stated.pg_dump_version.take();
                 }
+                let next = Segment { stated: next, start: at, first_data: None };
                 let finished = std::mem::replace(&mut current, next);
                 if seen_connect {
-                    databases.push(finalize(finished));
+                    databases.push(finished.fold(&spans[..at]));
                 }
                 seen_connect = true;
             }
@@ -67,11 +68,12 @@ pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
             // invocation's output, and waits for the `\connect` naming its
             // database.
             SpanBody::VersionHeader { server_version, pg_dump_version } => {
-                let held = current.server_version.is_some() || current.pg_dump_version.is_some();
+                let stated = &mut current.stated;
+                let held = stated.server_version.is_some() || stated.pg_dump_version.is_some();
                 let (server, pg_dump) = if held {
                     (&mut pending_headers.0, &mut pending_headers.1)
                 } else {
-                    (&mut current.server_version, &mut current.pg_dump_version)
+                    (&mut stated.server_version, &mut stated.pg_dump_version)
                 };
                 if server_version.is_some() {
                     *server = server_version.clone();
@@ -81,65 +83,100 @@ pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
                 }
             }
             SpanBody::Data(_) => {
-                current.preamble_complete = true;
+                current.first_data.get_or_insert(at);
             }
-            // I1 guarantees none of these eight can genuinely follow a `Data`
-            // span for the current database before its next `Connect` — the
-            // guard is defensive, matching what a line-triggered scan would
-            // have done, rather than assuming the invariant holds.
-            SpanBody::Table { name, definition } if !current.preamble_complete => {
-                current.tables.insert(name.clone(), definition.clone());
-            }
-            SpanBody::AlterTableReference { table, reference } if !current.preamble_complete => {
-                if let Some(definition) = current.tables.get_mut(table) {
-                    definition.add(reference);
-                }
-            }
-            SpanBody::TypeDef { name, kind } if !current.preamble_complete => {
-                record_type(&mut current.types, name, kind);
-            }
-            SpanBody::Extension { name, schema } if !current.preamble_complete => {
-                current.extensions.push(Extension { name: name.clone(), schema: schema.clone() });
-            }
-            SpanBody::AlterTypeAddValue { type_name, label, placement }
-                if !current.preamble_complete =>
-            {
-                fold_alter_type_add_value(&mut current.types, type_name, label, placement.as_ref());
-            }
-            SpanBody::AlterTypeDropAttribute { type_name, attribute }
-                if !current.preamble_complete =>
-            {
-                fold_alter_type_drop_attribute(&mut current.types, type_name, attribute);
-            }
-            SpanBody::EnumLabelsUnread { type_name } if !current.preamble_complete => {
-                fold_enum_labels_unread(&mut current.types, type_name.as_deref());
-            }
-            SpanBody::Collation { collation } if !current.preamble_complete => {
-                current.collations.push(collation.clone());
-            }
-            SpanBody::Table { .. }
-            | SpanBody::TypeDef { .. }
-            | SpanBody::Extension { .. }
-            | SpanBody::AlterTypeAddValue { .. }
-            | SpanBody::AlterTypeDropAttribute { .. }
-            | SpanBody::EnumLabelsUnread { .. }
-            | SpanBody::AlterTableReference { .. }
-            | SpanBody::Collation { .. }
+            SpanBody::Statement(_)
             | SpanBody::Framing
             | SpanBody::Unparsed
             | SpanBody::Unscanned => {}
         }
     }
-    databases.push(finalize(current));
+    databases.push(current.fold(spans));
     DumpMetadata { databases }
 }
 
-/// Mark a database's segment as read to completion — see
-/// [`DatabaseMetadata::preamble_complete`]'s docs for what that means and who
-/// relies on it. Shared by every place [`dump_metadata_from_spans`] closes
-/// out a segment: a `\connect` boundary, and end of input.
-fn finalize(mut db: DatabaseMetadata) -> DatabaseMetadata {
-    db.preamble_complete = true;
+/// One database's stretch of a plain dump's spans, as
+/// [`dump_metadata_from_spans`] reads it: each field a span's place counts the
+/// whole list.
+#[derive(Default)]
+struct Segment {
+    stated: Stated,
+    /// The `\connect` opening it, or the list's first span.
+    start: usize,
+    /// Its first data span, where one has been read.
+    first_data: Option<usize>,
+}
+
+impl Segment {
+    /// Its schema, `spans` ending where it does.
+    fn fold(self, spans: &[Span]) -> DatabaseMetadata {
+        let statements =
+            spans.iter().enumerate().skip(self.start).filter_map(|(at, span)| match &span.body {
+                SpanBody::Statement(statement) => Some((at, statement)),
+                _ => None,
+            });
+        fold_schema(self.stated, statements, self.first_data)
+    }
+}
+
+/// What a dump states of a database beside its statements: a plain one's
+/// `\connect` and version comments.
+#[derive(Default)]
+struct Stated {
+    name: Option<String>,
+    server_version: Option<String>,
+    pg_dump_version: Option<String>,
+}
+
+/// **The schema fold**: the schema of the database `stated` names, off the
+/// statements declaring it, each beside its place in the order the dump states
+/// them, ascending. `cut_off` is the first place past those folded, `None`
+/// where every statement is: whoever lists them says where the schema a load
+/// meets ends, and the fold reads nothing of what lies between them
+/// (`docs/design/decisions.md`, "D300").
+///
+/// Its answer is complete ([`DatabaseMetadata::preamble_complete`]), the
+/// caller having handed it every statement before the cut-off.
+fn fold_schema<'a>(
+    stated: Stated,
+    statements: impl IntoIterator<Item = (usize, &'a SchemaStatement)>,
+    cut_off: Option<usize>,
+) -> DatabaseMetadata {
+    let Stated { name, server_version, pg_dump_version } = stated;
+    let mut db = DatabaseMetadata {
+        preamble_complete: true,
+        server_version,
+        pg_dump_version,
+        ..DatabaseMetadata::empty(name)
+    };
+    let folded =
+        statements.into_iter().take_while(|(at, _)| cut_off.is_none_or(|cut_off| *at < cut_off));
+    for (_, statement) in folded {
+        match statement {
+            SchemaStatement::Table { name, definition } => {
+                db.tables.insert(name.clone(), definition.clone());
+            }
+            SchemaStatement::AlterTableReference { table, reference } => {
+                if let Some(definition) = db.tables.get_mut(table) {
+                    definition.add(reference);
+                }
+            }
+            SchemaStatement::TypeDef { name, kind } => record_type(&mut db.types, name, kind),
+            SchemaStatement::Extension { name, schema } => {
+                db.extensions.push(Extension { name: name.clone(), schema: schema.clone() });
+            }
+            SchemaStatement::AlterTypeAddValue { type_name, label, placement } => {
+                fold_alter_type_add_value(&mut db.types, type_name, label, placement.as_ref());
+            }
+            SchemaStatement::AlterTypeDropAttribute { type_name, attribute } => {
+                fold_alter_type_drop_attribute(&mut db.types, type_name, attribute);
+            }
+            SchemaStatement::EnumLabelsUnread { type_name } => {
+                fold_enum_labels_unread(&mut db.types, type_name.as_deref());
+            }
+            SchemaStatement::Collation { collation } => db.collations.push(collation.clone()),
+        }
+    }
     db
 }
 
@@ -164,9 +201,9 @@ fn record_type(types: &mut Vec<TypeDef>, name: &str, kind: &TypeKind) {
 /// Fold an already-parsed `ALTER TYPE <type_name> ADD VALUE '<label>'` (see
 /// [`parse_alter_type_add_value_body`](crate::ddl::parse_alter_type_add_value_body))
 /// into the matching `TypeDef` in `types` — a no-op where the type it names
-/// is defined and no `Enum`. Used by [`dump_metadata_from_spans`], which
-/// encounters the label as its own [`pgdt_model::SpanBody::AlterTypeAddValue`]
-/// span, separate from the [`pgdt_model::SpanBody::TypeDef`] span it targets.
+/// is defined and no `Enum`. Used by [`fold_schema`], which meets the label as
+/// a [`SchemaStatement::AlterTypeAddValue`] of its own, apart from the
+/// [`SchemaStatement::TypeDef`] it targets.
 ///
 /// The label is appended, or placed `BEFORE` or `AFTER` the neighbour it
 /// names, as `AddEnumLabel` places it in the type's sort order (I33). A

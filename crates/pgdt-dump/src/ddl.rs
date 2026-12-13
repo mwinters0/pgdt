@@ -9,9 +9,9 @@
 //! statement by, [`syntax`].
 //!
 //! **This module owns the DDL grammar, not a second pass over the file.**
-//! [`classify`] turns a complete statement into a [`pgdt_model::SpanBody`],
-//! which the map builder calls while it builds the full file map in its one
-//! pass over [`crate::scan::scan`]'s events.
+//! [`classify`] turns a complete statement into a
+//! [`pgdt_model::SchemaStatement`], which the map builder calls while it builds
+//! the full file map in its one pass over [`crate::scan::scan`]'s events.
 //! [`pgdt_model::DumpMetadata`] is then [`dump_metadata_from_spans`] — a
 //! derived view over the resulting spans, computed once, never a second
 //! line-by-line scan (`docs/design/decisions.md`, "D34").
@@ -24,8 +24,8 @@
 //!
 //! [`extract_statement_cross_refs`] is a second, independent kind
 //! of statement scan this module owns: unlike [`classify`], it
-//! doesn't try to fully parse a statement into a `SpanBody` — it just pulls
-//! out whatever role/tablespace references the statements
+//! doesn't try to parse a statement — it just pulls out whatever
+//! role/tablespace references the statements
 //! `crate::map::Builder::push_statement_span` feeds it hold — every one,
 //! before [`classify`] reads it — by markers [`classify`] does not keep
 //! (`OWNER TO`, `GRANT`/`REVOKE`/`ALTER DEFAULT PRIVILEGES FOR ROLE`, `SET
@@ -49,38 +49,37 @@ use self::types::{
 };
 use crate::lex::strip_kw;
 use pgdt_core::internal::Cursor;
-use pgdt_model::{Extension, SpanBody, TypeDef};
+use pgdt_model::{Extension, SchemaStatement, TypeDef};
 
-/// Classify a complete statement (one the scanner ended) as the span it
-/// is, [`SpanBody::Unparsed`] for anything this grammar does not read. The
-/// map builder has already taken the framing statements out
-/// (`looks_like_framing_statement`), which are the map's, not the grammar's.
+/// Parse a complete statement (one the scanner ended) the schema is folded
+/// from, `None` for anything this grammar does not read. The map builder has
+/// already taken the framing statements out (`looks_like_framing_statement`),
+/// which are the map's, not the grammar's.
 ///
-/// Four `ALTER` statements are spans of their own rather than declarations:
-/// each amends an already-declared object rather than introducing one, so it
-/// is folded into it later — `ALTER TYPE ADD VALUE`, `DROP ATTRIBUTE` and an
-/// `ALTER TYPE` whose labels this grammar does not read by
-/// `fold_alter_type_add_value`, `fold_alter_type_drop_attribute` and
-/// `fold_enum_labels_unread` in [`dump_metadata_from_spans`], an `ALTER
-/// TABLE` adding a [`pgdt_model::TableReference`] by
-/// [`pgdt_model::TableDef`]. The rest are
-/// the `CREATE` shapes introducing one ([`classify_create`]).
-pub(crate) fn classify(stmt: &str) -> SpanBody {
+/// Four `ALTER` statements declare nothing: each amends an already-declared
+/// object rather than introducing one, so it is folded into it later — `ALTER
+/// TYPE ADD VALUE`, `DROP ATTRIBUTE` and an `ALTER TYPE` whose labels this
+/// grammar does not read by `fold_alter_type_add_value`,
+/// `fold_alter_type_drop_attribute` and `fold_enum_labels_unread` in
+/// [`metadata`]'s fold, an `ALTER TABLE` adding a
+/// [`pgdt_model::TableReference`] by [`pgdt_model::TableDef`]. The rest are the
+/// `CREATE` shapes introducing one ([`classify_create`]).
+pub(crate) fn classify(stmt: &str) -> Option<SchemaStatement> {
     if let Some(rest) = strip_kw(stmt.trim_start(), "ALTER TYPE") {
         if let Some((type_name, label, placement)) = parse_alter_type_add_value_body(rest) {
-            return SpanBody::AlterTypeAddValue { type_name, label, placement };
+            return Some(SchemaStatement::AlterTypeAddValue { type_name, label, placement });
         }
         if let Some((type_name, attribute)) = parse_alter_type_drop_attribute_body(rest) {
-            return SpanBody::AlterTypeDropAttribute { type_name, attribute };
+            return Some(SchemaStatement::AlterTypeDropAttribute { type_name, attribute });
         }
         if let Some(type_name) = alter_type_labels_unread(rest) {
-            return SpanBody::EnumLabelsUnread { type_name };
+            return Some(SchemaStatement::EnumLabelsUnread { type_name });
         }
     }
     if let Some((table, reference)) = parse_alter_table_reference(stmt) {
-        return SpanBody::AlterTableReference { table, reference };
+        return Some(SchemaStatement::AlterTableReference { table, reference });
     }
-    classify_create(stmt).unwrap_or(SpanBody::Unparsed)
+    classify_create(stmt)
 }
 
 /// Classify a complete statement as one of the four `CREATE` shapes this
@@ -91,29 +90,30 @@ pub(crate) fn classify(stmt: &str) -> SpanBody {
 /// A table is any of the three `dumpTableSchema` writes as `CREATE %s%s %s`
 /// (I54): a plain one, an `UNLOGGED` one and a `FOREIGN TABLE`, whose list
 /// and `INHERITS` are a plain table's, its `SERVER` clause after them.
-fn classify_create(stmt: &str) -> Option<SpanBody> {
+fn classify_create(stmt: &str) -> Option<SchemaStatement> {
     let trimmed = stmt.trim_start();
     if let Some(rest) = ["CREATE TABLE", "CREATE UNLOGGED TABLE", "CREATE FOREIGN TABLE"]
         .into_iter()
         .find_map(|kw| strip_kw(trimmed, kw))
     {
         return parse_create_table(rest)
-            .map(|(name, definition)| SpanBody::Table { name, definition });
+            .map(|(name, definition)| SchemaStatement::Table { name, definition });
     }
     if let Some(rest) = strip_kw(trimmed, "CREATE TYPE") {
         return parse_create_type(rest)
-            .map(|TypeDef { name, kind }| SpanBody::TypeDef { name, kind });
+            .map(|TypeDef { name, kind }| SchemaStatement::TypeDef { name, kind });
     }
     if let Some(rest) = strip_kw(trimmed, "CREATE DOMAIN") {
         return parse_create_domain(rest)
-            .map(|TypeDef { name, kind }| SpanBody::TypeDef { name, kind });
+            .map(|TypeDef { name, kind }| SchemaStatement::TypeDef { name, kind });
     }
     if let Some(rest) = strip_kw(trimmed, "CREATE EXTENSION") {
         return parse_create_extension(rest)
-            .map(|Extension { name, schema }| SpanBody::Extension { name, schema });
+            .map(|Extension { name, schema }| SchemaStatement::Extension { name, schema });
     }
     if let Some(rest) = strip_kw(trimmed, "CREATE COLLATION") {
-        return parse_create_collation(rest).map(|collation| SpanBody::Collation { collation });
+        return parse_create_collation(rest)
+            .map(|collation| SchemaStatement::Collation { collation });
     }
     None
 }

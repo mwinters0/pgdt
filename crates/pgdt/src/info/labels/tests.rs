@@ -190,11 +190,11 @@ fn an_added_label_s_placement_is_printed() {
             text: None,
             toc: None,
             toc_owned: false,
-            body: SpanBody::AlterTypeAddValue {
+            body: SpanBody::Statement(SchemaStatement::AlterTypeAddValue {
                 type_name: "public.mood".to_string(),
                 label: "meh".to_string(),
                 placement,
-            },
+            }),
         })
     };
     assert_eq!(summary(None), "ALTER TYPE public.mood ADD VALUE \"meh\"");

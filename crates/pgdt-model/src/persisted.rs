@@ -1,6 +1,6 @@
 //! **What the cache persists, and nothing else**: the serde shapes a
-//! [`crate::DumpIndex`] is saved and loaded as — the spans and their blocks,
-//! the preamble's declarations, a block's census and statistics, and the
+//! [`crate::DumpIndex`] is saved and loaded as — the spans, the
+//! statements and blocks in them, the preamble's declarations, a block's census and statistics, and the
 //! TimescaleDB catalog rows it records — all but a block's header,
 //! `pgdt_core::BlockHeader`, which the scanner builds below this crate and a
 //! block holds as it is. **An edit here, or to that header, is the edit that
@@ -25,5 +25,6 @@ pub(crate) mod block;
 pub(crate) mod catalog;
 pub(crate) mod insert;
 pub(crate) mod span;
+pub(crate) mod statement;
 pub(crate) mod statistics;
 pub(crate) mod timescaledb;

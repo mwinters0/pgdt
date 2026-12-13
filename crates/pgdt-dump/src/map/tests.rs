@@ -4,7 +4,7 @@ use crate::scan::{Event, Scanner};
 use pgdt_core::{BlockHeader, Position};
 use pgdt_model::{
     CompressedContainer, DataBlock, DiagnosticKind, FileLine, Finding, LabelPlacement, RowSyntax,
-    Span, SpanBody, StandardStrings, StatementLine, TocHeader, TypeKind,
+    SchemaStatement, Span, SpanBody, StandardStrings, StatementLine, TocHeader, TypeKind,
 };
 
 /// Feed `lines`, `\n`-joined from `*offset`, through a scanner resumed
@@ -71,7 +71,9 @@ fn a_toc_commented_table_is_one_span_from_the_comment_through_the_statement() {
     ]);
     assert_eq!(spans.len(), 1);
     assert_eq!(spans[0].start, 0);
-    assert!(matches!(&spans[0].body, SpanBody::Table { name, .. } if name == "public.t"));
+    assert!(
+        matches!(&spans[0].body, SpanBody::Statement(SchemaStatement::Table { name, .. }) if name == "public.t")
+    );
     assert_eq!(
         spans[0].toc,
         Some(TocHeader {
@@ -690,7 +692,9 @@ fn connect_clears_the_governing_toc_header() {
         "CREATE EXTENSION pgcrypto;",
     ]);
     let last = spans.last().unwrap();
-    assert!(matches!(&last.body, SpanBody::Extension { name, .. } if name == "pgcrypto"));
+    assert!(
+        matches!(&last.body, SpanBody::Statement(SchemaStatement::Extension { name, .. }) if name == "pgcrypto")
+    );
     assert_eq!(last.toc, None);
 }
 
@@ -746,7 +750,9 @@ fn a_non_toc_comment_and_a_bare_statement_are_two_adjacent_spans() {
     let spans = spans_of(&["-- just a note, not a TOC entry", "", "CREATE EXTENSION pgcrypto;"]);
     assert_eq!(spans.len(), 2);
     assert_eq!(spans[0].body, SpanBody::Framing);
-    assert!(matches!(&spans[1].body, SpanBody::Extension { name, .. } if name == "pgcrypto"));
+    assert!(
+        matches!(&spans[1].body, SpanBody::Statement(SchemaStatement::Extension { name, .. }) if name == "pgcrypto")
+    );
     assert_eq!(spans[0].end, spans[1].start, "no gap between adjacent spans");
 }
 
@@ -836,11 +842,11 @@ fn binary_upgrade_add_value_becomes_its_own_span() {
     let spans = spans_of(&["ALTER TYPE public.mood ADD VALUE 'sad';"]);
     assert_eq!(
         spans[0].body,
-        SpanBody::AlterTypeAddValue {
+        SpanBody::Statement(SchemaStatement::AlterTypeAddValue {
             type_name: "public.mood".to_string(),
             label: "sad".to_string(),
             placement: None,
-        }
+        })
     );
 }
 
@@ -874,11 +880,11 @@ fn an_added_label_is_placed_beside_its_neighbour() {
     );
     assert_eq!(
         spans_of(&["ALTER TYPE public.mood ADD VALUE 'it''s' BEFORE 'o''k';"])[0].body,
-        SpanBody::AlterTypeAddValue {
+        SpanBody::Statement(SchemaStatement::AlterTypeAddValue {
             type_name: "public.mood".to_string(),
             label: "it's".to_string(),
             placement: Some(LabelPlacement::Before("o'k".to_string())),
-        }
+        })
     );
     assert_eq!(
         labels(&[declared, "ALTER TYPE public.mood ADD VALUE 'meh' AFTER 'fine';"]),
@@ -891,7 +897,9 @@ fn an_added_label_is_placed_beside_its_neighbour() {
     ] {
         assert_eq!(
             spans_of(&[unread])[0].body,
-            SpanBody::EnumLabelsUnread { type_name: Some("public.mood".to_string()) },
+            SpanBody::Statement(SchemaStatement::EnumLabelsUnread {
+                type_name: Some("public.mood".to_string())
+            }),
             "{unread}"
         );
         assert_eq!(
@@ -910,10 +918,10 @@ fn binary_upgrade_drop_attribute_becomes_its_own_span() {
         spans_of(&["ALTER TYPE public.trio DROP ATTRIBUTE \"........pg.dropped.2........\";"]);
     assert_eq!(
         spans[0].body,
-        SpanBody::AlterTypeDropAttribute {
+        SpanBody::Statement(SchemaStatement::AlterTypeDropAttribute {
             type_name: "public.trio".to_string(),
             attribute: "........pg.dropped.2........".to_string(),
-        }
+        })
     );
 }
 
@@ -966,7 +974,9 @@ fn an_alter_type_changing_labels_unread_leaves_them_inexact() {
         let spans = spans_of(&[unread]);
         assert_eq!(
             spans[0].body,
-            SpanBody::EnumLabelsUnread { type_name: Some("public.mood".to_string()) },
+            SpanBody::Statement(SchemaStatement::EnumLabelsUnread {
+                type_name: Some("public.mood".to_string())
+            }),
             "{unread}"
         );
         assert_eq!(with(&[unread]), both(false, true), "{unread}");
@@ -1187,8 +1197,12 @@ fn a_statement_ends_at_its_semicolon_before_a_comment_on_its_line() {
         "CREATE TABLE public.u (id integer);",
     ]);
     assert_eq!(spans.len(), 2);
-    assert!(matches!(&spans[0].body, SpanBody::Table { name, .. } if name == "public.t"));
-    assert!(matches!(&spans[1].body, SpanBody::Table { name, .. } if name == "public.u"));
+    assert!(
+        matches!(&spans[0].body, SpanBody::Statement(SchemaStatement::Table { name, .. }) if name == "public.t")
+    );
+    assert!(
+        matches!(&spans[1].body, SpanBody::Statement(SchemaStatement::Table { name, .. }) if name == "public.u")
+    );
 }
 
 /// The table and record of each `INSERT` run among `spans`.

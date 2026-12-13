@@ -124,6 +124,16 @@ arrangement, and what the notes say of compression, are the file's. Rejected: a 
 twice what the address does; a resolver a reader; one resolved a segment, its decoder lost between a block's pieces.
 Code: `block_source.rs`. Evidence: `a_replay_reads_each_block_through_its_own_source`.
 
+### D300 A statement the schema is folded from is a type apart from what tiles a file, and the fold is told its cut-off
+`SchemaStatement` is what the grammar parses a statement to and the fold reads; `SpanBody` holds one as a kind of span
+beside the kinds that only tile (a block, framing, a `\connect`, unread bytes). `fold_schema` takes one database's name
+and versions and its statements, each with its place in the order the dump states them, up to a cut-off place: a plain
+dump's first data (I1), found by the walk over its spans that cuts it at each `\connect`; an archive's the end of its
+pre-data section, its post-data statements lying ahead of every row. A statement past it stays a span. Rejected: one
+enum, a table of contents then dressed as spans and `\connect`s to be folded; the fold stopping itself at a data span,
+or testing each statement's section, which an `ACL` or a `COMMENT` does not state (I107). Code:
+`persisted/statement.rs`, `ddl/metadata.rs`. Evidence: `the_fold_stops_at_the_cut_off_its_caller_states`.
+
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
 (`BlockAddress`, its id the header's) and what a pass found (`BlockRecord`), each offset in it from the block's data, so

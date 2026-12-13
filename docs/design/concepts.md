@@ -349,18 +349,21 @@ pieces and folded back, each block closed, the cache saved on a throttle
 ## The declared schema
 
 What the preamble declares, per database: tables, types, collations and
-extensions, kept as the words written ([`decisions.md`](decisions.md), "The
+extensions, kept as the words written, and the statements it is folded from ([`decisions.md`](decisions.md), "The
 file map and the preamble").
 
 - **pgdt-model** — `persisted/catalog.rs`: the declarations as the cache
-  persists them, so never a codec conclusion (D74); `catalog.rs`: a
+  persists them, so never a codec conclusion (D74); `persisted/statement.rs`:
+  a parsed statement declaring or amending one, persisted in the span it lies
+  in and apart from what tiles a file (D300); `catalog.rs`: a
   database's DDL by name, every reader of a block's DDL finding it
   there, and the walks over what it declares — a column through a table's
   parents, a table's descendants and ancestors — beside it, reading nothing
   else. The databases a dump holds are the map's (`DumpIndex::databases`),
   which a listing and the TimescaleDB findings both walk.
 - **pgdt-dump** — `ddl/`, `preamble.rs`: the statement grammar, applied
-  across the whole file, and the prepass reading the region before the first
+  across the whole file, the fold of its statements into each database's
+  schema up to a stated cut-off (D300), and the prepass reading the region before the first
   data, which the scanner and the grammar drive and pgdt-query's pass 1
   reads too.
 

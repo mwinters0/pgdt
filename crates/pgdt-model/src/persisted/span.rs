@@ -9,8 +9,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::block::BlockCensus;
-use super::catalog::{CollationDef, DumpMetadata, TableDef, TableReference, TypeKind};
+use super::catalog::DumpMetadata;
 use super::insert::{RunCheckpoint, StatementLine, UnreadStatement};
+use super::statement::SchemaStatement;
 use super::statistics::{BlockStatistics, IgnoredRefusals, deserialize_block_statistics};
 use super::timescaledb::RecordedRows;
 use crate::Diagnostic;
@@ -78,7 +79,7 @@ pub struct Span {
 pub struct TocHeader {
     /// `te->tag`, sanitized — the object's own name as `pg_dump` wrote it,
     /// which for most kinds is unqualified (just `widgets`, not
-    /// `objects.widgets`) unlike a classified [`SpanBody`]'s own `name` field.
+    /// `objects.widgets`) unlike a [`SchemaStatement`]'s own `name` field.
     pub name: String,
     /// `te->desc` — one of the closed vocabulary I16 documents (`TABLE`,
     /// `FK CONSTRAINT`, `POLICY`, `TABLE DATA`, ...). Never `None`:
@@ -112,7 +113,7 @@ pub struct SpanText {
 /// The payload behind [`SpanBody::Data`] — see that variant's docs for why
 /// one `Data` span kind covers all three producers despite them not sharing a
 /// shape. `Rows` holds its block unboxed: a block is smaller than
-/// [`SpanBody::Table`], so a box would not shrink a span. **A `COPY` block
+/// [`SchemaStatement::Table`], so a box would not shrink a span. **A `COPY` block
 /// and an `INSERT` run are both `Rows`'**, a block whose
 /// [`syntax`](Block::syntax) says which (`docs/design/decisions.md`,
 /// "D33", "D168").
@@ -185,25 +186,10 @@ pub struct LargeObjectRegion {}
 /// TOC enrichment) can tell — see `pgdt_dump::map`'s module docs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpanBody {
-    Table {
-        name: String,
-        definition: TableDef,
-    },
-    TypeDef {
-        name: String,
-        kind: TypeKind,
-    },
-    Extension {
-        name: String,
-        schema: Option<String>,
-    },
-    /// A `CREATE COLLATION` — distinct from [`Unparsed`](SpanBody::Unparsed)
-    /// because `texteq` on a column of a non-deterministic collation is not a
-    /// byte comparison, and this statement is the only place a plain dump says
-    /// a collation is one (I42).
-    Collation {
-        collation: CollationDef,
-    },
+    /// A statement the schema is folded from, parsed ([`SchemaStatement`]): a
+    /// type of its own, since what declares an object and what tiles a file
+    /// are apart (`docs/design/decisions.md`, "D300").
+    Statement(SchemaStatement),
     /// A bulk region — a `COPY` block, an `INSERT` run, or the large-object
     /// data region. One span kind for all three; [`DataBlock`] is where they
     /// stop sharing a shape, only [`DataBlock::Rows`], a block of either row
@@ -214,58 +200,13 @@ pub enum SpanBody {
     /// [`Framing`](SpanBody::Framing) because
     /// `pgdt_dump::dump_metadata_from_spans` needs the database name
     /// itself to reconstruct `DumpMetadata`'s per-database segmenting.
-    Connect {
-        database: String,
-    },
+    Connect { database: String },
     /// The dump's (or a `\connect`ed database's) own two-line version-header
     /// comment block (I9): `-- Dumped from database version ...` / `-- Dumped
     /// by pg_dump version ...`. Distinct from [`Framing`](SpanBody::Framing)
     /// for the same reason [`Connect`](SpanBody::Connect) is: the derived view
     /// needs the strings themselves.
-    VersionHeader {
-        server_version: Option<String>,
-        pg_dump_version: Option<String>,
-    },
-    /// A `--binary-upgrade` dump's `ALTER TYPE <name> ADD VALUE '<label>';`
-    /// (I6), or a hand-written one placing the label `BEFORE` or `AFTER`
-    /// another — recognized so `pgdt_dump::dump_metadata_from_spans` can
-    /// fold the label into the [`TypeDef`](SpanBody::TypeDef) span it
-    /// targets. `placement` is `None` for the label appended, which is all
-    /// `pg_dump` writes.
-    AlterTypeAddValue {
-        type_name: String,
-        label: String,
-        placement: Option<LabelPlacement>,
-    },
-    /// A `--binary-upgrade` dump's `ALTER TYPE <name> DROP ATTRIBUTE
-    /// <attr>;`, dropping a composite's placeholder for an attribute the type
-    /// has dropped — recognized so
-    /// `pgdt_dump::dump_metadata_from_spans` can remove the field from
-    /// the [`TypeDef`](SpanBody::TypeDef) span it targets.
-    AlterTypeDropAttribute {
-        type_name: String,
-        attribute: String,
-    },
-    /// An `ALTER TYPE` that could change an enum's labels and that
-    /// `pgdt_dump::ddl` does not read — `RENAME VALUE`, `ADD VALUE IF NOT
-    /// EXISTS`, a label no plain `'…'` literal spells — naming the type it alters, or `None`
-    /// where it names none this grammar reads. No `pg_dump` writes one; it is
-    /// recognized so `pgdt_dump::dump_metadata_from_spans` can mark
-    /// the labels it may have changed inexact.
-    EnumLabelsUnread {
-        type_name: Option<String>,
-    },
-    /// An `ALTER TABLE` adding to a table what
-    /// `pgdt_dump`'s `ddl::table::parse_alter_table_reference` reads — a
-    /// `--binary-upgrade` dump's `INHERIT <parent>`, `OF <type>` or `ADD
-    /// CONSTRAINT … CHECK`, a pre-v18 `SET NOT NULL`, an `ATTACH PARTITION`,
-    /// whose `table` is the partition it attaches — recognized so
-    /// `pgdt_dump::dump_metadata_from_spans` can fold the reference
-    /// into the [`Table`](SpanBody::Table) span it targets.
-    AlterTableReference {
-        table: String,
-        reference: TableReference,
-    },
+    VersionHeader { server_version: Option<String>, pg_dump_version: Option<String> },
     /// File prologue/epilogue framing (the `PostgreSQL database dump`
     /// banner, `\restrict`/`\unrestrict`, the `SET`/`set_config` preamble
     /// block, ...) — never a real database object, and none of the more
@@ -281,15 +222,6 @@ pub enum SpanBody {
     /// (`docs/design/decisions.md`, "D30"). Never produced by `pgdt_fixtures::build_map`,
     /// which always scans to EOF; an incremental scan is what emits one.
     Unscanned,
-}
-
-/// Where an `ALTER TYPE … ADD VALUE` places its label: `BEFORE` or `AFTER`
-/// the existing label named, which the server places it beside in the type's
-/// sort order. No `pg_dump` writes one; a hand-written dump can.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LabelPlacement {
-    Before(String),
-    After(String),
 }
 
 /// One located block — a `COPY` block, or an `INSERT` run, as its

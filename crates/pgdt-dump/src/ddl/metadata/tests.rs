@@ -9,24 +9,24 @@ use pgdt_model::{
 
 /// The `--binary-upgrade` fold (I6) is [`dump_metadata_from_spans`]'s
 /// job, not `classify`'s, needing an already-open `TypeDef` to
-/// fold the label into: a `TypeDef` span for the empty enum, an unrelated
+/// fold the label into: a `TypeDef` statement for the empty enum, an unrelated
 /// `Unparsed` span for the `binary_upgrade_set_next_pg_enum_oid` noise
-/// every real dump interleaves (I6), and two `AlterTypeAddValue` spans.
+/// every real dump interleaves (I6), and two `AlterTypeAddValue` statements.
 #[test]
 fn binary_upgrade_enum_labels_arrive_via_alter_type() {
     let spans = vec![
-        span(SpanBody::TypeDef {
+        statement(SchemaStatement::TypeDef {
             name: "public.mood".to_string(),
             kind: TypeKind::Enum { labels: Vec::new(), exact: true },
         }),
         span(SpanBody::Unparsed),
-        span(SpanBody::AlterTypeAddValue {
+        statement(SchemaStatement::AlterTypeAddValue {
             type_name: "public.mood".to_string(),
             label: "sad".to_string(),
             placement: None,
         }),
         span(SpanBody::Unparsed),
-        span(SpanBody::AlterTypeAddValue {
+        statement(SchemaStatement::AlterTypeAddValue {
             type_name: "public.mood".to_string(),
             label: "has'quote".to_string(),
             placement: None,
@@ -61,9 +61,9 @@ fn a_dropped_attribute_s_placeholder_leaves_its_composite() {
         ");",
     ]);
     let spans = vec![
-        span(SpanBody::TypeDef { name, kind }),
+        statement(SchemaStatement::TypeDef { name, kind }),
         span(SpanBody::Unparsed),
-        span(SpanBody::AlterTypeDropAttribute {
+        statement(SchemaStatement::AlterTypeDropAttribute {
             type_name: "emitters.trio".to_string(),
             attribute: "........pg.dropped.2........".to_string(),
         }),
@@ -84,11 +84,11 @@ fn a_dropped_attribute_s_placeholder_leaves_its_composite() {
 #[test]
 fn binary_upgrade_table_references_arrive_via_alter_table() {
     let reference = |table: &str, reference: TableReference| {
-        span(SpanBody::AlterTableReference { table: table.to_string(), reference })
+        statement(SchemaStatement::AlterTableReference { table: table.to_string(), reference })
     };
     let parent = || TableReference::Parent("public.p".to_string());
     let spans = vec![
-        span(SpanBody::Table {
+        statement(SchemaStatement::Table {
             name: "public.c".to_string(),
             definition: TableDef::with_columns(vec![ColumnDef::new("id", "integer")]),
         }),
@@ -129,6 +129,11 @@ fn span(body: SpanBody) -> pgdt_model::Span {
     }
 }
 
+/// [`span`] of a statement the schema is folded from.
+fn statement(statement: SchemaStatement) -> pgdt_model::Span {
+    span(SpanBody::Statement(statement))
+}
+
 fn dummy_data_span() -> pgdt_model::Span {
     span(SpanBody::Data(pgdt_model::DataBlock::Rows(pgdt_model::Block {
         syntax: pgdt_model::RowSyntax::Copy,
@@ -154,7 +159,7 @@ fn dummy_data_span() -> pgdt_model::Span {
 
 #[test]
 fn plain_dump_has_no_connect_and_names_no_database() {
-    let meta = dump_metadata_from_spans(&[span(SpanBody::Table {
+    let meta = dump_metadata_from_spans(&[statement(SchemaStatement::Table {
         name: "public.t".to_string(),
         definition: TableDef::with_columns(vec![ColumnDef::new("id", "integer")]),
     })]);
@@ -175,7 +180,7 @@ fn connect_starts_a_new_named_database_and_drops_the_preconnect_segment() {
         }),
         span(SpanBody::Unparsed),
         span(SpanBody::Connect { database: "koji".to_string() }),
-        span(SpanBody::Table {
+        statement(SchemaStatement::Table {
             name: "public.t".to_string(),
             definition: TableDef::with_columns(vec![ColumnDef::new("id", "integer")]),
         }),
@@ -199,15 +204,21 @@ fn a_copy_block_completes_the_current_database_and_a_later_connect_starts_a_new_
     // first database here starts via `Connect`, same as the second.
     let meta = dump_metadata_from_spans(&[
         span(SpanBody::Connect { database: "one".to_string() }),
-        span(SpanBody::Table { name: "public.a".to_string(), definition: TableDef::default() }),
+        statement(SchemaStatement::Table {
+            name: "public.a".to_string(),
+            definition: TableDef::default(),
+        }),
         dummy_data_span(),
         // Per I1, nothing more should be captured for this database now.
-        span(SpanBody::Table {
+        statement(SchemaStatement::Table {
             name: "public.ignored".to_string(),
             definition: TableDef::default(),
         }),
         span(SpanBody::Connect { database: "two".to_string() }),
-        span(SpanBody::Table { name: "public.b".to_string(), definition: TableDef::default() }),
+        statement(SchemaStatement::Table {
+            name: "public.b".to_string(),
+            definition: TableDef::default(),
+        }),
     ]);
 
     assert_eq!(meta.databases.len(), 2);
@@ -216,6 +227,47 @@ fn a_copy_block_completes_the_current_database_and_a_later_connect_starts_a_new_
     assert!(!meta.databases[0].tables.contains_key("public.ignored"));
     assert_eq!(meta.databases[1].name.as_deref(), Some("two"));
     assert!(meta.databases[1].tables.contains_key("public.b"));
+}
+
+/// The cut-off is the caller's, a place in the order the statements are
+/// stated and no test of what a statement is: one set of them answers the
+/// schema at each place, every one folded where none is stated, a name and
+/// versions standing beside them whatever it is.
+#[test]
+fn the_fold_stops_at_the_cut_off_its_caller_states() {
+    let table = || SchemaStatement::Table {
+        name: "public.t".to_string(),
+        definition: TableDef::with_columns(vec![ColumnDef::new("id", "integer")]),
+    };
+    let statements = [
+        (3, table()),
+        (
+            7,
+            SchemaStatement::AlterTableReference {
+                table: "public.t".to_string(),
+                reference: TableReference::NotNull("id".to_string()),
+            },
+        ),
+        (9, SchemaStatement::Extension { name: "late".to_string(), schema: None }),
+    ];
+    let schema = |cut_off| {
+        let stated = Stated {
+            name: Some("one".to_string()),
+            server_version: Some("18.7".to_string()),
+            pg_dump_version: None,
+        };
+        let db = fold_schema(stated, statements.iter().map(|(at, s)| (*at, s)), cut_off);
+        assert!(db.preamble_complete);
+        assert_eq!((db.name.as_deref(), db.server_version.as_deref()), (Some("one"), Some("18.7")));
+        (
+            db.tables.get("public.t").map(|table| table.not_null.len()),
+            db.extensions.iter().map(|e| e.name.clone()).collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(schema(Some(3)), (None, vec![]));
+    assert_eq!(schema(Some(7)), (Some(0), vec![]));
+    assert_eq!(schema(Some(8)), (Some(1), vec![]));
+    assert_eq!(schema(None), (Some(1), vec!["late".to_string()]));
 }
 
 /// I58: a `--create` dump `\connect`s its database again after `DATABASE
@@ -229,10 +281,16 @@ fn a_reconnect_to_the_current_database_continues_its_segment() {
             pg_dump_version: Some("18.6".to_string()),
         }),
         span(SpanBody::Connect { database: "one".to_string() }),
-        span(SpanBody::Table { name: "public.a".to_string(), definition: TableDef::default() }),
+        statement(SchemaStatement::Table {
+            name: "public.a".to_string(),
+            definition: TableDef::default(),
+        }),
         span(SpanBody::Unparsed),
         span(SpanBody::Connect { database: "one".to_string() }),
-        span(SpanBody::Table { name: "public.b".to_string(), definition: TableDef::default() }),
+        statement(SchemaStatement::Table {
+            name: "public.b".to_string(),
+            definition: TableDef::default(),
+        }),
         dummy_data_span(),
     ]);
 
@@ -255,7 +313,10 @@ fn a_connect_to_the_current_database_from_another_invocation_opens_a_segment() {
         })
     };
     let table = |name: &str| {
-        span(SpanBody::Table { name: name.to_string(), definition: TableDef::default() })
+        statement(SchemaStatement::Table {
+            name: name.to_string(),
+            definition: TableDef::default(),
+        })
     };
     let connect = || span(SpanBody::Connect { database: "one".to_string() });
     let after_header = dump_metadata_from_spans(&[
@@ -298,14 +359,20 @@ fn a_later_connect_segment_keeps_its_own_version_headers_too() {
             pg_dump_version: Some("16.14".to_string()),
         }),
         span(SpanBody::Connect { database: "one".to_string() }),
-        span(SpanBody::Table { name: "public.a".to_string(), definition: TableDef::default() }),
+        statement(SchemaStatement::Table {
+            name: "public.a".to_string(),
+            definition: TableDef::default(),
+        }),
         dummy_data_span(),
         span(SpanBody::VersionHeader {
             server_version: Some("16.15".to_string()),
             pg_dump_version: Some("16.15".to_string()),
         }),
         span(SpanBody::Connect { database: "two".to_string() }),
-        span(SpanBody::Table { name: "public.b".to_string(), definition: TableDef::default() }),
+        statement(SchemaStatement::Table {
+            name: "public.b".to_string(),
+            definition: TableDef::default(),
+        }),
     ]);
 
     assert_eq!(meta.databases.len(), 2);
@@ -334,7 +401,10 @@ fn a_segment_with_no_data_keeps_its_headers_and_the_next_gets_its_own() {
         header("app"),
         span(SpanBody::Unparsed),
         span(SpanBody::Connect { database: "app".to_string() }),
-        span(SpanBody::Table { name: "public.a".to_string(), definition: TableDef::default() }),
+        statement(SchemaStatement::Table {
+            name: "public.a".to_string(),
+            definition: TableDef::default(),
+        }),
         dummy_data_span(),
         span(SpanBody::Connect { database: "postgres".to_string() }),
         header("pg"),
@@ -378,14 +448,14 @@ fn data_only_dump_has_no_tables_but_still_reports_versions() {
 fn collations_are_collected_per_database_in_ddl_order() {
     let meta = dump_metadata_from_spans(&[
         span(SpanBody::Connect { database: "one".to_string() }),
-        span(SpanBody::Collation {
+        statement(SchemaStatement::Collation {
             collation: CollationDef { name: "public.a".to_string(), deterministic: true },
         }),
-        span(SpanBody::Collation {
+        statement(SchemaStatement::Collation {
             collation: CollationDef { name: "public.b".to_string(), deterministic: false },
         }),
         span(SpanBody::Connect { database: "two".to_string() }),
-        span(SpanBody::Collation {
+        statement(SchemaStatement::Collation {
             collation: CollationDef { name: "other.c".to_string(), deterministic: false },
         }),
     ]);

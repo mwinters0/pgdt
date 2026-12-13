@@ -110,10 +110,8 @@
 //! query's.
 //! `DumpMetadata` is [`crate::ddl::dump_metadata_from_spans`], a derived
 //! view over `spans` — which is what [`SpanBody::Connect`],
-//! [`SpanBody::VersionHeader`], [`SpanBody::AlterTypeAddValue`],
-//! [`SpanBody::AlterTypeDropAttribute`], [`SpanBody::EnumLabelsUnread`] and
-//! [`SpanBody::AlterTableReference`] exist for rather than generic
-//! [`SpanBody::Framing`]/[`SpanBody::Unparsed`].
+//! [`SpanBody::VersionHeader`] and [`SpanBody::Statement`] exist for rather
+//! than generic [`SpanBody::Framing`]/[`SpanBody::Unparsed`].
 
 mod line;
 mod tiling;
@@ -392,8 +390,11 @@ impl Builder {
         toc_owned: bool,
     ) {
         extract_statement_cross_refs(buf, &mut self.roles, &mut self.tablespaces);
-        let body =
-            if looks_like_framing_statement(buf) { SpanBody::Framing } else { classify(buf) };
+        let body = if looks_like_framing_statement(buf) {
+            SpanBody::Framing
+        } else {
+            classify(buf).map_or(SpanBody::Unparsed, SpanBody::Statement)
+        };
         let (toc, toc_owned) =
             if matches!(body, SpanBody::Framing) { (None, false) } else { (toc, toc_owned) };
         self.push_span(start, body, toc, toc_owned);

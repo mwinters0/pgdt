@@ -9,7 +9,7 @@ use pgdt_dump::{ScanOptions, check_tiling, dump_metadata_from_spans};
 use pgdt_fixtures::{build_index, build_map};
 use pgdt_io::LocalFileSource;
 use pgdt_model::DiagnosticKind;
-use pgdt_model::{Block, DataBlock, Span, SpanBody, TilingIssue};
+use pgdt_model::{Block, DataBlock, SchemaStatement, Span, SpanBody, TilingIssue};
 
 use pgdt_fixtures::{all_fixtures, edge_cases, edge_cases_fixture, objects_fixture};
 
@@ -239,7 +239,7 @@ async fn a_tablespace_among_the_globals_is_no_table() {
         assert!(!holding.is_empty(), "{}: no span holds the statement", path.display());
         for span in holding {
             assert!(
-                !matches!(span.body, SpanBody::Table { .. }),
+                !matches!(span.body, SpanBody::Statement(SchemaStatement::Table { .. })),
                 "{}: [{}, {}) reads as {:?}",
                 path.display(),
                 span.start,
@@ -265,7 +265,7 @@ async fn objects_fixture_with_dollar_quoted_function_bodies_tiles_exactly() {
 
         let table_span = spans
             .iter()
-            .find(|s| matches!(&s.body, SpanBody::Table { name, .. } if name == "objects.widgets"));
+            .find(|s| matches!(&s.body, SpanBody::Statement(SchemaStatement::Table { name, .. }) if name == "objects.widgets"));
         assert!(table_span.is_some(), "{flavor}: objects.widgets must classify as a Table span");
     }
 }
@@ -316,9 +316,11 @@ async fn create_table_span_carries_name_and_columns() {
     let (spans, _) = map_of(&path).await;
     let widgets = spans
         .iter()
-        .find(|s| matches!(&s.body, SpanBody::Table { name, .. } if name == "public.widgets"))
+        .find(|s| matches!(&s.body, SpanBody::Statement(SchemaStatement::Table { name, .. }) if name == "public.widgets"))
         .expect("public.widgets must be a Table span");
-    let SpanBody::Table { definition, .. } = &widgets.body else { unreachable!() };
+    let SpanBody::Statement(SchemaStatement::Table { definition, .. }) = &widgets.body else {
+        unreachable!()
+    };
     assert!(definition.columns.iter().any(|c| c.name == "id"));
 }
 
@@ -335,7 +337,7 @@ async fn alter_owner_to_is_its_own_adjacent_unparsed_span() {
     let (i, _) = spans
         .iter()
         .enumerate()
-        .find(|(_, s)| matches!(&s.body, SpanBody::Table { name, .. } if name == "objects.widgets"))
+        .find(|(_, s)| matches!(&s.body, SpanBody::Statement(SchemaStatement::Table { name, .. }) if name == "objects.widgets"))
         .expect("objects.widgets must be a Table span");
     let next = &spans[i + 1];
     assert_eq!(next.body, SpanBody::Unparsed);
@@ -621,7 +623,7 @@ async fn a_header_less_dump_degrades_to_one_span_per_object() {
     let names: Vec<Option<&str>> = spans
         .iter()
         .map(|s| match &s.body {
-            SpanBody::Table { name, .. } => Some(name.as_str()),
+            SpanBody::Statement(SchemaStatement::Table { name, .. }) => Some(name.as_str()),
             _ => None,
         })
         .collect();
@@ -635,7 +637,7 @@ async fn a_header_less_dump_degrades_to_one_span_per_object() {
 /// `objects.widgets`' own TOC comment (`fixtures/18/objects/default.sql`,
 /// `-- Name: widgets; Type: TABLE; Schema: objects; Owner: postgres`) fills
 /// its span's `toc` — the TOC's own (unqualified) name alongside
-/// `SpanBody::Table`'s schema-qualified one
+/// `SchemaStatement::Table`'s schema-qualified one
 /// (`docs/design/decisions.md`, "D31").
 #[tokio::test]
 async fn a_real_toc_header_fills_owner_kind_and_schema() {
@@ -643,10 +645,10 @@ async fn a_real_toc_header_fills_owner_kind_and_schema() {
     let (spans, _) = map_of(&path).await;
     let widgets = spans
         .iter()
-        .find(|s| matches!(&s.body, SpanBody::Table { name, .. } if name == "objects.widgets"))
+        .find(|s| matches!(&s.body, SpanBody::Statement(SchemaStatement::Table { name, .. }) if name == "objects.widgets"))
         .expect("objects.widgets must be a Table span");
     let toc = widgets.toc.as_ref().expect("a real pg_dump TOC comment must have parsed");
-    assert_eq!(toc.name, "widgets", "the TOC tag is unqualified, unlike SpanBody::Table's name");
+    assert_eq!(toc.name, "widgets", "the TOC tag is unqualified, unlike the statement's own name");
     assert_eq!(toc.kind, "TABLE");
     assert_eq!(toc.schema.as_deref(), Some("objects"));
     assert_eq!(toc.owner.as_deref(), Some("postgres"));

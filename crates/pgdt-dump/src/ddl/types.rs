@@ -191,10 +191,9 @@ pub(super) fn parse_create_extension(rest: &str) -> Option<Extension> {
 /// hand-written one placing it beside another. `None` for anything more,
 /// which [`alter_type_labels_unread`] reads as a change to the labels unread.
 /// Used by [`classify`](super::classify) to recognize the statement
-/// as its own [`pgdt_model::SpanBody::AlterTypeAddValue`] span, since that
-/// module has no already-open `TypeDef` to fold into the way
-/// `fold_alter_type_add_value` does for
-/// [`dump_metadata_from_spans`](super::dump_metadata_from_spans).
+/// as a [`pgdt_model::SchemaStatement::AlterTypeAddValue`] of its own, since
+/// that module has no already-open `TypeDef` to fold into the way
+/// `fold_alter_type_add_value` does for the schema fold (`super::metadata`).
 pub(super) fn parse_alter_type_add_value_body(
     rest: &str,
 ) -> Option<(String, String, Option<LabelPlacement>)> {

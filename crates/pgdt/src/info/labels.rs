@@ -9,8 +9,8 @@ use pgdt_codec::pgtype::{NestedPlan, RANGE_STRUCT_FIELDS};
 use pgdt_codec::{ColumnResolution, ResolvedSchema, SchemaMode, resolve_columns};
 use pgdt_mapping::{StrictUnchecked, strict_unchecked};
 use pgdt_model::{
-    ArrayShape, Construct, DataBlock, DumpIndex, LabelPlacement, RowSyntax, Span, SpanBody,
-    StatementLine, TableReference, TypeKind,
+    ArrayShape, Construct, DataBlock, DumpIndex, LabelPlacement, RowSyntax, SchemaStatement, Span,
+    SpanBody, StatementLine, TableReference, TypeKind,
 };
 use pgdt_query::MajorFloor;
 
@@ -288,16 +288,31 @@ pub(super) fn span_summary(span: &Span) -> String {
             }
         }
         SpanBody::Data(DataBlock::LargeObjects(_)) => "large objects".to_string(),
-        SpanBody::Table { name, .. } => format!("TABLE {name}"),
-        SpanBody::TypeDef { name, kind } => format!("TYPE {name} ({})", type_kind_label(kind)),
-        SpanBody::Extension { name, .. } => format!("EXTENSION {name}"),
-        SpanBody::Collation { collation } => {
+        SpanBody::Statement(statement) => statement_summary(statement),
+        SpanBody::Connect { database } => format!("\\connect {database}"),
+        SpanBody::VersionHeader { .. } => "version header".to_string(),
+        SpanBody::Framing => "framing".to_string(),
+        SpanBody::Unparsed => match &span.toc {
+            Some(toc) => format!("{} {}", toc.kind, toc.name),
+            None => "unparsed".to_string(),
+        },
+        SpanBody::Unscanned => "unscanned".to_string(),
+    }
+}
+
+/// [`span_summary`] of a statement the schema is folded from.
+fn statement_summary(statement: &SchemaStatement) -> String {
+    match statement {
+        SchemaStatement::Table { name, .. } => format!("TABLE {name}"),
+        SchemaStatement::TypeDef { name, kind } => {
+            format!("TYPE {name} ({})", type_kind_label(kind))
+        }
+        SchemaStatement::Extension { name, .. } => format!("EXTENSION {name}"),
+        SchemaStatement::Collation { collation } => {
             let determinism = if collation.deterministic { "" } else { " (deterministic = false)" };
             format!("COLLATION {}{determinism}", collation.name)
         }
-        SpanBody::Connect { database } => format!("\\connect {database}"),
-        SpanBody::VersionHeader { .. } => "version header".to_string(),
-        SpanBody::AlterTypeAddValue { type_name, label, placement } => match placement {
+        SchemaStatement::AlterTypeAddValue { type_name, label, placement } => match placement {
             None => format!("ALTER TYPE {type_name} ADD VALUE {label:?}"),
             Some(LabelPlacement::Before(neighbour)) => {
                 format!("ALTER TYPE {type_name} ADD VALUE {label:?} BEFORE {neighbour:?}")
@@ -306,16 +321,16 @@ pub(super) fn span_summary(span: &Span) -> String {
                 format!("ALTER TYPE {type_name} ADD VALUE {label:?} AFTER {neighbour:?}")
             }
         },
-        SpanBody::AlterTypeDropAttribute { type_name, attribute } => {
+        SchemaStatement::AlterTypeDropAttribute { type_name, attribute } => {
             format!("ALTER TYPE {type_name} DROP ATTRIBUTE {attribute:?}")
         }
-        SpanBody::EnumLabelsUnread { type_name: Some(type_name) } => {
+        SchemaStatement::EnumLabelsUnread { type_name: Some(type_name) } => {
             format!("ALTER TYPE {type_name} (enum labels not read)")
         }
-        SpanBody::EnumLabelsUnread { type_name: None } => {
+        SchemaStatement::EnumLabelsUnread { type_name: None } => {
             "ALTER TYPE (enum labels not read)".to_string()
         }
-        SpanBody::AlterTableReference { table, reference } => match reference {
+        SchemaStatement::AlterTableReference { table, reference } => match reference {
             TableReference::Parent(parent) => format!("ALTER TABLE {table} INHERIT {parent}"),
             TableReference::OfType(of_type) => format!("ALTER TABLE {table} OF {of_type}"),
             TableReference::NotNull(column) => {
@@ -331,12 +346,6 @@ pub(super) fn span_summary(span: &Span) -> String {
                 of.bound.as_deref().unwrap_or("(bound not read)")
             ),
         },
-        SpanBody::Framing => "framing".to_string(),
-        SpanBody::Unparsed => match &span.toc {
-            Some(toc) => format!("{} {}", toc.kind, toc.name),
-            None => "unparsed".to_string(),
-        },
-        SpanBody::Unscanned => "unscanned".to_string(),
     }
 }
 

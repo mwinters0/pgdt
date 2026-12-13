@@ -5,7 +5,7 @@ use pgdt_model::{ColumnDef, TableDef};
 /// accumulates a statement) to [`classify_create`] and unwrap the
 /// result — the DDL grammar exercised directly, nothing about it
 /// depending on a database-segmenting builder.
-fn parse(lines: &[&str]) -> SpanBody {
+fn parse(lines: &[&str]) -> SchemaStatement {
     classify_create(&lines.join("\n")).unwrap()
 }
 
@@ -16,21 +16,21 @@ pub(super) fn parse_table(lines: &[&str]) -> (String, Vec<ColumnDef>) {
 
 pub(super) fn parse_table_def(lines: &[&str]) -> (String, TableDef) {
     match parse(lines) {
-        SpanBody::Table { name, definition } => (name, definition),
+        SchemaStatement::Table { name, definition } => (name, definition),
         other => panic!("expected a Table shape, got {other:?}"),
     }
 }
 
 pub(super) fn parse_type(lines: &[&str]) -> TypeDef {
     match parse(lines) {
-        SpanBody::TypeDef { name, kind } => TypeDef { name, kind },
+        SchemaStatement::TypeDef { name, kind } => TypeDef { name, kind },
         other => panic!("expected a Type shape, got {other:?}"),
     }
 }
 
 pub(super) fn parse_extension(lines: &[&str]) -> Extension {
     match parse(lines) {
-        SpanBody::Extension { name, schema } => Extension { name, schema },
+        SchemaStatement::Extension { name, schema } => Extension { name, schema },
         other => panic!("expected an Extension shape, got {other:?}"),
     }
 }
@@ -61,19 +61,19 @@ fn a_connect_names_its_database_in_either_form() {
 fn classify_create_recognizes_the_four_span_shapes() {
     assert!(matches!(
         classify_create("CREATE TABLE public.t (id integer);"),
-        Some(SpanBody::Table { .. })
+        Some(SchemaStatement::Table { .. })
     ));
     assert!(matches!(
         classify_create("CREATE TYPE public.mood AS ENUM ('sad');"),
-        Some(SpanBody::TypeDef { .. })
+        Some(SchemaStatement::TypeDef { .. })
     ));
     assert!(matches!(
         classify_create("CREATE EXTENSION pgcrypto;"),
-        Some(SpanBody::Extension { .. })
+        Some(SchemaStatement::Extension { .. })
     ));
     assert!(matches!(
         classify_create("CREATE COLLATION public.c (provider = libc, locale = 'C');"),
-        Some(SpanBody::Collation { .. })
+        Some(SchemaStatement::Collation { .. })
     ));
     assert!(classify_create("ALTER TABLE t OWNER TO postgres;").is_none());
     assert!(
