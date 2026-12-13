@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P41 — archive formats: the shared model, and `--format=custom` | Current | [spec](roadmap-P41-archive-formats.md) — read correctly; speed is P50's |
+| P41 — archive formats: the shared model, and `--format=custom` | Complete | [spec](roadmap-P41-archive-formats.md), [notes](../status/roadmap-P41-archive-formats-notes.md) — read correctly; speed is P50's |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below — read correctly, before any archive is made fast |
 | P50 — archives read at speed | Sketched; not grilled | this file, below; [inbox](roadmap-P50-archive-speed-inbox.md) — its direction settled at P41's grilling |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
@@ -751,10 +751,12 @@ item; see below.
 
 ## P41 — Archive formats: the shared model, and `--format=custom`
 
-**Specified in [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md)**:
+**Specified in [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md)**, and
+complete, its notes
+[`../status/roadmap-P41-archive-formats-notes.md`](../status/roadmap-P41-archive-formats-notes.md):
 the model custom, directory and tar share — a map built whole from the TOC, a
 row addressed by its entry and its offset there — and a local custom archive
-read by it as a plain dump is. It is current.
+read by it as a plain dump is, one entry at a time.
 
 ## P42 — `--format=directory` and `--format=tar`
 

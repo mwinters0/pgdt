@@ -39,7 +39,7 @@ wrong about the other. The archive is kept for this phase:
 `/mnt/ssd/fedora/scratch/pgdump_query/koji-custom/koji-2026-07-23.custom.dump`.
 
 **Origin.** 41.12, 2026-12-13
-([notes](../status/roadmap-P41.12-koji-and-user-record-notes.md)).
+([notes](../status/roadmap-P41-archive-formats-notes.md), "The koji check").
 
 ---
 
@@ -140,7 +140,7 @@ name an entry, from every thread reading a piece of it. No count of it exists: a
 dump's positions hold no name.
 
 **Origin.** 41.3, 2026-12-13
-([notes](../status/roadmap-P41.3-block-source-notes.md), "What it costs a plain dump").
+([notes](../status/roadmap-P41-archive-formats-notes.md), "What it costs a plain dump").
 
 ---
 

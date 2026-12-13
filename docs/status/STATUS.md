@@ -85,28 +85,11 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
-## P41 progress
-
-A local `--format=custom` archive read as a plain dump is
-([`../design/roadmap-P41-archive-formats.md`](../design/roadmap-P41-archive-formats.md)),
-correct before it is fast. Its first slice is evidence, and 41.2 to 41.6 change
-the plain reader alone.
-
-- [x] **41.1** Each schema dumped plain and custom off one load at every major, `edge_cases` carrying the variants, and the format's invariants, each with its re-verification; no reader ([notes](roadmap-P41.1-paired-fixtures-notes.md))
-- [x] **41.2** The position type, an entry and an offset, in `pgdt-core`: the errors, the ledger, block identity and the resume token hold it, a plain dump's messages and behaviour unchanged ([notes](roadmap-P41.2-position-type-notes.md))
-- [x] **41.3** Every reader takes its block's own source rather than the file's, behaviour unchanged ([notes](roadmap-P41.3-block-source-notes.md))
-- [x] **41.4** Parsed statements a type apart from the kinds that tile a file, and the schema fold over them, its cut-off a parameter ([notes](roadmap-P41.4-schema-fold-notes.md))
-- [x] **41.5** The database's collation read from its `CREATE DATABASE`, closing `KD40`: text with no clause, and a `jsonb`'s strings, exact under `C` and `POSIX` ([notes](roadmap-P41.5-database-collation-notes.md))
-- [x] **41.6** A block the map lists and no pass has read, a type of its own: read by a parse as the mapping pass reads one, refused to a query, said by `pgdt info` ([notes](roadmap-P41.6-unread-blocks-notes.md))
-- [x] **41.7** The header and TOC reader, the map built from it and held to `pg_restore -l`, `pgdt info` over it, and the refusals: a version, HTTP, a wrapped archive ([notes](roadmap-P41.7-archive-map-notes.md))
-- [x] **41.8** An uncompressed archive's entries read: parse, `query` and `sql`, `--inserts` included, each held to its plain twin ([notes](roadmap-P41.8-uncompressed-entries-notes.md))
-- [x] **41.9** zlib's framing in `pgdt-gzip-seek` beside gzip's, its Adler-32 recorded a unit and checked across a resume ([notes](roadmap-P41.9-zlib-framing-notes.md))
-- [x] **41.10** gzip, zstd and lz4 entries read start to finish, held to their plain twin ([notes](roadmap-P41.10-compressed-entries-notes.md))
-- [x] **41.11** Archives whose offsets are missing, walked as far as a read needs, and ones cut short ([notes](roadmap-P41.11-missing-places-notes.md))
-- [x] **41.12** The koji check, and the user's record: the manual, the compatibility matrix, the README ([notes](roadmap-P41.12-koji-and-user-record-notes.md))
-
 ## Not started
 
+- **No phase is current**: P41 is complete
+  ([`roadmap-P41-archive-formats-notes.md`](roadmap-P41-archive-formats-notes.md)), and P42 is
+  next in the roadmap table's order, grilled before it is specified.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
