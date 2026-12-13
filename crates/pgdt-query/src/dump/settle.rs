@@ -18,16 +18,17 @@ use pgdt_mapping::internal::{
     reread_rows, splice,
 };
 use pgdt_model::timescaledb::TimescaleDb;
-use pgdt_model::{Block, DumpIndex, DumpMetadata, TableName, UnreadBlock};
+use pgdt_model::{Archive, Block, DumpIndex, DumpMetadata, TableName, UnreadBlock};
 use tokio_util::sync::CancellationToken;
 
 use super::descendants::{TableRead, declared_name, listed_tables, table_read};
 use super::{Table, TableSelector, select};
 use crate::options::ScanExtent;
 
-/// What the pass settled: the table, what a read of it reads, and the DDL to
-/// type its blocks against.
-type Settled = (TableName, TableRead, Option<Arc<DumpMetadata>>);
+/// What the pass settled: the table, what a read of it reads, the DDL to
+/// type its blocks against, and the map's archive, its entries placed as far as
+/// the pass went.
+type Settled = (TableName, TableRead, Option<Arc<DumpMetadata>>, Option<Arc<Archive>>);
 
 impl Table {
     /// **A cold query's one table**: the dump `opened` opened, its map
@@ -48,7 +49,8 @@ impl Table {
     ///
     /// **Over an archive it reads the blocks the table needs that no pass
     /// has**, and no other table's: its own and its descendants', after the
-    /// catalog's in a TimescaleDB database, whose verdict may refuse it. They
+    /// catalog's in a TimescaleDB database, whose verdict may refuse it —
+    /// walked to where the archive does not say where they are ("D307"). They
     /// are saved as a plain dump's are, so the next query reads their rows
     /// alone (`docs/design/decisions.md`, "D304").
     ///
@@ -106,11 +108,10 @@ impl Table {
             width: &width,
         };
         let index = cache.into_map(contents);
-        let archive = index.archive.clone();
         let settled = pass.settle(index, selector, extent, schema_mode).await;
         let settled = watch.attribute(source.as_ref(), settled).await?;
         let watch = Arc::new(watch);
-        Ok(settled.map(|(name, read, metadata)| Table {
+        Ok(settled.map(|(name, read, metadata, archive)| Table {
             source,
             archive,
             watch,
@@ -195,11 +196,10 @@ impl ColdPass<'_> {
             }
             ScanExtent::UntilTargetSettled | ScanExtent::Full => None,
         };
-        let archive = index.archive.clone();
         let ctx = PassContext {
             read: ReadContext {
                 source: self.source,
-                archive: archive.as_deref(),
+                archive: None,
                 scan: self.scan,
                 ledger: &self.ledger,
                 cancel: self.cancel,
@@ -250,14 +250,15 @@ impl ColdPass<'_> {
                 true => &mut read.through,
                 false => &mut read.blocks,
             };
-            self.census(&ctx.read, metadata.as_ref(), database, blocks).await?;
+            let over = ReadContext { archive: index.archive.as_deref(), ..ctx.read };
+            self.census(&over, metadata.as_ref(), database, blocks).await?;
         }
         // **A streamed schema needs no completeness test**
         // (`docs/design/decisions.md`, "D34"): the pass has finished and the
         // blocks are fixed, so the census the plan unions over them is the
         // evidence for exactly the rows its streams will hand back
         // (`docs/design/decisions.md`, "D35").
-        Ok(Some((name.clone(), read, metadata)))
+        Ok(Some((name.clone(), read, metadata, index.archive.clone())))
     }
 
     /// **A query's cold semantics over a table the map holds at the metadata

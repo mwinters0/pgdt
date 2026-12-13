@@ -22,8 +22,9 @@ use pgdt_core::{BlockHeader, EntryName};
 /// `[start, end)` never overlaps another span's range, and every span
 /// together tiles the file, a partial scan's unread rest one `Unscanned`
 /// span — or tiles it to the scan's watermark where the file's end is not
-/// known yet — see `pgdt_dump::check_tiling`. An archive's block whose place
-/// the file does not state is a span of no bytes
+/// known yet — see `pgdt_dump::check_tiling`. An archive's block nothing has
+/// found the place of, or that the file ends ahead of, is a span of no bytes at
+/// the file's end
 /// ([`EntryData::Unplaced`](super::archive::EntryData::Unplaced)).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span {
@@ -229,8 +230,8 @@ pub enum SpanBody {
     /// into its owning entry's span (`pgdt_dump::map`'s module docs, "no grouping").
     Unparsed,
     /// Bytes no scan has walked yet — always a single trailing span
-    /// (`docs/design/decisions.md`, "D30"), or an archive's whole data where
-    /// the file does not say where each entry's is. Never produced by `pgdt_fixtures::build_map`,
+    /// (`docs/design/decisions.md`, "D30"), or an archive's data no pass has
+    /// walked, where the file does not say where each entry's is. Never produced by `pgdt_fixtures::build_map`,
     /// which always scans to EOF; an incremental scan is what emits one.
     Unscanned,
 }

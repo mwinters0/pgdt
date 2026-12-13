@@ -1,0 +1,44 @@
+---
+source: crates/pgdt/tests/archive.rs
+expression: "run_ok(&[\"info\", \"--source\", source])"
+---
+Scan completion: 3 of 6 table(s) read (180 of 423 stored bytes)
+
+database: pgdt_fixture
+  server version: 16.16 (Debian 16.16-1.pgdg13+1)
+  pg_dump version: 16.16 (Debian 16.16-1.pgdg13+1)
+  extensions: 0
+  user-defined types: 0
+
+archive: --format=custom, version 1.15, gzip, created 2026-12-12 17:51:01 by its writer's clock; cut short, ending before the data of entry 3450 (TABLE DATA public.escapes) does
+
+diagnostics:
+    [info] TOC coverage: 29/33 span(s) attributed to a TOC entry
+
+roles: postgres
+object kinds:
+    CONSTRAINT: 6
+    DATABASE: 1
+    FK CONSTRAINT: 1
+    FUNCTION: 2
+    SCHEMA: 1
+    TABLE: 6
+    TABLE DATA: 6
+
+logs.events (3 rows)
+    level: data
+    columns: event_id bigint, widget_id integer, message text, logged_at timestamp with time zone
+public.dropped_column (2 rows)
+    level: data
+    columns: id integer, keep_me text, also_keep boolean
+public.empty_table (0 rows)
+    level: data
+    columns: id integer, value text
+public.escapes (not read)
+    columns: codepoint integer, value text
+public.generated_column (not read)
+    columns: id integer, a integer, b integer
+public.widgets (not read)
+    columns: id integer, name text, description text, is_active boolean, created_at timestamp with time zone
+
+6 COPY block(s), 5 row(s) in 3 block(s), 3 not read

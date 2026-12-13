@@ -3,25 +3,27 @@
 //! archive, as written and its entries uncompressed, under either mode, cold and over a
 //! complete map, answering the plain dump's rows or refusing as it does; its
 //! groups pruned, skipped and resumed into from an entry's first byte, where a
-//! plain block has a header; and a cold query reading its own blocks alone.
+//! plain block has a header; and a cold query reading its own blocks alone,
+//! walking to them where the archive does not say where they are, once
+//! ("D307"), and refused where the file ends ahead of them.
 
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use arrow::array::RecordBatch;
 use arrow::compute::concat_batches;
 use futures::StreamExt;
 use pgdt_codec::SchemaMode;
-use pgdt_core::Error;
+use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, colocated_path};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Origin};
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
 };
-use pgdt_model::{ArchiveMethod, DumpIndex, EntryData, TableName};
+use pgdt_model::{Archive, ArchiveEntry, ArchiveMethod, DumpIndex, EntryData, TableName};
 use pgdt_query::{
     Dump, DynamicFilter, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, RowEvaluation,
     Table, TableSelector, TableStream,
@@ -29,26 +31,44 @@ use pgdt_query::{
 
 use common::{
     Cold, EntryMethod, all_archives, archive_fixture, arranged, last_stored_byte, mapped,
-    recompressed_archive, rows_of, sweep_request,
+    recompressed_archive, rows_of, sweep_request, unplaced_archive,
 };
 
 fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
     Arc::new(LocalFileSource::open(path).unwrap())
 }
 
+/// What the table of contents of the archive at `path` states.
+async fn stated(path: &Path) -> Arc<Archive> {
+    let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
+    opened.contents.unwrap().index.archive.unwrap()
+}
+
+/// Where the data of each entry `archive` places starts.
+fn places(archive: &Archive) -> Vec<u64> {
+    let place = |entry: &ArchiveEntry| match entry.data {
+        EntryData::At(at) => Some(at),
+        EntryData::None | EntryData::Unplaced | EntryData::Cut => None,
+    };
+    archive.entries.iter().filter_map(place).collect()
+}
+
+/// The archive at `path` written again into `dir` as a pipe takes it.
+async fn to_a_pipe(path: &Path, dir: &Path) -> PathBuf {
+    let places = places(&*stated(path).await);
+    let written = dir.join("piped.dump");
+    std::fs::write(&written, unplaced_archive(&std::fs::read(path).unwrap(), &places)).unwrap();
+    written
+}
+
 /// The archive at `path` written again into `dir`, a row a chunk and
 /// uncompressed, or `None` where its data is under another method than gzip.
 async fn uncompressed(path: &Path, dir: &Path) -> Option<PathBuf> {
-    let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
-    let archive = opened.contents.unwrap().index.archive.unwrap();
-    if matches!(archive.method, ArchiveMethod::Lz4 | ArchiveMethod::Zstd) {
+    let archive = stated(path).await;
+    if archive.unplaced() || matches!(archive.method, ArchiveMethod::Lz4 | ArchiveMethod::Zstd) {
         return None;
     }
-    let place = |data: EntryData| match data {
-        EntryData::At(at) => Some(at),
-        EntryData::None | EntryData::Unplaced => None,
-    };
-    let places: Vec<u64> = archive.entries.iter().filter_map(|e| place(e.data)).collect();
+    let places = places(&archive);
     let row = |rest: &[u8]| rest.iter().position(|b| *b == b'\n').map_or(rest.len(), |at| at + 1);
     let written = dir.join("a.dump");
     let bytes = std::fs::read(path).unwrap();
@@ -75,20 +95,17 @@ async fn outcome(table: &Table, inheritance: Inheritance) -> Result<RecordBatch,
     })
 }
 
-/// Whether the archive at `path` says where each entry's data is.
-fn places_stated(path: &Path) -> bool {
-    !matches!(path.file_stem().unwrap().to_str().unwrap(), "custom-pipe" | "custom-cut")
-}
-
-/// **Each table of each archive answers as its plain twin's does**, as
-/// `pg_dump` wrote it and with its entries uncompressed.
+/// **Each table of each archive but the cut one answers as its plain twin's
+/// does**, as `pg_dump` wrote it, as a pipe takes it and with its entries
+/// uncompressed.
 #[tokio::test]
 async fn every_table_of_an_archive_reads_as_its_plain_twin_s() {
     let (mut tables, mut rows, mut refused) = (0, 0, 0);
-    for (archive, _, twin) in all_archives().into_iter().filter(|(path, ..)| places_stated(path)) {
+    let whole = |path: &Path| path.file_stem().unwrap() != "custom-cut";
+    for (archive, _, twin) in all_archives().into_iter().filter(|(path, ..)| whole(path)) {
         let dir = tempfile::tempdir().unwrap();
-        let rewritten = uncompressed(&archive, dir.path()).await;
-        let paths: Vec<PathBuf> = std::iter::once(archive.clone()).chain(rewritten).collect();
+        let mut paths = vec![archive.clone(), to_a_pipe(&archive, dir.path()).await];
+        paths.extend(uncompressed(&archive, dir.path()).await);
         let request = sweep_request(&twin);
         let plain = mapped(source(&twin), &request).await;
         let names = |dump: &Dump| -> Vec<String> {
@@ -355,4 +372,120 @@ async fn a_compressed_chunk_is_refused_before_its_rows_are_read() {
         }
     }
     assert!(refused > 2, "{refused}");
+}
+
+/// A file telling where each read of it started and how long it was.
+struct Recorded {
+    file: LocalFileSource,
+    reads: Arc<Mutex<Vec<(u64, u64)>>>,
+}
+
+type Reading<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = pgdt_core::Result<T>> + Send + 'a>>;
+
+impl ByteRangeSource for Recorded {
+    fn read_range(&self, offset: u64, len: usize) -> Reading<'_, bytes::Bytes> {
+        self.reads.lock().unwrap().push((offset, len as u64));
+        self.file.read_range(offset, len)
+    }
+    fn read_at_most(&self, offset: u64, len: usize) -> Reading<'_, bytes::Bytes> {
+        self.reads.lock().unwrap().push((offset, len as u64));
+        self.file.read_at_most(offset, len)
+    }
+    fn extent(&self) -> Reading<'_, pgdt_io::Extent> {
+        self.file.extent()
+    }
+    fn modified(&self) -> Reading<'_, Option<std::time::SystemTime>> {
+        self.file.modified()
+    }
+}
+
+/// **A cold query of an archive stating no place walks to its table and no
+/// further, and no later one walks there again**: the map it saves places every
+/// entry as far as the next past its own, one ahead of it is read where it lies,
+/// and one past it walked to from there.
+#[tokio::test]
+async fn a_cold_query_walks_to_its_table_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = archive_fixture(16, "types", "custom").0;
+    let path = to_a_pipe(&archive, dir.path()).await;
+    let whole = stated(&archive).await;
+    let held: Vec<&ArchiveEntry> =
+        whole.entries.iter().filter(|entry| entry.data != EntryData::None).collect();
+    let starts = places(&whole);
+    let cold = Cold { cache: CacheMode::enabled(colocated_path(&path)), ..Cold::default() };
+    let last = held.len() - 1;
+    assert!(last > 8);
+    let mut reached = 0;
+    for at in [last / 2, 1, last / 2, last - 2, last / 2 + 1, last] {
+        let reads = Arc::new(Mutex::new(Vec::new()));
+        let file = LocalFileSource::open(&path).unwrap();
+        let source = Arc::new(Recorded { file, reads: Arc::clone(&reads) });
+        let name = held[at].name.table.as_deref().unwrap();
+        cold.table(source, name, SchemaMode::Typed).await.unwrap().unwrap();
+        // Its own data, and what lies between it and the last place known.
+        let from = starts[at.min(reached)];
+        let reads = std::mem::take(&mut *reads.lock().unwrap());
+        let data = reads.iter().filter(|(start, _)| *start >= starts[0]).min();
+        assert!(data.is_none_or(|(start, _)| *start >= from), "{name}: {data:?}, from {from}");
+        reached = reached.max(at + 1);
+        let saved = saved(&path).await.archive.unwrap();
+        for (nth, entry) in held.iter().enumerate() {
+            let found = saved.entries[entry.name.place as usize].data;
+            let expected = if nth < reached { entry.data } else { EntryData::Unplaced };
+            assert_eq!(found, expected, "{name}: {}", entry.name);
+        }
+    }
+    assert!(!saved(&path).await.archive.unwrap().unplaced());
+}
+
+/// **Over an archive cut short, a query of a table whose data is whole answers,
+/// and one of any other is refused by its own entry**, whether the archive
+/// states its places or not, with a cache saying where it ends and with none.
+#[tokio::test]
+async fn a_query_of_a_cut_archive_answers_what_is_whole() {
+    let (mut answered, mut refused) = (0, 0);
+    let fixture = archive_fixture(16, "edge_cases", "custom").0;
+    let (archive, bytes) = (stated(&fixture).await, std::fs::read(&fixture).unwrap());
+    let starts = places(&archive);
+    let held: Vec<&ArchiveEntry> =
+        archive.entries.iter().filter(|entry| entry.data != EntryData::None).collect();
+    let whole = mapped(source(&fixture), &StatisticsRequest::default()).await;
+    for (cut_in, &start) in starts.iter().enumerate().skip(1) {
+        for (bytes, cached) in [
+            (bytes.clone(), true),
+            (unplaced_archive(&bytes, &starts), true),
+            (unplaced_archive(&bytes, &starts), false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("a.dump");
+            std::fs::write(&path, &bytes[..start as usize + 8]).unwrap();
+            let cache = match cached {
+                true => CacheMode::enabled(colocated_path(&path)),
+                false => CacheMode::DISABLED,
+            };
+            let cold = Cold { cache, ..Cold::default() };
+            // The last first, so that its walk is what the rest are read over.
+            for (nth, entry) in held.iter().enumerate().rev() {
+                let name = entry.name.table.as_deref().unwrap();
+                let at = format!("{name}, cut in {cut_in}, cached {cached}");
+                match cold.table(source(&path), name, SchemaMode::Typed).await {
+                    Ok(table) => {
+                        assert!(nth < cut_in, "{at}");
+                        let expected = whole.table(&common::selector(name)).unwrap().unwrap();
+                        let inheritance = Inheritance::Descendants;
+                        let read = outcome(&table.unwrap(), inheritance).await;
+                        assert_eq!(read, outcome(&expected, inheritance).await, "{at}");
+                        answered += 1;
+                    }
+                    Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(of))) => {
+                        assert!(nth >= cut_in && of == entry.name, "{at}: {of}");
+                        refused += 1;
+                    }
+                    Err(other) => panic!("{at}: {other}"),
+                }
+            }
+        }
+    }
+    assert!(answered > 20 && refused > 20, "{answered}, {refused}");
 }

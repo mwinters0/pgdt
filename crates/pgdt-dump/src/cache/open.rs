@@ -278,8 +278,8 @@ impl CacheMode {
             (Held::Loaded(held), _) | (_, Some(held)) => Some(&held.index),
             _ => None,
         };
-        if let Some(archive) = map.and_then(|map| map.archive.as_deref()) {
-            announce_entry_decode(&source, archive).await;
+        if let Some(map) = map {
+            announce_entry_decode(&source, map).await;
         }
         Ok(Opened { source, watch, cache, contents, mode: self.clone() })
     }

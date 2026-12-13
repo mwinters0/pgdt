@@ -2,7 +2,8 @@
 //! "D303"): over every generated archive, its entries those `pg_restore -l`
 //! lists and its schema, its tables and its objects those of the plain dump of
 //! the same load, read off its table of contents alone; and every entry's rows
-//! read as that dump's block is ("D304"), or refused by entry.
+//! read as that dump's block is ("D304"), wherever the archive says it is or
+//! does not, or refused by entry ("D307").
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -12,11 +13,11 @@ use pgdt_dump::cache::{CacheMode, Held, Opened, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions, check_tiling, preamble_only};
 use pgdt_fixtures::{
     EntryMethod, all_archives, archive_fixture, arranged, build_index, edge_cases_fixture,
-    last_stored_byte, recompressed_archive, sandboxed,
+    last_stored_byte, recompressed_archive, sandboxed, unplaced_archive,
 };
-use pgdt_io::{LocalFileSource, Origin};
+use pgdt_io::{ByteRangeSource, LocalFileSource, Origin};
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_mapping::{MapRun, map_file};
+use pgdt_mapping::{MapRun, StoppedIn, map_file};
 use pgdt_model::{
     ArchiveMethod, DataBlock, DatabaseMetadata, DumpIndex, EntryData, PostgresInvalidValues,
     SchemaStatement, SpanBody,
@@ -117,8 +118,8 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
         let name = path.file_stem().unwrap().to_str().unwrap();
         let expected = matches!(name, "custom-pipe" | "custom-cut");
         assert_eq!(archive.unplaced(), expected, "{at}");
-        let tail = matches!(index.spans.last().unwrap().body, SpanBody::Unscanned);
-        assert_eq!(tail, expected, "{at}");
+        let unread = index.spans.iter().any(|span| matches!(span.body, SpanBody::Unscanned));
+        assert_eq!(unread, expected, "{at}");
         unplaced += usize::from(expected);
         for span in &index.spans {
             let SpanBody::Data(DataBlock::Unread(block)) = &span.body else { continue };
@@ -126,7 +127,7 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
             let placed = match archive.entries[entry.place as usize].data {
                 EntryData::At(at) => Some(at),
                 EntryData::Unplaced => None,
-                EntryData::None => panic!("{at}: {entry} holds no data"),
+                EntryData::None | EntryData::Cut => panic!("{at}: {entry} holds no data"),
             };
             assert_eq!(placed, (!expected).then_some(span.start), "{at}: {entry}");
         }
@@ -237,10 +238,9 @@ async fn parsed_at(path: &Path, jobs: usize, read: ReadOptions) -> pgdt_core::Re
 }
 
 /// **A parse of an archive holding no rows saves its map**, which loads as it
-/// was saved, its schema the one its open folded; one whose rows are where it
-/// does not say is refused at the first entry of them, saving nothing.
+/// was saved, its schema the one its open folded.
 #[tokio::test]
-async fn a_parse_saves_a_map_of_no_rows_and_refuses_what_it_does_not_read() {
+async fn a_parse_saves_a_map_of_no_rows() {
     let (_dir, path) =
         sandboxed(&archive_fixture(18, "edge_cases", "custom-schema-only").0, "a.dump");
     let built = contents(&path).await;
@@ -253,16 +253,6 @@ async fn a_parse_saves_a_map_of_no_rows_and_refuses_what_it_does_not_read() {
     let Held::Loaded(loaded) = again.cache else { panic!("the parse left a cache") };
     assert!(loaded.is_complete());
     assert_eq!(loaded.index, built);
-
-    let (_dir, path) = sandboxed(&archive_fixture(18, "edge_cases", "custom-pipe").0, "b.dump");
-    match parsed(&path).await.map(drop) {
-        Err(Error::ArchiveRefused(ArchiveRefusal::EntryUnplaced(entry))) => {
-            assert_eq!(entry.kind, "TABLE DATA");
-            assert!(entry.table.is_some());
-        }
-        other => panic!("not refused so: {other:?}"),
-    }
-    assert!(!colocated_path(&path).exists());
 }
 
 /// Where each entry's data of the archive at `path` starts.
@@ -270,28 +260,30 @@ async fn places(path: &Path) -> Vec<u64> {
     let archive = contents(path).await.archive.unwrap();
     let place = |entry: &pgdt_model::ArchiveEntry| match entry.data {
         EntryData::At(at) => Some(at),
-        EntryData::None | EntryData::Unplaced => None,
+        EntryData::None | EntryData::Unplaced | EntryData::Cut => None,
     };
     archive.entries.iter().filter_map(place).collect()
 }
 
 /// **Every table of an archive reads as its plain twin's**, over
-/// every generated archive whose places are stated, as `pg_dump` wrote it, its
-/// entries uncompressed, cut a row a chunk and a few bytes a chunk, and under
-/// lz4 and zstd where its version names them: each block's rows counted, censused,
+/// every generated archive but the cut one, as `pg_dump` wrote it, as a pipe
+/// takes it, its entries uncompressed, cut a row a chunk and a few bytes a
+/// chunk, and under lz4 and zstd where its version names them: each block's rows counted, censused,
 /// gathered and checked alike, its record the plain block's whole, and its
 /// offsets counted from its entry's start where the plain block's are from its
-/// data's. What a parse saves loads as it was.
+/// data's. What a parse saves loads as it was, and of an archive stating no
+/// place is the map of the one stating each.
 #[tokio::test]
 async fn every_entry_s_rows_are_its_plain_twin_s() {
     let (mut blocks, mut runs) = (0, 0);
     for (archive, _, twin) in all_archives() {
         let index = contents(&archive).await;
         let stated = index.archive.as_ref().unwrap();
-        if stated.unplaced() {
+        if archive.file_stem().unwrap() == "custom-cut" {
             continue;
         }
-        let rewrites = matches!(stated.method, ArchiveMethod::None | ArchiveMethod::Gzip);
+        let gzip = matches!(stated.method, ArchiveMethod::None | ArchiveMethod::Gzip);
+        let rewrites = gzip && !stated.unplaced();
         let (bytes, places) = (std::fs::read(&archive).unwrap(), places(&archive).await);
         let row =
             |rest: &[u8]| rest.iter().position(|b| *b == b'\n').map_or(rest.len(), |at| at + 1);
@@ -308,6 +300,12 @@ async fn every_entry_s_rows_are_its_plain_twin_s() {
                 shapes.push(("zstd", under(EntryMethod::Zstd, &|_| 100), 1, 1 << 12));
             }
         }
+        if !stated.unplaced() {
+            let piped = unplaced_archive(&bytes, &places);
+            shapes.push(("to a pipe", piped.clone(), 1, 1 << 20));
+            shapes.push(("to a pipe", piped, 4, 1 << 10));
+        }
+        let mut placed: Option<DumpIndex> = None;
         for (shape, written, jobs, read) in shapes {
             let at = format!("{}, {shape}", archive.display());
             let dir = tempfile::tempdir().unwrap();
@@ -342,6 +340,12 @@ async fn every_entry_s_rows_are_its_plain_twin_s() {
             let (mut saved, mut index) = (loaded.index, run.index);
             (saved.diagnostics, index.diagnostics) = (Vec::new(), Vec::new());
             assert!(saved == index, "{at}");
+            assert!(!index.archive.as_ref().unwrap().unplaced(), "{at}");
+            match &placed {
+                None => placed = Some(index),
+                Some(placed) if shape == "to a pipe" => assert!(index == *placed, "{at}"),
+                Some(_) => {}
+            }
         }
     }
     assert!(blocks > 1000 && runs > 50, "{blocks} blocks, {runs} of them runs");
@@ -422,4 +426,162 @@ async fn a_preamble_only_run_saves_the_whole_map() {
         panic!("the run left a cache")
     };
     assert_eq!(loaded.index, built);
+}
+
+/// The map the cache beside `path` holds.
+async fn saved(path: &Path) -> DumpIndex {
+    let mode = CacheMode::enabled(colocated_path(path));
+    match mode.open(&Origin::local(path)).await.unwrap().cache {
+        Held::Loaded(loaded) => loaded.index,
+        other => panic!("{}: no cache: {other:?}", path.display()),
+    }
+}
+
+/// **A parse of an archive cut short reads and saves every entry that is whole,
+/// then is refused by the first that is not**, wherever the file ends: at an
+/// entry's first byte, inside its head, its chunks or the length ending it,
+/// among large objects too, whether the archive states its places or not. The
+/// map it saves says where the file ends, and a parse over it is refused alike.
+#[tokio::test]
+async fn a_cut_archive_is_parsed_as_far_as_it_is_whole() {
+    let mut cuts = 0;
+    for (version, schema, flag_set) in [
+        (13, "objects", "custom"),
+        (18, "objects", "custom"),
+        (16, "edge_cases", "custom"),
+        (16, "edge_cases", "custom-uncompressed"),
+        (16, "edge_cases", "custom-inserts"),
+        (18, "edge_cases", "custom-zstd"),
+    ] {
+        let fixture = archive_fixture(version, schema, flag_set).0;
+        let (bytes, places) = (std::fs::read(&fixture).unwrap(), places(&fixture).await);
+        let whole = contents(&fixture).await.archive.unwrap();
+        let held: Vec<_> = whole.entries.iter().filter(|e| e.data != EntryData::None).collect();
+        let ends = places.iter().copied().skip(1).chain([bytes.len() as u64]);
+        let shapes = [bytes.clone(), unplaced_archive(&bytes, &places)];
+        for (nth, (&start, end)) in places.iter().zip(ends).enumerate() {
+            let first = &held[nth].name;
+            let tables = held[..nth].iter().filter(|entry| entry.name.table.is_some()).count();
+            for cut in [start, start + 3, (start + end) / 2, end - 6, end - 1] {
+                for (shape, bytes) in ["stated", "unplaced"].into_iter().zip(&shapes) {
+                    let at = format!("{version} {schema}/{flag_set} at {cut}, {shape}");
+                    let dir = tempfile::tempdir().unwrap();
+                    let path = dir.path().join("a.dump");
+                    std::fs::write(&path, &bytes[..cut as usize]).unwrap();
+                    let mut left: Option<DumpIndex> = None;
+                    for _ in 0..2 {
+                        match parsed(&path).await.map(drop) {
+                            Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(of))) => {
+                                assert_eq!(of, *first, "{at}");
+                            }
+                            other => panic!("{at}: not refused so: {other:?}"),
+                        }
+                        if !colocated_path(&path).exists() {
+                            // Its open found it, and nothing was read.
+                            assert_eq!((nth, cut), (0, start), "{at}");
+                            continue;
+                        }
+                        let saved = saved(&path).await;
+                        assert_eq!(saved.blocks().count(), tables, "{at}");
+                        assert_eq!(check_tiling(&saved.spans, cut), [], "{at}");
+                        let archive = saved.archive.as_ref().unwrap();
+                        assert_eq!(archive.cut(), Some(first), "{at}");
+                        assert!(!archive.unplaced(), "{at}");
+                        for (entry, placed) in archive.entries.iter().zip(&whole.entries) {
+                            let found = entry.name.place < first.place;
+                            assert!(entry.data == placed.data || !found, "{at}");
+                        }
+                        assert!(left.is_none_or(|left| left == saved), "{at}");
+                        left = Some(saved);
+                        cuts += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(cuts > 500, "{cuts}");
+}
+
+/// **An archive stating no place asks of a reader the decode it asks stating
+/// each**: its first entry's lies where its table of contents ends.
+#[tokio::test]
+async fn an_archive_to_a_pipe_is_charged_its_entries_decode() {
+    for flag_set in ["custom-zstd", "custom-lz4", "custom"] {
+        let fixture = archive_fixture(18, "edge_cases", flag_set).0;
+        let (bytes, places) = (std::fs::read(&fixture).unwrap(), places(&fixture).await);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.dump");
+        std::fs::write(&path, unplaced_archive(&bytes, &places)).unwrap();
+        let mut charged = Vec::new();
+        for path in [&fixture, &path] {
+            charged.push(opened(path).await.source.default_worker_memory().unwrap().decoder());
+        }
+        assert!(charged[0] > 0 && charged[0] == charged[1], "{flag_set}: {charged:?}");
+    }
+}
+
+/// **A walk stopped by its caller keeps each place it found**, and the next
+/// parse goes on into the map one never stopped builds.
+#[tokio::test]
+async fn an_interrupted_parse_keeps_the_places_it_found() {
+    let fixture = archive_fixture(18, "objects", "custom").0;
+    let (bytes, places) = (std::fs::read(&fixture).unwrap(), places(&fixture).await);
+    let dir = tempfile::tempdir().unwrap();
+    let [stated, path] = ["stated.dump", "a.dump"].map(|name| dir.path().join(name));
+    std::fs::write(&stated, &bytes).unwrap();
+    let expected = parsed(&stated).await.unwrap().index;
+    std::fs::write(&path, unplaced_archive(&bytes, &places)).unwrap();
+
+    // Past every table's rows, among its large objects.
+    let objects = expected.archive.as_ref().unwrap().entries.iter();
+    let objects =
+        objects.filter(|entry| entry.name.kind == "BLOBS" && entry.data != EntryData::None);
+    let EntryData::At(first) = objects.clone().next().unwrap().data else { panic!() };
+    let token = CancellationToken::new();
+    let file = LocalFileSource::open(&path).unwrap();
+    let source = StopsAt { file, at: first, cancel: token.clone() };
+    let mode = CacheMode::enabled(colocated_path(&path));
+    let opened = mode.open_source(std::sync::Arc::new(source)).await.unwrap();
+    let request = StatisticsRequest::default();
+    let (read, invalid) = (ReadOptions::default(), PostgresInvalidValues::Default);
+    let run = map_file(opened, read, &arranged(1), invalid, &request, &token).await.unwrap();
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping));
+    assert_eq!(run.index.unread().count(), 0);
+    let left = saved(&path).await.archive.unwrap();
+    assert!(left.unplaced());
+    let placed = left.entries.iter().filter(|entry| matches!(entry.data, EntryData::At(_)));
+    assert!(placed.count() > places.len() - objects.count());
+
+    assert_eq!(parsed(&path).await.unwrap().index, expected);
+}
+
+/// A file whose reads fire a token at the first beginning exactly where told.
+struct StopsAt {
+    file: LocalFileSource,
+    at: u64,
+    cancel: CancellationToken,
+}
+
+type Reading<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = pgdt_core::Result<T>> + Send + 'a>>;
+
+impl ByteRangeSource for StopsAt {
+    fn read_range(&self, offset: u64, len: usize) -> Reading<'_, bytes::Bytes> {
+        self.file.read_range(offset, len)
+    }
+
+    fn read_at_most(&self, offset: u64, len: usize) -> Reading<'_, bytes::Bytes> {
+        if offset == self.at {
+            self.cancel.cancel();
+        }
+        self.file.read_at_most(offset, len)
+    }
+
+    fn extent(&self) -> Reading<'_, pgdt_io::Extent> {
+        self.file.extent()
+    }
+
+    fn modified(&self) -> Reading<'_, Option<std::time::SystemTime>> {
+        self.file.modified()
+    }
 }

@@ -7,13 +7,14 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use pgdt_core::Result;
-use pgdt_dump::internal::{announce_read_loop, finish_block, read_out};
+use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
+use pgdt_dump::internal::{announce_read_loop, entry_source, finish_block, read_out};
+use pgdt_io::ByteRangeSource;
 use pgdt_model::{Block, DataBlock, DumpIndex, DumpMetadata, Span, SpanBody, UnreadBlock};
 
+use super::places::{Places, Walked, refused};
 use super::{Rereads, cached_block_changed, read_copy, run};
 use crate::context::{Gathering, PassContext, ReadContext};
-use crate::forward::SaveThrottle;
 use crate::open::{Pass, Policy};
 
 /// What [`read_unread`] did.
@@ -35,6 +36,14 @@ pub struct UnreadRun {
 /// each resolves against. A field PostgreSQL refuses fails it as it fails a
 /// pass mapping the block.
 ///
+/// **Where an archive does not say where an entry is, it is walked to** from
+/// the last one placed (`Places`), and one read to its end places the next:
+/// what either finds is the map's, so no later run finds it again
+/// (`docs/design/decisions.md`, "D307"). **An archive's data that does not read
+/// fails it with every block read before it saved**, one the file ends before
+/// the end of among them; a parse, which answers for the whole file, is failed
+/// by the first such entry whether or not it holds a block.
+///
 /// **Under a strict parse the blocks no strict parse checked are read again
 /// among them**, each where it lies: a query may have read one past others
 /// still unread, and the first field the parse refuses is the first in file
@@ -45,9 +54,51 @@ pub async fn read_unread(
     pass: Pass<'_>,
     wanted: &(dyn Fn(&UnreadBlock) -> bool + Sync),
 ) -> Result<UnreadRun> {
-    let mut run = UnreadRun { read: 0, checked: 0, interrupted: false };
     let archive = index.archive.clone();
     let ctx = &ctx.within(archive.as_deref());
+    let mut places = Places::of(index);
+    let mut read = read_listed(ctx, index, &mut places, pass, wanted).await;
+    if let (Ok(run), Pass::Parse(_)) = (&mut read, pass)
+        && !run.interrupted
+    {
+        match places.finish(ctx, index).await {
+            Ok(finished) => run.interrupted = !finished,
+            Err(error) => read = Err(error),
+        }
+    }
+    match read {
+        Ok(run) if run.interrupted => ctx.save(index).await.map(|()| run),
+        Err(Error::ArchiveRefused(why)) => {
+            places.bank(ctx, index).await?;
+            // Large objects cut short may lie ahead of the block that met it.
+            let first = index.archive.as_deref().and_then(|archive| archive.cut());
+            Err(match (pass, first, &why) {
+                (Pass::Parse(_), Some(first), ArchiveRefusal::EntryCut(_)) => refused(first),
+                _ => Error::ArchiveRefused(why),
+            })
+        }
+        read => read,
+    }
+}
+
+/// The entry holding the block `span` lists and no pass has read.
+fn entry_of(span: &Span) -> Option<Arc<EntryName>> {
+    match &span.body {
+        SpanBody::Data(DataBlock::Unread(block)) => block.start.entry.clone(),
+        _ => None,
+    }
+}
+
+/// [`read_unread`]'s blocks, what it finds of `index`'s places told to `places`:
+/// interrupted or refused, they are its caller's to save.
+async fn read_listed(
+    ctx: &PassContext<'_>,
+    index: &mut DumpIndex,
+    places: &mut Places,
+    pass: Pass<'_>,
+    wanted: &(dyn Fn(&UnreadBlock) -> bool + Sync),
+) -> Result<UnreadRun> {
+    let mut run = UnreadRun { read: 0, checked: 0, interrupted: false };
     let reads = |span: &Span| match &span.body {
         SpanBody::Data(DataBlock::Unread(block)) => wanted(block),
         _ => false,
@@ -72,15 +123,29 @@ pub async fn read_unread(
         SpanBody::Data(DataBlock::Rows(block)) => checks.is_some() && !block.record.checked_in_full,
         _ => false,
     };
-    // Positions into `index.spans`, which nothing below adds to or reorders.
-    let spans = index.spans.iter().enumerate();
-    let listed: Vec<usize> =
-        spans.filter(|(_, span)| reads(span) || unchecked(span)).map(|(at, _)| at).collect();
+    let due = |span: &Span| reads(span) || unchecked(span);
+    let mut left = index.spans.iter().filter(|span| due(span)).count();
     tracing::info!(blocks, "read of the blocks listed and not read started");
     announce_read_loop(ctx.source(), ctx.read.scan.read, ctx.read.scan.parallelism);
-    let (mut throttle, mut arrangement_reported) = (SaveThrottle::new(), false);
-    let last = listed.len();
-    for (done, at) in listed.into_iter().enumerate() {
+    let mut arrangement_reported = false;
+    // Every span ahead of `from` is done with: a place found moves only those
+    // past it.
+    let mut from = 0;
+    while let Some(next) = (from..index.spans.len()).find(|&at| due(&index.spans[at])) {
+        // Where its span is once its place is known, and what it is read
+        // through where that is an entry's.
+        let (mut at, mut entry) = (next, None);
+        if let Some(name) = entry_of(&index.spans[next]) {
+            let Walked::Reached { start, block } = places.reach(ctx, index, &name, next).await?
+            else {
+                run.interrupted = true;
+                return Ok(run);
+            };
+            let archive = index.archive.as_deref().expect("a block in an entry is an archive's");
+            entry = Some(entry_source(ctx.read.source, archive.method, &name, start));
+            at = block;
+        }
+        let own = entry.clone().map_or_else(|| Arc::clone(ctx.read.source), |entry| entry as _);
         let DumpIndex { spans, metadata, .. } = &mut *index;
         let Span { database, body, .. } = &mut spans[at];
         let (metadata, database) = (metadata.as_ref(), database.as_deref());
@@ -88,13 +153,20 @@ pub async fn read_unread(
             SpanBody::Data(DataBlock::Unread(block)) => {
                 let (path, reported) = (ctx.cache.path(), &mut arrangement_reported);
                 let ddl = (metadata, database);
-                let read = read_block(&ctx.read, path, ddl, block, pass, reported).await?;
-                let stopped = read.is_none();
-                if let Some(read) = read {
-                    *body = SpanBody::Data(DataBlock::Rows(read));
-                    run.read += 1;
+                match read_block(&ctx.read, &own, path, ddl, block, pass, reported).await {
+                    Ok(Some(read)) => {
+                        *body = SpanBody::Data(DataBlock::Rows(read));
+                        run.read += 1;
+                        false
+                    }
+                    Ok(None) => true,
+                    Err(error) => {
+                        if let Error::ArchiveRefused(ArchiveRefusal::EntryCut(name)) = &error {
+                            places.cut(index, name);
+                        }
+                        return Err(error);
+                    }
                 }
-                stopped
             }
             SpanBody::Data(DataBlock::Rows(block)) => {
                 let checker = checker.as_mut().expect("a block is read again to check it");
@@ -102,24 +174,29 @@ pub async fn read_unread(
                 run.checked += usize::from(checked);
                 !checked
             }
-            _ => unreachable!("the positions were read off blocks of this span list"),
+            _ => unreachable!("the position is one of a block of this span list"),
         };
+        left -= 1;
         // Both of `map_forward`'s check points, a block's close being the
         // second (`docs/design/decisions.md`, "D63").
-        if stopped || ctx.cancel().is_cancelled() && done + 1 < last {
-            ctx.save(index).await?;
+        if stopped {
             run.interrupted = true;
             return Ok(run);
         }
-        if throttle.due() {
-            throttle.save(ctx, index).await?;
+        // Its place told, its block is where the stretch ahead of it was.
+        let end = entry.as_ref().and_then(|entry| entry.data_end());
+        from = if places.read(index, at, end) { at } else { at + 1 };
+        if ctx.cancel().is_cancelled() && left > 0 {
+            run.interrupted = true;
+            return Ok(run);
         }
+        places.save_if_due(ctx, index).await?;
     }
     tracing::info!(blocks, "read of the blocks listed and not read complete");
     Ok(run)
 }
 
-/// **`block` read as `pass` maps one**, through its own source
+/// **`block` read as `pass` maps one**, through `own`, its own source
 /// (`ReadContext::over`), against `metadata`'s DDL for `database`: offered to
 /// the leader as a pass offers it, an `INSERT` run read by one reader
 /// ([`run::read_unread_run`]), and its source read out, the checks of an entry
@@ -128,14 +205,14 @@ pub async fn read_unread(
 /// [`pgdt_core::Error::CachedBlockChanged`], naming `cache_path`.
 async fn read_block(
     ctx: &ReadContext<'_>,
+    own: &Arc<dyn ByteRangeSource>,
     cache_path: Option<&Path>,
     (metadata, database): (Option<&Arc<DumpMetadata>>, Option<&str>),
     block: &UnreadBlock,
     pass: Pass<'_>,
     arrangement_reported: &mut bool,
 ) -> Result<Option<Block>> {
-    let own = ctx.block_source(&block.start)?;
-    let ctx = &ctx.over(&own).await?;
+    let ctx = &ctx.over(own).await?;
     if block.syntax.is_insert() {
         let moved = || cached_block_changed(cache_path, block);
         let read = run::read_unread_run(ctx, (metadata, database), block, pass, moved).await?;

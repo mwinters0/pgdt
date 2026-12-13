@@ -69,8 +69,18 @@ pub(super) fn map(contents: &Contents<'_>, size: u64) -> Result<DumpIndex> {
 
     let names: Vec<Arc<EntryName>> =
         (0..).zip(&contents.entries).map(|(place, entry)| Arc::new(name(place, entry))).collect();
+    let data = contents.entries.iter().map(|entry| match entry.data {
+        EntryData::At(at) if placed && at < size => EntryData::At(at),
+        EntryData::None => EntryData::None,
+        EntryData::Unplaced | EntryData::At(_) if !placed && contents.end < size => {
+            EntryData::Unplaced
+        }
+        // The file ends ahead of it.
+        EntryData::Unplaced | EntryData::At(_) | EntryData::Cut => EntryData::Cut,
+    });
+    let data: Vec<EntryData> = data.collect();
     let mut listed = Vec::new();
-    for (entry, name) in contents.entries.iter().zip(&names) {
+    for ((entry, name), data) in contents.entries.iter().zip(&names).zip(&data) {
         let body = match entry.kind.as_str() {
             _ if entry.data == EntryData::None => continue,
             TABLE_DATA => DataBlock::Unread(block(entry, Arc::clone(name), &schema, strings)?),
@@ -80,13 +90,13 @@ pub(super) fn map(contents: &Contents<'_>, size: u64) -> Result<DumpIndex> {
                 return Err(damaged(entry.start, found));
             }
         };
-        listed.push((entry, SpanBody::Data(body)));
+        listed.push((entry, *data, SpanBody::Data(body)));
     }
-    push_data(&mut spans, listed, placed, (contents.end, size), database);
+    push_data(&mut spans, listed, (contents.end, size), database);
 
-    let entries = contents.entries.iter().zip(names);
+    let entries = contents.entries.iter().zip(names).zip(data);
     let entries = entries
-        .map(|(entry, name)| ArchiveEntry { name, section: entry.section, data: entry.data })
+        .map(|((entry, name), data)| ArchiveEntry { name, section: entry.section, data })
         .collect();
     let archive = Archive { version: *version, method: *method, created: *created, entries };
     Ok(DumpIndex {
@@ -113,7 +123,7 @@ fn place_data(contents: &Contents<'_>) -> Result<bool> {
     for entry in &contents.entries {
         match entry.data {
             EntryData::None => {}
-            EntryData::Unplaced => placed = false,
+            EntryData::Unplaced | EntryData::Cut => placed = false,
             EntryData::At(at) if at >= after => after = at.saturating_add(1),
             EntryData::At(at) => {
                 let found = format!(
@@ -241,14 +251,13 @@ fn block(
 }
 
 /// **The data `listed`, each entry's span after the table of contents'**, which
-/// ends at `end`, in a file of `size` bytes: where every one is `placed`, each
-/// to the next, the one the file ends inside to its end and a block past it of
-/// no bytes; and where one is not, each block of no bytes, the data one
-/// stretch nothing has read.
+/// ends at `end`, in a file of `size` bytes: each placed one to the next's
+/// start, the last to the file's end; the stretch holding those nothing has
+/// placed, which nothing has read; and a block of no bytes at the file's end for
+/// each of those, and each the file ends ahead of.
 fn push_data(
     spans: &mut Vec<Span>,
-    listed: Vec<(&Entry<'_>, SpanBody)>,
-    placed: bool,
+    listed: Vec<(&Entry<'_>, EntryData, SpanBody)>,
     (end, size): (u64, u64),
     database: &Option<String>,
 ) {
@@ -262,24 +271,24 @@ fn push_data(
         toc_owned: false,
         body,
     };
-    let no_data = listed.is_empty();
-    for (entry, body) in listed {
-        let start = match entry.data {
-            EntryData::At(at) if placed => at.min(size),
-            _ => end,
+    let placed = |(_, data, _): &(_, EntryData, _)| matches!(data, EntryData::At(_));
+    if !listed.iter().any(placed) && end < size {
+        spans.push(span(end, SpanBody::Unscanned, None));
+    }
+    for (entry, data, body) in listed {
+        let start = match data {
+            EntryData::At(at) => at,
+            EntryData::None | EntryData::Unplaced | EntryData::Cut => size,
         };
         // A block is listed wherever it is; large objects only where they are.
         let is_block = matches!(body, SpanBody::Data(DataBlock::Unread(_)));
-        if !is_block && (!placed || start == size) {
+        if !is_block && start == size {
             continue;
         }
         if let Some(last) = spans.last_mut() {
             last.end = start;
         }
         spans.push(span(start, body, Some(toc(entry))));
-    }
-    if (!placed || no_data) && end < size {
-        spans.push(span(end, SpanBody::Unscanned, None));
     }
     if let Some(last) = spans.last_mut() {
         last.end = size;

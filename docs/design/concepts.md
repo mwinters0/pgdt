@@ -50,7 +50,8 @@ the compressed file pulled or fetched, the remote object
   directory `open`'s caller names, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
   behind them. Beside them is an arm over another source: an archive's
-  entry, its plaintext walked out of the file's chunks and, where they are
+  entry, its plaintext walked out of the file's chunks, as the byte an entry
+  ends at is (D307), and, where they are
   compressed, decoded by one forward pass of the codec's leaf crate, over a
   trait each codec's adapter implements (D306).
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
@@ -333,7 +334,8 @@ What an archive adds to a dump: entries, each a plaintext of its own
 - **pgdt-dump** — `archive/`: an archive recognised, its header and
   table of contents read, and its whole map built from them through the
   grammar, the builder and the fold a scan uses
-  ([`decisions.md`](decisions.md), "D303"), which keeps it here;
+  ([`decisions.md`](decisions.md), "D303"), which keeps it here, as it does
+  that map told where its entries are as a pass finds them (D307);
   `block_source.rs`: what a block's address is read through,
   resolved once for the back-fill, a query's census and the replay
   ([`decisions.md`](decisions.md), "D299"), and how each leaves an entry, read
@@ -359,7 +361,8 @@ pieces and folded back, each block closed, the cache saved on a throttle
   each block opened under its pass's policy (D170) and each run told what its
   table declares, each column classed by the codec (D33), a map extended from its
   frontier, each block's rows recorded and each run's as a block's (D182), the whole-file map, the
-  first read of each block it lists unread (D302), the back-fill re-reading
+  first read of each block it lists unread (D302), walking to it where an
+  archive does not say where it is (D307), the back-fill re-reading
   what a mapped block or run lacks, and a block's interior, or
   a run whole (D199), cut into pieces, dispatched a window at a time at the width a ceiling's probe keeps (D201),
   and folded back. Above the codec, since a block it maps is gathered

@@ -83,8 +83,13 @@ pub enum EntryData {
     /// It has none.
     None,
     /// It has some, and the archive does not say where: one written to a
-    /// pipe, or whose dump did not finish.
+    /// pipe, or whose dump did not finish. It lies past every entry that is
+    /// placed, where no pass has walked to it
+    /// (`docs/design/decisions.md`, "D307").
     Unplaced,
     /// Its data block starts this many bytes into the file.
     At(u64),
+    /// It has some, and the file ends before it does, inside it or ahead of
+    /// it.
+    Cut,
 }

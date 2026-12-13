@@ -24,9 +24,9 @@ pub enum ArchiveRefusal {
     /// The header or the table of contents does not read, at `offset` bytes
     /// into the file, where the archive holds `found`.
     Damaged { offset: u64, found: String },
-    /// The rows this entry holds are where the table of contents does not
-    /// say, which this build does not look for yet.
-    EntryUnplaced(Arc<EntryName>),
+    /// The file ends before this entry's data does, inside it or ahead of it:
+    /// its `pg_dump` stopped, or a copy of it did.
+    EntryCut(Arc<EntryName>),
     /// The data of the entry `dump_id` does not read: `offset` bytes into the
     /// file is `found`.
     EntryDamaged { dump_id: u32, offset: u64, found: String },
@@ -68,10 +68,10 @@ impl fmt::Display for ArchiveRefusal {
             Self::Damaged { offset, found } => {
                 write!(f, "the archive's table of contents is damaged: at byte {offset}, {found}")
             }
-            Self::EntryUnplaced(entry) => write!(
+            Self::EntryCut(entry) => write!(
                 f,
-                "the rows of {entry} are not read: the archive does not say where they are, \
-                 having been written to a pipe or not to its end"
+                "the archive is cut short: the file ends before the data of {entry} does, and \
+                 only the tables whose data is whole can be read"
             ),
             Self::EntryDamaged { dump_id, offset, found } => write!(
                 f,

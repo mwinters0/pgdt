@@ -315,8 +315,6 @@ async fn map_file_watched(
     // none of its bytes, whatever the map covers.
     let from_contents = contents.is_some();
     let mut index = held.into_map(contents);
-    let archive = index.archive.clone();
-    let ctx = &ctx.within(archive.as_deref());
     refuse_recorded(invalid, cache, statistics, &index)?;
     let account = Arc::new(StatisticsAccount::charging(allowance, ctx.read.ledger.clone()));
     let gathering = Gathering { request: statistics, account: &account, invalid };

@@ -30,6 +30,7 @@ use crate::statistics::account::{StatisticsAccount, Term};
 use crate::statistics::density::BlockStatisticsExt;
 use crate::statistics::request::{StatisticsBackfill, StatisticsRequest};
 
+mod places;
 mod run;
 mod unread;
 
@@ -91,6 +92,8 @@ pub(crate) async fn backfill_statistics(
     which: Backfill,
 ) -> Result<BackfillRun> {
     let (statistics, allowance) = (gathering.request, gathering.allowance());
+    let archive = index.archive.clone();
+    let ctx = &ctx.within(archive.as_deref());
     // Positions into `index.spans`, which nothing below adds to or reorders.
     let metadata = index.metadata.as_deref();
     let strict = gathering.strict();

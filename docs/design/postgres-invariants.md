@@ -6724,7 +6724,8 @@ which reorders, is the directory format's, `main` refusing `--jobs` for any othe
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "The map is whole at open" and "Unset offsets are walked lazily, once";
 [`decisions.md`](decisions.md), "D298", a position's order, "D303", a data
-span running to the next, and "D304", a block's head and its chunks.
+span running to the next, "D304", a block's head and its chunks, and "D307", an
+entry starting where the last one ends and large objects ending in two zeros.
 
 **Re-verify.**
 
@@ -6767,7 +6768,7 @@ the unset ones (`scripts/test_custom_archive.py`, `test_i110_…`).
 **Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
 "Unset offsets are walked lazily, once" and "What is refused, and what a damaged
 archive answers"; [`decisions.md`](decisions.md), "D303", one unplaced entry
-unplacing all.
+unplacing all, and "D307", every entry past a cut one missing.
 
 **Re-verify.**
 

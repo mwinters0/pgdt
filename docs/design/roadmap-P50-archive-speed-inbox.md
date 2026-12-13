@@ -192,3 +192,21 @@ pruned runs together, or the places found be kept past the source, is this phase
 
 **Origin.** 41.8, 2026-12-13
 ([notes](../status/roadmap-P41.8-uncompressed-entries-notes.md)). *Contingent on* both files.
+
+---
+
+## An archive stating no place hands out its entries one at a time
+
+**Fact.** Where no place is stated, an entry's start is the end of the one before it, so a
+parse learns it by reading that one to its end, and a query by walking each ahead of its own
+([`decisions.md`](decisions.md), "D307"; `crates/pgdt-mapping/src/backfill/places.rs`). A walk
+passes a chunk over only past what one 64 KiB read holds
+(`crates/pgdt-io/src/source/entry/walk.rs`, `FRAMED_READ`), so over chunks of 4 KiB or a row
+(I111) it reads the whole file, and one read is in flight at a time. Its speed is unmeasured.
+
+**Why P50 cares.** Entries read beside one another need their places ahead of the readers: a
+walk running before them is a second reading of the file where the chunks are short, and all
+but free where they are v19's. Such an archive may have to stay one reader's.
+
+**Origin.** 41.11, 2026-12-13
+([notes](../status/roadmap-P41.11-missing-places-notes.md)). *Contingent on* both files.

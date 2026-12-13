@@ -2,10 +2,14 @@
 //! ([`opens`]), its header and its table of contents read ([`contents`]) and
 //! **its whole map built from them** ([`mapped`]), no entry's data read
 //! (`docs/design/decisions.md`, "D303") — or why it is not read where it is
-//! ([`elsewhere`]).
+//! ([`elsewhere`]) — and that map told the places a pass finds where the
+//! archive states none ([`frontier`]).
 
 mod contents;
+mod frontier;
 mod mapped;
+
+pub use self::frontier::{Frontier, mark_cut};
 
 use pgdt_core::{ArchiveRefusal, Error, Result};
 use pgdt_io::ByteRangeSource;

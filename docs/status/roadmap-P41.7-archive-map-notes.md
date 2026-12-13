@@ -19,17 +19,6 @@ twin by `pgdt-mapping`'s `tests/archive.rs`; `pgdt_fixtures::all_archives` pairs
 - **The metadata is folded at the open and kept**: `map_file` leaves an archive's as it found
   it. `DumpIndex::archive` is how anything asks whether a map is one's.
 
-## Where the places are missing (41.11)
-
-- **One unplaced entry unplaces every block's span**, though a cut file's fields could state
-  some: `pg_dump` writes either all or none (I110). Placing them is replacing the one
-  `Unscanned` stretch with the walk's spans, each block's zero-byte span at the contents' end
-  moving to where it is found, and its entry's `EntryData` with it; `check_tiling` admits a
-  span of no bytes for an archive's unread block alone.
-- **A large-object entry there has no data span**, only its entry's, until it is found.
-- **A file cut inside data whose places are set** opens too, each block past the end a span of
-  no bytes at it. No `pg_dump` leaves one; a copy that stopped does.
-
 ## What the user's record owes (41.12)
 
 - **The manual says nothing of an archive yet.** What it says of `info` is a plain dump's:

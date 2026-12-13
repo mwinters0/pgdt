@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 use pgdt_io::{ByteRangeSource, EntryCodec, EntrySource};
-use pgdt_model::{Archive, ArchiveMethod, BlockStart, EntryData};
+use pgdt_model::{Archive, ArchiveMethod, BlockStart, DumpIndex, EntryData};
+
+use crate::archive::Frontier;
 
 /// **The source whose bytes the offsets of the block starting at `block`
 /// count**, in the dump `file` reads, `archive` its map's where it is one:
@@ -13,8 +15,8 @@ use pgdt_model::{Archive, ArchiveMethod, BlockStart, EntryData};
 /// advice is asked of (`docs/design/decisions.md`, "D299").
 ///
 /// This is `file` for a block of the file itself, and a source of its own for
-/// each ask of one an archive's entry holds ([`EntrySource`]) — refused where
-/// that entry is where the archive does not say.
+/// each ask of one an archive's entry holds ([`entry_source`]), whose place the
+/// archive states or the pass that read it found.
 pub fn block_source(
     file: &Arc<dyn ByteRangeSource>,
     archive: Option<&Archive>,
@@ -23,14 +25,23 @@ pub fn block_source(
     let Some(name) = &block.entry else { return Ok(Arc::clone(file)) };
     let archive = archive.expect("a block in an entry is an archive's map's");
     match archive.entries[name.place as usize].data {
-        EntryData::At(start) => {
-            let (name, codec) = (Arc::clone(name), codec(archive.method));
-            Ok(Arc::new(EntrySource::new(Arc::clone(file), start, name, codec)))
-        }
-        EntryData::Unplaced | EntryData::None => {
-            Err(Error::ArchiveRefused(ArchiveRefusal::EntryUnplaced(Arc::clone(name))))
+        EntryData::At(start) => Ok(entry_source(file, archive.method, name, start)),
+        // No block a pass has read is one of these.
+        EntryData::Unplaced | EntryData::None | EntryData::Cut => {
+            Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(name))))
         }
     }
+}
+
+/// The source of the entry `name`, whose data block starts `start` bytes into
+/// the archive `file` reads, its entries compressed by `method`.
+pub fn entry_source(
+    file: &Arc<dyn ByteRangeSource>,
+    method: ArchiveMethod,
+    name: &Arc<EntryName>,
+    start: u64,
+) -> Arc<EntrySource> {
+    Arc::new(EntrySource::new(Arc::clone(file), start, Arc::clone(name), codec(method)))
 }
 
 /// What decodes an entry of an archive under `method`.
@@ -43,18 +54,25 @@ fn codec(method: ArchiveMethod) -> Option<EntryCodec> {
     }
 }
 
-/// **Tell `file` what a reader of `archive`, which it holds, holds to decode
-/// an entry**, sized by the first holding rows, every entry of one archive
-/// being written alike: before any run over it is carved, which its source is
+/// **Tell `file` what a reader of the archive it holds, whose map is `index`,
+/// holds to decode an entry**, sized by the first holding rows, every entry of
+/// one archive being written alike — the first of all, where the archive states
+/// no place, its data opening the stretch no pass has walked: before any run over it is carved, which its source is
 /// asked the cost of (`docs/design/decisions.md`, "D306"). Nothing, where its
 /// entries are not compressed.
-pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, archive: &Archive) {
+pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) {
+    let Some(archive) = index.archive.as_deref() else { return };
     let Some(codec) = codec(archive.method) else { return };
     let placed = |data, name: &Arc<EntryName>| match data {
         EntryData::At(start) if name.table.is_some() => Some((start, Arc::clone(name))),
-        EntryData::At(_) | EntryData::Unplaced | EntryData::None => None,
+        EntryData::At(_) | EntryData::Unplaced | EntryData::None | EntryData::Cut => None,
     };
     let first = archive.entries.iter().find_map(|entry| placed(entry.data, &entry.name));
+    let walked_to = || {
+        let next = Frontier::of(index)?;
+        placed(EntryData::At(next.start(index)), next.entry(index))
+    };
+    let first = first.or_else(walked_to);
     file.hint_entry_decode(EntrySource::decode_bytes(file, codec, first).await);
 }
 

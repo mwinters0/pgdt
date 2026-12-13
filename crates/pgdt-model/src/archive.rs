@@ -3,15 +3,24 @@
 //! whether it says where its data is.
 
 use std::fmt;
+use std::sync::Arc;
+
+use pgdt_core::EntryName;
 
 use crate::{Archive, ArchiveMethod, ArchiveTime, ArchiveVersion, EntryData};
 
 impl Archive {
-    /// Whether some entry's data is where the archive does not say
-    /// ([`EntryData::Unplaced`]), so finding it means reading past the data
-    /// before it.
+    /// Whether some entry's data is where neither the archive says nor a pass
+    /// has found ([`EntryData::Unplaced`]), so finding it means reading past
+    /// the data before it.
     pub fn unplaced(&self) -> bool {
         self.entries.iter().any(|entry| entry.data == EntryData::Unplaced)
+    }
+
+    /// The first entry the file is known to end before the end of
+    /// ([`EntryData::Cut`]), as it then does before every later one's.
+    pub fn cut(&self) -> Option<&Arc<EntryName>> {
+        self.entries.iter().find(|entry| entry.data == EntryData::Cut).map(|entry| &entry.name)
     }
 }
 

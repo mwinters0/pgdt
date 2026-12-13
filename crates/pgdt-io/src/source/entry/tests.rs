@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use pgdt_core::ArchiveRefusal;
 
-use super::walk::FRAMED_READ;
+use super::walk::{FRAMED_READ, entry_end, large_objects_end};
 use super::*;
 use crate::test_support::source_of;
 
@@ -216,7 +216,8 @@ async fn a_reader_goes_on_from_where_it_stopped() {
 }
 
 /// **What is not the entry's data is refused by the byte it is at**: another
-/// entry's block, a length no chunk has, and a file ending inside it.
+/// entry's block, and a length no chunk has; and a file ending inside it as cut
+/// short there, by a walk over it as by a read.
 #[tokio::test]
 async fn data_that_is_not_the_entry_s_is_damaged() {
     let plain = plaintext(10_000);
@@ -242,9 +243,91 @@ async fn data_that_is_not_the_entry_s_is_damaged() {
     signed[26 + 1005] = 1;
     let (offset, found) = refused(signed, 9).await;
     assert_eq!((offset, found.as_str()), (1031, "a chunk's length whose sign is the byte 1"));
-    for cut in [20, 25, 26, 28, 31, 500, 1031, 1033, 10_070] {
-        let (offset, found) = refused(whole[..cut].to_vec(), 9).await;
-        assert_eq!((offset, found.as_str()), (cut as u64, "the file's end"), "{cut}");
+    for cut in [10, 20, 25, 26, 28, 31, 500, 1031, 1033, 10_070] {
+        let (_file, local) = source_of(&whole[..cut]);
+        let file: Arc<dyn ByteRangeSource> = Arc::new(local);
+        let read = plain_entry(Arc::clone(&file), 20, 9).read_at_most(0, 10_001).await.map(drop);
+        let walked = entry_end(file.as_ref(), 20, &named(9), &CancellationToken::new()).await;
+        for refused in [read, walked.map(drop)] {
+            match refused {
+                Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(of))) => {
+                    assert_eq!(of, named(9), "{cut}");
+                }
+                other => panic!("{cut}: {other:?}"),
+            }
+        }
+    }
+}
+
+/// The data block of entry `dump_id` holding large objects, each its OID and
+/// what it holds, in chunks of `chunk` bytes.
+fn objects(objects: &[(u32, &[u8])], chunk: usize, dump_id: u32) -> Vec<u8> {
+    let mut out = [&[3][..], &length(dump_id as usize)].concat();
+    for (oid, plain) in objects {
+        // Written as the integer its bits are.
+        let oid = *oid as i32;
+        out.push(u8::from(oid < 0));
+        out.extend(oid.unsigned_abs().to_le_bytes());
+        for chunk in plain.chunks(chunk) {
+            out.extend(length(chunk.len()));
+            out.extend(chunk);
+        }
+        out.extend(length(0));
+    }
+    out.extend(length(0));
+    out
+}
+
+/// **A walk ends where the next entry starts**, over a table's rows and over
+/// large objects, whatever their chunks and whichever way the file is read; it
+/// reads past no more than a chunk it can pass over; and a read that met its
+/// entry's end found the same byte.
+#[tokio::test]
+async fn an_entry_is_walked_to_where_the_next_starts() {
+    let plain = plaintext(300_000);
+    let cancel = CancellationToken::new();
+    for (chunk, blocks) in [(1, true), (90, false), (4096, true), (1 << 20, false)] {
+        let rows = framed(&plain, chunk, 50, 77);
+        let (_file, local) = source_of(&rows);
+        let file = Watched::over(local, blocks);
+        let end = entry_end(file.as_ref(), 50, &named(77), &cancel).await.unwrap().unwrap();
+        // Ahead of the bytes behind it.
+        assert_eq!(end, rows.len() as u64 - 64, "{chunk}");
+        let read = file.read();
+        if chunk == 1 << 20 {
+            assert!(read <= 2 * FRAMED_READ, "{read}");
+        }
+        let entry = plain_entry(Arc::clone(&file) as _, 50, 77);
+        entry.read_range(0, 299_999).await.unwrap();
+        assert_eq!(entry.data_end(), None);
+        entry.read_at_most(299_999, 10).await.unwrap();
+        assert_eq!(entry.data_end(), Some(end), "{chunk}");
+
+        let held: [(u32, &[u8]); 4] =
+            [(16_400, &plain), (16_401, b""), (u32::MAX, &plain[..10]), (1 << 31, b"0")];
+        let blobs = objects(&held, chunk, 78);
+        let (_file, local) = source_of(&[&blobs[..], &[1; 64]].concat());
+        let file = Watched::over(local, blocks);
+        let of = EntryName { place: 4, dump_id: 78, kind: "BLOBS".into(), table: None };
+        let of = Arc::new(of);
+        let end = entry_end(file.as_ref(), 0, &of, &cancel).await.unwrap();
+        assert_eq!(end, Some(blobs.len() as u64), "{chunk}");
+        // A file ending with them says so, and one ending sooner does not.
+        assert!(large_objects_end(file.as_ref(), blobs.len() as u64).await.unwrap());
+        for short in [1, 5, 9] {
+            let size = blobs.len() as u64 - short;
+            assert!(!large_objects_end(file.as_ref(), size).await.unwrap());
+        }
+        assert!(!large_objects_end(file.as_ref(), 4).await.unwrap());
+    }
+
+    for blocks in [true, false] {
+        let (_file, local) = source_of(&framed(&plain, 90, 0, 77));
+        let file = Watched::over(local, blocks);
+        let stopped = CancellationToken::new();
+        stopped.cancel();
+        assert_eq!(entry_end(file.as_ref(), 0, &named(77), &stopped).await.unwrap(), None);
+        assert_eq!(file.read(), 0);
     }
 }
 

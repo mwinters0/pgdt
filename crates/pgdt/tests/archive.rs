@@ -190,6 +190,47 @@ fn an_archive_answers_as_its_plain_twin() {
     }
 }
 
+/// **An archive written to a pipe answers as its plain twin does**, saying once
+/// that it says where nothing is and that the file is read to find it; one read
+/// past the walk says nothing, and a parse leaves nothing to find.
+#[test]
+fn a_piped_archive_is_walked_once_and_says_so() {
+    let (dir, path) = sandboxed(&archive_fixture(18, "edge_cases", "custom-pipe").0, "a.dump");
+    let plain = dir.path().join("a.sql");
+    std::fs::copy(edge_cases_fixture(18, "default"), &plain).unwrap();
+    let [archive, plain] = [&path, &plain].map(|path| path.to_str().unwrap());
+    let walks = "the archive does not say where each entry's data is";
+    for (table, walked) in
+        [("public.escapes", true), ("public.escapes", false), ("public.empty_table", false)]
+    {
+        let query = |source| run(&["query", "--source", source, "--table", table]);
+        let own = query(archive);
+        assert_eq!(stdout_of(&own), stdout_of(&query(plain)), "{table}");
+        let said = stderr_of(&own);
+        assert_eq!(said.matches(walks).count(), usize::from(walked), "{table}: {said}");
+    }
+    let said = run_ok(&["info", "--source", archive]);
+    assert!(said.contains("; it does not say where"), "{said}");
+    assert!(stderr_of(&run(&["parse", "--source", archive])).contains(walks));
+    let said = run_ok(&["info", "--source", archive]);
+    assert!(said.starts_with("Scan completion: 6 of 6 table(s) read ("), "{said}");
+    assert!(!said.contains("does not say where"), "{said}");
+}
+
+/// **An archive cut short is refused by the entry it ends inside**, what is
+/// whole ahead of it parsed and queried, and `info` says where it ends once a
+/// read has found it.
+#[test]
+fn a_cut_archive_is_read_as_far_as_it_is_whole() {
+    let (_dir, path) = sandboxed(&archive_fixture(16, "edge_cases", "custom-cut").0, "a.dump");
+    let source = path.to_str().unwrap();
+    for _ in 0..2 {
+        let said = refused(&["parse", "--source", source]);
+        assert!(said.contains("a.dump: the archive is cut short: the file ends before"), "{said}");
+    }
+    insta::assert_snapshot!(run_ok(&["info", "--source", source]));
+}
+
 /// **An archive wrapped in a compression of the whole file, or fetched, is
 /// refused as what it is**, under every codec and every command that reads, and
 /// never scanned as text; as is another format's table of contents.

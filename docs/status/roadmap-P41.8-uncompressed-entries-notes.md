@@ -13,17 +13,6 @@ and `pgdt-query`).
 - **Each ask of `block_source` is a source of its own**: a query's read for the map and its
   replay walk the entry once each, and so does each back-fill of a block.
 
-## Where the places are missing or the data is cut (41.11)
-
-- **`ArchiveRefusal::EntryUnplaced` is the refusal to replace.** The place is read off
-  `Archive::entries`, which `DumpIndex::archive` holds behind an `Arc` and a pass takes once
-  (`PassContext::within`): one found as the pass runs has to reach the block after it, and
-  the map for the save.
-- **A file ending inside an entry is `ArchiveRefusal::EntryDamaged`**, naming the dump ID and
-  the byte, as a block that is not the entry's is. It is raised as the read reaches the
-  cut, the blocks since the throttle's last save lost with it
-  ([41.6](roadmap-P41.6-unread-blocks-notes.md), "What a failure keeps (41.11)").
-
 ## What the user's record owes (41.12)
 
 - **A cold `query` over an archive leaves a cache of the tables it read**: `info` counts them,

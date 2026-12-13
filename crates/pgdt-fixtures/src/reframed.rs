@@ -1,7 +1,8 @@
 //! An archive written again with its entries under another method, each in
 //! chunks a test cuts: the shapes `pg_dump` writes that no fixture holds — an
 //! uncompressed, an lz4 and a zstd entry of every schema, and an uncompressed
-//! one of `INSERT` statements, a value a chunk.
+//! one of `INSERT` statements, a value a chunk — and one written again as a pipe
+//! takes it, no place stated.
 
 use std::io::{Read, Write};
 
@@ -74,9 +75,7 @@ pub fn recompressed_archive(
     out[method.clone()].fill(0);
     out[method.start] = to as u8;
     for &place in places {
-        let was = [&[2][..], &place.to_le_bytes()].concat();
-        let field = archive[..end].windows(was.len()).position(|field| field == was);
-        let field = field.expect("each place is a data offset of the contents'") + 1;
+        let field = offset_field(&archive[..end], place) + 1;
         let now = (out.len() as u64).to_le_bytes();
         out[field..field + now.len()].copy_from_slice(&now);
 
@@ -121,6 +120,28 @@ pub fn recompressed_archive(
         }
     }
     out
+}
+
+/// **`archive` as `pg_dump` writes it to a pipe**: the same bytes, the place of
+/// each entry's data not set (`docs/design/postgres-invariants.md`, I110),
+/// `places` as [`recompressed_archive`] takes them.
+pub fn unplaced_archive(archive: &[u8], places: &[u64]) -> Vec<u8> {
+    let end = places.first().map_or(archive.len(), |first| *first as usize);
+    let mut out = archive.to_vec();
+    for &place in places {
+        let field = offset_field(&archive[..end], place);
+        out[field] = 1;
+        out[field + 1..field + 9].fill(0);
+    }
+    out
+}
+
+/// Where in `contents` the entry whose data starts at `place` says so: the byte
+/// saying it is set, ahead of the offset.
+fn offset_field(contents: &[u8], place: u64) -> usize {
+    let set = [&[2][..], &place.to_le_bytes()].concat();
+    let field = contents.windows(set.len()).position(|field| field == set);
+    field.expect("each place is a data offset of the contents'")
 }
 
 /// The magnitude of the integer `framed` opens with.

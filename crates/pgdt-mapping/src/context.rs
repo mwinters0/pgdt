@@ -116,7 +116,9 @@ impl<'a> PassContext<'a> {
         Self { read: self.read.ending_at(extent), ..self }
     }
 
-    /// This context over the blocks of `archive`, the map's own.
+    /// This context over the blocks of `archive`, the map's own as it stands: a
+    /// pass placing its entries (`docs/design/decisions.md`, "D307") leaves an
+    /// earlier one short of them, so each read of a map's blocks takes it anew.
     pub(crate) fn within(self, archive: Option<&'a Archive>) -> Self {
         Self { read: ReadContext { archive, ..self.read }, ..self }
     }

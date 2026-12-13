@@ -183,11 +183,10 @@ async fn a_damaged_stream_is_refused_as_the_entry_s() {
         }
         said(&[&whole[..], b"trailing"].concat()).await;
         said(&plain).await;
-        // Cut in the file rather than in its chunks, it is the file's end.
+        // Cut in the file rather than in its chunks, it is the archive that is.
         let framed = framed(&whole, 1000, 0, 7);
         let (_, why) = refused(&framed[..framed.len() / 2], codec, plain.len()).await;
-        let at = framed.len() as u64 / 2;
-        assert!(matches!(why, ArchiveRefusal::EntryDamaged { offset, .. } if offset == at));
+        assert_eq!(why, ArchiveRefusal::EntryCut(named(7)));
     }
 
     let mut zlib = stream(EntryCodec::Gzip, &plain);

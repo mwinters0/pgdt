@@ -111,20 +111,21 @@ fn compression_line(shape: &CompressionShape) -> String {
 }
 
 /// The line an archive's listing opens its file's facts with: the format, its
-/// version and method, when it was begun, and whether it says where each
-/// table's data is.
+/// version and method, when it was begun, and whether where each table's data is
+/// is not known yet, or the file is known to end ahead of some of it.
 fn archive_line(archive: &Archive) -> String {
     let Archive { version, method, created, .. } = archive;
     let line = format!(
         "archive: --format=custom, version {version}, {method}, created {created} by its writer's \
          clock"
     );
-    match archive.unplaced() {
-        true => format!(
+    match archive.cut() {
+        Some(entry) => format!("{line}; cut short, ending before the data of {entry} does"),
+        None if archive.unplaced() => format!(
             "{line}; it does not say where each entry's data is, having been written to a pipe or \
              cut short"
         ),
-        false => line,
+        None => line,
     }
 }
 

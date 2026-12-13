@@ -26,7 +26,8 @@ pub use scan::{
 /// because a crate boundary forced it, and named here so a caller reaching
 /// past the API names the word.
 pub mod internal {
-    pub use crate::block_source::{block_source, read_out};
+    pub use crate::archive::{Frontier, mark_cut};
+    pub use crate::block_source::{block_source, entry_source, read_out};
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::file::{
         CACHE_MAGIC, CacheFile, CacheFileRef, ContainerKind, read_cache_file, write_cache_file,

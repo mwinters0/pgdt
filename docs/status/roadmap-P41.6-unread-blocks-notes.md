@@ -14,11 +14,6 @@ and a plain dump holds none.
   over a plain dump cuts a run into pieces (D199). `COPY` blocks go to the leader as they
   do there.
 
-## What a failure keeps (41.11)
-
-- **A read that fails keeps what the throttle last saved**, as the mapping pass does, not
-  every block before it; an interrupt saves all of them.
-
 ## What moved for a plain dump
 
 - **`DumpIndex::blocks` and its kin yield read blocks alone; `listed` yields both**, and is

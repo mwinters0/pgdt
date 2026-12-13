@@ -31,6 +31,8 @@ use super::{
 mod decode;
 mod walk;
 
+pub use self::walk::{entry_end, large_objects_end};
+
 /// **The rows of one entry of an archive**, as its plain dump writes them
 /// (`docs/design/postgres-invariants.md`, I108): the source its block is read
 /// through, over the archive's own. It is told where the entry is, which it is
@@ -98,6 +100,14 @@ impl EntrySource {
             (EntryCodec::Gzip | EntryCodec::Lz4 | EntryCodec::Zstd, _) => Bytes::new(),
         };
         decode_bytes(codec, &head)
+    }
+
+    /// **The byte of the file just past its data block**, where the next
+    /// entry's starts, once a read has met its end: what a reader of every row
+    /// of it finds of an archive that states no entry's place
+    /// (`docs/design/decisions.md`, "D307").
+    pub fn data_end(&self) -> Option<u64> {
+        self.entry.data_end()
     }
 
     /// What a reader holds of it: the chunk it reads into, and where it is

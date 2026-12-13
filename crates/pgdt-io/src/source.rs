@@ -36,7 +36,7 @@ pub use self::compressed::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_indexed_in_memory};
-pub use self::entry::EntrySource;
+pub use self::entry::{EntrySource, entry_end, large_objects_end};
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]

@@ -162,7 +162,7 @@ the read blocks, short of rows and not saying so. Code: `backfill/unread.rs`. Ev
 from. Spans tile the archive's own bytes: the header, each entry's statements where they lie, then each entry's data, a
 block an unread one (D302). An entry's span there owns its fields and its data's repeats them, so an object is counted
 once. The schema is folded at the open and never again from the spans, which hold no cut-off (D300). One entry unplaced
-(I110) unplaces them all: each block is a span of no bytes at the contents' end, the data one unread stretch. An archive
+(I110) unplaces them all: the data is one unread stretch, each block a span of no bytes past it (D307). An archive
 fetched or under a whole-file compression is refused by the scan that meets it, so an open pays no fetch or decode to
 look. Rejected: rendering the SQL a restore prints, whose offsets address no file; leaving unread tables out of the map.
 Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
@@ -188,6 +188,17 @@ nothing. The file's source carves the arrangement, so opening an archive tells i
 Rejected: a decode a sub-stream, quadratic in a pruned entry's runs; decoding the rest of an entry a query left; a
 charge by the widest window, a seek an entry. Reopens: P50. Code: `source/entry/decode.rs`, `block_source.rs`.
 Evidence: `only_a_read_going_back_decodes_the_start_again`, `an_entry_s_check_is_compared_past_its_rows`.
+
+### D307 An archive stating no place is walked as far as a read needs, each place found its map's
+An entry's data runs to the next one's start (I109), so one `Frontier` parts what is placed from what is not: the first
+entry not placed starts where the unread stretch does. A pass wanting one walks there over chunk lengths; one it reads to
+its end places the next. The map is told each, saved with it, so a walked archive's map is the one stating its places.
+A file ending first leaves its entry and every later one `EntryData::Cut`, refused by name; a pass meeting data that
+does not read saves what it read first. A parse answers for the large objects too, whose end alone is read where their
+place is stated. Why: a dump written to a pipe, or stopped, states none (I110). Rejected: the walk at the open; a cut
+entry left unplaced, each query past it walking it again; a parse walking stated large objects, read again each time.
+Code: `archive/frontier.rs`, `backfill/places.rs`,
+`entry_end`. Evidence: `a_cut_archive_is_parsed_as_far_as_it_is_whole`, `a_cold_query_walks_to_its_table_once`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is

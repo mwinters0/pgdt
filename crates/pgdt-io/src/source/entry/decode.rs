@@ -234,7 +234,7 @@ impl Decoding {
             if self.place.ends() {
                 self.ended = stream.position();
                 self.stream.take().expect("a decode to finish").finish()?;
-                entry.ended(self.ended);
+                entry.ended(self.ended, self.place.at());
                 self.input = Vec::new();
                 return Ok(None);
             }

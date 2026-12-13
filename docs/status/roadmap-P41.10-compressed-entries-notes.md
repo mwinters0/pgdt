@@ -6,19 +6,6 @@ each codec's forward pass, its reasons [`../design/decisions.md`](../design/deci
 under lz4 and under zstd, each held to its plain twin (`tests/archive.rs` of `pgdt-mapping`,
 `pgdt-query` and `pgdt`).
 
-## Where the places are missing or the data is cut (41.11)
-
-- **`EntryUnplaced` is the one refusal of an entry's rows left**, under any method. An entry
-  walked to is opened by `EntrySource::new` at its start, the codec the archive's.
-- **The hint is taken from the first placed entry as the archive is opened**
-  (`announce_entry_decode`). With no place stated, a zstd archive's decode is charged the
-  least window, so its entries are refused under a floor too small for the difference and
-  otherwise read past their charge: a place found by walking has to reach that hint before
-  a run is carved.
-- **A cut archive ends as either of two refusals**: `EntryDamaged` where the file ends inside
-  a chunk, at the file's byte, and `EntryUndecodable` where the chunks end inside the
-  stream, at the entry's compressed byte. The plaintext before the cut has been answered.
-
 ## What the koji check and the user's record owe (41.12)
 
 - **A parse of a compressed archive recommends one reader**, its `--jobs` refused nothing and

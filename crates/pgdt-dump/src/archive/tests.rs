@@ -195,7 +195,7 @@ async fn an_archive_not_read_is_refused_by_what_it_is() {
 
 /// **Data placed ahead of what precedes it is damage**, and a file cut inside
 /// its data, its places set, opens with every block listed: the ones past its
-/// end spans of no bytes there.
+/// end known to be, spans of no bytes there.
 #[tokio::test]
 async fn a_cut_archive_lists_every_block() {
     let bytes = archive();
@@ -205,7 +205,7 @@ async fn a_cut_archive_lists_every_block() {
         .iter()
         .filter_map(|entry| match entry.data {
             EntryData::At(at) => Some(at),
-            EntryData::None | EntryData::Unplaced => None,
+            EntryData::None | EntryData::Unplaced | EntryData::Cut => None,
         })
         .collect();
     assert!(places.len() > 3);
@@ -214,7 +214,13 @@ async fn a_cut_archive_lists_every_block() {
         let index = opened(&bytes[..cut as usize]).await.unwrap().unwrap();
         assert_eq!(index.unread().count(), whole.unread().count(), "{cut}");
         assert_eq!(check_tiling(&index.spans, cut), [], "{cut}");
-        assert_eq!(index.archive, whole.archive, "{cut}");
+        let [own, whole] = [&index, &whole].map(|index| index.archive.as_ref().unwrap());
+        for (own, whole) in own.entries.iter().zip(&whole.entries) {
+            match whole.data {
+                EntryData::At(at) if at >= cut => assert_eq!(own.data, EntryData::Cut, "{cut}"),
+                _ => assert_eq!(own, whole, "{cut}"),
+            }
+        }
     }
 
     // The second data entry's place moved back to the first's.
