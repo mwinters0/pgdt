@@ -1,7 +1,7 @@
 use pgdt_model::{ColumnDef, TypeDef, TypeKind};
 
 use super::*;
-use crate::compare::comparison_for;
+use crate::compare::{Collations, comparison_for};
 use crate::grammar::walk::{checked_key, grammar_refuses};
 use crate::value::json::json_in;
 
@@ -77,7 +77,7 @@ fn what_a_strict_parse_leaves_unchecked_is_named_where_it_lies() {
         ),
     ];
     let named = |declared: &str| -> Vec<(String, String, Unchecked)> {
-        let plan = comparison_for(declared, None, &types, &[]);
+        let plan = comparison_for(declared, None, &types, Collations::default());
         unchecked_positions(declared, &plan, column_grammar(&plan, declared, &types), &types)
     };
     let at = |path: &str, declared: &str, why| (path.to_string(), declared.to_string(), why);
@@ -220,7 +220,7 @@ fn a_strict_check_finds_a_refusal_anywhere_in_a_field() {
     // As `gather::field_checks` reads a column: a plan ordering nothing
     // by its declared type's grammar, where it has one.
     let refused = |declared: &str, text: &str| {
-        let plan = comparison_for(declared, None, &types, &[]);
+        let plan = comparison_for(declared, None, &types, Collations::default());
         match (&plan, text_grammar(declared, &types)) {
             (ComparisonPlan::Refused, Some(grammar)) => grammar_refuses(grammar, text),
             _ => field_refused(&plan, text),
@@ -403,7 +403,7 @@ fn a_base_type_s_array_beneath_a_container_is_split_at_its_delimiter() {
             name: "public.holder".into(),
             kind: TypeKind::Composite { fields: Some(vec![ColumnDef::new("v", field)]) },
         });
-        let plan = comparison_for("public.holder", None, &types, &[]);
+        let plan = comparison_for("public.holder", None, &types, Collations::default());
         assert_eq!(field_refused(&plan, text), expected, "{field} {text:?}");
     }
 }
@@ -463,7 +463,7 @@ fn a_walked_check_refuses_what_the_keys_refused() {
     for _ in 0..20_000 {
         let text = literal(&mut rng, 2);
         for declared in declared {
-            let plan = comparison_for(declared, None, &types, &[]);
+            let plan = comparison_for(declared, None, &types, Collations::default());
             let ComparisonPlan::Nested(nested) = &plan else { continue };
             let keyed = checked_key(nested, &text).is_err();
             assert_eq!(field_refused(&plan, &text), keyed, "{declared} {text:?}");
@@ -476,7 +476,7 @@ fn a_walked_check_refuses_what_the_keys_refused() {
     // Both answers are reached, over every depth together.
     assert!(refusals > 10_000 && reads > 10_000, "{refusals} refusals, {reads} reads");
     // Every escape `COPY` reads, octal and hex among them, reads as its byte.
-    let plan = comparison_for("smallint[]", None, &types, &[]);
+    let plan = comparison_for("smallint[]", None, &types, Collations::default());
     for (field, refused) in [
         (&b"{1,\\0627}"[..], false),
         (b"{1,\\x32}", false),
@@ -497,7 +497,7 @@ fn a_walked_check_refuses_what_the_keys_refused() {
 /// `jsonb`, against the document `parse_jsonb` reads.
 #[test]
 fn a_walked_scalar_is_refused_as_its_text_is() {
-    let bytea = comparison_for("bytea", None, &[], &[]);
+    let bytea = comparison_for("bytea", None, &[], Collations::default());
     for text in [
         "\\x",
         "\\xdead",
@@ -524,7 +524,7 @@ fn a_walked_scalar_is_refused_as_its_text_is() {
         assert_eq!(walked_in_runs(&bytea, &escaped), refused, "bytea {text:?}");
     }
     for (declared, length) in [("character varying(3)", 3), ("character(2)", 2)] {
-        let plan = comparison_for(declared, None, &[], &[]);
+        let plan = comparison_for(declared, None, &[], Collations::default());
         for text in ["", "abc", "abcd", "ab  ", "abc ", "éé", "ééé", "éééé", "a\tb", "ab\nc\n"]
         {
             let refused = char_typmod_refuses(text, length);
@@ -532,8 +532,10 @@ fn a_walked_scalar_is_refused_as_its_text_is() {
             assert_eq!(walked_in_runs(&plan, &escaped), refused, "{declared} {text:?}");
         }
     }
-    let (json, jsonb) =
-        (comparison_for("json", None, &[], &[]), comparison_for("jsonb", None, &[], &[]));
+    let (json, jsonb) = (
+        comparison_for("json", None, &[], Collations::default()),
+        comparison_for("jsonb", None, &[], Collations::default()),
+    );
     for text in [
         "1",
         "-0",
@@ -638,9 +640,9 @@ fn a_refusal_in_a_whitespace_run_stands_only_where_it_is_interior() {
             },
         },
     ];
-    let json = comparison_for("json[]", None, &types, &[]);
-    let nn = comparison_for("public.nn[]", None, &types, &[]);
-    let pair = comparison_for("public.pair[]", None, &types, &[]);
+    let json = comparison_for("json[]", None, &types, Collations::default());
+    let nn = comparison_for("public.nn[]", None, &types, Collations::default());
+    let pair = comparison_for("public.pair[]", None, &types, Collations::default());
     for (plan, text, refused) in [
         (&json, "{1\u{b}}", false),
         (&json, "{1 \u{c}\t,2\u{b}}", false),

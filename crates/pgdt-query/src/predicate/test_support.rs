@@ -9,7 +9,7 @@ use super::resolve::{
 use super::truths::TruthSet;
 use super::*;
 use crate::batch::RowsOf;
-use pgdt_codec::compare::comparison_for;
+use pgdt_codec::compare::{Collations, comparison_for};
 use pgdt_codec::compare::{CompareKind, ComparisonPlan, ComparisonSemantics};
 use pgdt_codec::internal::{Equality, Spellings, column_of, scalar_read, schema_of};
 use pgdt_codec::pgtype::NestedPlan;
@@ -114,7 +114,7 @@ impl Column {
             data_type,
             resolution: ColumnResolution::Mapped,
             plan: NestedPlan::Scalar,
-            comparison: comparison_for(declared, None, &test_types(), &[]),
+            comparison: comparison_for(declared, None, &test_types(), Collations::default()),
         }
     }
 
@@ -133,7 +133,7 @@ impl Column {
             data_type,
             resolution: ColumnResolution::Mapped,
             plan,
-            comparison: comparison_for(declared, None, types, &[]),
+            comparison: comparison_for(declared, None, types, Collations::default()),
         }
     }
 

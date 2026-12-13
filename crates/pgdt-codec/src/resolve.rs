@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use arrow_schema::{DataType, Field, FieldRef, Schema, SchemaRef};
 
-use crate::compare::{CompareKind, ComparisonPlan, ComparisonSemantics, comparison_for};
+use crate::compare::{
+    Collations, CompareKind, ComparisonPlan, ComparisonSemantics, comparison_for,
+};
 use crate::declared::domain_not_null;
 use crate::pgtype::{NestedPlan, TypeOutcome, resolve_declared_type, with_extension};
 use pgdt_model::{ArrayShape, DumpMetadata, Finding, PG_ARRAY_MAX_DIMS, Severity};
@@ -517,10 +519,10 @@ pub fn resolve_columns(
                 let types = &db.unwrap().types;
                 let refused = ComparisonPlan::Refused;
                 // Asked per column rather than per declared type: the column's
-                // own `COLLATE` clause is half the question, and the dump's
-                // `CREATE COLLATION` list says whether it is deterministic
-                // (I42).
-                let collations = &db.unwrap().collations;
+                // own `COLLATE` clause is half the question, and what the dump
+                // states of the collation it names, or of the database's, the
+                // other (I42, I32).
+                let collations = Collations::of(db.unwrap());
                 let comparison =
                     || comparison_for(ty, column.collation.as_deref(), types, collations);
                 match resolve_declared_type(ty, types) {

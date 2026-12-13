@@ -92,9 +92,10 @@ than reading as a phase nobody has sliced.
   file in hand, the fix being to model the path. Detail:
   `crates/pgdt-codec/src/compare.rs`.
 
-- **KD7** — a column that *states* a collation this build does not implement is
-  compared bytewise, so the row set is not the server's: under `<`/`>` always,
-  and under `=`/`!=` where the dump declares it `deterministic = false` (I42);
+- **KD7** — a column whose collation the dump *states*, by its clause or as its
+  database's, and this build does not implement is compared bytewise, so the row
+  set is not the server's: under `<`/`>` always, and under `=`/`!=` where the dump
+  declares it `deterministic = false` (I42);
   the fix is a comparison per named collation, up to a provider version. **(c)
   unowned**; promoted by [`../design/roadmap.md`](../design/roadmap.md)'s
   Future item "collation-aware comparison", intent without a phase. Detail:
@@ -207,14 +208,6 @@ than reading as a phase nobody has sliced.
   choose, decides a scan's speed, and whether a long line it would read alone
   is refused. **(c) unowned**; promoted by a measured join
   of two pgdump tables slowed by it. Detail: `crates/datafusion-pgdump/src/budget.rs`.
-
-- **KD40** — a `--create` dump states its database's collation, as `pg_dumpall`
-  does of each it creates (I32), and nothing reads it: every column of a type taking the
-  database's collation with no `COLLATE` clause still warns that the dump does not record its collation, so a `C`
-  database's columns warn where they agree with the server, and another
-  collation's are announced as a possibility rather than a fact. **(b) owned by
-  P41**, slice `41.5`, every archive stating one. Detail:
-  `crates/pgdt-codec/src/compare.rs`.
 
 - **KD53** — a dynamic filter's cut at the first poll is not made where it
   would put two blocks in one sub-stream that nothing proves in a declared

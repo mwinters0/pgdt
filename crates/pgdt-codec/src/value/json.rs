@@ -111,8 +111,8 @@ impl Jsonb {
     ///
     /// A string, a leaf or a key, is where this stops being PostgreSQL's
     /// answer: `compareJsonbScalarValue` orders it by `varstr_cmp` under the
-    /// database's collation, which a plain dump does not record (I32), and
-    /// `ComparisonDivergence::JsonbStringCollation` announces that.
+    /// database's collation, and `ComparisonDivergence::JsonbStringCollation`
+    /// announces that wherever the dump states no bytewise one (I32).
     pub(crate) fn cmp(&self, other: &Self) -> Ordering {
         if self.rank() != other.rank() {
             return self.rank().cmp(&other.rank());

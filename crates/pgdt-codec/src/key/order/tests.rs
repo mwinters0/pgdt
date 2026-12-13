@@ -617,7 +617,7 @@ mod oracle {
     use pgdt_io::LocalFileSource;
     use pgdt_model::TypeDef;
 
-    use crate::compare::{CompareKind, ComparisonPlan, comparison_for};
+    use crate::compare::{Collations, CompareKind, ComparisonPlan, comparison_for};
     use crate::key::order::{OrderKey, compare_keys, compare_keys_stored, order_key};
 
     fn fixture(major: u32, rest: &str) -> PathBuf {
@@ -704,7 +704,7 @@ mod oracle {
             }
             for (declared, values) in outputs {
                 let ComparisonPlan::Compared { kind, .. } =
-                    comparison_for(&declared, None, &types, &[])
+                    comparison_for(&declared, None, &types, Collations::default())
                 else {
                     continue;
                 };
@@ -753,7 +753,7 @@ mod oracle {
 
     /// The persisted format version and the ordering digest it was pinned
     /// beside, re-pinned together (`golden_order_is_pinned_to_the_format_version`).
-    const GOLDEN_ORDER: (u32, u64) = (118, 18_361_034_400_210_632_537);
+    const GOLDEN_ORDER: (u32, u64) = (119, 18_361_034_400_210_632_537);
 
     /// **Every committed oracle value, sorted under its declared type's
     /// comparison kind and under each kind a set of its bounds is stored
@@ -791,7 +791,7 @@ mod oracle {
                 }
             }
             for (declared, values) in outputs {
-                let plan = comparison_for(&declared, None, &types, &[]);
+                let plan = comparison_for(&declared, None, &types, Collations::default());
                 let ComparisonPlan::Compared { kind, .. } = &plan else {
                     continue;
                 };

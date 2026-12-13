@@ -39,27 +39,33 @@ COLLATION_KEYS = [arm.key for arm in orr.COLLATION_ARMS]
 #: bound, not in `comparison_for` itself — and one built-in arm that branches on
 #: the column's collation where the other does not.
 REGISTER_RS = """
+fn on_database_collation(database: Option<&DatabaseCollation>) -> ComparisonPlan {
+    if database.is_some_and(database_is_bytewise) {
+        return ComparisonPlan::agrees(CompareKind::Text);
+    }
+    ComparisonPlan::text_diverging(ComparisonDivergence::UnknownCollation)
+}
+
 fn collated_text(
     collation: Option<&str>,
     type_default: TypeCollation,
-    collations: &[CollationDef],
+    collations: Collations<'_>,
 ) -> ComparisonPlan {
-    if collation.is_some_and(|reference| states_non_deterministic(reference, collations)) {
+    let Some(reference) = collation else {
+        return match type_default {
+            TypeCollation::Bytewise => ComparisonPlan::agrees(CompareKind::Text),
+            TypeCollation::Database => on_database_collation(collations.database),
+        };
+    };
+    if states_non_deterministic(reference, collations.declared) {
         return ComparisonPlan::text_diverging(
             ComparisonDivergence::NonDeterministicCollation,
         );
     }
-    let bytewise = match collation {
-        Some(reference) => collation_is_bytewise(reference),
-        None => type_default == TypeCollation::Bytewise,
-    };
-    if bytewise {
+    if collation_is_bytewise(reference) {
         return ComparisonPlan::agrees(CompareKind::Text);
     }
-    ComparisonPlan::text_diverging(match collation {
-        Some(_) => ComparisonDivergence::NonBytewiseCollation,
-        None => ComparisonDivergence::UnknownCollation,
-    })
+    ComparisonPlan::text_diverging(ComparisonDivergence::NonBytewiseCollation)
 }
 
 fn builtin_scalar(base: &str, typmod: Option<&str>) -> Option<(DataType, ComparisonPlan)> {
@@ -233,7 +239,7 @@ class ParsingTheRegister(unittest.TestCase):
 
     def test_a_missing_collated_text_anchor_is_a_problem(self):
         parsed = self.parse(
-            REGISTER_RS.replace("type_default == TypeCollation::Bytewise", "false")
+            REGISTER_RS.replace("TypeCollation::Bytewise =>", "_ =>")
         )
         self.assertTrue(any("TypeCollation::Bytewise" in p for p in parsed.problems))
 
@@ -437,7 +443,14 @@ class Reconciling(unittest.TestCase):
         # avoid. So it is named with its reason and does not fail the check.
         found = orr.reconcile(self.register_path, self.schema_path, self.fixtures("t"))
         exempt = [arm.key for arm in found.exempt]
-        self.assertEqual(exempt, ["collation/non-deterministic"])
+        self.assertEqual(
+            exempt,
+            [
+                "collation/database-bytewise",
+                "collation/database-other",
+                "collation/non-deterministic",
+            ],
+        )
         self.assertNotIn("collation/non-deterministic", [a.key for a in found.uncovered])
         out = io.StringIO()
         orr.report(found, out=out)

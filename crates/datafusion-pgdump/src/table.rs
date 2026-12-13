@@ -20,7 +20,7 @@ use crate::dump::PgDump;
 use crate::error::{Error, Refusal};
 use crate::exec::{PgDumpExec, Replay, ScanMetrics, StaticFilter};
 use crate::filter::translate;
-use crate::report::{BudgetedPlanNote, Reporting, UncollatedColumns};
+use crate::report::{BudgetedPlanNote, Reporting, Uncollated};
 use crate::settings::PgDumpSettings;
 use crate::statistics::{output_orderings, scanned, table_statistics};
 
@@ -64,13 +64,13 @@ impl PgDumpTable {
     /// spells either. Built, its findings
     /// go to `reporting`: how each column resolved, and how each column's
     /// comparison in DataFusion's semantics diverges from PostgreSQL's, bar
-    /// the columns no collation is recorded for, which are counted into
-    /// `uncollated` for the registration to report once.
+    /// the columns on their database's collation, which are counted into
+    /// `uncollated` for the registration to report together.
     pub(crate) fn build(
         dump: Arc<PgDump>,
         table: Table,
         reporting: Reporting,
-        uncollated: &mut UncollatedColumns,
+        uncollated: &mut Uncollated,
     ) -> Result<Self, Error> {
         let options = query_options(&dump);
         let resolved = table.schema(&options).map_err(|refused| match refused {
@@ -138,8 +138,8 @@ impl PgDump {
     /// **`sink` hears its findings now, and every scan's plan notes from
     /// then on**, each about `subject`, the name SQL reaches the table by:
     /// how each column resolved, how each column's comparison in DataFusion's
-    /// semantics diverges from PostgreSQL's, the columns no collation is
-    /// recorded for last, as one [`UncollatedColumns`] finding; then what the
+    /// semantics diverges from PostgreSQL's, the columns on their database's
+    /// collation last, as one [`UncollatedColumns`](crate::UncollatedColumns) finding; then what the
     /// memory budget declined and what statistics let a scan skip, settled
     /// when the scan is planned, one quoting a budget wrapped in a
     /// [`BudgetedPlanNote`].
@@ -154,7 +154,7 @@ impl PgDump {
             let refused = Refusal::Table(format!("{} holds no table `{selector}`", self.origin()));
             return Err(spelled(refused.into()));
         };
-        let mut uncollated = UncollatedColumns::of(subject);
+        let mut uncollated = Uncollated::of(subject);
         let reporting = Reporting { subject: subject.to_string(), sink: Arc::clone(&sink) };
         let built = PgDumpTable::build(Arc::clone(self), table, reporting, &mut uncollated)
             .map_err(spelled)?;

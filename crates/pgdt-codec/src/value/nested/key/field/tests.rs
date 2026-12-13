@@ -8,7 +8,7 @@ use pgdt_core::escape_field;
 use pgdt_model::{ColumnDef, TypeDef, TypeKind};
 
 use super::*;
-use crate::compare::{ComparisonPlan, comparison_for};
+use crate::compare::{Collations, ComparisonPlan, comparison_for};
 
 fn types() -> Vec<TypeDef> {
     let composite = |name: &str, fields: Vec<ColumnDef>| TypeDef {
@@ -35,7 +35,7 @@ fn types() -> Vec<TypeDef> {
 }
 
 fn plan(declared: &str) -> NestedCompare {
-    match comparison_for(declared, None, &types(), &[]) {
+    match comparison_for(declared, None, &types(), Collations::default()) {
         ComparisonPlan::Nested(tree) => tree,
         other => panic!("{declared} is no nested plan: {other:?}"),
     }

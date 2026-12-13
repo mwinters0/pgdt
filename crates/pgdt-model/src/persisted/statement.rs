@@ -6,16 +6,25 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::catalog::{CollationDef, TableDef, TableReference, TypeKind};
+use super::catalog::{CollationDef, DatabaseCollation, TableDef, TableReference, TypeKind};
 
 /// **A parsed statement the schema is folded from**, apart from what tiles a
 /// file ([`SpanBody`](crate::SpanBody)), which holds one as a kind of span
 /// (`docs/design/decisions.md`, "D300"). `pgdt_dump::dump_metadata_from_spans`
 /// folds those before a database's first data into its
-/// [`DatabaseMetadata`](crate::DatabaseMetadata); one after it is a span of the
-/// map alone.
+/// [`DatabaseMetadata`](crate::DatabaseMetadata), the `CREATE DATABASE` a plain
+/// dump writes ahead of the `\connect` opening the database among them; one after
+/// that data is a span of the map alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SchemaStatement {
+    /// A `CREATE DATABASE`, which a plain dump holds under `--create` and a
+    /// `pg_dumpall` writes for each database it creates (I32): read for the
+    /// collation it gives the database, `None` where its options name none or a
+    /// provider this build does not know.
+    Database {
+        name: String,
+        collation: Option<DatabaseCollation>,
+    },
     Table {
         name: String,
         definition: TableDef,

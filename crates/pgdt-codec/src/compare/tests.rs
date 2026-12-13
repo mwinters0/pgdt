@@ -69,7 +69,10 @@ fn the_register_answers_every_builtin_scalar() {
         ("json", text()),
         // `jsonb` is ordered structurally and diverges only where a
         // string leaf decides, which is the database's collation (I41).
-        ("jsonb", ComparisonPlan::diverging(K::Jsonb, ComparisonDivergence::JsonbStringCollation)),
+        (
+            "jsonb",
+            ComparisonPlan::diverging(K::Jsonb, ComparisonDivergence::JsonbStringCollation(None)),
+        ),
         // `cidr` differs from `inet` only in refusing a literal with a
         // bit set below its netmask, and `macaddr8` from `macaddr` only
         // in its width — both carried, the declared name being gone.
@@ -78,13 +81,20 @@ fn the_register_answers_every_builtin_scalar() {
         ("macaddr", agrees(K::MacAddr { octets: 6 })),
         ("macaddr8", agrees(K::MacAddr { octets: 8 })),
     ] {
-        assert_eq!(comparison_for(declared, None, &[], &[]), expected, "{declared}");
+        assert_eq!(
+            comparison_for(declared, None, &[], Collations::default()),
+            expected,
+            "{declared}"
+        );
     }
     // A declared type this build maps to nothing has no comparison
     // either — one walk of the same string answers both.
-    assert_eq!(comparison_for("money", None, &[], &[]), ComparisonPlan::Refused);
+    assert_eq!(comparison_for("money", None, &[], Collations::default()), ComparisonPlan::Refused);
     // A keyword is a keyword on both walks (I5).
-    assert_eq!(comparison_for("INTEGER", None, &[], &[]), agrees(K::Int { bytes: 4 }));
+    assert_eq!(
+        comparison_for("INTEGER", None, &[], Collations::default()),
+        agrees(K::Int { bytes: 4 })
+    );
 }
 
 /// Six unrelated declared types reach the same text columns — five as
@@ -98,7 +108,7 @@ fn the_register_tells_apart_types_that_share_one_arrow_type() {
     let labels = ["sad".to_string(), "ok".to_string()];
     let types = [ty("public.mood", TypeKind::Enum { labels: labels.to_vec(), exact: true })];
     assert_eq!(
-        comparison_for("public.mood", None, &types, &[]),
+        comparison_for("public.mood", None, &types, Collations::default()),
         ComparisonPlan::agrees(CompareKind::Enum {
             name: "public.mood".into(),
             labels: labels.iter().cloned().collect(),
@@ -106,24 +116,27 @@ fn the_register_tells_apart_types_that_share_one_arrow_type() {
         }),
     );
     assert_eq!(
-        comparison_for("numeric", None, &[], &[]),
+        comparison_for("numeric", None, &[], Collations::default()),
         ComparisonPlan::agrees(CompareKind::Numeric { infinities: true, typmod: None }),
     );
     assert_eq!(
-        comparison_for("inet", None, &[], &[]),
+        comparison_for("inet", None, &[], Collations::default()),
         ComparisonPlan::agrees(CompareKind::Network { cidr: false }),
     );
-    assert_eq!(comparison_for("json", None, &[], &[]), ComparisonPlan::AS_TEXT);
+    assert_eq!(comparison_for("json", None, &[], Collations::default()), ComparisonPlan::AS_TEXT);
     // `jsonb` shares the Arrow type and neither the comparison nor the
     // verdict: it is a container walk that diverges only at a string.
     assert_eq!(
-        comparison_for("jsonb", None, &[], &[]),
-        ComparisonPlan::diverging(CompareKind::Jsonb, ComparisonDivergence::JsonbStringCollation),
+        comparison_for("jsonb", None, &[], Collations::default()),
+        ComparisonPlan::diverging(
+            CompareKind::Jsonb,
+            ComparisonDivergence::JsonbStringCollation(None)
+        ),
     );
     // `text` is the last, and it does not share `AS_TEXT` with them:
     // reading the collation is what tells them apart.
     assert_eq!(
-        comparison_for("text", None, &[], &[]),
+        comparison_for("text", None, &[], Collations::default()),
         ComparisonPlan::diverging(
             CompareKind::Text { length: None, varying: false },
             ComparisonDivergence::UnknownCollation
@@ -132,7 +145,10 @@ fn the_register_tells_apart_types_that_share_one_arrow_type() {
     // An enum with no labels resolves to no Arrow type at all, so no
     // column of it is ever asked how it compares.
     let empty = [ty("public.empty", TypeKind::Enum { labels: vec![], exact: true })];
-    assert_eq!(comparison_for("public.empty", None, &empty, &[]), ComparisonPlan::Refused);
+    assert_eq!(
+        comparison_for("public.empty", None, &empty, Collations::default()),
+        ComparisonPlan::Refused
+    );
 }
 
 /// **A scalar column is bounded in every semantics whose order over its
@@ -157,14 +173,14 @@ fn a_column_is_bounded_in_each_semantics_whose_order_is_exact() {
     for divergence in [AsText, UnknownCollation, NonBytewiseCollation, NonDeterministicCollation] {
         let plan = ComparisonPlan::diverging(
             CompareKind::Text { length: None, varying: false },
-            divergence,
+            divergence.clone(),
         );
         assert_eq!(read(&plan), ([text(), None], None, Some(P)), "{divergence:?}");
     }
     for (kind, divergence) in [
         (CompareKind::PaddedText { length: None }, UnknownCollation),
         (CompareKind::PaddedText { length: None }, NonBytewiseCollation),
-        (CompareKind::Jsonb, JsonbStringCollation),
+        (CompareKind::Jsonb, JsonbStringCollation(None)),
     ] {
         let plan = ComparisonPlan::diverging(kind.clone(), divergence);
         assert_eq!(read(&plan), ([text(), None], None, Some(P)), "{kind:?}");
@@ -333,7 +349,7 @@ fn a_text_column_is_judged_by_the_collation_it_states() {
         ("json", Some("pg_catalog.\"C\""), ComparisonPlan::AS_TEXT),
     ] {
         assert_eq!(
-            comparison_for(declared, collation, &[], &[]),
+            comparison_for(declared, collation, &[], Collations::default()),
             expected,
             "{declared} {collation:?}"
         );
@@ -351,34 +367,54 @@ fn a_collation_the_dump_declares_non_deterministic_diverges_under_equality_too()
     use CompareKind as K;
     let coll =
         |name: &str, deterministic: bool| CollationDef { name: name.to_string(), deterministic };
-    let nd = ComparisonDivergence::NonDeterministicCollation;
-    let named = ComparisonDivergence::NonBytewiseCollation;
+    let nd = || ComparisonDivergence::NonDeterministicCollation;
+    let named = || ComparisonDivergence::NonBytewiseCollation;
 
     // Nothing declared: the clause is read off its name alone.
     assert_eq!(
-        comparison_for("text", Some("public.icu_ci"), &[], &[]),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named)
+        comparison_for("text", Some("public.icu_ci"), &[], Collations::default()),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named())
     );
     // Declared deterministic moves nothing either.
     assert_eq!(
-        comparison_for("text", Some("public.icu_ci"), &[], &[coll("public.icu_ci", true)]),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named)
+        comparison_for(
+            "text",
+            Some("public.icu_ci"),
+            &[],
+            Collations { declared: &[coll("public.icu_ci", true)], ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named())
     );
     // Declared non-deterministic: same comparison, stronger verdict.
     let declared = [coll("public.other", true), coll("public.icu_ci", false)];
     assert_eq!(
-        comparison_for("text", Some("public.icu_ci"), &[], &declared),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd)
+        comparison_for(
+            "text",
+            Some("public.icu_ci"),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd())
     );
     // `character(n)` and `character varying` reach the same branch, and
     // `character(n)` keeps its own trim (I38).
     assert_eq!(
-        comparison_for("character(10)", Some("public.icu_ci"), &[], &declared),
-        ComparisonPlan::diverging(K::PaddedText { length: Some(10) }, nd)
+        comparison_for(
+            "character(10)",
+            Some("public.icu_ci"),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::PaddedText { length: Some(10) }, nd())
     );
     assert_eq!(
-        comparison_for("character varying(10)", Some("public.icu_ci"), &[], &declared),
-        ComparisonPlan::diverging(K::Text { length: Some(10), varying: true }, nd)
+        comparison_for(
+            "character varying(10)",
+            Some("public.icu_ci"),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: Some(10), varying: true }, nd())
     );
     // A domain's own clause is the column's default, so it reaches the
     // branch the same way a column-level clause does.
@@ -392,52 +428,105 @@ fn a_collation_the_dump_declares_non_deterministic_diverges_under_equality_too()
         },
     )];
     assert_eq!(
-        comparison_for("public.dom_nd", None, &types, &declared),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd)
+        comparison_for(
+            "public.dom_nd",
+            None,
+            &types,
+            Collations { declared: &declared, ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd())
     );
     // A column of a *different* collation is untouched by the entry.
     assert_eq!(
-        comparison_for("text", Some("public.other"), &[], &declared),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named)
+        comparison_for(
+            "text",
+            Some("public.other"),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named())
     );
     // A non-collatable type carries no clause and so never reaches it.
     assert_eq!(
-        comparison_for("integer", Some("public.icu_ci"), &[], &declared),
+        comparison_for(
+            "integer",
+            Some("public.icu_ci"),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
         ComparisonPlan::agrees(K::Int { bytes: 4 })
     );
     // Quoting is not textual: the two spellings come from different
     // `pg_dump` paths and either may quote what the other leaves bare.
     assert_eq!(
-        comparison_for("text", Some("public.\"icu_ci\""), &[], &[coll("\"public\".icu_ci", false)]),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd)
+        comparison_for(
+            "text",
+            Some("public.\"icu_ci\""),
+            &[],
+            Collations { declared: &[coll("\"public\".icu_ci", false)], ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd())
     );
     // An unqualified reference matches on the name alone — the
     // announcing direction, since a file's search path is not read.
     assert_eq!(
-        comparison_for("text", Some("icu_ci"), &[], &declared),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd)
+        comparison_for(
+            "text",
+            Some("icu_ci"),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd())
     );
     // ... but a *qualified* reference must agree on the schema.
     assert_eq!(
-        comparison_for("text", Some("elsewhere.icu_ci"), &[], &declared),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named)
+        comparison_for(
+            "text",
+            Some("elsewhere.icu_ci"),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named())
     );
     // An unqualified `"C"` is the built-in unless the dump declares one of
     // that name, which a path naming `pg_catalog` after it puts first (`KD48`):
     // then it is the weaker verdict, and never both branches at once.
     let c = ComparisonPlan::agrees(K::Text { length: None, varying: false });
-    assert_eq!(comparison_for("text", Some("\"C\""), &[], &declared), c);
     assert_eq!(
-        comparison_for("text", Some("pg_catalog.\"C\""), &[], &[coll("public.\"C\"", true)]),
+        comparison_for(
+            "text",
+            Some("\"C\""),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
         c
     );
     assert_eq!(
-        comparison_for("text", Some("\"C\""), &[], &[coll("public.\"C\"", true)]),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named)
+        comparison_for(
+            "text",
+            Some("pg_catalog.\"C\""),
+            &[],
+            Collations { declared: &[coll("public.\"C\"", true)], ..Collations::default() }
+        ),
+        c
     );
     assert_eq!(
-        comparison_for("text", Some("\"POSIX\""), &[], &[coll("public.\"POSIX\"", false)]),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd)
+        comparison_for(
+            "text",
+            Some("\"C\""),
+            &[],
+            Collations { declared: &[coll("public.\"C\"", true)], ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named())
+    );
+    assert_eq!(
+        comparison_for(
+            "text",
+            Some("\"POSIX\""),
+            &[],
+            Collations { declared: &[coll("public.\"POSIX\"", false)], ..Collations::default() }
+        ),
+        ComparisonPlan::diverging(K::Text { length: None, varying: false }, nd())
     );
 }
 
@@ -449,7 +538,8 @@ fn only_the_non_deterministic_collation_reaches_equality() {
     for divergence in [D::AsText, D::UnmodelledType, D::NonDeterministicCollation] {
         assert!(divergence.affects_equality(), "{divergence:?}");
     }
-    for divergence in [D::UnknownCollation, D::NonBytewiseCollation, D::JsonbStringCollation] {
+    for divergence in [D::UnknownCollation, D::NonBytewiseCollation, D::JsonbStringCollation(None)]
+    {
         assert!(!divergence.affects_equality(), "{divergence:?}");
     }
 }
@@ -486,17 +576,25 @@ fn a_domain_s_collation_is_the_column_s_default_and_the_column_may_override() {
         )
     };
 
-    assert_eq!(comparison_for("public.dom_c", None, &types, &[]), agrees_text());
-    assert_eq!(comparison_for("public.dom_plain", None, &types, &[]), unknown());
+    assert_eq!(comparison_for("public.dom_c", None, &types, Collations::default()), agrees_text());
+    assert_eq!(comparison_for("public.dom_plain", None, &types, Collations::default()), unknown());
     // Through a chain, like every other domain answer.
-    assert_eq!(comparison_for("public.dom_over_c", None, &types, &[]), agrees_text());
+    assert_eq!(
+        comparison_for("public.dom_over_c", None, &types, Collations::default()),
+        agrees_text()
+    );
     // The column's clause wins over the domain's, both ways round.
     assert_eq!(
-        comparison_for("public.dom_c", Some("pg_catalog.\"en_US.utf8\""), &types, &[]),
+        comparison_for(
+            "public.dom_c",
+            Some("pg_catalog.\"en_US.utf8\""),
+            &types,
+            Collations::default()
+        ),
         named()
     );
     assert_eq!(
-        comparison_for("public.dom_plain", Some("pg_catalog.\"C\""), &types, &[]),
+        comparison_for("public.dom_plain", Some("pg_catalog.\"C\""), &types, Collations::default()),
         agrees_text()
     );
 }
@@ -514,15 +612,15 @@ fn a_domain_compares_as_the_type_it_bottoms_out_at() {
         ty("public.dmoney", TypeKind::domain("money")),
     ];
     assert_eq!(
-        comparison_for("public.d1", None, &types, &[]),
+        comparison_for("public.d1", None, &types, Collations::default()),
         agrees(CompareKind::Int { bytes: 4 })
     );
     assert_eq!(
-        comparison_for("public.d2", None, &types, &[]),
+        comparison_for("public.d2", None, &types, Collations::default()),
         agrees(CompareKind::Int { bytes: 4 })
     );
     assert_eq!(
-        comparison_for("public.dtext", None, &types, &[]),
+        comparison_for("public.dtext", None, &types, Collations::default()),
         ComparisonPlan::diverging(
             CompareKind::Text { length: None, varying: false },
             ComparisonDivergence::UnknownCollation
@@ -531,7 +629,7 @@ fn a_domain_compares_as_the_type_it_bottoms_out_at() {
     // A domain over a nested type is that type's nested comparison,
     // through the same recursion.
     assert_eq!(
-        comparison_for("public.darr", None, &types, &[]),
+        comparison_for("public.darr", None, &types, Collations::default()),
         ComparisonPlan::Nested(NestedCompare::Array {
             declared: "integer[]".to_string(),
             element: Box::new(Position::nullable(NestedCompare::Leaf {
@@ -542,7 +640,10 @@ fn a_domain_compares_as_the_type_it_bottoms_out_at() {
         }),
     );
     // A domain over something with no order here has none either.
-    assert_eq!(comparison_for("public.dmoney", None, &types, &[]), ComparisonPlan::Refused);
+    assert_eq!(
+        comparison_for("public.dmoney", None, &types, Collations::default()),
+        ComparisonPlan::Refused
+    );
 }
 
 /// A domain over an enum carries the enum's labels, through any chain —
@@ -567,9 +668,18 @@ fn a_domain_over_an_enum_compares_by_that_enum_s_declaration_order() {
         labels: labels.iter().cloned().collect(),
         exact: true,
     });
-    assert_eq!(comparison_for("public.moodish", None, &types, &[]), by_declaration);
-    assert_eq!(comparison_for("public.moodisher", None, &types, &[]), by_declaration);
-    assert_eq!(comparison_for("public.nothingish", None, &types, &[]), ComparisonPlan::Refused);
+    assert_eq!(
+        comparison_for("public.moodish", None, &types, Collations::default()),
+        by_declaration
+    );
+    assert_eq!(
+        comparison_for("public.moodisher", None, &types, Collations::default()),
+        by_declaration
+    );
+    assert_eq!(
+        comparison_for("public.nothingish", None, &types, Collations::default()),
+        ComparisonPlan::Refused
+    );
 }
 
 /// Every nested shape the register compares, as one statement: an array,
@@ -607,7 +717,7 @@ fn every_container_kind_compares_structurally() {
     };
     for declared in ["integer[]", "integer ARRAY"] {
         assert_eq!(
-            comparison_for(declared, None, &types, &[]),
+            comparison_for(declared, None, &types, Collations::default()),
             ComparisonPlan::Nested(array(declared, int_leaf())),
             "{declared}"
         );
@@ -615,7 +725,7 @@ fn every_container_kind_compares_structurally() {
     // The element carries the column's own clause, because an array type
     // is not collatable and the clause is about its elements (I37).
     assert_eq!(
-        comparison_for("text[]", None, &types, &[]),
+        comparison_for("text[]", None, &types, Collations::default()),
         ComparisonPlan::Nested(array(
             "text[]",
             NestedCompare::Leaf {
@@ -626,7 +736,7 @@ fn every_container_kind_compares_structurally() {
         )),
     );
     assert_eq!(
-        comparison_for("text[]", Some("pg_catalog.\"C\""), &types, &[]),
+        comparison_for("text[]", Some("pg_catalog.\"C\""), &types, Collations::default()),
         ComparisonPlan::Nested(array(
             "text[]",
             NestedCompare::Leaf {
@@ -642,19 +752,19 @@ fn every_container_kind_compares_structurally() {
             fields: vec![("x".to_string(), Position::nullable(int_leaf()))],
         })
     };
-    assert_eq!(comparison_for("public.point2d", None, &types, &[]), point2d());
+    assert_eq!(comparison_for("public.point2d", None, &types, Collations::default()), point2d());
     // Nesting composes with no special case: an array of composites is
     // the composite's own answer one level down.
     let ComparisonPlan::Nested(record) = point2d() else { unreachable!() };
     assert_eq!(
-        comparison_for("public.point2d[]", None, &types, &[]),
+        comparison_for("public.point2d[]", None, &types, Collations::default()),
         ComparisonPlan::Nested(array("public.point2d[]", record)),
     );
     // A user-defined range and the companion multirange `pg_dump` writes
     // no `CREATE TYPE` for (I10) reach the same bound through two
     // different lookups, and neither canonicalizes.
     assert_eq!(
-        comparison_for("public.myrange", None, &types, &[]),
+        comparison_for("public.myrange", None, &types, Collations::default()),
         ComparisonPlan::Nested(NestedCompare::Range {
             declared: "public.myrange".to_string(),
             bound: Box::new(int_leaf()),
@@ -662,7 +772,7 @@ fn every_container_kind_compares_structurally() {
         }),
     );
     assert_eq!(
-        comparison_for("public.myrange_multi", None, &types, &[]),
+        comparison_for("public.myrange_multi", None, &types, Collations::default()),
         ComparisonPlan::Nested(NestedCompare::Multirange {
             declared: "public.myrange_multi".to_string(),
             bound: Box::new(int_leaf()),
@@ -673,7 +783,7 @@ fn every_container_kind_compares_structurally() {
     // and its canonicalization come off the hardcoded table — `discrete`
     // is a fact about the range type, so two ranges over `integer` differ.
     assert_eq!(
-        comparison_for("int4range", None, &types, &[]),
+        comparison_for("int4range", None, &types, Collations::default()),
         ComparisonPlan::Nested(NestedCompare::Range {
             declared: "int4range".to_string(),
             bound: Box::new(int_leaf()),
@@ -681,7 +791,7 @@ fn every_container_kind_compares_structurally() {
         }),
     );
     assert_eq!(
-        comparison_for("int4multirange", None, &types, &[]),
+        comparison_for("int4multirange", None, &types, Collations::default()),
         ComparisonPlan::Nested(NestedCompare::Multirange {
             declared: "int4multirange".to_string(),
             bound: Box::new(int_leaf()),
@@ -689,15 +799,15 @@ fn every_container_kind_compares_structurally() {
         }),
     );
     assert!(matches!(
-        comparison_for("numrange", None, &types, &[]),
+        comparison_for("numrange", None, &types, Collations::default()),
         ComparisonPlan::Nested(NestedCompare::Range { discrete: None, .. })
     ));
     // A domain over a range is the range's own answer, through the same
     // recursion every domain takes.
     let rangedom = [types[1].clone(), ty("public.rangedom", TypeKind::domain("public.myrange"))];
     assert_eq!(
-        comparison_for("public.rangedom", None, &rangedom, &[]),
-        comparison_for("public.myrange", None, &types, &[]),
+        comparison_for("public.rangedom", None, &rangedom, Collations::default()),
+        comparison_for("public.myrange", None, &types, Collations::default()),
     );
     // A range whose DDL stated no subtype has no bound type to name a
     // refusal after, so the column is refused outright.
@@ -711,12 +821,12 @@ fn every_container_kind_compares_structurally() {
         },
     )];
     assert_eq!(
-        comparison_for("public.opaquerange", None, &subtypeless, &[]),
+        comparison_for("public.opaquerange", None, &subtypeless, Collations::default()),
         ComparisonPlan::Refused,
     );
     for declared in ["public.gtype", "public.forward", "public.nosuchtype"] {
         assert_eq!(
-            comparison_for(declared, None, &types, &[]),
+            comparison_for(declared, None, &types, Collations::default()),
             ComparisonPlan::Refused,
             "{declared}"
         );
@@ -774,7 +884,11 @@ fn a_range_declaring_a_canonical_function_answers_no_operator() {
         "public.canondom",
         "public.canondom[]",
     ] {
-        assert_eq!(comparison_for(declared, None, &types, &[]), unanswerable(), "{declared}");
+        assert_eq!(
+            comparison_for(declared, None, &types, Collations::default()),
+            unanswerable(),
+            "{declared}"
+        );
     }
     // Not an order, which is what the four ordering operators ask, and
     // not a `Refused` either, which is what lets `=` be refused with it.
@@ -793,8 +907,8 @@ fn a_range_declaring_a_canonical_function_answers_no_operator() {
         types[1].clone(),
         types[2].clone(),
     ];
-    assert!(comparison_for("public.canonrange", None, &plain, &[]).orders());
-    assert!(comparison_for("public.holder[]", None, &plain, &[]).orders());
+    assert!(comparison_for("public.canonrange", None, &plain, Collations::default()).orders());
+    assert!(comparison_for("public.holder[]", None, &plain, Collations::default()).orders());
 }
 
 /// A range type's own `collation` parameter is the clause its bounds are
@@ -851,10 +965,15 @@ fn a_range_compares_its_bounds_under_its_own_collation() {
             Some(ComparisonDivergence::NonDeterministicCollation),
         ),
     ] {
-        let bound = |subtype: &str| Box::new(leaf(subtype, divergence));
+        let bound = |subtype: &str| Box::new(leaf(subtype, divergence.clone()));
         let TypeKind::Range { subtype: Some(subtype), .. } = &types[0].kind else { unreachable!() };
         assert_eq!(
-            comparison_for("public.textrange", None, &types, &declared),
+            comparison_for(
+                "public.textrange",
+                None,
+                &types,
+                Collations { declared: &declared, ..Collations::default() }
+            ),
             ComparisonPlan::Nested(NestedCompare::Range {
                 declared: "public.textrange".to_string(),
                 bound: bound(subtype),
@@ -864,7 +983,12 @@ fn a_range_compares_its_bounds_under_its_own_collation() {
             types[0].kind
         );
         assert_eq!(
-            comparison_for("public.textmultirange", None, &types, &declared),
+            comparison_for(
+                "public.textmultirange",
+                None,
+                &types,
+                Collations { declared: &declared, ..Collations::default() }
+            ),
             ComparisonPlan::Nested(NestedCompare::Multirange {
                 declared: "public.textmultirange".to_string(),
                 bound: bound(subtype),
@@ -911,7 +1035,7 @@ fn a_position_with_no_order_refuses_the_whole_column() {
         // (I26), is the oracle walk's (pgdt-query's `predicate/tests.rs`, `REFUSED`).
         ("public.intarr[]", "[]", "public.intarr", false),
     ] {
-        let plan = comparison_for(declared, None, &types, &[]);
+        let plan = comparison_for(declared, None, &types, Collations::default());
         assert!(!plan.orders(), "{declared}");
         let ComparisonPlan::Nested(tree) = plan else { panic!("{declared}: not nested") };
         let divergence = announces.then_some(ComparisonDivergence::AsText);
@@ -947,7 +1071,9 @@ fn a_nested_column_announces_every_diverging_position() {
             ]),
         },
     )];
-    let ComparisonPlan::Nested(tree) = comparison_for("public.tagged", None, &types, &[]) else {
+    let ComparisonPlan::Nested(tree) =
+        comparison_for("public.tagged", None, &types, Collations::default())
+    else {
         panic!("a composite compares structurally")
     };
     assert_eq!(
@@ -975,7 +1101,9 @@ fn a_nested_column_announces_every_diverging_position() {
             ]),
         },
     )];
-    let ComparisonPlan::Nested(tree) = comparison_for("public.pair", None, &types, &[]) else {
+    let ComparisonPlan::Nested(tree) =
+        comparison_for("public.pair", None, &types, Collations::default())
+    else {
         panic!("a composite compares structurally")
     };
     assert_eq!(
@@ -992,7 +1120,12 @@ fn a_nested_column_announces_every_diverging_position() {
 fn a_quoted_collation_name_is_found_by_its_clause() {
     let declared = [CollationDef { name: r#"public."CI""#.to_string(), deterministic: false }];
     assert_eq!(
-        comparison_for("text", Some(r#"public."CI""#), &[], &declared),
+        comparison_for(
+            "text",
+            Some(r#"public."CI""#),
+            &[],
+            Collations { declared: &declared, ..Collations::default() }
+        ),
         ComparisonPlan::diverging(
             CompareKind::Text { length: None, varying: false },
             ComparisonDivergence::NonDeterministicCollation
@@ -1000,7 +1133,106 @@ fn a_quoted_collation_name_is_found_by_its_clause() {
     );
     let c = [CollationDef { name: r#"public."C""#.to_string(), deterministic: true }];
     assert_ne!(
-        comparison_for("text", Some(r#""C""#), &[], &c),
+        comparison_for(
+            "text",
+            Some(r#""C""#),
+            &[],
+            Collations { declared: &c, ..Collations::default() }
+        ),
         agrees(CompareKind::Text { length: None, varying: false })
+    );
+}
+
+/// **Text on the database's collation is judged by the one the dump states**:
+/// exact under `C` and `POSIX`, diverging by the stated one under any other,
+/// and unknown only where none is stated — at a column, a domain, an array's
+/// element, a composite's field and a range's bound alike, and in the strings
+/// of a `jsonb`. A clause, or `name`'s own default, is asked first and answers
+/// alone.
+///
+/// An ICU database is never bytewise, its locale named `C` included (I114), and
+/// the built-in provider's other locales, which are, are judged by name (`KD7`).
+#[test]
+fn the_database_s_stated_collation_judges_every_position_on_it() {
+    use LocaleProvider::{Builtin, Icu, Libc};
+    let types = [
+        ty("public.dom", TypeKind::domain("text")),
+        ty(
+            "public.pair",
+            TypeKind::Composite { fields: Some(vec![ColumnDef::new("label", "text")]) },
+        ),
+        ty(
+            "public.textrange",
+            TypeKind::Range {
+                subtype: Some("text".to_string()),
+                multirange_type_name: None,
+                canonical: None,
+                collation: None,
+            },
+        ),
+    ];
+    let divergences =
+        |declared: &str, clause: Option<&str>, database: Option<&DatabaseCollation>| {
+            let collations = Collations { declared: &[], database };
+            match comparison_for(declared, clause, &types, collations) {
+                ComparisonPlan::Compared { divergence, .. } => divergence.into_iter().collect(),
+                ComparisonPlan::Nested(tree) => {
+                    tree.divergences().into_iter().map(|(_, _, d)| d).collect::<Vec<_>>()
+                }
+                other => panic!("{declared}: {other:?}"),
+            }
+        };
+    let on_it = [
+        "text",
+        "character varying(3)",
+        "character(3)",
+        "public.dom",
+        "text[]",
+        "public.pair",
+        "public.textrange",
+    ];
+    for (provider, locale, exact) in [
+        (Libc, "C", true),
+        (Libc, "POSIX", true),
+        (Builtin, "C", true),
+        (Libc, "en_US.utf8", false),
+        (Libc, "C.UTF-8", false),
+        (Libc, "c", false),
+        (Icu, "en-US", false),
+        (Icu, "C", false),
+        (Builtin, "C.UTF-8", false),
+    ] {
+        let stated = DatabaseCollation { provider, locale: locale.to_string() };
+        let named = || Arc::new(stated.clone());
+        let expected = |divergence| if exact { vec![] } else { vec![divergence] };
+        for declared in on_it {
+            assert_eq!(
+                divergences(declared, None, Some(&stated)),
+                expected(ComparisonDivergence::DatabaseCollation(named())),
+                "{declared} {stated:?}"
+            );
+        }
+        for declared in ["jsonb", "jsonb[]"] {
+            assert_eq!(
+                divergences(declared, None, Some(&stated)),
+                expected(ComparisonDivergence::JsonbStringCollation(Some(named()))),
+                "{declared} {stated:?}"
+            );
+        }
+        assert_eq!(divergences("name", None, Some(&stated)), []);
+        assert_eq!(divergences("text", Some(r#"pg_catalog."C""#), Some(&stated)), []);
+        assert_eq!(
+            divergences("text", Some(r#"pg_catalog."en_US.utf8""#), Some(&stated)),
+            [ComparisonDivergence::NonBytewiseCollation]
+        );
+        assert!(!ComparisonDivergence::DatabaseCollation(named()).affects_equality());
+        assert!(!ComparisonDivergence::JsonbStringCollation(Some(named())).affects_equality());
+    }
+    for declared in on_it {
+        assert_eq!(divergences(declared, None, None), [ComparisonDivergence::UnknownCollation]);
+    }
+    assert_eq!(
+        divergences("jsonb", None, None),
+        [ComparisonDivergence::JsonbStringCollation(None)]
     );
 }

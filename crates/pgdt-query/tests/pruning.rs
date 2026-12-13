@@ -22,7 +22,9 @@ use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
-use pgdt_model::{Block, BlockId, Bounds, BoundsSet, ColumnStatistics, DumpIndex, StatisticsView};
+use pgdt_model::{
+    Block, BlockId, Bounds, BoundsSet, ColumnStatistics, DumpIndex, Finding, StatisticsView,
+};
 use pgdt_query::{
     EarlyStop, Expr, PlanNote, PlanNoteKind, Predicate, PredicateOp, QueryOptions, TablePartitions,
 };
@@ -833,6 +835,65 @@ async fn collated_text_prunes_by_its_bytewise_bounds_in_datafusion_semantics_alo
                     ComparisonSemantics::DataFusion => below,
                 };
                 assert_eq!(skipped, expected, "{what}");
+            }
+        }
+    }
+}
+
+/// **A column on its database's collation is ordered as PostgreSQL orders it
+/// where the dump states that one is `C`**: text, `character(n)` and the strings
+/// of a `jsonb` are then pruned under PostgreSQL's semantics and announce
+/// nothing. The same rows under another stated collation are pruned by nothing
+/// and announce it by name, once, and either answers as an unpruned read does
+/// (I32, I114). DataFusion's semantics, comparing the text, prunes under both.
+#[tokio::test]
+async fn a_stated_database_collation_decides_what_postgres_semantics_prunes() {
+    let mut rows = String::new();
+    for (letter, n) in [('B', 100), ('a', 200)]
+        .into_iter()
+        .flat_map(|(l, from)| (from..from + 100).map(move |n| (l, n)))
+    {
+        rows.push_str(&format!(
+            "{letter}{n}\t{letter}{n} \t\"{letter}{n}\"\t{{\"{letter}\": {n}}}\n"
+        ));
+    }
+    let columns = [("v", "a"), ("c", "a"), ("s", "\"a\""), ("o", "{\"a\": 0}")];
+    for (locale, bytewise) in [("C", true), ("en_US.utf8", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let dump = dir.path().join("created.sql");
+        let text = format!(
+            "CREATE DATABASE app WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_PROVIDER = \
+             libc LOCALE = '{locale}';\n\\connect app\nCREATE TABLE public.t (v text, c \
+             character(5), s jsonb, o jsonb);\nCOPY public.t (v, c, s, o) FROM \
+             stdin;\n{rows}\\.\n"
+        );
+        std::fs::write(&dump, text).unwrap();
+        let (_dir, dump, _) = gathered(&dump, SMALL_GROUP).await;
+        let cache = cache::colocated_path(&dump);
+        for (column, literal) in columns {
+            for semantics in [ComparisonSemantics::Postgres, ComparisonSemantics::DataFusion] {
+                let query = |use_statistics| {
+                    let filter = Expr::all([term(column, PredicateOp::Ge, literal)]);
+                    changed(with(filter, use_statistics, 1), |options| QueryOptions {
+                        semantics,
+                        ..options
+                    })
+                };
+                let what = format!("{locale}, {column}, {semantics:?}");
+                let (kept, notes, (_, comparison), _) =
+                    answer(&dump, &cache, "public.t", query(true)).await.unwrap();
+                let (unpruned, ..) = answer(&dump, &cache, "public.t", query(false)).await.unwrap();
+                assert_eq!(kept, unpruned, "{what}");
+                assert_eq!(kept.unwrap().num_rows(), 100, "{what}");
+                let postgres = semantics == ComparisonSemantics::Postgres;
+                let skipped = pruned(&notes).map_or(0, |p| p.0);
+                assert_eq!(skipped > 0, bytewise || !postgres, "{what}: {skipped} skipped");
+                if postgres {
+                    let said: Vec<String> = comparison.iter().map(Finding::message).collect();
+                    assert_eq!(said.len(), usize::from(!bytewise), "{what}: {said:?}");
+                    let names = |m: &String| m.contains("this dump records as `en_US.utf8`");
+                    assert!(said.iter().all(names), "{what}: {said:?}");
+                }
             }
         }
     }

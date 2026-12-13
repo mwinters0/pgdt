@@ -1883,9 +1883,11 @@ under the database's own collation, so `fixtures/<version>/oracle/comparisons.ts
 shows bytewise agreeing under the first and diverging under the second.
 
 Where the file *does* state the collation, the register says so instead: an
-explicit `COLLATE "C"`/`"POSIX"`, and a bare `name` column, agree with the
-server exactly and on every server. What is unknown is only the database
-default, and only for columns whose type defers to it.
+explicit `COLLATE "C"`/`"POSIX"`, a bare `name` column, and a bare `text` one of
+a database whose `CREATE DATABASE` states either (I114), agree with the server
+exactly and on every server. What is unknown is only the database default, only
+for columns whose type defers to it, and only where no `CREATE DATABASE` states
+it.
 
 The database default alone would not settle the order either. PostgreSQL
 applies whatever the platform's libc provides for a locale name and promises no
@@ -1895,8 +1897,9 @@ in `pg_collation.collversion` — `2.41` for a libc-provider collation, the libc
 version verbatim — and no dump carries it.
 
 **Relied on by.** The comparison register's `UnknownCollation` verdict — the
-one it reaches for a `default`-collation column with no clause. The clause's own
-grammar, at every site it appears, is I37.
+one it reaches for a `default`-collation column with no clause, in a dump
+holding no `CREATE DATABASE` for its database. That statement's grammar is I114;
+the clause's own, at every site it appears, is I37.
 
 **Re-verify.**
 
@@ -2757,9 +2760,10 @@ and normalizes nothing, so none of the output half applies to it, and
 PostgreSQL defines no comparison for `json` at all. Says nothing about the
 containment and existence operators (`@>`, `?`), which are not an order.
 `varstr_cmp` is called with `DEFAULT_COLLATION_OID`, so every string leaf and
-object key is ordered by the **database's** collation — which a plain dump does
-not record (I32), and which is why this entry cannot support a claim of
-agreement for a document with a string anywhere in it.
+object key is ordered by the **database's** collation — which a plain dump
+records only under `--create` (I32), so this entry supports a claim of agreement
+for a document with a string anywhere in it only where that collation is stated
+and bytewise (I43, I114).
 
 **Verified against.** v13.23, v14.24, v15.19, v16.15, v17.11 and v18.6.
 `compareJsonbContainers` is byte-identical across all six but for v18's added
@@ -3035,7 +3039,8 @@ dump carries (I32, I42). The register reaches the verdict from the collation's
 
 **Relied on by.** The comparison register's *Agrees* verdict for `COLLATE "C"`,
 `COLLATE "POSIX"` and a bare `name` column
-([`decisions.md`](decisions.md), "D55"), and
+([`decisions.md`](decisions.md), "D55"), and for text and a `jsonb`'s strings on
+a database's collation stated as either ([`decisions.md`](decisions.md), "D301"); and
 I37's "a bare `name` column is bytewise on every server", which asserts this
 without proving it. The roadmap's Future item "Collation-aware comparison"
 names this set as the half that needs no environment.
@@ -6892,3 +6897,69 @@ done
 It prints `OWNER TO`, `_becomeOwner`, `_selectOutputSchema`,
 `_selectTableAccessMethod` and `_selectTablespace` at every major, and
 `_printTableAccessMethodNoStorage` from v17; the tests pass.
+
+---
+
+## I114 — A `CREATE DATABASE` states its provider and the locale that provider orders by, beside one that orders nothing
+
+**Claim.** `dumpDatabase` writes one line, `CREATE DATABASE <name> WITH TEMPLATE =
+template0`, then options each ` <KEY> = <value>`, and from them alone the collation
+every text of the database's default is ordered by is read:
+
+- `LOCALE_PROVIDER = libc`, `icu` (both from v15) or `builtin` (from v17), bare; none
+  on v13 and v14, whose databases are all libc's.
+- `LOCALE = '…'` where the database's `LC_COLLATE` and `LC_CTYPE` are alike, else
+  `LC_COLLATE` and `LC_CTYPE` apart. **They order text in a libc database alone**: an
+  ICU or a built-in one states them too, and they say nothing of its order.
+- `ICU_LOCALE = '…'` in an ICU database, or `BUILTIN_LOCALE = '…'` in a built-in one:
+  what its provider orders by.
+
+An ICU database is never bytewise, whatever either is called, and a database's
+collation is deterministic under every provider, so its `=` is a byte comparison.
+Which of the rest are bytewise is I43's.
+
+**Proof.** `pg_dump.c`, `dumpDatabase`, each option appended in one place. Which
+orders: `dbcommands.c`, `createdb`, sets `dbcollate` from `LOCALE` or `LC_COLLATE`
+and `dblocale` from `LOCALE`, `ICU_LOCALE` or `BUILTIN_LOCALE`, and drops the second
+for libc; `pg_locale_icu.c`'s `create_pg_locale_icu` sets `collate_is_c = false`, and
+`deterministic = true` for the default collation (through v17, `pg_locale.c`).
+
+**Observed.** On v13.23, v15.20, v16.16, v17.12 and v18.7, over databases created on
+libc's `C`, `POSIX` (which the server stores as `C`) and `en_US.utf8`, ICU's `en-US`
+with `LC_COLLATE` `C` and, from v16, `C` with rules, and the built-in `C` and
+`C.UTF-8`: the line each `pg_dump --create` wrote, in `pgdt-dump`'s
+`a_database_s_collation_is_its_provider_s_option`, and `'B' < 'a'` as text and within
+a `jsonb`, true under libc's `C` and the built-in two, false under `en_US.utf8` and
+both ICU ones. `fixtures/<13-18>/edge_cases/create.sql` holds a libc one of each major.
+
+**Scope limit.** Not what orders a column carrying a `COLLATE` clause (I37), nor the
+provider's version, which only `--binary-upgrade` states (`COLLATION_VERSION`). A
+hand-written statement may leave any option out, taking the template's. Two more
+things `dumpDatabase` writes order no text and are read past: a `TABLESPACE` after
+the locale's options, and a `CONNECTION LIMIT` in an `ALTER DATABASE` of its own. No
+fixture's database has either, nor any locale but libc's `LOCALE`: the observed lines
+above stand for the rest.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source).
+
+**Relied on by:** `pgdt-dump`'s `ddl/database.rs`, and `pgdt-codec`'s
+`database_is_bytewise` and `ComparisonDivergence::DatabaseCollation`
+([`decisions.md`](decisions.md), "D301"), and the exemptions of `dumpDatabase`'s
+options in `scripts/emitter_register.py`.
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  echo "$v" $(sed -n '/^dumpDatabase(/,/^}/p' $v/src/bin/pg_dump/pg_dump.c |
+    grep -oE '" ?[A-Z_]+ = "|"(libc|icu|builtin)"')
+done
+grep -n 'default database collation is always deterministic' -A2 \
+  "$POSTGRES_<N>_SOURCE_DIR"/src/backend/utils/adt/pg_locale*.c
+```
+
+It prints `ENCODING`, `LOCALE`, `LC_COLLATE` and `LC_CTYPE` at every major, the
+providers and `ICU_LOCALE` from v15, `ICU_RULES` from v16, `BUILTIN_LOCALE` from v17.

@@ -166,6 +166,7 @@ FUNCTIONS: tuple[tuple[str, tuple[Emitter, ...]], ...] = (
             Emitter("dumpUndefinedType"),
             Emitter("dumpExtension"),
             Emitter("dumpCollation"),
+            Emitter("dumpDatabase"),
             Emitter("dumpSearchPath"),
             Emitter("setup_connection"),
         ),
@@ -816,6 +817,7 @@ KEYWORD_CALLS = frozenset(
         "upper_prefix",
         "holds_word",
         "parenthesized",
+        "stated",
     }
 )
 
@@ -1127,6 +1129,7 @@ READS: tuple[Read | Clause, ...] = (
     Read(_DDL, "CREATE DOMAIN", ("dumpDomain",)),
     Read(_DDL, "CREATE EXTENSION", ("dumpExtension",)),
     Read(_DDL, "CREATE COLLATION", ("dumpCollation",)),
+    Read(_DDL, "CREATE DATABASE", ("dumpDatabase",)),
     Read(_DDL, "OWNER TO ", ("_printTocEntry",)),
     Read(_DDL, "ALTER DEFAULT PRIVILEGES FOR ROLE", ("buildDefaultACLCommands",)),
     Read(_DDL, "GRANT ", ("buildACLCommands", "dumpRoleMembership")),
@@ -1159,12 +1162,22 @@ READS: tuple[Read | Clause, ...] = (
     ),
     # A table's list, its parents, and a partition's bound.
     *_clauses(_DDL, ("CREATE TABLE",), "INHERITS", "FOREIGN", "LIKE", "EXCLUDE", "USING"),
-    *_clauses(_DDL, ("CREATE TABLE", "ALTER TABLE"), "FOR", "VALUES", "IN", "WITH", "FROM", "TO"),
+    *_clauses(_DDL, ("CREATE TABLE", "ALTER TABLE"), "FOR", "VALUES", "IN", "FROM", "TO"),
+    *_clauses(_DDL, ("CREATE TABLE", "ALTER TABLE", "CREATE DATABASE"), "WITH"),
     *_clauses(_DDL, ("ALTER TABLE",), "ONLY", "COLUMN"),
     # An added label's placement, which no `pg_dump` writes; a hand-written dump can.
     *_clauses(_DDL, ("ALTER TYPE",), "BEFORE", "AFTER"),
     *_clauses(_DDL, ("CREATE EXTENSION",), "IF NOT EXISTS", "SCHEMA"),
     *_clauses(_DDL, ("CREATE COLLATION",), "deterministic", "false"),
+    *_clauses(
+        _DDL,
+        ("CREATE DATABASE",),
+        "locale_provider",
+        "lc_collate",
+        "icu_locale",
+        "builtin_locale",
+        "locale",
+    ),
     *_clauses(
         _DDL,
         ("CREATE TYPE",),
@@ -1664,6 +1677,19 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         "buildDefaultACLCommands",
         "SELECT pg_catalog.binary_upgrade_set_record_init_privs(false);\n",
         Invariant("I89"),
+    ),
+    # Every fixture's databases are libc's, on one locale, in one tablespace.
+    *(
+        Exemption("literal", "dumpDatabase", entry, Invariant("I114"))
+        for entry in (
+            " LC_COLLATE = ",
+            " LC_CTYPE = ",
+            " ICU_LOCALE = ",
+            " ICU_RULES = ",
+            " BUILTIN_LOCALE = ",
+            " TABLESPACE = ",
+            " CONNECTION LIMIT = ",
+        )
     ),
     Exemption("option", "pg_dump", "encoding", Unsupported("Non-UTF8 `client_encoding`")),
     Exemption("option", "pg_dumpall", "encoding", Unsupported("Non-UTF8 `client_encoding`")),

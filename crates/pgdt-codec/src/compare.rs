@@ -17,12 +17,30 @@ mod walk;
 use std::sync::Arc;
 
 use pgdt_core::internal::Cursor;
-use pgdt_model::{BoundsSet, CollationDef};
+use pgdt_model::{BoundsSet, CollationDef, DatabaseCollation, DatabaseMetadata, LocaleProvider};
 
 use self::divergence::datafusion_position_divergences;
 pub use self::walk::comparison_for;
 use crate::declared::{IntervalQualifier, NumericTypmod, Position};
 use crate::grammar::TextGrammar;
+
+/// What a dump states of the collations one database's columns are compared
+/// under, beside a column's own `COLLATE` clause.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Collations<'a> {
+    /// The dump's `CREATE COLLATION` statements (I42).
+    pub declared: &'a [CollationDef],
+    /// The database's own collation, `None` where the dump does not state it
+    /// (I32).
+    pub database: Option<&'a DatabaseCollation>,
+}
+
+impl<'a> Collations<'a> {
+    /// What the dump states for `database`'s columns.
+    pub fn of(database: &'a DatabaseMetadata) -> Self {
+        Self { declared: &database.collations, database: database.collation.as_ref() }
+    }
+}
 
 /// How one column's field text becomes a value two sides of a comparison can
 /// be ordered by — the decoding half of a [`ComparisonPlan`], and the only
@@ -173,10 +191,11 @@ pub enum CompareKind {
     /// every scalar, a boolean a number), then a container's element or pair
     /// count, then the members themselves (I41).
     ///
-    /// It cannot reproduce a string leaf: every JSON string, object keys
-    /// included, is ordered by `varstr_cmp` under `DEFAULT_COLLATION_OID`
-    /// (I41) — the database's collation, absent from a plain dump (I32) — so
-    /// the column carries [`ComparisonDivergence::JsonbStringCollation`].
+    /// A string leaf is compared bytewise, where every JSON string, object
+    /// keys included, is ordered by `varstr_cmp` under `DEFAULT_COLLATION_OID`
+    /// (I41) — the database's collation — so the column carries
+    /// [`ComparisonDivergence::JsonbStringCollation`] unless the dump states
+    /// that one is bytewise.
     Jsonb,
     /// `interval` under Arrow's order of `Interval(MonthDayNano)`: months,
     /// then days, then the time part, each compared alone, so `30 days` is
@@ -304,7 +323,9 @@ pub(crate) mod divergence {
     ) -> Vec<ComparisonDivergence> {
         kind.datafusion_divergence()
             .into_iter()
-            .chain(divergence.filter(|d| *d != ComparisonDivergence::JsonbStringCollation))
+            .chain(
+                divergence.filter(|d| !matches!(d, ComparisonDivergence::JsonbStringCollation(_))),
+            )
             .collect()
     }
 }
@@ -313,44 +334,40 @@ pub(crate) mod divergence {
 /// type. The declared type then sharpens the sentence a user reads, since
 /// several declared types share one divergence for different reasons (see
 /// `pgdt_query::ComparisonNote::message`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ComparisonDivergence {
     /// The column is held as text and compared bytewise where the server has
     /// no comparison at all. **`json` is its one member**: PostgreSQL defines
     /// no `=`, no order and no operator class for it, so bytewise offers
     /// *more* than the server does rather than less. Every other type the
     /// register holds as text carries a comparison of its own, and a
-    /// collatable one either agrees or carries one of the three collation
+    /// collatable one either agrees or carries one of the four collation
     /// variants below; a type it does not model is [`Self::UnmodelledType`].
     AsText,
     /// A collatable text column whose collation the file does not state: it
     /// carries no `COLLATE` clause and its type's default collation is the
-    /// *database's*, which a plain dump records only under `--create` (I32).
+    /// *database's*, which this dump holds no `CREATE DATABASE` to state (I32).
     /// Bytewise is PostgreSQL's answer only if that collation is `C`/`POSIX`.
-    ///
-    /// deficiency: KD40 — a `--create` dump *does* state the database's
-    /// collation, and a `pg_dumpall` one that of each database it creates, so
-    /// not `postgres`' or `template1`'s without `--clean`, in the `CREATE
-    /// DATABASE`, which pgdt-dump's `ddl.rs`
-    /// leaves `Unparsed`; so this fires there too, and its sentence says the
-    /// dump does not record what it does. Read, a `C`/`POSIX` database would
-    /// make its uncollated columns agree outright and any other would make
-    /// them [`Self::NonBytewiseCollation`], per database of a `pg_dumpall`.
-    /// **(b) owned by P41**.
     UnknownCollation,
+    /// [`Self::UnknownCollation`]'s column in a dump that states the database's
+    /// collation, and one other than `C`/`POSIX`, whose order this build does not
+    /// implement (`KD7`). Equality agrees: a database's collation is
+    /// deterministic under every provider (I114).
+    DatabaseCollation(Arc<DatabaseCollation>),
     /// A collatable column that states a collation other than `C`/`POSIX`,
     /// whose order this build does not implement.
     ///
-    /// Deficiency register: `deficiency: KD7` — this and
-    /// [`Self::NonDeterministicCollation`] are the two rows whose divergence
-    /// the file states and this build does not implement, so the row set is
-    /// not the server's: under `<`/`>` always, and under `=`/`!=` where the
-    /// dump declares the collation non-deterministic (I42). **(c) unowned**;
-    /// closing it means a comparison per named collation, up to a provider
-    /// version. The variants either side are *not* this: [`Self::UnknownCollation`]
-    /// names a fact read from no dump, and a stated collation that is
-    /// bytewise in fact but not named `C`/`POSIX` lands here with correct rows
-    /// and a spurious note.
+    /// Deficiency register: `deficiency: KD7` — this,
+    /// [`Self::DatabaseCollation`] and [`Self::NonDeterministicCollation`] are
+    /// the rows whose divergence the file states and this build does not
+    /// implement, so the row set is not the server's: under `<`/`>` always, and
+    /// under `=`/`!=` where the dump declares the collation non-deterministic
+    /// (I42). **(c) unowned**; closing it means a comparison per named
+    /// collation, up to a provider version. [`Self::UnknownCollation`] is *not*
+    /// this: it names a fact the dump does not hold. And a stated collation
+    /// that is bytewise in fact but not named `C`/`POSIX` lands here with
+    /// correct rows and a spurious note, every locale of the built-in provider
+    /// among them (I43).
     NonBytewiseCollation,
     /// A collatable column stating a collation the *same dump* declares
     /// `deterministic = false` (I42). It is [`Self::NonBytewiseCollation`]
@@ -369,10 +386,11 @@ pub enum ComparisonDivergence {
     /// A `jsonb` column, whose *structure* is compared exactly and whose
     /// string leaves and object keys are not: `compareJsonbScalarValue` orders
     /// every one of them by `varstr_cmp` under `DEFAULT_COLLATION_OID` (I41),
-    /// which is the database's collation and is absent from a plain dump
-    /// (I32). Held apart from [`Self::UnknownCollation`] because the column
-    /// states nothing and could not: `jsonb` is not collatable.
-    JsonbStringCollation,
+    /// the database's collation, held here where the dump states it and `None`
+    /// where it does not (I32). Held apart from [`Self::UnknownCollation`]
+    /// because the column states nothing and could not: `jsonb` is not
+    /// collatable.
+    JsonbStringCollation(Option<Arc<DatabaseCollation>>),
     /// A column whose declared type is not nested and has no comparison in
     /// this register at all — `box`, `money`, `xml`, a user-defined base type,
     /// each of which resolves to text as `UnknownType` or `OpaqueBaseType`. An ordering operator is *refused* on such a
@@ -470,22 +488,23 @@ impl ComparisonDivergence {
     /// **Determinism decides it for the collation variants**: a
     /// *deterministic* collation makes `varstr_cmp` return zero exactly when
     /// the bytes are equal, so `texteq`/`bpchareq` are byte comparisons
-    /// whatever that collation otherwise orders, leaving three of the four
+    /// whatever that collation otherwise orders, leaving four of the five
     /// divergences of *order* alone. [`Self::NonDeterministicCollation`] is
     /// the one a dump states outright (I42); the other six `true` answers are
     /// not about a collation at all.
     ///
     /// There is no `affects_ordering` beside this: every variant does.
-    pub fn affects_equality(self) -> bool {
+    pub fn affects_equality(&self) -> bool {
         match self {
             // The server has no `=` to disagree with (`json`), or the
             // register models none.
             Self::AsText | Self::UnmodelledType => true,
             // The dump itself says `texteq` is not a byte comparison here.
             Self::NonDeterministicCollation => true,
-            Self::UnknownCollation | Self::NonBytewiseCollation | Self::JsonbStringCollation => {
-                false
-            }
+            Self::UnknownCollation
+            | Self::DatabaseCollation(_)
+            | Self::NonBytewiseCollation
+            | Self::JsonbStringCollation(_) => false,
             // A label is unique, and a NULL equals a NULL on both sides.
             Self::LabelText | Self::NestedOrder => false,
             // Under text, a literal matches only the emitted text: a spelling
@@ -511,7 +530,7 @@ pub(crate) enum TypeCollation {
     Bytewise,
     /// `pg_type.typcollation = default` — `text`, `varchar`, `bpchar`. A bare
     /// column of such a type is on the database's collation, which the file
-    /// does not carry (I32).
+    /// carries only under `--create` (I32).
     Database,
 }
 
@@ -662,7 +681,7 @@ impl NestedCompare {
             if let Self::Uncomparable { declared, divergence, .. } = leaf
                 && found.is_none()
             {
-                found = Some((path.to_string(), declared.clone(), *divergence));
+                found = Some((path.to_string(), declared.clone(), divergence.clone()));
             }
         });
         found
@@ -681,7 +700,7 @@ impl NestedCompare {
         self.walk(&mut String::new(), &mut |path, leaf| {
             let divergence = match leaf {
                 Self::Leaf { divergence, .. } | Self::Uncomparable { divergence, .. } => {
-                    *divergence
+                    divergence.clone()
                 }
                 _ => None,
             };
@@ -703,13 +722,13 @@ impl NestedCompare {
         self.walk(&mut String::new(), &mut |path, leaf| {
             let divergences = match leaf {
                 Self::Leaf { kind, divergence, .. } => {
-                    let mut found = datafusion_position_divergences(kind, *divergence);
+                    let mut found = datafusion_position_divergences(kind, divergence.clone());
                     if matches!(kind, CompareKind::Float32 | CompareKind::Float64) {
                         found.push(ComparisonDivergence::UnnormalizedZero);
                     }
                     found
                 }
-                Self::Uncomparable { divergence, .. } => divergence.iter().copied().collect(),
+                Self::Uncomparable { divergence, .. } => divergence.iter().cloned().collect(),
                 _ => Vec::new(),
             };
             out.extend(
@@ -942,7 +961,7 @@ impl ComparisonPlan {
     pub fn dictionary_answers_in(&self, semantics: ComparisonSemantics) -> bool {
         match self {
             Self::Compared { kind, divergence } => {
-                divergence.is_none_or(|d| !d.affects_equality())
+                divergence.as_ref().is_none_or(|d| !d.affects_equality())
                     && (semantics == ComparisonSemantics::Postgres
                         || !matches!(kind, CompareKind::PaddedText { .. }))
             }
@@ -1024,6 +1043,33 @@ fn collation_is_bytewise(reference: &str, collations: &[CollationDef]) -> bool {
     }
 }
 
+/// Whether a database's collation orders bytewise by its name: libc's `C` and
+/// `POSIX` and the built-in provider's `C` (I43), and no ICU one, whatever its
+/// locale is called (I114; `docs/design/decisions.md`, "D301").
+fn database_is_bytewise(collation: &DatabaseCollation) -> bool {
+    match collation.provider {
+        LocaleProvider::Libc | LocaleProvider::Builtin => {
+            matches!(collation.locale.as_str(), "C" | "POSIX")
+        }
+        LocaleProvider::Icu => false,
+    }
+}
+
+/// The comparison `kind` over text on the *database's* collation, where
+/// bytewise is `kind`'s order of it: the server's own where the dump states one
+/// that orders so, and otherwise short of it by what `divergence` says of the
+/// collation stated, or of none.
+pub(crate) fn on_database_collation(
+    kind: CompareKind,
+    database: Option<&DatabaseCollation>,
+    divergence: impl FnOnce(Option<Arc<DatabaseCollation>>) -> ComparisonDivergence,
+) -> ComparisonPlan {
+    if database.is_some_and(database_is_bytewise) {
+        return ComparisonPlan::agrees(kind);
+    }
+    ComparisonPlan::diverging(kind, divergence(database.cloned().map(Arc::new)))
+}
+
 /// The comparison for a collatable type, given its bytewise comparison
 /// `kind`, the column's own `COLLATE` clause (`None` for a column that
 /// carries none) and the type's default collation.
@@ -1036,31 +1082,32 @@ pub(crate) fn collated_text(
     kind: CompareKind,
     collation: Option<&str>,
     type_default: TypeCollation,
-    collations: &[CollationDef],
+    collations: Collations<'_>,
 ) -> ComparisonPlan {
+    let Some(reference) = collation else {
+        return match type_default {
+            TypeCollation::Bytewise => ComparisonPlan::agrees(kind),
+            TypeCollation::Database => {
+                on_database_collation(kind, collations.database, |stated| match stated {
+                    Some(stated) => ComparisonDivergence::DatabaseCollation(stated),
+                    None => ComparisonDivergence::UnknownCollation,
+                })
+            }
+        };
+    };
     // First, because it is the strongest thing the file can say about a
-    // collation: the other three branches read a *name*, this one a statement
+    // collation: the other two answers read a *name*, this one a statement
     // the dump wrote. The two can never both match — a dump declares nothing
     // in `pg_catalog` (I42), and an unqualified name a declared collation
     // shares is not taken for the built-in — so the order is evidence, not
     // precedence.
-    if collation.is_some_and(|reference| states_non_deterministic(reference, collations)) {
+    if states_non_deterministic(reference, collations.declared) {
         return ComparisonPlan::diverging(kind, ComparisonDivergence::NonDeterministicCollation);
     }
-    let bytewise = match collation {
-        Some(reference) => collation_is_bytewise(reference, collations),
-        None => type_default == TypeCollation::Bytewise,
-    };
-    if bytewise {
+    if collation_is_bytewise(reference, collations.declared) {
         return ComparisonPlan::agrees(kind);
     }
-    ComparisonPlan::diverging(
-        kind,
-        match collation {
-            Some(_) => ComparisonDivergence::NonBytewiseCollation,
-            None => ComparisonDivergence::UnknownCollation,
-        },
-    )
+    ComparisonPlan::diverging(kind, ComparisonDivergence::NonBytewiseCollation)
 }
 
 /// Whether `reference` — a column's `COLLATE` clause, verbatim — names a

@@ -58,7 +58,7 @@ fn a_connect_names_its_database_in_either_form() {
 }
 
 #[test]
-fn classify_create_recognizes_the_four_span_shapes() {
+fn classify_create_recognizes_the_five_span_shapes() {
     assert!(matches!(
         classify_create("CREATE TABLE public.t (id integer);"),
         Some(SchemaStatement::Table { .. })
@@ -74,6 +74,10 @@ fn classify_create_recognizes_the_four_span_shapes() {
     assert!(matches!(
         classify_create("CREATE COLLATION public.c (provider = libc, locale = 'C');"),
         Some(SchemaStatement::Collation { .. })
+    ));
+    assert!(matches!(
+        classify_create("CREATE DATABASE app WITH TEMPLATE = template0 LOCALE = 'C';"),
+        Some(SchemaStatement::Database { .. })
     ));
     assert!(classify_create("ALTER TABLE t OWNER TO postgres;").is_none());
     assert!(

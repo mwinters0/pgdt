@@ -348,8 +348,8 @@ pieces and folded back, each block closed, the cache saved on a throttle
 
 ## The declared schema
 
-What the preamble declares, per database: tables, types, collations and
-extensions, kept as the words written, and the statements it is folded from ([`decisions.md`](decisions.md), "The
+What the preamble declares, per database: its own collation, tables, types,
+collations and extensions, kept as the words written, and the statements it is folded from ([`decisions.md`](decisions.md), "The
 file map and the preamble").
 
 - **pgdt-model** — `persisted/catalog.rs`: the declarations as the cache

@@ -27,8 +27,8 @@ pub use diagnostic::{
 };
 pub use persisted::block::{ArrayShape, BlockCensus, Unrepresentable};
 pub use persisted::catalog::{
-    CheckConstraint, CollationDef, ColumnDef, DatabaseMetadata, DumpMetadata, Extension, NotNull,
-    PartitionOf, TableDef, TableReference, TypeDef, TypeKind,
+    CheckConstraint, CollationDef, ColumnDef, DatabaseCollation, DatabaseMetadata, DumpMetadata,
+    Extension, LocaleProvider, NotNull, PartitionOf, TableDef, TableReference, TypeDef, TypeKind,
 };
 pub use persisted::insert::{Construct, RunCheckpoint, StatementLine, UnreadStatement};
 pub use persisted::span::{
@@ -80,4 +80,4 @@ pub mod internal {
 /// `persisted_index_is_pinned_to_the_format_version` pins what every fixture
 /// persists beside this number, as `golden_order_is_pinned_to_the_format_version`
 /// pins the comparison order, and each fails until it is bumped.
-pub const CACHE_FORMAT_VERSION: u32 = 118;
+pub const CACHE_FORMAT_VERSION: u32 = 119;

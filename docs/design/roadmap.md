@@ -1323,7 +1323,7 @@ which is what makes the difference worth minding at the moment one is found.
 - **Collation-aware comparison: the `S`-irrelevant set widened, then the
   remainder deferred to an environment.** Call the server that wrote the dump
   `S` and the environment pgdt runs in `E`. A column that states a collation
-  other than `C`/`POSIX` is ordered bytewise today, so `<`/`>` return a row set
+  other than `C`/`POSIX`, or whose database does, is ordered bytewise today, so `<`/`>` return a row set
   the server would not (deficiency `KD7`). The partition that shapes the fix is
   exhaustive, which is why it is two increments and not a queue of collations:
 
@@ -1332,8 +1332,9 @@ which is what makes the difference worth minding at the moment one is found.
   libc, ICU, platform or major (I43). Today the register resolves two stated
   names, `C` and `POSIX` — plus `name`, which reaches the same verdict through
   its type's default rather than through a clause — where I43's set also holds
-  `ucs_basic` and anything the file declares under the **builtin** provider,
-  whose provider `pg_dump` writes verbatim (I42). Widening it is a parser over `CREATE COLLATION` and a
+  `ucs_basic`, anything the file declares under the **builtin** provider,
+  whose provider `pg_dump` writes verbatim (I42), and a database created on it, whose
+  provider is read (I114). Widening it is a parser over `CREATE COLLATION` and a
   register arm — no FFI, no environment, no conditional — and each column it
   reaches moves from an advisory divergence to an exact answer. This is where
   the increment starts, and it is worth landing even if the second half never
@@ -1380,7 +1381,7 @@ which is what makes the difference worth minding at the moment one is found.
 
   **Unscheduled, and additive to what exists.** Nothing in the current register
   is shaped against this — new arms split
-  `ComparisonDivergence::NonBytewiseCollation` additively, and a collator would
+  `ComparisonDivergence::NonBytewiseCollation` and `DatabaseCollation` additively, and a collator would
   ride in `ComparisonPlan`, which is already per-column and already carries two
   per-column facts. Its **prerequisite is already met**: nothing can defer to a
   collation it has not read out of the preamble, and the declared collation is

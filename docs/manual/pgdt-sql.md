@@ -140,8 +140,12 @@ cache itself:
 $ pgdt sql --source shop=types.sql
 warning: shop.public.t_base_type: column `v_mybase` (public.mybase): opaque base type — information-free in the dump; its value is the file's text, and compares as that text
 warning: shop.public.t_enum_domain: `v_mood` (public.mood) is compared by its labels' text, as DataFusion compares the emitted dictionary, where PostgreSQL orders an enum's labels as its type declares them
-warning: types.sql: 14 column(s) in 6 table(s) are each compared bytewise: the column declares no COLLATE clause, so its collation is the database's, which a plain dump does not record — this matches the server only if that collation is C or POSIX
+warning: types.sql: 14 column(s) in 6 table(s) are each compared bytewise: the column declares no COLLATE clause, so its collation is the database's, which this dump does not record — this matches the server only if that collation is C or POSIX
 ```
+
+The last line stands for every column on its database's collation; a dump that
+records it, as one taken with `--create` does, names it there, and one of several
+databases has a line for each collation they are on.
 
 Two kinds of column line. A column that came back as text says why. A column
 whose **comparison in SQL is not PostgreSQL's** says how it differs: that is every

@@ -18,7 +18,9 @@ use pgdt_io::LocalFileSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{CollationDef, ColumnDef, NotNull, TypeDef, TypeKind};
-use pgdt_model::{DatabaseMetadata, DumpMetadata, PostgresInvalidValues};
+use pgdt_model::{
+    DatabaseCollation, DatabaseMetadata, DumpMetadata, LocaleProvider, PostgresInvalidValues,
+};
 use pgdt_query::QueryOptions;
 
 mod common;
@@ -759,6 +761,43 @@ async fn concatenated_create_dumps_yield_two_named_databases_each_fully_parsed()
         // identical.
         assert_eq!(metadata.databases[0].tables, metadata.databases[1].tables, "pg_dump {version}");
         assert!(metadata.databases[0].tables.contains_key("public.widgets"), "pg_dump {version}");
+    }
+}
+
+/// I32, I114: a real `--create` dump states its database's collation at every
+/// major, `pg_dumpall` each database's it creates — not `postgres`' or
+/// `template1`'s, which it only enters, unless `--clean` has it create them —
+/// and an ordinary dump none. Each is the fixture server's, as the line states it.
+#[tokio::test]
+async fn a_database_s_collation_is_read_wherever_its_dump_creates_it() {
+    for version in VERSIONS {
+        for (path, unstated) in [
+            (common::edge_cases_fixture(version, "default"), vec![None]),
+            (common::edge_cases_fixture(version, "create"), vec![]),
+            (
+                common::edge_cases_fixture(version, "dumpall"),
+                vec![Some("template1"), Some("postgres")],
+            ),
+            (common::fixture(version, "emitters", "dumpall-clean"), vec![]),
+        ] {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let created = text.lines().filter(|l| l.starts_with("CREATE DATABASE ")).count();
+            let source = LocalFileSource::open(&path).unwrap();
+            let index = build_index(&source, &ScanOptions::default()).await.unwrap();
+            let databases = &index.metadata.as_ref().unwrap().databases;
+            let (stated, rest): (Vec<_>, Vec<_>) =
+                databases.iter().partition(|db| db.collation.is_some());
+            assert_eq!(stated.len(), created, "{}", path.display());
+            for db in stated {
+                let expected = DatabaseCollation {
+                    provider: LocaleProvider::Libc,
+                    locale: "en_US.utf8".to_string(),
+                };
+                assert_eq!(db.collation.as_ref(), Some(&expected), "{}", path.display());
+            }
+            let names: Vec<_> = rest.iter().map(|db| db.name.as_deref()).collect();
+            assert_eq!(names, unstated, "{}", path.display());
+        }
     }
 }
 

@@ -15,7 +15,7 @@ use pgdt_query::TableSelector;
 
 use crate::dump::PgDump;
 use crate::error::{Error, Refusal};
-use crate::report::{RefusedTable, Reporting, UncollatedColumns, report_located};
+use crate::report::{RefusedTable, Reporting, Uncollated, report_located};
 use crate::session::install;
 use crate::table::PgDumpTable;
 
@@ -40,9 +40,9 @@ pub const UNQUALIFIED_SCHEMA: &str = "public";
 /// `sink` hears the dump's findings and then every table's, each table named
 /// `catalog.schema.table`, and is kept to hear each scan's plan notes under
 /// that name; a table whose plan refuses is not listed, and is one
-/// [`RefusedTable`] finding instead. Every table's columns compared bytewise
-/// for want of a recorded collation are one finding, last, naming the dump
-/// by its origin ([`UncollatedColumns`]).
+/// [`RefusedTable`] finding instead. Every table's columns on their database's
+/// collation are one finding for each such collation, last, naming the dump
+/// by its origin ([`UncollatedColumns`](crate::UncollatedColumns)).
 pub fn register_dump(
     ctx: &SessionContext,
     name: Option<&str>,
@@ -80,7 +80,7 @@ pub fn register_dump(
     };
     dump.bill(&install(ctx));
     dump.report(sink.as_ref());
-    let mut uncollated = UncollatedColumns::of(dump.origin());
+    let mut uncollated = Uncollated::of(dump.origin());
     let names = named
         .into_iter()
         .map(|(database, name)| {
@@ -126,7 +126,7 @@ impl PgDumpCatalog {
         database: Option<&str>,
         catalog: &str,
         sink: &Arc<dyn DiagnosticSink>,
-        uncollated: &mut UncollatedColumns,
+        uncollated: &mut Uncollated,
     ) -> Self {
         let mut named: BTreeMap<String, BTreeMap<String, TableName>> = BTreeMap::new();
         for table in dump.tables().iter().filter(|t| t.database.as_deref() == database) {

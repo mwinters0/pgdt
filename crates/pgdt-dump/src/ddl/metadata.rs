@@ -4,6 +4,8 @@
 //! stretch of the file and where its first data lies — and [`fold_schema`]
 //! folds the statements of one into its schema, up to a cut-off it is told.
 
+use std::collections::HashMap;
+
 use pgdt_model::internal::{DatabaseMetadataExt, TableDefExt};
 use pgdt_model::{
     DatabaseMetadata, DumpMetadata, Extension, LabelPlacement, SchemaStatement, Span, SpanBody,
@@ -16,7 +18,9 @@ use pgdt_model::{
 /// [`pgdt_model::SpanBody::Connect`], version-header staging across that
 /// boundary on [`pgdt_model::SpanBody::VersionHeader`], and each segment's
 /// [`pgdt_model::SpanBody::Statement`]s folded by `fold_schema` up to its
-/// first [`pgdt_model::SpanBody::Data`], which per I1 no declaration follows.
+/// first [`pgdt_model::SpanBody::Data`], which per I1 no declaration follows —
+/// and with them the `CREATE DATABASE` making it, the last of its name ahead of
+/// the `\connect` opening it (I58), which lies in the stretch before.
 ///
 /// `spans` must come from a scan that stops at one of two safe boundaries:
 /// end of file, or (per I1) the start of the current database's first `COPY`
@@ -29,6 +33,8 @@ pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
     let mut current = Segment::default();
     let mut databases = Vec::new();
     let mut pending_headers: (Option<String>, Option<String>) = (None, None);
+    // Each database's latest `CREATE DATABASE` so far.
+    let mut created: HashMap<&String, usize> = HashMap::new();
 
     for (at, span) in spans.iter().enumerate() {
         match &span.body {
@@ -54,7 +60,8 @@ pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
                     next.server_version = current.stated.server_version.take();
                     next.pg_dump_version = current.stated.pg_dump_version.take();
                 }
-                let next = Segment { stated: next, start: at, first_data: None };
+                let created = created.get(database).copied();
+                let next = Segment { stated: next, created, start: at, first_data: None };
                 let finished = std::mem::replace(&mut current, next);
                 if seen_connect {
                     databases.push(finished.fold(&spans[..at]));
@@ -85,6 +92,9 @@ pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
             SpanBody::Data(_) => {
                 current.first_data.get_or_insert(at);
             }
+            SpanBody::Statement(SchemaStatement::Database { name, .. }) => {
+                created.insert(name, at);
+            }
             SpanBody::Statement(_)
             | SpanBody::Framing
             | SpanBody::Unparsed
@@ -101,6 +111,8 @@ pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
 #[derive(Default)]
 struct Segment {
     stated: Stated,
+    /// The `CREATE DATABASE` making it, ahead of `start`, where the dump holds one.
+    created: Option<usize>,
     /// The `\connect` opening it, or the list's first span.
     start: usize,
     /// Its first data span, where one has been read.
@@ -110,11 +122,11 @@ struct Segment {
 impl Segment {
     /// Its schema, `spans` ending where it does.
     fn fold(self, spans: &[Span]) -> DatabaseMetadata {
-        let statements =
-            spans.iter().enumerate().skip(self.start).filter_map(|(at, span)| match &span.body {
-                SpanBody::Statement(statement) => Some((at, statement)),
-                _ => None,
-            });
+        let stretch = self.created.into_iter().chain(self.start..spans.len());
+        let statements = stretch.filter_map(|at| match &spans[at].body {
+            SpanBody::Statement(statement) => Some((at, statement)),
+            _ => None,
+        });
         fold_schema(self.stated, statements, self.first_data)
     }
 }
@@ -153,6 +165,14 @@ fn fold_schema<'a>(
         statements.into_iter().take_while(|(at, _)| cut_off.is_none_or(|cut_off| *at < cut_off));
     for (_, statement) in folded {
         match statement {
+            // One naming another database is a later invocation's, whose
+            // `\connect` follows it: `pg_dumpall` writes the next database's
+            // into the stretch of one holding no data.
+            SchemaStatement::Database { name, collation } => {
+                if db.name.as_deref() == Some(name) {
+                    db.collation = collation.clone();
+                }
+            }
             SchemaStatement::Table { name, definition } => {
                 db.tables.insert(name.clone(), definition.clone());
             }

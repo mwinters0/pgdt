@@ -571,6 +571,7 @@ fn resolved(fields: Vec<(&str, DataType)>) -> ResolvedSchema {
         preamble_complete: true,
         server_version: None,
         pg_dump_version: None,
+        collation: None,
         extensions: Vec::new(),
         types: Vec::new(),
         collations: Vec::new(),

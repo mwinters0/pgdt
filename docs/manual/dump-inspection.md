@@ -710,13 +710,14 @@ rows, each column's number of NULLs, and, where pgdt compares a column's values
 exactly, its least and greatest value and its distinct values (up to 64, none
 longer than 256 bytes; past either, that group records no distinct values for
 the column). A text column keeps its least and greatest value by bytes whatever
-its collation; `query` reads them only under `C` or `POSIX`, where bytes are the
+its collation; `query` reads them only under `C` or `POSIX`, the column's or the
+one the dump records for its database, where bytes are the
 server's order, and a DataFusion query, which compares text by bytes, reads
 them under any. A DataFusion query compares every column as the value it
 receives, which for some types is not PostgreSQL's order — an enum by its
 label's text, a bare `numeric` or an `inet` by its text, an `interval` by
 months, then days, then time — so those columns keep a second least and
-greatest value in that order; and a column `query` keeps none for — `jsonb`, a
+greatest value in that order; and a column `query` keeps none for — `jsonb` or a
 `character(n)` outside `C`, a type pgdt does not order — keeps one by bytes,
 which only a DataFusion query reads.
 They are stored in the cache beside the rest of the index; `info --detail`

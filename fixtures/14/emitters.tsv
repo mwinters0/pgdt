@@ -179,6 +179,22 @@ literal	src/bin/pg_dump/pg_dump.c	dumpCollation	, lc_collate = 	, lc_collate =
 literal	src/bin/pg_dump/pg_dump.c	dumpCollation	, lc_ctype = 	, lc_ctype = 
 literal	src/bin/pg_dump/pg_dump.c	dumpCollation	, version = 	, version = 
 literal	src/bin/pg_dump/pg_dump.c	dumpCollation	);\n	);\n
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	 WITH TEMPLATE = template0	CREATE DATABASE %s WITH TEMPLATE = template0
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	 ENCODING = 	 ENCODING = 
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	 LOCALE = 	 LOCALE = 
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	 LC_COLLATE = 	 LC_COLLATE = 
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	 LC_CTYPE = 	 LC_CTYPE = 
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	 TABLESPACE = 	 TABLESPACE = %s
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	DROP DATABASE 	DROP DATABASE %s;\n
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	DATABASE 	DATABASE %s
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	COMMENT ON DATABASE 	COMMENT ON DATABASE %s IS 
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	 CONNECTION LIMIT = 	ALTER DATABASE %s CONNECTION LIMIT = %s;\n
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	 IS_TEMPLATE = true;\n	ALTER DATABASE %s IS_TEMPLATE = true;\n
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	UPDATE pg_catalog.pg_database SET datistemplate = false WHERE datname = 	UPDATE pg_catalog.pg_database SET datistemplate = false WHERE datname = 
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	\n-- For binary upgrade, set datfrozenxid and datminmxid.\n	\n-- For binary upgrade, set datfrozenxid and datminmxid.\n
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	UPDATE pg_catalog.pg_database\nSET datfrozenxid = '	UPDATE pg_catalog.pg_database\nSET datfrozenxid = '%u', datminmxid = '%u'\nWHERE datname = 
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	\n-- For binary upgrade, set pg_largeobject relfrozenxid and relminmxid\n	\n-- For binary upgrade, set pg_largeobject relfrozenxid and relminmxid\n
+literal	src/bin/pg_dump/pg_dump.c	dumpDatabase	UPDATE pg_catalog.pg_class\nSET relfrozenxid = '	UPDATE pg_catalog.pg_class\nSET relfrozenxid = '%u', relminmxid = '%u'\nWHERE oid = %u;\n
 literal	src/bin/pg_dump/pg_dump.c	dumpSearchPath	SELECT pg_catalog.set_config('search_path', 	SELECT pg_catalog.set_config('search_path', 
 literal	src/bin/pg_dump/pg_dump.c	dumpSearchPath	, false);\n	, false);\n
 literal	src/bin/pg_dump/pg_backup_archiver.c	RestoreArchive	--\n-- PostgreSQL database dump\n--\n\n	--\n-- PostgreSQL database dump\n--\n\n

@@ -3,7 +3,7 @@ use pgdt_model::{ColumnDef, TypeDef, TypeKind};
 use super::*;
 use crate::compare::ComparisonPlan;
 use crate::compare::NestedCompare;
-use crate::compare::comparison_for;
+use crate::compare::{Collations, comparison_for};
 
 fn ty(name: &str, kind: TypeKind) -> TypeDef {
     TypeDef { name: name.to_string(), kind }
@@ -47,7 +47,7 @@ fn a_bit_string_s_grammar_is_read_off_every_spelling() {
         assert_eq!(text_grammar(declared, &types), expected, "`{declared}`");
     }
     let ComparisonPlan::Nested(NestedCompare::Array { element, .. }) =
-        comparison_for("public.b3[]", None, &types, &[])
+        comparison_for("public.b3[]", None, &types, Collations::default())
     else {
         panic!("an array of a domain over `bit(3)` is nested");
     };
@@ -55,7 +55,7 @@ fn a_bit_string_s_grammar_is_read_off_every_spelling() {
         matches!(element.plan, NestedCompare::Uncomparable { grammar, .. } if grammar == bit(Some(3)))
     );
     let ComparisonPlan::Nested(NestedCompare::Record { fields, .. }) =
-        comparison_for("public.flags", None, &types, &[])
+        comparison_for("public.flags", None, &types, Collations::default())
     else {
         panic!("a composite is nested");
     };
@@ -104,18 +104,19 @@ fn a_geometric_type_s_grammar_is_read_off_every_spelling() {
     ] {
         assert_eq!(text_grammar(declared, &types), expected, "`{declared}`");
     }
-    let element_grammar = |declared| match comparison_for(declared, None, &types, &[]) {
-        ComparisonPlan::Nested(NestedCompare::Array { element, .. }) => match element.plan {
-            NestedCompare::Uncomparable { grammar, .. } => grammar,
-            other => panic!("`{declared}`'s element is {other:?}"),
-        },
-        other => panic!("`{declared}` is {other:?}"),
-    };
+    let element_grammar =
+        |declared| match comparison_for(declared, None, &types, Collations::default()) {
+            ComparisonPlan::Nested(NestedCompare::Array { element, .. }) => match element.plan {
+                NestedCompare::Uncomparable { grammar, .. } => grammar,
+                other => panic!("`{declared}`'s element is {other:?}"),
+            },
+            other => panic!("`{declared}` is {other:?}"),
+        };
     assert_eq!(element_grammar("point[]"), geometric(Geometric::Point));
     assert_eq!(element_grammar("box[]"), geometric(Geometric::Box));
     assert_eq!(element_grammar("public.boxes[]"), geometric(Geometric::Box));
     let ComparisonPlan::Nested(NestedCompare::Record { fields, .. }) =
-        comparison_for("public.shapes", None, &types, &[])
+        comparison_for("public.shapes", None, &types, Collations::default())
     else {
         panic!("a composite is nested");
     };
@@ -170,7 +171,7 @@ fn a_type_refusing_every_value_or_none_has_a_grammar_saying_so() {
         assert_eq!(text_grammar(declared, &types), expected, "`{declared}`");
     }
     let ComparisonPlan::Nested(NestedCompare::Array { element, .. }) =
-        comparison_for("xid8[]", None, &types, &[])
+        comparison_for("xid8[]", None, &types, Collations::default())
     else {
         panic!("an array of `xid8` is nested");
     };

@@ -8,6 +8,7 @@ fn one_db(tables: &[(&str, &[(&str, &str)])], types: Vec<TypeDef>) -> DumpMetada
         preamble_complete: true,
         server_version: None,
         pg_dump_version: None,
+        collation: None,
         extensions: Vec::new(),
         types,
         collations: Vec::new(),

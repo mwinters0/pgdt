@@ -666,7 +666,7 @@ async fn a_nested_column_announces_each_diverging_position() {
     assert_eq!(
         notes
             .iter()
-            .map(|n| (n.path.clone(), n.declared_type.clone(), n.divergence))
+            .map(|n| (n.path.clone(), n.declared_type.clone(), n.divergence.clone()))
             .collect::<Vec<_>>(),
         [
             (
@@ -1080,7 +1080,7 @@ async fn a_divergent_comparison_is_reported_by_the_stream() {
             "public.t_json",
             "v_jsonb",
             "1",
-            ComparisonDivergence::JsonbStringCollation,
+            ComparisonDivergence::JsonbStringCollation(None),
             "structurally",
         ),
     ] {

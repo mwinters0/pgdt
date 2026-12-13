@@ -17,11 +17,11 @@ use arrow_schema::{DataType, Field, Fields};
 // `datatypes` re-export does not cover — see `CanonicalExtension`.
 use arrow_schema::extension::{Json, Uuid};
 
-use pgdt_model::{CollationDef, TypeDef, TypeKind};
+use pgdt_model::{TypeDef, TypeKind};
 
 use crate::compare::{
-    CompareKind, ComparisonDivergence, ComparisonPlan, Discrete, NestedCompare, TypeCollation,
-    collated_text,
+    Collations, CompareKind, ComparisonDivergence, ComparisonPlan, Discrete, NestedCompare,
+    TypeCollation, collated_text, on_database_collation,
 };
 pub use crate::declared::{IntervalQualifier, NumericTypmod, Position};
 use crate::declared::{
@@ -234,9 +234,9 @@ fn char_length(typmod: Option<&str>) -> Option<u32> {
 /// (`docs/design/decisions.md`, "D40").
 ///
 /// `collation` is the column's own `COLLATE` clause, verbatim, and
-/// `collations` is what the dump's own `CREATE COLLATION` statements said
-/// about it; only the four collatable arms read either, and [`map_builtin`] —
-/// whose Arrow type depends on neither — passes `None` and an empty list.
+/// `collations` is what the dump states of it and of the database's; only the
+/// four collatable arms and `jsonb`'s, over its strings, read either, and
+/// [`map_builtin`] — whose Arrow type depends on neither — passes none.
 /// `qualifier` is an `interval`'s field qualifier ([`builtin_name`]), which
 /// only that arm reads and `map_builtin` passes as `None` too.
 ///
@@ -252,7 +252,7 @@ pub(crate) fn builtin_scalar(
     typmod: Option<&str>,
     qualifier: Option<IntervalQualifier>,
     collation: Option<&str>,
-    collations: &[CollationDef],
+    collations: Collations<'_>,
 ) -> Option<(DataType, ComparisonPlan)> {
     use CompareKind as K;
     use DataType::*;
@@ -355,12 +355,16 @@ pub(crate) fn builtin_scalar(
         // rather than less. It is the register's one text-held row.
         "json" => (Utf8View, text),
         // `jsonb` has a full order and this implements it structurally (I41).
-        // The string leaves go through the database's own collation, which
-        // the file does not carry (I32), so the plan agrees about the shape
-        // and announces the residue.
+        // The string leaves go through the database's own collation, so the
+        // plan agrees about the shape and, unless the file states one that is
+        // bytewise (I32), announces the residue.
         "jsonb" => (
             Utf8View,
-            ComparisonPlan::diverging(K::Jsonb, ComparisonDivergence::JsonbStringCollation),
+            on_database_collation(
+                K::Jsonb,
+                collations.database,
+                ComparisonDivergence::JsonbStringCollation,
+            ),
         ),
         // `network_cmp_internal`'s order for the two address types, and the
         // plain byte order for the two MAC types (I40). `cidr` differs from
@@ -482,7 +486,9 @@ fn map_builtin(
     // No collation or qualifier: an Arrow type never depends on either, and
     // the comparison half of the pair is read here only for a decimal's
     // precision and a text's length.
-    if let Some((mapped, comparison)) = builtin_scalar(base, typmod, None, None, &[]) {
+    if let Some((mapped, comparison)) =
+        builtin_scalar(base, typmod, None, None, Collations::default())
+    {
         // The literal form is this walk's to say: a `smallint[]` column and
         // an `int2vector` one are both `List<Int16>` and are written in
         // different grammars (`docs/design/decisions.md`, "D43"). Exactly one

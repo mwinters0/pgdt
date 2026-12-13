@@ -315,9 +315,17 @@ its type's own default, so:
   and says nothing;
 - a `name` column with no clause is answered exactly too — `name`'s own default
   collation is `C`;
-- a column declared with any other collation is warned about, and so is a
-  `text`, `varchar` or `char` column with **no** clause, whose collation is the
-  database's and is the one thing a plain dump never records.
+- a column declared with any other collation is warned about;
+- a `text`, `varchar` or `char` column with **no** clause is on the database's
+  collation, which a dump records where it creates the database: one taken with
+  `--create`, or by `pg_dumpall`, which records every database's, but
+  `postgres`' and `template1`'s only under `--clean`. Such a column is answered exactly where that
+  collation is `C` or `POSIX`, and warned about by the collation's name
+  otherwise. In any other dump the collation is not recorded, and the warning
+  says that.
+
+A database whose text ICU orders is warned about whatever its `LC_COLLATE` says,
+since PostgreSQL does not order by that one there.
 
 A range type over text states its collation the same way, as its `CREATE TYPE`'s
 `collation` parameter, and its bounds are judged by it.
@@ -325,10 +333,11 @@ A range type over text states its collation the same way, as its `CREATE TYPE`'s
 A `char(n)` column is read exactly like a `text` one, once its blank padding is
 out of the way — see below.
 
-Only `C` and `POSIX` from `pg_catalog` are answered exactly, by name. A
-collation of your own that happens to be bytewise — `CREATE COLLATION mycoll
-FROM "C"` — is still warned about, even though the dump that declares it says
-`locale = 'C'`: the rows are right and the warning is one you can ignore. The
+Only `C` and `POSIX` are answered exactly, by name, and where a column's clause
+names one, only `pg_catalog`'s. A collation of your own that happens to be
+bytewise — `CREATE COLLATION mycoll FROM "C"` — is still warned about, even
+though the dump that declares it says `locale = 'C'`, and so is a database on
+PostgreSQL's built-in `C.UTF-8`: the rows are right and the warning is one you can ignore. The
 alternative would be pgdt deciding what a collation *does* from something other
 than its name, and getting that wrong silently returns the wrong rows.
 
@@ -337,8 +346,13 @@ A filter that orders such a column says so, once per query, on stderr:
 ```sh
 pgdt query --source dump.sql --table public.people --filter 'name<B'
 # warning: `name` (text) is compared bytewise: the column declares no COLLATE
-# clause, so its collation is the database's, which a plain dump does not
+# clause, so its collation is the database's, which this dump does not
 # record — this matches the server only if that collation is C or POSIX
+
+pgdt query --source created.sql --table public.people --filter 'name<B'
+# warning: `name` (text) is compared bytewise: the column declares no COLLATE
+# clause, so its collation is the database's, which this dump records as
+# `en_US.utf8`, and PostgreSQL orders it by that collation
 ```
 
 **`=` and `!=` on that same column say nothing, and are exact.** A collation
@@ -437,9 +451,9 @@ comma.
 
 **The caveat is collation, and it is the text caveat one level down.**
 PostgreSQL orders every string *inside* a `jsonb` document — values and object
-keys alike — by the database's collation, which a plain dump does not record.
-So pgdt compares those bytewise, exactly as it does a bare `text` column, and
-says so once on stderr — for an *ordering* filter. `=` and `!=` on a `jsonb`
+keys alike — by the database's collation. pgdt compares those bytewise, exactly
+as it does a bare `text` column, and unless the dump records that collation as
+`C` or `POSIX` says so once on stderr — for an *ordering* filter. `=` and `!=` on a `jsonb`
 column are exact, for the same reason they are on a text one. A document with
 no strings in it, or one whose comparison is settled before a string is
 reached, is unaffected either way.
@@ -749,7 +763,7 @@ one level down:
 ```sh
 pgdt query --source dump.sql --table public.t --filter 'tags<{b}'
 # warning: `tags[]` (text) is compared bytewise: the column declares no COLLATE
-# clause, so its collation is the database's, which a plain dump does not
+# clause, so its collation is the database's, which this dump does not
 # record — this matches the server only if that collation is C or POSIX
 ```
 

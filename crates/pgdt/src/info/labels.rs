@@ -303,6 +303,7 @@ pub(super) fn span_summary(span: &Span) -> String {
 /// [`span_summary`] of a statement the schema is folded from.
 fn statement_summary(statement: &SchemaStatement) -> String {
     match statement {
+        SchemaStatement::Database { name, .. } => format!("DATABASE {name}"),
         SchemaStatement::Table { name, .. } => format!("TABLE {name}"),
         SchemaStatement::TypeDef { name, kind } => {
             format!("TYPE {name} ({})", type_kind_label(kind))

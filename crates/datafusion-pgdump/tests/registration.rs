@@ -693,7 +693,7 @@ async fn a_registration_s_uncollated_columns_are_one_finding() {
     let [uncollated] = heard.uncollated().try_into().unwrap();
     assert_eq!(uncollated.subject, dump.origin());
     assert_eq!(uncollated.columns, expected);
-    assert_eq!(Some(uncollated.reason.as_str()), reason);
+    assert_eq!(Some(uncollated.reason.as_str()), reason.as_deref());
     assert_eq!(
         uncollated.message(),
         format!(
@@ -724,6 +724,61 @@ async fn a_registration_s_uncollated_columns_are_one_finding() {
     assert_eq!(statement.subject, "named");
     assert!(!statement.columns.is_empty());
     assert!(statement.columns.iter().all(|(table, _)| table == "named"), "{statement:?}");
+}
+
+/// **A dump of databases on several collations reports one finding for each**,
+/// naming it: those stated alike together, whatever database they are in, the
+/// columns of a database whose collation the dump does not state apart from
+/// them, and none for a database on `C`, whose text DataFusion compares as the
+/// server does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_registration_reports_its_columns_by_the_collation_their_database_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("all.sql");
+    let table = "CREATE TABLE public.t (id integer, v text, tags text[]);\n\
+                 COPY public.t (id, v, tags) FROM stdin;\n1\ta\t{b}\n\\.\n";
+    let mut text = String::new();
+    for (name, locale) in [
+        ("one", Some("LOCALE = 'en_US.utf8'")),
+        ("plain", Some("LOCALE = 'C'")),
+        ("two", Some("LOCALE_PROVIDER = icu LOCALE = 'C' ICU_LOCALE = 'en-US'")),
+        ("three", Some("LOCALE_PROVIDER = libc LOCALE = 'en_US.utf8'")),
+        ("postgres", None),
+    ] {
+        if let Some(locale) = locale {
+            let create = "CREATE DATABASE";
+            text += &format!("{create} {name} WITH TEMPLATE = template0 {locale};\n");
+        }
+        text += &format!("\\connect {name}\n{table}");
+    }
+    std::fs::write(&path, text).unwrap();
+    let copies = tempfile::tempdir().unwrap();
+    let copy = parsed_copy(&path, copies.path(), &StatisticsRequest::DATA).await;
+    let dump = PgDump::open(copy.to_str().unwrap(), PgDumpOptions::default()).await.unwrap();
+    let heard = Arc::new(Heard::default());
+    let ctx = SessionContext::new();
+    register_dump(&ctx, None, &dump, Arc::clone(&heard) as _).unwrap();
+
+    let columns = |databases: &[&str]| -> BTreeSet<(String, String)> {
+        let of = |db: &&str| ["tags", "v"].map(|c| (format!("{db}.public.t"), c.to_string()));
+        databases.iter().flat_map(of).collect()
+    };
+    let found: Vec<_> = heard.uncollated().into_iter().map(|f| (f.columns, f.reason)).collect();
+    let expected = [
+        (columns(&["one", "three"]), "this dump records as `en_US.utf8`"),
+        (columns(&["two"]), "this dump records as the ICU locale `en-US`"),
+        (columns(&["postgres"]), "this dump does not record"),
+    ];
+    assert_eq!(found.len(), expected.len(), "{found:#?}");
+    for (counted, named) in expected {
+        let held =
+            found.iter().any(|(columns, reason)| *columns == counted && reason.contains(named));
+        assert!(held, "{named}: {found:#?}");
+    }
+    assert!(
+        !heard.take().iter().any(|(_, message, channel)| *channel == "comparison"
+            && message.contains("no COLLATE clause"))
+    );
 }
 
 /// A sink hearing nothing, for a table whose findings nothing here reads.

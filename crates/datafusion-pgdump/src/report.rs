@@ -5,8 +5,8 @@
 //! registration of the dump ([`PgDump::report`] for a table had alone), and each table's per-column findings and its columns'
 //! divergence from PostgreSQL in the semantics every scan asks for — or, for
 //! a table the catalog does not list, its [`RefusedTable`] — save the columns
-//! compared bytewise for want of a recorded collation, which are one
-//! [`UncollatedColumns`] finding per registration, after the rest. **What a
+//! on their database's collation, which are one [`UncollatedColumns`] finding
+//! per collation and registration, after the rest. **What a
 //! scan's plan settled is reported when it is planned**, from `scan()`, to
 //! that sink. Each but the uncollated columns is [`Located`]. A query raises nothing
 //! on the comparison channel here — a pushed filter is one the library answers
@@ -138,13 +138,16 @@ impl Finding for RefusedTable {
     }
 }
 
-/// **The columns one registration compares bytewise because the dump records
-/// no collation for them** ([`ComparisonDivergence::UnknownCollation`]), as
-/// one finding in place of a [`ComparisonNote`] a column: every column of a
-/// collatable type declaring no `COLLATE`, of every table. [`crate::register_dump`] reports one
-/// for the dump, every catalog's tables in it, and [`crate::PgDump::table`]
-/// one for its table — the factory's registration of a statement's table.
-/// None is reported where no column is uncollated.
+/// **The columns one registration compares bytewise though their database's
+/// collation orders them**, as one finding in place of a [`ComparisonNote`] a
+/// column: every column of a collatable type declaring no `COLLATE`, of every
+/// table whose database's collation the dump does not record
+/// ([`ComparisonDivergence::UnknownCollation`]), or records alike
+/// ([`ComparisonDivergence::DatabaseCollation`]) — so a dump of two databases
+/// on two collations has two. [`crate::register_dump`] reports them for the
+/// dump, every catalog's tables in them, and [`crate::PgDump::table`] for its
+/// table — the factory's registration of a statement's table. None is reported
+/// where no column is one.
 ///
 /// Its message is the one sentence for them all, counting columns and tables;
 /// a caller wanting its own reads the fields by downcasting
@@ -183,29 +186,47 @@ impl Finding for UncollatedColumns {
     }
 }
 
-impl UncollatedColumns {
+/// A registration's [`UncollatedColumns`], gathered as its tables are built
+/// and reported after them.
+pub(crate) struct Uncollated {
+    subject: String,
+    /// One per reason met, in the order first met.
+    findings: Vec<UncollatedColumns>,
+}
+
+impl Uncollated {
     /// None yet, of the registration named `subject`.
     pub(crate) fn of(subject: &str) -> Self {
-        Self { subject: subject.to_string(), columns: BTreeSet::new(), reason: String::new() }
+        Self { subject: subject.to_string(), findings: Vec::new() }
     }
 
-    /// Count `note` under `table` if it is an uncollated column's, saying
-    /// whether it was.
+    /// Count `note` under `table` if its column is on its database's
+    /// collation, saying whether it was.
     pub(crate) fn count(&mut self, table: &str, note: &ComparisonNote) -> bool {
-        if note.divergence != ComparisonDivergence::UnknownCollation {
+        if !matches!(
+            note.divergence,
+            ComparisonDivergence::UnknownCollation | ComparisonDivergence::DatabaseCollation(_)
+        ) {
             return false;
         }
-        self.columns.insert((table.to_string(), note.column.clone()));
-        if self.reason.is_empty() {
-            self.reason = note.bytewise_reason().unwrap_or_default().to_string();
-        }
+        let reason = note.bytewise_reason().unwrap_or_default();
+        let held = self.findings.iter().position(|finding| finding.reason == reason);
+        let at = held.unwrap_or_else(|| {
+            self.findings.push(UncollatedColumns {
+                subject: self.subject.clone(),
+                columns: BTreeSet::new(),
+                reason: reason.into_owned(),
+            });
+            self.findings.len() - 1
+        });
+        self.findings[at].columns.insert((table.to_string(), note.column.clone()));
         true
     }
 
-    /// Hand this to `sink`, if it counted any column.
+    /// Hand each to `sink`.
     pub(crate) fn report(&self, sink: &dyn DiagnosticSink) {
-        if !self.columns.is_empty() {
-            sink.report(self);
+        for finding in &self.findings {
+            sink.report(finding);
         }
     }
 }

@@ -1,10 +1,10 @@
 //! The statement grammar: `CREATE TABLE`/`TYPE`/`DOMAIN`/`EXTENSION`/
-//! `COLLATION`, the `ALTER` statements amending them, `\connect`, and the
+//! `COLLATION`/`DATABASE`, the `ALTER` statements amending them, `\connect`, and the
 //! roles and tablespaces a statement references, read from any complete
 //! statement the map builder closes, before the data or after it
 //! (`docs/design/decisions.md`, "D36"). Tables are [`table`], a column's
 //! grammar, which a table's list, a composite's fields and a domain's tail
-//! share, [`column`], the other declarations [`types`], the references
+//! share, [`column`], a database's [`database`], the other declarations [`types`], the references
 //! [`refs`], the derived view [`metadata`], and the syntax they all read a
 //! statement by, [`syntax`].
 //!
@@ -32,12 +32,14 @@
 //! default_tablespace`).
 
 mod column;
+mod database;
 mod metadata;
 mod refs;
 mod syntax;
 mod table;
 mod types;
 
+use self::database::parse_create_database;
 pub use self::metadata::dump_metadata_from_spans;
 pub(crate) use self::refs::{extract_statement_cross_refs, insert_role, insert_tablespace};
 pub(crate) use self::syntax::parse_qualified_parts;
@@ -82,8 +84,8 @@ pub(crate) fn classify(stmt: &str) -> Option<SchemaStatement> {
     classify_create(stmt)
 }
 
-/// Classify a complete statement as one of the four `CREATE` shapes this
-/// grammar reads — a table, a type or domain, an extension, a collation —
+/// Classify a complete statement as one of the five `CREATE` shapes this
+/// grammar reads — a table, a type or domain, an extension, a collation, a database —
 /// or `None` for anything else, the `ALTER` statements [`classify`] reads
 /// before it included.
 ///
@@ -114,6 +116,10 @@ fn classify_create(stmt: &str) -> Option<SchemaStatement> {
     if let Some(rest) = strip_kw(trimmed, "CREATE COLLATION") {
         return parse_create_collation(rest)
             .map(|collation| SchemaStatement::Collation { collation });
+    }
+    if let Some(rest) = strip_kw(trimmed, "CREATE DATABASE") {
+        return parse_create_database(rest)
+            .map(|(name, collation)| SchemaStatement::Database { name, collation });
     }
     None
 }

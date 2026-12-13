@@ -13,8 +13,8 @@ use super::truths::TruthSet;
 use super::*;
 use pgdt_codec::compare::Discrete;
 use pgdt_codec::compare::{
-    CompareKind, ComparisonDivergence, ComparisonPlan, ComparisonSemantics, NestedCompare,
-    bounds_set_keyed_by, comparison_for,
+    Collations, CompareKind, ComparisonDivergence, ComparisonPlan, ComparisonSemantics,
+    NestedCompare, bounds_set_keyed_by, comparison_for,
 };
 use pgdt_codec::decode;
 use pgdt_codec::internal::schema_of;
@@ -1440,7 +1440,7 @@ fn jsonb_announces_its_string_leaves_and_json_stays_text_held() {
         )
     };
     let jsonb = note("jsonb", "1").unwrap();
-    assert_eq!(jsonb.divergence, ComparisonDivergence::JsonbStringCollation);
+    assert_eq!(jsonb.divergence, ComparisonDivergence::JsonbStringCollation(None));
     assert!(jsonb.message().contains("structurally"), "{}", jsonb.message());
     assert!(jsonb.message().contains("object key"), "{}", jsonb.message());
 
@@ -1935,7 +1935,7 @@ fn a_refused_enum_literal_counts_the_labels_it_leaves_unlisted() {
     let types =
         [TypeDef { name: "public.many".into(), kind: TypeKind::Enum { labels, exact: true } }];
     let schema = Column {
-        comparison: comparison_for("public.many", None, &types, &[]),
+        comparison: comparison_for("public.many", None, &types, Collations::default()),
         ..Column::of("public.many", DataType::Utf8View)
     }
     .schema();
@@ -1974,7 +1974,7 @@ fn a_collation_divergence_does_not_reach_equality() {
     }
     assert_eq!(
         note("jsonb", PredicateOp::Gt, "1").map(|n| n.divergence),
-        Some(ComparisonDivergence::JsonbStringCollation)
+        Some(ComparisonDivergence::JsonbStringCollation(None))
     );
     assert_eq!(note("jsonb", PredicateOp::Eq, "1"), None);
     // `json` reaches both, the server defining neither operator for it.
@@ -2122,7 +2122,7 @@ fn a_position_the_resolver_declined_announces_nothing() {
         ("box[]", ColumnResolution::OpaqueElementType),
         ("public.intarr[]", ColumnResolution::NestedArrayElement),
     ] {
-        let comparison = comparison_for(declared, None, &types, &[]);
+        let comparison = comparison_for(declared, None, &types, Collations::default());
         assert!(
             matches!(comparison, ComparisonPlan::Nested(NestedCompare::Array { .. })),
             "{declared} carries a tree with an uncomparable position"
@@ -2152,7 +2152,12 @@ fn a_position_the_resolver_declined_announces_nothing() {
 fn a_non_deterministic_collation_announces_under_equality_and_ordering() {
     let collations = [CollationDef { name: "public.icu_ci".to_string(), deterministic: false }];
     let schema = |collation: Option<&str>, declared: &[CollationDef]| {
-        let comparison = comparison_for("text", collation, &[], declared);
+        let comparison = comparison_for(
+            "text",
+            collation,
+            &[],
+            Collations { declared, ..Collations::default() },
+        );
         Column { comparison, ..Column::of("text", DataType::Utf8View) }.schema()
     };
 
@@ -2717,6 +2722,7 @@ mod oracle {
                 preamble_complete: true,
                 server_version: None,
                 pg_dump_version: None,
+                collation: None,
                 extensions: Vec::new(),
                 types: types.to_vec(),
                 collations: Vec::new(),
@@ -2833,7 +2839,7 @@ mod oracle {
     /// major, read as a field (I72).
     #[test]
     fn a_json_field_is_refused_as_the_server_refuses_it() {
-        let plan = comparison_for("json", None, &[], &[]);
+        let plan = comparison_for("json", None, &[], Collations::default());
         let mut asserted = 0usize;
         for major in MAJORS {
             for row in rows(&fixture(major, "oracle/literals.tsv")) {
@@ -2969,7 +2975,7 @@ mod oracle {
             for row in rows(&fixture(major, "oracle/comparisons.tsv")) {
                 let declared = row[0].clone().expect("a case names a type");
                 let collation = clause(row[3].as_ref());
-                let plan = comparison_for(&declared, collation, &types, &[]);
+                let plan = comparison_for(&declared, collation, &types, Collations::default());
                 // A column the register has no comparison for is skipped
                 // for the four ordering operators, which it refuses, and
                 // still asserted for `=`/`<>`, which fall back to text.
@@ -3809,7 +3815,7 @@ mod oracle {
             for row in rows(&fixture(major, "oracle/literals.tsv")) {
                 let declared = row[0].clone().expect("a case names a type");
                 if !matches!(
-                    comparison_for(&declared, None, &types, &[]),
+                    comparison_for(&declared, None, &types, Collations::default()),
                     ComparisonPlan::Nested(
                         NestedCompare::Range { .. } | NestedCompare::Multirange { .. }
                     )

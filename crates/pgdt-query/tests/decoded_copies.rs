@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use arrow::array::{Array, AsArray, RecordBatch};
 use common::Cold;
 use futures::StreamExt;
-use pgdt_codec::compare::comparison_for;
+use pgdt_codec::compare::{Collations, comparison_for};
 use pgdt_codec::internal::FieldWalk;
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions};
@@ -424,7 +424,7 @@ async fn a_normalized_term_holds_its_positions() {
         "int4multirange",
         None,
         &[],
-        &[],
+        Collations::default(),
     ) {
         pgdt_codec::compare::ComparisonPlan::Nested(plan) => plan,
         other => panic!("{other:?}"),
@@ -575,7 +575,7 @@ fn fed_over_runs(
     count: usize,
     tail: &str,
 ) -> (bool, usize) {
-    let plan = comparison_for(declared, None, &[], &[]);
+    let plan = comparison_for(declared, None, &[], Collations::default());
     let escaped = |text: &str| pgdt_core::escape_field(Some(text));
     let (head, piece, tail) = (escaped(head), escaped(piece), escaped(tail));
     let mut bytes =

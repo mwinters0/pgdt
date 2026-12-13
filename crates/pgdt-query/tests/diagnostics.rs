@@ -141,7 +141,11 @@ async fn a_table_s_divergences_drain_at_registration() {
         let sink = |finding: &dyn Finding| {
             let note = finding.as_any().downcast_ref::<ComparisonNote>().unwrap();
             assert_eq!(finding.severity(), Severity::Warning);
-            seen.lock().unwrap().push((note.column.clone(), note.divergence, finding.message()));
+            seen.lock().unwrap().push((
+                note.column.clone(),
+                note.divergence.clone(),
+                finding.message(),
+            ));
         };
         let options = QueryOptions { semantics, ..QueryOptions::default() };
         drain(&sink, &table.divergences(&options).unwrap());
@@ -149,7 +153,7 @@ async fn a_table_s_divergences_drain_at_registration() {
     };
     assert_eq!(drained(ComparisonSemantics::Postgres), []);
     let arrow = drained(ComparisonSemantics::DataFusion);
-    let divergences: Vec<_> = arrow.iter().map(|(c, d, _)| (c.as_str(), *d)).collect();
+    let divergences: Vec<_> = arrow.iter().map(|(c, d, _)| (c.as_str(), d.clone())).collect();
     assert_eq!(divergences, [("v_mood", ComparisonDivergence::LabelText)]);
     assert!(
         arrow[0].2.starts_with("`v_mood` (public.mood) is compared by its labels' text"),

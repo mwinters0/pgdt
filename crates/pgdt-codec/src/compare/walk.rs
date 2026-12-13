@@ -4,10 +4,11 @@
 //! its own. `crate::compare` re-exports [`comparison_for`] and reads nothing
 //! here.
 
-use pgdt_model::{CollationDef, TypeDef, TypeKind};
+use pgdt_model::{TypeDef, TypeKind};
 
 use crate::compare::{
-    CompareKind, ComparisonDivergence, ComparisonPlan, Discrete, NestedCompare, UnanswerableReason,
+    Collations, CompareKind, ComparisonDivergence, ComparisonPlan, Discrete, NestedCompare,
+    UnanswerableReason,
 };
 use crate::declared::{
     Position, Visits, array_element, builtin_name, companion_range, domain_terminal, find_type,
@@ -32,7 +33,7 @@ fn array_comparison(
     declared: &str,
     collation: Option<&str>,
     types: &[TypeDef],
-    collations: &[CollationDef],
+    collations: Collations<'_>,
     visits: Visits,
 ) -> ComparisonPlan {
     let Some(element) = array_element(declared) else {
@@ -92,7 +93,7 @@ fn range_comparison(
     discrete: Option<Discrete>,
     multi: bool,
     types: &[TypeDef],
-    collations: &[CollationDef],
+    collations: Collations<'_>,
     visits: Visits,
 ) -> ComparisonPlan {
     let Some(subtype) = subtype else { return ComparisonPlan::Refused };
@@ -145,7 +146,7 @@ fn nested_position(
     declared: &str,
     collation: Option<&str>,
     types: &[TypeDef],
-    collations: &[CollationDef],
+    collations: Collations<'_>,
     visits: Visits,
 ) -> Result<NestedCompare, UnanswerableReason> {
     Ok(match comparison_walk(declared, collation, types, collations, visits) {
@@ -207,13 +208,15 @@ fn at_position(mut node: NestedCompare, position: &str) -> NestedCompare {
 /// column carries none — which `pg_dump` writes exactly when the column's
 /// collation is its type's default (I37). It is why the register is keyed per
 /// *column*: two `text` columns of one table can compare differently.
+/// `collations` is what the dump states beside it: the collations it declares,
+/// and the database's own.
 ///
 /// [`resolve_declared_type`]: crate::pgtype::resolve_declared_type
 pub fn comparison_for(
     declared: &str,
     collation: Option<&str>,
     types: &[TypeDef],
-    collations: &[CollationDef],
+    collations: Collations<'_>,
 ) -> ComparisonPlan {
     comparison_walk(declared, collation, types, collations, Visits::over(types))
 }
@@ -223,7 +226,7 @@ fn comparison_walk(
     declared: &str,
     collation: Option<&str>,
     types: &[TypeDef],
-    collations: &[CollationDef],
+    collations: Collations<'_>,
     visits: Visits,
 ) -> ComparisonPlan {
     let declared = declared.trim();
@@ -268,7 +271,7 @@ fn comparison_user_type(
     name: &str,
     collation: Option<&str>,
     types: &[TypeDef],
-    collations: &[CollationDef],
+    collations: Collations<'_>,
     visits: Visits,
 ) -> ComparisonPlan {
     let Some(visits) = visits.spend() else { return ComparisonPlan::Refused };

@@ -164,7 +164,7 @@ impl ResolvedTerm {
                 column: compared.column.clone(),
                 path: path.clone(),
                 declared_type: declared_type.clone(),
-                divergence: *divergence,
+                divergence: divergence.clone(),
             })
             .collect()
     }

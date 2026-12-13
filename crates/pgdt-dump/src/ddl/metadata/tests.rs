@@ -4,7 +4,8 @@ use crate::ddl::tests::parse_type;
 use std::sync::Arc;
 
 use pgdt_model::{
-    BlockAddress, BlockRecord, CollationDef, ColumnDef, NotNull, TableDef, TableReference,
+    BlockAddress, BlockRecord, CollationDef, ColumnDef, DatabaseCollation, LocaleProvider, NotNull,
+    TableDef, TableReference,
 };
 
 /// The `--binary-upgrade` fold (I6) is [`dump_metadata_from_spans`]'s
@@ -470,4 +471,69 @@ fn collations_are_collected_per_database_in_ddl_order() {
         meta.databases[1].collations,
         vec![CollationDef { name: "other.c".to_string(), deterministic: false }]
     );
+}
+
+/// I58, I32: a database's collation is its own `CREATE DATABASE`'s, which a
+/// plain dump writes ahead of the `\connect` opening it — in the stretch of the
+/// database before, where `pg_dumpall` wrote one holding no data, which it is
+/// no part of. One `\connect`ed with none of its own states none, and a second
+/// of a name is the later's.
+#[test]
+fn a_database_s_collation_is_the_one_it_is_created_with() {
+    let libc = |locale: &str| {
+        Some(DatabaseCollation { provider: LocaleProvider::Libc, locale: locale.to_string() })
+    };
+    let create = |name: &str, locale: &str| {
+        statement(SchemaStatement::Database { name: name.to_string(), collation: libc(locale) })
+    };
+    let connect = |name: &str| span(SpanBody::Connect { database: name.to_string() });
+    let collations = |spans: &[Span]| -> Vec<_> {
+        let databases = dump_metadata_from_spans(spans).databases;
+        databases.into_iter().map(|db| (db.name.unwrap_or_default(), db.collation)).collect()
+    };
+    let named = |name: &str, collation| (name.to_string(), collation);
+
+    // `pg_dumpall`: `template1` with no data, two created, `postgres` after.
+    assert_eq!(
+        collations(&[
+            connect("template1"),
+            create("app", "C"),
+            connect("app"),
+            dummy_data_span(),
+            create("tenant", "en_US.utf8"),
+            connect("tenant"),
+            dummy_data_span(),
+            connect("postgres"),
+            dummy_data_span(),
+        ]),
+        [
+            named("template1", None),
+            named("app", libc("C")),
+            named("tenant", libc("en_US.utf8")),
+            named("postgres", None),
+        ]
+    );
+    // Before the reconnect after `DATABASE PROPERTIES`, and before one to a
+    // database `pg_dumpall --clean` made anew.
+    assert_eq!(
+        collations(&[create("a", "C"), connect("a"), connect("a")]),
+        [named("a", libc("C"))]
+    );
+    assert_eq!(
+        collations(&[connect("a"), create("a", "C"), connect("a")]),
+        [named("a", libc("C"))]
+    );
+    // Two dumps of one name concatenated, each with its own.
+    assert_eq!(
+        collations(&[
+            create("a", "C"),
+            connect("a"),
+            dummy_data_span(),
+            create("a", "POSIX"),
+            connect("a"),
+        ]),
+        [named("a", libc("C")), named("a", libc("POSIX"))]
+    );
+    // No `\connect`: which database the statements declare is not said.
+    assert_eq!(collations(&[create("a", "C")]), [named("", None)]);
 }

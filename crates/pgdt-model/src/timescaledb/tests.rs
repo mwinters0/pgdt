@@ -64,6 +64,7 @@ fn index(spans: Vec<Span>, extension: bool) -> DumpIndex {
         preamble_complete: true,
         server_version: None,
         pg_dump_version: None,
+        collation: None,
         extensions,
         types: vec![],
         collations: vec![],

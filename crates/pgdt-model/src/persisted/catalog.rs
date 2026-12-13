@@ -36,6 +36,11 @@ pub struct DatabaseMetadata {
     pub preamble_complete: bool,
     pub server_version: Option<String>,
     pub pg_dump_version: Option<String>,
+    /// The database's own collation, which every column of a type deferring to
+    /// it and carrying no `COLLATE` clause is on (I37): its `CREATE
+    /// DATABASE`'s, so `None` for a dump holding none of it, a plain one taken
+    /// without `--create` (I32).
+    pub collation: Option<DatabaseCollation>,
     pub extensions: Vec<Extension>,
     pub types: Vec<TypeDef>,
     /// The `CREATE COLLATION` statements this database's preamble declared,
@@ -58,6 +63,31 @@ pub struct DatabaseMetadata {
     /// nothing in hand being one. It is also why every "resident set" claim
     /// about this system is the *one-block* reading and says so.
     pub tables: BTreeMap<String, TableDef>,
+}
+
+/// The collation a `CREATE DATABASE` gives its database, as the server takes it
+/// from the statement's options (I114): the provider ordering its text and the
+/// locale that provider orders by — so an ICU database's `ICU_LOCALE`, and never
+/// the `LC_COLLATE` written beside it, which orders nothing there.
+///
+/// Whether the two order bytewise is `pgdt_codec::compare`'s to say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatabaseCollation {
+    pub provider: LocaleProvider,
+    /// The locale's name, verbatim: `en_US.utf8`, `en-US`, `C.UTF-8`.
+    pub locale: String,
+}
+
+/// What orders a database's text: `pg_database.datlocprovider`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LocaleProvider {
+    /// The platform's C library, the only one before v15, whose `CREATE
+    /// DATABASE` names none.
+    Libc,
+    /// ICU, a database's from v15.
+    Icu,
+    /// PostgreSQL's own, from v17.
+    Builtin,
 }
 
 /// A `CREATE COLLATION` statement, as the DDL wrote it.

@@ -142,8 +142,8 @@ fn every_spelling_of_a_built_in_is_that_built_in() {
         assert_ne!(got, TypeOutcome::Unknown, "`{declared}`");
         assert_eq!(got, resolve_declared_type(canonical, &[]), "`{declared}`");
         assert_eq!(
-            comparison_for(declared, None, &[], &[]),
-            comparison_for(canonical, None, &[], &[]),
+            comparison_for(declared, None, &[], Collations::default()),
+            comparison_for(canonical, None, &[], Collations::default()),
             "`{declared}`"
         );
     }
@@ -158,8 +158,12 @@ fn every_spelling_of_a_built_in_is_that_built_in() {
 #[test]
 fn an_interval_s_field_qualifier_reaches_its_comparison_kind() {
     use IntervalQualifier as Q;
-    let kind = |declared: &str, types: &[TypeDef]| match comparison_for(declared, None, types, &[])
-    {
+    let kind = |declared: &str, types: &[TypeDef]| match comparison_for(
+        declared,
+        None,
+        types,
+        Collations::default(),
+    ) {
         ComparisonPlan::Compared { kind, .. } => kind,
         ComparisonPlan::Nested(NestedCompare::Array { element, .. }) => match element.plan {
             NestedCompare::Leaf { kind, .. } => kind,
@@ -232,7 +236,10 @@ fn a_quoted_name_is_only_a_catalog_name() {
         "\"timestamp with time zone\"",
     ] {
         assert_eq!(resolve_declared_type(declared, &[]), TypeOutcome::Unknown, "`{declared}`");
-        assert_eq!(comparison_for(declared, None, &[], &[]), ComparisonPlan::Refused);
+        assert_eq!(
+            comparison_for(declared, None, &[], Collations::default()),
+            ComparisonPlan::Refused
+        );
         assert_eq!(extension_for(declared, &[]), None, "`{declared}`");
     }
     for (declared, bare) in [("\"text\"", "text"), ("\"numeric\"(10,2)", "numeric(10,2)")] {
@@ -743,7 +750,7 @@ fn the_extension_names_fit_their_storage_type() {
     for (declared, extension, storage) in EXTENSIONS {
         assert_eq!(extension_for(declared, &[]), Some(extension), "{declared}");
         assert_eq!(
-            builtin_scalar(declared, None, None, None, &[]).map(|(dt, _)| dt),
+            builtin_scalar(declared, None, None, None, Collations::default()).map(|(dt, _)| dt),
             Some(storage.clone()),
             "{declared}"
         );
@@ -815,7 +822,7 @@ fn a_type_walk_is_bounded_by_the_definitions_the_file_declares() {
         TypeOutcome::Mapped(DataType::FixedSizeBinary(16), NestedPlan::Scalar)
     );
     assert_eq!(
-        comparison_for("public.d63", None, &chain, &[]),
+        comparison_for("public.d63", None, &chain, Collations::default()),
         ComparisonPlan::agrees(CompareKind::Uuid)
     );
     assert_eq!(extension_for("public.d63", &chain), Some(CanonicalExtension::Uuid));
@@ -830,7 +837,10 @@ fn a_type_walk_is_bounded_by_the_definitions_the_file_declares() {
         resolve_declared_type("public.b[]", &cycle),
         TypeOutcome::Mapped(list_of(DataType::Utf8View), NestedPlan::array(NestedPlan::Scalar))
     );
-    assert_eq!(comparison_for("public.a", None, &cycle, &[]), ComparisonPlan::Refused);
+    assert_eq!(
+        comparison_for("public.a", None, &cycle, Collations::default()),
+        ComparisonPlan::Refused
+    );
     assert_eq!(extension_for("public.a", &cycle), None);
 
     // A composite holding itself terminates too, its innermost position
@@ -844,7 +854,7 @@ fn a_type_walk_is_bounded_by_the_definitions_the_file_declares() {
         TypeOutcome::Mapped(DataType::Struct(_), NestedPlan::Record(_))
     ));
     assert!(matches!(
-        comparison_for("public.holder", None, &holder, &[]),
+        comparison_for("public.holder", None, &holder, Collations::default()),
         ComparisonPlan::Nested(NestedCompare::Record { .. })
     ));
 }
@@ -869,7 +879,7 @@ fn int2vector_is_a_list_with_a_literal_form_and_an_order_of_its_own() {
     assert_eq!(array_type, data_type);
     assert_eq!(array_plan, NestedPlan::array(NestedPlan::Scalar));
 
-    let comparison = comparison_for("int2vector", None, &[], &[]);
+    let comparison = comparison_for("int2vector", None, &[], Collations::default());
     assert_eq!(
         comparison,
         ComparisonPlan::Nested(NestedCompare::Int2Vector { declared: "int2vector".into() })
@@ -881,7 +891,9 @@ fn int2vector_is_a_list_with_a_literal_form_and_an_order_of_its_own() {
 
     // An array *of* them composes like any other element type: the outer
     // literal is `array_out`'s and each element is a vector.
-    let ComparisonPlan::Nested(outer) = comparison_for("int2vector[]", None, &[], &[]) else {
+    let ComparisonPlan::Nested(outer) =
+        comparison_for("int2vector[]", None, &[], Collations::default())
+    else {
         panic!("int2vector[] compares structurally")
     };
     assert_eq!(
@@ -934,7 +946,7 @@ fn a_quoted_type_name_resolves_as_an_ordinary_one() {
         assert_eq!(resolve_declared_type(declared, &types), outcome, "{declared}");
     }
     assert_eq!(
-        comparison_for(r#"s."x ARRAY""#, None, &types, &[]),
+        comparison_for(r#"s."x ARRAY""#, None, &types, Collations::default()),
         ComparisonPlan::agrees(CompareKind::Int { bytes: 4 })
     );
     assert_eq!(extension_for(r#"s."Mood""#, &types), Some(CanonicalExtension::Uuid));
@@ -996,7 +1008,7 @@ fn a_not_null_domain_beneath_a_container_marks_its_position() {
         TypeOutcome::Mapped(_, plan) => plan,
         other => panic!("`{declared}` is {other:?}"),
     };
-    let compare = |declared| match comparison_for(declared, None, &types, &[]) {
+    let compare = |declared| match comparison_for(declared, None, &types, Collations::default()) {
         ComparisonPlan::Nested(tree) => tree,
         other => panic!("`{declared}` is {other:?}"),
     };
@@ -1064,7 +1076,7 @@ fn spellings_of_one_name_are_one_definition() {
     assert_eq!(resolve_declared_type(r#"public."D""#, &types), uuid);
     assert_eq!(resolve_declared_type("PUBLIC.D", &types), uuid);
     assert_eq!(
-        comparison_for(r#"public."D""#, None, &types, &[]),
+        comparison_for(r#"public."D""#, None, &types, Collations::default()),
         ComparisonPlan::agrees(CompareKind::Uuid)
     );
 }
@@ -1085,14 +1097,14 @@ fn an_information_schema_domain_types_and_compares_as_its_base() {
         let declared = format!("information_schema.{domain}");
         assert_eq!(resolve_declared_type(&declared, &[]), resolve_declared_type(base, &[]));
         assert_eq!(
-            comparison_for(&declared, None, &[], &[]),
-            comparison_for(base, collation, &[], &[]),
+            comparison_for(&declared, None, &[], Collations::default()),
+            comparison_for(base, collation, &[], Collations::default()),
             "{declared}"
         );
     }
     assert_ne!(
-        comparison_for("information_schema.character_data", None, &[], &[]),
-        comparison_for("character varying", None, &[], &[])
+        comparison_for("information_schema.character_data", None, &[], Collations::default()),
+        comparison_for("character varying", None, &[], Collations::default())
     );
     assert_eq!(resolve_declared_type("an_extension.positive", &[]), TypeOutcome::Unknown);
 }

@@ -13,6 +13,7 @@ fn plan(declared: &str, types: &[TypeDef]) -> ResolvedColumn {
         preamble_complete: true,
         server_version: None,
         pg_dump_version: None,
+        collation: None,
         extensions: Vec::new(),
         types: types.to_vec(),
         collations: Vec::new(),

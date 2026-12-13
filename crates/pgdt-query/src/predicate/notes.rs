@@ -3,12 +3,14 @@
 //! (`docs/design/decisions.md`, "D59"), and the sentence a refused term is
 //! refused with.
 
+use std::borrow::Cow;
+
 use pgdt_codec::compare::{
     ComparisonDivergence, ComparisonPlan, ComparisonSemantics, UnanswerableReason,
 };
 use pgdt_codec::internal::datafusion_position_divergences;
 use pgdt_codec::{ColumnResolution, ResolvedSchema};
-use pgdt_model::{Finding, Severity};
+use pgdt_model::{DatabaseCollation, Finding, LocaleProvider, Severity};
 
 /// One term of one query whose comparison does not answer what PostgreSQL's
 /// own operator for that column would — reported per stream by
@@ -50,8 +52,8 @@ impl ComparisonNote {
     /// the column — so a caller folding many columns' notes into one sentence
     /// states it once. `None` for a divergence whose sentence is not a
     /// bytewise one.
-    pub fn bytewise_reason(&self) -> Option<&'static str> {
-        Some(match self.divergence {
+    pub fn bytewise_reason(&self) -> Option<Cow<'static, str>> {
+        Some(Cow::Borrowed(match &self.divergence {
             // Not "PostgreSQL orders this differently": it does not order it
             // at all, and the sentence has to say which way the difference
             // runs.
@@ -62,8 +64,15 @@ impl ComparisonNote {
             }
             ComparisonDivergence::UnknownCollation => {
                 "the column declares no COLLATE clause, so its collation is the database's, which \
-                 a plain dump does not record — this matches the server only if that collation is \
+                 this dump does not record — this matches the server only if that collation is \
                  C or POSIX"
+            }
+            ComparisonDivergence::DatabaseCollation(stated) => {
+                return Some(Cow::Owned(format!(
+                    "the column declares no COLLATE clause, so its collation is the database's, \
+                     which this dump records as {}, and PostgreSQL orders it by that collation",
+                    database_collation(stated)
+                )));
             }
             ComparisonDivergence::NonBytewiseCollation => {
                 "the column declares a collation other than C/POSIX, and PostgreSQL orders it by \
@@ -93,12 +102,24 @@ impl ComparisonNote {
                  PostgreSQL ignores trailing blanks on both sides — so a literal matches only \
                  when padded to the column's width (`'abc'` misses `abc  ` in a character(5))"
             }
-            ComparisonDivergence::JsonbStringCollation
+            ComparisonDivergence::JsonbStringCollation(_)
             | ComparisonDivergence::LabelText
             | ComparisonDivergence::IntervalFields
             | ComparisonDivergence::NestedOrder
             | ComparisonDivergence::UnnormalizedZero => return None,
-        })
+        }))
+    }
+}
+
+/// A database's collation as a sentence names it: the locale's name, and its
+/// provider where that is not libc, whose names an ICU or a built-in locale's
+/// can be mistaken for.
+fn database_collation(collation: &DatabaseCollation) -> String {
+    let DatabaseCollation { provider, locale } = collation;
+    match provider {
+        LocaleProvider::Libc => format!("`{locale}`"),
+        LocaleProvider::Icu => format!("the ICU locale `{locale}`"),
+        LocaleProvider::Builtin => format!("the built-in locale `{locale}`"),
     }
 }
 
@@ -121,13 +142,19 @@ impl Finding for ComparisonNote {
         if let Some(why) = self.bytewise_reason() {
             return format!("{subject} is compared bytewise: {why}");
         }
-        match self.divergence {
+        match &self.divergence {
             // Not a bytewise sentence: the structure *is* compared the way
             // PostgreSQL compares it, and only a string leaf is left.
-            ComparisonDivergence::JsonbStringCollation => format!(
+            ComparisonDivergence::JsonbStringCollation(None) => format!(
                 "{subject} is compared structurally, but every string value and object key inside \
-                 it is ordered by the database's collation, which a plain dump does not record — \
+                 it is ordered by the database's collation, which this dump does not record — \
                  this matches the server only if that collation is C or POSIX",
+            ),
+            ComparisonDivergence::JsonbStringCollation(Some(stated)) => format!(
+                "{subject} is compared structurally, but every string value and object key inside \
+                 it is compared bytewise, where PostgreSQL orders it by the database's collation, \
+                 which this dump records as {}",
+                database_collation(stated)
             ),
             ComparisonDivergence::LabelText => format!(
                 "{subject} is compared by its labels' text, as DataFusion compares the emitted \
@@ -151,6 +178,7 @@ impl Finding for ComparisonNote {
             ),
             ComparisonDivergence::AsText
             | ComparisonDivergence::UnknownCollation
+            | ComparisonDivergence::DatabaseCollation(_)
             | ComparisonDivergence::NonBytewiseCollation
             | ComparisonDivergence::NonDeterministicCollation
             | ComparisonDivergence::UnmodelledType
@@ -266,7 +294,7 @@ pub(super) fn announced(
             .map(|(path, declared, d)| (Some(path), declared, d))
             .collect(),
         _ if !record.plan().is_scalar() => Vec::new(),
-        ComparisonPlan::Compared { divergence, .. } => column(*divergence),
+        ComparisonPlan::Compared { divergence, .. } => column(divergence.clone()),
         ComparisonPlan::Refused => Vec::new(),
     }
 }
@@ -314,7 +342,10 @@ fn datafusion_divergences(
     }
     match record.comparison() {
         ComparisonPlan::Compared { kind, divergence } => {
-            datafusion_position_divergences(kind, *divergence).into_iter().map(column).collect()
+            datafusion_position_divergences(kind, divergence.clone())
+                .into_iter()
+                .map(column)
+                .collect()
         }
         // A scalar column's register never answers either; kept rather than
         // assumed away, the fallback being the emitted text.

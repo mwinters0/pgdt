@@ -302,6 +302,7 @@ impl DatabaseMetadataExt for DatabaseMetadata {
             preamble_complete: false,
             server_version: None,
             pg_dump_version: None,
+            collation: None,
             extensions: Vec::new(),
             types: Vec::new(),
             collations: Vec::new(),

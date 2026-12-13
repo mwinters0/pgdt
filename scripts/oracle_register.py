@@ -42,20 +42,25 @@ is the same direction `deficiencies.py` reads its markers in. Three functions ar
   `CREATE TYPE` list (I10's multirange companion arrives there). Those three
   are named here rather than parsed, and the parse asserts the anchors they
   hang off so a rewrite is a reported problem rather than a silent pass.
-* `collated_text` -- **four more arms, on a second dimension.** A collatable
+* `collated_text` -- **six more arms, on a second dimension.** A collatable
   built-in's answer depends on the column's `COLLATE` clause as well as its
-  declared type, so one match arm carries four answers: a clause the dump
+  declared type, so one match arm carries six answers: a clause the dump
   declares non-deterministic diverges under equality too, an explicit
   `C`/`POSIX` clause agrees, an explicit clause that is not bytewise diverges,
-  and no clause at all falls back to the type's own default. Joining on the
-  declared type alone collapses those to one, and a fifth could be added with
+  and no clause at all falls back to the type's own default -- which, where that
+  is the database's collation, agrees under one the dump states as `C`/`POSIX`,
+  diverges under another it states, and is unknown where it states none
+  (`on_database_collation`). Joining on the
+  declared type alone collapses those to one, and a seventh could be added with
   nothing behind it. Which built-in arms branch is read from the source too --
   an arm whose body calls `collated_text` is one -- so `character` stops
   counting the moment its arm starts consulting a clause, and starts counting
   the moment it does.
 
-**One of those four carries an exemption, and an exemption names where the
-evidence is.** No oracle case can reach `collation/non-deterministic`: a
+**Three of those six carry an exemption, and an exemption names where the
+evidence is.** The oracle asks the server what it answers under a collation, and
+whether a dump states the database's is a fact about the dump, so no case can
+reach the two arms it decides. No oracle case can reach `collation/non-deterministic`: a
 non-deterministic collation is ICU-only (I42) and an ICU case would import a
 `collversion` that moves with the base image, which is the drift this oracle
 excludes ICU to avoid. That reason is why the *oracle* cannot cover the arm; it
@@ -194,13 +199,36 @@ STRUCTURAL_ARMS = (
 )
 
 #: The second dimension: what a collatable arm answers, given the column's
-#: clause. Three branches of one `if`, named here for the same reason the
+#: clause and the database's collation. Branches, named here for the same reason the
 #: structural arms are, with `parse_register` asserting the anchor they hang
 #: off.
 COLLATION_ARMS = (
     Arm("collation/bytewise", "collated_text", "collation"),
     Arm("collation/other", "collated_text", "collation"),
     Arm("collation/absent", "collated_text", "collation"),
+    *(
+        Arm(
+            key,
+            "on_database_collation",
+            "collation",
+            unoracled=(
+                "which collation a dump states its database is on (I114) is the "
+                "dump's to say, and the oracle asks a server, whose answer under "
+                "either is the `C` or the `default` group's"
+            ),
+            evidence=(
+                Evidence(
+                    "crates/pgdt-codec/src/compare/tests.rs",
+                    "fn the_database_s_stated_collation_judges_every_position_on_it(",
+                ),
+                Evidence(
+                    "crates/pgdt-query/tests/pruning.rs",
+                    "fn a_stated_database_collation_decides_what_postgres_semantics_prunes(",
+                ),
+            ),
+        )
+        for key in ("collation/database-bytewise", "collation/database-other")
+    ),
     Arm(
         "collation/non-deterministic",
         "collated_text",
@@ -261,8 +289,14 @@ ANCHORS = {
     "builtin_range_subtype": ("fn builtin_range_subtype(", ("_ => return None,",)),
     "collated_text": (
         "fn collated_text(",
-        ("type_default == TypeCollation::Bytewise", "states_non_deterministic("),
+        (
+            "TypeCollation::Bytewise =>",
+            "on_database_collation(",
+            "states_non_deterministic(",
+            "collation_is_bytewise(",
+        ),
     ),
+    "on_database_collation": ("fn on_database_collation(", ("database_is_bytewise",)),
 }
 
 #: The one match guard this check understands. An arm carrying any other guard

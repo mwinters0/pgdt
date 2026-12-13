@@ -4,7 +4,7 @@
 use pgdt_model::{ColumnDef, TypeDef, TypeKind};
 
 use super::*;
-use crate::compare::{ComparisonPlan, comparison_for};
+use crate::compare::{Collations, ComparisonPlan, comparison_for};
 
 fn factor(declared: &str) -> Option<KeyFactor> {
     let types = [TypeDef {
@@ -13,7 +13,7 @@ fn factor(declared: &str) -> Option<KeyFactor> {
             fields: Some(vec![ColumnDef::new("a", "jsonb"), ColumnDef::new("b", "int4multirange")]),
         },
     }];
-    match comparison_for(declared, None, &types, &[]) {
+    match comparison_for(declared, None, &types, Collations::default()) {
         ComparisonPlan::Nested(plan) => nested_key_factor(&plan),
         ComparisonPlan::Compared { kind, .. } => key_factor(&kind),
         other => panic!("{declared}: {other:?}"),

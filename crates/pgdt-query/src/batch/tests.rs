@@ -16,7 +16,7 @@ fn one_column_batcher_fed_by(
     data_type: DataType,
 ) -> RowBatcher {
     use pgdt_codec::ColumnResolution;
-    use pgdt_codec::compare::comparison_for;
+    use pgdt_codec::compare::{Collations, comparison_for};
     use pgdt_codec::internal::{column_of, schema_of};
 
     let declared = if data_type == DataType::Int32 { "integer" } else { "text" };
@@ -25,7 +25,7 @@ fn one_column_batcher_fed_by(
         Some(declared.into()),
         ColumnResolution::Mapped,
         NestedPlan::Scalar,
-        comparison_for(declared, None, &[], &[]),
+        comparison_for(declared, None, &[], Collations::default()),
         false,
     )]);
     RowBatcher::new(
@@ -311,7 +311,7 @@ fn nested_batcher_reading(
     unrepresentable: Vec<Option<UnrepresentableRead>>,
 ) -> RowBatcher {
     use pgdt_codec::ColumnResolution;
-    use pgdt_codec::compare::comparison_for;
+    use pgdt_codec::compare::{Collations, comparison_for};
     use pgdt_codec::internal::{column_of, schema_of};
 
     let resolved = schema_of(vec![column_of(
@@ -319,7 +319,7 @@ fn nested_batcher_reading(
         Some("text[]".into()),
         ColumnResolution::Mapped,
         plan,
-        comparison_for("text[]", None, &[], &[]),
+        comparison_for("text[]", None, &[], Collations::default()),
         false,
     )]);
     RowBatcher::new(
