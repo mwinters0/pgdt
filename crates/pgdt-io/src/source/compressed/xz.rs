@@ -49,9 +49,17 @@ pub(super) fn refuses_table(error: &Error) -> bool {
 /// (`preset_dict`) and nothing public takes the second, so it wants a decoder
 /// changed or our own. The cache then holds a dictionary a checkpoint, a third
 /// of the plaintext at gzip's spacing ("D113") before any compression, and each
-/// save writes them all again ("D114"), which such a file would reopen. **(c)
-/// unowned**; promoted by a user of a dump too large to recompress who would
-/// take that cache.
+/// save writes them all again ("D114"), which such a file would reopen.
+///
+/// **So they are budgeted, the maintainer's rule: 5% of the `.xz` file's own
+/// size**, what a person sees beside the cache, and never of the plaintext's, of
+/// which 5% can be the whole file over again. The spacing follows: a
+/// checkpoint's bytes times the plaintext's length over the budget, all three
+/// known before a pass, the index stating the length. They are placed only in a
+/// block the read budget cannot hold, and only where 5% buys a few.
+///
+/// **(c) unowned**; promoted by a user of a dump too large to recompress who
+/// would take that cache.
 pub(super) struct XzCodec {
     layout: pgdt_xz_seek::Layout,
     /// The layout's own table, aliased rather than copied, so every table
