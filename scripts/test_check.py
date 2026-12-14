@@ -1712,7 +1712,13 @@ class RealWorkspace(unittest.TestCase):
             argv_of(plan)["nextest"][-1],
             " | ".join(
                 f"binary_id(=pgdt::{t})"
-                for t in ("measure_harness", "perf_generator_fidelity", "query_projection", "query_where")
+                for t in (
+                    "measure_harness",
+                    "perf_generator_fidelity",
+                    "query_projection",
+                    "query_where",
+                    "row_density",
+                )
             ),
         )
 

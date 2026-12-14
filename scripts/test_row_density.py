@@ -2,10 +2,10 @@
 """Unit tests for row_density.py, run with
 `uv run python -m unittest test_row_density`.
 
-Synthetic `info --json` documents only: the reading itself runs over caches
-`pgdt` writes, which are not committed, so what is pinned here is the
+Synthetic `info --json` documents only, so what is pinned here is the
 arithmetic -- the pairwise ladder, the quantiles the spec's bound rests on, the
-choice, the criterion and the selection.
+choice, the criterion and the selection. Both commands over documents `pgdt`
+writes are `crates/pgdt/tests/row_density.rs`'s.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from tempfile import TemporaryDirectory
 import row_density as rd
 
 
-def block(rows, *, table="t", schema="public", group_size=1 << 20, data_bytes=None, database=None, row_bytes=None):
+def block(rows, *, table="t", schema="public", group_size=1 << 20, data_bytes=None, row_bytes=None):
     """A block whose every group holding rows spans a whole group, or
     `row_bytes` a row where stated; an empty group spans nothing."""
     total_bytes = data_bytes if data_bytes is not None else group_size * len(rows)
@@ -33,7 +33,6 @@ def block(rows, *, table="t", schema="public", group_size=1 << 20, data_bytes=No
 
     return {
         "header": {"schema": schema, "table": table, "columns": ["id"]},
-        "database": database,
         "address": {
             "header_offset": 100,
             "data_offset": 200,
@@ -56,10 +55,13 @@ def block(rows, *, table="t", schema="public", group_size=1 << 20, data_bytes=No
 HALF_EMPTY = [1024, 0] * 49 + [1024, 1024]
 
 
-def info(*blocks, tables=None):
-    spans = [{"body": {"Data": {"Rows": b}}} for b in blocks]
-    spans.insert(0, {"body": "Other"})
-    return {"spans": spans, "metadata": {"databases": [{"tables": tables or {}}]}}
+def info(*blocks, tables=None, database=None):
+    """A document of one database holding `blocks`, declaring `tables`, each
+    name's columns."""
+    spans = [{"database": database, "body": {"Data": {"Rows": b}}} for b in blocks]
+    spans.insert(0, {"database": database, "body": "Other"})
+    declared = {name: {"columns": columns} for name, columns in (tables or {}).items()}
+    return {"spans": spans, "metadata": {"databases": [{"name": database, "tables": declared}]}}
 
 
 class Ladder(unittest.TestCase):
@@ -257,15 +259,25 @@ class Density(unittest.TestCase):
             rd.density(info(brief), 1024)
 
     def test_a_database_qualifies_the_table(self):
-        self.assertEqual(rd.qualified(block([1], database="koji")), "koji:public.t")
+        untracked = block([0], table="untracked")
+        untracked["record"]["statistics"] = None
+        untracked["record"]["row_count"] = 5
+        result = rd.density(info(block([1]), untracked, database="koji"), 1024)
+        self.assertEqual([b["table"] for b in result["blocks"]], ["koji:public.t"])
+        self.assertEqual(result["untracked"], ["koji:public.untracked"])
 
     def test_the_verdict_names_what_is_close(self):
-        dense = rd.block_density(block([4000] * 8, table="dense"), 1024)
-        gapped = rd.block_density(block(HALF_EMPTY, table="gapped", data_bytes=40 << 20), 1024)
+        dense, gapped, sparse = rd.density(
+            info(
+                block([4000] * 8, table="dense"),
+                block(HALF_EMPTY, table="gapped", data_bytes=40 << 20),
+                block([1] * 4, table="sparse", data_bytes=4 << 10),
+            ),
+            1024,
+        )["blocks"]
         self.assertIn("not met", rd.verdict([dense]))
         self.assertIn("MET", rd.verdict([dense, gapped]))
         self.assertIn("public.gapped", rd.verdict([dense, gapped]))
-        sparse = rd.block_density(block([1] * 4, table="sparse", data_bytes=4 << 10), 1024)
         self.assertIn("nothing to judge", rd.verdict([sparse]))
 
     def test_main_writes_the_artifact_and_the_table(self):

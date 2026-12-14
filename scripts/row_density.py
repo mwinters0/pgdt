@@ -198,21 +198,21 @@ def median_group_width(groups: Sequence[dict]) -> float | None:
     return group["bytes"] / group["rows"] if group["rows"] else None
 
 
-def copy_blocks(info: dict) -> Iterable[dict]:
+def copy_blocks(info: dict) -> Iterable[tuple[str | None, dict]]:
     """Every `COPY` block and `INSERT` run in an `info --json` document, in
-    file order."""
+    file order, each with the database its span names."""
     for span in info.get("spans", []):
         body = span.get("body")
         if isinstance(body, dict):
             data = body.get("Data")
             if isinstance(data, dict) and "Rows" in data:
-                yield data["Rows"]
+                yield span["database"], data["Rows"]
 
 
-def qualified(block: dict) -> str:
+def qualified(database: str | None, block: dict) -> str:
     header = block["header"]
     name = f"{header['schema']}.{header['table']}" if header.get("schema") else header["table"]
-    return f"{block['database']}:{name}" if block.get("database") else name
+    return f"{database}:{name}" if database else name
 
 
 def block_density(block: dict, min_rows: int) -> dict:
@@ -232,7 +232,6 @@ def block_density(block: dict, min_rows: int) -> dict:
     width = median_group_width(stats["groups"])
     reasonable = width is not None and width <= REASONABLE_ROW_BYTES
     return {
-        "table": qualified(block),
         "header_offset": address["header_offset"],
         "rows": total,
         "data_bytes": data_bytes,
@@ -263,16 +262,16 @@ def density(info: dict, min_rows: int) -> dict:
     """Every block's density in one `info --json --detail` document, with the blocks
     that hold rows and no statistics listed rather than dropped."""
     blocks, untracked = [], []
-    for block in copy_blocks(info):
+    for database, block in copy_blocks(info):
         record = block["record"]
         if "statistics" not in record:
             raise ValueError("the document carries no statistics; take it with `info --json --detail`")
         stats = record["statistics"]
         if stats is None or not stats.get("groups"):
             if record.get("row_count"):
-                untracked.append(qualified(block))
+                untracked.append(qualified(database, block))
             continue
-        blocks.append(block_density(block, min_rows))
+        blocks.append({"table": qualified(database, block), **block_density(block, min_rows)})
     return {"min_rows": min_rows, "blocks": blocks, "untracked": untracked}
 
 
@@ -334,7 +333,8 @@ def selection(info: dict) -> str:
     level."""
     targets = []
     for database in (info.get("metadata") or {}).get("databases", []):
-        for table, columns in database.get("tables", {}).items():
+        for table, declaration in database.get("tables", {}).items():
+            columns = declaration["columns"]
             if not columns:
                 continue
             column = narrowest(columns)["name"]
