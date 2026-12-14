@@ -95,7 +95,7 @@ rework tested code and read nothing new.
 - [ ] **42.1** Each schema dumped `directory` and `tar` beside its plain and custom dumps off one load at every major, `edge_cases` carrying the variants, and both formats' invariants, each with its re-verification; no reader
 - [ ] **42.2** How an entry is compressed and where its data lies stated an entry, a custom archive's behaviour unchanged
 - [ ] **42.3** A directory opened: its files found as `pg_restore` finds them, its map held to `pg_restore --list`, its identity each file's, its cache beside it, `pgdt info` over it, and the refusals
-- [ ] **42.4** A directory's uncompressed files read, by as many readers as a plain block, each held to its plain twin; files missing and short; the large objects' check
+- [ ] **42.4** A directory's uncompressed files read, by as many readers as a plain block, each held to its plain twin; files missing and short; the large objects' check, an extracted tar's among them
 - [ ] **42.5** Its gzip, lz4 and zstd files read, those compressed or decompressed by hand and `toc.dat` among them
 - [ ] **42.6** A bare tar: recognised, its members found as far as a read needs, read, and cut short; any other tar refused by name
 - [ ] **42.7** An archive's map over a file whose length is not known, plain and custom dumps unchanged; nothing new is read

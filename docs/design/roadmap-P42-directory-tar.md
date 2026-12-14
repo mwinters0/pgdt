@@ -134,6 +134,13 @@ only one that does not has its objects walked to find where it stops. The map
 gives a directory's large-object entry its listing's bytes and not its objects',
 and a tar's the one stretch from the first object to the file's end.
 
+**A listing not there under the name its entry states is looked for as
+`blobs_<dumpId>.toc`**, the name `pg_dump` gives it. From v17 an extracted tar's
+table of contents names a file that is no member of it, and v18's `pg_restore`
+fails there; but extracting a tar is what pgdt tells a person to do with one it
+refuses, so that directory is read. It is the one place more is read than
+`pg_restore` reads, and no table's rows rest on it.
+
 ## What `pgdt info` shows
 
 The `archive:` line names the format, and the compression its files were found
@@ -230,7 +237,7 @@ there is no tar's.
 | 42.1 | Fixtures of both formats, and their invariants at every major; no reader |
 | 42.2 | How an entry is compressed and where its data lies stated an entry, a custom archive's behaviour unchanged |
 | 42.3 | A directory opened: its files found, its map, its identity, its cache's place, `pgdt info`, the refusals |
-| 42.4 | A directory's uncompressed files read; files missing and short; the large objects' check |
+| 42.4 | A directory's uncompressed files read; files missing and short; the large objects' check, an extracted tar's among them |
 | 42.5 | Its gzip, lz4 and zstd files read, those compressed by hand and `toc.dat` among them |
 | 42.6 | A bare tar: recognised, its members found as a read needs them, read, cut short; any other tar refused (`KD241`) |
 | 42.7 | An archive's map over a file whose length is not known; nothing new is read |

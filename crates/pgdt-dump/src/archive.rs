@@ -30,7 +30,7 @@ const FIRST_READ: usize = 256 * 1024;
 // `docs/design/decisions.md`, "D307" takes in that table's order, and under a
 // compression of the whole file finding it may decode all of it. `pg_restore`
 // wants `toc.dat` first and refuses one too. **(c) unowned**; promoted by a user
-// who has one and cannot extract it.
+// who wants one read.
 pub(crate) fn opens(leading: &[u8]) -> bool {
     leading.strip_prefix(MAGIC).is_some_and(|rest| rest.first().is_some_and(|major| *major < 32))
 }
