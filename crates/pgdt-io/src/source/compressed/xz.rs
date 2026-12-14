@@ -37,6 +37,21 @@ pub(super) fn refuses_table(error: &Error) -> bool {
 /// bytes, and the only thing that hands out an `pgdt_xz_seek::BlockTask`, which is
 /// `Copy` and owns its block, so naming one takes no lock
 /// (`docs/design/decisions.md`, "D14").
+///
+/// Deficiency register: `deficiency: KD242` — a block is the least unit there
+/// is, its writer's to choose, and a file of one has none to resume at: a read
+/// behind another decodes it again from byte 0, unless the budget holds the
+/// block whole. LZMA2 gives places inside one, a chunk being 2 MiB of plaintext
+/// at most and restarting the range coder. What a decode resumed at one needs is
+/// the dictionary before it, 8 MiB at `xz`'s default level and 64 at `-9` where
+/// gzip's window is 32 KiB, and the probabilities learned so far, which a chunk
+/// resets only where its writer asked. `liblzma`'s raw decoder takes the first
+/// (`preset_dict`) and nothing public takes the second, so it wants a decoder
+/// changed or our own. The cache then holds a dictionary a checkpoint, a third
+/// of the plaintext at gzip's spacing ("D113") before any compression, and each
+/// save writes them all again ("D114"), which such a file would reopen. **(c)
+/// unowned**; promoted by a user of a dump too large to recompress who would
+/// take that cache.
 pub(super) struct XzCodec {
     layout: pgdt_xz_seek::Layout,
     /// The layout's own table, aliased rather than copied, so every table

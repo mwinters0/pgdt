@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD241 -->
+rather than being deleted. <!-- deficiency-watermark: KD242 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -808,3 +808,10 @@ than reading as a phase nobody has sliced.
   the directory's name in whatever order the filesystem listed them, `toc.dat`
   perhaps last. Extracted, it is a directory archive. **(c) unowned**; promoted
   by a user who wants one read. Detail: `crates/pgdt-dump/src/archive.rs`.
+
+- **KD242** — no checkpoint is placed inside an `.xz` block, so a backward read
+  in a file of one block too large to hold decodes it from byte 0 each time,
+  where a gzip, zstd or lz4 file resumes at its last one. **(c) unowned**;
+  promoted by a user of a dump too large to recompress, past a terabyte say, who
+  would take a cache of that size for it. Detail:
+  `crates/pgdt-io/src/source/compressed/xz.rs`.
