@@ -138,13 +138,13 @@ A citation names a document and a section; `citations.py` resolves every one: ru
   goes into the repo, in the doc or skill that governs it, proposed to the
   maintainer first if it adds a rule.
 - **Commit straight onto `main`**, never on a branch; push only when asked.
-- **The session scratchpad is not a home.** Before a session or round
-  reports, whatever a later one needs moves to `runs/` or to a data directory
+- **What the user must know goes in the turn's last message.** Text before a
+  tool call, past a sentence or two, reaches them only as another model's
+  paraphrase: write one short sentence there, and repeat at the end any answer
+  given before acting. `scripts/condensed.py`, a `Stop` hook, catches a slip.
+- **The session scratchpad is not a home.** Before a session or round reports,
+  what a later one needs moves to `runs/` or a data directory
   `CLAUDE.local.md` names, and the record (notes doc, history entry, handoff
-  doc) names it there; everything else in `scratchpad/` is deleted. A file
-  the record does not name is one no later session can find, so it is
-  transient by definition. Nothing expected past ~100 MiB — a build of
-  another commit, its target dir, a generated dump — is written to the
-  scratchpad even briefly; it goes to its data directory from the start. A
-  `SessionEnd` hook (`.claude/helpers/scratchpad-end.sh`) removes the
-  session's directory as a backstop, not as the protocol.
+  doc) says where; the rest is deleted, a `SessionEnd` hook the backstop.
+  Nothing expected past ~100 MiB — another commit's build or target dir, a
+  generated dump — is written there even briefly.

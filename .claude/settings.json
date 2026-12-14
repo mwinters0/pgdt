@@ -12,6 +12,17 @@
         ]
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/scripts/condensed.py\" --hook",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [

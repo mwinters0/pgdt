@@ -31,6 +31,8 @@ Each round the user answers reshapes the tree: settled decisions push the fronti
 
 If an answer invalidates something already written, amend it in the same turn and say what changed.
 
+**A round is the message that ends its turn, and it stands alone.** The user may be shown only a paraphrase of anything longer written before a tool call (`CLAUDE.md`, "Standing rules"), so your answer to what they asked, a recommendation you withdrew and why, and every fact a question rests on are in the round itself, given again if you said them before recording. Run `python3 scripts/condensed.py --scan` before the first round: red means the hook that catches a slip is blind, and you say so to the user.
+
 Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, upstream source), dispatch a sub-agent to find it — don't ask the user for anything you could look up yourself. **Don't block on it**: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report — ask the rest of the frontier now. The _decisions_ are the user's; put each to them and wait.
 
 The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed.

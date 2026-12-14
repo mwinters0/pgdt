@@ -732,6 +732,15 @@ statuses ([`decisions/xz.md`](decisions/xz.md), "D259"–"D264").
   the sidecar's envelope; a member of its own, unpublished and outside the
   release, which no crate depends on.
 
+## What reached the user
+
+What a session wrote to the user and Claude Code showed them a paraphrase of,
+found while the session still holds the original.
+
+- **scripts** — `condensed.py`: a `Stop` hook over the turn that is ending, and
+  a scan of recent transcripts saying whether its trace is still left; a
+  top-level script, since a hook and a hand run both start it.
+
 ## The record held to the code
 
 Each register against the code markers carrying its detail, every citation
