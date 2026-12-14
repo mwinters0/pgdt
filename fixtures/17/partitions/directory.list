@@ -1,0 +1,101 @@
+;
+; Archive created at 2026-12-14 21:34:54 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 48
+;     Compression: gzip
+;     Dump Version: 1.16-0
+;     Format: DIRECTORY
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 17.12 (Debian 17.12-1.pgdg13+1)
+;     Dumped by pg_dump version: 17.12 (Debian 17.12-1.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+3521; 0 0 ENCODING - ENCODING 
+3522; 0 0 STDSTRINGS - STDSTRINGS 
+3523; 0 0 SEARCHPATH - SEARCHPATH 
+3524; 1262 16516 DATABASE - pgdt_fixture postgres
+876; 1247 16536 TYPE public mood postgres
+235; 1259 16595 TABLE public derived postgres
+217; 1259 16517 TABLE public evt postgres
+218; 1259 16520 TABLE public evt_a postgres
+;	depends on: 217
+220; 1259 16530 TABLE public evt_m postgres
+219; 1259 16525 TABLE public evt_z postgres
+;	depends on: 217
+221; 1259 16543 TABLE public feel postgres
+;	depends on: 876
+222; 1259 16546 TABLE public feel_a postgres
+;	depends on: 221 876
+224; 1259 16552 TABLE public feel_m postgres
+223; 1259 16549 TABLE public feel_z postgres
+;	depends on: 221 876
+234; 1259 16592 TABLE public hollow postgres
+228; 1259 16566 TABLE public shuffle postgres
+;	depends on: 876
+229; 1259 16569 TABLE public shuffle_a postgres
+;	depends on: 228 876
+230; 1259 16574 TABLE public shuffle_z postgres
+;	depends on: 876 228
+225; 1259 16557 TABLE public spread postgres
+;	depends on: 876
+226; 1259 16560 TABLE public spread_a postgres
+;	depends on: 876 225
+227; 1259 16563 TABLE public spread_z postgres
+;	depends on: 876 225
+231; 1259 16579 TABLE public swap postgres
+;	depends on: 876
+232; 1259 16582 TABLE public swap_a postgres
+;	depends on: 231 876
+233; 1259 16587 TABLE public swap_z postgres
+;	depends on: 876 231
+3348; 0 0 TABLE ATTACH public evt_a postgres
+;	depends on: 218 217
+3349; 0 0 TABLE ATTACH public evt_z postgres
+;	depends on: 219 217
+3350; 0 0 TABLE ATTACH public feel_a postgres
+;	depends on: 222 221
+3351; 0 0 TABLE ATTACH public feel_z postgres
+;	depends on: 223 221
+3354; 0 0 TABLE ATTACH public shuffle_a postgres
+;	depends on: 229 228
+3355; 0 0 TABLE ATTACH public shuffle_z postgres
+;	depends on: 230 228
+3352; 0 0 TABLE ATTACH public spread_a postgres
+;	depends on: 226 225
+3353; 0 0 TABLE ATTACH public spread_z postgres
+;	depends on: 227 225
+3356; 0 0 TABLE ATTACH public swap_a postgres
+;	depends on: 232 231
+3357; 0 0 TABLE ATTACH public swap_z postgres
+;	depends on: 233 231
+3518; 0 16595 TABLE DATA public derived postgres
+;	depends on: 235
+3505; 0 16520 TABLE DATA public evt_a postgres
+;	depends on: 218
+3507; 0 16530 TABLE DATA public evt_m postgres
+;	depends on: 220
+3506; 0 16525 TABLE DATA public evt_z postgres
+;	depends on: 219
+3508; 0 16546 TABLE DATA public feel_a postgres
+;	depends on: 222
+3510; 0 16552 TABLE DATA public feel_m postgres
+;	depends on: 224
+3509; 0 16549 TABLE DATA public feel_z postgres
+;	depends on: 223
+3517; 0 16592 TABLE DATA public hollow postgres
+;	depends on: 234
+3513; 0 16569 TABLE DATA public shuffle_a postgres
+;	depends on: 229
+3514; 0 16574 TABLE DATA public shuffle_z postgres
+;	depends on: 230
+3511; 0 16560 TABLE DATA public spread_a postgres
+;	depends on: 226
+3512; 0 16563 TABLE DATA public spread_z postgres
+;	depends on: 227
+3515; 0 16582 TABLE DATA public swap_a postgres
+;	depends on: 232
+3516; 0 16587 TABLE DATA public swap_z postgres
+;	depends on: 233

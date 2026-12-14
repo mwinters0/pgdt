@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 1KnNgvhnpvpcoIOyxPJHrQO0p4pFqGdUqIOtEdOoGzhQOyrfWeRC5Oyg73C7Bge
+\restrict w4Ytk9bc8JY0rDlHsUPrFqK2cDG2GmEpYQ1ICCiJ4l7vNc7QSw8chv82dXybrZV
 
 -- Dumped from database version 16.16 (Debian 16.16-1.pgdg13+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
@@ -467,5 +467,5 @@ INSERT INTO public.swap (id, m, b, a) VALUES (3, 'happy', 'b3', 'a3');
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 1KnNgvhnpvpcoIOyxPJHrQO0p4pFqGdUqIOtEdOoGzhQOyrfWeRC5Oyg73C7Bge
+\unrestrict w4Ytk9bc8JY0rDlHsUPrFqK2cDG2GmEpYQ1ICCiJ4l7vNc7QSw8chv82dXybrZV
 

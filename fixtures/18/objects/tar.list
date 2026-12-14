@@ -1,0 +1,180 @@
+;
+; Archive created at 2026-12-14 21:35:02 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 89
+;     Compression: none
+;     Dump Version: 1.16-0
+;     Format: TAR
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 18.7 (Debian 18.7-1.pgdg13+5)
+;     Dumped by pg_dump version: 18.7 (Debian 18.7-1.pgdg13+5)
+;
+;
+; Selected TOC Entries:
+;
+3562; 0 0 ENCODING - ENCODING 
+3563; 0 0 STDSTRINGS - STDSTRINGS 
+3564; 0 0 SEARCHPATH - SEARCHPATH 
+3565; 1262 16384 DATABASE - pgdt_fixture postgres
+8; 2615 16387 SCHEMA - objects postgres
+2183; 3456 16506 COLLATION objects c_collation postgres
+;	depends on: 8
+3; 3079 16477 EXTENSION - file_fdw 
+3566; 0 0 COMMENT - EXTENSION file_fdw 
+;	depends on: 3
+2; 3079 16467 EXTENSION - postgres_fdw 
+3567; 0 0 COMMENT - EXTENSION postgres_fdw 
+;	depends on: 2
+912; 1247 16494 TYPE objects color_cmyk postgres
+;	depends on: 8
+909; 1247 16487 TYPE objects color_rgb postgres
+;	depends on: 8
+244; 1255 16503 FUNCTION objects rgb_to_cmyk(objects.color_rgb) postgres
+;	depends on: 912 909 8
+3364; 2605 16504 CAST - CAST (objects.color_rgb AS objects.color_cmyk) 
+;	depends on: 909 912 244
+236; 1255 16431 FUNCTION objects log_widget_change() postgres
+;	depends on: 8
+246; 1255 16524 FUNCTION objects no_public_execute() postgres
+;	depends on: 8
+3568; 0 0 ACL objects FUNCTION no_public_execute() postgres
+;	depends on: 246
+245; 1255 16510 FUNCTION objects noop_event_trigger() postgres
+;	depends on: 8
+922; 1255 16505 AGGREGATE objects my_sum(integer) postgres
+;	depends on: 8
+3134; 2607 16509 CONVERSION objects latin1_to_utf8 postgres
+;	depends on: 8
+2088; 3600 16507 TEXT SEARCH DICTIONARY objects simple_dict postgres
+;	depends on: 8
+2119; 3602 16508 TEXT SEARCH CONFIGURATION objects simple_config postgres
+;	depends on: 2088 8
+2123; 1417 16481 SERVER - objects_files postgres
+;	depends on: 3 3 3
+2122; 1417 16475 SERVER - objects_remote postgres
+;	depends on: 2 2 2
+3569; 0 0 USER MAPPING - USER MAPPING postgres SERVER objects_remote postgres
+231; 1259 16453 TABLE objects events postgres
+;	depends on: 8
+3570; 0 0 ACL objects TABLE events postgres
+;	depends on: 231
+232; 1259 16458 TABLE objects events_2024 postgres
+;	depends on: 231 8
+3571; 0 0 ACL objects TABLE events_2024 postgres
+;	depends on: 232
+233; 1259 16482 FOREIGN TABLE objects imported postgres
+;	depends on: 8 2123
+3572; 0 0 ACL objects TABLE imported postgres
+;	depends on: 233
+224; 1259 16399 TABLE objects orders postgres
+;	depends on: 8
+223; 1259 16398 SEQUENCE objects orders_id_seq postgres
+;	depends on: 224 8
+3573; 0 0 SEQUENCE OWNED BY objects orders_id_seq postgres
+;	depends on: 223
+235; 1259 16515 TABLE objects price$$list postgres
+;	depends on: 8
+3574; 0 0 COMMENT objects TABLE "price$$list" postgres
+;	depends on: 235
+3575; 0 0 ACL objects TABLE "price$$list" postgres
+;	depends on: 235
+230; 1259 16438 TABLE objects secrets postgres
+;	depends on: 8
+225; 1259 16413 SEQUENCE objects standalone_seq postgres
+;	depends on: 8
+234; 1259 16512 TABLE objects tablespaced_table postgres
+;	depends on: 8
+3576; 0 0 ACL objects TABLE tablespaced_table postgres
+;	depends on: 234
+228; 1259 16427 TABLE objects widget_audit postgres
+;	depends on: 8
+222; 1259 16388 TABLE objects widgets postgres
+;	depends on: 8
+3577; 0 0 COMMENT objects TABLE widgets postgres
+;	depends on: 222
+3578; 0 0 COMMENT objects COLUMN widgets.label postgres
+;	depends on: 222
+3579; 0 0 ACL objects TABLE widgets postgres
+;	depends on: 222
+226; 1259 16415 VIEW objects widget_orders postgres
+;	depends on: 222 222 224 224 8
+227; 1259 16419 MATERIALIZED VIEW objects widget_totals postgres
+;	depends on: 224 224 8
+229; 1259 16433 TABLE objects widgets_deleted_log postgres
+;	depends on: 8
+3366; 0 0 TABLE ATTACH objects events_2024 postgres
+;	depends on: 232 231
+3369; 2604 16402 DEFAULT objects orders id postgres
+;	depends on: 224 223 224
+3371; 2604 16426 DEFAULT objects widget_orders quantity postgres
+;	depends on: 226
+3553; 0 16458 TABLE DATA objects events_2024 postgres
+;	depends on: 232
+3547; 0 16399 TABLE DATA objects orders postgres
+;	depends on: 224
+3555; 0 16515 TABLE DATA objects price$$list postgres
+;	depends on: 235
+3552; 0 16438 TABLE DATA objects secrets postgres
+;	depends on: 230
+3554; 0 16512 TABLE DATA objects tablespaced_table postgres
+;	depends on: 234
+3550; 0 16427 TABLE DATA objects widget_audit postgres
+;	depends on: 228
+3545; 0 16388 TABLE DATA objects widgets postgres
+;	depends on: 222
+3551; 0 16433 TABLE DATA objects widgets_deleted_log postgres
+;	depends on: 229
+3580; 0 0 SEQUENCE SET objects orders_id_seq postgres
+;	depends on: 223
+3581; 0 0 SEQUENCE SET objects standalone_seq postgres
+;	depends on: 225
+3556; 2613 16525 BLOB METADATA - 16525 postgres
+3582; 0 0 COMMENT - LARGE OBJECT 16525 postgres
+;	depends on: 3556
+3583; 0 0 ACL - LARGE OBJECT 16525 postgres
+;	depends on: 3556
+3558; 2613 16526 BLOB METADATA - 16526 postgres
+3557; 0 0 BLOBS - 16525 postgres
+;	depends on: 3556 3560
+3559; 0 0 BLOBS - 16526 postgres
+;	depends on: 3558 3560
+3379; 2606 16407 CONSTRAINT objects orders orders_pkey postgres
+;	depends on: 224
+3383; 2606 16523 CONSTRAINT objects price$$list price$$list_pkey postgres
+;	depends on: 235
+3377; 2606 16397 CONSTRAINT objects widgets widgets_pkey postgres
+;	depends on: 222
+3380; 1259 16465 INDEX objects events_event_date_idx postgres
+;	depends on: 231
+3381; 1259 16466 INDEX objects events_2024_event_date_idx postgres
+;	depends on: 232 232 3380
+3375; 1259 16414 INDEX objects widgets_label_idx postgres
+;	depends on: 222
+3384; 0 0 INDEX ATTACH objects events_2024_event_date_idx postgres
+;	depends on: 3381 3380 232 231
+3385; 3381 16452 STATISTICS objects orders_stats postgres
+;	depends on: 224 224 8
+3537; 2618 16437 RULE objects widgets widgets_log_delete postgres
+;	depends on: 222 222 229 222
+3387; 2620 16432 TRIGGER objects widgets widgets_audit_trigger postgres
+;	depends on: 236 222
+3386; 2606 16408 FK CONSTRAINT objects orders orders_widget_id_fkey postgres
+;	depends on: 3377 222 224
+3538; 0 16438 ROW SECURITY objects secrets postgres
+;	depends on: 230
+3539; 3256 16445 POLICY objects secrets secrets_owner_only postgres
+;	depends on: 230 230
+3541; 6104 16449 PUBLICATION - objects_pub_schema postgres
+3540; 6104 16447 PUBLICATION - objects_pub_table postgres
+3542; 6106 16448 PUBLICATION TABLE objects objects_pub_table widgets postgres
+;	depends on: 3540 222
+3543; 6237 16450 PUBLICATION TABLES IN SCHEMA objects objects_pub_schema objects postgres
+;	depends on: 3541 8
+3544; 6100 16451 SUBSCRIPTION - objects_sub postgres
+2124; 826 16446 DEFAULT ACL objects DEFAULT PRIVILEGES FOR TABLES postgres
+;	depends on: 8
+3365; 3466 16511 EVENT TRIGGER - objects_ddl_log postgres
+;	depends on: 245
+3549; 0 16419 MATERIALIZED VIEW DATA objects widget_totals postgres
+;	depends on: 227 3561

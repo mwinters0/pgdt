@@ -166,14 +166,18 @@ class Archives(unittest.TestCase):
             return gf.flag_sets(schema, version)
         return [(name, flags) for name, (majors, flags) in gf.TIMESCALEDB_FLAG_SETS.items() if version in majors]
 
-    def test_every_schema_is_dumped_custom_at_every_major_after_its_twins(self):
+    def test_every_schema_is_dumped_in_each_format_at_every_major_after_its_twins(self):
         # Last, because each is held to its twin as it is written.
         for version in gf.ROUTINE_VERSIONS:
-            for schema in gf.SCHEMAS:
+            for schema in (*gf.SCHEMAS, *([gf.TIMESCALEDB_SCHEMA] if version in gf.TIMESCALEDB_PINS else [])):
                 with self.subTest(version=version, schema=schema):
-                    kinds = [isinstance(flags, gf.Archive) for _, flags in gf.flag_sets(schema, version)]
-                    self.assertTrue(any(kinds))
-                    self.assertEqual(kinds, sorted(kinds))
+                    sets = self.sets(schema, version)
+                    formats = {flags.format for _, flags in sets if isinstance(flags, gf.Archive)}
+                    self.assertEqual(formats, set(gf.ARCHIVE_SUFFIXES))
+                    order = [name for name, _ in sets]
+                    for name, flags in sets:
+                        if isinstance(flags, gf.Archive):
+                            self.assertLess(order.index(flags.twin), order.index(name))
 
     def test_an_archive_passes_its_twin_s_flags_and_the_container_s_alone(self):
         for version in gf.ROUTINE_VERSIONS:
@@ -185,8 +189,9 @@ class Archives(unittest.TestCase):
                     with self.subTest(version=version, schema=schema, flag_set=name):
                         shared = [f for f in flags.flags if not f.startswith("--compress=")]
                         self.assertEqual(shared, sets[flags.twin])
-                        self.assertEqual(flags.argv()[0], "--format=custom")
-                        self.assertEqual(gf.output_suffix(flags), ".dump")
+                        self.assertEqual(flags.argv()[0], f"--format={flags.format}")
+                        self.assertEqual(name.split("-")[0], flags.format)
+                        self.assertEqual(gf.output_suffix(flags), gf.ARCHIVE_SUFFIXES[flags.format])
 
     def test_only_an_archive_whose_offsets_are_unset_is_cut(self):
         # An interrupted `pg_dump` never rewrote its table of contents.
@@ -194,6 +199,21 @@ class Archives(unittest.TestCase):
             archive = spec[1] if isinstance(spec, tuple) else spec
             with self.subTest(flag_set=name):
                 self.assertTrue(archive.piped or not archive.cut)
+                self.assertTrue(archive.format == "custom" or not archive.piped)
+
+    def test_a_tar_is_given_no_compression_which_pg_dump_refuses_it(self):
+        for name, spec in {**gf.ARCHIVE_FLAG_SETS, **gf.CONTAINER_FLAG_SETS}.items():
+            archive = spec[1] if isinstance(spec, tuple) else spec
+            if archive.format == "tar":
+                with self.subTest(flag_set=name):
+                    self.assertFalse([f for f in archive.flags if f.startswith("--compress")])
+
+    def test_a_directory_s_size_is_its_files(self):
+        with TemporaryDirectory() as d:
+            (Path(d) / "toc.dat").write_bytes(b"12345")
+            (Path(d) / "5.dat").write_bytes(b"123")
+            self.assertEqual(gf.stored_size(Path(d)), 8)
+            self.assertEqual(gf.stored_size(Path(d) / "5.dat"), 3)
 
 
 class OneFlagSet(unittest.TestCase):

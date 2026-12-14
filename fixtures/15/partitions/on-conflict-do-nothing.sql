@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Of67svpBO12aOTecJyFDwQuNtL5yyNwmXFeyDKnmxtKi3BZJwAf2BLuTVM7UsrB
+\restrict KuFlIEYgJwznRzqWgtvOSheL0hYeE8vffsbWCuxNGHaCdWdW3LWb8gL1smm4U6V
 
 -- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
 -- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
@@ -467,5 +467,5 @@ INSERT INTO public.swap VALUES (3, 'happy', 'b3', 'a3') ON CONFLICT DO NOTHING;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Of67svpBO12aOTecJyFDwQuNtL5yyNwmXFeyDKnmxtKi3BZJwAf2BLuTVM7UsrB
+\unrestrict KuFlIEYgJwznRzqWgtvOSheL0hYeE8vffsbWCuxNGHaCdWdW3LWb8gL1smm4U6V
 

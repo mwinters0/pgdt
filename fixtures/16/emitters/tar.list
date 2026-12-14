@@ -1,0 +1,209 @@
+;
+; Archive created at 2026-12-14 21:08:09 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 103
+;     Compression: none
+;     Dump Version: 1.15-0
+;     Format: TAR
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 16.16 (Debian 16.16-1.pgdg13+1)
+;     Dumped by pg_dump version: 16.16 (Debian 16.16-1.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+3629; 0 0 ENCODING - ENCODING 
+3630; 0 0 STDSTRINGS - STDSTRINGS 
+3631; 0 0 SEARCHPATH - SEARCHPATH 
+3632; 1262 16785 DATABASE - pgdt_fixture postgres
+7; 2615 16800 SCHEMA - emitters postgres
+3633; 0 0 ACL - SCHEMA emitters postgres
+;	depends on: 7
+3083; 3456 17003 COLLATION emitters c_rules postgres
+;	depends on: 7
+2262; 3456 16986 COLLATION emitters c_split postgres
+;	depends on: 7
+2; 3079 16968 EXTENSION - file_fdw 
+3634; 0 0 COMMENT - EXTENSION file_fdw 
+;	depends on: 2
+890; 0 0 SHELL TYPE emitters bt_char postgres
+250; 1255 16811 FUNCTION emitters bt_char_in(cstring) postgres
+;	depends on: 7 890
+251; 1255 16812 FUNCTION emitters bt_char_out(emitters.bt_char) postgres
+;	depends on: 7 890
+889; 1247 16810 TYPE emitters bt_char postgres
+;	depends on: 251 7 250
+894; 0 0 SHELL TYPE emitters bt_int2 postgres
+252; 1255 16815 FUNCTION emitters bt_int2_in(cstring) postgres
+;	depends on: 7 894
+253; 1255 16816 FUNCTION emitters bt_int2_out(emitters.bt_int2) postgres
+;	depends on: 7 894
+893; 1247 16814 TYPE emitters bt_int2 postgres
+;	depends on: 253 7 252
+886; 0 0 SHELL TYPE emitters bt_varchar postgres
+249; 1255 16808 FUNCTION emitters bt_varchar_analyze(internal) postgres
+;	depends on: 7
+243; 1255 16802 FUNCTION emitters bt_varchar_in(cstring, oid, integer) postgres
+;	depends on: 7 886
+244; 1255 16803 FUNCTION emitters bt_varchar_out(emitters.bt_varchar) postgres
+;	depends on: 7 886
+245; 1255 16804 FUNCTION emitters bt_varchar_recv(internal, oid, integer) postgres
+;	depends on: 7 886
+246; 1255 16805 FUNCTION emitters bt_varchar_send(emitters.bt_varchar) postgres
+;	depends on: 7 886
+247; 1255 16806 FUNCTION emitters bt_varchar_typmod_in(cstring[]) postgres
+;	depends on: 7
+248; 1255 16807 FUNCTION emitters bt_varchar_typmod_out(integer) postgres
+;	depends on: 7
+885; 1247 16801 TYPE emitters bt_varchar postgres
+;	depends on: 246 247 248 245 249 7 243 244
+908; 1247 16835 TYPE emitters bt_list postgres
+;	depends on: 7 885 248 247
+902; 0 0 SHELL TYPE emitters bt_pair postgres
+256; 1255 16823 FUNCTION emitters bt_pair_in(cstring) postgres
+;	depends on: 7 902
+257; 1255 16824 FUNCTION emitters bt_pair_out(emitters.bt_pair) postgres
+;	depends on: 7 902
+901; 1247 16822 TYPE emitters bt_pair postgres
+;	depends on: 7 257 256
+898; 0 0 SHELL TYPE emitters bt_text_main postgres
+254; 1255 16819 FUNCTION emitters bt_text_main_in(cstring) postgres
+;	depends on: 7 898
+255; 1255 16820 FUNCTION emitters bt_text_main_out(emitters.bt_text_main) postgres
+;	depends on: 7 898
+897; 1247 16818 TYPE emitters bt_text_main postgres
+;	depends on: 7 254 255
+942; 1247 16885 TYPE emitters mood postgres
+;	depends on: 7
+945; 1247 16891 TYPE emitters pair postgres
+;	depends on: 7
+984; 1247 16962 TYPE emitters person postgres
+;	depends on: 7
+938; 1247 16882 DOMAIN emitters positive postgres
+;	depends on: 7
+915; 0 0 SHELL TYPE emitters r_canon postgres
+258; 1255 16844 FUNCTION emitters r_canon_canonical(emitters.r_canon) postgres
+;	depends on: 7 915
+914; 1247 16843 TYPE emitters r_canon postgres
+;	depends on: 258 7
+921; 1247 16857 TYPE emitters r_diff postgres
+;	depends on: 7
+928; 1247 16867 TYPE emitters r_pattern postgres
+;	depends on: 7
+951; 1247 16901 TYPE emitters trio postgres
+;	depends on: 7
+2203; 1417 16972 SERVER - emitters_files postgres
+;	depends on: 2 2 2
+217; 1259 16826 TABLE emitters base_values postgres
+;	depends on: 897 893 885 889 7 901
+231; 1259 16940 TABLE emitters parent postgres
+;	depends on: 7
+232; 1259 16946 TABLE emitters child postgres
+;	depends on: 231 7
+238; 1259 16987 TABLE emitters collated postgres
+;	depends on: 2262 7
+219; 1259 16836 TABLE emitters delimited postgres
+;	depends on: 7 885 248 247 908
+222; 1259 16892 TABLE emitters domain_values postgres
+;	depends on: 7 945 942 938
+236; 1259 16973 FOREIGN TABLE emitters external postgres
+;	depends on: 2203 7
+229; 1259 16929 TABLE emitters grown postgres
+;	depends on: 7
+241; 1259 16996 TABLE emitters identified postgres
+;	depends on: 7
+240; 1259 16995 SEQUENCE emitters identified_id_seq postgres
+;	depends on: 241 7
+237; 1259 16976 TABLE emitters keyed postgres
+;	depends on: 7
+3635; 0 0 COMMENT emitters TABLE keyed postgres
+;	depends on: 237
+3636; 0 0 ACL emitters TABLE keyed postgres
+;	depends on: 237
+239; 1259 16992 TABLE emitters no_columns postgres
+;	depends on: 7
+235; 1259 16963 TABLE emitters people postgres
+;	depends on: 984 7
+225; 1259 16909 TABLE emitters tuned postgres
+;	depends on: 7
+227; 1259 16921 VIEW emitters positive_tuned postgres
+;	depends on: 225 225 7
+220; 1259 16874 TABLE emitters range_values postgres
+;	depends on: 7 914 928 921
+242; 1259 17004 TABLE emitters ruled postgres
+;	depends on: 7 3083
+230; 1259 16937 TABLE emitters scratch postgres
+;	depends on: 7
+233; 1259 16952 TABLE emitters stamped postgres
+;	depends on: 7
+224; 1259 16902 TABLE emitters trios postgres
+;	depends on: 951 7
+228; 1259 16925 MATERIALIZED VIEW emitters tuned_totals postgres
+;	depends on: 225 7
+226; 1259 16916 TABLE emitters unidentified postgres
+;	depends on: 7
+3607; 0 16826 TABLE DATA emitters base_values postgres
+;	depends on: 217
+3618; 0 16946 TABLE DATA emitters child postgres
+;	depends on: 232
+3622; 0 16987 TABLE DATA emitters collated postgres
+;	depends on: 238
+3608; 0 16836 TABLE DATA emitters delimited postgres
+;	depends on: 219
+3610; 0 16892 TABLE DATA emitters domain_values postgres
+;	depends on: 222
+3615; 0 16929 TABLE DATA emitters grown postgres
+;	depends on: 229
+3625; 0 16996 TABLE DATA emitters identified postgres
+;	depends on: 241
+3621; 0 16976 TABLE DATA emitters keyed postgres
+;	depends on: 237
+3623; 0 16992 TABLE DATA emitters no_columns postgres
+;	depends on: 239
+3617; 0 16940 TABLE DATA emitters parent postgres
+;	depends on: 231
+3620; 0 16963 TABLE DATA emitters people postgres
+;	depends on: 235
+3609; 0 16874 TABLE DATA emitters range_values postgres
+;	depends on: 220
+3626; 0 17004 TABLE DATA emitters ruled postgres
+;	depends on: 242
+3616; 0 16937 TABLE DATA emitters scratch postgres
+;	depends on: 230
+3619; 0 16952 TABLE DATA emitters stamped postgres
+;	depends on: 233
+3611; 0 16902 TABLE DATA emitters trios postgres
+;	depends on: 224
+3612; 0 16909 TABLE DATA emitters tuned postgres
+;	depends on: 225
+3613; 0 16916 TABLE DATA emitters unidentified postgres
+;	depends on: 226
+3637; 0 0 SEQUENCE SET emitters identified_id_seq postgres
+;	depends on: 240
+3440; 2606 16832 CONSTRAINT emitters base_values base_values_pkey postgres
+;	depends on: 217
+3442; 2606 16842 CONSTRAINT emitters delimited delimited_pkey postgres
+;	depends on: 219
+3446; 2606 16898 CONSTRAINT emitters domain_values domain_values_pkey postgres
+;	depends on: 222
+3452; 2606 16935 CONSTRAINT emitters grown grown_pkey postgres
+;	depends on: 229
+3456; 2606 16984 CONSTRAINT emitters keyed keyed_code_key postgres
+;	depends on: 237 237
+3458; 2606 16982 CONSTRAINT emitters keyed keyed_id_key postgres
+;	depends on: 237
+3460; 2606 17002 CONSTRAINT emitters keyed keyed_note_key postgres
+;	depends on: 237
+3444; 2606 16880 CONSTRAINT emitters range_values range_values_pkey postgres
+;	depends on: 220
+3454; 2606 16959 CONSTRAINT emitters stamped stamped_pkey postgres
+;	depends on: 233
+3448; 2606 16908 CONSTRAINT emitters trios trios_pkey postgres
+;	depends on: 224
+3450; 2606 16915 CONSTRAINT emitters tuned tuned_pkey postgres
+;	depends on: 225
+3606; 0 16909 ROW SECURITY emitters tuned postgres
+;	depends on: 225
+3614; 0 16925 MATERIALIZED VIEW DATA emitters tuned_totals postgres
+;	depends on: 228 3628

@@ -8,9 +8,9 @@ unrepresentable extremes, and how a hot-path change is priced. `scripts/`, `fixt
 ### D69 Fixtures are real `pg_dump` output on a pinned glibc image family
 `postgres:<major>.<minor>-trixie`, exact minor, never `-alpine`: musl's `strcoll` is `strcmp`, so every text answer
 would be the `C` answer. Five things move on regeneration (`\restrict`, `now()`, `--verbose` timestamps, an archive's
-creation time, OID drift) and nothing may assert on them. An archive is held to a plain dump of its own load, its
-**twin**, by every table's bytes as it is written (`twin_problems`) and in the suite after, so a pair off two loads is
-refused. Rejected: a `pg_restore` of it as the twin, two readings of one writer. Evidence:
+creation time, OID drift) and nothing may assert on them. An archive, of any format, is held to a plain dump of its own
+load, its **twin**, by every table's bytes as it is written (`twin_problems`) and in the suite after, so a pair off two
+loads is refused. Rejected: a `pg_restore` of it as the twin, two readings of one writer. Evidence:
 `test_each_table_is_its_plain_twin_s_byte_for_byte`.
 
 ### D71 Agreement with PostgreSQL and `pg_dump`'s forms are generated checks, read out of their producers and joined by existence

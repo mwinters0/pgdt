@@ -2,7 +2,7 @@
 source: crates/pgdt/tests/archive.rs
 expression: "run_ok(&[\"info\", \"--source\", source])"
 ---
-Scan completion: 3 of 6 table(s) read (180 of 423 stored bytes)
+Scan completion: 3 of 6 table(s) read (179 of 422 stored bytes)
 
 database: pgdt_fixture
   server version: 16.16 (Debian 16.16-1.pgdg13+1)
@@ -10,7 +10,7 @@ database: pgdt_fixture
   extensions: 0
   user-defined types: 0
 
-archive: --format=custom, version 1.15, gzip, created 2026-12-12 17:51:01 by its writer's clock; cut short, ending before the data of entry 3450 (TABLE DATA public.escapes) does
+archive: --format=custom, version 1.15, gzip, created 2026-12-14 20:54:27 by its writer's clock; cut short, ending before the data of entry 3450 (TABLE DATA public.escapes) does
 
 diagnostics:
     [info] TOC coverage: 29/33 span(s) attributed to a TOC entry

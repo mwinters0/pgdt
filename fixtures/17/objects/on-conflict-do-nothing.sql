@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict PJFPWImiT2DBMVdU7AwuWqSX5XsyVMtC5ZECEqk4rYA0NpOuvCND8VldD7bIwmo
+\restrict GlEqnIkgtn2ND5pbZts0aDR6JdJiHGHvJkNmST31PB2bQYFmkxvXKURgd7GdwYy
 
 -- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
@@ -577,8 +577,8 @@ INSERT INTO objects."price$$list" VALUES (2, 'costs $x$ here') ON CONFLICT DO NO
 -- Data for Name: widgets; Type: TABLE DATA; Schema: objects; Owner: postgres
 --
 
-INSERT INTO objects.widgets VALUES (1, 'alpha', '2026-12-12 17:59:05.408814+00') ON CONFLICT DO NOTHING;
-INSERT INTO objects.widgets VALUES (2, 'beta', '2026-12-12 17:59:05.408814+00') ON CONFLICT DO NOTHING;
+INSERT INTO objects.widgets VALUES (1, 'alpha', '2026-12-14 21:34:28.032723+00') ON CONFLICT DO NOTHING;
+INSERT INTO objects.widgets VALUES (2, 'beta', '2026-12-14 21:34:28.032723+00') ON CONFLICT DO NOTHING;
 
 
 --
@@ -874,5 +874,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict PJFPWImiT2DBMVdU7AwuWqSX5XsyVMtC5ZECEqk4rYA0NpOuvCND8VldD7bIwmo
+\unrestrict GlEqnIkgtn2ND5pbZts0aDR6JdJiHGHvJkNmST31PB2bQYFmkxvXKURgd7GdwYy
 

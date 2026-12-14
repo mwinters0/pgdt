@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict hl2uqPMYL22LaTn7HnETDachcGbCuRGEHjtodufquIGBTyvzvUMBDzwQs7PxAcZ
+\restrict qJT8USOL8v1CxyFNUUX0iOgHqXajZ3HZtZ1swrjNN7YxkANFeKgSy10WBKgp6Od
 
 -- Dumped from database version 13.23 (Debian 13.23-1.pgdg13+1)
 -- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
@@ -600,8 +600,8 @@ INSERT INTO objects."price$$list" VALUES
 --
 
 INSERT INTO objects.widgets VALUES
-	(1, 'alpha', '2026-12-12 17:54:34.087935+00'),
-	(2, 'beta', '2026-12-12 17:54:34.087935+00');
+	(1, 'alpha', '2026-12-14 21:02:44.317107+00'),
+	(2, 'beta', '2026-12-14 21:02:44.317107+00');
 
 
 --
@@ -866,5 +866,5 @@ REFRESH MATERIALIZED VIEW objects.widget_totals;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict hl2uqPMYL22LaTn7HnETDachcGbCuRGEHjtodufquIGBTyvzvUMBDzwQs7PxAcZ
+\unrestrict qJT8USOL8v1CxyFNUUX0iOgHqXajZ3HZtZ1swrjNN7YxkANFeKgSy10WBKgp6Od
 

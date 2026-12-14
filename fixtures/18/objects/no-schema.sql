@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 7Ol3MH05rf4jPXlgp8d8KAA7554YJjunhTvIscs4n7nidsHGqwqEaDcUrqhMayj
+\restrict QoNAc0IJw8o2MTKdA6pkqB6eJtvioOTsUFPNQfIDXuUgCysYiyOpKzhPfj6JanS
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -34,8 +34,8 @@ COPY objects.events_2024 (id, event_date, payload) FROM stdin;
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-12-12 17:59:50.020019+00
-2	beta	2026-12-12 17:59:50.020019+00
+1	alpha	2026-12-14 21:34:59.897214+00
+2	beta	2026-12-14 21:34:59.897214+00
 \.
 
 
@@ -164,5 +164,5 @@ GRANT SELECT ON LARGE OBJECT 16525 TO fixture_reader;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 7Ol3MH05rf4jPXlgp8d8KAA7554YJjunhTvIscs4n7nidsHGqwqEaDcUrqhMayj
+\unrestrict QoNAc0IJw8o2MTKdA6pkqB6eJtvioOTsUFPNQfIDXuUgCysYiyOpKzhPfj6JanS
 

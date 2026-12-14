@@ -2,12 +2,12 @@
 -- PostgreSQL database dump
 --
 
-\restrict JfZgb2t4NMeU7xTj7OslWFXMRx2wOsj7Bb5kbl2Joic59Uwxu42i3ma7a6Xv6Dv
+\restrict flOMKbzGWOSEi6zwY7W684xUwLCxzRGRx0dVReginVI9jZze5csi2Biufhx4MKz
 
 -- Dumped from database version 15.20 (Debian 15.20-1.pgdg13+1)
 -- Dumped by pg_dump version 15.20 (Debian 15.20-1.pgdg13+1)
 
--- Started on 2026-12-12 17:56:42 UTC
+-- Started on 2026-12-14 21:33:25 UTC
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -681,8 +681,8 @@ COPY objects.widget_audit (widget_id, changed_at) FROM stdin;
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-12-12 17:56:42.212607+00
-2	beta	2026-12-12 17:56:42.212607+00
+1	alpha	2026-12-14 21:33:24.666625+00
+2	beta	2026-12-14 21:33:24.666625+00
 \.
 
 
@@ -992,11 +992,11 @@ ALTER EVENT TRIGGER objects_ddl_log OWNER TO postgres;
 REFRESH MATERIALIZED VIEW objects.widget_totals;
 
 
--- Completed on 2026-12-12 17:56:42 UTC
+-- Completed on 2026-12-14 21:33:25 UTC
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict JfZgb2t4NMeU7xTj7OslWFXMRx2wOsj7Bb5kbl2Joic59Uwxu42i3ma7a6Xv6Dv
+\unrestrict flOMKbzGWOSEi6zwY7W684xUwLCxzRGRx0dVReginVI9jZze5csi2Biufhx4MKz
 

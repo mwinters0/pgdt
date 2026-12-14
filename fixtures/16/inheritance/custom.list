@@ -1,5 +1,5 @@
 ;
-; Archive created at 2026-12-12 17:54:05 UTC
+; Archive created at 2026-12-14 21:08:06 UTC
 ;     dbname: pgdt_fixture
 ;     TOC Entries: 33
 ;     Compression: gzip
@@ -16,30 +16,30 @@
 3475; 0 0 ENCODING - ENCODING 
 3476; 0 0 STDSTRINGS - STDSTRINGS 
 3477; 0 0 SEARCHPATH - SEARCHPATH 
-3478; 1262 16384 DATABASE - pgdt_fixture postgres
-6; 2615 16400 SCHEMA - kennel postgres
-216; 1259 16385 TABLE public animal postgres
-217; 1259 16390 TABLE public mammal postgres
+3478; 1262 16722 DATABASE - pgdt_fixture postgres
+6; 2615 16738 SCHEMA - kennel postgres
+216; 1259 16723 TABLE public animal postgres
+217; 1259 16728 TABLE public mammal postgres
 ;	depends on: 216
-218; 1259 16395 TABLE public dog postgres
+218; 1259 16733 TABLE public dog postgres
 ;	depends on: 217
-219; 1259 16401 TABLE kennel puppy postgres
+219; 1259 16739 TABLE kennel puppy postgres
 ;	depends on: 6 218
-223; 1259 16421 TABLE public bird postgres
+223; 1259 16759 TABLE public bird postgres
 ;	depends on: 216
-221; 1259 16411 TABLE public pet postgres
-222; 1259 16416 TABLE public cat postgres
+221; 1259 16749 TABLE public pet postgres
+222; 1259 16754 TABLE public cat postgres
 ;	depends on: 217 221
-220; 1259 16406 TABLE public fossil postgres
+220; 1259 16744 TABLE public fossil postgres
 ;	depends on: 216
-224; 1259 16426 TABLE public reading postgres
-225; 1259 16429 TABLE public reading_2020 postgres
+224; 1259 16764 TABLE public reading postgres
+225; 1259 16767 TABLE public reading_2020 postgres
 ;	depends on: 224
-226; 1259 16432 TABLE public reading_2020_north postgres
+226; 1259 16770 TABLE public reading_2020_north postgres
 ;	depends on: 225
-227; 1259 16437 TABLE public reading_2020_south postgres
+227; 1259 16775 TABLE public reading_2020_south postgres
 ;	depends on: 225
-228; 1259 16442 TABLE public reading_2021 postgres
+228; 1259 16780 TABLE public reading_2021 postgres
 ;	depends on: 224
 3315; 0 0 TABLE ATTACH public reading_2020 postgres
 ;	depends on: 225 224
@@ -49,25 +49,25 @@
 ;	depends on: 227 225
 3318; 0 0 TABLE ATTACH public reading_2021 postgres
 ;	depends on: 228 224
-3465; 0 16401 TABLE DATA kennel puppy postgres
+3465; 0 16739 TABLE DATA kennel puppy postgres
 ;	depends on: 219
-3462; 0 16385 TABLE DATA public animal postgres
+3462; 0 16723 TABLE DATA public animal postgres
 ;	depends on: 216
-3469; 0 16421 TABLE DATA public bird postgres
+3469; 0 16759 TABLE DATA public bird postgres
 ;	depends on: 223
-3468; 0 16416 TABLE DATA public cat postgres
+3468; 0 16754 TABLE DATA public cat postgres
 ;	depends on: 222
-3464; 0 16395 TABLE DATA public dog postgres
+3464; 0 16733 TABLE DATA public dog postgres
 ;	depends on: 218
-3466; 0 16406 TABLE DATA public fossil postgres
+3466; 0 16744 TABLE DATA public fossil postgres
 ;	depends on: 220
-3463; 0 16390 TABLE DATA public mammal postgres
+3463; 0 16728 TABLE DATA public mammal postgres
 ;	depends on: 217
-3467; 0 16411 TABLE DATA public pet postgres
+3467; 0 16749 TABLE DATA public pet postgres
 ;	depends on: 221
-3470; 0 16432 TABLE DATA public reading_2020_north postgres
+3470; 0 16770 TABLE DATA public reading_2020_north postgres
 ;	depends on: 226
-3471; 0 16437 TABLE DATA public reading_2020_south postgres
+3471; 0 16775 TABLE DATA public reading_2020_south postgres
 ;	depends on: 227
-3472; 0 16442 TABLE DATA public reading_2021 postgres
+3472; 0 16780 TABLE DATA public reading_2021 postgres
 ;	depends on: 228

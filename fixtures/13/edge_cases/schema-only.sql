@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict JwVofScYTvVU02zh3is9VVaDVYqLGhoyXBphimEzBZcQwC1bcf5dFHYZdaKJmky
+\restrict NobDvhw4BecCf9b2rQu8kagrJsvEONZL6u8DhnloWuUiPAhNNaWNlEtAv1mcf3B
 
 -- Dumped from database version 13.23 (Debian 13.23-1.pgdg13+1)
 -- Dumped by pg_dump version 13.23 (Debian 13.23-1.pgdg13+1)
@@ -204,5 +204,5 @@ ALTER TABLE ONLY logs.events
 -- PostgreSQL database dump complete
 --
 
-\unrestrict JwVofScYTvVU02zh3is9VVaDVYqLGhoyXBphimEzBZcQwC1bcf5dFHYZdaKJmky
+\unrestrict NobDvhw4BecCf9b2rQu8kagrJsvEONZL6u8DhnloWuUiPAhNNaWNlEtAv1mcf3B
 

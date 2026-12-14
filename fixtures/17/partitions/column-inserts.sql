@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict j0UYrp8egnoIf7L6ctRvH656WWcVBsBE07kQZZ0EuVifeShle2nrngjekfskNly
+\restrict 38I1YU64UoVcVJMQxu1Q0nt6w1p4aILSzHDAYJeVHniXCtCPAnFhw1BZickqf77
 
 -- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
 -- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
@@ -468,5 +468,5 @@ INSERT INTO public.swap (id, m, b, a) VALUES (1, 'sad', 'b1', 'a1');
 -- PostgreSQL database dump complete
 --
 
-\unrestrict j0UYrp8egnoIf7L6ctRvH656WWcVBsBE07kQZZ0EuVifeShle2nrngjekfskNly
+\unrestrict 38I1YU64UoVcVJMQxu1Q0nt6w1p4aILSzHDAYJeVHniXCtCPAnFhw1BZickqf77
 

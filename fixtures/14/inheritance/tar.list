@@ -1,0 +1,73 @@
+;
+; Archive created at 2026-12-14 21:07:38 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 33
+;     Compression: 0
+;     Dump Version: 1.14-0
+;     Format: TAR
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 14.25 (Debian 14.25-1.pgdg13+1)
+;     Dumped by pg_dump version: 14.25 (Debian 14.25-1.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+3458; 0 0 ENCODING - ENCODING 
+3459; 0 0 STDSTRINGS - STDSTRINGS 
+3460; 0 0 SEARCHPATH - SEARCHPATH 
+3461; 1262 16722 DATABASE - pgdt_fixture postgres
+6; 2615 16738 SCHEMA - kennel postgres
+210; 1259 16723 TABLE public animal postgres
+211; 1259 16728 TABLE public mammal postgres
+;	depends on: 210
+212; 1259 16733 TABLE public dog postgres
+;	depends on: 211
+213; 1259 16739 TABLE kennel puppy postgres
+;	depends on: 6 212
+217; 1259 16759 TABLE public bird postgres
+;	depends on: 210
+215; 1259 16749 TABLE public pet postgres
+216; 1259 16754 TABLE public cat postgres
+;	depends on: 215 211
+214; 1259 16744 TABLE public fossil postgres
+;	depends on: 210
+218; 1259 16764 TABLE public reading postgres
+219; 1259 16767 TABLE public reading_2020 postgres
+;	depends on: 218
+220; 1259 16770 TABLE public reading_2020_north postgres
+;	depends on: 219
+221; 1259 16775 TABLE public reading_2020_south postgres
+;	depends on: 219
+222; 1259 16780 TABLE public reading_2021 postgres
+;	depends on: 218
+3302; 0 0 TABLE ATTACH public reading_2020 postgres
+;	depends on: 219 218
+3303; 0 0 TABLE ATTACH public reading_2020_north postgres
+;	depends on: 220 219
+3304; 0 0 TABLE ATTACH public reading_2020_south postgres
+;	depends on: 221 219
+3305; 0 0 TABLE ATTACH public reading_2021 postgres
+;	depends on: 222 218
+3448; 0 16739 TABLE DATA kennel puppy postgres
+;	depends on: 213
+3445; 0 16723 TABLE DATA public animal postgres
+;	depends on: 210
+3452; 0 16759 TABLE DATA public bird postgres
+;	depends on: 217
+3451; 0 16754 TABLE DATA public cat postgres
+;	depends on: 216
+3447; 0 16733 TABLE DATA public dog postgres
+;	depends on: 212
+3449; 0 16744 TABLE DATA public fossil postgres
+;	depends on: 214
+3446; 0 16728 TABLE DATA public mammal postgres
+;	depends on: 211
+3450; 0 16749 TABLE DATA public pet postgres
+;	depends on: 215
+3453; 0 16770 TABLE DATA public reading_2020_north postgres
+;	depends on: 220
+3454; 0 16775 TABLE DATA public reading_2020_south postgres
+;	depends on: 221
+3455; 0 16780 TABLE DATA public reading_2021 postgres
+;	depends on: 222

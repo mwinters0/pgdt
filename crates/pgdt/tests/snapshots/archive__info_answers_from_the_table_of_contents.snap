@@ -2,7 +2,7 @@
 source: crates/pgdt/tests/archive.rs
 expression: "info(\"edge_cases\", \"custom\", &[])"
 ---
-Scan completion: 0 of 6 table(s) read (0 of 960 stored bytes)
+Scan completion: 0 of 6 table(s) read (0 of 959 stored bytes)
 
 database: pgdt_fixture
   server version: 16.16 (Debian 16.16-1.pgdg13+1)
@@ -10,7 +10,7 @@ database: pgdt_fixture
   extensions: 0
   user-defined types: 0
 
-archive: --format=custom, version 1.15, gzip, created 2026-12-12 17:51:00 by its writer's clock
+archive: --format=custom, version 1.15, gzip, created 2026-12-14 20:54:26 by its writer's clock
 
 diagnostics:
     [info] TOC coverage: 29/33 span(s) attributed to a TOC entry

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict XZ8kR0WUKkooUPPPG8xkVQ0nxGOhZiBGQBG247swY4stwRIpQri8UdrbBxGrXgu
+\restrict pfDi8TzZxIwPBZtvIBdMRznyzFmtE8PGl901HReiN5cMsHA8KtX9AnGx2HTTyom
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -590,8 +590,8 @@ COPY objects.widget_audit (widget_id, changed_at) FROM stdin;
 --
 
 COPY objects.widgets (id, label, created_at) FROM stdin;
-1	alpha	2026-12-12 17:59:50.020019+00
-2	beta	2026-12-12 17:59:50.020019+00
+1	alpha	2026-12-14 21:34:59.897214+00
+2	beta	2026-12-14 21:34:59.897214+00
 \.
 
 
@@ -1145,5 +1145,5 @@ ALTER EVENT TRIGGER objects_ddl_log OWNER TO postgres;
 -- PostgreSQL database dump complete
 --
 
-\unrestrict XZ8kR0WUKkooUPPPG8xkVQ0nxGOhZiBGQBG247swY4stwRIpQri8UdrbBxGrXgu
+\unrestrict pfDi8TzZxIwPBZtvIBdMRznyzFmtE8PGl901HReiN5cMsHA8KtX9AnGx2HTTyom
 

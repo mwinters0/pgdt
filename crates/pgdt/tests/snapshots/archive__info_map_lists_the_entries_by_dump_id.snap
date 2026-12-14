@@ -2,7 +2,7 @@
 source: crates/pgdt/tests/archive.rs
 expression: "info(\"edge_cases\", \"custom\", &[\"--map\"])"
 ---
-Scan completion: 0 of 6 table(s) read (0 of 960 stored bytes)
+Scan completion: 0 of 6 table(s) read (0 of 959 stored bytes)
 
 database: pgdt_fixture
   server version: 16.16 (Debian 16.16-1.pgdg13+1)
@@ -10,7 +10,7 @@ database: pgdt_fixture
   extensions: 0
   user-defined types: 0
 
-archive: --format=custom, version 1.15, gzip, created 2026-12-12 17:51:00 by its writer's clock
+archive: --format=custom, version 1.15, gzip, created 2026-12-14 20:54:26 by its writer's clock
 
 diagnostics:
     [info] TOC coverage: 29/33 span(s) attributed to a TOC entry
@@ -52,11 +52,11 @@ object kinds:
 [5975, 6328) 3302; CONSTRAINT generated_column generated_column_pkey
 [6328, 6627) 3292; CONSTRAINT widgets widgets_pkey
 [6627, 7001) 3303; FK CONSTRAINT events events_widget_id_fkey
-[7001, 7111) 3449; COPY logs.events (not read)
-[7111, 7152) 3451; COPY public.dropped_column (not read)
-[7152, 7181) 3448; COPY public.empty_table (not read)
-[7181, 7668) 3450; COPY public.escapes (not read)
-[7668, 7711) 3452; COPY public.generated_column (not read)
-[7711, 7961) 3447; COPY public.widgets (not read)
+[7001, 7110) 3449; COPY logs.events (not read)
+[7110, 7151) 3451; COPY public.dropped_column (not read)
+[7151, 7180) 3448; COPY public.empty_table (not read)
+[7180, 7667) 3450; COPY public.escapes (not read)
+[7667, 7710) 3452; COPY public.generated_column (not read)
+[7710, 7960) 3447; COPY public.widgets (not read)
 
 33 span(s)

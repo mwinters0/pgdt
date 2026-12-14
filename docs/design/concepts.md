@@ -696,13 +696,14 @@ producer, and the reconciliations joining every answer to the arm it is about
 
 - **scripts** — `comparison_oracle.py`, `oracle_register.py`,
   `oracle_differences.py`, `value_oracle.py`, `adbc_floor.py`,
-  `floor_mapping.py`, `emitter_register.py`, `custom_archive.py`: the
+  `floor_mapping.py`, `emitter_register.py`, `archive_contents.py`,
+  `custom_archive.py`, `directory_archive.py`: the
   server's comparisons, its readings of every typed value and the driver's types, each case table with
   the reconciliation holding the codec's register, typed arms and mapping to
   it, the cross-major differ, `pg_dump`'s literals and options read out of
-  its source and joined against the fixtures, and a custom archive read apart
-  by no code of `pgdt`'s, which holds each archive fixture to the format's
-  invariants; scripts, since their producers are servers and upstream
+  its source and joined against the fixtures, and an archive of each format read
+  apart by no code of `pgdt`'s, what the three share in a module beneath the two
+  readers, which holds each archive fixture to the formats' invariants; scripts, since their producers are servers and upstream
   checkouts no crate reads.
 
 ## Agreement with `xz`

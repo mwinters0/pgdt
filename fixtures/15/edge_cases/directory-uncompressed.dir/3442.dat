@@ -1,0 +1,8 @@
+1	alpha	a simple widget	t	2024-01-01 00:00:00+00
+2	beta	\N	f	2024-01-02 00:00:00+00
+3	gamma	multi\nline\tdescription with a literal backslash \\ and a quote ' inside	t	\N
+4	delta	contains a COPY-like phrase: COPY public.widgets (id, name) TO stdout; -- not a real directive	t	2024-01-04 00:00:00+00
+5		empty name above	\N	2024-01-05 00:00:00+00
+\.
+
+

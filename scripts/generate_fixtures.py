@@ -9,17 +9,20 @@ fixture schema at a time, runs pg_dump across each schema's own flag matrix, and
 writes the output under fixtures/<major-version>/<schema>/<flag-set>.sql
 (`.sql.gz`, `.sql.lz4` or `.sql.zst` for a set that compresses).
 
-Every schema is also dumped `--format=custom`, as `custom.dump`, and `edge_cases`
-in the container's variants besides ([`Archive`]), each with what `pg_restore
---list --verbose` says it holds beside it as `<flag-set>.list`. Each names the
-plain set holding the same dump, its **twin**, and is refused unless every
+Every schema is also dumped in each archive format, `--format=custom` as
+`custom.dump`, `--format=directory` as the directory `directory.dir` and
+`--format=tar` as `tar.tar`, and `edge_cases` in the containers' variants besides
+([`Archive`]), each with what `pg_restore --list --verbose` says it holds beside
+it as `<flag-set>.list`. Each names the plain set holding the same dump, its **twin**, and is refused unless every
 table's statement and data in it are in that file byte for byte
 (`twin_problems`), but the entry a cut archive ends inside. So a set regenerated alone is held to a twin an earlier run
 committed, and is refused where the load's clock or its OIDs reach the data
 (`edge_cases`, `objects`, `partitions`, `timescaledb`): those are regenerated
-whole, every set of a schema being of one load there. Which partition of `partitions`' hash-partitioned
-tables holds a row follows the enum's OIDs, so what the container loaded before it: `--schema partitions`
-alone is the run to repeat.
+whole, every set of a schema being of one load there. Elsewhere a schema's
+archives are regenerated together, their entries being compared with one another's. Which partition of `partitions`' hash-partitioned
+tables holds a row follows the enum's OIDs, so what the container loaded before it, and `REFUSED_FIELDS` (`pgdt-fixtures`) needs
+`shuffle_z` given one at every major. The runs to repeat: 13's `--schema partitions`
+alone, every later major's `--schema objects --schema partitions`.
 
 It also generates the **comparison oracle** -- what the server itself answers
 for a table of typed comparisons, written under
@@ -80,6 +83,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -90,6 +94,7 @@ import adbc_floor
 import floor_mapping
 import comparison_oracle
 import custom_archive
+import directory_archive
 import oracle_differences
 import oracle_register
 import value_oracle
@@ -169,7 +174,7 @@ TABLESPACE_DIR = "/var/lib/postgresql/fixture_tablespace"
 # are server-side, so every variant is held to the same `values.tsv`.
 #
 # A fourth is an **archive**, [`Archive`]: the dump a plain set of the schema
-# holds, written `--format=custom`.
+# holds, written in one of the archive formats.
 
 
 @dataclass(frozen=True)
@@ -189,26 +194,33 @@ class Dumpall:
     flags: tuple[str, ...] = ()
 
 
+#: Each archive format, and the suffix a flag set's output is written under in
+#: it. A `.dir` is a directory.
+ARCHIVE_SUFFIXES = {"custom": ".dump", "directory": ".dir", "tar": ".tar"}
+
+
 @dataclass(frozen=True)
 class Archive:
-    """A flag set written `--format=custom`, as `<flag-set>.dump`.
+    """A flag set written in an archive `format`, as [`ARCHIVE_SUFFIXES`] names
+    it.
 
     `twin` is the schema's plain flag set holding the same dump, and `flags`
     what the run passes besides the format: the twin's, and the container's
-    own. `piped` writes it to a pipe, which `pg_dump` cannot seek in, so that
-    its table of contents says no entry's offset; `cut` then ends it inside an
-    entry (`custom_archive.cut_inside_an_entry`), as an interrupted `pg_dump`
-    leaves a file. Cut here rather than by an interrupt, which would land
-    where a race put it.
+    own. `piped` writes a custom one to a pipe, which `pg_dump` cannot seek in,
+    so that its table of contents says no entry's offset; `cut` then ends it
+    inside an entry (`custom_archive.cut_inside_an_entry`), as an interrupted
+    `pg_dump` leaves a file. Cut here rather than by an interrupt, which would
+    land where a race put it.
     """
 
     twin: str
     flags: tuple[str, ...] = ()
+    format: str = "custom"
     piped: bool = False
     cut: bool = False
 
     def argv(self) -> list[str]:
-        return ["--format=custom", *self.flags]
+        return [f"--format={self.format}", *self.flags]
 
 
 FlagSet = list[str] | Dumpall | Setting | Archive
@@ -228,10 +240,16 @@ INSERT_FLAG_SETS: dict[str, list[str]] = {
     "on-conflict-do-nothing": ["--inserts", "--on-conflict-do-nothing"],
 }
 
-# The archive every schema is dumped as beside its plain sets, gzip at
-# `pg_dump`'s default level. The container's variants are `edge_cases`' alone:
-# what they vary is the container, not what the schema puts in it.
-ARCHIVE_FLAG_SETS: dict[str, Archive] = {"custom": Archive("default")}
+# The archives every schema is dumped as beside its plain sets, a custom one and
+# a directory gzip at `pg_dump`'s default level and a tar, which takes no
+# compression. The containers' variants are `edge_cases`' alone: what they vary
+# is the container, not what the schema puts in it. What a person does to an
+# archive afterwards is done to a copy by the test reading it.
+ARCHIVE_FLAG_SETS: dict[str, Archive] = {
+    "custom": Archive("default"),
+    "directory": Archive("default", format="directory"),
+    "tar": Archive("default", format="tar"),
+}
 CONTAINER_FLAG_SETS: dict[str, Archive | tuple[str, Archive]] = {
     "custom-uncompressed": Archive("default", ("--compress=0",)),
     "custom-lz4": ("16", Archive("default", ("--compress=lz4",))),
@@ -241,6 +259,11 @@ CONTAINER_FLAG_SETS: dict[str, Archive | tuple[str, Archive]] = {
     "custom-inserts": Archive("inserts", ("--inserts",)),
     "custom-data-only": Archive("data-only", ("--data-only",)),
     "custom-schema-only": Archive("schema-only", ("--schema-only",)),
+    "directory-uncompressed": Archive("default", ("--compress=0",), "directory"),
+    "directory-lz4": ("16", Archive("default", ("--compress=lz4",), "directory")),
+    "directory-zstd": ("16", Archive("default", ("--compress=zstd",), "directory")),
+    "directory-inserts": Archive("inserts", ("--inserts",), "directory"),
+    "tar-inserts": Archive("inserts", ("--inserts",), "tar"),
 }
 
 SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
@@ -792,10 +815,10 @@ def compression_method(flags: FlagSet) -> str | None:
 def output_suffix(flags: FlagSet) -> str:
     """The suffix a flag set's output is written under: its method's, `.sql.gz`,
     `.sql.lz4` or `.sql.zst`, for one that compresses ([`compression_method`]), the file being compressed
-    rather than text, so that nothing sweeping `*.sql` reads it as a dump;
-    `.dump` for an [`Archive`], for the same reason; `.sql` otherwise."""
+    rather than text, so that nothing sweeping `*.sql` reads it as a dump; an
+    [`Archive`]'s format's, for the same reason; `.sql` otherwise."""
     if isinstance(flags, Archive):
-        return ".dump"
+        return ARCHIVE_SUFFIXES[flags.format]
     method = compression_method(flags)
     return COMPRESSION_METHODS[method][0] if method else ".sql"
 
@@ -807,24 +830,39 @@ def listing_path(archive: Path) -> Path:
     return archive.with_suffix(".list")
 
 
-def twin_problems(archive: custom_archive.Archive, twin: bytes) -> list[str]:
+def stored_size(path: Path) -> int:
+    """What a dump takes on the disk: a directory's files' bytes summed."""
+    return sum(p.stat().st_size for p in path.iterdir()) if path.is_dir() else path.stat().st_size
+
+
+def twin_problems(archive: custom_archive.Archive | directory_archive.FileArchive, twin: bytes) -> list[str]:
     """What of `archive`'s tables its plain twin does not hold: each whole
     `TABLE DATA` entry's `COPY` statement, where it has one, and its data,
     which `pg_dump` writes one after the other in a plain dump. Its rows being
     there byte for byte is what says the two came off one load."""
-    problems = []
-    for block in archive.blocks:
-        entry = archive.entry(block.dump_id)
-        if entry.desc != "TABLE DATA" or not block.complete:
-            continue
-        if (entry.copy or b"") + archive.plaintext(block.streams[0]) not in twin:
-            problems.append(f"entry {entry.dump_id}, {entry.namespace}.{entry.tag}: not in its plain twin")
-    return problems
+    return [
+        f"entry {entry.dump_id}, {entry.namespace}.{entry.tag}: not in its plain twin"
+        for entry, data in archive.tables()
+        if (entry.copy or b"") + data not in twin
+    ]
 
 
-# Writes the archive to a file and then to stdout, a file being what `pg_dump`
-# can seek back in to set each entry's offset.
-_SEEKABLE = 'pg_dump "$@" --file=/tmp/fixture.dump && cat /tmp/fixture.dump && rm /tmp/fixture.dump'
+# How an archive leaves the container that wrote it: to a file, and then to
+# stdout. A file is what `pg_dump` can seek back in to set a custom one's
+# offsets, and a directory, which it writes to nothing else, leaves as a tar of
+# its files.
+_WRITE_FILE = 'pg_dump "$@" --file=/tmp/fixture && cat /tmp/fixture && rm /tmp/fixture'
+_WRITE = {
+    "custom": _WRITE_FILE,
+    "directory": 'pg_dump "$@" --file=/tmp/fixture && tar -C /tmp/fixture -cf - . && rm -r /tmp/fixture',
+    "tar": _WRITE_FILE,
+}
+# The way back, for `pg_restore` to list.
+_LIST = {
+    "custom": "cat > /tmp/fixture",
+    "directory": "mkdir /tmp/fixture && tar -C /tmp/fixture -xf -",
+    "tar": "cat > /tmp/fixture",
+}
 
 
 def dump_archive(client: list[str], connection: list[str], flags: Archive, out_path: Path) -> Path:
@@ -833,19 +871,37 @@ def dump_archive(client: list[str], connection: list[str], flags: Archive, out_p
     the routine image's is run under, its stdin open, and `connection` what
     reaches the server."""
     argv = [*connection, *PG_DUMP_ARGS, *flags.argv(), DB_NAME]
-    program = ["pg_dump"] if flags.piped else ["sh", "-c", _SEEKABLE, "pg_dump"]
+    program = ["pg_dump"] if flags.piped else ["sh", "-c", _WRITE[flags.format], "pg_dump"]
     data = run(client + program + argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
     if flags.cut:
         data = custom_archive.cut_inside_an_entry(data)
+    archive: custom_archive.Archive | directory_archive.FileArchive
+    if flags.format == "custom":
+        archive = custom_archive.parse(data)
+    elif flags.format == "tar":
+        archive = directory_archive.parse_tar(data)
+    else:
+        archive = directory_archive.parse_directory(directory_archive.unpack(data))
     twin = out_path.with_name(f"{flags.twin}.sql")
-    if problems := twin_problems(custom_archive.parse(data), twin.read_bytes()):
+    if problems := twin_problems(archive, twin.read_bytes()):
         raise ValueError(
             f"{out_path.relative_to(REPO_ROOT)} and {twin.name} are not off one load: {problems[0]}; "
             "regenerate the schema whole"
         )
-    out_path.write_bytes(data)
+    if flags.format == "directory":
+        # Its files are named by their entries' dump IDs, which another load moves.
+        shutil.rmtree(out_path, ignore_errors=True)
+        out_path.mkdir()
+        for name, stored in archive.files.items():
+            (out_path / name).write_bytes(stored)
+    else:
+        out_path.write_bytes(data)
     listing = run(
-        client + ["pg_restore", "--list", "--verbose"], input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        client
+        + ["sh", "-c", f"{_LIST[flags.format]} && pg_restore --list --verbose /tmp/fixture && rm -r /tmp/fixture"],
+        input=data,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
     ).stdout
     listing_path(out_path).write_bytes(listing)
     return out_path
@@ -1160,7 +1216,7 @@ def generate_timescaledb(
             if isinstance(flags, Archive):
                 if dumps:
                     dump_archive(client, remote, flags, out_path)
-                    print(f"  {TIMESCALEDB_SCHEMA}/{flag_name}: {out_path.relative_to(REPO_ROOT)} ({out_path.stat().st_size} bytes)")
+                    print(f"  {TIMESCALEDB_SCHEMA}/{flag_name}: {out_path.relative_to(REPO_ROOT)} ({stored_size(out_path)} bytes)")
                 continue
             if dumps:
                 dump = run(
@@ -1169,7 +1225,7 @@ def generate_timescaledb(
                     stderr=subprocess.DEVNULL,
                 )
                 out_path.write_bytes(dump.stdout)
-                print(f"  {TIMESCALEDB_SCHEMA}/{flag_name}: {out_path.relative_to(REPO_ROOT)} ({out_path.stat().st_size} bytes)")
+                print(f"  {TIMESCALEDB_SCHEMA}/{flag_name}: {out_path.relative_to(REPO_ROOT)} ({stored_size(out_path)} bytes)")
             write_answers(
                 DOCKER + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"],
                 client + ["psql", *remote, "-U", DB_USER, "-X", "-q"],
@@ -1256,7 +1312,7 @@ def generate_for_version(
                 create_fixture_db(name, version, schema)
                 for flag_name, flags in flag_sets(schema, version, only):
                     out_path = dump_flag_set(name, version, schema, flag_name, flags)
-                    size = out_path.stat().st_size
+                    size = stored_size(out_path)
                     print(
                         f"  {schema}/{flag_name}: "
                         f"{out_path.relative_to(REPO_ROOT)} ({size} bytes)"

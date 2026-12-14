@@ -6590,7 +6590,8 @@ and -1 for the default. The creation time follows as seven of `struct tm`'s fiel
 minute, hour, day, month, year and `tm_isdst`, in the writer's own time zone, which nothing names; then the
 database's name, the server's version and `pg_dump`'s. v13 to v15 write 1.14, v16
 1.15, v17 to v19 1.16. An integer is a sign byte and a magnitude, least byte first; a
-string is an integer length and its bytes, -1 for a null.
+string is an integer length and its bytes, -1 for a null. A
+directory's and a tar's open alike, their format 3 (I115).
 
 **Proof.** `src/bin/pg_dump/pg_backup_archiver.c`, `WriteHead`, `WriteInt`,
 `WriteStr`; `pg_backup_archiver.h`, `K_VERS_MINOR`; `src/include/common/compression.h`,
@@ -6605,7 +6606,7 @@ collation is then not taken for this database's (I114).
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); every archive of 13 to 18 under `fixtures/`
-(`scripts/test_custom_archive.py`, `test_i106_…`).
+(`scripts/test_archive_contents.py`, `test_i106_…`).
 
 **Relied on by:** [`decisions.md`](decisions.md), "D303", its header read, and the versions
 refused (`ArchiveRefusal::Version`).
@@ -6620,7 +6621,7 @@ for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURC
   echo "$v 1.$(sed -n 's/^#define K_VERS_MINOR //p' $d/pg_backup_archiver.h)" \
     $(sed -n '/^WriteHead(/,/^}/p' $d/pg_backup_archiver.c | grep -oE '(AH|crtm|PQdb|PG_VERSION)[^ ]*\)' )
 done
-(cd scripts && uv run python -m unittest test_custom_archive)
+(cd scripts && uv run python -m unittest test_archive_contents)
 ```
 
 It prints each major's version as claimed, then one list of fields throughout but for
@@ -6634,7 +6635,7 @@ has data, its catalog's OID and its own as strings, its tag, its kind, its secti
 none, 2 pre-data, 3 data, 4 post-data), its `defn`, its drop statement, its `COPY`
 statement, its schema, tablespace and access method, from 1.16 its `relkind`, its
 owner, the string `false`, its dependencies' dump IDs as strings to a null, and its
-data's offset (I110). Nothing in it is compressed. `ENCODING`, `STDSTRINGS`,
+data's offset (I110), or outside a custom archive its file's name (I115). Nothing in it is compressed. `ENCODING`, `STDSTRINGS`,
 `SEARCHPATH` and `DATABASE` come first, in that order, under `--data-only` and
 `--schema-only` too; `STDSTRINGS`' `defn` quotes its value, `'on'`, where a plain dump
 writes it bare; `DATABASE`'s is the `CREATE DATABASE` a plain dump holds only under
@@ -6655,7 +6656,7 @@ with its dependencies under `--verbose`.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); every archive of 13 to 18 under `fixtures/`, each held to `pg_restore
---list --verbose` beside it (`scripts/test_custom_archive.py`, `test_i107_…`,
+--list --verbose` beside it (`scripts/test_archive_contents.py`, `test_i107_…`,
 `test_pg_restore_lists_the_entries_read`). No fixture holds a `SECURITY LABEL`.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D303", its entries read and the schema's
@@ -6674,7 +6675,7 @@ for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURC
     "|" $(grep -B12 'section = SECTION_NONE' $d/pg_dump.c | grep -oE '\.description = "[^"]*' | cut -d'"' -f2 | sort -u) \
     "|" $(grep -A1 'if (!plainText)' $d/pg_dump.c | grep -c 'outputCreateDB = 1')
 done
-(cd scripts && uv run python -m unittest test_custom_archive)
+(cd scripts && uv run python -m unittest test_archive_contents)
 ```
 
 It prints one line throughout but for `relkind` from v17: the claim's fields, the four
@@ -6697,7 +6698,7 @@ names the root, and the tag the partition; any other such entry's `defn` is empt
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); every archive of 13 to 18 under `fixtures/`, each table's statement and data
-found whole in its plain twin (`scripts/test_custom_archive.py`, `test_i108_…`,
+found whole in its plain twin (`scripts/test_archive_contents.py`, `test_i108_…`,
 `test_each_table_is_its_plain_twin_s_byte_for_byte`).
 
 **Relied on by:** `scripts/generate_fixtures.py`, `twin_problems`; [`decisions.md`](decisions.md), "D303", a block's table, columns and syntax, and
@@ -6715,7 +6716,7 @@ for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURC
     "$(sed -n '/^dumpTableData_copy(/,/^}/p' $f | grep -cF 'archprintf(fout, "\\.\n\n\n")')" \
     "$(sed -n '/^dumpTableData_insert(/,/^}/p' $f | grep -cF 'archputs("\n\n", fout)')"
 done
-(cd scripts && uv run python -m unittest test_custom_archive)
+(cd scripts && uv run python -m unittest test_archive_contents)
 ```
 
 It prints `1 1 1 1` at every major, and the tests pass.
@@ -6901,7 +6902,7 @@ AUTHORIZATION`, and `--no-owner`'s `CREATE SCHEMA`.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); every whole archive of 13 to 18 under `fixtures/` taken out of its plain twin, the
-rest matching the claim's list line by line (`scripts/test_custom_archive.py`,
+rest matching the claim's list line by line (`scripts/test_archive_contents.py`,
 `test_i113_…`).
 
 **Relied on by:** [`decisions.md`](decisions.md), "D303", an object's owner and tablespace read
@@ -6916,7 +6917,7 @@ for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURC
   echo "$v" $(sed -n '/^_printTocEntry(/,/^}/p' $v/src/bin/pg_dump/pg_backup_archiver.c |
     grep -oE '_(becomeOwner|select[A-Za-z]+|printTableAccessMethodNoStorage)|OWNER TO' | sort -u)
 done
-(cd scripts && uv run python -m unittest test_custom_archive)
+(cd scripts && uv run python -m unittest test_archive_contents)
 ```
 
 It prints `OWNER TO`, `_becomeOwner`, `_selectOutputSchema`,
@@ -6997,3 +6998,360 @@ grep -n 'default database collation is always deterministic\|default_locale.dete
 
 It prints `ENCODING`, `LOCALE`, `LC_COLLATE` and `LC_CTYPE` at every major, the
 providers, `ICU_LOCALE` and `COLLATION_VERSION` from v15, `ICU_RULES` from v16, `BUILTIN_LOCALE` from v17.
+
+---
+
+## I115 — A directory's `toc.dat` and a tar's first member are a custom archive's table of contents but for an entry's last field
+
+**Claim.** Both are the header of I106 and the entries of I107, uncompressed and with
+nothing after them. Both state the format 3, a tar's, so a tar extracted is a directory
+archive. The method or level stated is the data files', a tar's always none. An entry
+ends, where a custom archive's ends in an offset and its state, in a string: the name
+of the file holding its data, or an empty one where it has none. That is
+`<dumpId>.dat`, whatever the file is compressed by, but for a directory's `BLOBS`
+entry, which names its listing (I117). A tar's `BLOBS` entry names `<dumpId>.dat` at
+every major, and no member has that name.
+
+**Proof.** `pg_backup_directory.c`, `_CloseArchive` and `InitArchiveFmt_Directory`, which
+set `AH->format` to `archTar` around `WriteHead` and `ReadHead`; `_ArchiveEntry` and
+`_WriteExtraToc` there and in `pg_backup_tar.c`.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every directory and tar of 13 to 18 under `fixtures/`, its entries
+compared with the custom archive's of the same flags, and all of I106 to I108 and I113
+held of them too (`scripts/test_directory_archive.py`, `test_i115_…`;
+`scripts/test_archive_contents.py`).
+
+**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
+"Facts the design rests on".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" "$(grep -oE 'archTar = [0-9]' $d/pg_backup.h)" \
+    "$(grep -c 'AH->format = archTar' $d/pg_backup_directory.c)" \
+    $(sed -n '/^_ArchiveEntry(/,/^}/p' $d/pg_backup_directory.c | grep -oE '"[^"]*"') \
+    "|" $(sed -n '/^_ArchiveEntry(/,/^}/p' $d/pg_backup_tar.c | grep -oE '"[^"]*"')
+done
+(cd scripts && uv run python -m unittest test_directory_archive test_archive_contents)
+```
+
+It prints `archTar = 3 2 "BLOBS" "blobs.toc" "%d.dat" | "%d.dat"`, with `"blobs_%d.toc"`
+from v17 and, on v13 and v14, a `"%d.dat.gz"` for the compressed tar `pg_dump` refuses to
+write; the tests pass.
+
+## I116 — A directory archive is `toc.dat`, written whole first, and a file for each entry with data
+
+**Claim.** An entry's file holds its data as I108 states it, nothing framing it, under
+the name the entry states where it is not compressed and with `.gz`, `.lz4` or `.zst`
+after it where it is. Each is one stream of its own: gzip's an RFC 1952 member, where a
+custom archive's is a zlib stream (I112), stating no name and no time; lz4's and zstd's
+a frame as I105's are. `toc.dat` and a listing of large objects are never compressed by
+`pg_dump`. The directory holds nothing else.
+
+`toc.dat` is closed before any data is written, so a dump that stopped leaves every
+entry listed and its files missing or short: in the table of contents' order, but under
+`--jobs` largest table first and several at once, so any of them.
+
+**Proof.** `pg_backup_directory.c`, `_CloseArchive`, `_StartData`; `cfopen_write` in
+`compress_io.c`, and from v16 the `open_write_func` of `compress_gzip.c`,
+`compress_lz4.c` and `compress_zstd.c`; `pg_backup_archiver.c`, `WriteDataChunks`.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every directory of 13 to 18 under `fixtures/`
+(`scripts/test_directory_archive.py`, `test_i116_…`), none written under `--jobs`.
+
+**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
+"Facts the design rests on".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" $(sed -n '/^_CloseArchive(/,/^}/p' $d/pg_backup_directory.c |
+      grep -oE 'Write(Head|Toc|DataChunks)|cfclose|EndCompressFileHandle|BINARY_W, 0|PG_COMPRESSION_NONE') \
+    "|" $(cat $d/compress_*.c | grep -oE '"%s\.(gz|lz4|zst)"' | sort -u) \
+    "|" "$(sed -n '/^WriteDataChunks(/,/^}/p' $d/pg_backup_archiver.c | grep -c 'numWorkers > 1')"
+done
+(cd scripts && uv run python -m unittest test_directory_archive)
+```
+
+It prints an uncompressed open, `WriteHead`, `WriteToc`, the close and then
+`WriteDataChunks`, `"%s.gz"` to v15 and all three suffixes from v16, and 1; the tests pass.
+
+## I117 — A large-object entry's data is a listing and a file an object
+
+**Claim.** Outside a custom archive a `BLOBS` entry's data is a file an object,
+`blob_<oid>.dat`, its bytes and no more, compressed in a directory as a table's file is;
+and a listing, never compressed, of a line each, `<oid> blob_<oid>.dat`, in the order
+written. The listing is `blobs.toc` to v16, whose one entry holds every object, and from
+v17 `blobs_<dumpId>.toc`, one an entry (I12). A directory's entry names its listing and a
+tar's does not (I115): `pg_restore` reads an archive before 1.16 through `blobs.toc`
+whatever its entry names, and from 1.16 a directory's through the name its entry states,
+so v17's and v18's fail over an extracted tar holding large objects, and read it once
+each listing is also under the name its entry states.
+
+**Proof.** `pg_backup_directory.c`, `_StartLOs`, `_EndLO` and `_LoadLOs` (`_StartBlobs`,
+`_EndBlob` and `_LoadBlobs` before v16); `pg_backup_tar.c`, `_StartLOs` and `_StartLO`.
+
+**Scope limit.** No fixture's large object is empty, nor any entry's group more than one
+object from v17.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); `objects`' directories and tars of 13 to 18 under
+`fixtures/`, each object compared with the custom archive's
+(`scripts/test_directory_archive.py`, `test_i117_…`), and the extracted tar on 13.23 to
+18.7 (I120's command).
+
+**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
+"Facts the design rests on".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" $(sed -n '/^_LoadBlobs(/,/^}/p;/^_LoadLOs(/,/^}/p;/^_EndBlob(/,/^}/p;/^_EndLO(/,/^}/p' \
+      $d/pg_backup_directory.c | grep -oE 'K_VERS_1_16|tocfname, ["t][^)]*\)|"%u blob_%u\.dat\\n"') \
+    "|" $(sed -n '/^_StartBlobs(/,/^}/p;/^_StartLOs(/,/^}/p;/^_StartBlob(/,/^}/p;/^_StartLO(/,/^}/p' \
+      $d/pg_backup_tar.c | grep -oE '"[^" ]*\.(toc|dat)[^"]*"|"%u %s\\n"')
+done
+(cd scripts && uv run python -m unittest test_directory_archive)
+```
+
+It prints `tocfname, "blobs.toc")` alone to v16 and from v17 `K_VERS_1_16`, that and
+`tocfname, tctx->filename)`; the line; and the tar's listing, `"blobs_%d.toc"` from v17,
+its object, with a suffix on v13 and v14 for the compressed tar they refuse to write,
+and its line. The tests pass.
+
+## I118 — `pg_restore` finds a directory's file by trying names, and reads it as the name found says
+
+**Claim.** For a file an entry names, a listing, or `toc.dat`, `pg_restore` opens the
+first there is of the name itself, then with `.gz`, `.lz4` and `.zst` after it, in that
+order, `.gz` alone before v16, and decompresses by the suffix it found, the bare name
+read as it is. The method the header states decides nothing. So a directory whose files
+somebody gzipped or gunzipped, `toc.dat` included, restores as it did before, and so does
+one whose files are each compressed another way. A file missing under every name fails
+the restore there.
+
+From v14 a name holding a path separator is refused as `toc.dat` is read, and a file
+found that is not a regular one, a symbolic link included, as it is opened; v13 does
+neither.
+
+**Proof.** `compress_io.c`, `cfopen_read` (to v15) and `InitDiscoverCompressFileHandle`
+(from v16), and the regular-file test in the second and in v14's and v15's `cfopen`;
+`pg_backup_directory.c`, `_ReadExtraToc`; `_discoverArchiveFormat` in
+`pg_backup_archiver.c`, which takes a directory for an archive by the same names.
+
+**Scope limit.** Both refusals are a minor release's, v14.25's and its siblings', so an
+earlier minor of a major may have neither.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
+
+**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
+"A directory is the files `pg_restore` would read".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" $(sed -n '/^cfopen_read(/,/^}/p;/^InitDiscoverCompressFileHandle(/,/^}/p' $d/compress_io.c |
+      grep -oE 'fname, "(gz|lz4|zst)"|"%s\.gz"') \
+    "|" "$(grep -c 'is not a regular file' $d/compress_io.c)" \
+    "$(grep -c 'invalid file name in archive' $d/pg_backup_directory.c)"
+done
+for v in 13 14 15 16 17 18; do
+  echo "## $v"
+  docker run --rm -i --memory 512m -v "$PWD/fixtures/$v:/f:ro" \
+    "$(cd scripts && uv run python -c "import generate_fixtures as gf; print(gf.ROUTINE_VERSIONS['$v'])")" \
+    bash -s <<'IN'
+cd /tmp
+try() { : >out; pg_restore -f out "$2" 2>err; echo "$1: $? $(grep -v restrict out | md5sum | cut -c1-8) $(head -1 err)"; }
+d=/f/edge_cases; try written $d/directory.dir
+cp -r $d/directory.dir bare; gunzip bare/*.gz; try gunzipped bare
+cp -r bare hand; gzip hand/*; try "gzipped whole" hand
+cp -r bare both; for f in bare/[0-9]*.dat; do echo x > both/${f#bare/}.gz; done; try "junk .gz beside each" both
+if [ -d $d/directory-lz4.dir ]; then
+  mkdir mixed; cp bare/toc.dat mixed; i=0
+  for f in bare/[0-9]*.dat; do f=${f#bare/}; i=$((i + 1)); case $((i % 3)) in
+    0) cp $d/directory.dir/$f.gz mixed; echo x > mixed/$f.lz4;;
+    1) cp $d/directory-lz4.dir/$f.lz4 mixed; echo x > mixed/$f.zst;;
+    2) cp $d/directory-zstd.dir/$f.zst mixed;; esac; done
+  try "each another way, junk after" mixed
+fi
+f=$(ls bare/[0-9]*.dat | head -1); f=${f#bare/}
+cp -r bare gone; rm gone/$f; try "one missing" gone
+cp -r bare link; ln -sf /tmp/bare/$f link/$f; try "one a symbolic link" link
+IN
+done
+```
+
+The first loop prints `"%s.gz"` to v15 and the three suffixes in order from v16, then
+`0 0` at v13 and `2 2` after it. The second prints one status and sum, 0 and its own, for
+each line of a major but the last two, which are 1: no such file, and from v14 no regular
+file, where v13 follows the link and prints 0.
+
+## I119 — A `--format=tar` archive's members are `toc.dat`, each entry's data in order and `restore.sql`, then two blocks of zeros
+
+**Claim.** `pg_dump` writes them in that order and compresses none, refusing `--compress`:
+an entry's data is the member `<dumpId>.dat`, in the table of contents' order, and a
+`BLOBS` entry's each object's and then their listing (I117). `restore.sql` is a script for
+a person and `pg_restore` reads none of it. A member is a 512-byte ustar header, its data,
+and zeros to the next multiple of 512, so one's header and size say where the next is. The
+size is eleven octal digits and a space, or from 8 GiB a byte of 0x80 and eleven of base
+256, most significant first. The file ends in 1,024 bytes of zeros.
+
+**Proof.** `pg_backup_tar.c`, `_CloseArchive`, `_tarAddFile`, `_tarWriteHeader`;
+`src/port/tar.c`, `tarCreateHeader`, `print_tar_number`.
+
+**Scope limit.** No fixture's member reaches 8 GiB: base 256 is read in the source alone.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); every tar of 13 to 18 under `fixtures/`
+(`scripts/test_directory_archive.py`, `test_i119_…`).
+
+**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
+"A tar is an archive that states no place".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" $(sed -n '/^_CloseArchive(/,/^}/p' $d/pg_backup_tar.c |
+      grep -oE 'AH, "(toc\.dat|restore\.sql)"|WriteDataChunks') \
+    "$(sed -n '/^_CloseArchive(/,/^}/p' $d/pg_backup_tar.c | grep -cE '(512|TAR_BLOCK_SIZE) \* 2')" \
+    "$(grep -c '((uint64) 1) << ((len - 1) \* 3)' $v/src/port/tar.c)"
+done
+(cd scripts && uv run python -m unittest test_directory_archive)
+```
+
+It prints `AH, "toc.dat" WriteDataChunks AH, "restore.sql" 1 1` at every major, and the
+tests pass.
+
+## I120 — `pg_restore` reads a tar whose first member is `toc.dat` and whose others follow in order, whoever made it
+
+**Claim.** It reads a tar front to back and once. Any ustar or GNU header whose checksum
+holds is taken; the first member must be named `toc.dat` and nothing else, not
+`./toc.dat`; and each later entry's data must lie past the one before it, members between
+that no entry owes being passed over. So a tar somebody made of a directory archive's
+files, `toc.dat` first and the rest in their first order, reads whole, without
+`restore.sql` and without its closing zeros too. Refused are a tar of the directory
+itself, one with `toc.dat` later, one whose data is out of order, one GNU tar wrote with
+`--format=posix`, whose first member is a pax header, and one compressed. Over one that
+ends inside a member, a restore going on to a later entry never returns.
+
+**Proof.** `pg_backup_tar.c`, `_tarPositionTo`, whose reads up to the next member do not
+test for the file's end, and `_tarGetHeader`; `isValidTarHeader`
+(`src/port/tar.c`, to v17 in `pg_backup_tar.c`); `_discoverArchiveFormat` in
+`pg_backup_archiver.c`, which looks for `PGDMP` and then for a tar header and inside no
+compression.
+
+**Scope limit.** v13 finds no fault with members before `toc.dat` and goes on to it, its
+table of contents' lookups then built empty: it crashes over a pax tar and elsewhere fails
+to find the first entry's data.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
+
+**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
+"A tar is an archive that states no place".
+
+**Re-verify.**
+
+```sh
+for v in "$POSTGRES_13_SOURCE_DIR" "$POSTGRES_14_SOURCE_DIR" "$POSTGRES_15_SOURCE_DIR" \
+         "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURCE_DIR" \
+         "$POSTGRES_19_SOURCE_DIR"; do
+  d=$v/src/bin/pg_dump
+  echo "$v" "$(grep -c 'precedes \\"%s\\" -- perhaps' $d/pg_backup_tar.c)" \
+    "$(grep -c 'restoring data out of order' $d/pg_backup_tar.c)" \
+    $(cat $d/pg_backup_tar.c $v/src/port/tar.c | grep -oE 'MAGIC\], "[^"]*"|257\], "[^"]*"' | cut -d'"' -f2 | sort -u)
+done
+for v in 13 14 15 16 17 18; do
+  echo "## $v"
+  docker run --rm -i --memory 512m -v "$PWD/fixtures/$v:/f:ro" \
+    "$(cd scripts && uv run python -c "import generate_fixtures as gf; print(gf.ROUTINE_VERSIONS['$v'])")" \
+    bash -s <<'IN'
+cd /tmp
+try() { : >out; timeout 5 pg_restore -f out "$2" 2>err; echo "$1: $? $(grep -v restrict out | md5sum | cut -c1-8) $(head -1 err)"; }
+t=/f/objects/tar.tar; try written $t
+mkdir x; tar -C x -xf $t; names=$(tar -tf $t); data=$(echo "$names" | grep -v -e toc.dat -e restore.sql)
+for f in ustar gnu posix; do tar -C x --format=$f -cf $f.tar $names; try "made again, $f" $f.tar; done
+tar -C x -cf bare.tar toc.dat $data; head -c -1024 $t > short.tar
+try "without restore.sql" bare.tar; try "without its zeros" short.tar
+tar -C x -cf dot.tar .; tar -cf named.tar x; try "of the directory, ./" dot.tar; try "by its name" named.tar
+tar -C x -cf last.tar $data toc.dat; try "toc.dat last" last.tar
+tar -C x -cf back.tar toc.dat $(echo "$data" | tac); try "the data reversed" back.tar
+gzip -c $t > t.gz; try gzipped t.gz
+block=$(tar -tRf $t | sed -n '2s/^block \([0-9]*\):.*/\1/p'); head -c $((block * 512 + 513)) $t > cut.tar
+try "cut inside its first data" cut.tar
+try extracted x; for f in x/blobs_*.toc; do [ -e $f ] && n=${f#x/blobs_} && cp $f x/${n%.toc}.dat; done
+try "extracted, its listings renamed" x
+IN
+done
+```
+
+The first loop prints 0 at v13 and 1 after it, 1, and `ustar  `, `ustar` and `ustar00`,
+each with its `\0`. In the second, a major's `written`, `ustar`, `gnu`, both `without`
+lines and the renamed extraction share one status, 0, and one sum; `posix` to `gzipped`
+are not 0, the cut one is 124, `timeout`'s; and `extracted` is as `written` to v16 and 1 from v17 (I117).
+
+## I121 — A restore takes the end of an uncompressed data file for the end of its rows
+
+**Claim.** `pg_restore` sends a data file's bytes to its end and asks for nothing at it,
+and the server's `COPY` from a client ends with the data as well as at `\.`. So an
+uncompressed file cut on a row's end restores the rows before the cut and exits 0, with no
+message, as one compressed again after such a cut does, and one of `INSERT` statements cut
+on a statement's end. The `\.` line of I108, or under `--inserts` its two newlines, not
+being there is all that says so. A compressed file cut inside its stream fails.
+
+**Proof.** `pg_backup_directory.c`, `_PrintFileData`, whose loop ends where a read answers
+nothing; `pg_backup_archiver.c`, `restore_toc_entry`, whose `EndDBCopyMode` sends
+`PQputCopyEnd` after it.
+
+**Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+(source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run. lz4's and zstd's
+cut streams were not.
+
+**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
+"What is cut short, and what is answered for the large objects".
+
+**Re-verify.**
+
+```sh
+for v in 13 14 15 16 17 18; do
+  echo "## $v"
+  docker run --rm -i --memory 512m -v "$PWD/fixtures/$v:/f:ro" \
+    "$(cd scripts && uv run python -c "import generate_fixtures as gf; print(gf.ROUTINE_VERSIONS['$v'])")" \
+    bash -s <<'IN'
+cd /tmp
+chown postgres .; export PGUSER=postgres PGHOST=/tmp
+gosu postgres initdb -D pg -A trust >/dev/null 2>&1
+gosu postgres pg_ctl -D pg -o "-k /tmp -c listen_addresses=''" -l log -w start >/dev/null
+psql -qc "create table a as select g i, repeat('x', 50) t from generate_series(1, 2000) g"
+restore() { createdb $1; pg_restore -d $1 $1 2>err; echo "$1: $? $(psql -Atc 'select count(*) from a' $1) $(head -1 err)"; }
+pg_dump -Fd -Z0 -f rows; pg_dump -Fd -Z0 --inserts -f inserts; pg_dump -Fd -f again; pg_dump -Fd -f inside
+for d in rows inserts; do f=$(ls $d/[0-9]*.dat); head -n 100 $f >y; cp y $f; restore $d; done
+f=$(ls again/[0-9]*.gz); gunzip -c $f | head -n 100 | gzip >y; cp y $f; restore again
+truncate -s -20 $(ls inside/[0-9]*.gz); restore inside
+IN
+done
+```
+
+It prints `0 100` for the first three at every major and `1 0` with an error for `inside`.

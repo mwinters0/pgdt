@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict FgWeYZdzSI8XidDy6IamGKMQWBTwWh6SbZ47tlci4waBUbf7h92gta8tgZlt8o1
+\restrict w1T2abKw6AxXFzlwct3WbB5qfGqF1INGxprOGkq5CcZJChRRDbzVmHNyh4pfHFz
 
 -- Dumped from database version 18.7 (Debian 18.7-1.pgdg13+5)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -468,5 +468,5 @@ INSERT INTO public.swap (id, m, b, a) VALUES (2, 'ok', 'b2', 'a2');
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FgWeYZdzSI8XidDy6IamGKMQWBTwWh6SbZ47tlci4waBUbf7h92gta8tgZlt8o1
+\unrestrict w1T2abKw6AxXFzlwct3WbB5qfGqF1INGxprOGkq5CcZJChRRDbzVmHNyh4pfHFz
 

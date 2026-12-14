@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict ZeGsxg3WWD2y7Vcf7dYSzZTIu9uhVrAxjuNwSPzCUFb7WQ00Y6PvLPXHPyczDh7
+\restrict pB29ODFYn6kATIwJhrAX1HvDaoMSUkfdhrBbtsilhmcdwJdaoE7VKvMsthqZKCZ
 
 -- Dumped from database version 18.6 (Ubuntu 18.6-1.pgdg22.04+2)
 -- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
@@ -139,5 +139,5 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ZeGsxg3WWD2y7Vcf7dYSzZTIu9uhVrAxjuNwSPzCUFb7WQ00Y6PvLPXHPyczDh7
+\unrestrict pB29ODFYn6kATIwJhrAX1HvDaoMSUkfdhrBbtsilhmcdwJdaoE7VKvMsthqZKCZ
 

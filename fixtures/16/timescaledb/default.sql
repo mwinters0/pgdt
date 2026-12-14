@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict nE6AujLwkSgaC39baNPSKaZE0x8jd3pEmWu9nQroWmAyypadx1IIOSqLx5ZvnY9
+\restrict bVL17FKSR21z1RHeHhqvTEtrFmLu32Ryjo3saWKYixDUm2OEHCwZ0sF4E1fGey6
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-1.pgdg22.04+1)
 -- Dumped by pg_dump version 16.16 (Debian 16.16-1.pgdg13+1)
@@ -466,23 +466,23 @@ COPY _timescaledb_catalog.bgw_job (id, application_name, schedule_interval, max_
 --
 
 COPY _timescaledb_catalog.chunk (id, hypertable_id, schema_name, table_name, compressed_chunk_id, status, osm_chunk, creation_time) FROM stdin;
-4	1	_timescaledb_internal	_hyper_1_4_chunk	\N	0	f	2026-12-12 17:58:27.959609+00
-8	1	_timescaledb_internal	_hyper_1_8_chunk	\N	0	f	2026-12-12 17:58:27.986793+00
-9	2	_timescaledb_internal	_hyper_2_9_chunk	\N	0	f	2026-12-12 17:58:28.027406+00
-10	2	_timescaledb_internal	_hyper_2_10_chunk	\N	0	f	2026-12-12 17:58:28.034286+00
-11	3	_timescaledb_internal	_hyper_3_11_chunk	\N	0	f	2026-12-12 17:58:28.055075+00
-12	3	_timescaledb_internal	_hyper_3_12_chunk	\N	0	f	2026-12-12 17:58:28.058895+00
-13	4	_timescaledb_internal	compress_hyper_4_13_chunk	\N	0	f	2026-12-12 17:58:28.074624+00
-2	1	_timescaledb_internal	_hyper_1_2_chunk	13	1	f	2026-12-12 17:58:27.945969+00
-14	4	_timescaledb_internal	compress_hyper_4_14_chunk	\N	0	f	2026-12-12 17:58:28.0888+00
-15	4	_timescaledb_internal	compress_hyper_4_15_chunk	\N	0	f	2026-12-12 17:58:28.101871+00
-6	1	_timescaledb_internal	_hyper_1_6_chunk	15	1	f	2026-12-12 17:58:27.973216+00
-16	4	_timescaledb_internal	compress_hyper_4_16_chunk	\N	0	f	2026-12-12 17:58:28.115449+00
-3	1	_timescaledb_internal	_hyper_1_3_chunk	14	9	f	2026-12-12 17:58:27.952734+00
-7	1	_timescaledb_internal	_hyper_1_7_chunk	16	9	f	2026-12-12 17:58:27.979834+00
-17	5	_timescaledb_internal	_hyper_5_17_chunk	\N	0	f	2026-12-12 17:58:28.145913+00
-18	5	_timescaledb_internal	_hyper_5_18_chunk	\N	0	f	2026-12-12 17:58:28.149468+00
-19	5	_timescaledb_internal	_hyper_5_19_chunk	\N	0	f	2026-12-12 17:58:28.152993+00
+4	1	_timescaledb_internal	_hyper_1_4_chunk	\N	0	f	2026-12-14 21:05:19.981394+00
+8	1	_timescaledb_internal	_hyper_1_8_chunk	\N	0	f	2026-12-14 21:05:20.005889+00
+9	2	_timescaledb_internal	_hyper_2_9_chunk	\N	0	f	2026-12-14 21:05:20.05385+00
+10	2	_timescaledb_internal	_hyper_2_10_chunk	\N	0	f	2026-12-14 21:05:20.060853+00
+11	3	_timescaledb_internal	_hyper_3_11_chunk	\N	0	f	2026-12-14 21:05:20.081912+00
+12	3	_timescaledb_internal	_hyper_3_12_chunk	\N	0	f	2026-12-14 21:05:20.085241+00
+13	4	_timescaledb_internal	compress_hyper_4_13_chunk	\N	0	f	2026-12-14 21:05:20.099367+00
+2	1	_timescaledb_internal	_hyper_1_2_chunk	13	1	f	2026-12-14 21:05:19.968994+00
+14	4	_timescaledb_internal	compress_hyper_4_14_chunk	\N	0	f	2026-12-14 21:05:20.111558+00
+15	4	_timescaledb_internal	compress_hyper_4_15_chunk	\N	0	f	2026-12-14 21:05:20.1235+00
+6	1	_timescaledb_internal	_hyper_1_6_chunk	15	1	f	2026-12-14 21:05:19.99365+00
+16	4	_timescaledb_internal	compress_hyper_4_16_chunk	\N	0	f	2026-12-14 21:05:20.135473+00
+3	1	_timescaledb_internal	_hyper_1_3_chunk	14	9	f	2026-12-14 21:05:19.975282+00
+7	1	_timescaledb_internal	_hyper_1_7_chunk	16	9	f	2026-12-14 21:05:19.999747+00
+17	5	_timescaledb_internal	_hyper_5_17_chunk	\N	0	f	2026-12-14 21:05:20.164358+00
+18	5	_timescaledb_internal	_hyper_5_18_chunk	\N	0	f	2026-12-14 21:05:20.167717+00
+19	5	_timescaledb_internal	_hyper_5_19_chunk	\N	0	f	2026-12-14 21:05:20.170929+00
 \.
 
 
@@ -663,9 +663,9 @@ COPY _timescaledb_catalog.continuous_aggs_watermark (mat_hypertable_id, watermar
 --
 
 COPY _timescaledb_catalog.metadata (key, value, include_in_telemetry) FROM stdin;
-install_timestamp	2026-12-12 17:58:25.893228+00	t
+install_timestamp	2026-12-14 21:05:18.290229+00	t
 timescaledb_version	2.27.2	f
-exported_uuid	4c358dce-c754-4a9b-b9a5-c3b6495c9bf5	t
+exported_uuid	023b1158-49da-43ee-8079-91eed30eae8e	t
 \.
 
 
@@ -1290,5 +1290,5 @@ CREATE INDEX metrics_time_idx ON public.metrics USING btree ("time" DESC);
 -- PostgreSQL database dump complete
 --
 
-\unrestrict nE6AujLwkSgaC39baNPSKaZE0x8jd3pEmWu9nQroWmAyypadx1IIOSqLx5ZvnY9
+\unrestrict bVL17FKSR21z1RHeHhqvTEtrFmLu32Ryjo3saWKYixDUm2OEHCwZ0sF4E1fGey6
 

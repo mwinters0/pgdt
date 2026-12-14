@@ -1,0 +1,52 @@
+;
+; Archive created at 2026-12-14 21:07:18 UTC
+;     dbname: pgdt_fixture
+;     TOC Entries: 24
+;     Compression: 0
+;     Dump Version: 1.14-0
+;     Format: TAR
+;     Integer: 4 bytes
+;     Offset: 8 bytes
+;     Dumped from database version: 13.23 (Debian 13.23-1.pgdg13+1)
+;     Dumped by pg_dump version: 13.23 (Debian 13.23-1.pgdg13+1)
+;
+;
+; Selected TOC Entries:
+;
+3125; 0 0 ENCODING - ENCODING 
+3126; 0 0 STDSTRINGS - STDSTRINGS 
+3127; 0 0 SEARCHPATH - SEARCHPATH 
+3128; 1262 16671 DATABASE - pgdt_fixture postgres
+666; 1247 16722 TYPE public mood postgres
+208; 1259 16715 TABLE public long_min postgres
+202; 1259 16684 TABLE public long_value postgres
+209; 1259 16729 TABLE public moods postgres
+;	depends on: 666
+200; 1259 16672 TABLE public ordered postgres
+203; 1259 16691 TABLE public spans postgres
+204; 1259 16694 TABLE public spans_1 postgres
+;	depends on: 203
+205; 1259 16700 TABLE public spans_2 postgres
+;	depends on: 203
+206; 1259 16706 TABLE public spans_3 postgres
+;	depends on: 203
+201; 1259 16678 TABLE public specials postgres
+207; 1259 16712 TABLE public zeros postgres
+3121; 0 16715 TABLE DATA public long_min postgres
+;	depends on: 208
+3116; 0 16684 TABLE DATA public long_value postgres
+;	depends on: 202
+3122; 0 16729 TABLE DATA public moods postgres
+;	depends on: 209
+3114; 0 16672 TABLE DATA public ordered postgres
+;	depends on: 200
+3117; 0 16694 TABLE DATA public spans_1 postgres
+;	depends on: 204
+3118; 0 16700 TABLE DATA public spans_2 postgres
+;	depends on: 205
+3119; 0 16706 TABLE DATA public spans_3 postgres
+;	depends on: 206
+3115; 0 16678 TABLE DATA public specials postgres
+;	depends on: 201
+3120; 0 16712 TABLE DATA public zeros postgres
+;	depends on: 207
