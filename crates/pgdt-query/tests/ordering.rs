@@ -1347,6 +1347,42 @@ async fn a_collation_note_is_raised_for_ordering_and_not_for_equality() {
     assert!(nd[0].message().contains("non-deterministic"), "{}", nd[0].message());
 }
 
+/// **A collation the dump leaves undefined is warned of under `=` as under an
+/// ordering operator**: the `types` fixture without its `CREATE COLLATION`s, as
+/// `pg_dump -t` leaves them out (I42), where `v_user`'s is deterministic and
+/// `v_nd`'s is not and the file no longer says which. `pg_catalog`'s, which no
+/// dump defines, stay silent under `=`.
+#[tokio::test]
+async fn a_collation_the_dump_leaves_undefined_is_announced_under_equality() {
+    let text = std::fs::read_to_string(types_fixture(16, "default")).unwrap();
+    let (collations, rest): (Vec<_>, Vec<_>) =
+        text.split_inclusive('\n').partition(|line| line.starts_with("CREATE COLLATION "));
+    assert_eq!(collations.len(), 2);
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("table.sql");
+    std::fs::write(&dump, rest.concat()).unwrap();
+
+    for (op, named) in [(PredicateOp::Ge as fn(String) -> PredicateOp, 1), (PredicateOp::Eq, 0)] {
+        for (column, expected, divergence) in [
+            ("v_user", 1, ComparisonDivergence::UndefinedCollation),
+            ("v_nd", 1, ComparisonDivergence::UndefinedCollation),
+            ("v_text_locale", named, ComparisonDivergence::NonBytewiseCollation),
+            ("v_text_ucs", named, ComparisonDivergence::NonBytewiseCollation),
+        ] {
+            let options = QueryOptions {
+                filter: Expr::all([term(column, op, "a")]),
+                projection: Some(vec![column.to_string()]),
+                ..Default::default()
+            };
+            let mut stream = query_in(&dump, "public.t_collate", options).await.unwrap();
+            while stream.next().await.transpose().unwrap().is_some() {}
+            let notes = stream.comparison_notes();
+            assert_eq!(notes.len(), expected, "{column}: {notes:?}");
+            assert!(notes.iter().all(|note| note.divergence == divergence), "{column}: {notes:?}");
+        }
+    }
+}
+
 /// A `box` column has no comparison in the register: the four ordering
 /// operators are refused on it, `=` falls back to text, and the note says so
 /// — because `box_eq` compares areas and a byte comparison does not (`KD10`).

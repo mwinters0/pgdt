@@ -372,11 +372,12 @@ pub enum ComparisonDivergence {
     /// whose order this build does not implement.
     ///
     /// Deficiency register: `deficiency: KD7` — this,
-    /// [`Self::DatabaseCollation`] and [`Self::NonDeterministicCollation`] are
-    /// the rows whose divergence the file states and this build does not
-    /// implement, so the row set is not the server's: under `<`/`>`, and
-    /// under `=`/`!=` where the dump declares the collation non-deterministic
-    /// (I42). **(c) unowned**; closing it means a comparison per named
+    /// [`Self::DatabaseCollation`], [`Self::NonDeterministicCollation`] and
+    /// [`Self::UndefinedCollation`] are the rows whose collation the file names
+    /// and this build does not implement, so the row set is not the server's:
+    /// under `<`/`>`, and under `=`/`!=` where the collation is
+    /// non-deterministic, as the dump declares, or leaves open by not defining
+    /// it (I42). **(c) unowned**; closing it means a comparison per named
     /// collation, up to a provider version. [`Self::UnknownCollation`] is *not*
     /// this: it names a fact the dump does not hold. And a stated collation
     /// that is bytewise in fact but not named `C`/`POSIX` lands here with
@@ -397,6 +398,13 @@ pub enum ComparisonDivergence {
     /// Deficiency `KD7` reaches one operator further here; its detail is at
     /// the marker on [`Self::NonBytewiseCollation`].
     NonDeterministicCollation,
+    /// A collatable column stating a collation the dump names outside
+    /// `pg_catalog` and does not define, as `pg_dump -t` leaves a user's, and a
+    /// whole dump an extension's (I42). It may be non-deterministic, so `=` is
+    /// announced as [`Self::NonDeterministicCollation`]'s is, by a sentence that
+    /// claims no statement the dump holds. `pg_catalog`'s, which no dump defines,
+    /// are deterministic and stay [`Self::NonBytewiseCollation`].
+    UndefinedCollation,
     /// A collatable column on `C`, its own or its database's, in a database whose
     /// encoding, named here as its `CREATE DATABASE` names it, does not order as
     /// UTF-8 does (I43): the server compares the bytes of that encoding and this
@@ -514,7 +522,8 @@ impl ComparisonDivergence {
     /// the bytes are equal, so `texteq`/`bpchareq` are byte comparisons
     /// whatever that collation otherwise orders, leaving its divergences of
     /// *order* alone but [`Self::NonDeterministicCollation`], the one a dump
-    /// states outright (I42). An encoding's are of order alone too, a character
+    /// states outright, and [`Self::UndefinedCollation`], whose determinism it
+    /// does not state (I42). An encoding's are of order alone too, a character
     /// being the same bytes wherever it is written but in `EUC_TW` and `EUC_JP`
     /// (`KD238`). The other `true` answers are about neither.
     ///
@@ -526,6 +535,8 @@ impl ComparisonDivergence {
             Self::AsText | Self::UnmodelledType => true,
             // The dump itself says `texteq` is not a byte comparison here.
             Self::NonDeterministicCollation => true,
+            // Nothing says it is one here, and it may not be.
+            Self::UndefinedCollation => true,
             Self::UnknownCollation
             | Self::DatabaseCollation(_)
             | Self::NonBytewiseCollation
@@ -1064,9 +1075,7 @@ fn collation_is_bytewise(reference: &str, collations: &[CollationDef]) -> bool {
     }
     match schema {
         Some(schema) => schema == "pg_catalog",
-        None => !collations.iter().any(|declared| {
-            collation_parts(&declared.name).is_some_and(|(_, declared_name)| declared_name == name)
-        }),
+        None => definitions(reference, collations).next().is_none(),
     }
 }
 
@@ -1166,8 +1175,8 @@ pub(crate) fn collated_text(
         };
     };
     // First, because it is the strongest thing the file can say about a
-    // collation: the other two answers read a *name*, this one a statement
-    // the dump wrote. The two can never both match — a dump declares nothing
+    // collation: a statement the dump wrote, where the next answer reads a
+    // *name*. The two can never both match — a dump declares nothing
     // in `pg_catalog` (I42), and an unqualified name a declared collation
     // shares is not taken for the built-in — so the order is evidence, not
     // precedence.
@@ -1177,11 +1186,14 @@ pub(crate) fn collated_text(
     if collation_is_bytewise(reference, collations.declared) {
         return on_c(kind, collations.encoding);
     }
+    if !collation_is_known(reference, collations.declared) {
+        return ComparisonPlan::diverging(kind, ComparisonDivergence::UndefinedCollation);
+    }
     ComparisonPlan::diverging(kind, ComparisonDivergence::NonBytewiseCollation)
 }
 
-/// Whether `reference` — a column's `COLLATE` clause, verbatim — names a
-/// collation this dump declared `deterministic = false` (I42).
+/// The dump's `CREATE COLLATION`s that `reference` — a column's `COLLATE`
+/// clause, verbatim — names.
 ///
 /// **Both sides are parsed rather than compared as text**: the two spellings
 /// come from different `pg_dump` code paths and either may quote an
@@ -1190,23 +1202,35 @@ pub(crate) fn collated_text(
 ///
 /// **A reference with no schema matches on the name alone.** `pg_dump` writes
 /// both sides schema-qualified (I8), so the case is reachable only from a
-/// hand-written file, whose search path is not read (`KD48`). Matching is
-/// the announcing direction — a spurious note over correct rows, never a
-/// silent wrong row set.
-///
-/// Deficiency register: `deficiency: KD239` — a user's collation the dump names
-/// and does not define, as `pg_dump -t` leaves it, may be non-deterministic,
-/// and is judged [`ComparisonDivergence::NonBytewiseCollation`], whose `=` is
-/// said to agree.
-fn states_non_deterministic(reference: &str, collations: &[CollationDef]) -> bool {
-    let Some((schema, name)) = collation_parts(reference) else { return false };
-    collations.iter().any(|declared| {
-        !declared.deterministic
-            && collation_parts(&declared.name).is_some_and(|(declared_schema, declared_name)| {
-                declared_name == name
-                    && schema.as_ref().is_none_or(|s| Some(s) == declared_schema.as_ref())
-            })
+/// hand-written file, whose search path is not read (`KD48`).
+fn definitions<'a>(
+    reference: &str,
+    collations: &'a [CollationDef],
+) -> impl Iterator<Item = &'a CollationDef> + use<'a> {
+    let named = collation_parts(reference);
+    collations.iter().filter(move |declared| {
+        named.as_ref().zip(collation_parts(&declared.name)).is_some_and(
+            |((schema, name), (declared_schema, declared_name))| {
+                declared_name == *name && (schema.is_none() || *schema == declared_schema)
+            },
+        )
     })
+}
+
+/// Whether `reference` names a collation this dump declared `deterministic =
+/// false` (I42), any of several an unqualified one matches being enough: a
+/// spurious note over correct rows, never a silent wrong row set.
+fn states_non_deterministic(reference: &str, collations: &[CollationDef]) -> bool {
+    definitions(reference, collations).any(|declared| !declared.deterministic)
+}
+
+/// Whether the determinism of the collation `reference` names is known: the
+/// dump defines it, or it is `pg_catalog`'s, every one of which is
+/// deterministic (I42). An unqualified name nothing declares is not taken for
+/// `pg_catalog`'s, announcing again, and only a hand-written file writes one.
+fn collation_is_known(reference: &str, collations: &[CollationDef]) -> bool {
+    let schema = collation_parts(reference).and_then(|(schema, _)| schema);
+    schema.as_deref() == Some("pg_catalog") || definitions(reference, collations).next().is_some()
 }
 
 #[cfg(test)]

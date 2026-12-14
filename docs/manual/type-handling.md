@@ -400,6 +400,20 @@ The rows come back as an exact-text match, which is a *narrower* answer than
 the server's rather than an unrelated one. There is no way to ask for the
 server's here.
 
+**A collation the dump names without defining is warned about under `=` too**,
+since nothing in the file says whether it is one of those: a `pg_dump -t` leaves
+a collation of your own out, a `-n` one in another schema, and any dump one that an
+extension created. Those PostgreSQL itself comes with are never defined in a dump and
+never of that kind, so `=` on a column of `pg_catalog."en_US.utf8"` says nothing.
+
+```sh
+pgdt query --source one-table.sql --table public.people --filter 'name=alpha'
+# warning: `name` (text) is compared bytewise: the column declares a collation
+# this dump does not define, and PostgreSQL orders it by that collation, which
+# may be non-deterministic — then two values spelled differently can be equal to
+# the server
+```
+
 **A `char(n)` column's blank padding is not part of its value.** A dump writes
 every value of such a column padded with spaces to the declared length, and
 PostgreSQL strips the trailing blanks off *both* sides before comparing. `<`,

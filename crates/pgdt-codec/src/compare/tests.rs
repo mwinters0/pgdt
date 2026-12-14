@@ -175,6 +175,7 @@ fn a_column_is_bounded_in_each_semantics_whose_order_is_exact() {
         UnknownCollation,
         NonBytewiseCollation,
         NonDeterministicCollation,
+        UndefinedCollation,
         DatabaseEncoding("WIN1251".into()),
     ] {
         let plan = ComparisonPlan::diverging(
@@ -291,6 +292,12 @@ fn a_text_column_is_judged_by_the_collation_it_states() {
             ComparisonDivergence::NonBytewiseCollation,
         )
     };
+    let undefined = || {
+        ComparisonPlan::diverging(
+            CompareKind::Text { length: None, varying: false },
+            ComparisonDivergence::UndefinedCollation,
+        )
+    };
     for (declared, collation, expected) in [
         // No clause: the type's own default decides, and only `name`'s is
         // `C` (I37).
@@ -308,15 +315,15 @@ fn a_text_column_is_judged_by_the_collation_it_states() {
         ("text", Some("pg_catalog.\"C\""), agrees_text()),
         ("text", Some("pg_catalog.\"POSIX\""), agrees_text()),
         ("text", Some("pg_catalog.\"en_US.utf8\""), named()),
-        ("text", Some("public.mycoll"), named()),
+        ("text", Some("public.mycoll"), undefined()),
         ("name", Some("pg_catalog.\"en_US.utf8\""), named()),
         // Unqualified, as a hand-written dump might spell it.
         ("text", Some("\"C\""), agrees_text()),
         // An unquoted `C` is the collation `c`, not the built-in one; the
         // server folds it the same way.
-        ("text", Some("C"), named()),
+        ("text", Some("C"), undefined()),
         // Nor is a `"C"` some other schema happens to define.
-        ("text", Some("public.\"C\""), named()),
+        ("text", Some("public.\"C\""), undefined()),
         // `character(n)` reads the clause exactly as `text` does, over
         // its own trimmed comparison (I38).
         (
@@ -363,11 +370,8 @@ fn a_text_column_is_judged_by_the_collation_it_states() {
     }
 }
 
-/// The fourth collation branch: a column stating a collation the *same
-/// dump* declared `deterministic = false` (I42).
-///
-/// The only one of the four that reaches `=`, and the only one read off a
-/// statement rather than a name — so the same clause answers differently
+/// A column stating a collation the *same dump* declared `deterministic =
+/// false` (I42): a verdict read off a statement rather than a name, so the same clause answers differently
 /// depending on what the dump's `CREATE COLLATION` list holds.
 #[test]
 fn a_collation_the_dump_declares_non_deterministic_diverges_under_equality_too() {
@@ -377,12 +381,7 @@ fn a_collation_the_dump_declares_non_deterministic_diverges_under_equality_too()
     let nd = || ComparisonDivergence::NonDeterministicCollation;
     let named = || ComparisonDivergence::NonBytewiseCollation;
 
-    // Nothing declared: the clause is read off its name alone.
-    assert_eq!(
-        comparison_for("text", Some("public.icu_ci"), &[], Collations::default()),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named())
-    );
-    // Declared deterministic moves nothing either.
+    // Declared deterministic: its order alone diverges.
     assert_eq!(
         comparison_for(
             "text",
@@ -493,7 +492,10 @@ fn a_collation_the_dump_declares_non_deterministic_diverges_under_equality_too()
             &[],
             Collations { declared: &declared, ..Collations::default() }
         ),
-        ComparisonPlan::diverging(K::Text { length: None, varying: false }, named())
+        ComparisonPlan::diverging(
+            K::Text { length: None, varying: false },
+            ComparisonDivergence::UndefinedCollation
+        )
     );
     // An unqualified `"C"` is the built-in unless the dump declares one of
     // that name, which a path naming `pg_catalog` after it puts first (`KD48`):
@@ -537,12 +539,93 @@ fn a_collation_the_dump_declares_non_deterministic_diverges_under_equality_too()
     );
 }
 
-/// The operator dimension, stated once: this is the only collation
-/// divergence `=`/`!=` ever sees.
+/// **A collation the dump names outside `pg_catalog` and does not define
+/// diverges under equality too**, at every position that can state one: it may
+/// be non-deterministic, and nothing in the file says (I42). Its column keeps no
+/// dictionary, which answers `=`. `pg_catalog`'s are never defined and are
+/// deterministic, so one is judged by its name alone.
 #[test]
-fn only_the_non_deterministic_collation_reaches_equality() {
+fn a_collation_the_dump_names_and_does_not_define_diverges_under_equality_too() {
+    use ComparisonDivergence::{NonBytewiseCollation, UndefinedCollation};
+    let reference = || Some("ext.ci".to_string());
+    let types = [
+        ty(
+            "public.dom",
+            TypeKind::Domain {
+                base_type: "text".to_string(),
+                collation: reference(),
+                not_null: false,
+                check: false,
+            },
+        ),
+        ty(
+            "public.pair",
+            TypeKind::Composite {
+                fields: Some(vec![ColumnDef {
+                    collation: reference(),
+                    ..ColumnDef::new("label", "text")
+                }]),
+            },
+        ),
+        ty(
+            "public.textrange",
+            TypeKind::Range {
+                subtype: Some("text".to_string()),
+                multirange_type_name: None,
+                canonical: None,
+                collation: reference(),
+            },
+        ),
+    ];
+    let divergences = |declared: &str, clause: Option<&str>, collations: &[CollationDef]| {
+        let collations = Collations { declared: collations, ..Collations::default() };
+        match comparison_for(declared, clause, &types, collations) {
+            ComparisonPlan::Compared { divergence, .. } => divergence.into_iter().collect(),
+            ComparisonPlan::Nested(tree) => {
+                tree.divergences().into_iter().map(|(_, _, d)| d).collect::<Vec<_>>()
+            }
+            other => panic!("{declared}: {other:?}"),
+        }
+    };
+    let defined = [CollationDef { name: "ext.ci".to_string(), deterministic: true }];
+    for (declared, clause) in [
+        ("text", Some("ext.ci")),
+        ("character varying(3)", Some("ext.ci")),
+        ("character(3)", Some("ext.ci")),
+        ("name", Some("ext.ci")),
+        ("text[]", Some("ext.ci")),
+        // Only a hand-written file leaves the schema out (I8).
+        ("text", Some("ci")),
+        ("public.dom", None),
+        ("public.pair", None),
+        ("public.textrange", None),
+    ] {
+        assert_eq!(divergences(declared, clause, &[]), [UndefinedCollation], "{declared}");
+        assert_eq!(divergences(declared, clause, &defined), [NonBytewiseCollation], "{declared}");
+    }
+    for clause in [r#"pg_catalog."en_US.utf8""#, "pg_catalog.ucs_basic"] {
+        assert_eq!(divergences("text", Some(clause), &[]), [NonBytewiseCollation], "{clause}");
+    }
+    // Nor is one this build cannot read a name out of said to agree.
+    assert_eq!(divergences("text", Some("("), &[]), [UndefinedCollation]);
+
+    let keeps_dictionary = |clause| {
+        comparison_for("text", Some(clause), &[], Collations::default())
+            .dictionary_answers_in(ComparisonSemantics::Postgres)
+    };
+    assert!(!keeps_dictionary("ext.ci"));
+    assert!(keeps_dictionary(r#"pg_catalog."en_US.utf8""#));
+}
+
+/// The operator dimension, stated once: of the collation divergences, `=`/`!=`
+/// sees the one a dump declares non-deterministic and the one it leaves
+/// undefined.
+#[test]
+fn only_a_collation_not_known_deterministic_reaches_equality() {
     use ComparisonDivergence as D;
-    for divergence in [D::AsText, D::UnmodelledType, D::NonDeterministicCollation] {
+    for divergence in
+        [D::AsText, D::UnmodelledType, D::NonDeterministicCollation, D::UndefinedCollation]
+    {
         assert!(divergence.affects_equality(), "{divergence:?}");
     }
     for divergence in [

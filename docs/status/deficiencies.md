@@ -95,10 +95,10 @@ than reading as a phase nobody has sliced.
 - **KD7** — a column whose collation the dump *states*, by its clause or as its
   database's, and this build does not implement is compared bytewise, so the
   row set is not the server's: under `<`/`>` unless it is bytewise in fact, and
-  under `=`/`!=` where declared `deterministic = false` (I42); the fix is a
-  comparison per named collation, up to a provider version. **(c) unowned**;
-  promoted by [`../design/roadmap.md`](../design/roadmap.md)'s Future item
-  "collation-aware comparison", intent without a phase. Detail:
+  under `=`/`!=` where it is non-deterministic, declared so or undefined (I42);
+  the fix is a comparison per named collation, up to a provider version. **(c)
+  unowned**; promoted by [`../design/roadmap.md`](../design/roadmap.md)'s Future
+  item "collation-aware comparison", intent without a phase. Detail:
   `crates/pgdt-codec/src/compare.rs`.
 
 - **KD9** — an `INSERT` run costs a mapping pass an order of magnitude more
@@ -797,11 +797,6 @@ than reading as a phase nobody has sliced.
   and under `=` one from `EUC_TW` or `EUC_JP`, stated or not. **(a) deliberate
   tradeoff** — warning there would leave no `C` column of an ordinary plain
   dump exact, nor with bounds. Detail: `crates/pgdt-codec/src/compare.rs`.
-
-- **KD239** — a user's collation the dump names and does not define, as
-  `pg_dump -t` leaves one, and a whole dump an extension's, may be
-  non-deterministic, yet `=` over it is said to agree (I42). **(b) owned by
-  `M396`**. Detail: `crates/pgdt-codec/src/compare.rs`.
 
 - **KD240** — `pgdt sql` over an archive a cold `query` alone has read prints an
   `error:` line for each table still unread, nearly every one, before its

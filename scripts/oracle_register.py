@@ -43,26 +43,27 @@ the functions [`ANCHORS`] names beside them:
   `CREATE TYPE` list (I10's multirange companion arrives there). Those three,
   and the two range arms, are named here rather than parsed, and the parse asserts the anchors they
   hang off so a rewrite is a reported problem rather than a silent pass.
-* `collated_text` -- **seven more arms, on a second dimension.** A collatable
+* `collated_text` -- **eight more arms, on a second dimension.** A collatable
   built-in's answer depends on the column's `COLLATE` clause as well as its
-  declared type, so one match arm carries seven answers: a clause the dump
-  declares non-deterministic diverges under equality too, an explicit
+  declared type, so one match arm carries eight answers: a clause the dump
+  declares non-deterministic diverges under equality too, and so does one it
+  does not define outside `pg_catalog` (`collation_is_known`), an explicit
   `C`/`POSIX` clause agrees, an explicit clause that is not bytewise diverges,
   and no clause at all falls back to the type's own default -- which, where that
   is the database's collation, agrees under one the dump states as `C`/`POSIX`,
   diverges under another it states, and is unknown where it states none
   (`on_database_collation`); and what would agree diverges where the dump states
   an encoding for its database that does not order as UTF-8 (`on_c`). Joining on
-  the declared type alone collapses those to one, and an eighth could be added with
+  the declared type alone collapses those to one, and a ninth could be added with
   nothing behind it. Which built-in arms branch is read from the source too --
   an arm whose body calls `collated_text` is one -- so `character` stops
   counting the moment its arm starts consulting a clause, and starts counting
   the moment it does.
 
-**Four of those seven carry an exemption, and an exemption names where the
+**Five of those eight carry an exemption, and an exemption names where the
 evidence is.** The oracle asks the server what it answers under a collation, and
-whether a dump states the database's is a fact about the dump, so no case can
-reach the two arms it decides. Its database is in UTF-8, so none reaches the
+whether a dump states the database's, or defines a column's, is a fact about the
+dump, so no case can reach the three arms it decides. Its database is in UTF-8, so none reaches the
 encoding's. No oracle case can reach `collation/non-deterministic`: a
 non-deterministic collation is ICU-only (I42) and an ICU case would import a
 `collversion` that moves with the base image, which is the drift this oracle
@@ -271,11 +272,30 @@ COLLATION_ARMS = (
             ),
             Evidence(
                 "crates/pgdt-codec/src/compare/tests.rs",
-                "fn only_the_non_deterministic_collation_reaches_equality(",
+                "fn only_a_collation_not_known_deterministic_reaches_equality(",
             ),
             Evidence(
                 "crates/pgdt-query/src/predicate/tests.rs",
                 "fn a_non_deterministic_collation_announces_under_equality_and_ordering(",
+            ),
+        ),
+    ),
+    Arm(
+        "collation/undefined",
+        "collated_text",
+        "collation",
+        unoracled=(
+            "whether a dump defines the collation a column names (I42) is the "
+            "dump's to say, and the oracle asks a server, which holds every one"
+        ),
+        evidence=(
+            Evidence(
+                "crates/pgdt-codec/src/compare/tests.rs",
+                "fn a_collation_the_dump_names_and_does_not_define_diverges_under_equality_too(",
+            ),
+            Evidence(
+                "crates/pgdt-query/tests/ordering.rs",
+                "fn a_collation_the_dump_leaves_undefined_is_announced_under_equality(",
             ),
         ),
     ),
@@ -321,6 +341,7 @@ ANCHORS = {
             "states_non_deterministic(",
             "collation_is_bytewise(",
             "on_c(",
+            "collation_is_known(",
         ),
     ),
     "on_database_collation": (

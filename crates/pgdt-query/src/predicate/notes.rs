@@ -85,6 +85,11 @@ impl ComparisonNote {
                  PostgreSQL neither orders nor compares it byte for byte — two values spelled \
                  differently can be equal to the server"
             }
+            ComparisonDivergence::UndefinedCollation => {
+                "the column declares a collation this dump does not define, and PostgreSQL \
+                 orders it by that collation, which may be non-deterministic — then two values \
+                 spelled differently can be equal to the server"
+            }
             ComparisonDivergence::DatabaseEncoding(encoding) => {
                 return Some(Cow::Owned(format!(
                     "over this dump's UTF-8, where PostgreSQL compares the bytes of the \
@@ -194,6 +199,7 @@ impl Finding for ComparisonNote {
             | ComparisonDivergence::DatabaseCollation(_)
             | ComparisonDivergence::NonBytewiseCollation
             | ComparisonDivergence::NonDeterministicCollation
+            | ComparisonDivergence::UndefinedCollation
             | ComparisonDivergence::DatabaseEncoding(_)
             | ComparisonDivergence::UnmodelledType
             | ComparisonDivergence::ValueAsText

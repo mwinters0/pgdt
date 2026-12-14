@@ -2141,8 +2141,9 @@ fn a_position_the_resolver_declined_announces_nothing() {
 }
 
 /// A column stating a collation the dump declares `deterministic = false`
-/// announces under **both** operator families (I42) — the only collation
-/// divergence that reaches `=`.
+/// announces under **both** operator families (I42), and so does one stating a
+/// collation the dump does not define, which may be one — the two collation
+/// divergences that reach `=`.
 ///
 /// The rows still come back bytewise, which is the defect the note names:
 /// under a non-deterministic collation two values spelled differently can
@@ -2170,11 +2171,18 @@ fn a_non_deterministic_collation_announces_under_equality_and_ordering() {
         assert!(note.message().contains("non-deterministic"), "{}", note.message());
     }
 
-    // The same clause with nothing declared about it is the ordinary
-    // named-collation divergence, which `=` does not see.
+    // The same clause over a collation declared deterministic is the ordinary
+    // named-collation divergence, which `=` does not see, and over one the dump
+    // does not define is announced, as what it leaves open.
     let eq = order_predicate(PredicateOp::Eq, "a");
-    let plain = schema(Some("public.icu_ci"), &[]);
+    let deterministic = [CollationDef { name: "public.icu_ci".to_string(), deterministic: true }];
+    let plain = schema(Some("public.icu_ci"), &deterministic);
     assert_eq!(only_note(&resolve_term(&eq, 0, &plain, &Position::in_file(0)).unwrap()), None);
+    let undefined = schema(Some("public.icu_ci"), &[]);
+    let note =
+        only_note(&resolve_term(&eq, 0, &undefined, &Position::in_file(0)).unwrap()).unwrap();
+    assert_eq!(note.divergence, ComparisonDivergence::UndefinedCollation);
+    assert!(note.message().contains("this dump does not define"), "{}", note.message());
 
     // The comparison itself is `Text`, so the term evaluates bytewise.
     let term =

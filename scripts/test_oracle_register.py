@@ -29,7 +29,7 @@ import comparison_oracle as co
 import oracle_register as orr
 
 #: The arms the collation dimension adds, for the tests that assert on them as
-#: a set. Four of them are exempt from needing a case, so nothing here may assume
+#: a set. Five of them are exempt from needing a case, so nothing here may assume
 #: every key has an entry in `cases_by_arm`.
 COLLATION_KEYS = [arm.key for arm in orr.COLLATION_ARMS]
 
@@ -73,6 +73,9 @@ fn collated_text(
     }
     if collation_is_bytewise(reference) {
         return on_c(collations.encoding);
+    }
+    if !collation_is_known(reference, collations.declared) {
+        return ComparisonPlan::text_diverging(ComparisonDivergence::UndefinedCollation);
     }
     ComparisonPlan::text_diverging(ComparisonDivergence::NonBytewiseCollation)
 }
@@ -459,6 +462,7 @@ class Reconciling(unittest.TestCase):
                 "collation/database-other",
                 "collation/encoding",
                 "collation/non-deterministic",
+                "collation/undefined",
             ],
         )
         self.assertNotIn("collation/non-deterministic", [a.key for a in found.uncovered])
@@ -485,9 +489,8 @@ class Reconciling(unittest.TestCase):
         )
 
     def test_a_collation_branch_deleted_from_the_source_is_a_problem(self):
-        # The arm list names four branches of `collated_text`; three of them
-        # were already anchored, and the fourth is anchored on the call that
-        # implements it, so deleting the branch is reported rather than
+        # Each branch of `collated_text` the arm list names is anchored on the
+        # call that implements it, so deleting one is reported rather than
         # leaving an arm nothing can reach.
         register_path, _ = write(
             self.tmp,

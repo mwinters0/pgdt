@@ -2915,8 +2915,8 @@ agreement without naming the value, so an image bump is a regeneration and a
 
 **Consequence.** Equality's divergence is knowable per column wherever the
 collation is user-defined and the dump says `deterministic = false`, and
-a database's collation is never one (I114); one the dump names and does not define is
-unknown (`KD239`): `-t` leaves its definition out, `-n` where it is in another schema, and a
+a database's collation is never one (I114); one the dump names and does not define may
+be one, and is announced under `=` as one is: `-t` leaves its definition out, `-n` where it is in another schema, and a
 whole dump where it is an extension's member (`selectDumpableObject`, `checkExtensionMembership`),
 each seen on v16. `pg_catalog`'s are never defined and are deterministic, every one
 `initdb` creates. For ordering, the clause names the collation but not the order,
@@ -2924,10 +2924,10 @@ so a comparison per named collation would agree with *a* server rather than
 with the server — which keeps `KD7`'s fix conditional on a provider version
 rather than absolute.
 
-**Relied on by.** The comparison register's `NonDeterministicCollation` verdict
-and `DatabaseMetadata::collations`, the `CREATE COLLATION` parse that feeds it
+**Relied on by.** The comparison register's `NonDeterministicCollation` and
+`UndefinedCollation` verdicts and `DatabaseMetadata::collations`, the `CREATE COLLATION` parse that feeds it
 ([`decisions.md`](decisions.md), "D36" and "D40") — the determinism half is
-the verdict itself, the version half why it is a divergence rather than a
+the first verdict and what the second finds missing, the version half why it is a divergence rather than a
 comparison. Also `KD7`'s claim about what its fix can close, and
 `oracle_register.py`'s exemption for the arm, which rests on a
 non-deterministic collation being ICU-only.
