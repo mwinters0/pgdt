@@ -795,7 +795,8 @@ impl State {
                 let short = holds.saturating_sub(limits.capacity);
                 // What the parked keep is short of their schedule, which a
                 // reader more parked covers, `Terms` the bound; nothing past
-                // the capacity asks none.
+                // the capacity asks none, and compares no reader's position:
+                // every stand and draw comes here.
                 let asked = match short {
                     0 => Vec::new(),
                     short => {

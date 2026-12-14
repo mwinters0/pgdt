@@ -217,7 +217,8 @@ pub fn archive_fixture(version: u32, schema: &str, flag_set: &str) -> (PathBuf, 
 /// Every generated archive, in path order, each beside the listing of it and
 /// the plain dump of the same load answering as it does: the set of its own
 /// name where the archive states what is dumped, `default` where it states
-/// how.
+/// how — but for the database's name and collation, which an archive always
+/// states and of plain dumps `create` alone does.
 pub fn all_archives() -> Vec<(PathBuf, PathBuf, PathBuf)> {
     let mut schemas: Vec<PathBuf> =
         all_fixtures().into_iter().filter_map(|f| f.parent().map(Path::to_path_buf)).collect();

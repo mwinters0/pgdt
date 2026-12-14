@@ -6532,7 +6532,7 @@ and `Zstd_close` (`ZSTD_e_end`); `src/common/compression.c`,
 `fixtures/<16..18>/edge_cases/compress-{zstd,zstd-long,lz4}.sql.*`.
 
 **Scope limit.** Plain format; an archive format's data entry is a frame of its
-own (P41, P42). The window a zstd frame declares is its writer's libzstd's
+own (I112). The window a zstd frame declares is its writer's libzstd's
 (RT34).
 
 **Verified against:** v16.16, v17.12, v18.7, v19.0 (source); 16.16, 17.12,
@@ -6590,10 +6590,8 @@ collation is then not taken for this database's (I114).
 (source); every archive of 13 to 18 under `fixtures/`
 (`scripts/test_custom_archive.py`, `test_i106_…`).
 
-**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"What is refused, and what a damaged archive answers" and "The database an archive
-states"; [`decisions.md`](decisions.md), "D303",
-its header read.
+**Relied on by:** [`decisions.md`](decisions.md), "D303", its header read, and the versions
+refused (`ArchiveRefusal::Version`).
 
 **Re-verify.**
 
@@ -6643,10 +6641,8 @@ with its dependencies under `--verbose`.
 --list --verbose` beside it (`scripts/test_custom_archive.py`, `test_i107_…`,
 `test_pg_restore_lists_the_entries_read`). No fixture holds a `SECURITY LABEL`.
 
-**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"The map is whole at open" and "The schema fold takes statements, and its cut-off is
-stated"; [`decisions.md`](decisions.md), "D303", its entries read and the
-schema's end among them.
+**Relied on by:** [`decisions.md`](decisions.md), "D303", its entries read and the schema's
+end among them, and "D300", a section an entry does not state.
 
 **Re-verify.**
 
@@ -6687,9 +6683,7 @@ names the root, and the tag the partition; any other such entry's `defn` is empt
 found whole in its plain twin (`scripts/test_custom_archive.py`, `test_i108_…`,
 `test_each_table_is_its_plain_twin_s_byte_for_byte`).
 
-**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"The map is whole at open"; `scripts/generate_fixtures.py`, `twin_problems`;
-[`decisions.md`](decisions.md), "D303", a block's table, columns and syntax, and
+**Relied on by:** `scripts/generate_fixtures.py`, `twin_problems`; [`decisions.md`](decisions.md), "D303", a block's table, columns and syntax, and
 "D304", its first row opening its entry, and "D306", its rows ending before its data does.
 
 **Re-verify.**
@@ -6728,9 +6722,7 @@ which reorders, is the directory format's, `main` refusing `--jobs` for any othe
 (source); every archive of 13 to 18 under `fixtures/`
 (`scripts/test_custom_archive.py`, `test_i109_…`).
 
-**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"The map is whole at open" and "Unset offsets are walked lazily, once";
-[`decisions.md`](decisions.md), "D298", a position's order, "D303", a data
+**Relied on by:** [`decisions.md`](decisions.md), "D298", a position's order, "D303", a data
 span running to the next, "D304", a block's head and its chunks, and "D307", an
 entry starting where the last one ends and large objects ending in two zeros.
 
@@ -6772,9 +6764,7 @@ where the last write stopped.
 (source); every archive of 13 to 18 under `fixtures/`, `custom-pipe` and `custom-cut`
 the unset ones (`scripts/test_custom_archive.py`, `test_i110_…`).
 
-**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"Unset offsets are walked lazily, once" and "What is refused, and what a damaged
-archive answers"; [`decisions.md`](decisions.md), "D303", one unplaced entry
+**Relied on by:** [`decisions.md`](decisions.md), "D303", one unplaced entry
 unplacing all, and "D307", every entry past a cut one missing.
 
 **Re-verify.**
@@ -6815,8 +6805,7 @@ their buffers fill.
 (source); the gzip and uncompressed archives of 13 to 18 under `fixtures/`
 (`scripts/test_custom_archive.py`, `test_i111_…`), v19's unobserved.
 
-**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"Unset offsets are walked lazily, once"; [`decisions.md`](decisions.md), "D304", an
+**Relied on by:** [`decisions.md`](decisions.md), "D304", an
 offset found by walking.
 
 **Re-verify.**
@@ -6854,9 +6843,7 @@ v16); `LZ4State_compression_init` and `_ZstdCStreamParams`, the functions I105 r
 no large object among them empty, decompressed whole with its check compared (`scripts/test_custom_archive.py`,
 `test_i112_…`).
 
-**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"What is refused, and what a damaged archive answers";
-[`decisions.md`](decisions.md), "D305" and "D306", an entry one stream with its own end.
+**Relied on by:** [`decisions.md`](decisions.md), "D305" and "D306", an entry one stream with its own end.
 
 **Re-verify.**
 
@@ -6900,8 +6887,8 @@ AUTHORIZATION`, and `--no-owner`'s `CREATE SCHEMA`.
 rest matching the claim's list line by line (`scripts/test_custom_archive.py`,
 `test_i113_…`).
 
-**Relied on by:** [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"The map is whole at open": attribution read from an entry's fields.
+**Relied on by:** [`decisions.md`](decisions.md), "D303", an object's owner and tablespace read
+from its entry's fields.
 
 **Re-verify.**
 

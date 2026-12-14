@@ -15,10 +15,9 @@ reused, including a struck phase's.
 
 | Phase | State | Where it is |
 |---|---|---|
-| P1–P20, P25, P27–P31, P33, P35, P36, P38, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P41 — archive formats: the shared model, and `--format=custom` | Complete | [spec](roadmap-P41-archive-formats.md), [notes](../status/roadmap-P41-archive-formats-notes.md) — read correctly; speed is P50's |
+| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below — read correctly, before any archive is made fast |
-| P50 — archives read at speed | Sketched; not grilled | this file, below; [inbox](roadmap-P50-archive-speed-inbox.md) — its direction settled at P41's grilling |
+| P50 — archives read at speed | Sketched; not grilled | this file, below; [inbox](roadmap-P50-archive-speed-inbox.md) — its direction settled with the maintainer |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
@@ -710,7 +709,7 @@ and a DataFusion upgrade takes its `arrow` in the same change.
 ### Four decisions that keep later phases additive
 
 These four choices are what made the scan-performance work
-additive and are what make the archive phases, P41, P42 and P50, additive rather than a rewrite, and they are cheap to hold to — so hold to them, even
+additive and are what make the archive phases additive rather than a rewrite, and they are cheap to hold to — so hold to them, even
 where the work in front of you would not require them.
 
 - **The COPY TEXT decoder stays independent of where its bytes came from.**
@@ -749,18 +748,11 @@ and "I/O, memory and parallelism").
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
 
-## P41 — Archive formats: the shared model, and `--format=custom`
-
-**Specified in [`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md)**, and
-complete, its notes
-[`../status/roadmap-P41-archive-formats-notes.md`](../status/roadmap-P41-archive-formats-notes.md):
-the model custom, directory and tar share — a map built whole from the TOC, a
-row addressed by its entry and its offset there — and a local custom archive
-read by it as a plain dump is, one entry at a time.
-
 ## P42 — `--format=directory` and `--format=tar`
 
-Adapters over P41's model, **read correctly and not yet fast**; neither needs a
+Adapters over the model a `--format=custom` archive is read by ([`decisions.md`](decisions.md), "D298" to
+"D307"; the format's invariants, I106 to I113) — a map built whole from the table of contents, a row
+addressed by its entry and its offset there — **read correctly and not yet fast**; neither needs a
 new decoder. A directory's table data, `<dumpId>.dat` with `.gz`, `.lz4` or
 `.zst` after it, is a standalone compressed file the whole-file decoders read, gzip's
 an RFC 1952 member where custom's is a zlib stream. A tar entry is an
@@ -769,7 +761,9 @@ tar archive is a directory-format one (`pg_backup_tar.c`) — so plain format's
 offsets, splits and resume apply once its member is found, by a walk of the
 file's 512-byte headers.
 
-What this phase owns that P41 does not is directory's **multi-file input**: the
+No major's `pg_dumpall` writes an archive, v19's included, so no phase owes a reader of a cluster's.
+
+What this phase owns that a custom archive does not need is directory's **multi-file input**: the
 source's identity ([`decisions.md`](decisions.md), "D21", is of one file's size
 and weak signals), where the cache lives, and a source layer presenting many
 files. One entry is read at a time, so one source has the whole allowance.
@@ -780,10 +774,10 @@ built on it.
 
 **Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
 
-All three containers, read correctly by P41 and P42, made fast, and read
-wherever a dump is. Its direction was settled with the maintainer at P41's
-grilling; its own settles what those phases' readers change of it, and its
-slices.
+All three containers, read correctly by then, made fast, and read
+wherever a dump is. Its direction was settled with the maintainer as the
+formats were split between phases; its own grilling settles what those
+readers change of it, and its slices.
 
 - **A large entry is split across readers** by a checkpoint index of its own,
   saved in the cache, whose format holds one index today, and a gzip entry's
@@ -1398,7 +1392,7 @@ which is what makes the difference worth minding at the moment one is found.
   own quoting rules, plus the fixtures to pin it, and `copy.rs`'s independence
   from its byte source ("Four decisions that keep later phases additive") is
   what makes it a variant rather than a rework. Not to be confused with
-  `--format`, which names the archive container and is P41's and P42's.
+  `--format`, which names the archive container.
 
 - **A dump in an encoding other than UTF-8.** A plain dump's `SET
   client_encoding` may name any server encoding, and such a file is valid

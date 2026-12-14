@@ -28,6 +28,9 @@ use pgdt_model::{
 /// span builder both only ever produce spans this way. A span list with an
 /// `Unscanned` tail cut off anywhere else (e.g. a cold query's pass,
 /// `pgdt_query::Table::settle`, at its stop) would make the trailing database's `preamble_complete` a lie.
+/// Nor may they be an archive's: no `\connect` there names its database, and its
+/// first data span follows every post-data statement, so its schema is the one
+/// its open folded (`docs/design/decisions.md`, "D303").
 pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
     let mut seen_connect = false;
     let mut current = Segment::default();

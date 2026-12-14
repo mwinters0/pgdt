@@ -17,7 +17,9 @@ table's statement and data in it are in that file byte for byte
 (`twin_problems`), but the entry a cut archive ends inside. So a set regenerated alone is held to a twin an earlier run
 committed, and is refused where the load's clock or its OIDs reach the data
 (`edge_cases`, `objects`, `partitions`, `timescaledb`): those are regenerated
-whole, every set of a schema being of one load there.
+whole, every set of a schema being of one load there. Which partition of `partitions`' hash-partitioned
+tables holds a row follows the enum's OIDs, so what the container loaded before it: `--schema partitions`
+alone is the run to repeat.
 
 It also generates the **comparison oracle** -- what the server itself answers
 for a table of typed comparisons, written under

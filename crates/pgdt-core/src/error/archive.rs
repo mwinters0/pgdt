@@ -13,7 +13,8 @@ use crate::EntryName;
 pub enum ArchiveRefusal {
     /// The archive's format version, `(major, minor, revision)`, is none this
     /// build reads: what a `pg_dump` outside the supported majors writes
-    /// (`docs/design/postgres-invariants.md`, I106).
+    /// (`docs/design/postgres-invariants.md`, I106), so no fixture could hold a
+    /// reader of it to anything.
     Version((u8, u8, u8)),
     /// The file is the table of contents of another format's archive, the
     /// `toc.dat` of a directory or among a tar's members, the byte naming it.

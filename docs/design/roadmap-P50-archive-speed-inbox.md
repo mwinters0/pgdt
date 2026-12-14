@@ -35,11 +35,11 @@ table 2.2%. Of the plain dump's text the same two are 45% and 49%, so `task`, th
 
 **Why P50 cares.** A reader an entry stops scaling near two on such an archive, which is why a large entry is split as
 well as entries spread. Stored and decoded sizes rank the two differently, so a schedule by either is
-wrong about the other. The archive is kept for this phase:
-`/mnt/ssd/fedora/scratch/pgdump_query/koji-custom/koji-2026-07-23.custom.dump`.
+wrong about the other. The archive is kept for this phase, no other in hand being large enough to split:
+`/mnt/ssd/fedora/scratch/pgdump_query/koji-custom/koji-2026-07-23.custom.dump`. Its run's `compare.py` exits 1 over any
+archive of the replica: the plain dump holds no `COPY` of `public.sessions`, which the archive lists empty.
 
-**Origin.** 41.12, 2026-12-13
-([notes](../status/roadmap-P41-archive-formats-notes.md), "The koji check").
+**Origin.** The koji archive's check by hand, 2026-12-13.
 
 ---
 
@@ -56,7 +56,7 @@ checkpoint at a stream's start has no window, so an entry under one spacing
 **Why P50 cares.** An index for each large entry needs a format holding many,
 and what a save rewrites is then the whole archive's windows.
 
-**Origin.** P41's grilling, 2026-12-12. *Contingent on* that file.
+**Origin.** The archive formats' grilling, 2026-12-12. *Contingent on* that file.
 
 ---
 
@@ -78,7 +78,7 @@ symbol. `GzipIndex`'s persisted parts state no framing and no Adler-32
 zlib's framing, and a saved index of one needs both fields, the units' Adler-32 being what a
 resumed pass compares the trailer by.
 
-**Origin.** 41.9, 2026-12-13
+**Origin.** The zlib framing's landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D305").
 
 ---
@@ -96,13 +96,12 @@ any `ByteRangeSource`, recommend one worker and decline a blocking read.
 **Why P50 cares.** Splitting an entry reuses those arms only once what they read
 is an entry's de-framed stream rather than a file. A checkpoint resumed inside a
 custom entry also needs its chunk's place in the file, chunk sizes varying by
-method ([`roadmap-P41-archive-formats.md`](roadmap-P41-archive-formats.md),
-"Facts the design rests on").
+method ([`postgres-invariants.md`](postgres-invariants.md), I111).
 
-P41's entry source reuses none of them: it feeds each crate's serial pass itself, over a
+The entry source reuses none of them: it feeds each crate's serial pass itself, over a
 trait of its own (`source/compressed/stream.rs`).
 
-**Origin.** P41's grilling, 2026-12-12, and 41.10. *Contingent on* both files.
+**Origin.** The archive formats' grilling, 2026-12-12, and the compressed entries' landing. *Contingent on* both files.
 
 ---
 
@@ -139,8 +138,8 @@ pays it a chunk.
 name an entry, from every thread reading a piece of it. No count of it exists: a plain
 dump's positions hold no name.
 
-**Origin.** 41.3, 2026-12-13
-([notes](../status/roadmap-P41-archive-formats-notes.md), "What it costs a plain dump").
+**Origin.** Pricing a block's own source, 2026-12-13: over a plain dump the test for an entry alone is a
+rise of the metadata level over held statements, accepted (`runs/callgrind-41.3-20261213/`).
 
 ---
 
@@ -158,7 +157,7 @@ are paid for checkpoints nobody keeps.
 one core, and a resumed token decodes to where it stopped. Checkpoints would make either a
 unit's, and the marker is what to lift then.
 
-**Origin.** 41.10, 2026-12-13
+**Origin.** The compressed entries' landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
 
 ---
@@ -175,7 +174,7 @@ narrowed for readers its one sub-stream an entry never seats. lz4's is charged a
 **Why P50 cares.** Once entries are read beside one another the charge a worker is right and
 the recommendation wrong; which entry sizes it, where their windows differ, is this phase's.
 
-**Origin.** 41.10, 2026-12-13
+**Origin.** The compressed entries' landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
 
 ---
@@ -192,7 +191,7 @@ walks the entry up to its own first. A repeat query, and each back-fill, walks i
 last kept run once a sub-stream. Whether a source's single partition should hold its
 pruned runs together, or the places found be kept past the source, is this phase's.
 
-**Origin.** 41.8, 2026-12-13. *Contingent on* both files.
+**Origin.** The uncompressed entries' landing, 2026-12-13. *Contingent on* both files.
 
 ---
 
@@ -209,7 +208,7 @@ passes a chunk over only past what one 64 KiB read holds
 walk running before them is a second reading of the file where the chunks are short, and all
 but free where they are v19's. Such an archive may have to stay one reader's.
 
-**Origin.** 41.11, 2026-12-13. *Contingent on* both files.
+**Origin.** The unplaced archives' landing, 2026-12-13. *Contingent on* both files.
 
 ---
 
@@ -224,4 +223,20 @@ a source that drops a read for one has it answered as a failure, what was read n
 **Why P50 cares.** Only a fetched source drops a read, and this phase reads an archive through
 one; until then nothing reaches it.
 
-**Origin.** P41's wrap, 2026-12-13. *Contingent on* both files.
+**Origin.** A repoint, 2026-12-13. *Contingent on* both files.
+
+---
+
+## No test holds an entry wide enough to split, and no archive's memory is measured
+
+**Fact.** Every archive fixture's entries are small, and what rewrites one
+(`crates/pgdt-fixtures/src/reframed.rs`) keeps its rows, so no compressed entry past a
+checkpoint's spacing is read by any test. What a reader of an entry holds is arithmetic:
+a compressed one's charge sums its decode and buffers
+(`crates/pgdt-io/src/source/entry.rs`, `reader_bytes`), and an uncompressed one's leaves out
+the framed bytes it reads through, `FRAMED_READ` at most.
+
+**Why P50 cares.** Splitting an entry needs one generated by its test, as every wide input
+is, never committed. "Resident stays inside the charge" needs the charge whole first.
+
+**Origin.** The archive formats' wrap, 2026-12-13. *Contingent on* both files.

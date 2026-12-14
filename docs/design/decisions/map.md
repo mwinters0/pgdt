@@ -165,7 +165,8 @@ them, so an object is counted once. The schema is folded at the open and never a
 cut-off (D300). One entry unplaced (I110) unplaces them all: the data is one unread stretch, each block a span of no
 bytes past it (D307). An archive fetched or under a whole-file compression is refused by the scan that meets it, so an
 open pays no fetch or decode to look. Rejected: rendering the SQL a restore prints, whose offsets address no file;
-leaving unread tables out of the map. Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
+leaving unread tables out of the map; an archive crate, below the codecs' adapters and above the grammar both. Code:
+`pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
 
 ### D304 An archive's entry is read start to finish through a source de-framing the file's, a cold query its table's alone
 `EntrySource` is told where an entry is, its name and its method, and answers its plaintext from zero. A chunk states

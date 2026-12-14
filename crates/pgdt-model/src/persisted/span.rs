@@ -311,7 +311,9 @@ pub struct BlockStart {
 pub struct BlockAddress {
     /// The archive's entry whose plaintext the offsets count in, `None` where
     /// they count in the file itself: what each position made from them names
-    /// (`docs/design/decisions.md`, "D298").
+    /// (`docs/design/decisions.md`, "D298"). In an entry the block's span is
+    /// its data on disk, framing and compression included, so no length there
+    /// is one of these offsets' differences.
     pub entry: Option<Arc<EntryName>>,
     /// Offset of the header line's first byte.
     pub header_offset: u64,

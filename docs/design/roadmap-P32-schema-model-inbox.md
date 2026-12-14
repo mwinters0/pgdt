@@ -142,6 +142,7 @@ another cut-off, and which readers ask for which is this phase's. Folding the
 `AlterTableReference` is, gives this phase one pattern for every `ALTER` form
 it adds. That is a cache-format change.
 
-**Origin.** An architecture review at `ec20c8fd`, 2026-11-20, and 41.4, 2026-12-13.
+**Origin.** An architecture review at `ec20c8fd`, 2026-11-20, and the statement type's
+landing, 2026-12-13.
 *Contingent on* `crates/pgdt-dump/src/ddl/metadata.rs` and
 `crates/pgdt-model/src/persisted/statement.rs`.
