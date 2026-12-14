@@ -48,13 +48,17 @@ kept out of the criterion: its bound is under two groups, and no size is
 chosen by the minimum there at all.
 
 **`select`** answers the other half of the reading's recipe: the
-`--statistics-level` value putting one narrow column per table at the data
-level and everything else at the metadata level, so a gathering
+`--statistics-level` value putting one narrow column per table declared with
+one at the data level and everything else at the metadata level, so a gathering
 `parse` counts every block's groups for a fraction of full gathering's memory.
 It reads the tables' declared columns from `info --json` of any cache holding
 the preamble -- a `parse --preamble-only` is enough -- and picks each table's
 narrowest fixed-width column, its first column where it has none. Which column
-is tracked moves no group's row count; it moves only what the run holds.
+is tracked moves no group's row count; it moves only what the run holds. **A
+table the dump declares no column of is skipped**: an `INHERITS` child whose
+columns are all its parent's, as a TimescaleDB chunk's are, and an extension's
+table, which its `CREATE EXTENSION` makes. `density` lists its blocks as
+untracked, unless `,<schema>.<table>=data` is added to the value.
 
 Usage:
 
