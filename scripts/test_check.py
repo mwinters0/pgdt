@@ -522,14 +522,17 @@ class RunAndAnswer(unittest.TestCase):
             write(repo, "a.txt", "edited\n")
             out = io.StringIO()
             self.assertEqual(check.answer(repo, PASSING, out), 0)
-            self.assertTrue(out.getvalue().startswith("check: no run of this tree"))
+            self.assertTrue(out.getvalue().startswith("check: no run of these checks on this tree"))
             self.assertEqual(len(list((repo / check.RUNS).iterdir())), 2)
 
     def test_a_different_list_of_checks_is_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
             check.run(repo, PASSING[:1], io.StringIO())
-            check.answer(repo, PASSING, io.StringIO())
+            out = io.StringIO()
+            check.answer(repo, PASSING, out)
+            # The tree has a run, so the line says which checks have none.
+            self.assertTrue(out.getvalue().startswith("check: no run of these checks on this tree"))
             self.assertEqual(len(list((repo / check.RUNS).iterdir())), 2)
 
     def test_the_newest_run_of_a_tree_is_its_verdict(self):
@@ -586,7 +589,7 @@ class RunAndAnswer(unittest.TestCase):
             # Neither the tree the run started on nor the one it ended on is reused.
             after = io.StringIO()
             check.answer(repo, edits, after)
-            self.assertTrue(after.getvalue().startswith("check: no run of this tree"))
+            self.assertTrue(after.getvalue().startswith("check: no run of these checks on this tree"))
             write(repo, "a.txt", "a\n")
             before = io.StringIO()
             check.answer(repo, edits, before)

@@ -580,7 +580,7 @@ async fn an_object_rewritten_under_a_read_is_refused_by_the_server() {
         "a 412 is the remote analogue of an `fstat` that moved, not a network fault: {err:?}"
     );
     let said = err.to_string();
-    assert!(said.contains("nothing was saved and no cache was removed"), "{said}");
+    assert!(said.contains("nothing more was saved and no cache was removed"), "{said}");
 }
 
 #[tokio::test]

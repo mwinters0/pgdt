@@ -1691,7 +1691,7 @@ def answer(
     runs = runs_of(repo, tree)
     ours = [i for i, r in enumerate(runs) if _ran(r) in wanted]
     if not ours:
-        print("check: no run of this tree; running the checks", file=out, flush=True)
+        print("check: no run of these checks on this tree; running them", file=out, flush=True)
         return run(repo, checks, out, note, tree)
     record = runs[ours[-1]]
     failed = next((r for r in reversed(runs[ours[-1] :]) if not r.get("passed")), None)

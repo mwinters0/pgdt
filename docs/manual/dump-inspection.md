@@ -722,13 +722,14 @@ Error: https://example.org/mydump.sql: nothing can tell whether the dump changes
 
 ```
 $ pgdt parse --source mydump.sql
-Error: mydump.sql: the dump changed while it was being read — its stored size went from 4096 to 8192 byte(s) — so nothing was saved and no cache was removed; re-run against a file nothing is rewriting, or read it anyway binding no identity signal (`--strict-identity=none`)
+Error: mydump.sql: the dump changed while it was being read — its stored size went from 4096 to 8192 byte(s) — so nothing more was saved and no cache was removed; re-run against a file nothing is rewriting, or read it anyway binding no identity signal (`--strict-identity=none`)
 ```
 
-**Nothing is saved and nothing is deleted.** The check says when the change was
-noticed, never when it happened, so everything the run read is suspect and none
-of it is written down; the cache already on disk describes the file as it was
-and is left exactly as it is. Re-run once the file has settled, or pass
+**Nothing more is saved and nothing is deleted.** The check says when the change
+was noticed, never when it happened, so what the run read since its last save is
+suspect and is not written down; the cache on disk, which this run may itself
+have saved before the change was noticed, is left exactly as it is. Re-run once
+the file has settled, or pass
 `--strict-identity=none` to get a warning instead of a stop.
 
 **Rows already printed are not taken back.** `pgdt query` writes rows as it

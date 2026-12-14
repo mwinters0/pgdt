@@ -236,7 +236,7 @@ pub enum Error {
     /// as it is
     /// (`docs/design/decisions.md`, "D20").
     #[error(
-        "the dump changed while it was being read — {differences} — so nothing was saved and no cache was removed; re-run against a file nothing is rewriting, or read it anyway binding no identity signal"
+        "the dump changed while it was being read — {differences} — so nothing more was saved and no cache was removed; re-run against a file nothing is rewriting, or read it anyway binding no identity signal"
     )]
     SourceChangedWhileRead { differences: String },
     /// A run that binds the in-flight identity — every

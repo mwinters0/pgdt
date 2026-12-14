@@ -192,7 +192,7 @@ async fn a_watch_answers_the_identity_it_was_opened_on() {
     let sentence = err.to_string();
     assert!(
         sentence.contains("while it was being read")
-            && sentence.contains("nothing was saved")
+            && sentence.contains("nothing more was saved")
             && sentence.contains("no cache was removed"),
         "the sentence says what happened and what it cost: {sentence}"
     );
@@ -247,6 +247,33 @@ async fn an_aborted_run_leaves_the_cache_on_disk_exactly_as_it_was() {
         2,
         "the dump and its cache, and no half-written file beside them"
     );
+}
+
+/// **What the run saved before the change was noticed stands**, which is why
+/// the refusal says nothing *more* was saved: a cold run banks its first
+/// block, and the save the change is noticed at leaves that cache as it was
+/// (`docs/design/decisions.md`, "D20").
+#[tokio::test]
+async fn an_aborted_run_leaves_its_own_earlier_save() {
+    let (_dir, dump) = sandboxed();
+    let path = cache::colocated_path(&dump);
+
+    // The baseline and the first save's check see the file unmoved.
+    let shifting = Shifting::new(dump.clone(), 2);
+    let err = map_file(
+        CacheMode::enabled(&path).open_source(Arc::new(shifting)).await.unwrap(),
+        ReadOptions::default(),
+        &arranged(1),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::METADATA,
+        &CancellationToken::new(),
+    )
+    .await
+    .expect_err("a run whose source moved underneath it does not finish");
+    assert!(matches!(err, Error::SourceChangedWhileRead { .. }), "got {err:?}");
+    let left = cache::OfflineCache::new(&path).load().await.unwrap();
+    let CacheStatus::Loaded(left) = left else { panic!("the first save stands, got {left:?}") };
+    assert!(left.index.scanned_through > 0 && !left.is_complete(), "the prefix that save banked");
 }
 
 /// **A complete map is saved only once the reads that built it are
