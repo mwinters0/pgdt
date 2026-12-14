@@ -158,6 +158,21 @@ the recommendation wrong; which entry sizes it, where their windows differ, is t
 
 ---
 
+## One compressed file makes a directory's unstated `--jobs` one reader
+
+**Fact.** The count recommended is the archive's, and one entry of rows being compressed
+makes it one (`crates/pgdt-io/src/source/local.rs`, `default_workers`), so the uncompressed
+files of a directory somebody compressed in part are read by one reader too, until
+`--jobs` is stated. P42 keeps that, and its spec narrows a plain block's count to
+an archive none of whose files of rows is compressed.
+
+**Why P50 cares.** Its unstated counts are by archive, a compressed one a count and an
+uncompressed one a probed ceiling; a directory holding both is neither.
+
+**Origin.** The review of 42.2, 2026-12-14. *Contingent on* that file.
+
+---
+
 ## Two readers of one entry each walk what lies before them
 
 **Fact.** An uncompressed entry's offset is found by walking its chunks from its start or

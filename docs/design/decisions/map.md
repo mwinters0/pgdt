@@ -205,10 +205,11 @@ objects, read again each time. Code: `archive/frontier.rs`, `backfill/places.rs`
 `ArchiveEntry::method` says it beside where the data is, `None` where there is none; `Archive::method` is what the
 header states, which `pgdt info` prints. A read takes both facts from the entry (`entry_source`). What a decode takes is
 one charge of the file's, carved before any entry is read, so it is the most any codec among the entries holding rows
-takes, and an archive holding none, a schema alone, is charged nothing. Why: `pg_restore` decodes a directory's file by
-the name it finds it under, never by the header (I118), so one archive's entries can be under several methods, or one
-its header does not name. Rejected: the header's method with exceptions listed beside it, every reader asking two
-places; a charge an entry, the arrangement being carved once. Code: `persisted/archive.rs`, `block_source.rs`.
+takes, and an archive holding none is charged nothing. Why: `pg_restore` decodes a directory's file by the name it finds
+it under, never by the header (I118), so one archive's entries can be under several methods, or one its header does not
+name. Rejected: the header's method with exceptions beside it, every reader asking two places; a charge an entry, the
+arrangement being carved once; the header's charge where no entry holds rows, refusing a `--schema-only` under a
+`--memory` its plain twin parses in. Code: `persisted/archive.rs`, `block_source.rs`.
 Evidence: `an_entry_is_decoded_by_its_own_method`, `the_decode_announced_is_the_widest_of_the_entries`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write

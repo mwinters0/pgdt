@@ -93,9 +93,9 @@ correct before they are fast. Its first slice is evidence, and 42.2 and 42.7
 rework tested code and read nothing new.
 
 - [x] **42.1** Each schema dumped `directory` and `tar` beside its plain and custom dumps off one load at every major, `edge_cases` carrying the variants, and both formats' invariants, each with its re-verification; no reader ([notes](roadmap-P42.1-directory-tar-fixtures-notes.md))
-- [x] **42.2** How an entry is compressed and where its data lies stated an entry, a custom archive's behaviour unchanged but where it holds no rows, which is charged no decode (below) ([notes](roadmap-P42.2-entry-method-notes.md))
+- [x] **42.2** How an entry is compressed and where its data lies stated an entry, a custom archive's behaviour unchanged but where it holds no rows, which is charged no decode ([notes](roadmap-P42.2-entry-method-notes.md))
 - [ ] **42.3** A directory opened: its files found as `pg_restore` finds them, its map held to `pg_restore --list`, its identity each file's, its cache beside it, `pgdt info` over it, and the refusals
-- [ ] **42.4** A directory's uncompressed files read, by as many readers as a plain block, each held to its plain twin; files missing and short; the large objects' check, an extracted tar's among them
+- [ ] **42.4** A directory's uncompressed files read, by as many readers as a plain block where none of rows is compressed, each held to its plain twin; files missing and short; the large objects' check, an extracted tar's among them
 - [ ] **42.5** Its gzip, lz4 and zstd files read, those compressed or decompressed by hand and `toc.dat` among them
 - [ ] **42.6** A bare tar: recognised, its members found as far as a read needs, read, and cut short; any other tar refused by name
 - [ ] **42.7** An archive's map over a file whose length is not known, plain and custom dumps unchanged; nothing new is read
@@ -131,15 +131,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **42.2: a custom archive holding no rows is charged no decode, where the row
-  says its behaviour is unchanged.** The charge is now the widest decode among
-  the entries holding rows (D308), so a compressed `--schema-only` archive has
-  none. A parse of one recommends the workers a plain file does, where it
-  recommended one, and under a `--memory` too small for a decode it succeeds,
-  where it was refused for the memory of a decode nothing would have made.
-  Every other archive is charged as it was. It was kept because restoring the
-  old answer means charging by the header's method where no entry holds rows,
-  the one place it would still decide anything. Reconsidering restores that arm
-  in `announce_entry_decode`, which a directory's schema-only archive would
-  then take too.

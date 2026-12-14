@@ -18,8 +18,8 @@ Each is true of a custom archive and not of a directory, and is left to the slic
 that meets it:
 
 - **One compressed entry of rows makes an unstated `--jobs` one reader**
-  (`LocalFileSource::default_workers`), the uncompressed files beside it included,
-  which the spec gives as many readers as a plain block.
+  (`LocalFileSource::default_workers`), the uncompressed files beside it included.
+  A directory keeps that: the spec says so, and what a stated count gives.
 - **`EntryCodec::Gzip` is a zlib stream**; a directory's `.gz` is a gzip member (I116).
 - **A decode is fed by the chunk walk** (`source/entry/decode.rs` over
   `walk::Entry`), so a file or a member, which nothing frames, needs the decode's
@@ -31,5 +31,5 @@ that meets it:
 
 `parse` unstated, under `--memory 64m`, `--memory 8m` and `--jobs 4`, then `info --map
 --detail`, over v16's sixteen custom archives: the output and the log are the same but
-for `custom-schema-only`'s (STATUS, "Decisions worth another look"), and `info --json`
+for `custom-schema-only`'s, charged no decode (D308), and `info --json`
 gains each entry's `method` alone (`runs/p42.2/`, the script and both outputs).

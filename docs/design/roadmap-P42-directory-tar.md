@@ -11,10 +11,17 @@ on 2026-12-14.
 as a custom archive's is, and neither format gets a figure: speed is P50's
 ([`roadmap.md`](roadmap.md), "P50 — Archives read at speed").
 
-**An uncompressed entry is read by as many readers as a plain dump's block.** A
-directory's file and a tar's member are a plain run of bytes, so the entry's
-source gives the advice of the file beneath it, shifted to its range. Nothing is
-built for that; holding such an entry to one reader is what would take code.
+**An uncompressed entry is read by as many readers as a plain dump's block**, in
+an archive none of whose files of rows is compressed. A directory's file and a
+tar's member are a plain run of bytes, so the entry's source gives the advice of
+the file beneath it, shifted to its range. Nothing is built for that; holding
+such an entry to one reader is what would take code.
+
+**One compressed file of rows makes an unstated `--jobs` one reader for the whole
+directory**, the count being the archive's and settled once, so the uncompressed
+files beside it are read by one too. A stated `--jobs` gives them up to that many,
+each charged a decode, and the manual says both. *Rejected*: a plain file's count
+there, code for the speed of a rare directory, speed being P50's.
 
 **A local archive whose entries are not compressed is read inside a whole-file
 gzip, `.xz`, zstd or lz4**: every tar, nearly all of which are kept compressed,
@@ -235,7 +242,7 @@ there is no tar's.
 | Slice | What lands |
 |---|---|
 | 42.1 | Fixtures of both formats, and their invariants at every major; no reader |
-| 42.2 | How an entry is compressed and where its data lies stated an entry, a custom archive's behaviour unchanged |
+| 42.2 | How an entry is compressed and where its data lies stated an entry, a custom archive's behaviour unchanged but where it holds no rows, which is charged no decode |
 | 42.3 | A directory opened: its files found, its map, its identity, its cache's place, `pgdt info`, the refusals |
 | 42.4 | A directory's uncompressed files read; files missing and short; the large objects' check, an extracted tar's among them |
 | 42.5 | Its gzip, lz4 and zstd files read, those compressed by hand and `toc.dat` among them |
