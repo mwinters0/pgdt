@@ -105,27 +105,6 @@ trait of its own (`source/compressed/stream.rs`).
 
 ---
 
-## A tar member resolves only by walking headers through the decompressed stream
-
-**Fact.** tar carries no index: a member's name resolves only by walking
-512-byte headers through the uncompressed stream, each stating its member's
-size, so a walk skips the data between them. Over a compressed tar with no
-index yet, or of one block, every lookup is still a decode up to the member, on
-a koji-sized file a whole one; over an indexed file it decodes only the units
-that hold headers. A member's data is contiguous once found, so a read inside
-it is a positioned read at the member's offset and nothing else changes; what
-costs is finding it, so a reader persists a member index, as `pgdt-xz-seek` has
-its seek table persisted (`decisions.md`, "D18").
-
-**Why P50 cares.** `pg_dump --format=tar` refuses compression, but a user's
-`dump.tar.xz` is a tar read through `.xz`. Whether this phase reads one, and
-where its member index lives — the cache, beside the seek table — is its to
-decide knowing the walk is a decode, not a read, of every unit a header lies in.
-
-**Origin.** `xz-seek`'s sketched `P5`, harvested 2026-12-02.
-
----
-
 ## A held statement's draws each count an entry's shared name
 
 **Fact.** A position in an entry holds its name by a shared count, so each one a draw

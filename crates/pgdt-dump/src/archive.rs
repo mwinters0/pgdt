@@ -24,6 +24,13 @@ const FIRST_READ: usize = 256 * 1024;
 
 /// Whether `leading`, a file's first bytes, are an archive's: its magic and a
 /// control byte for a major version, which no dump's text holds there.
+// deficiency: KD241 — a tar of a directory archive's own directory is none of
+// these: each member is named under the directory and lies where the filesystem
+// listed it, so a table of contents may follow the data it places, which
+// `docs/design/decisions.md`, "D307" takes in that table's order, and under a
+// compression of the whole file finding it may decode all of it. `pg_restore`
+// wants `toc.dat` first and refuses one too. **(c) unowned**; promoted by a user
+// who has one and cannot extract it.
 pub(crate) fn opens(leading: &[u8]) -> bool {
     leading.strip_prefix(MAGIC).is_some_and(|rest| rest.first().is_some_and(|major| *major < 32))
 }

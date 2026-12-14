@@ -85,10 +85,25 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P42 progress
+
+`--format=directory` and `--format=tar` read as a custom archive is
+([`../design/roadmap-P42-directory-tar.md`](../design/roadmap-P42-directory-tar.md)),
+correct before they are fast. Its first slice is evidence, and 42.2 and 42.7
+rework tested code and read nothing new.
+
+- [ ] **42.1** Each schema dumped `directory` and `tar` beside its plain and custom dumps off one load at every major, `edge_cases` carrying the variants, and both formats' invariants, each with its re-verification; no reader
+- [ ] **42.2** How an entry is compressed and where its data lies stated an entry, a custom archive's behaviour unchanged
+- [ ] **42.3** A directory opened: its files found as `pg_restore` finds them, its map held to `pg_restore --list`, its identity each file's, its cache beside it, `pgdt info` over it, and the refusals
+- [ ] **42.4** A directory's uncompressed files read, by as many readers as a plain block, each held to its plain twin; files missing and short; the large objects' check
+- [ ] **42.5** Its gzip, lz4 and zstd files read, those compressed or decompressed by hand and `toc.dat` among them
+- [ ] **42.6** A bare tar: recognised, its members found as far as a read needs, read, and cut short; any other tar refused by name
+- [ ] **42.7** An archive's map over a file whose length is not known, plain and custom dumps unchanged; nothing new is read
+- [ ] **42.8** A tar and an uncompressed custom archive inside a whole-file gzip, `.xz`, zstd or lz4, `pgdt info` answering before a parse, and the open's first read measured over an `.xz` of large blocks
+- [ ] **42.9** The koji check, a tar through zstd, and the user's record: the manual, the compatibility matrix, the README
+
 ## Not started
 
-- **No phase is current**: P42 is next in the roadmap table's order, grilled
-  before it is specified.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
@@ -101,7 +116,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Sixteen phases remain sketched — P42, P50, P49, P32, P34, P37, P22,
+  Fifteen phases remain sketched — P50, P49, P32, P34, P37, P22,
   P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it

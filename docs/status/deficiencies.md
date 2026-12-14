@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD240 -->
+rather than being deleted. <!-- deficiency-watermark: KD241 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -802,3 +802,10 @@ than reading as a phase nobody has sliced.
   `error:` line for each table still unread, nearly every one, before its
   prompt. **(c) unowned**; promoted by a user's report, or by a pass shaping
   what a registration finds. Detail: `crates/datafusion-pgdump/src/catalog.rs`.
+
+- **KD241** — A directory archive somebody packed, `tar czf mydb.tar.gz
+  mydb.dir/`, is not read: `pg_restore` reads none either, its files lying under
+  the directory's name in whatever order the filesystem listed them, `toc.dat`
+  perhaps last. Extracted, it is a directory archive. **(c) unowned**; promoted
+  by a user who has one and cannot extract it. Detail:
+  `crates/pgdt-dump/src/archive.rs`.

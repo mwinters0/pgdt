@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P42 — `--format=directory` and `--format=tar` | Sketched; not grilled | this file, below — read correctly, before any archive is made fast |
+| P42 — `--format=directory` and `--format=tar` | Current | [spec](roadmap-P42-directory-tar.md) — read correctly; speed is P50's |
 | P50 — archives read at speed | Sketched; not grilled | this file, below; [inbox](roadmap-P50-archive-speed-inbox.md) — its direction settled with the maintainer |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
@@ -750,25 +750,14 @@ item; see below.
 
 ## P42 — `--format=directory` and `--format=tar`
 
-Adapters over the model a `--format=custom` archive is read by ([`decisions.md`](decisions.md), "D298" to
-"D307"; the format's invariants, I106 to I113) — a map built whole from the table of contents, a row
-addressed by its entry and its offset there — **read correctly and not yet fast**; neither needs a
-new decoder. A directory's table data, `<dumpId>.dat` with `.gz`, `.lz4` or
-`.zst` after it, is a standalone compressed file the whole-file decoders read, gzip's
-an RFC 1952 member where custom's is a zlib stream. A tar entry is an
-uncompressed byte range of one file — tar refuses compression, and an untarred
-tar archive is a directory-format one (`pg_backup_tar.c`) — so plain format's
-offsets, splits and resume apply once its member is found, by a walk of the
-file's 512-byte headers.
+**Specified in [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md)**:
+both read by the model a custom archive is ([`decisions.md`](decisions.md),
+"D298" to "D307"), correctly and not yet fast, and an archive whose entries are
+not compressed read inside a whole-file compression, as nearly every tar is
+kept. It is current, and comes **before P50** so that a second and a third
+container test the model before speed is built on it.
 
 No major's `pg_dumpall` writes an archive, v19's included, so no phase owes a reader of a cluster's.
-
-What this phase owns that a custom archive does not need is directory's **multi-file input**: the
-source's identity ([`decisions.md`](decisions.md), "D21", is of one file's size
-and weak signals), where the cache lives, and a source layer presenting many
-files. One entry is read at a time, so one source has the whole allowance.
-**Before P50**, so that a second container tests the model before speed is
-built on it.
 
 ## P50 — Archives read at speed
 
@@ -790,9 +779,10 @@ readers change of it, and its slices.
   probed ceiling (D2). Where offsets are unset, the walk runs ahead of the
   readers. *Rejected*: one entry at a time, under which a zstd or lz4 archive's
   first parse is one core's (D295).
-- **An archive over HTTP, or inside a whole-file compression**, is held to the
-  same answers, the archive layer reading its file through `ByteRangeSource`;
-  `pg_dump -Fc -Z0 | zstd` is the real case. A figure is owed for a local
+- **An archive over HTTP, and one of compressed entries inside a whole-file
+  compression**, are held to the same answers, the archive layer reading its file
+  through `ByteRangeSource`. The second, `pg_dump -Fc | gzip`, holds two decoders a
+  reader; one of uncompressed entries is P42's. A figure is owed for a local
   unwrapped archive alone.
 - **What must pass**: a gzip archive of one large table parses first no slower
   than its `.gz` twin, past the figure's noise and 3%; a zstd archive of many
