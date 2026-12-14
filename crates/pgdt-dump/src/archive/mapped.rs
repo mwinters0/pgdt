@@ -96,7 +96,11 @@ pub(super) fn map(contents: &Contents<'_>, size: u64) -> Result<DumpIndex> {
 
     let entries = contents.entries.iter().zip(names).zip(data);
     let entries = entries
-        .map(|((entry, name), data)| ArchiveEntry { name, section: entry.section, data })
+        .map(|((entry, name), data)| {
+            // Every entry of one is written alike (I112).
+            let method = (data != EntryData::None).then_some(*method);
+            ArchiveEntry { name, section: entry.section, method, data }
+        })
         .collect();
     let archive = Archive { version: *version, method: *method, created: *created, entries };
     Ok(DumpIndex {

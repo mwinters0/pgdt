@@ -329,8 +329,9 @@ What an archive adds to a dump: entries, each a plaintext of its own
   its errors hold it, and the ledger, a block's identity and every reader
   above take it from there (D68).
 - **pgdt-model** — `archive.rs`, `persisted/archive.rs`: what the cache keeps of
-  an archive beside its map, its version, its method, when it was begun and
-  each entry's name, section and data's place, and how the first three are said.
+  an archive beside its map, its version, its header's method, when it was begun
+  and each entry's name, section, data's place and how that data is compressed
+  ([`decisions.md`](decisions.md), "D308"), and how the first three are said.
 - **pgdt-dump** — `archive/`: an archive recognised, its header and
   table of contents read, and its whole map built from them through the
   grammar, the builder and the fold a scan uses

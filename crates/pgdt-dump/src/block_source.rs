@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
+use pgdt_core::{ArchiveRefusal, Error, Result};
 use pgdt_io::{ByteRangeSource, EntryCodec, EntrySource};
-use pgdt_model::{Archive, ArchiveMethod, BlockStart, DumpIndex, EntryData};
+use pgdt_model::{Archive, ArchiveEntry, ArchiveMethod, BlockStart, DumpIndex, EntryData};
 
 use crate::archive::Frontier;
 
@@ -24,8 +24,9 @@ pub fn block_source(
 ) -> Result<Arc<dyn ByteRangeSource>> {
     let Some(name) = &block.entry else { return Ok(Arc::clone(file)) };
     let archive = archive.expect("a block in an entry is an archive's map's");
-    match archive.entries[name.place as usize].data {
-        EntryData::At(start) => Ok(entry_source(file, archive.method, name, start)),
+    let entry = &archive.entries[name.place as usize];
+    match entry.data {
+        EntryData::At(start) => Ok(entry_source(file, entry, start)),
         // No block a pass has read is one of these.
         EntryData::Unplaced | EntryData::None | EntryData::Cut => {
             Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(name))))
@@ -33,20 +34,21 @@ pub fn block_source(
     }
 }
 
-/// The source of the entry `name`, whose data block starts `start` bytes into
-/// the archive `file` reads, its entries compressed by `method`.
+/// The source of `entry`, whose data block starts `start` bytes into the
+/// archive `file` reads: where `entry` says, or a pass has walked to and not
+/// yet told the map ([`Frontier`]).
 pub fn entry_source(
     file: &Arc<dyn ByteRangeSource>,
-    method: ArchiveMethod,
-    name: &Arc<EntryName>,
+    entry: &ArchiveEntry,
     start: u64,
 ) -> Arc<EntrySource> {
-    Arc::new(EntrySource::new(Arc::clone(file), start, Arc::clone(name), codec(method)))
+    let name = Arc::clone(&entry.name);
+    Arc::new(EntrySource::new(Arc::clone(file), start, name, codec(entry)))
 }
 
-/// What decodes an entry of an archive under `method`.
-fn codec(method: ArchiveMethod) -> Option<EntryCodec> {
-    match method {
+/// What decodes `entry`'s data, where it is compressed.
+fn codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
+    match entry.method? {
         ArchiveMethod::None => None,
         ArchiveMethod::Gzip => Some(EntryCodec::Gzip),
         ArchiveMethod::Lz4 => Some(EntryCodec::Lz4),
@@ -55,25 +57,41 @@ fn codec(method: ArchiveMethod) -> Option<EntryCodec> {
 }
 
 /// **Tell `file` what a reader of the archive it holds, whose map is `index`,
-/// holds to decode an entry**, sized by the first holding rows, every entry of
-/// one archive being written alike — the first of all, where the archive states
-/// no place, its data opening the stretch no pass has walked: before any run over it is carved, which its source is
-/// asked the cost of (`docs/design/decisions.md`, "D306"). Nothing, where its
-/// entries are not compressed.
+/// holds to decode an entry**, before any run over it is carved, which its
+/// source is asked the cost of (`docs/design/decisions.md`, "D306", "D308"):
+/// the most any codec takes that its entries holding rows are under, each sized
+/// by its first whose place is known. Nothing, where none of them is
+/// compressed.
 pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
-    let Some(codec) = codec(archive.method) else { return };
-    let placed = |data, name: &Arc<EntryName>| match data {
-        EntryData::At(start) if name.table.is_some() => Some((start, Arc::clone(name))),
-        EntryData::At(_) | EntryData::Unplaced | EntryData::None | EntryData::Cut => None,
+    let frontier = Frontier::of(index);
+    let place = |entry: &ArchiveEntry| match entry.data {
+        EntryData::At(start) => Some(start),
+        // The first one's data opens the stretch no pass has walked.
+        EntryData::Unplaced => {
+            let frontier = frontier.filter(|at| *at.entry(index) == entry.name)?;
+            Some(frontier.start(index))
+        }
+        EntryData::None | EntryData::Cut => None,
     };
-    let first = archive.entries.iter().find_map(|entry| placed(entry.data, &entry.name));
-    let walked_to = || {
-        let next = Frontier::of(index)?;
-        placed(EntryData::At(next.start(index)), next.entry(index))
-    };
-    let first = first.or_else(walked_to);
-    file.hint_entry_decode(EntrySource::decode_bytes(file, codec, first).await);
+    // Each codec's first entry, and where it is.
+    let mut firsts: Vec<(EntryCodec, &ArchiveEntry, Option<u64>)> = Vec::new();
+    for entry in archive.entries.iter().filter(|entry| entry.name.table.is_some()) {
+        let Some(codec) = codec(entry) else { continue };
+        match firsts.iter_mut().find(|(met, ..)| *met == codec) {
+            Some((_, _, Some(_))) => {}
+            Some(first) => *first = (codec, entry, place(entry)),
+            None => firsts.push((codec, entry, place(entry))),
+        }
+    }
+    let mut most = None;
+    for (codec, entry, start) in firsts {
+        let first = start.map(|start| (start, Arc::clone(&entry.name)));
+        most = most.max(Some(EntrySource::decode_bytes(file, codec, first).await));
+    }
+    if let Some(most) = most {
+        file.hint_entry_decode(most);
+    }
 }
 
 /// How much of what follows an entry's rows is read at a time, all of it two
@@ -99,3 +117,6 @@ pub async fn read_out(source: &dyn ByteRangeSource, block: &BlockStart, end: u64
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Archive {
     pub version: ArchiveVersion,
-    /// How every entry's data is compressed, its table of contents never
-    /// being.
+    /// What its header states its entries are compressed by. Nothing is decoded
+    /// under it, each entry stating its own ([`ArchiveEntry::method`]).
     pub method: ArchiveMethod,
     pub created: ArchiveTime,
     /// Every entry of its table of contents, in that table's order, which is
@@ -31,7 +31,7 @@ pub struct ArchiveVersion {
     pub revision: u8,
 }
 
-/// How an archive's entries are compressed, each a stream of its own (I112).
+/// How an entry's data is compressed, each a stream of its own (I112).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArchiveMethod {
     None,
@@ -63,6 +63,10 @@ pub struct ArchiveEntry {
     /// ([`crate::BlockStart::entry`]).
     pub name: Arc<EntryName>,
     pub section: ArchiveSection,
+    /// How its data is compressed, [`ArchiveMethod::None`] data that is not;
+    /// `None` exactly where it has none ([`EntryData::None`])
+    /// (`docs/design/decisions.md`, "D308").
+    pub method: Option<ArchiveMethod>,
     pub data: EntryData,
 }
 

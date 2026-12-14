@@ -2077,7 +2077,8 @@ carries these, which the text views state differently or leave out:
   itself does not keep.
 - **`archive`**, for a `--format=custom` archive alone: its `version`, `method` and
   `created`, and its `entries`, one per object `pg_restore --list` names and the few
-  it leaves out, each with its ID, kind and, under `data`, where its data begins.
+  it leaves out, each with its ID, kind and, under `method`, how its data is compressed,
+  `null` where it has none, and under `data`, where that data begins.
 - **`timescaledb`**, one record per TimescaleDB database: what its catalog
   concludes, which the text listing states under that database.
 

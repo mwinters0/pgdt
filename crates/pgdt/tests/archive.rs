@@ -75,6 +75,7 @@ fn info_json_names_each_block_s_entry() {
         let entry = &block["header_offset"]["entry"];
         let place = entry["place"].as_u64().unwrap() as usize;
         assert_eq!(entries[place]["name"], *entry);
+        assert_eq!(entries[place]["method"], "Gzip");
         assert_eq!(entry["table"], block["table"]);
     }
 }

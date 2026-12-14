@@ -7159,7 +7159,7 @@ earlier minor of a major may have neither.
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A directory is the files `pg_restore` would read".
+"A directory is the files `pg_restore` would read"; [`decisions.md`](decisions.md), "D308".
 
 **Re-verify.**
 

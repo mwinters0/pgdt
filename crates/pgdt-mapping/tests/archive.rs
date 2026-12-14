@@ -112,6 +112,12 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
             (_, ArchiveMethod::Zstd) => ";     Compression: zstd\n",
         });
 
+        // Each entry holding data is compressed as the header says.
+        for entry in &archive.entries {
+            let method = (entry.data != EntryData::None).then_some(archive.method);
+            assert_eq!(entry.method, method, "{at}: {}", entry.name);
+        }
+
         let size = std::fs::metadata(&path).unwrap().len();
         assert_eq!(check_tiling(&index.spans, size), [], "{at}");
         assert_eq!(index.blocks().count(), 0, "{at}");

@@ -185,7 +185,7 @@ last answer is kept, so a chunk searched for a row then read, or dropped and rea
 is kept, so all a plan reads of an entry is one sub-stream's (`by_one_reader`). Rows end before the trailer, so a
 reader of them all reads to the end (`read_out`) before it saves or a replay leaves; one stopped short compares
 nothing. The file's source carves the arrangement, so opening an archive tells it what a decode takes
-(`hint_entry_decode`), zstd's by the first entry's window; a wider one past the floor is refused by name (D289).
+(`hint_entry_decode`, D308), zstd's by its first entry's window; a wider one past the floor is refused by name (D289).
 Rejected: a decode a sub-stream, quadratic in a pruned entry's runs; decoding the rest of an entry a query left; a
 charge by the widest window, a seek an entry. Reopens: P50. Code: `source/entry/decode.rs`, `block_source.rs`.
 Evidence: `only_a_read_going_back_decodes_the_start_again`, `an_entry_s_check_is_compared_past_its_rows`.
@@ -200,6 +200,16 @@ stated only if their end does not read as one. Why: a dump written to a pipe, or
 the walk at the open; a cut entry left unplaced, each query past it walking it again; a parse walking stated large
 objects, read again each time. Code: `archive/frontier.rs`, `backfill/places.rs`, `entry_end`. Evidence:
 `a_cut_archive_is_parsed_as_far_as_it_is_whole`, `a_cold_query_walks_to_its_table_once`.
+
+### D308 How an entry is compressed is the entry's to state, the header's method decoding nothing
+`ArchiveEntry::method` says it beside where the data is, `None` where there is none; `Archive::method` is what the
+header states, which `pgdt info` prints. A read takes both facts from the entry (`entry_source`). What a decode takes is
+one charge of the file's, carved before any entry is read, so it is the most any codec among the entries holding rows
+takes, and an archive holding none, a schema alone, is charged nothing. Why: `pg_restore` decodes a directory's file by
+the name it finds it under, never by the header (I118), so one archive's entries can be under several methods, or one
+its header does not name. Rejected: the header's method with exceptions listed beside it, every reader asking two
+places; a charge an entry, the arrangement being carved once. Code: `persisted/archive.rs`, `block_source.rs`.
+Evidence: `an_entry_is_decoded_by_its_own_method`, `the_decode_announced_is_the_widest_of_the_entries`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
