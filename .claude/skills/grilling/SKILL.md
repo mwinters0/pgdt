@@ -37,6 +37,13 @@ Finding _facts_ is your job, never the user's. When a frontier question needs a 
 
 The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed.
 
+**Once the frontier is empty, audit what the user was told, before committing**, where the session wrote or changed a spec; a stand-in's grilling (`/gm`) skips it, no one having been told. You remember saying what may never have arrived, so you are not the one to judge it, and neither is a fork.
+
+1. `python3 scripts/condensed.py --prose > <scratchpad>/prose.txt`, and a diff of the docs the session changed beside it.
+2. One fresh `general-purpose` agent gets the two files and nothing from you about what was agreed. It sorts each decision, default, tradeoff, scope line and rejected alternative the diff adds into: the user agreed; was told and did not object; was told something different; was never told. It quotes the spec's words, and the conversation's where there are any, and reports the last two groups alone. A paraphrase counts for what it says and no more.
+3. Check each finding against both files and drop the false ones.
+4. A finding is **substantial** if the user might have decided otherwise knowing it: a scope, a behaviour a person meets, a cost, a tradeoff, something told one way and written another. Put those to them as one last round, and commit after their answers. With none, commit without asking, and name the small ones in your closing message.
+
 **Once the frontier is empty, commit what the session recorded without asking.** Run the repo's consistency checks, then commit the docs you wrote and nothing else. The user's answers were the go-ahead, so a session never ends on "everything is done, should I commit?". If a skill invoked this one and has its own commit rule (`/dwal`'s step 6, `/repoint`'s review of its findings, "do not commit" under `/gm`), that rule governs instead. If the session ends with the frontier not empty, commit nothing, and say which decisions are open.
 
 Committing the record is not acting on it. Do not implement the plan until the user confirms you have reached a shared understanding.

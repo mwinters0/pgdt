@@ -95,6 +95,41 @@ class Hook(unittest.TestCase):
         self.assertTrue(any("scripts/condensed.py" in h and "--hook" in h for h in hooks), hooks)
 
 
+class Prose(unittest.TestCase):
+    def test_each_side_is_there_as_shown_and_no_tool_call_is(self):
+        question = {"question": "Which?", "options": [{"label": "A", "description": "the first"}]}
+        dialog = {"type": "tool_use", "id": "q", "name": "AskUserQuestion", "input": {"questions": [question]}}
+        answer = {"type": "tool_result", "tool_use_id": "q", "content": "Which? = A"}
+        shown = condensed.prose(
+            [
+                prompt("Thoughts?", origin={"kind": "human"}),
+                prompt("Base directory for this skill", isMeta=True),
+                prompt("<command-name>/clear</command-name>"),
+                *LOST,
+                RESULT,
+                *said("m4", dialog),
+                {"type": "user", "message": {"role": "user", "content": [answer]}},
+                prompt("<task-notification>done", origin={"kind": "task-notification"}),
+                *WHOLE,
+            ]
+        )
+        self.assertEqual(
+            shown.split("\n\n"),
+            [
+                "=== USER\nThoughts?",
+                "=== SESSION, shown to the user only as this paraphrase\nOption (b) is the one to use.",
+                "=== SESSION, in the question dialog\nWhich?\n- A: the first",
+                "=== USER, answering the dialog\nWhich? = A",
+                "=== SESSION\nDone.",
+            ],
+        )
+
+    def test_a_session_not_there_is_said(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(condensed.main(["--prose", "nowhere", "--transcripts", "/nowhere"]), 2)
+        self.assertIn("no transcript", err.getvalue())
+
+
 class Scan(unittest.TestCase):
     def verdict(self, **versions: tuple[int, int, int]) -> tuple[bool, str]:
         return condensed.verdict({v.replace("_", "."): condensed.Tally(*n) for v, n in versions.items()})

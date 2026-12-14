@@ -20,10 +20,16 @@ recent transcripts, a version of Claude Code at a time, how many messages that
 call a tool were paraphrased and how many kept a long text. It exits 1 where the
 newest version with enough of them shows neither, the hook then being blind.
 
+`--prose` prints what the user and the session said to each other, as the user
+was shown it, a paraphrase marked as one and a question put by the question
+dialog with its answer, every other tool call left out: what the grilling
+skill's audit holds a spec to.
+
 Usage:
 
     python3 scripts/condensed.py --hook < event.json
     python3 scripts/condensed.py --scan [--days 14] [--transcripts DIR]
+    python3 scripts/condensed.py --prose [SESSION]      # this session's by default
     cd scripts && uv run python -m unittest test_condensed
 """
 
@@ -31,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -161,6 +168,64 @@ def hook(stdin: str) -> dict | None:
     return {"decision": "block", "reason": REASON.format(shown=quoted)}
 
 
+def _asked(record: dict) -> dict[str, list[str]]:
+    """The question dialogs `record` opens, each its questions and options."""
+    content = _content(record)
+    found = {}
+    for block in content if isinstance(content, list) else []:
+        if block.get("type") == "tool_use" and block.get("name") == "AskUserQuestion":
+            found[block.get("id")] = [
+                "\n".join([q.get("question") or "", *(f"- {o.get('label')}: {o.get('description')}" for o in q.get("options") or [])])
+                for q in (block.get("input") or {}).get("questions") or []
+            ]
+    return found
+
+
+def _answered(record: dict, asked: set[str]) -> str:
+    """What the user answered a dialog of `asked`, where `record` holds it."""
+    content = _content(record)
+    said = []
+    for block in content if isinstance(content, list) else []:
+        if block.get("type") == "tool_result" and block.get("tool_use_id") in asked:
+            result = block.get("content")
+            parts = result if isinstance(result, list) else [{"text": result}]
+            said.extend(part.get("text") or "" for part in parts)
+    return "\n".join(said)
+
+
+def prose(transcript: Iterable[dict]) -> str:
+    """What each side said, in order, as the user was shown it."""
+    said: list[tuple[str, str]] = []
+    asked: set[str] = set()
+    transcript = list(transcript)
+    by_id: dict[str, list[dict]] = {}
+    for record in transcript:
+        if record.get("type") == "assistant" and isinstance(_content(record), list):
+            by_id.setdefault(record["message"].get("id"), []).append(record)
+    for record in transcript:
+        content = _content(record)
+        if is_prompt(record):
+            if (record.get("origin") or {}).get("kind", "human") != "human":
+                continue
+            words = content if isinstance(content, str) else "\n".join(b.get("text") or "" for b in content)
+            if not words.startswith(("<command-", "<local-command-")):
+                said.append(("USER", words))
+        elif record.get("type") == "user":
+            if answer := _answered(record, asked):
+                said.append(("USER, answering the dialog", answer))
+        elif written := by_id.pop((record.get("message") or {}).get("id"), []):
+            [message] = messages(written)
+            if message.text:
+                said.append(("SESSION", message.text))
+            elif shown := paraphrase(message):
+                said.append(("SESSION, shown to the user only as this paraphrase", shown))
+            for part in written:
+                for id, questions in _asked(part).items():
+                    asked.add(id)
+                    said.append(("SESSION, in the question dialog", "\n\n".join(questions)))
+    return "\n\n".join(f"=== {who}\n{words.strip()}" for who, words in said)
+
+
 @dataclass
 class Tally:
     calling: int = 0
@@ -227,11 +292,26 @@ def main(args: Sequence[str] | None = None) -> int:
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--hook", action="store_true", help="answer a Stop event on stdin")
     mode.add_argument("--scan", action="store_true", help="whether the trace is still there to be read; 1 where not")
+    mode.add_argument(
+        "--prose",
+        nargs="?",
+        const=os.environ.get("CLAUDE_CODE_SESSION_ID", ""),
+        metavar="SESSION",
+        help="what a session and its user said, as shown: an ID or a transcript's path, this session's by default",
+    )
     p.add_argument("--days", type=float, default=14, help="how far back --scan reads (default: 14)")
-    p.add_argument("--transcripts", type=Path, default=None, help="where --scan reads, this project's by default")
+    p.add_argument("--transcripts", type=Path, default=None, help="where transcripts are, this project's by default")
     parsed = p.parse_args(args)
+    directory = parsed.transcripts or transcripts_dir()
     if parsed.scan:
-        return scan(parsed.transcripts or transcripts_dir(), parsed.days)
+        return scan(directory, parsed.days)
+    if parsed.prose is not None:
+        path = Path(parsed.prose) if parsed.prose.endswith(".jsonl") else directory / f"{parsed.prose}.jsonl"
+        if not path.is_file():
+            print(f"condensed.py: no transcript at {path}", file=sys.stderr)
+            return 2
+        print(prose(records(path)))
+        return 0
     if answer := hook(sys.stdin.read()):
         print(json.dumps(answer))
     return 0
