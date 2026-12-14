@@ -472,7 +472,7 @@ fn collations_are_collected_per_database_in_ddl_order() {
     );
 }
 
-/// I58, I32: a database's collation is its own `CREATE DATABASE`'s, which a
+/// I58, I32: a database's collation and encoding are its own `CREATE DATABASE`'s, which a
 /// plain dump writes ahead of the `\connect` opening it — in the stretch of the
 /// database before, where `pg_dumpall` wrote one holding no data, which it is
 /// no part of. One `\connect`ed with none of its own states none, and a second
@@ -482,13 +482,27 @@ fn a_database_s_collation_is_the_one_it_is_created_with() {
     let libc = |locale: &str| {
         Some(DatabaseCollation { provider: LocaleProvider::Libc, locale: locale.to_string() })
     };
+    // Each database's encoding named for its locale, so that one database's of
+    // each shows the two come of one statement.
+    let encoding = |locale: &str| format!("{locale}'s encoding");
     let create = |name: &str, locale: &str| {
-        statement(SchemaStatement::Database { name: name.to_string(), collation: libc(locale) })
+        statement(SchemaStatement::Database {
+            name: name.to_string(),
+            collation: libc(locale),
+            encoding: Some(encoding(locale)),
+        })
     };
     let connect = |name: &str| span(SpanBody::Connect { database: name.to_string() });
     let collations = |spans: &[Span]| -> Vec<_> {
         let databases = dump_metadata_from_spans(spans).databases;
-        databases.into_iter().map(|db| (db.name.unwrap_or_default(), db.collation)).collect()
+        databases
+            .into_iter()
+            .map(|db| {
+                let locale = db.collation.as_ref().map(|collation| encoding(&collation.locale));
+                assert_eq!(db.encoding, locale, "{:?}", db.name);
+                (db.name.unwrap_or_default(), db.collation)
+            })
+            .collect()
     };
     let named = |name: &str, collation| (name.to_string(), collation);
 

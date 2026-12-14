@@ -540,8 +540,8 @@ Each table's data carries its compression's own checksum where `pg_dump` wrote
 one, as it does for gzip, and a read of the whole table is held to it. A read that
 stops early, as a `LIMIT` in `pgdt sql` does, is not.
 
-**An archive always names its database**, and the collation its text is ordered by, as
-a plain dump does only under `--create`
+**An archive always names its database**, the collation its text is ordered by and
+its encoding, as a plain dump does only under `--create`
 ([type handling](type-handling.md#text-ordering-is-bytewise-and-your-servers-may-not-be)).
 
 These are refused, each by name, the first two by `parse` and `query`, `info` saying only
@@ -825,14 +825,15 @@ exactly, its least and greatest value and its distinct values (up to 64, none
 longer than 256 bytes; past either, that group records no distinct values for
 the column). A text column keeps its least and greatest value by bytes whatever
 its collation; `query` reads them only under `C` or `POSIX`, the column's or the
-one the dump records for its database, where bytes are the
-server's order, and a DataFusion query, which compares text by bytes, reads
-them under any. A DataFusion query compares every column as the value it
+one the dump records for its database, and in no encoding it records that orders
+otherwise than UTF-8, where bytes are the server's order, and a DataFusion query,
+which compares text by bytes, reads them under any. A DataFusion query compares every column as the value it
 receives, which for some types is not PostgreSQL's order — an enum by its
 label's text, a bare `numeric` or an `inet` by its text, an `interval` by
 months, then days, then time — so those columns keep a second least and
 greatest value in that order; and a column `query` keeps none for — `jsonb` or a
-`character(n)` outside `C`, a type pgdt does not order — keeps one by bytes,
+`character(n)` where the server's order is not by bytes, a type pgdt does not order —
+keeps one by bytes,
 which only a DataFusion query reads.
 They are stored in the cache beside the rest of the index; `info --detail`
 sums them per table and column, and `info --json --detail` exports every group's (below), and

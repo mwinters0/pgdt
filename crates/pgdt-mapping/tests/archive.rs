@@ -135,10 +135,10 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
     assert_eq!(unplaced, 12, "each major's piped and cut archive");
 }
 
-/// `ddl` less what only an archive states of a database: its name and its
-/// collation.
+/// `ddl` less what only an archive states of a database: its name, its
+/// collation and its encoding.
 fn unnamed(ddl: &DatabaseMetadata) -> DatabaseMetadata {
-    DatabaseMetadata { name: None, collation: None, ..ddl.clone() }
+    DatabaseMetadata { name: None, collation: None, encoding: None, ..ddl.clone() }
 }
 
 /// **Each archive's map answers as its plain twin's does**: the schema, the
@@ -208,7 +208,7 @@ async fn every_archive_s_map_is_its_plain_twin_s() {
     assert!(blocks > 0);
 }
 
-/// **The name and the collation an archive states are `--create`'s**, whose
+/// **The name, the collation and the encoding an archive states are `--create`'s**, whose
 /// dump of the same load states all the archive's does.
 #[tokio::test]
 async fn an_archive_s_database_is_the_one_a_create_dump_states() {
@@ -218,6 +218,7 @@ async fn an_archive_s_database_is_the_one_a_create_dump_states() {
         let created = build_index(&source, &ScanOptions::default()).await.unwrap();
         let ddl = &index.metadata.as_ref().unwrap().databases[0];
         assert!(ddl.name.is_some() && ddl.collation.is_some(), "{version}");
+        assert!(ddl.encoding.is_some(), "{version}");
         assert_eq!(*ddl, created.metadata.as_ref().unwrap().databases[0], "{version}");
         assert_eq!(index.roles, created.roles, "{version}");
     }

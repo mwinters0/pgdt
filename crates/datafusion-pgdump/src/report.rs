@@ -5,9 +5,9 @@
 //! registration of the dump ([`PgDump::report`] for a table had alone), and each table's per-column findings and its columns'
 //! divergence from PostgreSQL in the semantics every scan asks for — or, for
 //! a table the catalog does not list, its [`RefusedTable`] — save the columns
-//! on their database's collation, which are one [`UncollatedColumns`] finding
-//! per collation and registration, after the rest. **What a
-//! scan's plan settled is reported when it is planned**, from `scan()`, to
+//! on their database's collation, or on `C` in its encoding, which are one
+//! [`UncollatedColumns`] finding per collation or encoding and registration,
+//! after the rest. **What a scan's plan settled is reported when it is planned**, from `scan()`, to
 //! that sink. Each but the uncollated columns is [`Located`]. A query raises nothing
 //! on the comparison channel here — a pushed filter is one the library answers
 //! as DataFusion does, so that channel is empty
@@ -145,8 +145,10 @@ impl Finding for RefusedTable {
 /// whose database's collation the dump does not record
 /// ([`ComparisonDivergence::UnknownCollation`]), or records alike
 /// ([`ComparisonDivergence::DatabaseCollation`]) — so a dump of two databases
-/// on two collations has two. [`crate::register_dump`] reports them for the
-/// dump, every catalog's tables in them, and [`crate::PgDump::table`] for its
+/// on two collations has two — or every column on `C` in a database whose
+/// encoding orders otherwise than UTF-8, the same sentence whatever put it there
+/// ([`ComparisonDivergence::DatabaseEncoding`]). [`crate::register_dump`] reports
+/// them for the dump, every catalog's tables in them, and [`crate::PgDump::table`] for its
 /// table — the factory's registration of a statement's table. None is reported
 /// where no column is one.
 ///
@@ -201,12 +203,14 @@ impl Uncollated {
         Self { subject: subject.to_string(), findings: Vec::new() }
     }
 
-    /// Count `note` under `table` if its column is on its database's
-    /// collation, saying whether it was.
+    /// Count `note` under `table` if what it says is of its database's
+    /// collation or encoding, saying whether it was.
     pub(crate) fn count(&mut self, table: &str, note: &ComparisonNote) -> bool {
         if !matches!(
             note.divergence,
-            ComparisonDivergence::UnknownCollation | ComparisonDivergence::DatabaseCollation(_)
+            ComparisonDivergence::UnknownCollation
+                | ComparisonDivergence::DatabaseCollation(_)
+                | ComparisonDivergence::DatabaseEncoding(_)
         ) {
             return false;
         }

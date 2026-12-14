@@ -32,6 +32,7 @@ fn resolving_a_block_against_a_database_the_metadata_lacks_refuses() {
         server_version: None,
         pg_dump_version: None,
         collation: None,
+        encoding: None,
         extensions: Vec::new(),
         types: Vec::new(),
         collations: Vec::new(),

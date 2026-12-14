@@ -171,9 +171,10 @@ pub(crate) fn fold_schema<'a>(
             // One naming another database is a later invocation's, whose
             // `\connect` follows it: `pg_dumpall` writes the next database's
             // into the stretch of one holding no data.
-            SchemaStatement::Database { name, collation } => {
+            SchemaStatement::Database { name, collation, encoding } => {
                 if db.name.as_deref() == Some(name) {
                     db.collation = collation.clone();
+                    db.encoding = encoding.clone();
                 }
             }
             SchemaStatement::Table { name, definition } => {

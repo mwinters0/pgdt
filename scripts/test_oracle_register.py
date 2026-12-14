@@ -29,7 +29,7 @@ import comparison_oracle as co
 import oracle_register as orr
 
 #: The arms the collation dimension adds, for the tests that assert on them as
-#: a set. Three of them are exempt from needing a case, so nothing here may assume
+#: a set. Four of them are exempt from needing a case, so nothing here may assume
 #: every key has an entry in `cases_by_arm`.
 COLLATION_KEYS = [arm.key for arm in orr.COLLATION_ARMS]
 
@@ -39,9 +39,18 @@ COLLATION_KEYS = [arm.key for arm in orr.COLLATION_ARMS]
 #: bound, not in `comparison_for` itself — and one built-in arm that branches on
 #: the column's collation where the other does not.
 REGISTER_RS = """
-fn on_database_collation(database: Option<&DatabaseCollation>) -> ComparisonPlan {
-    if database.is_some_and(database_is_bytewise) {
-        return ComparisonPlan::agrees(CompareKind::Text);
+fn on_c(encoding: Option<&str>) -> ComparisonPlan {
+    match encoding {
+        Some(encoding) if !encoding_orders_as_utf8(encoding) => {
+            ComparisonPlan::text_diverging(ComparisonDivergence::DatabaseEncoding)
+        }
+        _ => ComparisonPlan::agrees(CompareKind::Text),
+    }
+}
+
+fn on_database_collation(collations: Collations<'_>) -> ComparisonPlan {
+    if collations.database.is_some_and(database_is_bytewise) {
+        return on_c(collations.encoding);
     }
     ComparisonPlan::text_diverging(ComparisonDivergence::UnknownCollation)
 }
@@ -53,8 +62,8 @@ fn collated_text(
 ) -> ComparisonPlan {
     let Some(reference) = collation else {
         return match type_default {
-            TypeCollation::Bytewise => ComparisonPlan::agrees(CompareKind::Text),
-            TypeCollation::Database => on_database_collation(collations.database),
+            TypeCollation::Bytewise => on_c(collations.encoding),
+            TypeCollation::Database => on_database_collation(collations),
         };
     };
     if states_non_deterministic(reference, collations.declared) {
@@ -63,7 +72,7 @@ fn collated_text(
         );
     }
     if collation_is_bytewise(reference) {
-        return ComparisonPlan::agrees(CompareKind::Text);
+        return on_c(collations.encoding);
     }
     ComparisonPlan::text_diverging(ComparisonDivergence::NonBytewiseCollation)
 }
@@ -448,6 +457,7 @@ class Reconciling(unittest.TestCase):
             [
                 "collation/database-bytewise",
                 "collation/database-other",
+                "collation/encoding",
                 "collation/non-deterministic",
             ],
         )

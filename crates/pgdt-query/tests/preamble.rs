@@ -764,7 +764,7 @@ async fn concatenated_create_dumps_yield_two_named_databases_each_fully_parsed()
     }
 }
 
-/// I32, I114: a real `--create` dump states its database's collation at every
+/// I32, I114: a real `--create` dump states its database's collation and encoding at every
 /// major, `pg_dumpall` each database's it creates — not `postgres`' or
 /// `template1`'s, which it only enters, unless `--clean` has it create them —
 /// and an ordinary dump none. Each is the fixture server's, as the line states it.
@@ -794,7 +794,9 @@ async fn a_database_s_collation_is_read_wherever_its_dump_creates_it() {
                     locale: "en_US.utf8".to_string(),
                 };
                 assert_eq!(db.collation.as_ref(), Some(&expected), "{}", path.display());
+                assert_eq!(db.encoding.as_deref(), Some("UTF8"), "{}", path.display());
             }
+            assert!(rest.iter().all(|db| db.encoding.is_none()), "{}", path.display());
             let names: Vec<_> = rest.iter().map(|db| db.name.as_deref()).collect();
             assert_eq!(names, unstated, "{}", path.display());
         }

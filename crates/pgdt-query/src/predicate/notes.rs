@@ -85,6 +85,12 @@ impl ComparisonNote {
                  PostgreSQL neither orders nor compares it byte for byte — two values spelled \
                  differently can be equal to the server"
             }
+            ComparisonDivergence::DatabaseEncoding(encoding) => {
+                return Some(Cow::Owned(format!(
+                    "over this dump's UTF-8, where PostgreSQL compares the bytes of the \
+                     database's encoding, which this dump records as `{encoding}`"
+                )));
+            }
             ComparisonDivergence::UnmodelledType => {
                 "this build models no comparison for the column's declared type — the four \
                  ordering operators are refused on it, and PostgreSQL's own equality for such a \
@@ -103,6 +109,7 @@ impl ComparisonNote {
                  when padded to the column's width (`'abc'` misses `abc  ` in a character(5))"
             }
             ComparisonDivergence::JsonbStringCollation(_)
+            | ComparisonDivergence::JsonbStringEncoding(_)
             | ComparisonDivergence::LabelText
             | ComparisonDivergence::IntervalFields
             | ComparisonDivergence::NestedOrder
@@ -156,6 +163,12 @@ impl Finding for ComparisonNote {
                  which this dump records as {}",
                 database_collation(stated)
             ),
+            ComparisonDivergence::JsonbStringEncoding(encoding) => format!(
+                "{subject} is compared structurally, but every string value and object key inside \
+                 it is compared over this dump's UTF-8, where PostgreSQL compares the bytes of the \
+                 database's encoding, a key's length in them first, and this dump records that \
+                 encoding as `{encoding}`"
+            ),
             ComparisonDivergence::LabelText => format!(
                 "{subject} is compared by its labels' text, as DataFusion compares the emitted \
                  dictionary, where PostgreSQL orders an enum's labels as its type declares them"
@@ -181,6 +194,7 @@ impl Finding for ComparisonNote {
             | ComparisonDivergence::DatabaseCollation(_)
             | ComparisonDivergence::NonBytewiseCollation
             | ComparisonDivergence::NonDeterministicCollation
+            | ComparisonDivergence::DatabaseEncoding(_)
             | ComparisonDivergence::UnmodelledType
             | ComparisonDivergence::ValueAsText
             | ComparisonDivergence::PaddedText => unreachable!("a bytewise sentence is above"),

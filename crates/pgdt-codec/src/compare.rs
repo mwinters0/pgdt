@@ -33,12 +33,20 @@ pub struct Collations<'a> {
     /// The database's own collation, `None` where the dump does not state it
     /// (I32).
     pub database: Option<&'a DatabaseCollation>,
+    /// The database's encoding, the bytes of which a column on `C` is ordered
+    /// by, whether `C` is its own or its database's (I43); `None` where the dump
+    /// does not state it.
+    pub encoding: Option<&'a str>,
 }
 
 impl<'a> Collations<'a> {
     /// What the dump states for `database`'s columns.
     pub fn of(database: &'a DatabaseMetadata) -> Self {
-        Self { declared: &database.collations, database: database.collation.as_ref() }
+        Self {
+            declared: &database.collations,
+            database: database.collation.as_ref(),
+            encoding: database.encoding.as_deref(),
+        }
     }
 }
 
@@ -195,7 +203,8 @@ pub enum CompareKind {
     /// keys included, is ordered by `varstr_cmp` under `DEFAULT_COLLATION_OID`
     /// (I41) — the database's collation — so the column carries
     /// [`ComparisonDivergence::JsonbStringCollation`] unless the dump states
-    /// that one is bytewise.
+    /// that one is bytewise, and there [`ComparisonDivergence::JsonbStringEncoding`]
+    /// where its encoding orders otherwise than the dump's UTF-8.
     Jsonb,
     /// `interval` under Arrow's order of `Interval(MonthDayNano)`: months,
     /// then days, then the time part, each compared alone, so `30 days` is
@@ -315,17 +324,21 @@ pub(crate) mod divergence {
     /// What a position of `kind` diverges in under
     /// [`ComparisonSemantics::DataFusion`](super::ComparisonSemantics::DataFusion),
     /// given the register's own `divergence` for it:
-    /// [`CompareKind::datafusion_divergence`], then the register's, but for
-    /// `jsonb`'s string collation, the whole value being compared as text there.
+    /// [`CompareKind::datafusion_divergence`], then the register's, but for what
+    /// `jsonb`'s strings diverge in, the whole value being compared as text there.
     pub fn datafusion_position_divergences(
         kind: &CompareKind,
         divergence: Option<ComparisonDivergence>,
     ) -> Vec<ComparisonDivergence> {
         kind.datafusion_divergence()
             .into_iter()
-            .chain(
-                divergence.filter(|d| !matches!(d, ComparisonDivergence::JsonbStringCollation(_))),
-            )
+            .chain(divergence.filter(|d| {
+                !matches!(
+                    d,
+                    ComparisonDivergence::JsonbStringCollation(_)
+                        | ComparisonDivergence::JsonbStringEncoding(_)
+                )
+            }))
             .collect()
     }
 }
@@ -341,8 +354,9 @@ pub enum ComparisonDivergence {
     /// no `=`, no order and no operator class for it, so bytewise offers
     /// *more* than the server does rather than less. Every other type the
     /// register holds as text carries a comparison of its own, and a
-    /// collatable one either agrees or carries one of the four collation
-    /// variants below; a type it does not model is [`Self::UnmodelledType`].
+    /// collatable one either agrees or carries one of the variants
+    /// below that a collation or an encoding makes; a type it does not model is
+    /// [`Self::UnmodelledType`].
     AsText,
     /// A collatable text column whose collation the file does not state: it
     /// carries no `COLLATE` clause and its type's default collation is the
@@ -383,6 +397,12 @@ pub enum ComparisonDivergence {
     /// Deficiency `KD7` reaches one operator further here; its detail is at
     /// the marker on [`Self::NonBytewiseCollation`].
     NonDeterministicCollation,
+    /// A collatable column on `C`, its own or its database's, in a database whose
+    /// encoding, named here as its `CREATE DATABASE` names it, does not order as
+    /// UTF-8 does (I43): the server compares the bytes of that encoding and this
+    /// build the dump's UTF-8. Only where the collation itself agrees, another's
+    /// divergence saying enough.
+    DatabaseEncoding(Arc<str>),
     /// A `jsonb` column, whose *structure* is compared exactly and whose
     /// string leaves and object keys are not: `compareJsonbScalarValue` orders
     /// every one of them by `varstr_cmp` under `DEFAULT_COLLATION_OID` (I41),
@@ -391,6 +411,10 @@ pub enum ComparisonDivergence {
     /// because the column states nothing and could not: `jsonb` is not
     /// collatable.
     JsonbStringCollation(Option<Arc<DatabaseCollation>>),
+    /// [`Self::DatabaseEncoding`] of a `jsonb`'s strings, its database on `C`.
+    /// An object's keys are stored by their length in bytes before their order
+    /// (I41), so `LATIN1`, which orders text as UTF-8 does, is one here.
+    JsonbStringEncoding(Arc<str>),
     /// A column whose declared type is not nested and has no comparison in
     /// this register at all — `box`, `money`, `xml`, a user-defined base type,
     /// each of which resolves to text as `UnknownType` or `OpaqueBaseType`. An ordering operator is *refused* on such a
@@ -488,10 +512,11 @@ impl ComparisonDivergence {
     /// **Determinism decides it for the collation variants**: a
     /// *deterministic* collation makes `varstr_cmp` return zero exactly when
     /// the bytes are equal, so `texteq`/`bpchareq` are byte comparisons
-    /// whatever that collation otherwise orders, leaving four of the five
-    /// divergences of *order* alone. [`Self::NonDeterministicCollation`] is
-    /// the one a dump states outright (I42); the other six `true` answers are
-    /// not about a collation at all.
+    /// whatever that collation otherwise orders, leaving its divergences of
+    /// *order* alone but [`Self::NonDeterministicCollation`], the one a dump
+    /// states outright (I42). An encoding's are of order alone too, a character
+    /// being the same bytes wherever it is written but in `EUC_TW` and `EUC_JP`
+    /// (`KD238`). The other `true` answers are about neither.
     ///
     /// There is no `affects_ordering` beside this: every variant does.
     pub fn affects_equality(&self) -> bool {
@@ -504,7 +529,9 @@ impl ComparisonDivergence {
             Self::UnknownCollation
             | Self::DatabaseCollation(_)
             | Self::NonBytewiseCollation
-            | Self::JsonbStringCollation(_) => false,
+            | Self::DatabaseEncoding(_)
+            | Self::JsonbStringCollation(_)
+            | Self::JsonbStringEncoding(_) => false,
             // A label is unique, and a NULL equals a NULL on both sides.
             Self::LabelText | Self::NestedOrder => false,
             // Under text, a literal matches only the emitted text: a spelling
@@ -526,7 +553,7 @@ impl ComparisonDivergence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TypeCollation {
     /// `pg_type.typcollation = C` — `name`'s. A bare column of such a type is
-    /// bytewise on every server.
+    /// bytewise on every server, over its database's encoding.
     Bytewise,
     /// `pg_type.typcollation = default` — `text`, `varchar`, `bpchar`. A bare
     /// column of such a type is on the database's collation, which the file
@@ -1046,13 +1073,6 @@ fn collation_is_bytewise(reference: &str, collations: &[CollationDef]) -> bool {
 /// Whether a database's collation orders bytewise by its name: `C` and `POSIX`, libc's
 /// or the built-in provider's (I43), and no ICU one, whatever its
 /// locale is called (I114; `docs/design/decisions.md`, "D301").
-///
-/// Deficiency register: `deficiency: KD238` — bytewise is over the database's
-/// encoding, and the bytes compared here are the dump's UTF-8. A dump taken
-/// with `-E UTF8` from a database in an encoding that does not order by code
-/// point, WIN1251's or EUC_JP's, is said to agree on `C`, its database's or a
-/// column's, and `<`/`>` answer another row set unannounced. A dump that
-/// creates its database states the `ENCODING`, which nothing reads.
 fn database_is_bytewise(collation: &DatabaseCollation) -> bool {
     match collation.provider {
         LocaleProvider::Libc | LocaleProvider::Builtin => {
@@ -1062,19 +1082,62 @@ fn database_is_bytewise(collation: &DatabaseCollation) -> bool {
     }
 }
 
+/// Whether a database in the encoding named `encoding` orders `kind`'s text on
+/// `C` as the dump's UTF-8 orders (I43). The name is matched as the server's
+/// `pg_char_to_encoding` matches one, on its letters and digits alone, and one
+/// this build does not know is none that does.
+fn encoding_orders_as_utf8(encoding: &str, kind: &CompareKind) -> bool {
+    let mut name: String = encoding.chars().filter(char::is_ascii_alphanumeric).collect();
+    name.make_ascii_lowercase();
+    match name.as_str() {
+        "utf8" | "unicode" | "sqlascii" => true,
+        // A byte to a character, where a `jsonb` stores its keys by their length.
+        "latin1" | "iso88591" => !matches!(kind, CompareKind::Jsonb),
+        _ => false,
+    }
+}
+
+/// The comparison `kind` over text on `C`, which orders the bytes of the
+/// database's `encoding`: the server's own unless the dump states one whose
+/// bytes order otherwise than its UTF-8 (`docs/design/decisions.md`, "D301").
+///
+/// Deficiency register: `deficiency: KD238` — a dump that does not state its
+/// database's encoding, as an ordinary plain one does not, is taken to be in it,
+/// its `client_encoding` the database's unless `-E` or `PGCLIENTENCODING` named
+/// another. So one taken with `-E UTF8` from a database in WIN1251 is said to
+/// agree on `C`, and `<`/`>` answer another row set unannounced. And an encoding
+/// stated as `EUC_TW` or `EUC_JP`, which write some characters two ways, is warned
+/// of under `<`/`>` alone, though `=` tells the two apart on the server and the
+/// dump does not (I43): announcing it would reach every `=` there, and drop its
+/// dictionaries, for a column that must hold both. **(a) deliberate tradeoff** —
+/// warning where none is stated would leave no `C` column of an ordinary dump
+/// exact, nor with bounds.
+fn on_c(kind: CompareKind, encoding: Option<&str>) -> ComparisonPlan {
+    match encoding {
+        Some(encoding) if !encoding_orders_as_utf8(encoding, &kind) => {
+            let divergence = match kind {
+                CompareKind::Jsonb => ComparisonDivergence::JsonbStringEncoding(encoding.into()),
+                _ => ComparisonDivergence::DatabaseEncoding(encoding.into()),
+            };
+            ComparisonPlan::diverging(kind, divergence)
+        }
+        _ => ComparisonPlan::agrees(kind),
+    }
+}
+
 /// The comparison `kind` over text on the *database's* collation, where
-/// bytewise is `kind`'s order of it: the server's own where the dump states one
-/// that orders so, and otherwise short of it by what `divergence` says of the
-/// collation stated, or of none.
+/// bytewise is `kind`'s order of it: [`on_c`]'s where the dump states one
+/// that orders so, and otherwise short of the server's by what `divergence` says
+/// of the collation stated, or of none.
 pub(crate) fn on_database_collation(
     kind: CompareKind,
-    database: Option<&DatabaseCollation>,
+    collations: Collations<'_>,
     divergence: impl FnOnce(Option<Arc<DatabaseCollation>>) -> ComparisonDivergence,
 ) -> ComparisonPlan {
-    if database.is_some_and(database_is_bytewise) {
-        return ComparisonPlan::agrees(kind);
+    if collations.database.is_some_and(database_is_bytewise) {
+        return on_c(kind, collations.encoding);
     }
-    ComparisonPlan::diverging(kind, divergence(database.cloned().map(Arc::new)))
+    ComparisonPlan::diverging(kind, divergence(collations.database.cloned().map(Arc::new)))
 }
 
 /// The comparison for a collatable type, given its bytewise comparison
@@ -1093,9 +1156,9 @@ pub(crate) fn collated_text(
 ) -> ComparisonPlan {
     let Some(reference) = collation else {
         return match type_default {
-            TypeCollation::Bytewise => ComparisonPlan::agrees(kind),
+            TypeCollation::Bytewise => on_c(kind, collations.encoding),
             TypeCollation::Database => {
-                on_database_collation(kind, collations.database, |stated| match stated {
+                on_database_collation(kind, collations, |stated| match stated {
                     Some(stated) => ComparisonDivergence::DatabaseCollation(stated),
                     None => ComparisonDivergence::UnknownCollation,
                 })
@@ -1112,7 +1175,7 @@ pub(crate) fn collated_text(
         return ComparisonPlan::diverging(kind, ComparisonDivergence::NonDeterministicCollation);
     }
     if collation_is_bytewise(reference, collations.declared) {
-        return ComparisonPlan::agrees(kind);
+        return on_c(kind, collations.encoding);
     }
     ComparisonPlan::diverging(kind, ComparisonDivergence::NonBytewiseCollation)
 }

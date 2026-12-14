@@ -3022,7 +3022,7 @@ Verified in the v13.23, v14.24, v15.19, v16.15, v17.11 and v18.6 worktrees.
 
 **Scope limit.** Ordering only, and of the bytes in the **database's encoding**: the
 UTF-8 of a dump taken with `-E UTF8` from a database in another orders as that
-database does only where the encoding orders by code point (`KD238`), which of the
+database does only where the encoding orders by code point, which of the
 server's encodings `UTF8`, `LATIN1` and `SQL_ASCII` alone do, the last converting
 nothing. Through v16's own conversions, every other one holds characters
 the two order oppositely: WIN1251's `ё` is below `а` and UTF-8's above it.
@@ -3033,7 +3033,8 @@ under `UTF8`. Two encodings also write one character two ways, which the convers
 makes one: `EUC_TW` 5,864 of them, its first plane in two bytes or four, and `EUC_JP`
 22, so `=` tells apart there what the dump does not. **Only a `CREATE DATABASE` states
 the encoding** (`ENCODING = '…'`, I114), `SET client_encoding` being the client's: the
-database's own unless `-E` or `PGCLIENTENCODING` named another.
+database's own unless `-E` or `PGCLIENTENCODING` named another, which is what a dump
+not stating it is taken for (`KD238`).
 
 `ctype_is_c` is a separate flag and the builtin
 provider's three locales differ precisely there, so nothing here licenses a
@@ -3058,7 +3059,8 @@ dump carries (I32, I42). The register reaches the verdict from the collation's
 **Relied on by.** The comparison register's *Agrees* verdict for `COLLATE "C"`,
 `COLLATE "POSIX"` and a bare `name` column
 ([`decisions.md`](decisions.md), "D40"), and for text and a `jsonb`'s strings on
-a database's collation stated as either ([`decisions.md`](decisions.md), "D301"); and
+a database's collation stated as either ([`decisions.md`](decisions.md), "D301"); the
+scope limit, in the same entry's `DatabaseEncoding` and `JsonbStringEncoding`; and
 I37's "a bare `name` column is bytewise on every server", which asserts this
 without proving it. The roadmap's Future item "Collation-aware comparison"
 names this set as the half that needs no environment.
@@ -6926,9 +6928,14 @@ It prints `OWNER TO`, `_becomeOwner`, `_selectOutputSchema`,
 ## I114 — A `CREATE DATABASE` states its provider and the locale that provider orders by, beside one that orders nothing
 
 **Claim.** `dumpDatabase` writes one line, `CREATE DATABASE <name> WITH TEMPLATE =
-template0`, then options each ` <KEY> = <value>`, and from them alone the collation
-every text of the database's default is ordered by is read:
+template0`, then options each ` <KEY> = <value>`, and from them alone are read the
+collation every text of the database's default is ordered by and the encoding whose
+bytes `C` orders (I43):
 
+- `ENCODING = '…'` at every major: the database's, by `pg_encoding_to_char`'s name for
+  it, the first option after the template, and under `--binary-upgrade` after `OID` and
+  `STRATEGY`. A hand-written one may be any alias, its letters and digits alone matched
+  and in any case (`pg_char_to_encoding`), or the encoding's number.
 - `LOCALE_PROVIDER = libc`, `icu` (both from v15) or `builtin` (from v17), bare; none
   on v13 and v14, whose databases are all libc's.
 - `LOCALE = '…'` where the database's `LC_COLLATE` and `LC_CTYPE` are alike, else
@@ -6970,7 +6977,7 @@ above stand for the rest.
 (source).
 
 **Relied on by:** `pgdt-dump`'s `ddl/database.rs`, and `pgdt-codec`'s
-`database_is_bytewise` and `ComparisonDivergence::DatabaseCollation`
+`database_is_bytewise`, `encoding_orders_as_utf8` and the divergences naming either
 ([`decisions.md`](decisions.md), "D301"), and the exemptions of `dumpDatabase`'s
 options in `scripts/emitter_register.py`.
 

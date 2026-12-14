@@ -1173,6 +1173,7 @@ READS: tuple[Read | Clause, ...] = (
     *_clauses(
         _DDL,
         ("CREATE DATABASE",),
+        "encoding",
         "locale_provider",
         "lc_collate",
         "icu_locale",

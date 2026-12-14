@@ -43,25 +43,27 @@ the functions [`ANCHORS`] names beside them:
   `CREATE TYPE` list (I10's multirange companion arrives there). Those three,
   and the two range arms, are named here rather than parsed, and the parse asserts the anchors they
   hang off so a rewrite is a reported problem rather than a silent pass.
-* `collated_text` -- **six more arms, on a second dimension.** A collatable
+* `collated_text` -- **seven more arms, on a second dimension.** A collatable
   built-in's answer depends on the column's `COLLATE` clause as well as its
-  declared type, so one match arm carries six answers: a clause the dump
+  declared type, so one match arm carries seven answers: a clause the dump
   declares non-deterministic diverges under equality too, an explicit
   `C`/`POSIX` clause agrees, an explicit clause that is not bytewise diverges,
   and no clause at all falls back to the type's own default -- which, where that
   is the database's collation, agrees under one the dump states as `C`/`POSIX`,
   diverges under another it states, and is unknown where it states none
-  (`on_database_collation`). Joining on the
-  declared type alone collapses those to one, and a seventh could be added with
+  (`on_database_collation`); and what would agree diverges where the dump states
+  an encoding for its database that does not order as UTF-8 (`on_c`). Joining on
+  the declared type alone collapses those to one, and an eighth could be added with
   nothing behind it. Which built-in arms branch is read from the source too --
   an arm whose body calls `collated_text` is one -- so `character` stops
   counting the moment its arm starts consulting a clause, and starts counting
   the moment it does.
 
-**Three of those six carry an exemption, and an exemption names where the
+**Four of those seven carry an exemption, and an exemption names where the
 evidence is.** The oracle asks the server what it answers under a collation, and
 whether a dump states the database's is a fact about the dump, so no case can
-reach the two arms it decides. No oracle case can reach `collation/non-deterministic`: a
+reach the two arms it decides. Its database is in UTF-8, so none reaches the
+encoding's. No oracle case can reach `collation/non-deterministic`: a
 non-deterministic collation is ICU-only (I42) and an ICU case would import a
 `collversion` that moves with the base image, which is the drift this oracle
 excludes ICU to avoid. That reason is why the *oracle* cannot cover the arm; it
@@ -231,6 +233,29 @@ COLLATION_ARMS = (
         for key in ("collation/database-bytewise", "collation/database-other")
     ),
     Arm(
+        "collation/encoding",
+        "on_c",
+        "collation",
+        unoracled=(
+            "the oracle's database is in UTF-8, and this arm is a database in an "
+            "encoding that does not order as it does (I43)"
+        ),
+        evidence=(
+            Evidence(
+                "crates/pgdt-codec/src/compare/tests.rs",
+                "fn the_database_s_stated_encoding_judges_text_on_c(",
+            ),
+            Evidence(
+                "crates/pgdt-codec/src/compare/tests.rs",
+                "fn an_encoding_judged_to_diverge_is_one_whose_server_answers_otherwise(",
+            ),
+            Evidence(
+                "crates/pgdt-query/tests/pruning.rs",
+                "fn a_stated_database_collation_decides_what_postgres_semantics_prunes(",
+            ),
+        ),
+    ),
+    Arm(
         "collation/non-deterministic",
         "collated_text",
         "collation",
@@ -295,9 +320,14 @@ ANCHORS = {
             "on_database_collation(",
             "states_non_deterministic(",
             "collation_is_bytewise(",
+            "on_c(",
         ),
     ),
-    "on_database_collation": ("fn on_database_collation(", ("database_is_bytewise",)),
+    "on_database_collation": (
+        "fn on_database_collation(",
+        ("database_is_bytewise", "on_c("),
+    ),
+    "on_c": ("fn on_c(", ("encoding_orders_as_utf8(",)),
 }
 
 #: The one match guard this check understands. An arm carrying any other guard

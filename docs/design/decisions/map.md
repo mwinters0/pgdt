@@ -67,9 +67,9 @@ segment is not a database (I9). The model keeps the dump's text (D74): a declare
 verbatim, `None` meaning no clause it reads (I37); a name in one spelling, both sides of a lookup compared in it (I29);
 `INHERITS` parents, `OF` type and a partition's bound as text (I86). Of what the DDL implies it keeps only `NOT NULL` (a
 column's, whether inherited, and a domain's), whether a column is generated, which `CHECK`s a table or domain declares,
-an enum's label completeness, a collation's `deterministic` (I42), a database's collation (D301) and a base type's
-`typdelim`, `,` unstated (I22). Rejected: a name's parts dequoted (`"a.b".c` is `a."b.c"`); references flattened in at
-the fold, which a later `ADD COLUMN` misses.
+an enum's label completeness, a collation's `deterministic` (I42), a database's collation and encoding (D301) and a base
+type's `typdelim`, `,` unstated (I22). Rejected: a name's parts dequoted (`"a.b".c` is `a."b.c"`); references flattened
+in at the fold, which a later `ADD COLUMN` misses.
 
 ### D133 TimescaleDB's catalog rows are recorded as text on their own blocks, on the leader's loop, at every level
 A `_timescaledb_catalog` block a conclusion reads keeps its rows as unescaped text (a field not UTF-8 as escaped) on its
@@ -135,16 +135,16 @@ enum, a table of contents then dressed as spans and `\connect`s to be folded; th
 or testing each statement's section, which an `ACL` or a `COMMENT` does not state (I107). Code:
 `persisted/statement.rs`, `ddl/metadata.rs`. Evidence: `the_fold_stops_at_the_cut_off_its_caller_states`.
 
-### D301 A database's collation is its provider's option in its `CREATE DATABASE`, folded as a statement and judged by name
-`DatabaseCollation` holds the provider and the locale it orders by, so nothing past the grammar meets the `LC_COLLATE` an
-ICU database states and is not ordered by (I114). A plain dump writes the statement ahead of the `\connect` opening its
-database, so the walk hands the fold the last of that name before it; an archive's `DATABASE` entry needs no walk. The
-register reads it for text with no clause and a `jsonb`'s strings: exact under `C` and `POSIX` (I43), else a divergence
-carrying it. Rejected: a kind of span beside `\connect`, which an archive lacks; the options kept as words, the codec
-then choosing by provider; every locale of the built-in provider read as bytewise, which it is (I43): a column's clause
-naming one is judged by name too, and `KD7`'s Future item widens both at once. Code: `ddl/database.rs`,
-`database_is_bytewise`. Evidence: `a_database_s_collation_is_the_one_it_is_created_with`,
-`the_database_s_stated_collation_judges_every_position_on_it`.
+### D301 A database's collation and encoding are its `CREATE DATABASE`'s options, folded as a statement and judged by name
+`DatabaseCollation` holds the provider and the locale it orders by, so nothing past the grammar meets the `LC_COLLATE`
+an ICU database states and is not ordered by (I114). The statement precedes a plain dump's `\connect`, so the walk hands
+the fold the last of its name before it. Text with no clause and a `jsonb`'s strings are exact under `C` and `POSIX`,
+else diverge. `C` orders the encoding's bytes (I43), a field of its own, met by a column's `C` too: one not ordering as
+UTF-8, or not known, diverges, and none stated is the dump's (`KD238`). Rejected: a kind of span, which an archive
+lacks; the options kept as words; the built-in provider's every locale read as bytewise, which it is: a clause is judged
+by name too, `KD7`'s Future item widening both; `client_encoding` read too, sparing a WIN1251 dump, all ASCII where
+read, a warning. Code: `ddl/database.rs`, `on_database_collation`, `on_c`. Evidence:
+`the_database_s_stated_collation_judges_every_position_on_it`, `the_database_s_stated_encoding_judges_text_on_c`.
 
 ### D302 A block the map lists and no pass has read is a type of its own, read as a pass maps one before any back-fill
 `UnreadBlock` holds a block's header and where it starts; its end, its rows and its record are a read's to find. It is a

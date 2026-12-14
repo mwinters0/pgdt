@@ -41,6 +41,12 @@ pub struct DatabaseMetadata {
     /// DATABASE`'s, so `None` for a dump holding none of it, a plain one taken
     /// without `--create` (I32).
     pub collation: Option<DatabaseCollation>,
+    /// The database's own encoding, as its `CREATE DATABASE` names it (`UTF8`,
+    /// `WIN1251`; I114) — `None` where `collation` is for want of that statement,
+    /// or its options name none. `C` orders the bytes of this one (I43), the
+    /// database's `C` or a column's; the dump is written in its `client_encoding`,
+    /// which `-E` may make another.
+    pub encoding: Option<String>,
     pub extensions: Vec<Extension>,
     pub types: Vec<TypeDef>,
     /// The `CREATE COLLATION` statements this database's preamble declared,

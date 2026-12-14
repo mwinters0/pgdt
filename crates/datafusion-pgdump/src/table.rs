@@ -64,7 +64,7 @@ impl PgDumpTable {
     /// spells either. Built, its findings
     /// go to `reporting`: how each column resolved, and how each column's
     /// comparison in DataFusion's semantics diverges from PostgreSQL's, bar
-    /// the columns on their database's collation, which are counted into
+    /// the columns on their database's collation or encoding, which are counted into
     /// `uncollated` for the registration to report together.
     pub(crate) fn build(
         dump: Arc<PgDump>,
@@ -139,8 +139,8 @@ impl PgDump {
     /// then on**, each about `subject`, the name SQL reaches the table by:
     /// how each column resolved, how each column's comparison in DataFusion's
     /// semantics diverges from PostgreSQL's, the columns on their database's
-    /// collation last, as one [`UncollatedColumns`](crate::UncollatedColumns) finding; then what the
-    /// memory budget declined and what statistics let a scan skip, settled
+    /// collation or encoding last, one
+    /// [`UncollatedColumns`](crate::UncollatedColumns) finding for each; then what the memory budget declined and what statistics let a scan skip, settled
     /// when the scan is planned, one quoting a budget wrapped in a
     /// [`BudgetedPlanNote`].
     pub fn table(

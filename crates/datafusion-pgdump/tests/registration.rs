@@ -729,8 +729,8 @@ async fn a_registration_s_uncollated_columns_are_one_finding() {
 /// **A dump of databases on several collations reports one finding for each**,
 /// naming it: those stated alike together, whatever database they are in, the
 /// columns of a database whose collation the dump does not state apart from
-/// them, and none for a database on `C`, whose text DataFusion compares as the
-/// server does.
+/// them, one for a database on `C` in an encoding that does not order as UTF-8,
+/// and none for another on `C`, whose text DataFusion compares as the server does.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_registration_reports_its_columns_by_the_collation_their_database_is_on() {
     let dir = tempfile::tempdir().unwrap();
@@ -743,6 +743,7 @@ async fn a_registration_reports_its_columns_by_the_collation_their_database_is_o
         ("plain", Some("LOCALE = 'C'")),
         ("two", Some("LOCALE_PROVIDER = icu LOCALE = 'C' ICU_LOCALE = 'en-US'")),
         ("three", Some("LOCALE_PROVIDER = libc LOCALE = 'en_US.utf8'")),
+        ("four", Some("ENCODING = 'WIN1251' LOCALE = 'C'")),
         ("postgres", None),
     ] {
         if let Some(locale) = locale {
@@ -767,6 +768,7 @@ async fn a_registration_reports_its_columns_by_the_collation_their_database_is_o
     let expected = [
         (columns(&["one", "three"]), "this dump records as `en_US.utf8`"),
         (columns(&["two"]), "this dump records as the ICU locale `en-US`"),
+        (columns(&["four"]), "encoding, which this dump records as `WIN1251`"),
         (columns(&["postgres"]), "this dump does not record"),
     ];
     assert_eq!(found.len(), expected.len(), "{found:#?}");

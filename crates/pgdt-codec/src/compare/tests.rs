@@ -170,7 +170,13 @@ fn a_column_is_bounded_in_each_semantics_whose_order_is_exact() {
         read(&ComparisonPlan::agrees(CompareKind::Text { length: None, varying: false })),
         ([text(), None], Some(P), Some(P))
     );
-    for divergence in [AsText, UnknownCollation, NonBytewiseCollation, NonDeterministicCollation] {
+    for divergence in [
+        AsText,
+        UnknownCollation,
+        NonBytewiseCollation,
+        NonDeterministicCollation,
+        DatabaseEncoding("WIN1251".into()),
+    ] {
         let plan = ComparisonPlan::diverging(
             CompareKind::Text { length: None, varying: false },
             divergence.clone(),
@@ -181,6 +187,7 @@ fn a_column_is_bounded_in_each_semantics_whose_order_is_exact() {
         (CompareKind::PaddedText { length: None }, UnknownCollation),
         (CompareKind::PaddedText { length: None }, NonBytewiseCollation),
         (CompareKind::Jsonb, JsonbStringCollation(None)),
+        (CompareKind::Jsonb, JsonbStringEncoding("LATIN1".into())),
     ] {
         let plan = ComparisonPlan::diverging(kind.clone(), divergence);
         assert_eq!(read(&plan), ([text(), None], None, Some(P)), "{kind:?}");
@@ -538,8 +545,13 @@ fn only_the_non_deterministic_collation_reaches_equality() {
     for divergence in [D::AsText, D::UnmodelledType, D::NonDeterministicCollation] {
         assert!(divergence.affects_equality(), "{divergence:?}");
     }
-    for divergence in [D::UnknownCollation, D::NonBytewiseCollation, D::JsonbStringCollation(None)]
-    {
+    for divergence in [
+        D::UnknownCollation,
+        D::NonBytewiseCollation,
+        D::JsonbStringCollation(None),
+        D::DatabaseEncoding("WIN1251".into()),
+        D::JsonbStringEncoding("LATIN1".into()),
+    ] {
         assert!(!divergence.affects_equality(), "{divergence:?}");
     }
 }
@@ -1173,7 +1185,7 @@ fn the_database_s_stated_collation_judges_every_position_on_it() {
     ];
     let divergences =
         |declared: &str, clause: Option<&str>, database: Option<&DatabaseCollation>| {
-            let collations = Collations { declared: &[], database };
+            let collations = Collations { database, ..Collations::default() };
             match comparison_for(declared, clause, &types, collations) {
                 ComparisonPlan::Compared { divergence, .. } => divergence.into_iter().collect(),
                 ComparisonPlan::Nested(tree) => {
@@ -1235,4 +1247,118 @@ fn the_database_s_stated_collation_judges_every_position_on_it() {
         divergences("jsonb", None, None),
         [ComparisonDivergence::JsonbStringCollation(None)]
     );
+}
+
+/// **Text on `C` is exact only over an encoding whose bytes order as UTF-8's
+/// do** (I43): `UTF8`, `SQL_ASCII` and, but for a `jsonb`, whose keys are stored
+/// by their length, `LATIN1`, under each name the server takes for one. Under any
+/// other stated, one not known included, it diverges by the encoding, of order
+/// alone, wherever `C` comes from — the database, a clause, `name`'s default — at
+/// any position. Another collation's divergence stands as it was, and an
+/// encoding not stated moves nothing (`KD238`).
+#[test]
+fn the_database_s_stated_encoding_judges_text_on_c() {
+    use ComparisonDivergence as D;
+    let c = DatabaseCollation { provider: LocaleProvider::Libc, locale: "C".to_string() };
+    let icu = DatabaseCollation { provider: LocaleProvider::Icu, locale: "und".to_string() };
+    let types = [ty("public.dom", TypeKind::domain("text"))];
+    let divergences = |declared: &str, clause: Option<&str>, database, encoding| {
+        let collations = Collations { declared: &[], database, encoding };
+        match comparison_for(declared, clause, &types, collations) {
+            ComparisonPlan::Compared { divergence, .. } => divergence.into_iter().collect(),
+            ComparisonPlan::Nested(tree) => {
+                tree.divergences().into_iter().map(|(_, _, d)| d).collect::<Vec<_>>()
+            }
+            other => panic!("{declared}: {other:?}"),
+        }
+    };
+    let clause = Some(r#"pg_catalog."C""#);
+    for (encoding, text, jsonb) in [
+        (None, true, true),
+        (Some("UTF8"), true, true),
+        (Some("utf-8"), true, true),
+        (Some("unicode"), true, true),
+        (Some("SQL_ASCII"), true, true),
+        (Some("LATIN1"), true, false),
+        (Some("ISO-8859-1"), true, false),
+        (Some("LATIN9"), false, false),
+        (Some("ISO_8859_5"), false, false),
+        (Some("WIN1251"), false, false),
+        (Some("EUC_JP"), false, false),
+        (Some("no such"), false, false),
+        (Some(""), false, false),
+    ] {
+        let named = || encoding.unwrap_or_default().into();
+        let of = |exact: bool, d: D| if exact { vec![] } else { vec![d] };
+        for declared in ["text", "character varying(3)", "character(3)", "public.dom", "text[]"] {
+            for (clause, database) in [(None, Some(&c)), (clause, None), (clause, Some(&icu))] {
+                assert_eq!(
+                    divergences(declared, clause, database, encoding),
+                    of(text, D::DatabaseEncoding(named())),
+                    "{declared} {clause:?} {database:?} {encoding:?}"
+                );
+            }
+        }
+        for database in [None, Some(&c), Some(&icu)] {
+            let expected = of(text, D::DatabaseEncoding(named()));
+            assert_eq!(divergences("name", None, database, encoding), expected, "{encoding:?}");
+        }
+        for declared in ["jsonb", "jsonb[]"] {
+            assert_eq!(
+                divergences(declared, None, Some(&c), encoding),
+                of(jsonb, D::JsonbStringEncoding(named())),
+                "{declared} {encoding:?}"
+            );
+        }
+        // Where `C` is not said to agree, the collation alone is announced.
+        assert_eq!(divergences("text", None, None, encoding), [D::UnknownCollation]);
+        assert_eq!(
+            divergences("text", None, Some(&icu), encoding),
+            [D::DatabaseCollation(Arc::new(icu.clone()))]
+        );
+        assert_eq!(divergences("jsonb", None, None, encoding), [D::JsonbStringCollation(None)]);
+        assert_eq!(divergences("bytea", None, Some(&c), encoding), []);
+    }
+}
+
+/// I43: two answers v16 gave over databases on `C`, each in another encoding,
+/// that the dump's UTF-8 answers otherwise — and each of a column judged to diverge
+/// there, while the same pair under `UTF8` is answered as that server answers it.
+#[test]
+fn an_encoding_judged_to_diverge_is_one_whose_server_answers_otherwise() {
+    let c = DatabaseCollation { provider: LocaleProvider::Libc, locale: "C".to_string() };
+    let (left, right) = (r#"{"é":1,"ab":0}"#, r#"{"ac":1,"b":0}"#);
+    for (declared, encoding, left, right, less) in [
+        ("text", "WIN1251", "ё", "а", true),
+        ("text", "UTF8", "ё", "а", false),
+        ("jsonb", "LATIN1", left, right, false),
+        ("jsonb", "UTF8", left, right, true),
+    ] {
+        let collations =
+            Collations { database: Some(&c), encoding: Some(encoding), ..Collations::default() };
+        let ComparisonPlan::Compared { kind, divergence } =
+            comparison_for(declared, None, &[], collations)
+        else {
+            panic!("{declared}")
+        };
+        let key = |text| crate::internal::order_key(&kind, text).unwrap();
+        let ours = crate::internal::compare_keys(&key(left), &key(right)).is_lt();
+        assert_eq!(ours == less, divergence.is_none(), "{declared} under {encoding}");
+    }
+}
+
+/// DataFusion compares the text it is emitted, so a `jsonb`'s strings add
+/// nothing to say there, where a text column's encoding does.
+#[test]
+fn datafusion_s_semantics_drops_what_a_jsonb_s_strings_diverge_in() {
+    use ComparisonDivergence as D;
+    let text = CompareKind::Text { length: None, varying: false };
+    let win = || Some(D::DatabaseEncoding("WIN1251".into()));
+    assert_eq!(datafusion_position_divergences(&text, win()), [win().unwrap()]);
+    for strings in [D::JsonbStringCollation(None), D::JsonbStringEncoding("WIN1251".into())] {
+        assert_eq!(
+            datafusion_position_divergences(&CompareKind::Jsonb, Some(strings)),
+            [D::ValueAsText]
+        );
+    }
 }

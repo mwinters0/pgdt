@@ -358,14 +358,11 @@ pub(crate) fn builtin_scalar(
         // `jsonb` has a full order and this implements it structurally (I41).
         // The string leaves go through the database's own collation, so the
         // plan agrees about the shape and, unless the file states one that is
-        // bytewise (I32), announces the residue.
+        // bytewise (I32) over an encoding ordering as UTF-8 does (I43), announces
+        // the residue.
         "jsonb" => (
             Utf8View,
-            on_database_collation(
-                K::Jsonb,
-                collations.database,
-                ComparisonDivergence::JsonbStringCollation,
-            ),
+            on_database_collation(K::Jsonb, collations, ComparisonDivergence::JsonbStringCollation),
         ),
         // `network_cmp_internal`'s order for the two address types, and the
         // plain byte order for the two MAC types (I40). `cidr` differs from

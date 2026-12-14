@@ -791,12 +791,12 @@ than reading as a phase nobody has sliced.
   polled only between calls. **(c) unowned**; promoted by a caller whose drop
   must return sooner than a block. Detail: `crates/pgdt-xz-seek/src/pool.rs`.
 
-- **KD238** — text on `C` is compared over the dump's UTF-8 where the server
-  compares the bytes of its database's encoding, so a dump taken with `-E
-  UTF8` from a database whose encoding does not order by code point answers
-  another row set under `<`/`>` than the register says (I43), unannounced.
-  **(b) owned by `M395`**. Detail:
-  `crates/pgdt-codec/src/compare.rs`.
+- **KD238** — text on `C` in a dump that does not state its database's
+  encoding is said to agree, though one taken with `-E UTF8` from a database
+  whose encoding orders otherwise (I43) answers another row set under `<`/`>`,
+  and under `=` one from `EUC_TW` or `EUC_JP`, stated or not. **(a) deliberate
+  tradeoff** — warning there would leave no `C` column of an ordinary plain
+  dump exact, nor with bounds. Detail: `crates/pgdt-codec/src/compare.rs`.
 
 - **KD239** — a user's collation the dump names and does not define, as
   `pg_dump -t` leaves one, and a whole dump an extension's, may be

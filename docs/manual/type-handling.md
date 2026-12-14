@@ -303,7 +303,7 @@ and DataFusion compares it as text, `10000-01-01` below `9999-12-31`
 by the column's *collation* — so the two agree exactly where that collation is
 `C` or `POSIX`, and can differ anywhere else. The bytes are the dump's UTF-8, so even
 there a database in another encoding, dumped with `-E UTF8`, can order its text
-otherwise, and nothing warns of it.
+otherwise: see below.
 
 On an `en_US.utf8` database — the usual default on a glibc server — `A` sorts
 *after* `a`, `a` sorts before `B`, and `é` sorts between `e` and `f`. Bytewise,
@@ -328,6 +328,16 @@ its type's own default, so:
 
 A database whose text ICU orders is warned about whatever its `LC_COLLATE` says,
 since PostgreSQL does not order by that one there.
+
+**Those exact answers are for a database in `UTF8`, `LATIN1` or `SQL_ASCII`**,
+whose text `C` orders as it does the dump's UTF-8. Every other encoding holds
+characters it orders the other way round — `ё` is below `а` in `WIN1251` and above
+it in UTF-8 — so where the dump records one, as it does wherever it records the
+database's collation, each column above that would say nothing is warned about
+instead, naming the encoding; the rows are right all the same where its text is
+ASCII. A dump that does not record its database's encoding is taken to be written
+in it, which it is unless `-E` or `PGCLIENTENCODING` said otherwise, and where one
+did, nothing warns of it.
 
 A range type over text states its collation the same way, as its `CREATE TYPE`'s
 `collation` parameter, and its bounds are judged by it.
@@ -355,12 +365,19 @@ pgdt query --source created.sql --table public.people --filter 'name<B'
 # warning: `name` (text) is compared bytewise: the column declares no COLLATE
 # clause, so its collation is the database's, which this dump records as
 # `en_US.utf8`, and PostgreSQL orders it by that collation
+
+pgdt query --source win1251.sql --table public.people --filter 'name<B'
+# warning: `name` (text) is compared bytewise: over this dump's UTF-8, where
+# PostgreSQL compares the bytes of the database's encoding, which this dump
+# records as `WIN1251`
 ```
 
 **`=` and `!=` on that same column say nothing, and are exact.** A collation
 that calls two different strings different — which is every libc collation, and
 every ICU one unless it was created otherwise — makes equality a byte
-comparison on the server whatever else it orders. The warning is about the
+comparison on the server whatever else it orders, and a character is the same bytes
+wherever its encoding writes it, but for a few in `EUC_TW` and `EUC_JP`, which
+write them two ways. The warning is about the
 *order*, and it is raised per filter term, not per column — so a query that
 asks `name<B` and `name=alpha` warns once.
 
@@ -456,7 +473,9 @@ PostgreSQL orders every string *inside* a `jsonb` document — values and object
 keys alike — by the database's collation. pgdt compares those bytewise, exactly
 as it does a bare `text` column, and unless the dump records that collation as
 `C` or `POSIX` says so once on stderr — for an *ordering* filter. `=` and `!=` on a `jsonb`
-column are exact, for the same reason they are on a text one. A document with
+column are exact, for the same reason they are on a text one. The encoding counts
+here too, and `LATIN1` with the rest: PostgreSQL orders an object's keys by how many
+bytes they take in it before their text. A document with
 no strings in it, or one whose comparison is settled before a string is
 reached, is unaffected either way.
 

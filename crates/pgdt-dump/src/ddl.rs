@@ -40,7 +40,7 @@ mod syntax;
 mod table;
 mod types;
 
-use self::database::parse_create_database;
+use self::database::{CreateDatabase, parse_create_database};
 pub use self::metadata::dump_metadata_from_spans;
 pub(crate) use self::metadata::{Stated, fold_schema};
 pub(crate) use self::refs::{extract_statement_cross_refs, insert_role, insert_tablespace};
@@ -120,8 +120,9 @@ fn classify_create(stmt: &str) -> Option<SchemaStatement> {
             .map(|collation| SchemaStatement::Collation { collation });
     }
     if let Some(rest) = strip_kw(trimmed, "CREATE DATABASE") {
-        return parse_create_database(rest)
-            .map(|(name, collation)| SchemaStatement::Database { name, collation });
+        return parse_create_database(rest).map(|CreateDatabase { name, collation, encoding }| {
+            SchemaStatement::Database { name, collation, encoding }
+        });
     }
     None
 }

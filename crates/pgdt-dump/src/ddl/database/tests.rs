@@ -2,13 +2,18 @@ use pgdt_model::{DatabaseCollation, LocaleProvider, SchemaStatement};
 
 use crate::ddl::classify;
 
-fn parse(stmt: &str) -> (String, Option<(LocaleProvider, String)>) {
+fn database(stmt: &str) -> (String, Option<DatabaseCollation>, Option<String>) {
     match classify(stmt) {
-        Some(SchemaStatement::Database { name, collation }) => {
-            (name, collation.map(|DatabaseCollation { provider, locale }| (provider, locale)))
+        Some(SchemaStatement::Database { name, collation, encoding }) => {
+            (name, collation, encoding)
         }
         other => panic!("{stmt}: expected a database, got {other:?}"),
     }
+}
+
+fn parse(stmt: &str) -> (String, Option<(LocaleProvider, String)>) {
+    let (name, collation, _) = database(stmt);
+    (name, collation.map(|DatabaseCollation { provider, locale }| (provider, locale)))
 }
 
 /// I114: every form `dumpDatabase` writes, as `pg_dump` 13 to 18 wrote them
@@ -77,5 +82,31 @@ fn a_hand_written_database_is_read_as_the_server_reads_it() {
         ),
     ] {
         assert_eq!(parse(stmt), (name.to_string(), collation), "{stmt}");
+    }
+}
+
+/// I114: the encoding is the statement's `ENCODING`, the name verbatim, whatever
+/// the provider and beside a collation not known; the template's, so unsaid,
+/// where the statement leaves it out.
+#[test]
+fn a_database_s_encoding_is_the_one_its_statement_names() {
+    for (options, encoding) in [
+        // As `pg_dump` v14 and v16 wrote it.
+        ("WITH TEMPLATE = template0 ENCODING = 'WIN1251' LOCALE = 'C'", Some("WIN1251")),
+        (
+            "WITH TEMPLATE = template0 ENCODING = 'SQL_ASCII' LOCALE_PROVIDER = libc LOCALE = 'C'",
+            Some("SQL_ASCII"),
+        ),
+        ("LOCALE_PROVIDER = windows ENCODING 'EUC_JP'", Some("EUC_JP")),
+        ("encoding = 'utf-8'", Some("utf-8")),
+        ("ENCODING LATIN1", Some("latin1")),
+        ("ENCODING = 6", Some("6")),
+        ("ENCODING = DEFAULT LOCALE = 'C'", None),
+        ("LOCALE = 'C'", None),
+        ("", None),
+    ] {
+        let stmt = format!("CREATE DATABASE app {options};");
+        let (name, _, stated) = database(&stmt);
+        assert_eq!((name.as_str(), stated.as_deref()), ("app", encoding), "{stmt}");
     }
 }

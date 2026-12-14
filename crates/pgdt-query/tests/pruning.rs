@@ -841,11 +841,11 @@ async fn collated_text_prunes_by_its_bytewise_bounds_in_datafusion_semantics_alo
 }
 
 /// **A column on its database's collation is ordered as PostgreSQL orders it
-/// where the dump states that one is `C`**: text, `character(n)` and the strings
+/// where the dump states that one is `C`, in UTF-8**: text, `character(n)` and the strings
 /// of a `jsonb` are then pruned under PostgreSQL's semantics and announce
-/// nothing. The same rows under another stated collation are pruned by nothing
-/// and announce it by name, once, and either answers as an unpruned read does
-/// (I32, I114). DataFusion's semantics, comparing the text, prunes under both.
+/// nothing. The same rows under another stated collation, or another encoding, are
+/// pruned by nothing and announce it by name, once, and each answers as an unpruned
+/// read does (I32, I43, I114). DataFusion's semantics, comparing the text, prunes under both.
 #[tokio::test]
 async fn a_stated_database_collation_decides_what_postgres_semantics_prunes() {
     let mut rows = String::new();
@@ -858,12 +858,17 @@ async fn a_stated_database_collation_decides_what_postgres_semantics_prunes() {
         ));
     }
     let columns = [("v", "a"), ("c", "a"), ("s", "\"a\""), ("o", "{\"a\": 0}")];
-    for (locale, bytewise) in [("C", true), ("en_US.utf8", false)] {
+    for (encoding, locale, named) in [
+        ("UTF8", "C", None),
+        ("UTF8", "en_US.utf8", Some("en_US.utf8")),
+        ("WIN1251", "C", Some("WIN1251")),
+    ] {
+        let bytewise = named.is_none();
         let dir = tempfile::tempdir().unwrap();
         let dump = dir.path().join("created.sql");
         let text = format!(
-            "CREATE DATABASE app WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_PROVIDER = \
-             libc LOCALE = '{locale}';\n\\connect app\nCREATE TABLE public.t (v text, c \
+            "CREATE DATABASE app WITH TEMPLATE = template0 ENCODING = '{encoding}' \
+             LOCALE_PROVIDER = libc LOCALE = '{locale}';\n\\connect app\nCREATE TABLE public.t (v text, c \
              character(5), s jsonb, o jsonb);\nCOPY public.t (v, c, s, o) FROM \
              stdin;\n{rows}\\.\n"
         );
@@ -879,7 +884,7 @@ async fn a_stated_database_collation_decides_what_postgres_semantics_prunes() {
                         ..options
                     })
                 };
-                let what = format!("{locale}, {column}, {semantics:?}");
+                let what = format!("{encoding}, {locale}, {column}, {semantics:?}");
                 let (kept, notes, (_, comparison), _) =
                     answer(&dump, &cache, "public.t", query(true)).await.unwrap();
                 let (unpruned, ..) = answer(&dump, &cache, "public.t", query(false)).await.unwrap();
@@ -891,7 +896,10 @@ async fn a_stated_database_collation_decides_what_postgres_semantics_prunes() {
                 if postgres {
                     let said: Vec<String> = comparison.iter().map(Finding::message).collect();
                     assert_eq!(said.len(), usize::from(!bytewise), "{what}: {said:?}");
-                    let names = |m: &String| m.contains("this dump records as `en_US.utf8`");
+                    let names = |m: &String| {
+                        let named = format!("as `{}`", named.unwrap());
+                        m.contains("this dump records") && m.contains(&named)
+                    };
                     assert!(said.iter().all(names), "{what}: {said:?}");
                 }
             }

@@ -1,14 +1,23 @@
-//! `CREATE DATABASE`: the database's name and the collation its options give
-//! it, taken from them as the server's `createdb` takes it.
+//! `CREATE DATABASE`: the database's name and the collation and encoding its
+//! options give it, taken from them as the server's `createdb` takes them.
 
 use super::syntax::string_literal_prefix;
 use crate::lex::strip_kw;
 use pgdt_core::internal::Cursor;
 use pgdt_model::{DatabaseCollation, LocaleProvider};
 
-/// `CREATE DATABASE <name> [WITH] [<option> [=] <value>]…;`, as the name and
-/// its collation — `None` where no option names a locale for the provider, which
-/// `pg_dump` always writes, or the options name a provider this build does not know.
+/// A `CREATE DATABASE`'s name and what its options give the database, each
+/// `None` where none does, which a `pg_dump` one never leaves out.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct CreateDatabase {
+    pub(super) name: String,
+    /// `None` too where the options name a provider this build does not know.
+    pub(super) collation: Option<DatabaseCollation>,
+    /// The encoding's name, verbatim.
+    pub(super) encoding: Option<String>,
+}
+
+/// `CREATE DATABASE <name> [WITH] [<option> [=] <value>]…;`.
 ///
 /// **Which option names the locale is the provider's** (I114;
 /// `docs/design/decisions.md`, "D301"): `LC_COLLATE` for
@@ -16,7 +25,7 @@ use pgdt_model::{DatabaseCollation, LocaleProvider};
 /// falling back to `LOCALE`, which sets them all. A statement naming no provider
 /// is read as libc's: `pg_dump` writes the clause from v15, the first major
 /// with another.
-pub(super) fn parse_create_database(rest: &str) -> Option<(String, Option<DatabaseCollation>)> {
+pub(super) fn parse_create_database(rest: &str) -> Option<CreateDatabase> {
     let mut cur = Cursor::new(rest.as_bytes());
     let name = cur.parse_ident()?;
     let options = options(&rest[cur.pos()..]);
@@ -38,7 +47,7 @@ pub(super) fn parse_create_database(rest: &str) -> Option<(String, Option<Databa
         let locale = own.or_else(|| stated(&options, "locale"))?;
         Some(DatabaseCollation { provider, locale })
     });
-    Some((name, collation))
+    Some(CreateDatabase { name, collation, encoding: stated(&options, "encoding") })
 }
 
 /// What `options` gives the option `name`, where it is given a value.
@@ -61,7 +70,7 @@ fn options(rest: &str) -> Vec<(String, Option<String>)> {
         };
         let after = after.trim_start();
         let after = after.strip_prefix('=').unwrap_or(after).trim_start();
-        // A number's sign, which no locale's value has.
+        // A number's sign, which no value read here has.
         let after = after.strip_prefix(['-', '+']).unwrap_or(after);
         let value = string_literal_prefix(after)
             .map(|(value, after)| (Some(value), after))

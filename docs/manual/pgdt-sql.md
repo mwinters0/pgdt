@@ -148,7 +148,8 @@ warning: types.sql: 14 column(s) in 6 table(s) are each compared bytewise: the c
 The last line stands for every column on its database's collation; a dump that
 records it, as one taken with `--create` does, names it there, or leaves the line
 out where it is `C` or `POSIX`, and one of several databases has a line for each
-other collation they are on.
+other collation they are on. A database it records in an encoding that does not
+order as UTF-8 has a line of its own for the columns on `C`.
 
 Two kinds of column line. A column that came back as text says why. A column
 whose **comparison in SQL is not PostgreSQL's** says how it differs: that is every

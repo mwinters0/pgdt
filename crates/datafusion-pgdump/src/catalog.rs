@@ -41,8 +41,9 @@ pub const UNQUALIFIED_SCHEMA: &str = "public";
 /// `catalog.schema.table`, and is kept to hear each scan's plan notes under
 /// that name; a table whose plan refuses is not listed, and is one
 /// [`RefusedTable`] finding instead. Every table's columns on their database's
-/// collation are one finding for each such collation not bytewise, last, naming the dump
-/// by its origin ([`UncollatedColumns`](crate::UncollatedColumns)).
+/// collation are one finding for each such collation not bytewise, and those on
+/// `C` one for each encoding not ordering as UTF-8, last, naming the dump by its
+/// origin ([`UncollatedColumns`](crate::UncollatedColumns)).
 pub fn register_dump(
     ctx: &SessionContext,
     name: Option<&str>,

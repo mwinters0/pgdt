@@ -197,7 +197,7 @@ are `docs/process.md`, "The decision register".
 - **D298** A position is an offset and the archive entry it counts in, one type the errors, the ledger and a block's identity hold
 - **D299** A block is read through its own source, resolved in one place, and its positions come from its address
 - **D300** A statement the schema is folded from is a type apart from what tiles a file, and the fold is told its cut-off
-- **D301** A database's collation is its provider's option in its `CREATE DATABASE`, folded as a statement and judged by name
+- **D301** A database's collation and encoding are its `CREATE DATABASE`'s options, folded as a statement and judged by name
 - **D302** A block the map lists and no pass has read is a type of its own, read as a pass maps one before any back-fill
 - **D303** An archive's map is built whole at its open from its table of contents, its data listed and not read
 - **D304** An archive's entry is read start to finish through a source de-framing the file's, a cold query its table's alone

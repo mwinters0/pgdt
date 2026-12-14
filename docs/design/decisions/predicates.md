@@ -49,8 +49,8 @@ cross-plan answers unspecified; arrow-cast in the codec (D74); the caller passin
 query's) and per column from `Table::divergences` in a query's semantics — DataFusion's variants there alone, as
 DataFusion's `ORDER BY` reaches a column no term names. See I45, `KD7`, `KD10`. A provider registration folds its
 columns on their database's collation into one `UncollatedColumns` finding per collation stated that is not bytewise
-(D301), or none stated. Rejected: the front end folding them, re-reading the
-provider's sentences to recover a table and a reason.
+(D301), or none stated, and those on `C` per encoding not ordering as UTF-8. Rejected: the front end folding them,
+re-reading the provider's sentences to recover a table and a reason.
 
 ### D60 `--where` is a second flag and the tokenizer defines the refusal set
 `refuse_where_structure` refuses a `--filter` term tokenizing to anything but one leaf, an empty one `parse_filter`'s,

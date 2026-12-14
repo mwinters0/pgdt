@@ -19,11 +19,13 @@ use super::catalog::{CollationDef, DatabaseCollation, TableDef, TableReference, 
 pub enum SchemaStatement {
     /// A `CREATE DATABASE`, which a plain dump holds under `--create` and a
     /// `pg_dumpall` writes for each database it creates (I32): read for the
-    /// collation it gives the database, `None` where its options name none or a
-    /// provider this build does not know.
+    /// collation and the encoding it gives the database, each `None` where its
+    /// options name none, a collation's where they name a provider this build does
+    /// not know.
     Database {
         name: String,
         collation: Option<DatabaseCollation>,
+        encoding: Option<String>,
     },
     Table {
         name: String,
