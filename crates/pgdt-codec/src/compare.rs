@@ -1052,8 +1052,7 @@ fn collation_is_bytewise(reference: &str, collations: &[CollationDef]) -> bool {
 /// with `-E UTF8` from a database in an encoding that does not order by code
 /// point, WIN1251's or EUC_JP's, is said to agree on `C`, its database's or a
 /// column's, and `<`/`>` answer another row set unannounced. A dump that
-/// creates its database states the `ENCODING`, which nothing reads. **(c)
-/// unowned**; promoted by such a dump in hand.
+/// creates its database states the `ENCODING`, which nothing reads.
 fn database_is_bytewise(collation: &DatabaseCollation) -> bool {
     match collation.provider {
         LocaleProvider::Libc | LocaleProvider::Builtin => {
@@ -1135,8 +1134,7 @@ pub(crate) fn collated_text(
 /// Deficiency register: `deficiency: KD239` — a user's collation the dump names
 /// and does not define, as `pg_dump -t` leaves it, may be non-deterministic,
 /// and is judged [`ComparisonDivergence::NonBytewiseCollation`], whose `=` is
-/// said to agree. **(c) unowned**; promoted by a partial dump of a table on a
-/// non-deterministic collation.
+/// said to agree.
 fn states_non_deterministic(reference: &str, collations: &[CollationDef]) -> bool {
     let Some((schema, name)) = collation_parts(reference) else { return false };
     collations.iter().any(|declared| {

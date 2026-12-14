@@ -795,13 +795,13 @@ than reading as a phase nobody has sliced.
   compares the bytes of its database's encoding, so a dump taken with `-E
   UTF8` from a database whose encoding does not order by code point answers
   another row set under `<`/`>` than the register says (I43), unannounced.
-  **(c) unowned**; promoted by such a dump in hand. Detail:
+  **(b) owned by `M395`**. Detail:
   `crates/pgdt-codec/src/compare.rs`.
 
 - **KD239** — a user's collation the dump names and does not define, as
-  `pg_dump -t` leaves one, may be non-deterministic, yet `=` over it is said to
-  agree (I42). **(c) unowned**; promoted by a partial dump of a table on such
-  a collation. Detail: `crates/pgdt-codec/src/compare.rs`.
+  `pg_dump -t` leaves one, and a whole dump an extension's, may be
+  non-deterministic, yet `=` over it is said to agree (I42). **(b) owned by
+  `M396`**. Detail: `crates/pgdt-codec/src/compare.rs`.
 
 - **KD240** — `pgdt sql` over an archive a cold `query` alone has read prints an
   `error:` line for each table still unread, nearly every one, before its

@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M394 are spent**, and nothing at or below `M394` is reused; those the
+**M1–M396 are spent**, and nothing at or below `M396` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -76,3 +76,5 @@ table as a work queue.
 |---|---|---|---|---|
 | M393 | | `row_density.py select` reads a table's `columns` from its declaration, where it takes the declaration itself for them and fails on every document `pgdt` writes; `density` names a block's database off its span, where it looks for it on the block; each held by a document of `pgdt`'s shape | | [2026-12-12](history/2026-12-12.md), "Repoint at `281aa3e7`" |
 | M394 | | Two messages say what is so: a changed source's refusal says nothing more is saved, an earlier save of the run standing, and `check.py` says no run of these checks, not none of the tree, where a run of another list exists | | [2026-12-12](history/2026-12-12.md), "Repoint at `281aa3e7`" |
+| M395 | | A `CREATE DATABASE`'s `ENCODING` is read and judges text on `C`: exact under `UTF8`, `SQL_ASCII` and, but for `jsonb`, `LATIN1`, else a `DatabaseEncoding` divergence of order (D301 amended; `KD238` narrowed to a dump stating none, stance (a); `CACHE_FORMAT_VERSION` bumped) | | [2026-12-14](history/2026-12-14.md), "`KD238` and `KD239` grilled: two verdicts that claim too much" |
+| M396 | | A collation the dump names outside `pg_catalog` and does not define is an `UndefinedCollation` divergence, announced under `=` too (`KD239` struck; `CACHE_FORMAT_VERSION` bumped) | | [2026-12-14](history/2026-12-14.md), "`KD238` and `KD239` grilled: two verdicts that claim too much" |

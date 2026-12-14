@@ -2915,8 +2915,11 @@ agreement without naming the value, so an image bump is a regeneration and a
 
 **Consequence.** Equality's divergence is knowable per column wherever the
 collation is user-defined and the dump says `deterministic = false`, and
-a database's collation is never one (I114); one a partial dump names and does
-not define is unknown (`KD239`). For ordering, the clause names the collation but not the order,
+a database's collation is never one (I114); one the dump names and does not define is
+unknown (`KD239`): `-t` leaves its definition out, `-n` where it is in another schema, and a
+whole dump where it is an extension's member (`selectDumpableObject`, `checkExtensionMembership`),
+each seen on v16. `pg_catalog`'s are never defined and are deterministic, every one
+`initdb` creates. For ordering, the clause names the collation but not the order,
 so a comparison per named collation would agree with *a* server rather than
 with the server — which keeps `KD7`'s fix conditional on a provider version
 rather than absolute.
@@ -3019,8 +3022,20 @@ Verified in the v13.23, v14.24, v15.19, v16.15, v17.11 and v18.6 worktrees.
 
 **Scope limit.** Ordering only, and of the bytes in the **database's encoding**: the
 UTF-8 of a dump taken with `-E UTF8` from a database in another orders as that
-database does only where the encoding orders by code point, which WIN1251 does not
-(`KD238`). `ctype_is_c` is a separate flag and the builtin
+database does only where the encoding orders by code point (`KD238`), which of the
+server's encodings `UTF8`, `LATIN1` and `SQL_ASCII` alone do, the last converting
+nothing. Through v16's own conversions, every other one holds characters
+the two order oppositely: WIN1251's `ё` is below `а` and UTF-8's above it.
+`MULE_INTERNAL` has no conversion to UTF-8, so no such dump. A `jsonb` object's keys
+are stored by their length in bytes first (I41), so `LATIN1`, one byte to a character,
+walks them in another order: `{"é":1,"ab":0} < {"ac":1,"b":0}` is false there and true
+under `UTF8`. Two encodings also write one character two ways, which the conversion
+makes one: `EUC_TW` 5,864 of them, its first plane in two bytes or four, and `EUC_JP`
+22, so `=` tells apart there what the dump does not. **Only a `CREATE DATABASE` states
+the encoding** (`ENCODING = '…'`, I114), `SET client_encoding` being the client's: the
+database's own unless `-E` or `PGCLIENTENCODING` named another.
+
+`ctype_is_c` is a separate flag and the builtin
 provider's three locales differ precisely there, so nothing here licenses a
 claim about `upper`/`lower`/`initcap` or pattern matching. It says nothing
 about *equality* either, which for a deterministic collation never consults the
