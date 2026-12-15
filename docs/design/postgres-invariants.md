@@ -7229,7 +7229,8 @@ size is eleven octal digits and a space, or from 8 GiB a byte of 0x80 and eleven
 (`scripts/test_directory_archive.py`, `test_i119_…`).
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A tar is an archive that states no place".
+"A tar is an archive that states no place"; [`decisions.md`](decisions.md), "D314", a member found by its header and
+its size, and a tar ending in its zeros taken for one whose large objects are whole.
 
 **Re-verify.**
 
@@ -7275,7 +7276,8 @@ to find the first entry's data.
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A tar is an archive that states no place".
+"A tar is an archive that states no place"; [`decisions.md`](decisions.md), "D314", the headers taken, a member named
+otherwise passed over, and any tar not opening with `toc.dat` refused.
 
 **Re-verify.**
 

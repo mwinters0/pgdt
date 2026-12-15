@@ -807,7 +807,7 @@ than reading as a phase nobody has sliced.
   mydb.dir/`, is not read: `pg_restore` reads none either, its files lying under
   the directory's name in whatever order the filesystem listed them, `toc.dat`
   perhaps last. Extracted, it is a directory archive. **(c) unowned**; promoted
-  by a user who wants one read. Detail: `crates/pgdt-dump/src/archive.rs`.
+  by a user who wants one read. Detail: `crates/pgdt-dump/src/archive/tar.rs`.
 
 - **KD242** — no checkpoint is placed inside an `.xz` block, so a backward read
   in a file of one block too large to hold decodes it from byte 0 each time,

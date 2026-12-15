@@ -235,6 +235,17 @@ pub fn all_directories() -> Vec<(PathBuf, PathBuf, PathBuf)> {
     archives_in("dir")
 }
 
+/// Every generated `--format=tar` archive, beside what [`all_archives`] puts
+/// beside its own.
+pub fn all_tars() -> Vec<(PathBuf, PathBuf, PathBuf)> {
+    archives_in("tar")
+}
+
+/// One generated tar archive, `flag_set` written `--format=tar`.
+pub fn tar_fixture(version: u32, schema: &str, flag_set: &str) -> PathBuf {
+    fixtures_root().join(version.to_string()).join(schema).join(format!("{flag_set}.tar"))
+}
+
 /// [`all_archives`] of the format whose fixtures' extension is `extension`.
 fn archives_in(extension: &str) -> Vec<(PathBuf, PathBuf, PathBuf)> {
     let mut schemas: Vec<PathBuf> =
@@ -249,7 +260,7 @@ fn archives_in(extension: &str) -> Vec<(PathBuf, PathBuf, PathBuf)> {
             }
             let flag_set = path.file_stem().unwrap().to_str().unwrap();
             let twin = match flag_set {
-                "custom-inserts" | "directory-inserts" => "inserts",
+                "custom-inserts" | "directory-inserts" | "tar-inserts" => "inserts",
                 "custom-data-only" => "data-only",
                 "custom-schema-only" => "schema-only",
                 _ => "default",
@@ -313,20 +324,52 @@ pub fn extracted_tar(tar: &Path) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let directory = dir.path().join("extracted.dir");
     std::fs::create_dir(&directory).unwrap();
-    let bytes = std::fs::read(tar).unwrap();
+    for (name, data) in tar_members(&std::fs::read(tar).unwrap()) {
+        std::fs::write(directory.join(name), data).unwrap();
+    }
+    (dir, directory)
+}
+
+/// **Each member of the tar `bytes`**, its name and its data, in order, to
+/// the first block of zeros.
+pub fn tar_members(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     let field = |header: &[u8]| {
         let end = header.iter().position(|b| *b == 0).unwrap_or(header.len());
         String::from_utf8(header[..end].to_vec()).unwrap()
     };
-    let mut at = 0;
+    let (mut at, mut members) = (0, Vec::new());
     while bytes[at] != 0 {
         let header = &bytes[at..at + 512];
         let size = usize::from_str_radix(field(&header[124..136]).trim(), 8).unwrap();
-        let data = &bytes[at + 512..at + 512 + size];
-        std::fs::write(directory.join(field(&header[..100])), data).unwrap();
+        members.push((field(&header[..100]), bytes[at + 512..at + 512 + size].to_vec()));
         at += 512 + size.next_multiple_of(512);
     }
-    (dir, directory)
+    members
+}
+
+/// **A tar of `members` as somebody makes one again**, each a ustar header,
+/// its data and its padding, `ended` with the two blocks of zeros `pg_dump`
+/// ends one with.
+pub fn tar_of(members: &[(String, Vec<u8>)], ended: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, data) in members {
+        let mut header = [0u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..108].copy_from_slice(b"0000600\0");
+        header[124..136].copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
+        header[156] = b'0';
+        header[257..265].copy_from_slice(b"ustar\x0000");
+        header[148..156].fill(b' ');
+        let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
+        header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        out.extend(header);
+        out.extend(data);
+        out.resize(out.len().next_multiple_of(512), 0);
+    }
+    if ended {
+        out.extend([0; 1024]);
+    }
+    out
 }
 
 /// [`sandboxed_directory`], each file under gzip, lz4 or zstd written

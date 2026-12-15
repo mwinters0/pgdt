@@ -80,10 +80,10 @@ fn written(entries: &[(&str, &str, i64, &str)]) -> Vec<u8> {
 #[tokio::test]
 async fn a_table_of_contents_cut_anywhere_is_damaged() {
     let bytes = archive();
-    let end = Contents::read(&bytes, ArchiveFormat::Custom).unwrap().end as usize;
+    let end = Contents::read(&bytes, ArchiveFormat::Custom, 0).unwrap().end as usize;
     assert!(end < bytes.len());
     for cut in 5..end {
-        match Contents::read(&bytes[..cut], ArchiveFormat::Custom) {
+        match Contents::read(&bytes[..cut], ArchiveFormat::Custom, 0) {
             Err(Stop::Short { offset, through }) => {
                 assert!(offset as usize <= cut && cut < through as usize, "{cut}");
             }
@@ -200,7 +200,7 @@ async fn an_archive_not_read_is_refused_by_what_it_is() {
 #[tokio::test]
 async fn a_cut_archive_lists_every_block() {
     let bytes = archive();
-    let contents = Contents::read(&bytes, ArchiveFormat::Custom).unwrap();
+    let contents = Contents::read(&bytes, ArchiveFormat::Custom, 0).unwrap();
     let places: Vec<u64> = contents
         .entries
         .iter()

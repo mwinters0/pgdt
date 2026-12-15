@@ -35,6 +35,10 @@ pub enum ArchiveFormat {
     /// through the entry's own start ([`EntryData::At`])
     /// (`docs/design/decisions.md`, "D309").
     Directory,
+    /// One file, a tar: `toc.dat` its first member and each entry's data a
+    /// member after it (I119), whose place it never states, so each is found
+    /// as a read needs it (`docs/design/decisions.md`, "D307", "D314").
+    Tar,
 }
 
 /// The version of the archive format, `1.15.0` the one v16 writes (I106).
@@ -121,7 +125,10 @@ pub enum EntryData {
     /// (`docs/design/decisions.md`, "D307").
     Unplaced,
     /// Its data block starts this many bytes into the file, or, in a directory,
-    /// its file does into the files laid end to end ([`ArchiveFormat::Directory`]).
+    /// its file does into the files laid end to end ([`ArchiveFormat::Directory`]);
+    /// in a tar, where the last entry's data ends, its member's header at the
+    /// next block past it, and a large-object entry's where the first's is
+    /// where the tar is whole ([`ArchiveFormat::Tar`]).
     At(u64),
     /// It has some, and the file ends before it does, inside it or ahead of
     /// it; or in a directory its own file is not whole: not there, short of

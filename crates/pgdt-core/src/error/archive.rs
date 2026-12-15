@@ -33,6 +33,10 @@ pub enum ArchiveRefusal {
     FileName { dump_id: u32, name: String },
     /// The file of this name in the directory is not a regular one.
     NotRegular(String),
+    /// The file is a tar whose first member is `first` and not `toc.dat`, as
+    /// a tar `pg_dump` wrote opens, or one somebody made of its files does
+    /// (`docs/design/postgres-invariants.md`, I120): none `pg_restore` reads.
+    ForeignTar { first: String },
     /// The archive is fetched from a server.
     Remote,
     /// The archive lies under a compression of the whole file.
@@ -87,7 +91,7 @@ impl fmt::Display for ArchiveRefusal {
             Self::Format(format) => write!(
                 f,
                 "a `pg_dump` archive stating the format {format} is not read: of the archives \
-                 that are one file, only a `--format=custom` one is"
+                 that are one file, only a `--format=custom` and a `--format=tar` one are"
             ),
             Self::ContentsAlone { directory } => {
                 f.write_str(
@@ -114,6 +118,11 @@ impl fmt::Display for ArchiveRefusal {
             Self::NotRegular(name) => {
                 write!(f, "`{name}` in the archive's directory is not a regular file")
             }
+            Self::ForeignTar { first } => write!(
+                f,
+                "this tar opens with `{first}`, not with a `pg_dump` archive's `toc.dat`, so it is \
+                 not one `pg_restore` reads — extract it and give the directory holding `toc.dat`"
+            ),
             Self::Remote => f.write_str(
                 "a `pg_dump` archive is not read from a server — copy it to this machine and \
                  read the copy",

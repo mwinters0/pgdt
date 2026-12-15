@@ -62,6 +62,8 @@ pub enum ContainerKind {
     Custom,
     /// A `--format=directory` archive.
     Directory,
+    /// A `--format=tar` archive.
+    Tar,
 }
 
 impl ContainerKind {
@@ -71,6 +73,7 @@ impl ContainerKind {
             None => Self::Plain,
             Some(ArchiveFormat::Custom) => Self::Custom,
             Some(ArchiveFormat::Directory) => Self::Directory,
+            Some(ArchiveFormat::Tar) => Self::Tar,
         }
     }
 }

@@ -255,6 +255,17 @@ then refusing the parse; a file whose `\.` decoded taken as whole, its codec's c
 `Entry::file`, `source/directory/decoded.rs`, `entry_source`. Evidence:
 `a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does`, `a_directory_compressed_by_hand_reads_as_pg_dump_s`.
 
+### D314 A tar's entry is read through its member, hopped to from where the last ended, its large objects one span where it ends whole
+`MemberSource` finds the member `<dumpId>.dat` from the entry's place, where the last entry's data ended, passing
+another member and a block of zeros as `_tarPositionTo` does (I120), and reads its data as the file's bytes, advised as
+the file is, as many readers as a plain block's. No place is stated, so each entry is found by D307's frontier,
+`member_end` hopping header to header; the large objects, the last data (I119), take the rest of the file as one span
+where it ends in its two blocks of zeros (`place_rest`), and are hopped to their listing where it does not. A tar whose
+first member is not `toc.dat` is refused naming it (`ForeignTar`). Why: `pg_restore` reads no other (I120), and an
+object's header is a read an object. Rejected: every header read at the open, decoding a compressed tar whole for
+`info`; the chunk walk framing a member, one reader an entry. Code: `source/tar.rs`, `archive/tar.rs`,
+`Places::walk_to`. Evidence: `every_tar_s_rows_are_its_plain_twin_s`, `a_cut_tar_is_parsed_as_far_as_it_is_whole`.
+
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
 (`BlockAddress`, its id the header's) and what a pass found (`BlockRecord`), each offset in it from the block's data, so

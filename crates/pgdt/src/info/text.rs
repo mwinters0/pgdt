@@ -122,6 +122,7 @@ fn archive_line(archive: &Archive) -> String {
     let Archive { format, version, method, created, .. } = archive;
     let (format, method) = match format {
         ArchiveFormat::Custom => ("custom", method.to_string()),
+        ArchiveFormat::Tar => ("tar", method.to_string()),
         ArchiveFormat::Directory => {
             ("directory", compressions(archive).unwrap_or_else(|| "no file of rows".to_string()))
         }
@@ -142,6 +143,9 @@ fn archive_line(archive: &Archive) -> String {
     }
     match archive.cut() {
         Some(entry) => format!("{line}; cut short, ending before the data of {entry} does"),
+        None if archive.unplaced() && format == "tar" => {
+            format!("{line}; a tar does not say where each entry's data is, which a parse finds")
+        }
         None if archive.unplaced() => format!(
             "{line}; it does not say where each entry's data is, having been written to a pipe or \
              cut short"

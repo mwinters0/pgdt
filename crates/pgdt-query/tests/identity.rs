@@ -449,7 +449,11 @@ async fn a_run_ended_by_a_dropped_read_is_checked_too() {
 async fn a_failing_read_is_checked_before_it_is_reported() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("cut.sql");
-    let mut file = b"COPY public.t (a) FROM stdin;\n".to_vec();
+    // A preamble past what an archive's open reads of a file's start, so the
+    // open reads whole and the preamble's read is the one cut short.
+    let mut file = "-- a comment ahead of the table's rows\n".repeat(30).into_bytes();
+    let preamble = file.len() as u64;
+    file.extend_from_slice(b"COPY public.t (a) FROM stdin;\n");
     let cut = file.len() as u64 + 1000;
     for i in 0..2000 {
         file.extend_from_slice(format!("{i}\n").as_bytes());
@@ -484,7 +488,7 @@ async fn a_failing_read_is_checked_before_it_is_reported() {
     let err = map(Shifting::cut(dump.clone(), 1, cut), none).await.unwrap_err();
     assert!(short(&err), "`none` reports the failure, the move a warning: {err:?}");
 
-    let cut_short = Arc::new(Shifting::cut(dump.clone(), 1, 10));
+    let cut_short = Arc::new(Shifting::cut(dump.clone(), 1, preamble - 10));
     let opened = CacheMode::DISABLED.open_source(cut_short).await.unwrap();
     let err = preamble_only(opened, &options).await.unwrap_err();
     assert!(changed(&err), "the preamble names the change: {err:?}");

@@ -11,7 +11,7 @@ use common::oracle::Oracle;
 use common::{lz4_frame, run, run_in, run_ok, stderr_of, stdout_of, zstd_frame};
 use pgdt_fixtures::{
     archive_fixture, compressed_directory, decompressed_directory, directory_fixture,
-    edge_cases_fixture, sandboxed, sandboxed_directory,
+    edge_cases_fixture, sandboxed, sandboxed_directory, tar_fixture, tar_members, tar_of,
 };
 
 mod common;
@@ -357,6 +357,36 @@ fn a_piped_archive_is_walked_once_and_says_so() {
     assert!(!said.contains("does not say where"), "{said}");
 }
 
+/// **`info` over a tar says what it says of an archive written to a pipe**:
+/// no stored size and no place, until a parse reads them, and then each.
+#[test]
+fn info_answers_for_a_tar() {
+    let (_dir, path) = sandboxed(&tar_fixture(16, "edge_cases", "tar"), "a.tar");
+    let source = path.to_str().unwrap();
+    insta::assert_snapshot!(run_ok(&["info", "--source", source]));
+    let said = stderr_of(&run(&["parse", "--source", source]));
+    assert!(said.contains("a tar does not say where each entry's data is"), "{said}");
+    let said = run_ok(&["info", "--source", source]);
+    assert!(said.starts_with("Scan completion: 6 of 6 table(s) read ("), "{said}");
+    assert!(!said.contains("does not say where"), "{said}");
+    assert!(said.contains("archive: --format=tar, version 1.15, uncompressed, "), "{said}");
+}
+
+/// **A tar `pg_restore` would not read is refused by name**, saying to
+/// extract it.
+#[test]
+fn another_tar_is_refused_by_name() {
+    let members = tar_members(&std::fs::read(tar_fixture(16, "edge_cases", "tar")).unwrap());
+    let members: Vec<_> =
+        members.into_iter().map(|(name, data)| (format!("mydb.dir/{name}"), data)).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mydb.tar");
+    std::fs::write(&path, tar_of(&members, true)).unwrap();
+    let said = refused(&["info", "--source", path.to_str().unwrap()]);
+    assert!(said.contains("this tar opens with `mydb.dir/toc.dat`"), "{said}");
+    assert!(said.contains("extract it and give the directory holding `toc.dat`"), "{said}");
+}
+
 /// **An archive cut short is refused by the entry it ends inside**, what is
 /// whole ahead of it parsed and queried, and `info` says where it ends once a
 /// read has found it.
@@ -385,8 +415,11 @@ fn an_archive_elsewhere_is_refused_by_name() {
     };
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gz.write_all(&archive).unwrap();
+    let mut tar = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    tar.write_all(&std::fs::read(tar_fixture(16, "edge_cases", "tar")).unwrap()).unwrap();
     let wrapped = [
         write("a.gz", &gz.finish().unwrap()),
+        write("a.tar.gz", &tar.finish().unwrap()),
         write("a.lz4", &lz4_frame(&archive)),
         write("a.zst", &zstd_frame(&archive)),
     ];

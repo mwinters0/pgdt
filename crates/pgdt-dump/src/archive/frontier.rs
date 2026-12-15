@@ -76,6 +76,29 @@ impl Frontier {
         None
     }
 
+    /// **The rest of the file is its data and every later entry's**: a whole
+    /// tar's large objects, the last of its data (I119), each entry placed
+    /// where the first's starts and the one span theirs
+    /// (`docs/design/decisions.md`, "D314").
+    pub fn place_rest(self, index: &mut DumpIndex) {
+        let start = self.start(index);
+        let size = index.spans[self.span].end;
+        self.settle(index, size);
+        index.spans.remove(self.span + 1);
+        for entry in &mut archive_mut(index).entries[self.entry..] {
+            if entry.data == EntryData::Unplaced {
+                entry.data = EntryData::At(start);
+            }
+        }
+    }
+
+    /// Whether every entry from it on holds large objects, which no block of
+    /// the map's lies past.
+    pub fn objects_alone(&self, index: &DumpIndex) -> bool {
+        let rest = &archive(index).entries[self.entry..];
+        rest.iter().all(|entry| entry.data != EntryData::Unplaced || entry.name.table.is_none())
+    }
+
     /// **The file ends inside its data**, which `index` then spans the rest of
     /// the file with, every later entry past the end.
     pub fn cut(self, index: &mut DumpIndex) {
@@ -112,14 +135,14 @@ impl Frontier {
 }
 
 /// **The file ends before the data of the entry `name` does**, whose place
-/// `index`'s archive states, and so before every later one's; or in a
-/// directory its own file is not whole, which condemns no other
-/// (`docs/design/decisions.md`, "D312").
+/// `index`'s archive states, and so before every later one's, a tar's as a
+/// custom archive's; or in a directory its own file is not whole, which
+/// condemns no other (`docs/design/decisions.md`, "D312").
 pub fn mark_cut(index: &mut DumpIndex, name: &EntryName) {
     let archive = archive_mut(index);
     let at = name.place as usize;
     let to = match archive.format {
-        ArchiveFormat::Custom => archive.entries.len(),
+        ArchiveFormat::Custom | ArchiveFormat::Tar => archive.entries.len(),
         ArchiveFormat::Directory => at + 1,
     };
     for entry in &mut archive.entries[at..to] {

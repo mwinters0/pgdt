@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 use pgdt_dump::internal::{Frontier, entry_codec, mark_cut};
-use pgdt_io::{entry_end, large_objects_end};
+use pgdt_io::{entry_end, large_objects_end, member_end, tar_ends_whole};
 use pgdt_model::{ArchiveEntry, ArchiveFormat, DumpIndex, EntryData};
 
 use crate::context::PassContext;
@@ -64,25 +64,43 @@ impl Places {
     }
 
     /// **Place every entry ahead of `name`**, or with `None` every one, each
-    /// walked over from where the last one ended and nothing of it decoded.
+    /// walked over from where the last one ended and nothing of it decoded: a
+    /// tar's hopped over from header to header, and its large objects, the
+    /// last of its data, placed together where it ends whole
+    /// (`docs/design/decisions.md`, "D314").
     async fn walk_to(
         &mut self,
         ctx: &PassContext<'_>,
         index: &mut DumpIndex,
         name: Option<&EntryName>,
     ) -> Result<Walked> {
+        let tar = index.archive.as_deref().is_some_and(|a| a.format == ArchiveFormat::Tar);
         while let Some(frontier) = self.frontier {
             if !std::mem::replace(&mut self.said, true) {
-                tracing::info!(
-                    "the archive does not say where each entry's data is, having been written to \
-                     a pipe or cut short: the file is read to find it",
-                );
+                match tar {
+                    true => tracing::info!(
+                        "a tar does not say where each entry's data is: the file is read to find it",
+                    ),
+                    false => tracing::info!(
+                        "the archive does not say where each entry's data is, having been written \
+                         to a pipe or cut short: the file is read to find it",
+                    ),
+                }
             }
             let (next, start) = (Arc::clone(frontier.entry(index)), frontier.start(index));
             if name == Some(&*next) {
                 return Ok(Walked::Reached { start, block: frontier.block() });
             }
-            match entry_end(ctx.source(), start, &next, ctx.cancel()).await {
+            if tar && frontier.objects_alone(index) && tar_ends_whole(ctx.source()).await? {
+                frontier.place_rest(index);
+                (self.frontier, self.unsaved) = (None, true);
+                continue;
+            }
+            let end = match tar {
+                true => member_end(ctx.source(), start, &next, ctx.cancel()).await,
+                false => entry_end(ctx.source(), start, &next, ctx.cancel()).await,
+            };
+            match end {
                 Ok(Some(end)) => self.place(index, end),
                 Ok(None) => return Ok(Walked::Stopped),
                 Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(_))) => self.cut(index, &next),
@@ -156,8 +174,11 @@ impl Places {
             return Ok(false);
         }
         let Some(archive) = index.archive.as_deref() else { return Ok(true) };
-        if archive.format == ArchiveFormat::Directory {
-            self.find_objects(ctx, index).await?;
+        // A tar's large objects were walked, or found whole, by the walk.
+        if archive.format != ArchiveFormat::Custom {
+            if archive.format == ArchiveFormat::Directory {
+                self.find_objects(ctx, index).await?;
+            }
             return match index.archive.as_deref().and_then(|archive| archive.cut()) {
                 Some(first) => Err(refused(index, first)),
                 None => Ok(true),

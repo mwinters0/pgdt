@@ -1,0 +1,41 @@
+---
+source: crates/pgdt/tests/archive.rs
+expression: "run_ok(&[\"info\", \"--source\", source])"
+---
+Scan completion: 0 of 6 table(s) read
+
+database: pgdt_fixture
+  server version: 16.16 (Debian 16.16-1.pgdg13+1)
+  pg_dump version: 16.16 (Debian 16.16-1.pgdg13+1)
+  extensions: 0
+  user-defined types: 0
+
+archive: --format=tar, version 1.15, uncompressed, created 2026-12-14 20:54:26 by its writer's clock; a tar does not say where each entry's data is, which a parse finds
+
+diagnostics:
+    [info] TOC coverage: 29/34 span(s) attributed to a TOC entry
+
+roles: postgres
+object kinds:
+    CONSTRAINT: 6
+    DATABASE: 1
+    FK CONSTRAINT: 1
+    FUNCTION: 2
+    SCHEMA: 1
+    TABLE: 6
+    TABLE DATA: 6
+
+logs.events (not read)
+    columns: event_id bigint, widget_id integer, message text, logged_at timestamp with time zone
+public.dropped_column (not read)
+    columns: id integer, keep_me text, also_keep boolean
+public.empty_table (not read)
+    columns: id integer, value text
+public.escapes (not read)
+    columns: codepoint integer, value text
+public.generated_column (not read)
+    columns: id integer, a integer, b integer
+public.widgets (not read)
+    columns: id integer, name text, description text, is_active boolean, created_at timestamp with time zone
+
+6 COPY block(s), not read

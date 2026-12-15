@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use pgdt_core::{EntryName, Error, Result};
-use pgdt_io::{ByteRangeSource, EntryCodec, EntryFileSource, EntrySource};
+use pgdt_io::{ByteRangeSource, EntryCodec, EntryFileSource, EntrySource, MemberSource};
 use pgdt_model::{
     Archive, ArchiveEntry, ArchiveFormat, ArchiveMethod, BlockStart, DumpIndex, EntryData,
 };
@@ -42,6 +42,8 @@ pub enum EntryRead {
     /// A file of its own, in a directory archive's: an [`EntryFileSource`], or
     /// an [`EntrySource`] decoding one.
     File(Arc<dyn ByteRangeSource>),
+    /// Its member, in a tar's one file.
+    Member(Arc<MemberSource>),
 }
 
 impl EntryRead {
@@ -50,14 +52,17 @@ impl EntryRead {
         match self {
             Self::Framed(framed) => Arc::clone(framed) as _,
             Self::File(file) => Arc::clone(file),
+            Self::Member(member) => Arc::clone(member) as _,
         }
     }
 
     /// The byte of the archive's file just past its data, once a read has met
-    /// its end, where that is a place in the file ([`EntrySource::data_end`]).
+    /// its end, where that is a place in the file ([`EntrySource::data_end`],
+    /// [`MemberSource::data_end`]).
     pub fn data_end(&self) -> Option<u64> {
         match self {
             Self::Framed(framed) => framed.data_end(),
+            Self::Member(member) => member.data_end(),
             Self::File(_) => None,
         }
     }
@@ -68,7 +73,8 @@ impl EntryRead {
 /// pass has walked to and not yet told the map ([`Frontier`]). A directory's
 /// entry is read through its own file, from its first byte, the place laid
 /// for it in the map being in no file (`docs/design/decisions.md`, "D309"),
-/// and decoded from there where it is compressed ("D313").
+/// and decoded from there where it is compressed ("D313"). A tar's is read
+/// through its member, found from `start` ("D314").
 pub fn entry_source(
     file: &Arc<dyn ByteRangeSource>,
     archive: &Archive,
@@ -76,10 +82,17 @@ pub fn entry_source(
     start: u64,
 ) -> Result<EntryRead> {
     let entry = &archive.entries[name.place as usize];
-    if archive.format == ArchiveFormat::Custom {
-        let codec = entry_codec(entry);
-        let framed = EntrySource::new(Arc::clone(file), start, Arc::clone(name), codec);
-        return Ok(EntryRead::Framed(Arc::new(framed)));
+    match archive.format {
+        ArchiveFormat::Custom => {
+            let codec = entry_codec(entry);
+            let framed = EntrySource::new(Arc::clone(file), start, Arc::clone(name), codec);
+            return Ok(EntryRead::Framed(Arc::new(framed)));
+        }
+        ArchiveFormat::Tar => {
+            let member = MemberSource::new(Arc::clone(file), start, Arc::clone(name));
+            return Ok(EntryRead::Member(Arc::new(member)));
+        }
+        ArchiveFormat::Directory => {}
     }
     let own: Arc<dyn ByteRangeSource> = Arc::new(entry_file(file, entry)?);
     Ok(EntryRead::File(match entry_codec(entry) {
@@ -146,6 +159,8 @@ pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index
                 let name = Arc::clone(&entry.name);
                 Some(Arc::new(EntrySource::new(Arc::clone(file), start, name, None)))
             }
+            // Its members are never compressed (I119).
+            (Some(_), ArchiveFormat::Tar) => None,
         };
         most = most.max(Some(EntrySource::decode_bytes(codec, stream.as_deref()).await));
     }

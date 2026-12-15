@@ -12,7 +12,7 @@ I121; what each flag set is, `scripts/generate_fixtures.py`'s `Archive`.
   `tar-inserts`. The twin is the schema's `default.sql`, and `inserts.sql` for the two
   named for it. `<flag-set>.list` is `pg_restore --list --verbose`'s beside each.
 - `pgdt-fixtures`' `all_archives` and `archive_fixture` are the custom ones,
-  `all_directories` and `directory_fixture` the directories; it names no tar.
+  `all_directories` and `directory_fixture` the directories, `all_tars` and `tar_fixture` the tars.
 - `scripts/directory_archive.py <path> [--entries]` prints a directory's or a tar's
   header, entries and files, and finds a file as `pg_restore` does.
 - `runs/p42.1/pg_restore_probe.sh` and its log are the run I118, I120 and I121 condense.

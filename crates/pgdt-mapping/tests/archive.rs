@@ -1,5 +1,6 @@
 //! **An archive's map is whole at its open** (`docs/design/decisions.md`,
-//! "D303"): over every generated archive, a directory ("D309") among them, its entries those `pg_restore -l`
+//! "D303"): over every generated archive, a directory ("D309") and a tar
+//! ("D314") among them, its entries those `pg_restore -l`
 //! lists and its schema, its tables and its objects those of the plain dump of
 //! the same load, read off its table of contents alone; and every entry's rows
 //! read as that dump's block is ("D304"), wherever the archive says it is or
@@ -12,7 +13,7 @@ use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_dump::cache::{CacheMode, Held, Opened, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions, check_tiling, preamble_only};
 use pgdt_fixtures::{
-    EntryMethod, all_archives, all_directories, archive_fixture, arranged, build_index,
+    EntryMethod, all_archives, all_directories, all_tars, archive_fixture, arranged, build_index,
     edge_cases_fixture, last_stored_byte, recompressed_archive, sandboxed, unplaced_archive,
 };
 use pgdt_io::{ByteRangeSource, LocalFileSource, Origin};
@@ -62,8 +63,9 @@ fn listed(listing: &str) -> Vec<(u32, String)> {
 /// of which.
 #[tokio::test]
 async fn every_archive_s_map_lists_what_pg_restore_does() {
-    let mut unplaced = 0;
-    for (path, listing, _) in all_archives().into_iter().chain(all_directories()) {
+    let (mut unplaced, mut tars) = (0, 0);
+    for (path, listing, _) in all_archives().into_iter().chain(all_directories()).chain(all_tars())
+    {
         let at = path.display();
         let index = contents(&path).await;
         let listing = std::fs::read_to_string(listing).unwrap();
@@ -136,11 +138,14 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
         assert_eq!(check_tiling(&index.spans, size), [], "{at}");
         assert_eq!(index.blocks().count(), 0, "{at}");
         let name = path.file_stem().unwrap().to_str().unwrap();
-        let expected = matches!(name, "custom-pipe" | "custom-cut");
+        // A tar states no place (`docs/design/decisions.md`, "D314").
+        let tar = archive.format == ArchiveFormat::Tar;
+        let expected = matches!(name, "custom-pipe" | "custom-cut") || tar;
+        tars += usize::from(tar);
         assert_eq!(archive.unplaced(), expected, "{at}");
         let unread = index.spans.iter().any(|span| matches!(span.body, SpanBody::Unscanned));
         assert_eq!(unread, expected, "{at}");
-        unplaced += usize::from(expected);
+        unplaced += usize::from(expected && !tar);
         for span in &index.spans {
             let SpanBody::Data(DataBlock::Unread(block)) = &span.body else { continue };
             let entry = block.start.entry.as_ref().unwrap();
@@ -163,6 +168,7 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
         }
     }
     assert_eq!(unplaced, 12, "each major's piped and cut archive");
+    assert!(tars > 50, "{tars} tars");
 }
 
 /// `ddl` less what only an archive states of a database: its name, its
@@ -178,7 +184,7 @@ fn unnamed(ddl: &DatabaseMetadata) -> DatabaseMetadata {
 #[tokio::test]
 async fn every_archive_s_map_is_its_plain_twin_s() {
     let mut blocks = 0;
-    for (path, _, twin) in all_archives().into_iter().chain(all_directories()) {
+    for (path, _, twin) in all_archives().into_iter().chain(all_directories()).chain(all_tars()) {
         let at = path.display();
         let index = contents(&path).await;
         let source = LocalFileSource::open(&twin).unwrap();

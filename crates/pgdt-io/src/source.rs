@@ -28,6 +28,7 @@ mod origin;
 pub(crate) mod pool;
 #[cfg(feature = "http")]
 mod remote;
+mod tar;
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +46,7 @@ pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]
 pub use self::remote::{REMOTE_READ_TIMEOUT, RemoteSource};
+pub use self::tar::{MemberSource, TAR_BLOCK, TarBlock, member_end, tar_ends_whole};
 
 /// **What a source recommends to a caller stating no count**
 /// ([`ByteRangeSource::default_workers`]), in one of two shapes.

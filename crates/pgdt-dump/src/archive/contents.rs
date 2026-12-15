@@ -65,15 +65,16 @@ pub(super) enum DataPlace {
     Unplaced,
     /// It starts this many bytes into the file.
     At(u64),
-    /// The name of its file, in a directory's.
+    /// The name of its file, in a directory's, or of its member, in a tar's.
     File(String),
 }
 
 impl<'a> Contents<'a> {
-    /// The archive of `format` whose table of contents' first bytes are `head`,
-    /// which opens with its magic.
-    pub(super) fn read(head: &'a [u8], format: ArchiveFormat) -> Result<Self, Stop> {
-        let mut at = Reader { head, at: MAGIC.len() };
+    /// The archive of `format` whose file's first bytes are `head`, its table
+    /// of contents opening with its magic `base` bytes in: a tar's behind its
+    /// first member's header.
+    pub(super) fn read(head: &'a [u8], format: ArchiveFormat, base: usize) -> Result<Self, Stop> {
+        let mut at = Reader { head, at: base + MAGIC.len() };
         let (major, minor, revision) = (at.byte()?, at.byte()?, at.byte()?);
         if major != 1 || !(14..=16).contains(&minor) || revision != 0 {
             return Err(Stop::Refused(ArchiveRefusal::Version((major, minor, revision))));
@@ -87,15 +88,17 @@ impl<'a> Contents<'a> {
         }
         let stated = at.byte()?;
         match (format, stated) {
-            (ArchiveFormat::Custom, CUSTOM) | (ArchiveFormat::Directory, TAR) => {}
+            (ArchiveFormat::Custom, CUSTOM)
+            | (ArchiveFormat::Directory | ArchiveFormat::Tar, TAR) => {}
             (ArchiveFormat::Custom, TAR) => {
                 return Err(Stop::Refused(ArchiveRefusal::ContentsAlone { directory: None }));
             }
             (ArchiveFormat::Custom, other) => {
                 return Err(Stop::Refused(ArchiveRefusal::Format(other)));
             }
-            (ArchiveFormat::Directory, other) => {
-                let found = format!("the format {other}, where a directory's states {TAR}");
+            (ArchiveFormat::Directory | ArchiveFormat::Tar, other) => {
+                let found =
+                    format!("the format {other}, where a directory's or a tar's states {TAR}");
                 return Err(damaged(at.at - 1, found));
             }
         }
@@ -220,7 +223,7 @@ impl<'a> Reader<'a> {
     /// An entry's last field: an offset and its state, or a file's name.
     fn data(&mut self, dump_id: u32, format: ArchiveFormat) -> Result<DataPlace, Stop> {
         let at = self.at;
-        if format == ArchiveFormat::Directory {
+        if matches!(format, ArchiveFormat::Directory | ArchiveFormat::Tar) {
             let name = self.text()?.filter(|name| !name.is_empty());
             return Ok(name.map_or(DataPlace::None, DataPlace::File));
         }
