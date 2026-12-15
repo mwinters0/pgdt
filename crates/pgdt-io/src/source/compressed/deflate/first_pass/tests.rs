@@ -287,6 +287,36 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
     }
 }
 
+/// **A read begun behind the frontier that meets the file's end completes
+/// the index**, on both feeds: the decode behind serves it to where the
+/// frontier stands and the frontier the rest, so the pass hands over, its
+/// extent exact and its index the one a forward pass builds.
+#[tokio::test]
+async fn a_read_from_behind_the_frontier_meeting_the_end_completes_the_index() {
+    let payload = gzip_test_payload();
+    let (compressed, expected) = gzip_indexed(&payload, SPACING.get());
+    for feed_name in FEEDS {
+        let stored = std::fs::metadata(compressed.path()).unwrap().len();
+        let pass = GzipFirstPass::spaced(
+            named(compressed.path()),
+            feed(feed_name, compressed.path()),
+            stored,
+            SPACING,
+            &std::env::temp_dir(),
+        )
+        .unwrap();
+        let ahead = payload.len() / 2;
+        pass.read_range(0, ahead).await.unwrap();
+        let from = ahead / 3;
+        let read = pass.read_at_most(from as u64, payload.len()).await.unwrap();
+        assert_eq!(&read[..], &payload[from..], "{feed_name}");
+        let exact = Extent::Exact(payload.len() as u64);
+        assert_eq!(pass.extent().await.unwrap(), exact, "{feed_name}");
+        assert_eq!(gzip_index_of(&pass), expected, "{feed_name}");
+        pass.complete_reads().await.unwrap();
+    }
+}
+
 /// **An instrumented pass begins each decode behind its frontier holding
 /// none**, the decode it leaves dropped first (`Sizing::pass_bytes`): the
 /// first read behind begins one, a read moving to the second unit begins

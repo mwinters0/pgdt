@@ -80,7 +80,8 @@ pub(crate) use self::windows::PassWindows;
 /// **One forward pass at the frontier**, behind a lock and taken one read
 /// at a time, so the checkpoints are placed in file order whoever reads,
 /// whichever of the caller's threads decoded the chunks it takes; a read
-/// behind it is the codec's to serve ([`CodecPass::route`]).
+/// behind it is the codec's to serve ([`CodecPass::route`]) as far as the
+/// frontier stands, and the frontier's past it ([`Leg`]).
 ///
 /// **A local file's reads have one body**, run on the calling thread by the
 /// synchronous read it hands a reader with a thread of its own, and on the
@@ -329,19 +330,25 @@ impl<P: CodecPass> Shared<P> {
                 landed: Arc::clone(&self.landed),
             });
         }
-        let Some(route) = job.route(pass)? else {
+        let Some(mut leg) = job.route(pass)? else {
             return Ok((None, 0, false));
         };
         let mut filled = 0usize;
         loop {
-            let buffer = job.buffer(&mut out);
-            let served = pass.serve(route, job.offset(), buffer, &mut filled, self.stored_size)?;
+            let buffer = job.buffer(&mut out, leg);
+            let served =
+                pass.serve(leg.route, job.offset(), buffer, &mut filled, self.stored_size)?;
             #[cfg(feature = "introspect")]
             heard_filled(&mut out, filled, &served);
             match served {
-                Served::Full => return Ok((out, filled, false)),
-                Served::Ended => return Ok((out, filled, matches!(route, Route::Frontier))),
-                Served::Needs(at) => pass.refill_from_file(route, file, at, self.stored_size)?,
+                Served::Full => match job.onward(leg) {
+                    Some(next) => leg = next,
+                    None => return Ok((out, filled, false)),
+                },
+                Served::Ended => return Ok((out, filled, matches!(leg.route, Route::Frontier))),
+                Served::Needs(at) => {
+                    pass.refill_from_file(leg.route, file, at, self.stored_size)?
+                }
                 Served::Waits => unreachable!("a pulled frontier waits where it stands"),
             }
         }
@@ -464,7 +471,7 @@ impl<P: CodecPass> Shared<P> {
             tasks,
             landed: Arc::clone(&self.landed),
         });
-        let mut state: Option<(Option<PooledBuffer>, usize, Route)> = None;
+        let mut state: Option<(Option<PooledBuffer>, usize, Leg)> = None;
         let mut supply: Option<(u64, Bytes)> = None;
         loop {
             let (inner, pool) = (Arc::clone(&self.inner), Arc::clone(&self.pool));
@@ -474,41 +481,44 @@ impl<P: CodecPass> Shared<P> {
             let stepped = tokio::task::spawn_blocking(move || {
                 let mut pass = inner.lock().unwrap_or_else(|e| e.into_inner());
                 pass.lift(&lift);
-                let (mut out, mut filled, route) = match carried {
+                let (mut out, mut filled, leg) = match carried {
                     Some(carried) => carried,
                     None => {
                         let out = job.obtain(&pool);
                         match job.route(&mut *pass)? {
-                            Some(route) => (out, 0, route),
+                            Some(leg) => (out, 0, leg),
                             None => return Ok(None),
                         }
                     }
                 };
                 if let Some((at, bytes)) = given {
-                    pass.supply(route, at, &bytes);
+                    pass.supply(leg.route, at, &bytes);
                 }
                 let served = pass.serve(
-                    route,
+                    leg.route,
                     job.offset(),
-                    job.buffer(&mut out),
+                    job.buffer(&mut out, leg),
                     &mut filled,
                     stored_size,
                 )?;
                 // The last step's thread, which may not be the first's.
                 #[cfg(feature = "introspect")]
                 heard_filled(&mut out, filled, &served);
-                Ok::<_, Error>(Some((out, filled, route, served)))
+                Ok::<_, Error>(Some((out, filled, leg, served)))
             })
             .await
             .map_err(Error::join)??;
-            let Some((out, filled, route, served)) = stepped else {
+            let Some((out, filled, leg, served)) = stepped else {
                 return Ok((None, 0, false));
             };
             match served {
-                Served::Full => return Ok((out, filled, false)),
-                Served::Ended => return Ok((out, filled, matches!(route, Route::Frontier))),
+                Served::Full => match job.onward(leg) {
+                    Some(next) => state = Some((out, filled, next)),
+                    None => return Ok((out, filled, false)),
+                },
+                Served::Ended => return Ok((out, filled, matches!(leg.route, Route::Frontier))),
                 Served::Needs(at) => {
-                    let bytes = match route {
+                    let bytes = match leg.route {
                         Route::Frontier => download.read_frontier(at).await?,
                         Route::Behind => {
                             let want = P::INPUT_CHUNK.min(stored_size.saturating_sub(at)) as usize;
@@ -516,11 +526,11 @@ impl<P: CodecPass> Shared<P> {
                         }
                     };
                     supply = Some((at, bytes));
-                    state = Some((out, filled, route));
+                    state = Some((out, filled, leg));
                 }
                 Served::Waits => {
                     self.landed.notified().await;
-                    state = Some((out, filled, route));
+                    state = Some((out, filled, leg));
                 }
             }
         }
@@ -623,12 +633,34 @@ impl Job {
         }
     }
 
-    /// The decode the job is routed to, or none where there is nothing to do.
-    fn route(self, pass: &mut impl CodecPass) -> Result<Option<Route>> {
+    /// The decode the job is routed to first, and how much of it that decode
+    /// serves, or none where there is nothing to do.
+    fn route(self, pass: &mut impl CodecPass) -> Result<Option<Leg>> {
         Ok(match self {
-            Job::Read { offset, .. } => Some(pass.route(offset)?),
-            Job::Leave => pass.leave().then_some(Route::Behind),
+            Job::Read { offset, len } => {
+                let route = pass.route(offset)?;
+                let until = match route {
+                    Route::Frontier => len,
+                    Route::Behind => {
+                        let behind = pass.frontier_position()?.saturating_sub(offset);
+                        len.min(usize::try_from(behind).unwrap_or(usize::MAX))
+                    }
+                };
+                Some(Leg { route, until })
+            }
+            Job::Leave => pass.leave().then_some(Leg { route: Route::Behind, until: 0 }),
         })
+    }
+
+    /// The leg serving the rest of a read once `leg` has filled its part:
+    /// the frontier's, where the decode behind it stopped where it stands.
+    fn onward(self, leg: Leg) -> Option<Leg> {
+        match self {
+            Job::Read { len, .. } if leg.until < len => {
+                Some(Leg { route: Route::Frontier, until: len })
+            }
+            _ => None,
+        }
     }
 
     fn offset(self) -> u64 {
@@ -638,13 +670,28 @@ impl Job {
         }
     }
 
-    /// Where the job's plaintext goes: the read's buffer, or nowhere.
-    fn buffer(self, out: &mut Option<PooledBuffer>) -> &mut [u8] {
+    /// Where the job's plaintext goes: the read's buffer as far as `leg`
+    /// serves it, or nowhere.
+    fn buffer(self, out: &mut Option<PooledBuffer>, leg: Leg) -> &mut [u8] {
         match (self, out) {
-            (Job::Read { len, .. }, Some(out)) => &mut out.as_mut()[..len],
+            (Job::Read { .. }, Some(out)) => &mut out.as_mut()[..leg.until],
             _ => &mut [],
         }
     }
+}
+
+/// The decode serving a read, and how far into the read it serves.
+///
+/// **A read begun behind the frontier and running past it is the decode
+/// behind's to where the frontier stands, and the frontier's from there**, so
+/// each byte past the frontier is decoded once, where the index is built, and
+/// a read meeting the file's end hands over.
+#[derive(Clone, Copy)]
+struct Leg {
+    route: Route,
+    /// The read's bytes this leg fills to: the read's length, or where the
+    /// frontier stands.
+    until: usize,
 }
 
 /// `len` bytes at `offset` from the indexed source, strictly or up to its end.

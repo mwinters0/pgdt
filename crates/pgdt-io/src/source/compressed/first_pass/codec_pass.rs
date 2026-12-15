@@ -37,6 +37,10 @@ pub(crate) trait CodecPass: Send + 'static {
     /// one behind it otherwise.
     fn route(&mut self, offset: u64) -> Result<Route>;
 
+    /// The frontier's plaintext offset, where a read the decode behind it
+    /// serves gives way to it; refused once the frontier has failed.
+    fn frontier_position(&self) -> Result<u64>;
+
     /// Whether the decode behind the frontier owes a check the run's reads
     /// completing must compare, marking it to be left, to no decode after it,
     /// if so.

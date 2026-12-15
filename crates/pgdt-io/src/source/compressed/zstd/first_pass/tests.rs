@@ -145,6 +145,28 @@ async fn reads_behind_the_frontier_are_the_plaintext() {
     }
 }
 
+/// **A read begun behind the frontier that meets the file's end completes
+/// the index**, on both feeds: the decode behind serves it to where the
+/// frontier stands and the frontier the rest, so the pass hands over, its
+/// extent exact and its index the one a forward pass builds.
+#[tokio::test]
+async fn a_read_from_behind_the_frontier_meeting_the_end_completes_the_index() {
+    let payload = zstd_test_payload();
+    let (compressed, expected) = zstd_indexed(&payload, SPACING.get());
+    for feed_name in FEEDS {
+        let pass = spaced(feed_name, compressed.path());
+        let ahead = payload.len() / 2;
+        pass.read_range(0, ahead).await.unwrap();
+        let from = ahead / 3;
+        let read = pass.read_at_most(from as u64, payload.len()).await.unwrap();
+        assert!(read[..] == payload[from..], "{feed_name}");
+        let exact = Extent::Exact(payload.len() as u64);
+        assert_eq!(pass.extent().await.unwrap(), exact, "{feed_name}");
+        assert_eq!(zstd_index_of(&pass), expected, "{feed_name}");
+        pass.complete_reads().await.unwrap();
+    }
+}
+
 /// **An instrumented pass begins each decode behind its frontier holding
 /// none**, the decode it leaves dropped first (`Sizing::pass_bytes`): the
 /// first read behind begins one, a read moving to another closed unit

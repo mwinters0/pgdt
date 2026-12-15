@@ -106,17 +106,6 @@ impl Pass {
         Lz4Index { index, windows: Some(Arc::clone(&self.windows) as Arc<dyn WindowProvider>) }
     }
 
-    /// The frontier's plaintext offset.
-    fn frontier_position(&self) -> Result<u64> {
-        match &self.frontier {
-            Some(frontier) => Ok(frontier.decode.position()),
-            None => Err(Error::Io(std::io::Error::other(
-                "an earlier read of this lz4 file's first pass failed, and the pass does not \
-                 continue past a failure",
-            ))),
-        }
-    }
-
     fn serve_frontier(
         &mut self,
         offset: u64,
@@ -301,6 +290,17 @@ impl CodecPass for Pass {
         }
         self.leaving = Some(Leaving::For(at));
         Ok(Route::Behind)
+    }
+
+    /// The frontier's plaintext offset.
+    fn frontier_position(&self) -> Result<u64> {
+        match &self.frontier {
+            Some(frontier) => Ok(frontier.decode.position()),
+            None => Err(Error::Io(std::io::Error::other(
+                "an earlier read of this lz4 file's first pass failed, and the pass does not \
+                 continue past a failure",
+            ))),
+        }
     }
 
     /// Whether the decode behind sits inside a closed unit it has not been

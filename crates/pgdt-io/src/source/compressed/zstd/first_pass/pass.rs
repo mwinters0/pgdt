@@ -123,7 +123,7 @@ impl Pass {
 
     /// The widest window a forward decode of the pass admits, `None` without
     /// a floor: the frontier's, and a decode behind it resumed in the open
-    /// unit, which reads on past the frontier where a read asks it to.
+    /// unit, over the frames the frontier has met.
     fn window_ceiling(&self) -> Option<u64> {
         self.bound.as_ref().map(|floor| self.ceiling(floor.holds()))
     }
@@ -174,17 +174,6 @@ impl Pass {
     /// `index` with its windows read through the pass's own provider.
     fn zstd_index(&self, index: pgdt_zstd_seek::Index) -> ZstdIndex {
         ZstdIndex { index, windows: Some(Arc::clone(&self.windows) as Arc<dyn WindowProvider>) }
-    }
-
-    /// The frontier's plaintext offset.
-    fn frontier_position(&self) -> Result<u64> {
-        match &self.frontier {
-            Some(frontier) => Ok(frontier.decode.position()),
-            None => Err(Error::Io(std::io::Error::other(
-                "an earlier read of this zstd file's first pass failed, and the pass does not \
-                 continue past a failure",
-            ))),
-        }
     }
 
     fn serve_frontier(
@@ -386,6 +375,17 @@ impl CodecPass for Pass {
         }
         self.leaving = Some(Leaving::For(at));
         Ok(Route::Behind)
+    }
+
+    /// The frontier's plaintext offset.
+    fn frontier_position(&self) -> Result<u64> {
+        match &self.frontier {
+            Some(frontier) => Ok(frontier.decode.position()),
+            None => Err(Error::Io(std::io::Error::other(
+                "an earlier read of this zstd file's first pass failed, and the pass does not \
+                 continue past a failure",
+            ))),
+        }
     }
 
     /// Whether the decode behind sits inside a closed unit it has not been
