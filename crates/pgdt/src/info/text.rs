@@ -7,9 +7,11 @@ use pgdt_codec::ColumnResolution;
 use pgdt_dump::cache::CompressionShape;
 use pgdt_mapping::StrictUnchecked;
 use pgdt_model::{
-    Archive, Diagnostic, DumpIndex, DumpMetadata, Finding, RowSyntax, Severity, StandardStrings,
+    Archive, ArchiveFormat, Diagnostic, DumpIndex, DumpMetadata, EntryFile, Finding, RowSyntax,
+    Severity, StandardStrings,
 };
 
+use super::files::{FilePlace, Files, compressions};
 use super::labels::{
     RowCount, UnreadAt, arrow_type_label, block_resolutions, block_rows, block_unchecked,
     database_label, enum_labels, label_list, span_summary, type_kind_summary, unread_statements,
@@ -112,13 +114,30 @@ fn compression_line(shape: &CompressionShape) -> String {
 
 /// The line an archive's listing opens its file's facts with: the format, its
 /// version and method, when it was begun, and whether where each table's data is
-/// is not known yet, or the file is known to end ahead of some of it.
+/// is not known yet, or the file is known to end ahead of some of it. Of a
+/// directory, the compressions its files of rows were found in, and how many
+/// files are not there.
 fn archive_line(archive: &Archive) -> String {
-    let Archive { version, method, created, .. } = archive;
+    let Archive { format, version, method, created, .. } = archive;
+    let (format, method) = match format {
+        ArchiveFormat::Custom => ("custom", method.to_string()),
+        ArchiveFormat::Directory => {
+            ("directory", compressions(archive).unwrap_or_else(|| "no file of rows".to_string()))
+        }
+    };
     let line = format!(
-        "archive: --format=custom, version {version}, {method}, created {created} by its writer's \
-         clock"
+        "archive: --format={format}, version {version}, {method}, created {created} by its \
+         writer's clock"
     );
+    let files = archive.entries.iter().filter_map(|entry| entry.file.as_ref());
+    let missing: Vec<&EntryFile> = files.filter(|file| file.found.is_none()).collect();
+    if let [first, ..] = missing[..] {
+        let (count, stated) = (missing.len(), &first.stated);
+        return match count {
+            1 => format!("{line}; not whole, its file `{stated}` missing"),
+            _ => format!("{line}; not whole, {count} of its files missing, `{stated}` the first"),
+        };
+    }
     match archive.cut() {
         Some(entry) => format!("{line}; cut short, ending before the data of {entry} does"),
         None if archive.unplaced() => format!(
@@ -591,11 +610,20 @@ fn print_object_kinds(index: &DumpIndex) -> bool {
 /// `--map`: every span the full file map found, in file order — the raw
 /// structure `DumpIndex::spans` keeps, not the per-table view `blocks()`
 /// filters it down to (`docs/design/decisions.md`, "D34"). Grouped by
-/// [`DatabaseHeadings`], as the ordinary block listing is.
+/// [`DatabaseHeadings`], as the ordinary block listing is. A directory
+/// archive's lead with the file each is in, its offsets that file's.
 fn print_map(index: &DumpIndex) {
     let mut headings = DatabaseHeadings::new(index.spans.iter().map(|s| s.database.as_deref()));
+    let files = Files::of(index);
     for span in &index.spans {
         headings.before(span.database.as_deref());
-        println!("[{}, {}) {}", span.start, span.end, span_summary(span));
+        let summary = span_summary(span);
+        match files.as_ref().map(|files| files.place(span)) {
+            None => println!("[{}, {}) {summary}", span.start, span.end),
+            Some(FilePlace { name, missing: true, .. }) => println!("{name} (missing) {summary}"),
+            Some(FilePlace { name, start, end, .. }) => {
+                println!("{name} [{start}, {end}) {summary}");
+            }
+        }
     }
 }

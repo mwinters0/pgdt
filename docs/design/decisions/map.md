@@ -202,15 +202,26 @@ objects, read again each time. Code: `archive/frontier.rs`, `backfill/places.rs`
 `a_cut_archive_is_parsed_as_far_as_it_is_whole`, `a_cold_query_walks_to_its_table_once`.
 
 ### D308 How an entry is compressed is the entry's to state, the header's method decoding nothing
-`ArchiveEntry::method` says it beside where the data is, `None` where there is none; `Archive::method` is what the
-header states, which `pgdt info` prints. A read takes both facts from the entry (`entry_source`). What a decode takes is
-one charge of the file's, carved before any entry is read, so it is the most any codec among the entries holding rows
+`ArchiveEntry::method` says it beside where the data is, `None` where none is or its file is missing; `Archive::method`
+is the header's, which `pgdt info` prints. A read takes both facts from the entry (`entry_source`). What a decode takes
+is one charge of the file's, carved before any entry is read, so it is the most any codec among the entries holding rows
 takes, and an archive holding none is charged nothing. Why: `pg_restore` decodes a directory's file by the name it finds
 it under, never by the header (I118), so one archive's entries can be under several methods, or one its header does not
 name. Rejected: the header's method with exceptions beside it, every reader asking two places; a charge an entry, the
 arrangement being carved once; the header's charge where no entry holds rows, refusing a `--schema-only` under a
-`--memory` its plain twin parses in. Code: `persisted/archive.rs`, `block_source.rs`.
-Evidence: `an_entry_is_decoded_by_its_own_method`, `the_decode_announced_is_the_widest_of_the_entries`.
+`--memory` its plain twin parses in. Code: `persisted/archive.rs`, `block_source.rs`. Evidence:
+`an_entry_is_decoded_by_its_own_method`, `the_decode_announced_is_the_widest_of_the_entries`.
+
+### D309 A directory archive's files are laid end to end in its map and found as `pg_restore` finds them, and no read goes through the offsets
+`toc.dat`, then each entry's file in the table of contents' order: so spans, coverage, stored bytes and an entry's place
+mean of a directory what they do of a file. An entry keeps the name looked for and the one found (`EntryFile`), the
+first of it and it with `.gz`, `.lz4` or `.zst`, and the suffix says how it is compressed (I118). `DirectoryFiles` finds
+them, told by the parser which names and how long they lie; its source reads `toc.dat` alone. A missing file is a cut
+entry where it would lie, condemning no other. A listing is also looked for as `pg_dump` names it, the entry of a tar
+extracted stating no member (I117). `pgdt info` prints the file and the place in it. Rejected: a file beside each span's
+offsets, a second coordinate for every consumer; a map of `toc.dat` alone, not the archive's; following a link, out of
+the directory. Code: `source/directory/`, `archive/directory.rs`, `info/files.rs`. Evidence:
+`a_file_is_the_first_of_its_names_there_is`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is

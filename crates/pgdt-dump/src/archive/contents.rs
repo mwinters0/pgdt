@@ -1,10 +1,10 @@
 //! An archive's header and table of contents read off the file's first bytes
-//! (`docs/design/postgres-invariants.md`, I106, I107, I110), every field as
+//! (`docs/design/postgres-invariants.md`, I106, I107, I110, I115), every field as
 //! `pg_dump` wrote it and nothing concluded from them, which is
 //! [`super::mapped`]'s.
 
 use pgdt_core::ArchiveRefusal;
-use pgdt_model::{ArchiveMethod, ArchiveSection, ArchiveTime, ArchiveVersion, EntryData};
+use pgdt_model::{ArchiveFormat, ArchiveMethod, ArchiveSection, ArchiveTime, ArchiveVersion};
 
 /// What every archive opens with, ahead of its format's version (I106).
 pub(super) const MAGIC: &[u8] = b"PGDMP";
@@ -53,12 +53,26 @@ pub(super) struct Entry<'a> {
     pub(super) schema: Option<String>,
     pub(super) tablespace: Option<String>,
     pub(super) owner: Option<String>,
-    pub(super) data: EntryData,
+    pub(super) data: DataPlace,
+}
+
+/// What an entry's last field says of its data (I110, I115).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum DataPlace {
+    /// It has none.
+    None,
+    /// It has some, and no offset was set.
+    Unplaced,
+    /// It starts this many bytes into the file.
+    At(u64),
+    /// The name of its file, in a directory's.
+    File(String),
 }
 
 impl<'a> Contents<'a> {
-    /// The archive whose first bytes are `head`, which opens with its magic.
-    pub(super) fn read(head: &'a [u8]) -> Result<Self, Stop> {
+    /// The archive of `format` whose table of contents' first bytes are `head`,
+    /// which opens with its magic.
+    pub(super) fn read(head: &'a [u8], format: ArchiveFormat) -> Result<Self, Stop> {
         let mut at = Reader { head, at: MAGIC.len() };
         let (major, minor, revision) = (at.byte()?, at.byte()?, at.byte()?);
         if major != 1 || !(14..=16).contains(&minor) || revision != 0 {
@@ -71,9 +85,19 @@ impl<'a> Contents<'a> {
             let found = format!("integers of {integer} bytes and offsets of {offset}");
             return Err(damaged(widths, found));
         }
-        let format = at.byte()?;
-        if format != CUSTOM {
-            return Err(Stop::Refused(ArchiveRefusal::Format(format)));
+        let stated = at.byte()?;
+        match (format, stated) {
+            (ArchiveFormat::Custom, CUSTOM) | (ArchiveFormat::Directory, TAR) => {}
+            (ArchiveFormat::Custom, TAR) => {
+                return Err(Stop::Refused(ArchiveRefusal::ContentsAlone { directory: None }));
+            }
+            (ArchiveFormat::Custom, other) => {
+                return Err(Stop::Refused(ArchiveRefusal::Format(other)));
+            }
+            (ArchiveFormat::Directory, other) => {
+                let found = format!("the format {other}, where a directory's states {TAR}");
+                return Err(damaged(at.at - 1, found));
+            }
         }
         let method = at.method(version)?;
         let created = at.time()?;
@@ -86,7 +110,7 @@ impl<'a> Contents<'a> {
         // Grown as they are read: a damaged count reserves nothing.
         let mut entries = Vec::new();
         for _ in 0..count {
-            entries.push(at.entry(version)?);
+            entries.push(at.entry(version, format)?);
         }
         Ok(Self {
             version,
@@ -105,8 +129,10 @@ impl<'a> Contents<'a> {
 /// (I106).
 const INTEGER: usize = 4;
 const OFFSET: usize = 8;
-/// `archCustom`, the format's byte.
+/// `archCustom` and `archTar`, the format's byte, a directory's table of
+/// contents stating a tar's so that its files can be put in one (I115).
 const CUSTOM: u8 = 1;
+const TAR: u8 = 3;
 
 fn damaged(at: usize, found: String) -> Stop {
     Stop::Refused(ArchiveRefusal::Damaged { offset: at as u64, found })
@@ -191,7 +217,31 @@ impl<'a> Reader<'a> {
         Ok(ArchiveTime { year, month, day, hour, minute, second })
     }
 
-    fn entry(&mut self, version: ArchiveVersion) -> Result<Entry<'a>, Stop> {
+    /// An entry's last field: an offset and its state, or a file's name.
+    fn data(&mut self, dump_id: u32, format: ArchiveFormat) -> Result<DataPlace, Stop> {
+        let at = self.at;
+        if format == ArchiveFormat::Directory {
+            let name = self.text()?.filter(|name| !name.is_empty());
+            return Ok(name.map_or(DataPlace::None, DataPlace::File));
+        }
+        let state = self.byte()?;
+        let offset = self.take(OFFSET)?;
+        match state {
+            1 => Ok(DataPlace::Unplaced),
+            2 => {
+                let offset = offset.iter().rev().fold(0, |sum, byte| sum << 8 | u64::from(*byte));
+                Ok(DataPlace::At(offset))
+            }
+            3 => Ok(DataPlace::None),
+            other => {
+                let found =
+                    format!("entry {dump_id}, its data's place in the unknown state {other}");
+                Err(damaged(at, found))
+            }
+        }
+    }
+
+    fn entry(&mut self, version: ArchiveVersion, format: ArchiveFormat) -> Result<Entry<'a>, Stop> {
         let start = self.at;
         let dump_id = self.integer()?;
         let dump_id = u32::try_from(dump_id)
@@ -237,22 +287,7 @@ impl<'a> Reader<'a> {
         self.string()?;
         // Its dependencies, to a null.
         while self.string()?.is_some() {}
-        let at = self.at;
-        let state = self.byte()?;
-        let offset = self.take(OFFSET)?;
-        let data = match state {
-            1 => EntryData::Unplaced,
-            2 => {
-                let offset = offset.iter().rev().fold(0, |sum, byte| sum << 8 | u64::from(*byte));
-                EntryData::At(offset)
-            }
-            3 => EntryData::None,
-            other => {
-                let found =
-                    format!("entry {dump_id}, its data's place in the unknown state {other}");
-                return Err(damaged(at, found));
-            }
-        };
+        let data = self.data(dump_id, format)?;
         let stated = |field: Option<String>| field.filter(|field| !field.is_empty());
         Ok(Entry {
             start: start as u64,

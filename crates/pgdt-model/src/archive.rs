@@ -18,7 +18,9 @@ impl Archive {
     }
 
     /// The first entry the file is known to end before the end of
-    /// ([`EntryData::Cut`]), as it then does before every later one's.
+    /// ([`EntryData::Cut`]), as it then does before every later one's; in a
+    /// directory, the first whose own file is not whole, which says nothing of a
+    /// later one's.
     pub fn cut(&self) -> Option<&Arc<EntryName>> {
         self.entries.iter().find(|entry| entry.data == EntryData::Cut).map(|entry| &entry.name)
     }

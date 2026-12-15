@@ -14,6 +14,7 @@ use json::print_index_json;
 // `parse` prints the map it leaves as the listing prints it.
 pub(crate) use text::{print_diagnostics, print_index, print_metadata};
 
+mod files;
 mod json;
 mod labels;
 mod logical;

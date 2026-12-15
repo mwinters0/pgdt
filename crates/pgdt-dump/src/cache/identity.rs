@@ -76,6 +76,10 @@ pub enum WeakIdentity {
     /// ([`pgdt_model::DiagnosticKind::CacheMtimeChanged`]) — with the
     /// time the cache recorded and the one the live source now reports.
     Differs { cached: SystemTime, live: SystemTime },
+    /// A directory archive's `file`, the first whose modification time is not
+    /// the one recorded, as advisory as [`WeakIdentity::Differs`]: a copied
+    /// directory's are every one new (`docs/design/decisions.md`, "D310").
+    FileDiffers { file: String, cached: SystemTime, live: SystemTime },
     /// One side has no modification signal, so there is nothing to compare;
     /// at least one of the two is `None`. Whatever the other side offered
     /// travels all the same, so a refusal can name which one is silent.
@@ -104,6 +108,12 @@ impl WeakIdentity {
             )),
             WeakIdentity::Differs { cached, live } => Some(format!(
                 "its modification time has moved since — the cache recorded {}, the source now reports {}",
+                epoch_stamp(*cached),
+                epoch_stamp(*live)
+            )),
+            WeakIdentity::FileDiffers { file, cached, live } => Some(format!(
+                "the modification time of its `{file}` has moved since — the cache recorded {}, \
+                 the source now reports {}",
                 epoch_stamp(*cached),
                 epoch_stamp(*live)
             )),
@@ -170,7 +180,9 @@ pub fn advisory_identity_diagnostics(
         WeakIdentity::Agrees | WeakIdentity::Absent { .. } | WeakIdentity::Unconfirmed { .. } => {
             None
         }
-        WeakIdentity::Differs { .. } => Some(Diagnostic::cache_mtime_changed()),
+        WeakIdentity::Differs { .. } | WeakIdentity::FileDiffers { .. } => {
+            Some(Diagnostic::cache_mtime_changed())
+        }
         WeakIdentity::TagDiffers { .. } => Some(Diagnostic::cache_entity_tag_changed()),
     };
     let elsewhere = !matches!(origin, OriginMatch::Agrees);
@@ -314,8 +326,10 @@ impl std::fmt::Display for StrictIdentity {
 /// `fstat` on the descriptor it opened: that detects the dangerous case — the
 /// file modified in place, truncated or rewritten — and ignores the harmless
 /// one, a file replaced by rename, where the descriptor goes on reading the
-/// intact inode. It is deliberately *not* [`pgdt_io::Origin`]'s probe, which is
-/// taken before the run and re-opens the path.
+/// intact inode. A directory archive's files are each a `stat` by name, so one
+/// `pg_dump` is still writing is met as one changing. It is deliberately *not*
+/// [`pgdt_io::Origin`]'s probe, which is taken before the run and re-opens the
+/// path.
 ///
 /// **The cadence follows the cost of asking.** Locally the check rides the
 /// cache save, which is already throttled (`docs/design/decisions.md`, "D62"),
@@ -352,6 +366,22 @@ impl SourceWatch {
         Ok(Self { baseline: SourceIdentity::observe(source).await?, strict })
     }
 
+    /// **The baseline taken again over every file of a directory archive**, once
+    /// its source is told of those past `toc.dat` from that one's contents, which
+    /// are the ones this watch saw only if `toc.dat` has not changed since. Of
+    /// any other source, nothing.
+    pub(super) async fn widen(&mut self, source: &dyn ByteRangeSource) -> Result<()> {
+        let SourceIdentity::Directory { files } = &mut self.baseline else { return Ok(()) };
+        files.truncate(1);
+        let live = SourceIdentity::observe(source).await?;
+        if let SourceIdentity::Directory { files: now } = &live {
+            files.extend_from_slice(now.get(1..).unwrap_or_default());
+        }
+        self.compare(&live)?;
+        self.baseline = live;
+        Ok(())
+    }
+
     /// Refuse a read of `source` that this watch's in-flight check binds and
     /// nothing can make ([`Error::SourceUncheckable`],
     /// [`ByteRangeSource::in_flight_unchecked`]): called where a read begins —
@@ -370,11 +400,15 @@ impl SourceWatch {
     /// [`Error::SourceChangedWhileRead`] unless [`StrictIdentity::NONE`] was
     /// asked for, where it is a warning on the status channel instead.
     pub async fn check(&self, source: &dyn ByteRangeSource) -> Result<()> {
-        let live = SourceIdentity::observe(source).await?;
-        if live == self.baseline {
+        self.compare(&SourceIdentity::observe(source).await?)
+    }
+
+    /// [`Self::check`] of what `live` observed.
+    fn compare(&self, live: &SourceIdentity) -> Result<()> {
+        if *live == self.baseline {
             return Ok(());
         }
-        let differences = self.baseline.differences(&live);
+        let differences = self.baseline.differences(live);
         if self.strict.in_flight() {
             return Err(Error::SourceChangedWhileRead { differences });
         }
@@ -450,16 +484,87 @@ pub enum SourceIdentity {
         last_modified: Option<(u64, u32)>,
         stored_size: u64,
     },
+    /// A directory archive: `toc.dat`, then each file of a table's rows its
+    /// source was told of, in the table of contents' order. No large object's
+    /// file, each object being one (`docs/design/decisions.md`, "D310").
+    Directory { files: Vec<FileIdentity> },
+}
+
+/// One file of a directory archive, as it was when a cache was saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileIdentity {
+    /// The name looked for it under.
+    stated: String,
+    /// `None` where it was under none.
+    found: Option<FoundIdentity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct FoundIdentity {
+    /// The name it was under, the one looked for or that with a suffix.
+    name: String,
+    stored_size: u64,
+    /// In [`SourceIdentity::LocalFile`]'s on-disk vocabulary.
+    mtime: (u64, u32),
+}
+
+impl FileIdentity {
+    /// Its name as a message says it.
+    fn name(&self) -> &str {
+        self.found.as_ref().map_or(&self.stated, |found| &found.name)
+    }
+
+    /// What `live`, the file looked for under the same name now, differs from
+    /// it in that makes it another file: where it is, or its size.
+    fn change(&self, live: &Self) -> Option<String> {
+        let name = self.name();
+        match (&self.found, &live.found) {
+            (None, None) => None,
+            (Some(_), None) => Some(format!("its file `{name}` is not there")),
+            (None, Some(_)) => Some(format!("its file `{}` was not there, and is", live.name())),
+            (Some(was), Some(now)) if was.name != now.name => {
+                Some(format!("its file `{name}` is now read as `{}`", now.name))
+            }
+            (Some(was), Some(now)) if was.stored_size != now.stored_size => Some(format!(
+                "the stored size of its file `{name}` went from {} to {} byte(s)",
+                was.stored_size, now.stored_size
+            )),
+            (Some(_), Some(_)) => None,
+        }
+    }
+
+    /// Both modification times, where `live`'s is another.
+    fn moved(&self, live: &Self) -> Option<(SystemTime, SystemTime)> {
+        let (was, now) = (self.found.as_ref()?.mtime, live.found.as_ref()?.mtime);
+        (was != now).then(|| (time_of(was), time_of(now)))
+    }
+}
+
+/// `time` as the cache writes it.
+fn stamp_of(time: SystemTime) -> (u64, u32) {
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    (since.as_secs(), since.subsec_nanos())
+}
+
+fn time_of((seconds, nanoseconds): (u64, u32)) -> SystemTime {
+    UNIX_EPOCH + Duration::new(seconds, nanoseconds)
 }
 
 impl SourceIdentity {
     pub async fn observe(source: &dyn ByteRangeSource) -> Result<Self> {
+        if let Some(directory) = source.directory() {
+            let files = directory.identified().await?.into_iter().map(|(stated, found)| {
+                let found = found.map(|found| FoundIdentity {
+                    name: found.name,
+                    stored_size: found.stored_size,
+                    mtime: stamp_of(found.modified),
+                });
+                FileIdentity { stated, found }
+            });
+            return Ok(SourceIdentity::Directory { files: files.collect() });
+        }
         let stored_size = source.stored_size().await?;
-        let modified = source
-            .modified()
-            .await?
-            .map(|t| t.duration_since(UNIX_EPOCH).unwrap_or_default())
-            .map(|d| (d.as_secs(), d.subsec_nanos()));
+        let modified = source.modified().await?.map(stamp_of);
         // A source that was fetched from somewhere says so; every other one
         // records no origin, which is the decision rather than a gap
         // (`ByteRangeSource::remote_identity`).
@@ -475,11 +580,35 @@ impl SourceIdentity {
     }
 
     /// Bytes as stored — the half that refuses (`docs/design/decisions.md`,
-    /// "D20").
+    /// "D20"); a directory archive's every file's, which each refuses by itself
+    /// ([`Self::directory_change`]).
     pub(super) fn stored_size(&self) -> u64 {
         match self {
             SourceIdentity::LocalFile { stored_size, .. }
             | SourceIdentity::Remote { stored_size, .. } => *stored_size,
+            SourceIdentity::Directory { files } => {
+                let found = files.iter().filter_map(|file| file.found.as_ref());
+                found.map(|found| found.stored_size).sum()
+            }
+        }
+    }
+
+    /// **What makes `live` another source than this, where either is a directory
+    /// archive**: the first of its files that is not where it was or of its size,
+    /// or the other not being one. `None` where every file is, and between two
+    /// sources that are neither.
+    pub(super) fn directory_change(&self, live: &Self) -> Option<String> {
+        match (self, live) {
+            (Self::Directory { files: was }, Self::Directory { files: now }) => {
+                let changed = was.iter().zip(now).find_map(|(was, now)| was.change(now));
+                // A cache's own map names the files looked for, so only one
+                // whose map and identity disagree reaches the count.
+                let counts = || format!("it had {} file(s) and has {}", was.len(), now.len());
+                changed.or_else(|| (was.len() != now.len()).then(counts))
+            }
+            (Self::Directory { .. }, _) => Some("that one was a directory, and this is not".into()),
+            (_, Self::Directory { .. }) => Some("this one is a directory, and that was not".into()),
+            _ => None,
         }
     }
 
@@ -491,14 +620,16 @@ impl SourceIdentity {
         let stamp = match self {
             SourceIdentity::LocalFile { mtime, .. }
             | SourceIdentity::Remote { last_modified: mtime, .. } => *mtime,
+            // Each file's is compared by itself.
+            SourceIdentity::Directory { .. } => None,
         };
-        stamp.map(|(s, n)| UNIX_EPOCH + Duration::new(s, n))
+        stamp.map(time_of)
     }
 
     /// The server's entity tag, where this identity has one at all.
     pub(super) fn etag(&self) -> Option<&str> {
         match self {
-            SourceIdentity::LocalFile { .. } => None,
+            SourceIdentity::LocalFile { .. } | SourceIdentity::Directory { .. } => None,
             SourceIdentity::Remote { etag, .. } => etag.as_deref(),
         }
     }
@@ -507,7 +638,7 @@ impl SourceIdentity {
     /// fetched from anywhere (D87).
     pub(super) fn origin(&self) -> Option<&str> {
         match self {
-            SourceIdentity::LocalFile { .. } => None,
+            SourceIdentity::LocalFile { .. } | SourceIdentity::Directory { .. } => None,
             SourceIdentity::Remote { origin, .. } => Some(origin),
         }
     }
@@ -533,7 +664,18 @@ impl SourceIdentity {
     /// (§8.8.3.2) and agreeing, which answers equivalence where the map asks
     /// for bytes; exact equality, `W/` being the tag's strength and not part
     /// of it.
+    ///
+    /// A directory archive's is each file's modification time, the first that
+    /// moved answering for them all; one not there on either side has none to
+    /// move.
     pub(super) fn weak_against(&self, live: &Self) -> WeakIdentity {
+        if let (Self::Directory { files: was }, Self::Directory { files: now }) = (self, live) {
+            let moved = was.iter().zip(now).find_map(|(was, now)| {
+                let (cached, live) = was.moved(now)?;
+                Some(WeakIdentity::FileDiffers { file: was.name().to_owned(), cached, live })
+            });
+            return moved.unwrap_or(WeakIdentity::Agrees);
+        }
         let tags = self.etag().zip(live.etag());
         if let Some((cached, live)) = tags.filter(|(c, l)| !is_weak_tag(c) && !is_weak_tag(l)) {
             return tag_against(cached, live, cached == live);
@@ -583,6 +725,12 @@ impl SourceIdentity {
     /// evidence clause. Never called where the two are equal, so it is never
     /// empty.
     pub(super) fn differences(&self, live: &Self) -> String {
+        if let Some(changed) = self.directory_change(live) {
+            return changed;
+        }
+        if let WeakIdentity::FileDiffers { file, .. } = self.weak_against(live) {
+            return format!("the modification time of its file `{file}` moved");
+        }
         let mut said = Vec::new();
         let (was, now) = (self.stored_size(), live.stored_size());
         if was != now {

@@ -1,0 +1,190 @@
+---
+source: crates/pgdt/tests/archive.rs
+expression: "info_directory(18, \"objects\", \"directory\", &[\"--map\"])"
+---
+Scan completion: 0 of 8 table(s) read (0 of 316 stored bytes)
+
+database: pgdt_fixture
+  server version: 18.7 (Debian 18.7-1.pgdg13+5)
+  pg_dump version: 18.7 (Debian 18.7-1.pgdg13+5)
+  extensions: 2
+  user-defined types: 2
+
+archive: --format=directory, version 1.16, gzip, created 2026-12-14 21:35:02 by its writer's clock
+
+diagnostics:
+    [info] TOC coverage: 117/121 span(s) attributed to a TOC entry
+
+roles: fixture_reader, postgres
+tablespaces: fixture_ts
+object kinds:
+    ACL: 8
+    AGGREGATE: 1
+    BLOB METADATA: 2
+    BLOBS: 2
+    CAST: 1
+    COLLATION: 1
+    COMMENT: 6
+    CONSTRAINT: 3
+    CONVERSION: 1
+    DATABASE: 1
+    DEFAULT: 2
+    DEFAULT ACL: 1
+    EVENT TRIGGER: 1
+    EXTENSION: 2
+    FK CONSTRAINT: 1
+    FOREIGN TABLE: 1
+    FUNCTION: 4
+    INDEX: 3
+    INDEX ATTACH: 1
+    MATERIALIZED VIEW: 1
+    MATERIALIZED VIEW DATA: 1
+    POLICY: 1
+    PUBLICATION: 2
+    PUBLICATION TABLE: 1
+    PUBLICATION TABLES IN SCHEMA: 1
+    ROW SECURITY: 1
+    RULE: 1
+    SCHEMA: 1
+    SEQUENCE: 2
+    SEQUENCE OWNED BY: 1
+    SEQUENCE SET: 2
+    SERVER: 2
+    STATISTICS: 1
+    SUBSCRIPTION: 1
+    TABLE: 9
+    TABLE ATTACH: 1
+    TABLE DATA: 8
+    TEXT SEARCH CONFIGURATION: 1
+    TEXT SEARCH DICTIONARY: 1
+    TRIGGER: 1
+    TYPE: 2
+    USER MAPPING: 1
+    VIEW: 1
+
+tables with descendants:
+    objects.events: 1 descendant(s), not read
+
+toc.dat [0, 137) version header
+toc.dat [137, 280) framing
+toc.dat [280, 437) framing
+toc.dat [437, 610) framing
+toc.dat [610, 889) 3565; DATABASE pgdt_fixture
+toc.dat [889, 1058) 8; SCHEMA objects
+toc.dat [1058, 1309) 2183; COLLATION objects.c_collation
+toc.dat [1309, 1515) 3; EXTENSION file_fdw
+toc.dat [1515, 1721) 3566; COMMENT EXTENSION file_fdw
+toc.dat [1721, 1939) 2; EXTENSION postgres_fdw
+toc.dat [1939, 2162) 3567; COMMENT EXTENSION postgres_fdw
+toc.dat [2162, 2428) 912; TYPE objects.color_cmyk (enum)
+toc.dat [2428, 2673) 909; TYPE objects.color_rgb (enum)
+toc.dat [2673, 3214) 244; FUNCTION rgb_to_cmyk(objects.color_rgb)
+toc.dat [3214, 3553) 3364; CAST CAST (objects.color_rgb AS objects.color_cmyk)
+toc.dat [3553, 3936) 236; FUNCTION log_widget_change()
+toc.dat [3936, 4242) 246; FUNCTION no_public_execute()
+toc.dat [4242, 4457) 3568; ACL FUNCTION no_public_execute()
+toc.dat [4457, 4767) 245; FUNCTION noop_event_trigger()
+toc.dat [4767, 5062) 922; AGGREGATE my_sum(integer)
+toc.dat [5062, 5339) 3134; CONVERSION latin1_to_utf8
+toc.dat [5339, 5634) 2088; TEXT SEARCH DICTIONARY simple_dict
+toc.dat [5634, 5816) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [5816, 5927) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [5927, 6020) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6020, 6116) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6116, 6210) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6210, 6302) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6302, 6395) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6395, 6490) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6490, 6586) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6586, 6688) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6688, 6787) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6787, 6891) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6891, 6988) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [6988, 7087) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [7087, 7181) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [7181, 7278) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [7278, 7371) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [7371, 7467) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [7467, 7561) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [7561, 7792) 2119; TEXT SEARCH CONFIGURATION simple_config
+toc.dat [7792, 8027) 2123; SERVER objects_files
+toc.dat [8027, 8330) 2122; SERVER objects_remote
+toc.dat [8330, 8655) 3569; USER MAPPING USER MAPPING postgres SERVER objects_remote
+toc.dat [8655, 8954) 231; TABLE objects.events
+toc.dat [8954, 9145) 3570; ACL TABLE events
+toc.dat [9145, 9507) 232; TABLE objects.events_2024
+toc.dat [9507, 9708) 3571; ACL TABLE events_2024
+toc.dat [9708, 10072) 233; TABLE objects.imported
+toc.dat [10072, 10267) 3572; ACL TABLE imported
+toc.dat [10267, 10555) 224; TABLE objects.orders
+toc.dat [10555, 10880) 223; SEQUENCE orders_id_seq
+toc.dat [10880, 11095) 3573; SEQUENCE OWNED BY orders_id_seq
+toc.dat [11095, 11384) 235; TABLE objects.price$$list
+toc.dat [11384, 11588) 3574; COMMENT TABLE "price$$list"
+toc.dat [11588, 11793) 3575; ACL TABLE "price$$list"
+toc.dat [11793, 12052) 230; TABLE objects.secrets
+toc.dat [12052, 12359) 225; SEQUENCE standalone_seq
+toc.dat [12359, 12617) 234; TABLE objects.tablespaced_table
+toc.dat [12617, 12830) 3576; ACL TABLE tablespaced_table
+toc.dat [12830, 13125) 228; TABLE objects.widget_audit
+toc.dat [13125, 13447) 222; TABLE objects.widgets
+toc.dat [13447, 13651) 3577; COMMENT TABLE widgets
+toc.dat [13651, 13871) 3578; COMMENT COLUMN widgets.label
+toc.dat [13871, 13986) 3579; ACL TABLE widgets
+toc.dat [13986, 14113) 3579; ACL TABLE widgets
+toc.dat [14113, 14481) 226; VIEW widget_orders
+toc.dat [14481, 14867) 227; MATERIALIZED VIEW widget_totals
+toc.dat [14867, 15176) 229; TABLE objects.widgets_deleted_log
+toc.dat [15176, 15446) 3366; ALTER TABLE objects.events ATTACH PARTITION objects.events_2024 FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')
+toc.dat [15446, 15766) 3369; DEFAULT orders id
+toc.dat [15766, 16068) 3371; DEFAULT widget_orders quantity
+toc.dat [16068, 16284) 3553; TABLE DATA events_2024
+toc.dat [16284, 16490) 3547; TABLE DATA orders
+toc.dat [16490, 16693) 3555; TABLE DATA price$$list
+toc.dat [16693, 16897) 3552; TABLE DATA secrets
+toc.dat [16897, 17104) 3554; TABLE DATA tablespaced_table
+toc.dat [17104, 17320) 3550; TABLE DATA widget_audit
+toc.dat [17320, 17526) 3545; TABLE DATA widgets
+toc.dat [17526, 17749) 3551; TABLE DATA widgets_deleted_log
+toc.dat [17749, 17954) 3580; SEQUENCE SET orders_id_seq
+toc.dat [17954, 18163) 3581; SEQUENCE SET standalone_seq
+toc.dat [18163, 18307) 3556; BLOB METADATA 16525
+toc.dat [18307, 18501) 3582; COMMENT LARGE OBJECT 16525
+toc.dat [18501, 18690) 3583; ACL LARGE OBJECT 16525
+toc.dat [18690, 18834) 3558; BLOB METADATA 16526
+toc.dat [18834, 18981) 3557; BLOBS 16525
+toc.dat [18981, 19128) 3559; BLOBS 16526
+toc.dat [19128, 19425) 3379; CONSTRAINT orders orders_pkey
+toc.dat [19425, 19760) 3383; CONSTRAINT price$$list price$$list_pkey
+toc.dat [19760, 20063) 3377; CONSTRAINT widgets widgets_pkey
+toc.dat [20063, 20342) 3380; INDEX events_event_date_idx
+toc.dat [20342, 20606) 3381; INDEX events_2024_event_date_idx
+toc.dat [20606, 20864) 3375; INDEX widgets_label_idx
+toc.dat [20864, 21143) 3384; INDEX ATTACH events_2024_event_date_idx
+toc.dat [21143, 21442) 3385; STATISTICS orders_stats
+toc.dat [21442, 21807) 3537; RULE widgets widgets_log_delete
+toc.dat [21807, 22171) 3387; TRIGGER widgets widgets_audit_trigger
+toc.dat [22171, 22556) 3386; FK CONSTRAINT orders orders_widget_id_fkey
+toc.dat [22556, 22753) 3538; ROW SECURITY secrets
+toc.dat [22753, 23060) 3539; POLICY secrets secrets_owner_only
+toc.dat [23060, 23329) 3541; PUBLICATION objects_pub_schema
+toc.dat [23329, 23595) 3540; PUBLICATION objects_pub_table
+toc.dat [23595, 23841) 3542; PUBLICATION TABLE objects_pub_table widgets
+toc.dat [23841, 24096) 3543; PUBLICATION TABLES IN SCHEMA objects_pub_schema objects
+toc.dat [24096, 24437) 3544; SUBSCRIPTION objects_sub
+toc.dat [24437, 24704) 2124; DEFAULT ACL DEFAULT PRIVILEGES FOR TABLES
+toc.dat [24704, 24890) 3365; EVENT TRIGGER objects_ddl_log
+toc.dat [24890, 25042) 3365; EVENT TRIGGER objects_ddl_log
+toc.dat [25042, 25259) 3549; MATERIALIZED VIEW DATA widget_totals
+3553.dat.gz [0, 60) 3553; COPY objects.events_2024 (not read)
+3547.dat.gz [0, 41) 3547; COPY objects.orders (not read)
+3555.dat.gz [0, 45) 3555; COPY objects.price$$list (not read)
+3552.dat.gz [0, 25) 3552; COPY objects.secrets (not read)
+3554.dat.gz [0, 25) 3554; COPY objects.tablespaced_table (not read)
+3550.dat.gz [0, 25) 3550; COPY objects.widget_audit (not read)
+3545.dat.gz [0, 70) 3545; COPY objects.widgets (not read)
+3551.dat.gz [0, 25) 3551; COPY objects.widgets_deleted_log (not read)
+blobs_3557.toc [0, 21) 3557; large objects
+blobs_3559.toc [0, 21) 3559; large objects
+
+121 span(s)

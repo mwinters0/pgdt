@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D308 -->
+<!-- decision-watermark: D310 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -83,6 +83,7 @@ are `docs/process.md`, "The decision register".
 - **D21** Identity is `stored_size()` plus weak signals, in an opaque enum
 - **D87** A remote cache is named from the URL, and the origin it records is advisory
 - **D90** The DataFusion provider reads only a complete cache, never maps
+- **D310** A directory archive's identity is each file's, `toc.dat`'s and each table's, the watch widened once they are named
 - **D22** `Held` is its own type and `CACHE_FORMAT_VERSION` is bumped freely
 
 ## The `.xz` addressing layer
@@ -204,6 +205,7 @@ are `docs/process.md`, "The decision register".
 - **D306** A compressed entry is decoded start to finish by one reader, its checks met before what it read is kept
 - **D307** An archive stating no place is walked as far as a read needs, each place found its map's
 - **D308** How an entry is compressed is the entry's to state, the header's method decoding nothing
+- **D309** A directory archive's files are laid end to end in its map and found as `pg_restore` finds them, and no read goes through the offsets
 - **D168** A block is its header, its address and its record, the record shared and copied on write
 - **D169** One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 - **D170** A block is opened in one place under its pass's policy, and a back-fill's re-read merged by the record's one rule

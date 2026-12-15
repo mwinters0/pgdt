@@ -11,8 +11,8 @@ I121; what each flag set is, `scripts/generate_fixtures.py`'s `Archive`.
   `directory-lz4` and `directory-zstd` (both from 16), `directory-inserts` and
   `tar-inserts`. The twin is the schema's `default.sql`, and `inserts.sql` for the two
   named for it. `<flag-set>.list` is `pg_restore --list --verbose`'s beside each.
-- `pgdt-fixtures` names neither format: `all_archives` and `archive_fixture` are the
-  custom ones, and the first slice to read a directory adds its accessor.
+- `pgdt-fixtures`' `all_archives` and `archive_fixture` are the custom ones,
+  `all_directories` and `directory_fixture` the directories; it names no tar.
 - `scripts/directory_archive.py <path> [--entries]` prints a directory's or a tar's
   header, entries and files, and finds a file as `pg_restore` does.
 - `runs/p42.1/pg_restore_probe.sh` and its log are the run I118, I120 and I121 condense.
@@ -52,5 +52,5 @@ and follow from what the container loaded before: alone at 13, and after `object
 from 14 (`generate_fixtures.py`'s own doc), which moves no `*.answers.tsv`. Another
 order can leave `shuffle_z` no row at some major, failing `REFUSED_FIELDS`' tests.
 `PERSISTED_INDEX`'s digest is then re-pinned, and not `CACHE_FORMAT_VERSION`, and the
-three `crates/pgdt/tests/archive.rs` snapshots stating an archive's creation time
+`crates/pgdt/tests/archive.rs` snapshots stating an archive's creation time
 accepted.

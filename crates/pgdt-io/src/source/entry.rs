@@ -318,6 +318,10 @@ impl ByteRangeSource for EntrySource {
         self.file.remote_identity()
     }
 
+    fn directory(&self) -> Option<&super::DirectoryFiles> {
+        self.file.directory()
+    }
+
     fn hint_in_flight_identity(&self, binds: bool) {
         self.file.hint_in_flight_identity(binds);
     }

@@ -9,6 +9,7 @@
 //! a cache by hand or read back what a run saved reach them through
 //! `internal`.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -24,11 +25,24 @@ use pgdt_io::{ByteRangeSource, KnownCompression, Origin};
 use pgdt_model::{CACHE_FORMAT_VERSION, DataBlock, DumpIndex, SpanBody, calendar_end};
 
 /// The default cache location when no explicit path is given:
-/// `<dump-path>.pgdt`.
+/// `<dump-path>.pgdt`, **beside the dump, a directory too**: a path ending in a
+/// separator is the name ahead of it, and one ending in no name, `.` or `..`, is
+/// resolved to the directory's own.
 pub fn colocated_path(dump_path: &Path) -> PathBuf {
-    let mut path = dump_path.as_os_str().to_owned();
-    path.push(".pgdt");
-    PathBuf::from(path)
+    let resolved = match dump_path.file_name() {
+        Some(_) => None,
+        None => dump_path.canonicalize().ok(),
+    };
+    let dump_path = resolved.as_deref().unwrap_or(dump_path);
+    let beside = |name: &OsStr| {
+        let mut name = name.to_owned();
+        name.push(".pgdt");
+        name
+    };
+    match dump_path.file_name() {
+        Some(name) => dump_path.with_file_name(beside(name)),
+        None => PathBuf::from(beside(dump_path.as_os_str())),
+    }
 }
 
 /// Load a cache from `path` and validate it against `source`'s current
@@ -45,7 +59,9 @@ pub async fn load(path: &Path, source: &dyn ByteRangeSource) -> Result<CacheStat
 }
 
 /// A decoded cache file checked against `source`'s current identity: the
-/// stored size, which refuses, then the weak signals, which do not.
+/// stored size, or a directory archive's files, which refuse, then the weak
+/// signals, which do not. A directory's source is told of them first, by the
+/// cache's map ([`archive::lay`](crate::archive::lay)).
 ///
 /// **The compression layer is compared as well as the size**: a source opened
 /// without the cache's claim — an embedder's, or one opened claiming nothing
@@ -57,6 +73,9 @@ pub(super) async fn against_source(
     source: &dyn ByteRangeSource,
 ) -> Result<CacheStatus> {
     let live = SourceIdentity::observe(source).await?;
+    if let Some(found) = file.identity.directory_change(&live) {
+        return Ok(CacheStatus::Unusable(Unusable::DirectoryChanged { found }));
+    }
     let (cached_stored_size, live_stored_size) = (file.identity.stored_size(), live.stored_size());
     if cached_stored_size != live_stored_size {
         return Ok(CacheStatus::Unusable(Unusable::SourceChanged {

@@ -1,6 +1,6 @@
-//! `pgdt` over a `--format=custom` archive: `info` answering from its table of
+//! `pgdt` over an archive: `info` answering from its table of
 //! contents with no cache, what refuses one (`docs/design/decisions.md`,
-//! "D303"), and its tables queried as a plain dump's are ("D304"). What its
+//! "D303"), and a custom one's tables queried as a plain dump's are ("D304"). What its
 //! map holds is `pgdt-mapping`'s `tests/archive.rs`, and every table's rows
 //! `pgdt-query`'s.
 
@@ -9,7 +9,9 @@ use std::path::Path;
 
 use common::oracle::Oracle;
 use common::{lz4_frame, run, run_in, run_ok, stderr_of, stdout_of, zstd_frame};
-use pgdt_fixtures::{archive_fixture, edge_cases_fixture, sandboxed};
+use pgdt_fixtures::{
+    archive_fixture, directory_fixture, edge_cases_fixture, sandboxed, sandboxed_directory,
+};
 
 mod common;
 
@@ -97,6 +99,102 @@ fn a_parse_of_no_rows_leaves_a_cache_and_info_none() {
     std::fs::remove_file(&path).unwrap();
     let offline = run_ok(&["info", "--cache", cache.to_str().unwrap()]);
     assert!(offline.contains("archive: --format=custom"), "{offline}");
+}
+
+/// `info` over the directory archive `flag_set` of `schema` at `version`, with
+/// no cache and `flags` beside it.
+fn info_directory(version: u32, schema: &str, flag_set: &str, flags: &[&str]) -> String {
+    let path = directory_fixture(version, schema, flag_set);
+    run_ok(&[&["info", "--source", path.to_str().unwrap()], flags].concat())
+}
+
+/// **`info` over a directory states what it does over a custom archive**, its
+/// line naming the format and how its files of rows are compressed.
+#[test]
+fn info_answers_for_a_directory() {
+    insta::assert_snapshot!(info_directory(16, "edge_cases", "directory", &[]));
+}
+
+/// `--map` gives each span its file's name and its place in that file.
+#[test]
+fn info_map_places_each_span_in_its_file() {
+    insta::assert_snapshot!(info_directory(18, "objects", "directory", &["--map"]));
+}
+
+/// **`--json` gives a directory's spans their files, with `--detail` and
+/// without**, and its entries the names their files were looked for and found
+/// under.
+#[test]
+fn info_json_names_each_span_s_file() {
+    for flags in [&["--json"][..], &["--json", "--detail"]] {
+        let said = info_directory(16, "edge_cases", "directory", flags);
+        let document: serde_json::Value = serde_json::from_str(&said).unwrap();
+        assert_eq!(document["container_kind"], "Directory");
+        assert_eq!(document["archive"]["format"], "Directory");
+        let entries = document["archive"]["entries"].as_array().unwrap();
+        let mut blocks = 0;
+        for span in document["spans"].as_array().unwrap() {
+            let (file, unread) = (&span["file"], &span["body"]["Data"]["Unread"]);
+            let Some(place) = unread["start"]["entry"]["place"].as_u64() else {
+                assert_eq!(file["name"], "toc.dat", "{span}");
+                assert_eq!((&file["start"], &file["end"]), (&span["start"], &span["end"]));
+                continue;
+            };
+            let entry = &entries[place as usize];
+            assert_eq!(file["name"], entry["file"]["found"]);
+            let stated = entry["file"]["stated"].as_str().unwrap();
+            assert_eq!(file["name"], format!("{stated}.gz"));
+            assert_eq!(file["start"], 0);
+            let stored = span["end"].as_u64().unwrap() - span["start"].as_u64().unwrap();
+            assert_eq!(file["end"], stored);
+            blocks += 1;
+        }
+        assert_eq!(blocks, 6);
+    }
+}
+
+/// **A directory's files compressed by hand, and one missing, are what `info`
+/// says they are**, and a directory holding no rows says that.
+#[test]
+fn info_says_what_a_directory_s_files_were_found_to_be() {
+    let source = directory_fixture(18, "edge_cases", "directory-uncompressed");
+    let (_dir, path) = sandboxed_directory(&source, "mydb.dir");
+    let line = |path: &Path| {
+        let said = run_ok(&["info", "--source", path.to_str().unwrap()]);
+        said.lines().find(|line| line.starts_with("archive: ")).unwrap().to_owned()
+    };
+    assert!(line(&path).starts_with("archive: --format=directory, version 1.16, uncompressed, "));
+    let files = std::fs::read_dir(&path).unwrap().map(|file| file.unwrap().path());
+    let mut files: Vec<_> = files
+        .filter(|file| file.extension().unwrap() == "dat" && !file.ends_with("toc.dat"))
+        .collect();
+    files.sort();
+    std::fs::rename(&files[0], files[0].with_extension("dat.gz")).unwrap();
+    assert!(line(&path).contains(", gzip and uncompressed, "), "{}", line(&path));
+    let name = |file: &Path| file.file_name().unwrap().to_str().unwrap().to_owned();
+    std::fs::remove_file(&files[1]).unwrap();
+    let missing = format!("; not whole, its file `{}` missing", name(&files[1]));
+    assert!(line(&path).ends_with(&missing), "{}", line(&path));
+    std::fs::remove_file(&files[2]).unwrap();
+    assert!(line(&path).contains("; not whole, 2 of its files missing, `"), "{}", line(&path));
+    let map = run_ok(&["info", "--map", "--source", path.to_str().unwrap()]);
+    assert!(map.contains(&format!("\n{} (missing) ", name(&files[1]))), "{map}");
+}
+
+/// **A directory's rows are refused by name**, by a `parse` and by a `query`,
+/// which leave no file in it.
+#[test]
+fn a_directory_s_rows_are_refused_by_name() {
+    let source = directory_fixture(16, "edge_cases", "directory");
+    let (_dir, path) = sandboxed_directory(&source, "mydb.dir");
+    let held = || std::fs::read_dir(&path).unwrap().count();
+    let files = held();
+    let spelled = format!("{}/", path.to_str().unwrap());
+    for args in [&["parse"][..], &["query", "--table", "public.widgets"]] {
+        let said = refused(&[args, &["--source", &spelled]].concat());
+        assert!(said.contains("mydb.dir/: the rows of a `--format=directory` archive"), "{said}");
+    }
+    assert_eq!(held(), files);
 }
 
 /// What `args` is refused with, on stderr.
@@ -274,5 +372,6 @@ fn an_archive_elsewhere_is_refused_by_name() {
     toc_dat[10] = 3;
     let said = refused(&["info", "--source", &write("toc.dat", &toc_dat)]);
     assert!(said.contains("toc.dat: "), "{said}");
-    assert!(said.contains("only a `--format=custom` file is"), "{said}");
+    let directory = format!("give the directory itself, `{}`", dir.path().display());
+    assert!(said.contains(&directory), "{said}");
 }

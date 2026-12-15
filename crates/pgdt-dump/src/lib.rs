@@ -27,7 +27,7 @@ pub use scan::{
 /// past the API names the word.
 pub mod internal {
     pub use crate::archive::{Frontier, mark_cut};
-    pub use crate::block_source::{block_source, entry_source, read_out};
+    pub use crate::block_source::{block_source, entry_source, read_out, rows_read};
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::file::{
         CACHE_MAGIC, CacheFile, CacheFileRef, ContainerKind, read_cache_file, write_cache_file,

@@ -215,12 +215,28 @@ pub fn archive_fixture(version: u32, schema: &str, flag_set: &str) -> (PathBuf, 
     (dir.join(format!("{flag_set}.dump")), dir.join(format!("{flag_set}.list")))
 }
 
+/// One generated directory archive, `flag_set` written `--format=directory`.
+pub fn directory_fixture(version: u32, schema: &str, flag_set: &str) -> PathBuf {
+    fixtures_root().join(version.to_string()).join(schema).join(format!("{flag_set}.dir"))
+}
+
 /// Every generated `--format=custom` archive, in path order, each beside the listing of it and
 /// the plain dump of the same load answering as it does: the set of its own
 /// name where the archive states what is dumped, `default` where it states
 /// how — but for the database's name and collation, which an archive always
 /// states and of plain dumps `create` alone does.
 pub fn all_archives() -> Vec<(PathBuf, PathBuf, PathBuf)> {
+    archives_in("dump")
+}
+
+/// Every generated `--format=directory` archive, each the directory its files
+/// are in, beside what [`all_archives`] puts beside its own.
+pub fn all_directories() -> Vec<(PathBuf, PathBuf, PathBuf)> {
+    archives_in("dir")
+}
+
+/// [`all_archives`] of the format whose fixtures' extension is `extension`.
+fn archives_in(extension: &str) -> Vec<(PathBuf, PathBuf, PathBuf)> {
     let mut schemas: Vec<PathBuf> =
         all_fixtures().into_iter().filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
     schemas.dedup();
@@ -228,12 +244,12 @@ pub fn all_archives() -> Vec<(PathBuf, PathBuf, PathBuf)> {
     for schema in schemas {
         for entry in std::fs::read_dir(&schema).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "dump") {
+            if path.extension().is_none_or(|e| e != extension) {
                 continue;
             }
             let flag_set = path.file_stem().unwrap().to_str().unwrap();
             let twin = match flag_set {
-                "custom-inserts" => "inserts",
+                "custom-inserts" | "directory-inserts" => "inserts",
                 "custom-data-only" => "data-only",
                 "custom-schema-only" => "schema-only",
                 _ => "default",
@@ -242,7 +258,7 @@ pub fn all_archives() -> Vec<(PathBuf, PathBuf, PathBuf)> {
             out.push((path.clone(), path.with_extension("list"), twin));
         }
     }
-    assert!(!out.is_empty(), "no archive among the fixtures");
+    assert!(!out.is_empty(), "no `.{extension}` among the fixtures");
     out.sort();
     out
 }
@@ -275,6 +291,19 @@ pub fn sandboxed(source: &Path, name: &str) -> (tempfile::TempDir, PathBuf) {
     let dump = dir.path().join(name);
     std::fs::copy(source, &dump).unwrap();
     (dir, dump)
+}
+
+/// [`sandboxed`] for a directory: each file in `source` copied into one named
+/// `name`.
+pub fn sandboxed_directory(source: &Path, name: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join(name);
+    std::fs::create_dir(&copy).unwrap();
+    for file in std::fs::read_dir(source).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), copy.join(file.file_name())).unwrap();
+    }
+    (dir, copy)
 }
 
 /// [`sandboxed`] applied to the hand-written [`edge_cases`] dump — the

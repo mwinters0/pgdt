@@ -551,7 +551,8 @@ that it finds no cache:
 |---|---|
 | An archive at a URL | Copy it to this machine. |
 | An archive somebody compressed whole, `mydb.dump.xz` | Decompress it; `pg_dump -Fc` compresses its own. |
-| The `toc.dat` of a directory or tar archive | Take a `--format=custom` or plain dump: neither is read yet. |
+| The `toc.dat` of a directory archive | Give the directory itself. |
+| The rows of a `--format=directory` archive | Take a `--format=custom` or plain dump: `info` lists a directory's tables, and no command reads their rows yet. |
 | An archive of another version | Dump it again with a `pg_dump` from 13 to 18. |
 | A damaged table of contents | Nothing after it can be found. |
 
@@ -1888,15 +1889,16 @@ group's own values are shown here; `--json --detail` carries every one of them.
 
 `info` exits non-zero rather than scanning. Beside an archive it does not read
 ("`--format=custom` archives", above) and a `--strict-identity` that does not hold,
-seven things can go wrong, each with a message of its own:
+eight things can go wrong, each with a message of its own:
 
 | Message | What happened |
 |---|---|
-| `no cache at …` | You have not parsed this file yet. A `--format=custom` archive needs none. |
+| `no cache at …` | You have not parsed this file yet. A `--format=custom` or `--format=directory` archive needs none. |
 | `… is not a pgdt cache` | Something else is at that path. Check `--cache`. |
 | `… is cut short or damaged` | A pgdt cache, but not all of it is there, or not as it was saved. |
 | `… was written by a different pgdt build` | The cache's format version is not this build's. Pre-1.0 this happens after an upgrade; nothing is migrated. |
 | `… was written for a source of …` | The dump file's size no longer matches. Every offset in the cache could be wrong. |
+| `… was written for a source that is not this one now: …` | Of a directory archive, the file it names has another size or name, is gone, or is new; or one of the two was a directory and the other is not. |
 | `… records compression details this source contradicts` | The cache says this file is compressed and it is not, or the other way round, or the seek table or index it recorded does not fit the file. |
 | `… counted the values a query cannot display against a calendar ending …` | The cache counts the dates a DataFusion query cannot display (below, "Values a column's type cannot hold") against a calendar that ends on another day than this build's, which only a library upgrade moves. Its counts are not this build's. |
 
@@ -1904,7 +1906,7 @@ seven things can go wrong, each with a message of its own:
 refuse every other one too, before scanning any of the dump, rather than
 writing over what they found: each is almost always a wrong path or a file that
 changed, and a cache that does not describe this file is a valid index for
-*some* file. So the last five name three ways out — **remove it, name a
+*some* file. So the last six name three ways out — **remove it, name a
 different cache path, or have a scan replace it**, the last two spelled
 `--cache <path>` and `--overwrite-unusable-cache` after the sentence — and
 `parse` builds a fresh one once you have taken any of them. One check comes
@@ -2075,10 +2077,12 @@ carries these, which the text views state differently or leave out:
   blocks that disagree, so grouping them is left to you.
 - **`diagnostics`**, the findings the text views print, which the cache file
   itself does not keep.
-- **`archive`**, for a `--format=custom` archive alone: its `version`, `method` and
+- **`archive`**, for an archive alone: its `format`, `version`, `method` and
   `created`, and its `entries`, one per object `pg_restore --list` names and the few
   it leaves out, each with its ID, kind and, under `method`, how its data is compressed,
-  `null` where it has none, and under `data`, where that data begins.
+  `null` where it has none, and under `data`, where that data begins. Of a directory,
+  an entry's `file` gives the name looked for and the one found, and each span under
+  `spans` a `file` of its own: its name, and the bytes of that file the span covers.
 - **`timescaledb`**, one record per TimescaleDB database: what its catalog
   concludes, which the text listing states under that database.
 

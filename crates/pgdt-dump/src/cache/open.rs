@@ -13,7 +13,7 @@ use super::mode::CacheMode;
 use super::store::{against_source, as_loaded, drop_attributed, settled_by};
 use crate::archive;
 use crate::block_source::announce_entry_decode;
-use pgdt_core::{Error, Result, Unusable};
+use pgdt_core::{ArchiveRefusal, Error, Result, Unusable};
 use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized};
 use pgdt_model::DumpIndex;
 
@@ -145,7 +145,27 @@ impl CacheMode {
     /// **A first pass the open builds writes its windows** to a file
     /// with no name in the enabled cache's directory, or else the OS temp
     /// directory (`docs/design/decisions.md`, "D115").
+    ///
+    /// **A directory archive's files are its source's once something names
+    /// them**: the cache's map ahead of the watch, or with no cache its table of
+    /// contents, the watch taken over `toc.dat` then widened to them
+    /// (`docs/design/decisions.md`, "D310").
     pub async fn open(&self, origin: &Origin) -> Result<Opened> {
+        self.open_origin(origin).await.map_err(|error| match error {
+            Error::ArchiveRefused(ArchiveRefusal::ContentsAlone { .. }) => {
+                let directory = origin.local_path().and_then(Path::parent).map(|parent| {
+                    let here = parent.as_os_str().is_empty();
+                    if here { PathBuf::from(".") } else { parent.to_path_buf() }
+                });
+                Error::ArchiveRefused(ArchiveRefusal::ContentsAlone { directory })
+            }
+            error => error,
+        })
+    }
+
+    /// [`CacheMode::open`], but for naming the directory a `toc.dat` given alone
+    /// lies in.
+    async fn open_origin(&self, origin: &Origin) -> Result<Opened> {
         let spill = self.spill_dir();
         let claimed = match self.path() {
             None => Claimed::Nothing(Held::Disabled),
@@ -193,6 +213,7 @@ impl CacheMode {
         source: Arc<dyn ByteRangeSource>,
         file: CacheFile,
     ) -> Result<Opened> {
+        lay_files(source.as_ref(), &file.index);
         let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         match against_source(file, source.as_ref()).await? {
             CacheStatus::Loaded(loaded) => {
@@ -226,15 +247,19 @@ impl CacheMode {
     /// so the stream footers are not walked again
     /// (`docs/design/decisions.md`, "D18").
     pub async fn open_source(&self, source: Arc<dyn ByteRangeSource>) -> Result<Opened> {
-        let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
+        let mut watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         let cache = match self.path() {
             None => Held::Disabled,
             Some(path) => match read_cache_file(path)? {
-                Ok(file) => match against_source(file, source.as_ref()).await? {
-                    CacheStatus::Loaded(loaded) => Held::Loaded(self.judged(loaded)?),
-                    CacheStatus::Unusable(why) => self.replacing(why)?,
-                    CacheStatus::Missing => unreachable!("a decoded file is never missing"),
-                },
+                Ok(file) => {
+                    lay_files(source.as_ref(), &file.index);
+                    watch.widen(source.as_ref()).await?;
+                    match against_source(file, source.as_ref()).await? {
+                        CacheStatus::Loaded(loaded) => Held::Loaded(self.judged(loaded)?),
+                        CacheStatus::Unusable(why) => self.replacing(why)?,
+                        CacheStatus::Missing => unreachable!("a decoded file is never missing"),
+                    }
+                }
                 Err(CacheStatus::Unusable(why)) => self.replacing(why)?,
                 Err(_) => Held::Missing,
             },
@@ -261,7 +286,7 @@ impl CacheMode {
     async fn opened(
         &self,
         source: Arc<dyn ByteRangeSource>,
-        watch: SourceWatch,
+        mut watch: SourceWatch,
         cache: Held,
     ) -> Result<Opened> {
         let contents = match &cache {
@@ -269,7 +294,10 @@ impl CacheMode {
             Held::Missing | Held::Disabled | Held::Replacing(_) => {
                 let read = archive::open(source.as_ref()).await;
                 match watch.attribute(source.as_ref(), read).await? {
-                    Some(index) => Some(as_loaded(source.as_ref(), index).await?),
+                    Some(index) => {
+                        watch.widen(source.as_ref()).await?;
+                        Some(as_loaded(source.as_ref(), index).await?)
+                    }
                     None => None,
                 }
             }
@@ -291,6 +319,14 @@ impl CacheMode {
             Some(refusal) => Err(refusal),
             None => Ok(Held::Replacing(why)),
         }
+    }
+}
+
+/// Tell `source`, where it is a directory archive's, of the files a cache's
+/// `index` maps.
+fn lay_files(source: &dyn ByteRangeSource, index: &DumpIndex) {
+    if let Some(directory) = source.directory() {
+        archive::lay(directory, index);
     }
 }
 

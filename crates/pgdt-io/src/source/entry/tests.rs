@@ -131,6 +131,10 @@ impl ByteRangeSource for Watched {
     fn hint_cancellation(&self, _: CancellationToken) {
         self.note("hint_cancellation");
     }
+    fn directory(&self) -> Option<&crate::DirectoryFiles> {
+        self.note("directory");
+        self.file.directory()
+    }
     fn remote_identity(&self) -> Option<RemoteIdentity> {
         self.note("remote_identity");
         None
@@ -360,6 +364,7 @@ async fn every_method_of_the_trait_is_answered() {
     entry.hint_entry_decode(1);
     entry.hint_cancellation(CancellationToken::new());
     entry.remote_identity();
+    entry.directory();
     entry.hint_in_flight_identity(true);
     entry.in_flight_unchecked();
     entry.complete_reads().await.unwrap();
@@ -371,6 +376,7 @@ async fn every_method_of_the_trait_is_answered() {
         "hint_entry_decode",
         "hint_cancellation",
         "remote_identity",
+        "directory",
         "hint_in_flight_identity",
         "in_flight_unchecked",
         "complete_reads",

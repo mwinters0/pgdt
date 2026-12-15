@@ -7,9 +7,9 @@ use std::sync::Arc;
 use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_fixtures::archive_fixture;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
-use pgdt_model::{DataBlock, DumpIndex, EntryData, SpanBody};
+use pgdt_model::{ArchiveFormat, DataBlock, DumpIndex, EntryData, SpanBody};
 
-use super::contents::{Contents, Stop};
+use super::contents::{Contents, DataPlace, Stop};
 use super::{FIRST_READ, open};
 use crate::map::check_tiling;
 
@@ -80,10 +80,10 @@ fn written(entries: &[(&str, &str, i64, &str)]) -> Vec<u8> {
 #[tokio::test]
 async fn a_table_of_contents_cut_anywhere_is_damaged() {
     let bytes = archive();
-    let end = Contents::read(&bytes).unwrap().end as usize;
+    let end = Contents::read(&bytes, ArchiveFormat::Custom).unwrap().end as usize;
     assert!(end < bytes.len());
     for cut in 5..end {
-        match Contents::read(&bytes[..cut]) {
+        match Contents::read(&bytes[..cut], ArchiveFormat::Custom) {
             Err(Stop::Short { offset, through }) => {
                 assert!(offset as usize <= cut && cut < through as usize, "{cut}");
             }
@@ -178,8 +178,9 @@ async fn an_archive_not_read_is_refused_by_what_it_is() {
         assert!(said.contains("13 to 18"), "{said}");
     }
     let toc_dat = refused(&with(10, 3)).await;
-    assert_eq!(toc_dat, ArchiveRefusal::Format(3));
+    assert_eq!(toc_dat, ArchiveRefusal::ContentsAlone { directory: None });
     assert!(toc_dat.to_string().contains("directory"), "{toc_dat}");
+    assert_eq!(refused(&with(10, 2)).await, ArchiveRefusal::Format(2));
     for (at, byte) in [(8, 8), (9, 4), (11, 9), (12, 2)] {
         match refused(&with(at, byte)).await {
             ArchiveRefusal::Damaged { offset, .. } => {
@@ -199,13 +200,13 @@ async fn an_archive_not_read_is_refused_by_what_it_is() {
 #[tokio::test]
 async fn a_cut_archive_lists_every_block() {
     let bytes = archive();
-    let contents = Contents::read(&bytes).unwrap();
+    let contents = Contents::read(&bytes, ArchiveFormat::Custom).unwrap();
     let places: Vec<u64> = contents
         .entries
         .iter()
         .filter_map(|entry| match entry.data {
-            EntryData::At(at) => Some(at),
-            EntryData::None | EntryData::Unplaced | EntryData::Cut => None,
+            DataPlace::At(at) => Some(at),
+            DataPlace::None | DataPlace::Unplaced | DataPlace::File(_) => None,
         })
         .collect();
     assert!(places.len() > 3);

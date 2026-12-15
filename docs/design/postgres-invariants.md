@@ -7023,7 +7023,7 @@ held of them too (`scripts/test_directory_archive.py`, `test_i115_…`;
 `scripts/test_archive_contents.py`).
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"Facts the design rests on".
+"Facts the design rests on"; [`decisions.md`](decisions.md), "D309".
 
 **Re-verify.**
 
@@ -7066,7 +7066,7 @@ entry listed and its files missing or short: in the table of contents' order, bu
 (`scripts/test_directory_archive.py`, `test_i116_…`), none written under `--jobs`.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"Facts the design rests on".
+"Facts the design rests on"; [`decisions.md`](decisions.md), "D309".
 
 **Re-verify.**
 
@@ -7111,7 +7111,7 @@ object from v17.
 18.7 (I120's command).
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"Facts the design rests on".
+"Facts the design rests on"; [`decisions.md`](decisions.md), "D309".
 
 **Re-verify.**
 
@@ -7159,7 +7159,7 @@ earlier minor of a major may have neither.
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A directory is the files `pg_restore` would read"; [`decisions.md`](decisions.md), "D308".
+"A directory is the files `pg_restore` would read"; [`decisions.md`](decisions.md), "D308", "D309".
 
 **Re-verify.**
 

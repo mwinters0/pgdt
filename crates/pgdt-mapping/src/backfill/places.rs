@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
-use pgdt_dump::internal::{Frontier, mark_cut};
+use pgdt_dump::internal::{Frontier, mark_cut, rows_read};
 use pgdt_io::{entry_end, large_objects_end};
 use pgdt_model::{ArchiveEntry, DumpIndex, EntryData};
 
@@ -53,6 +53,7 @@ impl Places {
         at: usize,
     ) -> Result<Walked> {
         let archive = index.archive.as_deref().expect("a block in an entry is an archive's");
+        rows_read(archive)?;
         match archive.entries[name.place as usize].data {
             EntryData::At(start) => Ok(Walked::Reached { start, block: at }),
             EntryData::None | EntryData::Cut => Err(refused(name)),
@@ -156,6 +157,9 @@ impl Places {
             return Ok(false);
         }
         let Some(archive) = index.archive.as_deref() else { return Ok(true) };
+        if archive.entries.iter().any(|entry| entry.data != EntryData::None) {
+            rows_read(archive)?;
+        }
         // The last not known to be cut, each ahead of it ending where the next
         // one starts.
         let placed = |entry: &ArchiveEntry| match entry.data {

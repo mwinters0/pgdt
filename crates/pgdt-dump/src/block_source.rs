@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, Error, Result};
 use pgdt_io::{ByteRangeSource, EntryCodec, EntrySource};
-use pgdt_model::{Archive, ArchiveEntry, ArchiveMethod, BlockStart, DumpIndex, EntryData};
+use pgdt_model::{
+    Archive, ArchiveEntry, ArchiveFormat, ArchiveMethod, BlockStart, DumpIndex, EntryData,
+};
 
 use crate::archive::Frontier;
 
@@ -24,6 +26,7 @@ pub fn block_source(
 ) -> Result<Arc<dyn ByteRangeSource>> {
     let Some(name) = &block.entry else { return Ok(Arc::clone(file)) };
     let archive = archive.expect("a block in an entry is an archive's map's");
+    rows_read(archive)?;
     let entry = &archive.entries[name.place as usize];
     match entry.data {
         EntryData::At(start) => Ok(entry_source(file, entry, start)),
@@ -31,6 +34,16 @@ pub fn block_source(
         EntryData::Unplaced | EntryData::None | EntryData::Cut => {
             Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(name))))
         }
+    }
+}
+
+/// **Refuse an archive whose entries' data nothing reads**: a directory's, a
+/// place in whose map is in no file ([`ArchiveFormat::Directory`]), so it is
+/// asked before any entry's place is taken.
+pub fn rows_read(archive: &Archive) -> Result<()> {
+    match archive.format {
+        ArchiveFormat::Custom => Ok(()),
+        ArchiveFormat::Directory => Err(Error::ArchiveRefused(ArchiveRefusal::DirectoryRows)),
     }
 }
 
@@ -64,6 +77,10 @@ fn codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
 /// compressed.
 pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
+    // Nothing decodes one's entries ([`rows_read`]).
+    if rows_read(archive).is_err() {
+        return;
+    }
     let frontier = Frontier::of(index);
     let place = |entry: &ArchiveEntry| match entry.data {
         EntryData::At(start) => Some(start),

@@ -891,6 +891,10 @@ pub enum Unusable {
     /// length (`docs/design/decisions.md`, "D21"). Both stored sizes are
     /// carried: they are the evidence a refusal states.
     SourceChanged { cached_stored_size: u64, live_stored_size: u64 },
+    /// A readable cache one of whose recorded files is not the live directory
+    /// archive's, or whose source and the live one are not both directories.
+    /// `found` is the evidence, naming the file.
+    DirectoryChanged { found: String },
     /// A cache whose compression layer is not the live source's — one says
     /// compressed and the other not, or the two indexes differ — at the same
     /// stored size, so it was written for another file
@@ -956,6 +960,9 @@ fn cache_unusable(path: &Path, unusable: &Unusable) -> String {
         Unusable::SourceChanged { cached_stored_size, live_stored_size } => format!(
             "the cache at {path} was written for a source of {cached_stored_size} byte(s), but \
              this source is {live_stored_size} byte(s), so it describes another file"
+        ),
+        Unusable::DirectoryChanged { found } => format!(
+            "the cache at {path} was written for a source that is not this one now: {found}"
         ),
         Unusable::CompressionContradicted => format!(
             "the cache at {path} records compression details this source contradicts, so it was \

@@ -49,7 +49,8 @@ the compressed file pulled or fetched, the remote object
   file's frontier and tasks read, and the file its windows spill to, in the
   directory `open`'s caller names, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
-  behind them. Beside them is an arm over another source: an archive's
+  behind them. Beside them are a directory archive's source, finding its files
+  and reading `toc.dat` (D309), and an arm over another source: an archive's
   entry, its plaintext walked out of the file's chunks, as the byte an entry
   ends at is (D307), and, where they are
   compressed, decoded by one forward pass of the codec's leaf crate, over a
@@ -329,11 +330,12 @@ What an archive adds to a dump: entries, each a plaintext of its own
   its errors hold it, and the ledger, a block's identity and every reader
   above take it from there (D68).
 - **pgdt-model** — `archive.rs`, `persisted/archive.rs`: what the cache keeps of
-  an archive beside its map, its version, its header's method, when it was begun
-  and each entry's name, section, data's place and how that data is compressed
-  ([`decisions.md`](decisions.md), "D308"), and how the first three are said.
+  an archive beside its map, its format, its version, its header's method, when it was begun
+  and each entry's name, section, data's place, how that data is compressed
+  ([`decisions.md`](decisions.md), "D308") and, in a directory, its file (D309), and
+  how the version, the method and the time are said.
 - **pgdt-dump** — `archive/`: an archive recognised, its header and
-  table of contents read, and its whole map built from them through the
+  table of contents read, where each entry's data is found as its format says, and its whole map built from them through the
   grammar, the builder and the fold a scan uses
   ([`decisions.md`](decisions.md), "D303"), which keeps it here, as it does
   that map told where its entries are as a pass finds them (D307);
@@ -348,7 +350,8 @@ What an archive adds to a dump: entries, each a plaintext of its own
 de-framed by an arm of the read contract, under "The byte sources" with the rest
 ([`decisions.md`](decisions.md), "D304"), told where the entry is by what reads
 the table of contents above it, and how it is compressed, which picks the codec
-whose adapter decodes it there (D306); a gzip entry's zlib stream is decoded by
+whose adapter decodes it there (D306); so is a directory's source, which finds the
+files that parser names (D309); a gzip entry's zlib stream is decoded by
 `pgdt-gzip-seek` as a gzip member is (D305).
 
 ## The mapping pass
@@ -640,7 +643,7 @@ The subcommands, their flags and what each prints, `sql` being
 ([`decisions.md`](decisions.md), "The CLI").
 
 - **pgdt** — `main.rs`, `version.rs`, `args.rs`, `parse.rs`,
-  `info.rs`, `info/text.rs`, `info/json.rs`, `info/json/spans.rs`, `info/labels.rs`,
+  `info.rs`, `info/text.rs`, `info/json.rs`, `info/json/spans.rs`, `info/files.rs`, `info/labels.rs`,
   `info/logical.rs`, `query.rs`: a
   module a subcommand, each owning its flags; the root dispatches, holding
   only the signal handlers `parse` takes over, and what more than one reads — the shared flag

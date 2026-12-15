@@ -1,6 +1,7 @@
 //! Why a `pg_dump` archive is not read.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::EntryName;
@@ -16,9 +17,24 @@ pub enum ArchiveRefusal {
     /// (`docs/design/postgres-invariants.md`, I106), so no fixture could hold a
     /// reader of it to anything.
     Version((u8, u8, u8)),
-    /// The file is the table of contents of another format's archive, the
-    /// `toc.dat` of a directory or among a tar's members, the byte naming it.
+    /// The file states another format than this build reads a file of, the byte
+    /// naming it.
     Format(u8),
+    /// The file is the table of contents of a directory archive, `toc.dat`,
+    /// given alone: `directory` is where it lies, where the source has a path.
+    ContentsAlone { directory: Option<PathBuf> },
+    /// The directory holds no `toc.dat`, so it is no archive.
+    NoContents,
+    /// The table of contents of a directory archive, found under this name, is
+    /// compressed.
+    ContentsCompressed(String),
+    /// The entry `dump_id` names its file by `name`, which holds a path
+    /// separator.
+    FileName { dump_id: u32, name: String },
+    /// The file of this name in the directory is not a regular one.
+    NotRegular(String),
+    /// A directory archive's files, which hold its rows, are asked for.
+    DirectoryRows,
     /// The archive is fetched from a server.
     Remote,
     /// The archive lies under a compression of the whole file.
@@ -46,19 +62,42 @@ impl fmt::Display for ArchiveRefusal {
                 "a `pg_dump` archive of format version {major}.{minor}.{revision} is not read: \
                  versions 1.14 to 1.16 are, which `pg_dump` 13 to 18 write"
             ),
-            Self::Format(format) => {
-                // A directory's `toc.dat` states a tar's format, so that its
-                // files can be put in one (`pg_backup_directory.c`).
-                let of = match format {
-                    3 => "the table of contents of a directory or tar archive",
-                    _ => "a `pg_dump` archive of a format this build does not know",
-                };
-                write!(
-                    f,
-                    "{of} is not read: of `pg_dump`'s archive formats, only a \
-                     `--format=custom` file is"
-                )
+            Self::Format(format) => write!(
+                f,
+                "a `pg_dump` archive stating the format {format} is not read: of the archives \
+                 that are one file, only a `--format=custom` one is"
+            ),
+            Self::ContentsAlone { directory } => {
+                f.write_str(
+                    "this is the table of contents of a directory archive, whose rows are in the \
+                     files beside it — give the directory itself",
+                )?;
+                match directory {
+                    Some(directory) => write!(f, ", `{}`", directory.display()),
+                    None => Ok(()),
+                }
             }
+            Self::NoContents => f.write_str(
+                "the directory holds no `toc.dat`, so it is not a `pg_dump --format=directory` \
+                 archive",
+            ),
+            Self::ContentsCompressed(name) => write!(
+                f,
+                "the archive's table of contents is compressed, which is not read yet — \
+                 decompress `{name}` in place"
+            ),
+            Self::FileName { dump_id, name } => write!(
+                f,
+                "entry {dump_id} names its file `{name}`, a path and not a file of the archive's \
+                 own directory"
+            ),
+            Self::NotRegular(name) => {
+                write!(f, "`{name}` in the archive's directory is not a regular file")
+            }
+            Self::DirectoryRows => f.write_str(
+                "the rows of a `--format=directory` archive are not read yet, only its table of \
+                 contents — take a `--format=custom` or plain dump to read them",
+            ),
             Self::Remote => f.write_str(
                 "a `pg_dump` archive is not read from a server — copy it to this machine and \
                  read the copy",

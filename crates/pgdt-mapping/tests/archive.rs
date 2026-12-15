@@ -1,5 +1,5 @@
 //! **An archive's map is whole at its open** (`docs/design/decisions.md`,
-//! "D303"): over every generated archive, its entries those `pg_restore -l`
+//! "D303"): over every generated archive, a directory ("D309") among them, its entries those `pg_restore -l`
 //! lists and its schema, its tables and its objects those of the plain dump of
 //! the same load, read off its table of contents alone; and every entry's rows
 //! read as that dump's block is ("D304"), wherever the archive says it is or
@@ -12,15 +12,15 @@ use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_dump::cache::{CacheMode, Held, Opened, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions, check_tiling, preamble_only};
 use pgdt_fixtures::{
-    EntryMethod, all_archives, archive_fixture, arranged, build_index, edge_cases_fixture,
-    last_stored_byte, recompressed_archive, sandboxed, unplaced_archive,
+    EntryMethod, all_archives, all_directories, archive_fixture, arranged, build_index,
+    edge_cases_fixture, last_stored_byte, recompressed_archive, sandboxed, unplaced_archive,
 };
 use pgdt_io::{ByteRangeSource, LocalFileSource, Origin};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, StoppedIn, map_file};
 use pgdt_model::{
-    ArchiveMethod, DataBlock, DatabaseMetadata, DumpIndex, EntryData, PostgresInvalidValues,
-    SchemaStatement, SpanBody,
+    ArchiveFormat, ArchiveMethod, DataBlock, DatabaseMetadata, DumpIndex, EntryData,
+    PostgresInvalidValues, SchemaStatement, SpanBody,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -63,7 +63,7 @@ fn listed(listing: &str) -> Vec<(u32, String)> {
 #[tokio::test]
 async fn every_archive_s_map_lists_what_pg_restore_does() {
     let mut unplaced = 0;
-    for (path, listing, _) in all_archives() {
+    for (path, listing, _) in all_archives().into_iter().chain(all_directories()) {
         let at = path.display();
         let index = contents(&path).await;
         let listing = std::fs::read_to_string(listing).unwrap();
@@ -112,13 +112,27 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
             (_, ArchiveMethod::Zstd) => ";     Compression: zstd\n",
         });
 
-        // Each entry holding data is compressed as the header says.
+        // Each entry holding data is compressed as the header says, but for a
+        // directory's listings of large objects.
+        let directory = archive.format == ArchiveFormat::Directory;
+        assert_eq!(directory, path.is_dir(), "{at}");
         for entry in &archive.entries {
-            let method = (entry.data != EntryData::None).then_some(archive.method);
+            let listing = directory && entry.name.kind == "BLOBS";
+            let stated = if listing { ArchiveMethod::None } else { archive.method };
+            let method = (entry.data != EntryData::None).then_some(stated);
             assert_eq!(entry.method, method, "{at}: {}", entry.name);
         }
 
-        let size = std::fs::metadata(&path).unwrap().len();
+        let size = match directory {
+            false => std::fs::metadata(&path).unwrap().len(),
+            // Every file but the large objects' own, end to end.
+            true => {
+                let files = std::fs::read_dir(&path).unwrap().map(Result::unwrap);
+                let laid =
+                    files.filter(|file| !file.file_name().to_string_lossy().starts_with("blob_"));
+                laid.map(|file| file.metadata().unwrap().len()).sum()
+            }
+        };
         assert_eq!(check_tiling(&index.spans, size), [], "{at}");
         assert_eq!(index.blocks().count(), 0, "{at}");
         let name = path.file_stem().unwrap().to_str().unwrap();
@@ -136,6 +150,16 @@ async fn every_archive_s_map_lists_what_pg_restore_does() {
                 EntryData::None | EntryData::Cut => panic!("{at}: {entry} holds no data"),
             };
             assert_eq!(placed, (!expected).then_some(span.start), "{at}: {entry}");
+            let file = archive.entries[entry.place as usize].file.as_ref();
+            assert_eq!(file.is_some(), directory, "{at}: {entry}");
+            if let Some(file) = file {
+                let name = format!("{}.dat", entry.dump_id);
+                assert_eq!(file.stated, name, "{at}: {entry}");
+                let found = file.found.as_ref().unwrap();
+                assert!(found.starts_with(&name), "{at}: {entry}: {found}");
+                let stored = std::fs::metadata(path.join(found)).unwrap().len();
+                assert_eq!(span.end - span.start, stored, "{at}: {entry}");
+            }
         }
     }
     assert_eq!(unplaced, 12, "each major's piped and cut archive");
@@ -154,7 +178,7 @@ fn unnamed(ddl: &DatabaseMetadata) -> DatabaseMetadata {
 #[tokio::test]
 async fn every_archive_s_map_is_its_plain_twin_s() {
     let mut blocks = 0;
-    for (path, _, twin) in all_archives() {
+    for (path, _, twin) in all_archives().into_iter().chain(all_directories()) {
         let at = path.display();
         let index = contents(&path).await;
         let source = LocalFileSource::open(&twin).unwrap();

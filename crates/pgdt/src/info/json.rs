@@ -12,6 +12,7 @@ use pgdt_mapping::StrictUnchecked;
 use pgdt_model::timescaledb::TimescaleDb;
 use pgdt_model::{Archive, Diagnostic, DumpIndex, DumpMetadata, FileLine, StandardStrings};
 
+use super::files::Files;
 use super::labels::{
     UnreadAt, arrow_type_label, block_resolutions, block_unchecked, resolution_token,
     unread_statements,
@@ -161,7 +162,7 @@ pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()>
     let wrapped = IndexJson {
         envelope,
         compression_index: detail.then_some(compression_index),
-        spans: SpansJson { spans, detail },
+        spans: SpansJson { spans, detail, files: Files::of(index) },
         scanned_through: *scanned_through,
         archive: archive.as_deref(),
         standard_strings,

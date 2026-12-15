@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::identity::{OriginMatch, SourceIdentity, WeakIdentity};
 use pgdt_core::{Error, Result, Unusable};
 use pgdt_io::{CompressionIndex, Extent};
-use pgdt_model::{CACHE_FORMAT_VERSION, DumpIndex, calendar_end};
+use pgdt_model::{ArchiveFormat, CACHE_FORMAT_VERSION, DumpIndex, calendar_end};
 
 mod windows;
 
@@ -60,14 +60,17 @@ pub enum ContainerKind {
     Plain,
     /// A `--format=custom` archive.
     Custom,
+    /// A `--format=directory` archive.
+    Directory,
 }
 
 impl ContainerKind {
     /// What `index` maps.
     pub fn of(index: &DumpIndex) -> Self {
-        match index.archive {
+        match index.archive.as_ref().map(|archive| archive.format) {
             None => Self::Plain,
-            Some(_) => Self::Custom,
+            Some(ArchiveFormat::Custom) => Self::Custom,
+            Some(ArchiveFormat::Directory) => Self::Directory,
         }
     }
 }

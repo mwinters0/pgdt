@@ -17,21 +17,41 @@ use pgdt_model::{
 };
 use serde::{Serialize, Serializer};
 
+use super::super::files::{FilePlace, Files};
+
 /// The map's spans, whole under `detail` and each a [`BriefSpan`] otherwise,
-/// written one at a time.
+/// written one at a time, each of a directory archive's with its place in its
+/// own file beside it ([`InFile`]).
 pub(super) struct SpansJson<'a> {
     pub(super) spans: &'a [Span],
     pub(super) detail: bool,
+    pub(super) files: Option<Files<'a>>,
 }
 
 impl Serialize for SpansJson<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if self.detail {
-            self.spans.serialize(serializer)
-        } else {
-            serializer.collect_seq(self.spans.iter().map(BriefSpan::of))
+        let Self { spans, detail, files } = self;
+        match (files, detail) {
+            (None, true) => spans.serialize(serializer),
+            (None, false) => serializer.collect_seq(spans.iter().map(BriefSpan::of)),
+            (Some(files), true) => serializer
+                .collect_seq(spans.iter().map(|span| InFile { file: files.place(span), span })),
+            (Some(files), false) => serializer.collect_seq(
+                spans
+                    .iter()
+                    .map(|span| InFile { file: files.place(span), span: BriefSpan::of(span) }),
+            ),
         }
     }
+}
+
+/// A span and the file of a directory archive it is in, the offsets of the span
+/// itself being the map's.
+#[derive(Serialize)]
+struct InFile<'a, T> {
+    file: FilePlace<'a>,
+    #[serde(flatten)]
+    span: T,
 }
 
 /// A [`Span`], its block brief where it holds one.

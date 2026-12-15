@@ -9,29 +9,51 @@ use pgdt_core::{
     ArchiveRefusal, BlockHeader, EntryName, Error, Position, Result, parse_copy_header,
 };
 use pgdt_model::{
-    Archive, ArchiveEntry, ArchiveSection, BlockStart, DataBlock, DatabaseMetadata, DumpIndex,
-    DumpMetadata, EntryData, FileLine, LargeObjectRegion, RowSyntax, SPAN_STORED_TEXT_MAX_BYTES,
-    Span, SpanBody, SpanText, StandardStrings, TocHeader, UnreadBlock,
+    Archive, ArchiveEntry, ArchiveFormat, ArchiveMethod, ArchiveSection, BlockStart, DataBlock,
+    DatabaseMetadata, DumpIndex, DumpMetadata, EntryData, EntryFile, FileLine, LargeObjectRegion,
+    RowSyntax, SPAN_STORED_TEXT_MAX_BYTES, Span, SpanBody, SpanText, StandardStrings, TocHeader,
+    UnreadBlock,
 };
 
-use super::contents::{Contents, Entry};
+use super::contents::{Contents, DataPlace, Entry};
 use crate::ddl::{Stated, fold_schema, parse_qualified_parts};
 use crate::map::{Builder, partition_root_marker};
 use crate::scan::{Event, Scanner};
 
 /// The kinds of entry that hold data: a table's rows, and large objects
 /// (I108, I109).
-const TABLE_DATA: &str = "TABLE DATA";
-const LARGE_OBJECTS: &str = "BLOBS";
+pub(super) const TABLE_DATA: &str = "TABLE DATA";
+pub(super) const LARGE_OBJECTS: &str = "BLOBS";
 
-/// **The whole map of the archive of `size` bytes whose table of contents is
-/// `contents`**: spans tiling the file — its header, each entry, one a
+/// Where an archive's data is, as its format says.
+pub(super) struct Placing {
+    pub(super) format: ArchiveFormat,
+    /// How many bytes the map tiles.
+    pub(super) size: u64,
+    /// Whether the bytes past the table of contents are a stretch nothing has
+    /// read, holding none of the entries it places.
+    pub(super) unscanned: bool,
+    /// Each entry's, in the table of contents' order.
+    pub(super) entries: Vec<Placed>,
+}
+
+/// Where one entry's data is, and how compressed.
+pub(super) struct Placed {
+    pub(super) data: EntryData,
+    /// Where its span starts, one it holds none or is not placed in included.
+    pub(super) start: u64,
+    pub(super) method: Option<ArchiveMethod>,
+    pub(super) file: Option<EntryFile>,
+}
+
+/// **The whole map of the archive whose table of contents is `contents`**, its
+/// data where `placing` says: spans tiling the file — its header, each entry, one a
 /// statement where it holds several, then each entry's data — its schema
 /// folded from the statements ahead of its data section, and its entries.
-pub(super) fn map(contents: &Contents<'_>, size: u64) -> Result<DumpIndex> {
+pub(super) fn map(contents: &Contents<'_>, placing: Placing) -> Result<DumpIndex> {
+    let Placing { format, size, unscanned, entries } = placing;
     let Contents { version, method, created, database, server_version, pg_dump_version, .. } =
         contents;
-    let placed = place_data(contents)?;
     let mut builder = Builder::with_database(database.clone());
     builder.on_archive_header(server_version.clone(), pg_dump_version.clone());
     let mut strings = StandardStrings::default();
@@ -69,40 +91,32 @@ pub(super) fn map(contents: &Contents<'_>, size: u64) -> Result<DumpIndex> {
 
     let names: Vec<Arc<EntryName>> =
         (0..).zip(&contents.entries).map(|(place, entry)| Arc::new(name(place, entry))).collect();
-    let data = contents.entries.iter().map(|entry| match entry.data {
-        EntryData::At(at) if placed && at < size => EntryData::At(at),
-        EntryData::None => EntryData::None,
-        EntryData::Unplaced | EntryData::At(_) if !placed && contents.end < size => {
-            EntryData::Unplaced
-        }
-        // The file ends ahead of it.
-        EntryData::Unplaced | EntryData::At(_) | EntryData::Cut => EntryData::Cut,
-    });
-    let data: Vec<EntryData> = data.collect();
     let mut listed = Vec::new();
-    for ((entry, name), data) in contents.entries.iter().zip(&names).zip(&data) {
+    for ((entry, name), placed) in contents.entries.iter().zip(&names).zip(&entries) {
         let body = match entry.kind.as_str() {
-            _ if entry.data == EntryData::None => continue,
+            _ if entry.data == DataPlace::None => continue,
             TABLE_DATA => DataBlock::Unread(block(entry, Arc::clone(name), &schema, strings)?),
+            // Listed only where they are, as a block is wherever it is.
+            LARGE_OBJECTS if !matches!(placed.data, EntryData::At(_)) => continue,
             LARGE_OBJECTS => DataBlock::LargeObjects(LargeObjectRegion {}),
             other => {
                 let found = format!("entry {}, a {other} holding data", entry.dump_id);
                 return Err(damaged(entry.start, found));
             }
         };
-        listed.push((entry, *data, SpanBody::Data(body)));
+        listed.push((entry, placed.start, SpanBody::Data(body)));
     }
-    push_data(&mut spans, listed, (contents.end, size), database);
+    push_data(&mut spans, listed, unscanned, size, database);
 
-    let entries = contents.entries.iter().zip(names).zip(data);
+    let entries = contents.entries.iter().zip(names).zip(entries);
     let entries = entries
-        .map(|((entry, name), data)| {
-            // Every entry of one is written alike (I112).
-            let method = (data != EntryData::None).then_some(*method);
-            ArchiveEntry { name, section: entry.section, method, data }
+        .map(|((entry, name), placed)| {
+            let Placed { data, start: _, method, file } = placed;
+            ArchiveEntry { name, section: entry.section, method, data, file }
         })
         .collect();
-    let archive = Archive { version: *version, method: *method, created: *created, entries };
+    let archive =
+        Archive { format, version: *version, method: *method, created: *created, entries };
     Ok(DumpIndex {
         spans,
         scanned_through: size,
@@ -116,29 +130,8 @@ pub(super) fn map(contents: &Contents<'_>, size: u64) -> Result<DumpIndex> {
     })
 }
 
-fn damaged(offset: u64, found: String) -> Error {
+pub(super) fn damaged(offset: u64, found: String) -> Error {
     Error::ArchiveRefused(ArchiveRefusal::Damaged { offset, found })
-}
-
-/// Whether every entry holding data says where it is, each past the last and
-/// all past the table of contents, as they are written (I109).
-fn place_data(contents: &Contents<'_>) -> Result<bool> {
-    let (mut after, mut placed) = (contents.end, true);
-    for entry in &contents.entries {
-        match entry.data {
-            EntryData::None => {}
-            EntryData::Unplaced | EntryData::Cut => placed = false,
-            EntryData::At(at) if at >= after => after = at.saturating_add(1),
-            EntryData::At(at) => {
-                let found = format!(
-                    "entry {}, its data at byte {at}, ahead of what is written before it",
-                    entry.dump_id
-                );
-                return Err(damaged(entry.start, found));
-            }
-        }
-    }
-    Ok(placed)
 }
 
 /// `entry`'s fields as a plain dump's comment states them, its tag whole
@@ -254,15 +247,15 @@ fn block(
     Ok(UnreadBlock { syntax, header, partition_root, start })
 }
 
-/// **The data `listed`, each entry's span after the table of contents'**, which
-/// ends at `end`, in a file of `size` bytes: each placed one to the next's
-/// start, the last to the file's end; the stretch holding those nothing has
-/// placed, which nothing has read; and a block of no bytes at the file's end for
-/// each of those, and each the file ends ahead of.
+/// **The data `listed`, each entry's span after the table of contents'**, at
+/// its start, in an archive of `size` bytes: each to the next's start, the last
+/// to the end; and, where the data is `unscanned`, the stretch holding it ahead
+/// of a span of no bytes for each block at its end.
 fn push_data(
     spans: &mut Vec<Span>,
-    listed: Vec<(&Entry<'_>, EntryData, SpanBody)>,
-    (end, size): (u64, u64),
+    listed: Vec<(&Entry<'_>, u64, SpanBody)>,
+    unscanned: bool,
+    size: u64,
     database: &Option<String>,
 ) {
     let span = |start, body, toc| Span {
@@ -275,20 +268,10 @@ fn push_data(
         toc_owned: false,
         body,
     };
-    let placed = |(_, data, _): &(_, EntryData, _)| matches!(data, EntryData::At(_));
-    if !listed.iter().any(placed) && end < size {
+    if unscanned && let Some(end) = spans.last().map(|last| last.end) {
         spans.push(span(end, SpanBody::Unscanned, None));
     }
-    for (entry, data, body) in listed {
-        let start = match data {
-            EntryData::At(at) => at,
-            EntryData::None | EntryData::Unplaced | EntryData::Cut => size,
-        };
-        // A block is listed wherever it is; large objects only where they are.
-        let is_block = matches!(body, SpanBody::Data(DataBlock::Unread(_)));
-        if !is_block && start == size {
-            continue;
-        }
+    for (entry, start, body) in listed {
         if let Some(last) = spans.last_mut() {
             last.end = start;
         }

@@ -386,6 +386,16 @@ every block's census, no database's DDL is unread, the partitioned replay is alw
 map for a dropped stream to keep (D26). Rejected: falling back to a cold query's early-stopping map, which brings each
 of those back. Code: `datafusion_pgdump::PgDump::open`.
 
+### D310 A directory archive's identity is each file's, `toc.dat`'s and each table's, the watch widened once they are named
+A file of another size, name or presence refuses the cache, naming it; a time that moved warns (D21), a copy's all being
+new, and binds under `time`. During a run the same `stat`s are made at the save's cadence (D62), a time alone an error.
+They are named by the table of contents, read after the watch is taken, or by the cache's map: `SourceWatch::widen`
+takes the rest into the baseline, `toc.dat` held to what it was. Large objects' files and listings are in none, a `stat`
+each for bytes nothing reads; so the extent is what the map laid, not what lies there now. The cache is `<dir>.pgdt`
+beside the directory, a path ending in no name resolved first. Rejected: the sizes' sum and the newest time, the same
+`stat`s naming no file; a descriptor held a file, as many as tables. Code: `cache/identity.rs`, `cache/open.rs`.
+Evidence: `a_cache_is_refused_by_the_file_that_changed`.
+
 ### D22 `Held` is its own type and `CACHE_FORMAT_VERSION` is bumped freely
 `Held` is its own type: an incomplete cache is usable, `Disabled` is about the caller and `Replacing` carries its reason
 to every caller. `CACHE_FORMAT_VERSION` bumps on any persisted reshape, a parse fix changing what a span or the metadata

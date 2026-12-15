@@ -16,6 +16,7 @@ use super::compressed::{
     CompressedFileSource, CompressionIndex, Feed, Format, FrameHead, GzipFirstPass, Lz4FirstPass,
     RECOGNITION_BYTES, Skippable, ZstdFirstPass, index_refused, is_bgzf,
 };
+use super::directory::DirectorySource;
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
 #[cfg(feature = "http")]
 use super::remote::{
@@ -395,6 +396,9 @@ pub async fn open(origin: &Origin, known: KnownCompression, spill: &Path) -> Res
 /// being a statement about files; by the time a caller gets here the probe
 /// has normally already run, for the cache claim.
 ///
+/// **A directory is a directory archive** ([`DirectorySource`]), opened without
+/// a probe: what it is is its table of contents', and its identity each file's.
+///
 /// `known` is what a caller read out of a cache for this same file, and it is
 /// checked rather than believed: recognition still compares the magic, and a
 /// claim the file contradicts is [`Recognized::Mismatch`] rather than a silent
@@ -431,6 +435,14 @@ pub(crate) async fn open_local(
             });
         }
     };
+    if path.is_dir() {
+        return Ok(match known {
+            KnownCompression::Compressed(_) => Recognized::Mismatch,
+            KnownCompression::Unknown | KnownCompression::Plain => {
+                Recognized::Source(Arc::new(DirectorySource::open(path)?))
+            }
+        });
+    }
     let probe = origin.probe().await?;
     match Verdict::of(probe, known) {
         // A gzip, lz4 or zstd index a first pass stopped short of the end
