@@ -10,7 +10,7 @@ use pgdt_core::{Error, Result};
 use pgdt_dump::attach_text;
 use pgdt_dump::cache::{CacheMode, Held, LoadedCache, Opened, SourceWatch};
 use pgdt_dump::dump_metadata_from_spans;
-use pgdt_dump::internal::{derived_diagnostics, scan_preamble};
+use pgdt_dump::internal::{Prepass, derived_diagnostics, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{Arrangement, ByteRangeSource, Extent};
 use pgdt_model::internal::IgnoredRefusalsExt;
@@ -357,17 +357,28 @@ async fn map_file_watched(
         // Everything the prepass reads is therefore held aside until it is
         // whole.
         let prepass = async {
-            let mut preamble = scan_preamble(source, &ctx.read.scan).await?;
+            let mut preamble = match scan_preamble(source, &ctx.read.scan).await? {
+                Prepass::Preamble(preamble) => preamble,
+                met @ Prepass::Archive(_) => return Ok(met),
+            };
             // Asked again rather than read off `extent`: a source whose end
             // was open at the start may have met it in the preamble's reads.
             let end = source.extent().await?.exact();
             preamble.spans = splice(&[], preamble.spans, 0, preamble.end, end);
             attach_text(source, &mut preamble.spans).await?;
-            Ok::<_, Error>(preamble)
+            Ok::<_, Error>(Prepass::Preamble(preamble))
         }
         .await;
         match prepass {
-            Ok(preamble) => {
+            // The archive the scan met, whole as one an open reads is
+            // (`docs/design/decisions.md`, "D316"): the run builds forward
+            // from it as from `contents`, from none of its bytes, banked first
+            // as a preamble is.
+            Ok(Prepass::Archive(archive)) => {
+                index = archive;
+                ctx.save(&index).await?;
+            }
+            Ok(Prepass::Preamble(preamble)) => {
                 index.metadata = Some(Arc::new(preamble.metadata));
                 index.spans = preamble.spans;
                 index.roles.extend(preamble.roles);

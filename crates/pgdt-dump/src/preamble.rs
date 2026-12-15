@@ -14,7 +14,7 @@ use crate::map::{Builder, attach_text, newlines_between, non_seekable_compressio
 use crate::scan::{Event, ScanOptions, scan};
 use pgdt_core::Result;
 use pgdt_io::ByteRangeSource;
-use pgdt_model::{Diagnostic, DumpMetadata, FileLine, Span, SpanBody, StandardStrings};
+use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings};
 
 /// Scan only far enough to recover the first database's preamble — up to (not
 /// including) the first `COPY` block or `INSERT` run, its TOC comment
@@ -26,18 +26,16 @@ use pgdt_model::{Diagnostic, DumpMetadata, FileLine, Span, SpanBody, StandardStr
 /// bounded prepass is what lets a scan that may stop anywhere still state this
 /// metadata (`docs/design/decisions.md`, "D30", "D36").
 ///
-/// Returns what [`Preamble`] holds — or the refusal of a `pg_dump` archive
-/// met as text, which only one no open reads is: fetched, or under a
-/// compression of the whole file (`docs/design/decisions.md`, "D303").
+/// Returns what [`Preamble`] holds — or, where its first read meets a
+/// `pg_dump` archive, which only one no open reads is, that archive's map,
+/// read as an open would have (`crate::archive::met`;
+/// `docs/design/decisions.md`, "D303", "D316"). A fetched one is refused.
 ///
 /// **It takes no cancellation**, and a stop inside it would read as the first
 /// `COPY` header (`docs/design/decisions.md`, "D26"): a caller that has one
 /// hands it to the source first ([`ByteRangeSource::hint_cancellation`]), so
 /// a read in flight is dropped and fails the prepass, which banks nothing.
-pub async fn scan_preamble(
-    source: &dyn ByteRangeSource,
-    options: &ScanOptions,
-) -> Result<Preamble> {
+pub async fn scan_preamble(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<Prepass> {
     // A block's start is not fed to the map builder: it would open a `Data`
     // span this scan never closes. The stop retreats to a pending TOC
     // comment's own start rather than guessing the comment's kind, leaving it
@@ -95,7 +93,7 @@ pub async fn scan_preamble(
         })
         .await?;
     if is_archive {
-        return Err(archive::elsewhere(source));
+        return Ok(Prepass::Archive(archive::met(source).await?));
     }
     // Where the scan stopped for a block, or the end it reached.
     let (end, line) = match stop {
@@ -122,7 +120,28 @@ pub async fn scan_preamble(
     }
     let metadata = dump_metadata_from_spans(&spans);
     let standard_strings = scanned.standard_strings;
-    Ok(Preamble { metadata, spans, end, standard_strings, line, roles, tablespaces })
+    Ok(Prepass::Preamble(Preamble {
+        metadata,
+        spans,
+        end,
+        standard_strings,
+        line,
+        roles,
+        tablespaces,
+    }))
+}
+
+/// What [`scan_preamble`] found at the start of the file.
+// One value a run, matched at once and never stored.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug)]
+pub enum Prepass {
+    /// A plain dump's preamble.
+    Preamble(Preamble),
+    /// **The whole map of the archive the file holds**, every block listed and
+    /// none read, as an open builds it (`docs/design/decisions.md`, "D303",
+    /// "D316"): what a pass builds forward from in place of a preamble.
+    Archive(DumpIndex),
 }
 
 /// What [`scan_preamble`] recovered.
@@ -202,8 +221,12 @@ async fn preamble_only_watched(
         .as_ref()
         .and_then(|m| m.databases.first())
         .is_some_and(|db| db.preamble_complete);
-    if !known {
-        let Preamble {
+    let found = match known {
+        true => None,
+        false => Some(scan_preamble(source, options).await?),
+    };
+    match found {
+        Some(Prepass::Preamble(Preamble {
             metadata,
             mut spans,
             end: preamble_end,
@@ -211,38 +234,45 @@ async fn preamble_only_watched(
             line,
             roles,
             tablespaces,
-        } = scan_preamble(source, options).await?;
-        base_index.metadata = Some(Arc::new(metadata));
-        base_index.roles.extend(roles);
-        base_index.tablespaces.extend(tablespaces);
-        if preamble_end >= base_index.scanned_through {
-            base_index.scanned_through = preamble_end;
-            base_index.standard_strings = standard_strings;
-            base_index.line = line;
+        })) => {
+            base_index.metadata = Some(Arc::new(metadata));
+            base_index.roles.extend(roles);
+            base_index.tablespaces.extend(tablespaces);
+            if preamble_end >= base_index.scanned_through {
+                base_index.scanned_through = preamble_end;
+                base_index.standard_strings = standard_strings;
+                base_index.line = line;
+            }
+            // A map of a source whose end is not known yet ends at its watermark:
+            // no span can claim bytes nothing has shown exist.
+            let end = source.extent().await?.exact().unwrap_or(preamble_end);
+            if preamble_end < end {
+                spans.push(Span {
+                    start: preamble_end,
+                    end,
+                    database: None,
+                    text: None,
+                    toc: None,
+                    toc_owned: false,
+                    body: SpanBody::Unscanned,
+                });
+            }
+            base_index.spans.extend(spans);
+            attach_text(source, &mut base_index.spans).await?;
+            // Before the save, which records the preamble as complete, so a later
+            // run never re-reads bytes that failed their own check
+            // (`crate::cache::SourceWatch::finish`).
+            watch.finish(source).await?;
+            cache.save(watch, source, &base_index).await?;
         }
-        // A map of a source whose end is not known yet ends at its watermark:
-        // no span can claim bytes nothing has shown exist.
-        let end = source.extent().await?.exact().unwrap_or(preamble_end);
-        if preamble_end < end {
-            spans.push(Span {
-                start: preamble_end,
-                end,
-                database: None,
-                text: None,
-                toc: None,
-                toc_owned: false,
-                body: SpanBody::Unscanned,
-            });
+        // The archive the scan met, whole as one an open reads is, and saved
+        // as that is.
+        Some(Prepass::Archive(index)) => {
+            base_index = index;
+            cache.save(watch, source, &base_index).await?;
         }
-        base_index.spans.extend(spans);
-        attach_text(source, &mut base_index.spans).await?;
-        // Before the save, which records the preamble as complete, so a later
-        // run never re-reads bytes that failed their own check
-        // (`crate::cache::SourceWatch::finish`).
-        watch.finish(source).await?;
-        cache.save(watch, source, &base_index).await?;
-    } else if unsaved {
-        cache.save(watch, source, &base_index).await?;
+        None if unsaved => cache.save(watch, source, &base_index).await?,
+        None => {}
     }
     // A preamble-only run over a complete cache saves nothing, so this is
     // where it says the file did not move underneath it

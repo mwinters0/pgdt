@@ -26,8 +26,8 @@ What the next slices inherit. The decision is
 
 ## For 42.8
 
-- **`open` still answers `None` for a source with a compression index**, the line 42.8 lifts
-  for a local whole-file compression. Its first read is `FIRST_READ`, the read 42.8 measures.
+- **`open` answers `None` for a source with a compression index**, whose archive 42.8's scan
+  meets instead (`../design/decisions.md`, "D316").
 - **`.xz` states its length from its seek table at open**, so none of this applies to it; a
   gzip member's, an lz4 or a zstd file's first pass is where the map's end is open, and there
   `read_on` decodes only what lies past the last read.

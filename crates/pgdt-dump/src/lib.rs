@@ -45,7 +45,7 @@ pub mod internal {
     pub use crate::insert::DeclaredColumn;
     pub use crate::lex::Entry;
     pub use crate::map::{Builder, derived_diagnostics, finish_block, finish_run, line_at};
-    pub use crate::preamble::{Preamble, scan_preamble};
+    pub use crate::preamble::{Preamble, Prepass, scan_preamble};
     /// A `COPY` block's piece scanned out of one span, which a piece's read
     /// ([`scan_read`]) does over each span it holds.
     #[cfg(any(test, feature = "test-support"))]

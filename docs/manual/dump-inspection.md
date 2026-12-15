@@ -461,7 +461,10 @@ pgdt parse --source mydb.dump                          # reads them all
 ```
 
 Every archive `pg_dump` 13 to 18 writes is read, compressed by gzip, lz4 or zstd
-or not at all, its rows as `COPY` data or as `INSERT` statements.
+or not at all, its rows as `COPY` data or as `INSERT` statements. One whose data
+is not compressed is read inside a file compressed whole by gzip, `xz`, zstd or
+lz4 too, `pg_dump -Fc -Z0 | zstd > mydb.dump.zst`, though `info` answers for that
+one only after a `parse`, as for a compressed plain dump.
 
 **`info` answers before any `parse`.** An archive opens with a table of contents
 naming every object in it, so its tables and their columns, its roles, its object
@@ -562,7 +565,7 @@ that it finds no cache:
 | What | What to do |
 |---|---|
 | An archive at a URL | Copy it to this machine. |
-| An archive somebody compressed whole, `mydb.dump.xz` | Decompress it; `pg_dump -Fc` compresses its own. |
+| An archive whose data is compressed, compressed whole again, `pg_dump -Fc \| gzip` | Decompress the file; `pg_dump -Fc` compresses its own. |
 | The `toc.dat` of a directory archive | Give the directory itself. |
 | An archive of another version | Dump it again with a `pg_dump` from 13 to 18. |
 | A damaged table of contents | Nothing after it can be found. |
@@ -1904,7 +1907,7 @@ eight things can go wrong, each with a message of its own:
 
 | Message | What happened |
 |---|---|
-| `no cache at …` | You have not parsed this file yet. A `--format=custom` or `--format=directory` archive needs none. |
+| `no cache at …` | You have not parsed this file yet. A `--format=custom` or `--format=directory` archive needs none, unless it is compressed whole. |
 | `… is not a pgdt cache` | Something else is at that path. Check `--cache`. |
 | `… is cut short or damaged` | A pgdt cache, but not all of it is there, or not as it was saved. |
 | `… was written by a different pgdt build` | The cache's format version is not this build's. Pre-1.0 this happens after an upgrade; nothing is migrated. |

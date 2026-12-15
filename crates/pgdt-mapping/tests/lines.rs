@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pgdt_dump::cache::CacheMode;
-use pgdt_dump::internal::{line_at, scan_preamble};
+use pgdt_dump::internal::{Preamble, Prepass, line_at, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{
     HAND_WRITTEN_INSERTS, all_fixtures, arranged, build_index, edge_cases, inserts,
@@ -67,8 +67,16 @@ async fn every_fixture_s_blocks_stand_on_the_line_psql_numbers() {
         let source = LocalFileSource::open(&path).unwrap();
         let index = build_index(&source, &ScanOptions::default()).await.unwrap();
         assert_numbered(&file, &source, &index, &label).await;
-        let preamble = scan_preamble(&source, &ScanOptions::default()).await.unwrap();
+        let preamble = plain(scan_preamble(&source, &ScanOptions::default()).await.unwrap());
         assert_eq!(preamble.line, psql_line(&file, preamble.end), "{label}: prepass");
+    }
+}
+
+/// A plain dump's preamble, which every file here holds.
+fn plain(prepass: Prepass) -> Preamble {
+    match prepass {
+        Prepass::Preamble(preamble) => preamble,
+        Prepass::Archive(_) => panic!("a plain dump met as an archive"),
     }
 }
 
@@ -121,7 +129,7 @@ async fn a_prepass_stopping_at_a_comment_numbers_the_line_it_begins() {
             assert!(index.blocks().count() > 0, "{label}: a block");
             assert_numbered(file, &source, &index, &label).await;
         }
-        let preamble = scan_preamble(&source, &ScanOptions::default()).await.unwrap();
+        let preamble = plain(scan_preamble(&source, &ScanOptions::default()).await.unwrap());
         assert_eq!(preamble.line, psql_line(file, preamble.end), "file {i}: prepass");
     }
 }

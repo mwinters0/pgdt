@@ -1,6 +1,7 @@
 //! `pgdt` over an archive: `info` answering from its table of
-//! contents with no cache, what refuses one (`docs/design/decisions.md`,
-//! "D303"), and a custom one's tables queried as a plain dump's are ("D304"). What its
+//! contents with no cache, inside a compression of the whole file too, what
+//! refuses one (`docs/design/decisions.md`, "D303"), and a custom one's tables
+//! queried as a plain dump's are ("D304"). What its
 //! map holds is `pgdt-mapping`'s `tests/archive.rs`, and every table's rows
 //! `pgdt-query`'s.
 
@@ -10,8 +11,9 @@ use std::path::Path;
 use common::oracle::Oracle;
 use common::{lz4_frame, run, run_in, run_ok, stderr_of, stdout_of, zstd_frame};
 use pgdt_fixtures::{
-    archive_fixture, compressed_directory, decompressed_directory, directory_fixture,
-    edge_cases_fixture, sandboxed, sandboxed_directory, tar_fixture, tar_members, tar_of,
+    WHOLE_FILE_SUFFIXES, archive_fixture, compressed_as, compressed_directory,
+    decompressed_directory, directory_fixture, edge_cases_fixture, sandboxed, sandboxed_directory,
+    tar_fixture, tar_members, tar_of,
 };
 
 mod common;
@@ -401,9 +403,49 @@ fn a_cut_archive_is_read_as_far_as_it_is_whole() {
     insta::assert_snapshot!(run_ok(&["info", "--source", source]));
 }
 
-/// **An archive wrapped in a compression of the whole file, or fetched, is
-/// refused as what it is**, under gzip, lz4 and zstd by `parse` and `query`, and
-/// never scanned as text; as is another format's table of contents.
+/// **A tar, and a custom archive of uncompressed entries, inside a compression
+/// of the whole file answer as their plain twin does**, under gzip, `.xz`, zstd
+/// and lz4: `info` before any parse finding no cache, as over a compressed
+/// plain dump, and after a preamble-only parse naming the archive and reading
+/// no table, `query` over that, and `info` after a parse counting every table
+/// read (`docs/design/decisions.md`, "D316").
+#[test]
+fn a_wrapped_archive_answers_as_its_plain_twin() {
+    let dir = tempfile::tempdir().unwrap();
+    let plain = dir.path().join("a.sql");
+    std::fs::copy(edge_cases_fixture(16, "default"), &plain).unwrap();
+    let plain = plain.to_str().unwrap();
+    for (name, archive, format) in [
+        ("a.tar", tar_fixture(16, "edge_cases", "tar"), "tar"),
+        ("a.dump", archive_fixture(16, "edge_cases", "custom-uncompressed").0, "custom"),
+    ] {
+        let bytes = std::fs::read(archive).unwrap();
+        for suffix in WHOLE_FILE_SUFFIXES {
+            let path = dir.path().join(format!("{name}{suffix}"));
+            std::fs::write(&path, compressed_as(&bytes, suffix)).unwrap();
+            let source = path.to_str().unwrap();
+            let said = stderr_of(&run(&["info", "--source", source]));
+            assert!(said.contains("no cache at") && said.contains("pgdt parse"), "{said}");
+            run_ok(&["parse", "--preamble-only", "--source", source]);
+            let said = run_ok(&["info", "--source", source]);
+            assert!(said.starts_with("Scan completion: 0 of 6 table(s) read"), "{source}: {said}");
+            assert!(said.contains(&format!("archive: --format={format}, ")), "{source}: {said}");
+            for flags in [&["--table", "public.widgets"][..], &["--table", "public.empty_table"]] {
+                let query = |source| run_ok(&[&["query", "--source", source][..], flags].concat());
+                assert_eq!(query(source), query(plain), "{source}: {flags:?}");
+            }
+            run_ok(&["parse", "--source", source]);
+            let said = run_ok(&["info", "--source", source]);
+            assert!(said.starts_with("Scan completion: 6 of 6 table(s) read ("), "{said}");
+            assert!(said.contains(&format!("archive: --format={format}, ")), "{source}: {said}");
+        }
+    }
+}
+
+/// **An archive whose data is compressed inside a compression of the whole
+/// file, or one fetched, is refused as what it is**, under gzip, lz4 and zstd
+/// by `parse` and `query`, and never scanned as text; as is another format's
+/// table of contents.
 #[test]
 fn an_archive_elsewhere_is_refused_by_name() {
     let archive = std::fs::read(archive_fixture(16, "edge_cases", "custom").0).unwrap();
@@ -415,11 +457,8 @@ fn an_archive_elsewhere_is_refused_by_name() {
     };
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gz.write_all(&archive).unwrap();
-    let mut tar = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-    tar.write_all(&std::fs::read(tar_fixture(16, "edge_cases", "tar")).unwrap()).unwrap();
     let wrapped = [
         write("a.gz", &gz.finish().unwrap()),
-        write("a.tar.gz", &tar.finish().unwrap()),
         write("a.lz4", &lz4_frame(&archive)),
         write("a.zst", &zstd_frame(&archive)),
     ];
@@ -430,7 +469,9 @@ fn an_archive_elsewhere_is_refused_by_name() {
             &["query", "--source", source, "--table", "public.widgets"],
         ] {
             let said = refused(command);
-            assert!(said.contains("the compressed file holds a `pg_dump` archive"), "{said}");
+            let compressed = "the compressed file holds a `pg_dump` archive whose data is \
+                              compressed too";
+            assert!(said.contains(compressed), "{said}");
             assert!(said.contains(Path::new(source).file_name().unwrap().to_str().unwrap()));
         }
     }

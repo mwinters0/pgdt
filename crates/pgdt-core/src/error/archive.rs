@@ -39,7 +39,8 @@ pub enum ArchiveRefusal {
     ForeignTar { first: String },
     /// The archive is fetched from a server.
     Remote,
-    /// The archive lies under a compression of the whole file.
+    /// The archive lies under a compression of the whole file, and an entry
+    /// holding data is compressed inside it too: `pg_dump -Fc | gzip`.
     Compressed,
     /// The header or the table of contents does not read, at `offset` bytes
     /// into the file, where the archive holds `found`.
@@ -128,8 +129,8 @@ impl fmt::Display for ArchiveRefusal {
                  read the copy",
             ),
             Self::Compressed => f.write_str(
-                "the compressed file holds a `pg_dump` archive, which is not read through a \
-                 compression of the whole file — decompress it and read the archive itself",
+                "the compressed file holds a `pg_dump` archive whose data is compressed too, \
+                 which is not read — decompress the file and read the archive itself",
             ),
             Self::Damaged { offset, found } => {
                 write!(f, "the archive's table of contents is damaged: at byte {offset}, {found}")

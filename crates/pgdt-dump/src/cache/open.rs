@@ -44,7 +44,9 @@ pub struct Opened {
     /// the cache handed over no map: built at the open from its table of
     /// contents, every block listed and none read
     /// (`docs/design/decisions.md`, "D303"), as a cache saved now would be
-    /// loaded. `None` for a plain dump, whose map only a scan builds.
+    /// loaded. `None` for a plain dump, whose map only a scan builds, and for
+    /// an archive under a compression of the whole file, whose map that scan
+    /// meets (`docs/design/decisions.md`, "D316").
     pub contents: Option<LoadedCache>,
     /// The mode the cache was opened under: the path a pass saves to, and
     /// the selection its watch and its refusals were taken under. Whole, not

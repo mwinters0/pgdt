@@ -10,7 +10,7 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::internal::statistics_loaded;
 use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::cache::{CacheMode, Opened, SourceWatch};
-use pgdt_dump::internal::{announce_read_loop, scan_preamble};
+use pgdt_dump::internal::{Prepass, announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions, attach_text};
 use pgdt_io::{Arrangement, ByteRangeSource, Ledger};
 use pgdt_mapping::internal::{
@@ -169,20 +169,27 @@ impl ColdPass<'_> {
             // The prepass's spans are kept, not discarded: they tile
             // `[0, preamble_end)`, which is the prefix `map_forward` splices
             // its own output onto.
-            let preamble = scan_preamble(source, &self.scan).await?;
-            index.metadata = Some(Arc::new(preamble.metadata));
-            // Asked again: a source whose end was open at the start may have
-            // met it in the preamble's reads.
-            let end = source.extent().await?.exact();
-            index.spans = splice(&[], preamble.spans, 0, preamble.end, end);
-            index.roles.extend(preamble.roles);
-            index.tablespaces.extend(preamble.tablespaces);
-            if preamble.end >= index.scanned_through {
-                index.scanned_through = preamble.end;
-                index.standard_strings = preamble.standard_strings;
-                index.line = preamble.line;
+            match scan_preamble(source, &self.scan).await? {
+                Prepass::Preamble(preamble) => {
+                    index.metadata = Some(Arc::new(preamble.metadata));
+                    // Asked again: a source whose end was open at the start may
+                    // have met it in the preamble's reads.
+                    let end = source.extent().await?.exact();
+                    index.spans = splice(&[], preamble.spans, 0, preamble.end, end);
+                    index.roles.extend(preamble.roles);
+                    index.tablespaces.extend(preamble.tablespaces);
+                    if preamble.end >= index.scanned_through {
+                        index.scanned_through = preamble.end;
+                        index.standard_strings = preamble.standard_strings;
+                        index.line = preamble.line;
+                    }
+                    attach_text(source, &mut index.spans).await?;
+                }
+                // The archive the scan met, whole as one an open reads is, the
+                // pass building forward from it as from `contents`
+                // (`docs/design/decisions.md`, "D316").
+                Prepass::Archive(archive) => index = archive,
             }
-            attach_text(source, &mut index.spans).await?;
             mode.save(watch, source, &index).await?;
         }
         // Extend the map until the selected table is settled. No rows come

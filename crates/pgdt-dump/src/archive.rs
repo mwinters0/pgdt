@@ -4,9 +4,9 @@
 //! read ([`contents`]), where each entry's data is found as its format says
 //! ([`custom`], [`directory`], [`tar`]), and
 //! **its whole map built from them** ([`mapped`]), no entry's data read
-//! (`docs/design/decisions.md`, "D303") — or why it is not read where it is
-//! ([`elsewhere`]) — and that map told the places a pass finds where the
-//! archive states none ([`frontier`]).
+//! (`docs/design/decisions.md`, "D303"), at the open or where a scan meets it
+//! ([`met`]), and that map told the places a pass finds where the archive
+//! states none ([`frontier`]).
 
 mod contents;
 mod custom;
@@ -20,7 +20,7 @@ pub use self::frontier::{Frontier, mark_cut, reach};
 
 use pgdt_core::{ArchiveRefusal, Error, Result};
 use pgdt_io::{ByteRangeSource, TAR_BLOCK, TarBlock};
-use pgdt_model::{ArchiveFormat, DumpIndex};
+use pgdt_model::{ArchiveFormat, ArchiveMethod, DumpIndex};
 
 use self::contents::{Contents, MAGIC, Stop};
 use self::mapped::damaged;
@@ -40,18 +40,55 @@ pub(crate) fn opens(leading: &[u8]) -> bool {
 }
 
 /// **The map of the archive `source` holds**, whole, or `None` where it holds
-/// none: a directory, or a file on this machine under no compression, the one
-/// place an archive is read. A source of either other kind answers `None`
-/// unread, a read of it costing a request or a decode, and a scan from its
-/// start refuses it ([`elsewhere`]). A directory is an archive or refused, and
-/// is told the files its map lays out ([`lay`]); a tar `pg_restore` would not
-/// read is refused ([`tar::first_member`]). **A file whose length is not
-/// known yet is mapped as far as it is shown to run**, the rest of it placed
-/// as a pass finds it (`docs/design/decisions.md`, "D315").
+/// none: a directory, or a file on this machine under no compression. A source
+/// of either other kind answers `None` unread, a read of it costing a request
+/// or a decode, and a scan from its start meets what it holds ([`met`]).
 pub(crate) async fn open(source: &dyn ByteRangeSource) -> Result<Option<DumpIndex>> {
     if source.remote_identity().is_some() || source.compression_index().is_some() {
         return Ok(None);
     }
+    read(source).await
+}
+
+/// **The map of the archive a scan of `source` met at its first byte**, which
+/// [`open`] did not read: one under a compression of the whole file, read
+/// through its decoder as a bare file is, once the run's floor is checked and
+/// its readers hinted (`docs/design/decisions.md`, "D316"). One fetched is
+/// refused, and so is one whose entry holding data is compressed inside it
+/// too, its reader holding two decoders ([`compressed_twice`]); one whose
+/// first bytes are an archive's and the rest of whose header is not, as
+/// damaged.
+pub(crate) async fn met(source: &dyn ByteRangeSource) -> Result<DumpIndex> {
+    if source.remote_identity().is_some() {
+        return Err(Error::ArchiveRefused(ArchiveRefusal::Remote));
+    }
+    let Some(index) = read(source).await? else {
+        let found = "the start of an archive, and no header that reads behind it".to_owned();
+        return Err(damaged(0, found));
+    };
+    if compressed_twice(&index) {
+        return Err(Error::ArchiveRefused(ArchiveRefusal::Compressed));
+    }
+    Ok(index)
+}
+
+/// **Whether an entry of `index` is compressed**: under a compression of the
+/// whole file, a reader of it would hold two decoders at once
+/// (`docs/design/decisions.md`, "D316"). An entry holding no data states no
+/// method.
+fn compressed_twice(index: &DumpIndex) -> bool {
+    let entries = index.archive.iter().flat_map(|archive| &archive.entries);
+    entries.filter_map(|entry| entry.method).any(|method| method != ArchiveMethod::None)
+}
+
+/// [`open`]'s and [`met`]'s read of the archive `source` holds, or `None`
+/// where its first bytes are no archive's. A directory is an archive or
+/// refused, and is told the files its map lays out ([`lay`]); a tar
+/// `pg_restore` would not read is refused ([`tar::first_member`]). **A file
+/// whose length is not known yet is mapped as far as it is shown to run**,
+/// the rest of it placed as a pass finds it (`docs/design/decisions.md`,
+/// "D315").
+async fn read(source: &dyn ByteRangeSource) -> Result<Option<DumpIndex>> {
     let directory = source.directory();
     let leading = source.read_at_most(0, TAR_BLOCK + MAGIC.len() + 1).await?;
     // The format, where its table of contents opens, and where it ends where
@@ -120,15 +157,6 @@ pub(crate) async fn open(source: &dyn ByteRangeSource) -> Result<Option<DumpInde
 /// short of them: the read met the end.
 fn ended(head: &[u8], want: usize) -> Option<u64> {
     (head.len() < want).then_some(head.len() as u64)
-}
-
-/// **Why the archive `source` was found to hold, scanned from its start as
-/// text, is not read**: only one [`open`] answers nothing for is scanned.
-pub(crate) fn elsewhere(source: &dyn ByteRangeSource) -> Error {
-    Error::ArchiveRefused(match source.remote_identity() {
-        Some(_) => ArchiveRefusal::Remote,
-        None => ArchiveRefusal::Compressed,
-    })
 }
 
 #[cfg(test)]

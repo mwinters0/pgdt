@@ -414,35 +414,61 @@ pub fn compressed_directory(
     name: &str,
     suffix: &str,
 ) -> (tempfile::TempDir, PathBuf) {
-    use std::io::Write;
     let (dir, copy) = sandboxed_directory(source, name);
     for file in std::fs::read_dir(&copy).unwrap() {
         let path = file.unwrap().path();
         if path.extension().is_some_and(|e| ["gz", "lz4", "zst"].iter().any(|c| e == *c)) {
             continue;
         }
-        let plain = std::fs::read(&path).unwrap();
-        let compressed = match suffix {
-            ".gz" => {
-                let level = flate2::Compression::default();
-                let mut encoder = flate2::write::GzEncoder::new(Vec::new(), level);
-                encoder.write_all(&plain).unwrap();
-                encoder.finish().unwrap()
-            }
-            ".lz4" => {
-                let mut encoder = lz4_flex::frame::FrameEncoder::new(Vec::new());
-                encoder.write_all(&plain).unwrap();
-                encoder.finish().unwrap()
-            }
-            ".zst" => zstd::stream::encode_all(&plain[..], 3).unwrap(),
-            other => panic!("no compression is named {other}"),
-        };
+        let compressed = compressed_as(&std::fs::read(&path).unwrap(), suffix);
         let mut named = path.clone().into_os_string();
         named.push(suffix);
         std::fs::write(named, compressed).unwrap();
         std::fs::remove_file(path).unwrap();
     }
     (dir, copy)
+}
+
+/// The whole-file compressions [`compressed_as`] writes, by their suffix.
+pub const WHOLE_FILE_SUFFIXES: [&str; 4] = [".gz", ".xz", ".zst", ".lz4"];
+
+/// **`plain` compressed whole under `suffix`'s**, `.gz`, `.lz4`, `.zst` or
+/// `.xz`, as the tool of its name writes it with no option: one gzip member,
+/// lz4 frame or zstd frame, but `.xz` in blocks of 4 KiB, so that a file of a
+/// few of them is read a block at a time. `.xz` is `xz`'s own, which must be
+/// on the path.
+pub fn compressed_as(plain: &[u8], suffix: &str) -> Vec<u8> {
+    use std::io::Write;
+    match suffix {
+        ".gz" => {
+            let level = flate2::Compression::default();
+            let mut encoder = flate2::write::GzEncoder::new(Vec::new(), level);
+            encoder.write_all(plain).unwrap();
+            encoder.finish().unwrap()
+        }
+        ".lz4" => {
+            let mut encoder = lz4_flex::frame::FrameEncoder::new(Vec::new());
+            encoder.write_all(plain).unwrap();
+            encoder.finish().unwrap()
+        }
+        ".zst" => zstd::stream::encode_all(plain, 3).unwrap(),
+        ".xz" => {
+            let mut xz = std::process::Command::new("xz")
+                .args(["--block-size=4096", "-c"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .expect("`xz` is not runnable, so this fixture cannot be built; install it.");
+            let mut stdin = xz.stdin.take().unwrap();
+            let plain = plain.to_vec();
+            let feed = std::thread::spawn(move || stdin.write_all(&plain).unwrap());
+            let out = xz.wait_with_output().unwrap();
+            feed.join().unwrap();
+            assert!(out.status.success(), "xz failed");
+            out.stdout
+        }
+        other => panic!("no compression is named {other}"),
+    }
 }
 
 /// [`sandboxed`] applied to the hand-written [`edge_cases`] dump — the

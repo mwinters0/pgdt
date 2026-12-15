@@ -163,10 +163,10 @@ from. Spans tile the archive's own bytes: the header, each entry's statements wh
 block an unread one (D302). An entry's span there owns its fields, a framing one's keeping none, and its data's repeats
 them, so an object is counted once. The schema is folded at the open and never again from the spans, which hold no
 cut-off (D300). One entry unplaced (I110) unplaces them all: the data is one unread stretch, each block a span of no
-bytes past it (D307). An archive fetched or under a whole-file compression is refused by the scan that meets it, so an
-open pays no fetch or decode to look. Rejected: rendering the SQL a restore prints, whose offsets address no file;
-leaving unread tables out of the map; an archive crate, below the codecs' adapters and above the grammar both. Code:
-`pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
+bytes past it (D307). The scan meeting an archive refuses a fetched one and reads one under a whole-file compression
+(D316), so an open pays no fetch or decode to look. Rejected: rendering the SQL a restore prints, whose offsets address
+no file; leaving unread tables out of the map; an archive crate, below the codecs' adapters and above the grammar both.
+Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
 
 ### D304 An archive's entry is read start to finish through a source de-framing the file's, a cold query its table's alone
 `EntrySource` is told where an entry is, its name and its method, and answers its plaintext from zero. A chunk states
@@ -276,6 +276,17 @@ span claims bytes nothing has shown exist, as none of a plain map's does past it
 printed as a number no file has; a saved map refused as short until the end is read. Code: `archive/frontier.rs`
 (`reach`), `backfill/places.rs`. Evidence: `a_map_of_a_file_of_no_known_length_grows_into_the_one_that_knows_it`,
 `an_archive_over_an_open_extent_parses_as_the_plain_file_does`.
+
+### D316 An archive under a local whole-file compression is met by the preamble scan, which reads its map as an open does
+`scan_preamble`'s first read, meeting an archive's first bytes where the open read none, reads its table of contents as
+an open would (`archive::met`) and hands the pass its whole map (`Prepass::Archive`), which builds forward from it as
+from `Opened::contents`. A member or an entry is then a range of the plaintext, read and advised as a compressed plain
+dump is, its length open until a first pass ends (D315). One whose entry is compressed too is refused there
+(`ArchiveRefusal::Compressed`), a reader holding two decoders. Why: the scan reads once the run's floor is checked
+(D288) and its readers hinted, so its decode is sized and announced as a plain dump's, and an open still decodes nothing
+(D303). Rejected: the open looking inside, so `info` answers unparsed, its decoder sized before any floor exists and
+every compressed plain dump paying for a look. Reopens: P50, for a compressed entry inside. Code: `archive.rs` (`met`),
+`preamble.rs` (`Prepass`). Evidence: `tests/wrapped.rs` of `pgdt-mapping` and `pgdt-query`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
