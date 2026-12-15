@@ -98,7 +98,7 @@ rework tested code and read nothing new.
 - [x] **42.4** A directory's uncompressed files read, by as many readers as a plain block where none of rows is compressed, each held to its plain twin; files missing and short; the large objects' check, an extracted tar's among them ([notes](roadmap-P42.4-directory-read-notes.md))
 - [x] **42.5** Its gzip, lz4 and zstd files read, those compressed or decompressed by hand and `toc.dat` among them ([notes](roadmap-P42.5-directory-compressed-notes.md))
 - [x] **42.6** A bare tar: recognised, its members found as far as a read needs, read, and cut short; any other tar refused by name ([notes](roadmap-P42.6-tar-notes.md))
-- [ ] **42.7** An archive's map over a file whose length is not known, plain and custom dumps unchanged; nothing new is read
+- [x] **42.7** An archive's map over a file whose length is not known, plain and custom dumps unchanged; nothing new is read ([notes](roadmap-P42.7-open-length-notes.md))
 - [ ] **42.8** A tar and an uncompressed custom archive inside a whole-file gzip, `.xz`, zstd or lz4, `pgdt info` answering before a parse, and the open's first read measured over an `.xz` of large blocks
 - [ ] **42.9** The koji check, a tar through zstd, and the user's record: the manual, the compatibility matrix, the README
 

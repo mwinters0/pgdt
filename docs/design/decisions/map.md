@@ -266,6 +266,17 @@ object's header is a read an object. Rejected: every header read at the open, de
 `info`; the chunk walk framing a member, one reader an entry. Code: `source/tar.rs`, `archive/tar.rs`,
 `Places::walk_to`. Evidence: `every_tar_s_rows_are_its_plain_twin_s`, `a_cut_tar_is_parsed_as_far_as_it_is_whole`.
 
+### D315 An archive's map over a file of no known length ends where the file is shown to run, and grows as reads show more
+Where the source's extent is open at the open, the map ends where the archive says the file runs, its table of contents
+or the last place it states, and cuts no entry. A walk or read placing an entry past that end, or the source learning
+its length, moves it (`reach`); a place found at it leaves the next walk to meet the file's end. The map lists every
+block, so its cache is whole whatever its extent (`DumpIndex::is_whole`), its tiling checked to its own end. A parse
+reads on to the file's end, so its map is the plain file's. Why: a first pass tells the length only at its end, and no
+span claims bytes nothing has shown exist, as none of a plain map's does past its watermark. Rejected: a sentinel end,
+printed as a number no file has; a saved map refused as short until the end is read. Code: `archive/frontier.rs`
+(`reach`), `backfill/places.rs`. Evidence: `a_map_of_a_file_of_no_known_length_grows_into_the_one_that_knows_it`,
+`an_archive_over_an_open_extent_parses_as_the_plain_file_does`.
+
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
 (`BlockAddress`, its id the header's) and what a pass found (`BlockRecord`), each offset in it from the block's data, so

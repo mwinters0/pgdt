@@ -244,11 +244,12 @@ pub struct LoadedCache {
 }
 
 impl LoadedCache {
-    /// Whether the index's `scanned_through` reaches the file's recorded
-    /// extent — the whole file is mapped, which a map of a source whose end
-    /// was not known never is.
+    /// Whether the map lists every block of the file
+    /// ([`DumpIndex::is_whole`]): an archive's always, and a plain dump's where
+    /// its `scanned_through` reaches the file's recorded extent, which a map of
+    /// a source whose end was not known never does.
     pub fn is_complete(&self) -> bool {
-        self.extent.reached_by(self.index.scanned_through)
+        self.index.is_whole(self.extent.exact())
     }
 }
 

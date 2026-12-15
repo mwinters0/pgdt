@@ -38,8 +38,13 @@ pub(super) fn first_member(leading: &[u8]) -> Result<Option<u64>> {
 /// **Each entry's data in the tar of `size` bytes**, whose table of contents
 /// ends at `contents_end`, where its member does: none placed, all lying in
 /// the stretch past it, or cut where the file ends there. None is compressed
-/// (I119).
-pub(super) fn place(contents: &Contents<'_>, contents_end: u64, size: u64) -> Result<Placing> {
+/// (I119). Where its length is not known, none is cut, and the map ends with
+/// its table of contents (`docs/design/decisions.md`, "D315").
+pub(super) fn place(
+    contents: &Contents<'_>,
+    contents_end: u64,
+    size: Option<u64>,
+) -> Result<Placing> {
     if contents.end != contents_end {
         let found = format!(
             "a table of contents ending at byte {}, in a `{CONTENTS}` ending at {contents_end}",
@@ -47,16 +52,18 @@ pub(super) fn place(contents: &Contents<'_>, contents_end: u64, size: u64) -> Re
         );
         return Err(damaged(contents.end, found));
     }
+    let past = size.is_none_or(|size| contents_end < size);
+    let end = size.unwrap_or(contents_end);
     let entries = contents.entries.iter().map(|entry| {
         let data = match entry.data {
             DataPlace::None => EntryData::None,
-            _ if contents_end < size => EntryData::Unplaced,
+            _ if past => EntryData::Unplaced,
             _ => EntryData::Cut,
         };
         let method = (data != EntryData::None).then_some(ArchiveMethod::None);
-        Placed { data, start: size, method, file: None }
+        Placed { data, start: end, method, file: None }
     });
     let entries: Vec<Placed> = entries.collect();
-    let unscanned = contents_end < size && entries.iter().any(|e| e.data != EntryData::None);
-    Ok(Placing { format: ArchiveFormat::Tar, size, unscanned, entries })
+    let unscanned = past && entries.iter().any(|e| e.data != EntryData::None);
+    Ok(Placing { format: ArchiveFormat::Tar, size: end, unscanned, entries })
 }

@@ -13,7 +13,8 @@
 //! graph one-way (`docs/design/decisions.md`, "D68").
 //!
 //! Everything here is a *path* or an *expectation*, but for archives written
-//! again (`reframed.rs`), the pool a test's fixtures run on (`pool.rs`) and the
+//! again (`reframed.rs`), the pool a test's fixtures run on (`pool.rs`), a file
+//! whose end is not known until a read meets it (`open_extent.rs`) and the
 //! calls into the library behind `mapping`: a fixture copied out of the tree and mapped
 //! beside its cache, which every test reading a map starts from and which
 //! differs per test only in the request it states, that cache with its
@@ -278,6 +279,8 @@ mod answers;
 #[cfg(feature = "mapping")]
 mod eager;
 #[cfg(feature = "mapping")]
+mod open_extent;
+#[cfg(feature = "mapping")]
 mod parsed;
 mod pool;
 mod reframed;
@@ -285,6 +288,8 @@ mod refused;
 pub use answers::{Answer, Answers, Reading, answers, answers_path};
 #[cfg(feature = "mapping")]
 pub use eager::{backfill_block, build_index, build_map};
+#[cfg(feature = "mapping")]
+pub use open_extent::OpenUntilEnd;
 #[cfg(feature = "mapping")]
 pub use parsed::{arranged, arranged_as, floored, parsed_copy, ungathered, unread};
 pub use pool::{fixture_seed, per_fixture, per_fixture_sync};

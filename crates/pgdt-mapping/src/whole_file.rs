@@ -437,7 +437,12 @@ async fn map_file_watched(
     if index.archive.is_none() {
         index.metadata = Some(Arc::new(dump_metadata_from_spans(&index.spans)));
     }
-    let at_end = ctx.ending_at(Extent::Exact(size));
+    // An archive's map lists every block where its end is not known yet, which
+    // its source alone says (`docs/design/decisions.md`, "D315").
+    let at_end = match index.archive {
+        Some(_) => *ctx,
+        None => ctx.ending_at(Extent::Exact(size)),
+    };
     let unread = read_unread(&at_end, &mut index, Pass::Parse(gathering), &|_| true).await?;
     checked_before += unread.checked;
     // After that read, the runs and the catalog the findings are of being

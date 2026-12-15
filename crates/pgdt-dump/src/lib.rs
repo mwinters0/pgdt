@@ -26,7 +26,7 @@ pub use scan::{
 /// because a crate boundary forced it, and named here so a caller reaching
 /// past the API names the word.
 pub mod internal {
-    pub use crate::archive::{Frontier, mark_cut};
+    pub use crate::archive::{Frontier, mark_cut, reach};
     pub use crate::block_source::{
         EntryRead, block_source, entry_codec, entry_source, inserts_whole, read_out,
     };

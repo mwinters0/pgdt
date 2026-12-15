@@ -10,19 +10,29 @@ use super::mapped::{Placed, Placing, damaged};
 
 /// **Each entry's data in the file of `size` bytes**, every one unplaced where
 /// one is (`docs/design/decisions.md`, "D307"), and one past the file's end cut.
-pub(super) fn place(contents: &Contents<'_>, size: u64) -> Result<Placing> {
+/// Where its length is not known, none is cut, and the map ends as far as the
+/// archive states it runs: its table of contents, or the last place it states
+/// ("D315").
+pub(super) fn place(contents: &Contents<'_>, size: Option<u64>) -> Result<Placing> {
     let all = all_placed(contents)?;
+    // Whether the file holds the byte at `at`, as far as it is known.
+    let holds = |at: u64| size.is_none_or(|size| at < size);
+    let stated = contents.entries.iter().filter_map(|entry| match entry.data {
+        DataPlace::At(at) if all => Some(at),
+        _ => None,
+    });
+    let end = size.unwrap_or_else(|| stated.fold(contents.end, u64::max));
     let entries = contents.entries.iter().map(|entry| {
         let data = match entry.data {
             DataPlace::None => EntryData::None,
-            DataPlace::At(at) if all && at < size => EntryData::At(at),
-            _ if !all && contents.end < size => EntryData::Unplaced,
+            DataPlace::At(at) if all && holds(at) => EntryData::At(at),
+            _ if !all && holds(contents.end) => EntryData::Unplaced,
             // The file ends ahead of it.
             _ => EntryData::Cut,
         };
         let start = match data {
             EntryData::At(at) => at,
-            EntryData::None | EntryData::Unplaced | EntryData::Cut => size,
+            EntryData::None | EntryData::Unplaced | EntryData::Cut => end,
         };
         // Every entry of one is written alike (I112).
         let method = (data != EntryData::None).then_some(contents.method);
@@ -30,8 +40,8 @@ pub(super) fn place(contents: &Contents<'_>, size: u64) -> Result<Placing> {
     });
     let entries: Vec<Placed> = entries.collect();
     let placed = entries.iter().any(|entry| matches!(entry.data, EntryData::At(_)));
-    let unscanned = !placed && contents.end < size;
-    Ok(Placing { format: ArchiveFormat::Custom, size, unscanned, entries })
+    let unscanned = !placed && holds(contents.end);
+    Ok(Placing { format: ArchiveFormat::Custom, size: end, unscanned, entries })
 }
 
 /// Whether every entry holding data says where it is, each past the last and

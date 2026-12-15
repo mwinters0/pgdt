@@ -196,17 +196,17 @@ async fn read_listed(
                     Err(error) => match not_whole(index, name.as_ref(), error) {
                         // A directory's file, which condemns no other.
                         Ok(short) if matches!(pass, Pass::Parse(_)) => {
-                            places.cut(index, &short);
+                            places.cut(ctx, index, &short).await?;
                             (from, left) = (next + 1, left - 1);
                             continue;
                         }
                         Ok(short) => {
-                            places.cut(index, &short);
+                            places.cut(ctx, index, &short).await?;
                             return Err(refused(index, &short));
                         }
                         Err(error) => {
                             if let Error::ArchiveRefused(ArchiveRefusal::EntryCut(name)) = &error {
-                                places.cut(index, name);
+                                places.cut(ctx, index, name).await?;
                             }
                             return Err(error);
                         }
@@ -230,7 +230,7 @@ async fn read_listed(
         }
         // Its place told, its block is where the stretch ahead of it was.
         let end = entry.as_ref().and_then(EntryRead::data_end);
-        from = if places.read(index, at, end) { at } else { at + 1 };
+        from = if places.read(ctx, index, at, end).await? { at } else { at + 1 };
         if ctx.cancel().is_cancelled() && left > 0 {
             run.interrupted = true;
             return Ok(run);

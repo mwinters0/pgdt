@@ -688,6 +688,16 @@ impl DumpIndex {
     pub fn is_complete(&self, size: u64) -> bool {
         self.scanned_through >= size
     }
+
+    /// **Whether the map lists every block of its file**, whose length is
+    /// `size` where it is known: an archive's always, its table of contents
+    /// listing them from its open, whether or not its end is known
+    /// (`docs/design/decisions.md`, "D303", "D315"); a plain dump's once its
+    /// scan reaches the end, never while that end is not known
+    /// ([`Self::is_complete`]).
+    pub fn is_whole(&self, size: Option<u64>) -> bool {
+        self.archive.is_some() || size.is_some_and(|size| self.is_complete(size))
+    }
 }
 
 /// **The block `span` holds**, a `COPY` block or an `INSERT` run, read or

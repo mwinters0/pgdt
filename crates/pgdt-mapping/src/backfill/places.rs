@@ -1,13 +1,14 @@
 //! **Where an archive's entries are, found as a pass needs them** in one that
 //! does not say (`docs/design/decisions.md`, "D307"): walked to from the last
 //! one placed, each told to the map as it is found, and what is past the end of
-//! a file cut short told it too.
+//! a file cut short told it too; and how far a file whose length was not known
+//! runs, as a read shows it ("D315").
 
 use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
-use pgdt_dump::internal::{Frontier, entry_codec, mark_cut};
-use pgdt_io::{entry_end, large_objects_end, member_end, tar_ends_whole};
+use pgdt_dump::internal::{Frontier, entry_codec, mark_cut, reach};
+use pgdt_io::{Extent, entry_end, large_objects_end, member_end, tar_ends_whole};
 use pgdt_model::{ArchiveEntry, ArchiveFormat, DumpIndex, EntryData};
 
 use crate::context::PassContext;
@@ -92,6 +93,7 @@ impl Places {
                 return Ok(Walked::Reached { start, block: frontier.block() });
             }
             if tar && frontier.objects_alone(index) && tar_ends_whole(ctx.source()).await? {
+                known_end(ctx, index).await?;
                 frontier.place_rest(index);
                 (self.frontier, self.unsaved) = (None, true);
                 continue;
@@ -101,9 +103,14 @@ impl Places {
                 false => entry_end(ctx.source(), start, &next, ctx.cancel()).await,
             };
             match end {
-                Ok(Some(end)) => self.place(index, end),
+                Ok(Some(end)) => {
+                    let size = known_end(ctx, index).await?;
+                    self.place(index, end, size);
+                }
                 Ok(None) => return Ok(Walked::Stopped),
-                Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(_))) => self.cut(index, &next),
+                Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(_))) => {
+                    self.cut(ctx, index, &next).await?;
+                }
                 Err(error) => return Err(error),
             }
             self.save_if_due(ctx, index).await?;
@@ -111,32 +118,52 @@ impl Places {
         Ok(Walked::Ended)
     }
 
-    /// The frontier's entry ends at `end` in the file.
-    fn place(&mut self, index: &mut DumpIndex, end: u64) {
-        self.frontier = self.frontier.and_then(|frontier| frontier.place(index, end));
+    /// The frontier's entry ends at `end` in the file, of `size` bytes where
+    /// that is known.
+    fn place(&mut self, index: &mut DumpIndex, end: u64, size: Option<u64>) {
+        self.frontier = self.frontier.and_then(|frontier| frontier.place(index, end, size));
         self.unsaved = true;
     }
 
     /// The block at `at` in `index`'s spans was read, its entry's data ending at
-    /// `end` in the file where it is an entry's: told to the map where that was
-    /// the next to place, its block then the span before. Whether it was.
-    pub(super) fn read(&mut self, index: &mut DumpIndex, at: usize, end: Option<u64>) -> bool {
+    /// `end` in the file where it is an entry's, which the file runs to at
+    /// least: told to the map where that was the next to place, its block then
+    /// the span before. Whether it was.
+    pub(super) async fn read(
+        &mut self,
+        ctx: &PassContext<'_>,
+        index: &mut DumpIndex,
+        at: usize,
+        end: Option<u64>,
+    ) -> Result<bool> {
         self.unsaved = true;
+        if let Some(end) = end {
+            reach(index, end);
+        }
         let next = self.frontier.is_some_and(|frontier| frontier.block() == at);
         if next {
-            self.place(index, end.expect("an entry read out has met its end"));
+            let size = known_end(ctx, index).await?;
+            self.place(index, end.expect("an entry read out has met its end"), size);
         }
-        next
+        Ok(next)
     }
 
     /// The file ends inside the data of the entry `name`, the next to be placed
-    /// or one placed already.
-    pub(super) fn cut(&mut self, index: &mut DumpIndex, name: &EntryName) {
+    /// or one placed already: where the read meeting it told the source its
+    /// length, the map runs there first.
+    pub(super) async fn cut(
+        &mut self,
+        ctx: &PassContext<'_>,
+        index: &mut DumpIndex,
+        name: &EntryName,
+    ) -> Result<()> {
+        known_end(ctx, index).await?;
         match self.frontier.take_if(|frontier| **frontier.entry(index) == *name) {
             Some(frontier) => frontier.cut(index),
             None => mark_cut(index, name),
         }
         self.unsaved = true;
+        Ok(())
     }
 
     /// Save the map where the throttle says it is worth it.
@@ -160,16 +187,20 @@ impl Places {
         }
     }
 
-    /// **Answer for the whole of an archive whose every block is read**: its
-    /// large objects, which lie past them, walked over where no place is stated,
-    /// and where one is only if the last of them do not end as they should; then refused at the first entry
-    /// the file ends before the end of. `false` is the caller's ask that the
-    /// pass stop.
+    /// **Answer for the whole of an archive whose every block is read**: the
+    /// file read on to its end where its length is not known yet, so its map
+    /// runs there ([`read_on`]); its large objects, which lie past them, walked
+    /// over where no place is stated, and where one is only if the last of them
+    /// do not end as they should; then refused at the first entry the file ends
+    /// before the end of. `false` is the caller's ask that the pass stop.
     pub(super) async fn finish(
         &mut self,
         ctx: &PassContext<'_>,
         index: &mut DumpIndex,
     ) -> Result<bool> {
+        if !read_on(ctx, index).await? {
+            return Ok(false);
+        }
         if let Walked::Stopped = self.walk_to(ctx, index, None).await? {
             return Ok(false);
         }
@@ -199,7 +230,7 @@ impl Places {
                     Ok(Some(_)) => {}
                     Ok(None) => return Ok(false),
                     Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(_))) => {
-                        self.cut(index, &name);
+                        self.cut(ctx, index, &name).await?;
                     }
                     Err(error) => return Err(error),
                 }
@@ -232,7 +263,7 @@ impl Places {
             }
         }
         for name in missing {
-            self.cut(index, &name);
+            self.cut(ctx, index, &name).await?;
         }
         Ok(())
     }
@@ -245,6 +276,50 @@ impl Places {
         let archive = index.archive.as_deref().expect("a block in an entry is an archive's");
         let entry = &archive.entries[name.place as usize];
         archive.format == ArchiveFormat::Directory && entry.data == EntryData::Cut
+    }
+}
+
+/// **The length of the file `ctx` reads, where its source knows it**, the map
+/// `index` told the file runs there (`docs/design/decisions.md`, "D315").
+async fn known_end(ctx: &PassContext<'_>, index: &mut DumpIndex) -> Result<Option<u64>> {
+    let size = ctx.source().extent().await?.exact();
+    if let Some(size) = size {
+        reach(index, size);
+    }
+    Ok(size)
+}
+
+/// How much of a file whose length is not known a parse reads at a time on to
+/// its end ([`read_on`]).
+const READ_ON: usize = 64 * 1024;
+
+/// **The file `ctx` reads read on to its end, where an archive's length is not
+/// known yet**, from where its source has read to, and the map `index` told it
+/// runs there: a parse answers for the whole file (`docs/design/decisions.md`,
+/// "D315"). Under a compression of the whole file what is decoded is what lies
+/// past the last read. `false` is the caller's ask that the pass stop.
+async fn read_on(ctx: &PassContext<'_>, index: &mut DumpIndex) -> Result<bool> {
+    if index.archive.is_none() {
+        return Ok(true);
+    }
+    let mut at = match ctx.source().extent().await? {
+        Extent::Exact(size) => {
+            reach(index, size);
+            return Ok(true);
+        }
+        Extent::Open { at_least } => at_least.max(index.scanned_through),
+    };
+    loop {
+        if ctx.cancel().is_cancelled() {
+            return Ok(false);
+        }
+        match ctx.source().read_at_most(at, READ_ON).await?.len() {
+            0 => {
+                reach(index, at);
+                return Ok(true);
+            }
+            read => at += read as u64,
+        }
     }
 }
 

@@ -12,3 +12,19 @@ fn the_completion_line_states_no_ratio_without_a_total() {
         "Scan completion: 25 bytes scanned; the total is not known until a scan reaches the end"
     );
 }
+
+/// **An archive's stored bytes are counted only where the file's length is
+/// known**, its last entry ending where the file does
+/// (`docs/design/decisions.md`, "D315").
+#[tokio::test]
+async fn an_archive_s_stored_bytes_wait_on_the_file_s_length() {
+    let (path, _) = pgdt_fixtures::archive_fixture(16, "edge_cases", "custom");
+    let origin = pgdt_io::Origin::local(&path);
+    let opened = pgdt_dump::cache::CacheMode::DISABLED.open(&origin).await.unwrap();
+    let index = opened.contents.unwrap().index;
+    let size = std::fs::metadata(&path).unwrap().len();
+    let known = archive_completion_line(&index, Extent::Exact(size));
+    assert!(known.contains("stored bytes"), "{known}");
+    let open = archive_completion_line(&index, Extent::Open { at_least: 0 });
+    assert_eq!(known.split(" (").next(), Some(&*open));
+}

@@ -673,15 +673,17 @@ The fixture tree and its generator, and what every crate's tests address the
 fixtures by: the tree's enumerator, the sandboxes a test writes a cache beside, the multi-database
 concatenation, the fields PostgreSQL refuses and how a sweep maps past them, a
 fixture mapped beside its cache, an archive written again under another method
-at the chunks a test cuts, the eager pass the mapping pass is held to,
+at the chunks a test cuts, a file whose end is not known until a read meets
+it, the eager pass the mapping pass is held to,
 the server's answers beside a dump, the pool an every-fixture test runs its
 fixtures on, and the hand-written dumps
 ([`decisions.md`](decisions.md), "D68", "D69", "D293").
 
 - **pgdt-fixtures** — `lib.rs`, `refused.rs`, `parsed.rs`, `eager.rs`,
-  `answers.rs`, `pool.rs`, `reframed.rs`: a member only a dev-dependency reaches, so every crate's tests share one copy
+  `answers.rs`, `pool.rs`, `reframed.rs`, `open_extent.rs`: a member only a dev-dependency reaches, so every crate's tests share one copy
   with the graph one-way; the sweep's request builders, which name the
-  statistics request, a fixture mapped beside its cache, and the eager pass —
+  statistics request, a fixture mapped beside its cache, the file whose end
+  is not known, and the eager pass —
   a whole file mapped serially through the mapping pass's one open, and one
   block back-filled outside any pass — behind its `mapping` feature, called
   by tests alone and so no part of the mapping pass's API (D106).

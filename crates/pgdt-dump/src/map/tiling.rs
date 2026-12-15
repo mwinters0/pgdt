@@ -89,11 +89,17 @@ pub async fn attach_text(source: &dyn ByteRangeSource, spans: &mut [Span]) -> Re
     Ok(())
 }
 
-/// Whether `span` is an archive's block no pass has read, the one span that may
-/// hold no bytes: one whose place the file does not state, or that lies past
-/// the file's end (`docs/design/decisions.md`, "D303").
+/// Whether `span` may hold no bytes, as only an archive's span does: a block no
+/// pass has read whose place the file does not state, or that lies past the
+/// file's end (`docs/design/decisions.md`, "D303"); or where its map ends, the
+/// file's length not known yet, the stretch no pass has walked and the large
+/// objects whose place it states ("D315").
 fn may_be_unplaced(span: &Span) -> bool {
-    matches!(&span.body, SpanBody::Data(DataBlock::Unread(block)) if block.start.entry.is_some())
+    match &span.body {
+        SpanBody::Data(DataBlock::Unread(block)) => block.start.entry.is_some(),
+        SpanBody::Data(DataBlock::LargeObjects(_)) | SpanBody::Unscanned => true,
+        _ => false,
+    }
 }
 
 /// Verify that `spans` tiles `[0, expected_end)` exactly: sorted, contiguous,
@@ -175,7 +181,10 @@ pub fn derived_diagnostics(
     size: u64,
     index: Option<&pgdt_io::CompressionIndex>,
 ) -> Vec<Diagnostic> {
-    let mut diagnostics = tiling_diagnostics(&mapped.spans, size);
+    // An archive's map ends where the file is known to, its own end, which is
+    // `size` where that is known ("D315").
+    let tiled_to = if mapped.archive.is_some() { mapped.scanned_through } else { size };
+    let mut diagnostics = tiling_diagnostics(&mapped.spans, tiled_to);
     diagnostics.push(toc_coverage_diagnostic(&mapped.spans));
     diagnostics.extend(non_seekable_compression_diagnostic(index));
     diagnostics.extend(mapped.through_roots().iter().map(pgdt_model::ThroughRoot::finding));

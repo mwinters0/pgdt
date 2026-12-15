@@ -216,8 +216,9 @@ fn completion_line(scanned_through: u64, extent: Extent) -> String {
 
 /// [`completion_line`] for an archive, whose map covers it whole from its open:
 /// how many of its tables' entries a pass has read, and of their stored bytes,
-/// where it says where each entry is.
-fn archive_completion_line(index: &DumpIndex) -> String {
+/// where it says where each entry is and the file's `extent` is known, the last
+/// entry's ending where the file does (`docs/design/decisions.md`, "D315").
+fn archive_completion_line(index: &DumpIndex, extent: Extent) -> String {
     let (mut tables, mut read, mut stored, mut stored_read) = (0, 0, 0, 0);
     for span in &index.spans {
         let bytes = span.end - span.start;
@@ -231,7 +232,8 @@ fn archive_completion_line(index: &DumpIndex) -> String {
         (tables, stored) = (tables + 1, stored + bytes);
     }
     let counted = format!("Scan completion: {read} of {tables} table(s) read");
-    match tables > 0 && index.archive.as_ref().is_some_and(|archive| !archive.unplaced()) {
+    let placed = index.archive.as_ref().is_some_and(|archive| !archive.unplaced());
+    match tables > 0 && placed && extent.exact().is_some() {
         true => format!("{counted} ({stored_read} of {stored} stored bytes)"),
         false => counted,
     }
@@ -248,7 +250,7 @@ fn report(loaded: &LoadedCache, detail: bool, map: bool, json: bool) -> Result<(
     println!(
         "{}",
         match index.archive {
-            Some(_) => archive_completion_line(index),
+            Some(_) => archive_completion_line(index, *extent),
             None => completion_line(index.scanned_through, *extent),
         }
     );

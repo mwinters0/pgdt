@@ -261,7 +261,7 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     // Asked after the run, which is what tells a source whose end was not
     // known at the start where it is.
     let extent = source.extent().await?;
-    let complete = extent.reached_by(run.index.scanned_through);
+    let complete = run.index.is_whole(extent.exact());
     if let Some(stopped) = run.interrupted {
         // No listing: `pgdt info` is the command that reports. Both
         // lines go to stderr, so a caller redirecting stdout gets an

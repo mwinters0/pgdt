@@ -1,7 +1,8 @@
 //! **An archive's map told where its entries are, as a pass finds them** in one
 //! that does not say (`docs/design/decisions.md`, "D307"): each entry's data
 //! runs to the next one's start, so one place stands between what is known and
-//! what is not.
+//! what is not. **And told how far the file runs**, where its length was not
+//! known when it was mapped ([`reach`]; "D315").
 
 use std::sync::Arc;
 
@@ -30,12 +31,12 @@ impl Frontier {
     pub fn of(index: &DumpIndex) -> Option<Self> {
         let unplaced = |entry: &pgdt_model::ArchiveEntry| entry.data == EntryData::Unplaced;
         let entry = index.archive.as_ref()?.entries.iter().position(unplaced)?;
-        let size = index.spans.last()?.end;
-        // Every block past it spans no bytes, at the file's end.
-        let span = index.spans.partition_point(|span| span.start < size).checked_sub(1)?;
-        let stretch = matches!(index.spans[span].body, SpanBody::Unscanned);
-        debug_assert!(stretch, "an entry not placed lies in a stretch not read");
-        stretch.then_some(Self { entry, span })
+        // Every block past it spans no bytes, at the map's end, which is the
+        // stretch's too where nothing has shown the file runs past it.
+        let stretch = |span: &Span| matches!(span.body, SpanBody::Unscanned);
+        let span = index.spans.iter().rposition(stretch);
+        debug_assert!(span.is_some(), "an entry not placed lies in a stretch not read");
+        Some(Self { entry, span: span? })
     }
 
     /// The first entry not placed.
@@ -56,23 +57,26 @@ impl Frontier {
     /// **Its data ends at `end`**, so the next one's starts there: its place and
     /// its span stated in `index`, at the position the stretch was at, and the
     /// frontier past it. `None` is every entry placed, or the file ending there,
-    /// which every entry left is past the end of.
-    pub fn place(self, index: &mut DumpIndex, end: u64) -> Option<Self> {
+    /// which every entry left is past the end of — known only where its length,
+    /// `size`, is: otherwise the next walk meets the end ("D315").
+    pub fn place(self, index: &mut DumpIndex, end: u64, size: Option<u64>) -> Option<Self> {
+        reach(index, end);
         let start = self.start(index);
-        let size = index.spans[self.span].end;
+        let stretch_end = index.spans[self.span].end;
         self.settle(index, end);
         let archive = archive_mut(index);
         archive.entries[self.entry].data = EntryData::At(start);
         let rest = &archive.entries[self.entry + 1..];
         let next = rest.iter().position(|entry| entry.data == EntryData::Unplaced);
-        if let Some(next) = next.filter(|_| end < size) {
+        let ends = size.is_some_and(|size| end >= size);
+        if let Some(next) = next.filter(|_| !ends) {
             return Some(Self { entry: self.entry + 1 + next, span: self.span + 1 });
         }
         for entry in &mut archive.entries[self.entry + 1..] {
             cut(&mut entry.data);
         }
         index.spans.remove(self.span + 1);
-        index.spans[self.span].end = size;
+        index.spans[self.span].end = stretch_end;
         None
     }
 
@@ -132,6 +136,34 @@ impl Frontier {
         (index.spans[span].start, index.spans[span].end) = (start, end);
         index.spans[span + 1].start = end;
     }
+}
+
+/// **The file `index` maps runs at least to `end`**: where its map ends short
+/// of it, which only one mapped before its length was known does, the span
+/// ending the map is stretched there, and each block at the map's end that no
+/// place puts there — of an entry not placed yet, or past the file's end —
+/// moved with it (`docs/design/decisions.md`, "D315"). Nothing, of a map
+/// reaching it or a plain dump's.
+pub fn reach(index: &mut DumpIndex, end: u64) {
+    let DumpIndex { spans, scanned_through, archive, .. } = index;
+    let (Some(archive), old) = (archive.as_deref(), *scanned_through) else { return };
+    if end <= old {
+        return;
+    }
+    let floats = |span: &Span| {
+        let data = entry_of(span).map(|name| &archive.entries[name.place as usize].data);
+        span.start == old && matches!(data, Some(EntryData::Unplaced | EntryData::Cut))
+    };
+    for span in spans.iter_mut().rev() {
+        if floats(span) {
+            (span.start, span.end) = (end, end);
+            continue;
+        }
+        debug_assert_eq!(span.end, old, "a map's last span ends where it does");
+        span.end = end;
+        break;
+    }
+    *scanned_through = end;
 }
 
 /// **The file ends before the data of the entry `name` does**, whose place

@@ -32,8 +32,10 @@ use self::descendants::{Refusals, TableRead, listed_tables, table_read};
 use self::hypertables::ReadNotes;
 
 /// A dump and **a map of the whole of it**, complete by construction: built
-/// from an open whose cache reaches the file's end, or which read an
-/// archive's table of contents ([`Dump::opened`]), or from a mapping pass run to it ([`Dump::mapped`]). It owns the source, the
+/// from an open whose cache lists every block — a plain dump's reaching the
+/// file's end, an archive's whether or not that end is known — or which read
+/// an archive's table of contents ([`Dump::opened`]), or from a mapping pass
+/// run to it ([`Dump::mapped`]). It owns the source, the
 /// map and the watch of that one open, so every plan over it reads the source
 /// the map describes and checks it against the baseline the map was believed
 /// under.
@@ -60,7 +62,8 @@ impl fmt::Debug for Dump {
 impl Dump {
     /// The dump `opened` opened, over the map its cache holds, or an archive's
     /// own ([`Opened::contents`]), no block of it read — refused,
-    /// [`Error::MapIncomplete`], where that map stops short of the file's end
+    /// [`Error::MapIncomplete`], where that map is a plain dump's stopping
+    /// short of the file's end ([`pgdt_dump::cache::LoadedCache::is_complete`])
     /// or there is none: a plain dump with no cache at the path, the cache
     /// disabled, or one being replaced. Building the rest is a mapping pass's
     /// ([`Dump::mapped`]); a dump never scans.
@@ -90,7 +93,7 @@ impl Dump {
     /// ([`pgdt_mapping::StoppedIn::Mapping`]), and so builds one.
     pub async fn mapped(run: MapRun) -> Result<Self> {
         let extent = run.source.extent().await?;
-        if !extent.reached_by(run.index.scanned_through) {
+        if !run.index.is_whole(extent.exact()) {
             return Err(Error::MapIncomplete {
                 scanned_through: run.index.scanned_through,
                 size: extent.exact(),

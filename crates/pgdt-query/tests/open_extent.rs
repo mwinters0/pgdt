@@ -1,112 +1,38 @@
 //! A source whose extent is open until a read reaches its end
 //! ([`pgdt_io::Extent::Open`]) — what a single gzip member is before its
-//! first pass ends, built here over a plain file so every site reading an
-//! extent meets one before any such source exists.
+//! first pass ends, built over a plain file ([`OpenUntilEnd`]) so every site
+//! reading an extent meets one before any such source exists.
 //!
 //! **The claim**: an open extent changes how a pass learns where the file
 //! ends, never what it maps. A pass over one writes the map a pass over the
 //! plain file writes, at any worker count, the interior split never cutting
 //! it; a pass stopped short saves a map ending at its watermark, an open
 //! extent beside it, which a dump refuses as incomplete and a later pass
-//! finishes into the same map.
+//! finishes into the same map. **An archive's map is whole from its open
+//! whether its end is known or not** (`docs/design/decisions.md`, "D315"): a
+//! parse over one writes the plain file's map, or refuses as it does, and a
+//! cold query reads its table and saves a map a dump reads through, its end
+//! still open.
 
-use std::future::Future;
-use std::path::Path;
-use std::pin::Pin;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::SystemTime;
 
-use bytes::Bytes;
+use pgdt_codec::SchemaMode;
 use pgdt_core::{Error, Result};
 use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_dump::{ReadOptions, ScanOptions, preamble_only};
-use pgdt_fixtures::arranged;
-use pgdt_io::{ByteRangeSource, Extent, LocalFileSource};
+use pgdt_fixtures::{
+    EntryMethod, OpenUntilEnd, archive_fixture, arranged, recompressed_archive, tar_fixture,
+    unplaced_archive,
+};
+use pgdt_io::{ByteRangeSource, Extent, LocalFileSource, Origin};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{DiagnosticKind, DumpIndex, PostgresInvalidValues, SpanBody};
-use pgdt_query::Dump;
+use pgdt_model::{DiagnosticKind, DumpIndex, EntryData, PostgresInvalidValues, SpanBody};
+use pgdt_query::{Dump, Inheritance};
 use tokio_util::sync::CancellationToken;
 
 mod common;
-
-/// A plain file that states no end until a read reaches it: `Open` at the
-/// furthest byte read so far, `Exact` from the read that meets the end on.
-struct OpenUntilEnd {
-    inner: LocalFileSource,
-    len: u64,
-    seen: AtomicU64,
-    reached: AtomicBool,
-}
-
-impl OpenUntilEnd {
-    fn over(path: &Path) -> Arc<dyn ByteRangeSource> {
-        Arc::new(Self {
-            inner: LocalFileSource::open(path).unwrap(),
-            len: std::fs::metadata(path).unwrap().len(),
-            seen: AtomicU64::new(0),
-            reached: AtomicBool::new(false),
-        })
-    }
-
-    fn note(&self, through: u64) {
-        self.seen.fetch_max(through, Ordering::SeqCst);
-        if through >= self.len {
-            self.reached.store(true, Ordering::SeqCst);
-        }
-    }
-}
-
-impl ByteRangeSource for OpenUntilEnd {
-    fn read_range(
-        &self,
-        offset: u64,
-        len: usize,
-    ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        Box::pin(async move {
-            let bytes = self.inner.read_range(offset, len).await?;
-            self.note(offset + len as u64);
-            Ok(bytes)
-        })
-    }
-
-    /// Short only at the end, which it then states.
-    fn read_at_most(
-        &self,
-        offset: u64,
-        len: usize,
-    ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        Box::pin(async move {
-            let len = (len as u64).min(self.len.saturating_sub(offset)) as usize;
-            if len == 0 {
-                self.note(self.len);
-                return Ok(Bytes::new());
-            }
-            let bytes = self.inner.read_range(offset, len).await?;
-            self.note(offset + len as u64);
-            Ok(bytes)
-        })
-    }
-
-    fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
-        Box::pin(async move {
-            Ok(if self.reached.load(Ordering::SeqCst) {
-                Extent::Exact(self.len)
-            } else {
-                Extent::Open { at_least: self.seen.load(Ordering::SeqCst) }
-            })
-        })
-    }
-
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.inner.stored_size()
-    }
-
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
-}
 
 /// `source` mapped whole at the data level under `jobs` and `read`, its cache
 /// beside `dump`.
@@ -116,19 +42,28 @@ async fn mapped(
     jobs: usize,
     read: ReadOptions,
 ) -> DumpIndex {
+    parsed(dump, source, jobs, read).await.unwrap()
+}
+
+/// [`mapped`], or its refusal.
+async fn parsed(
+    dump: &Path,
+    source: Arc<dyn ByteRangeSource>,
+    jobs: usize,
+    read: ReadOptions,
+) -> Result<DumpIndex> {
     let mode = CacheMode::enabled(cache::colocated_path(dump));
     let run = map_file(
-        mode.open_source(source).await.unwrap(),
+        mode.open_source(source).await?,
         read,
         &arranged(jobs),
         PostgresInvalidValues::Default,
         &StatisticsRequest::DATA,
         &CancellationToken::new(),
     )
-    .await
-    .unwrap();
+    .await?;
     assert!(run.interrupted.is_none());
-    run.index
+    Ok(run.index)
 }
 
 /// The cache beside `dump`, loaded against the plain file.
@@ -223,4 +158,157 @@ async fn a_pass_stopped_short_saves_an_open_extent_and_resumes() {
     let index = mapped(&dump, OpenUntilEnd::over(&dump), 4, small).await;
     assert_eq!(index, expected);
     assert!(loaded(&dump).await.is_complete());
+}
+
+/// Where the data of each entry `index`'s archive places starts.
+fn places(index: &DumpIndex) -> Vec<u64> {
+    let place = |entry: &pgdt_model::ArchiveEntry| match entry.data {
+        EntryData::At(at) => Some(at),
+        EntryData::None | EntryData::Unplaced | EntryData::Cut => None,
+    };
+    index.archive.as_ref().unwrap().entries.iter().filter_map(place).collect()
+}
+
+/// The map the archive at `path` opens with.
+async fn stated(path: &Path) -> DumpIndex {
+    let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
+    opened.contents.unwrap().index
+}
+
+/// The `statistics` schema's archives, longer than an open's first read, the
+/// data of its first table near their start, copied into `dir`: a tar, and one
+/// written uncompressed to a file and to a pipe.
+async fn long_archives(dir: &Path) -> [PathBuf; 3] {
+    let tar = dir.join("statistics.tar");
+    std::fs::copy(tar_fixture(16, "statistics", "tar"), &tar).unwrap();
+    let custom = archive_fixture(16, "statistics", "custom").0;
+    let places = places(&stated(&custom).await);
+    let row = |rest: &[u8]| rest.iter().position(|b| *b == b'\n').map_or(rest.len(), |at| at + 1);
+    let uncompressed =
+        recompressed_archive(&std::fs::read(&custom).unwrap(), &places, EntryMethod::None, row);
+    let written = dir.join("statistics.dump");
+    std::fs::write(&written, &uncompressed).unwrap();
+    let places = self::places(&stated(&written).await);
+    let piped = dir.join("statistics-piped.dump");
+    std::fs::write(&piped, unplaced_archive(&uncompressed, &places)).unwrap();
+    [tar, written, piped]
+}
+
+/// Each archive a test reads over an open extent, by the path it is copied
+/// to: written to a file, to a pipe, cut, uncompressed, of `INSERT`s, and as
+/// a tar, each at three majors; the large objects' at two, and written to a
+/// pipe by hand, which states where none of them is; and those longer than an
+/// open's first read ([`long_archives`]), each whole and the tar and the piped
+/// one cut inside their second table's data.
+async fn archives(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut copy = |from: &Path, name: String| {
+        let to = dir.join(name);
+        std::fs::copy(from, &to).unwrap();
+        out.push(to);
+    };
+    for version in [13, 16, 18] {
+        for set in ["custom", "custom-pipe", "custom-cut", "custom-uncompressed", "custom-inserts"]
+        {
+            copy(&archive_fixture(version, "edge_cases", set).0, format!("{version}-{set}.dump"));
+        }
+        for set in ["tar", "tar-inserts"] {
+            copy(&tar_fixture(version, "edge_cases", set), format!("{version}-{set}.tar"));
+        }
+    }
+    for version in [16, 18] {
+        copy(&archive_fixture(version, "objects", "custom").0, format!("{version}-objects.dump"));
+        copy(&tar_fixture(version, "objects", "tar"), format!("{version}-objects.tar"));
+    }
+    let written = dir.join("16-objects.dump");
+    let places = places(&stated(&written).await);
+    let piped = dir.join("16-objects-piped.dump");
+    std::fs::write(&piped, unplaced_archive(&std::fs::read(&written).unwrap(), &places)).unwrap();
+    out.push(piped);
+    let [tar, written, piped] = long_archives(dir).await;
+    for whole in [&tar, &piped] {
+        let cut = whole.with_file_name(format!("cut-{}", whole.file_name().unwrap().display()));
+        std::fs::write(&cut, &std::fs::read(whole).unwrap()[..600 * 1024]).unwrap();
+        out.push(cut);
+    }
+    out.extend([tar, written, piped]);
+    out
+}
+
+/// What a parse refused with, as a test compares it.
+fn refusal(read: &Result<DumpIndex>) -> Option<String> {
+    read.as_ref().err().map(ToString::to_string)
+}
+
+/// **A parse over an archive whose end is not known writes the plain file's
+/// map, or refuses as it does**, saving the same cache, by one reader and by
+/// four: its places found and its end learnt by the walk, and the end read on
+/// to where nothing walked there (`docs/design/decisions.md`, "D315").
+#[tokio::test]
+async fn an_archive_over_an_open_extent_parses_as_the_plain_file_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut refused, mut open) = (0, 0);
+    for dump in archives(dir.path()).await {
+        let len = std::fs::metadata(&dump).unwrap().len();
+        let opened = CacheMode::DISABLED.open_source(OpenUntilEnd::over(&dump)).await.unwrap();
+        let open_end = opened.contents.unwrap().index.scanned_through;
+        assert_eq!(open_end < len, len > 1 << 19, "{}: {open_end} of {len}", dump.display());
+        open += usize::from(open_end < len);
+        let plain: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let expected = parsed(&dump, plain, 1, ReadOptions::default()).await;
+        let expected_cache = loaded(&dump).await;
+        refused += usize::from(expected.is_err());
+        for jobs in [1, 4] {
+            std::fs::remove_file(cache::colocated_path(&dump)).unwrap();
+            let label = format!("{} at {jobs} job(s)", dump.display());
+            let read = parsed(&dump, OpenUntilEnd::over(&dump), jobs, ReadOptions::default()).await;
+            assert_eq!(refusal(&read), refusal(&expected), "{label}");
+            if let (Ok(read), Ok(expected)) = (&read, &expected) {
+                assert_eq!(read, expected, "{label}");
+            }
+            let saved = loaded(&dump).await;
+            assert_eq!(saved.index, expected_cache.index, "{label}");
+            assert!(saved.is_complete(), "{label}");
+            if expected.is_ok() {
+                assert_eq!(saved.extent, Extent::Exact(len), "{label}");
+            }
+        }
+    }
+    assert_eq!((refused, open), (5, 5), "the cut archives refuse, and the long ones open open");
+}
+
+/// **A cold query over an archive whose end is not known reads its table and
+/// saves a map a dump reads through**, its end still open where nothing read
+/// to it: the table's rows the plain file's, and every table the plain map
+/// lists listed (`docs/design/decisions.md`, "D315"). Each archive is longer
+/// than the open's first read, and the table's data lies near its start: a
+/// tar, and one written uncompressed to a file and to a pipe.
+#[tokio::test]
+async fn a_cold_query_over_an_open_extent_keeps_a_whole_map() {
+    let dir = tempfile::tempdir().unwrap();
+    let table = "public.long_min";
+    for dump in long_archives(dir.path()).await {
+        let label = dump.display().to_string();
+        assert!(std::fs::metadata(&dump).unwrap().len() > 1 << 19, "{label}");
+        let plain: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let whole = common::mapped(plain, &StatisticsRequest::default()).await;
+        let expected = whole.table(&common::selector(table)).unwrap().unwrap();
+        let expected = common::read(&expected, SchemaMode::Typed, Inheritance::default()).await;
+
+        let mode = CacheMode::enabled(cache::colocated_path(&dump));
+        let cold = common::Cold { cache: mode.clone(), ..common::Cold::default() };
+        let read = cold.table(OpenUntilEnd::over(&dump), table, SchemaMode::Typed).await;
+        let read = read.unwrap().unwrap();
+        let rows = common::read(&read, SchemaMode::Typed, Inheritance::default()).await;
+        assert_eq!(rows.unwrap(), expected.unwrap(), "{label}");
+        let saved = loaded(&dump).await;
+        assert!(matches!(saved.extent, Extent::Open { .. }), "{label}: {:?}", saved.extent);
+        assert!(saved.is_complete(), "{label}");
+        assert!(saved.index.scanned_through < whole.index().scanned_through, "{label}");
+        let broken =
+            |d: &pgdt_model::Diagnostic| matches!(d.kind(), DiagnosticKind::TilingBroken { .. });
+        assert!(!saved.index.diagnostics.iter().any(broken), "{label}");
+        let opened = Dump::opened(mode.open_source(OpenUntilEnd::over(&dump)).await.unwrap());
+        assert_eq!(opened.await.unwrap().tables(), whole.tables(), "{label}");
+    }
 }

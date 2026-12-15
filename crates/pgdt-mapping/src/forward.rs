@@ -255,7 +255,8 @@ pub(crate) async fn forward(
     opener: Opener,
 ) -> Result<MapStop> {
     let (source, scan_options, extent) = (ctx.source(), ctx.read.scan, ctx.read.extent);
-    if extent.reached_by(index.scanned_through) {
+    // An archive's map lists every block, its end known or not ("D315").
+    if index.is_whole(extent.exact()) {
         return Ok(MapStop::Reached);
     }
     if target.is_some_and(|target| target_settled(index, target)) {

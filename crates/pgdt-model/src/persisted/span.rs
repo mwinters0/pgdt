@@ -484,7 +484,9 @@ pub struct DumpIndex {
     /// What the file states of itself where it is a `--format=custom` archive,
     /// and its entries: `None` for a plain dump. Its map is whole from its
     /// open, its table of contents listing every block, so `scanned_through`
-    /// is its size (`docs/design/decisions.md`, "D303").
+    /// is where its map ends: the file's size where that is known, and
+    /// otherwise as far as the archive or a read has shown the file runs
+    /// (`docs/design/decisions.md`, "D303", "D315").
     /// Shared, so what reads an entry's rows holds where they lie beside the
     /// map.
     pub archive: Option<Arc<Archive>>,
