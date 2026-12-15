@@ -536,6 +536,10 @@ Error: mydb.dump: the archive is cut short: the file ends before the data of ent
 ```
 
 Once a run has found that, `info` says on its `archive:` line where the file stops.
+Of a `--format=directory` archive, each table's data is a file of its own, so one
+missing or cut short is that table's alone: `parse` reads every other first, and
+names the file. A `parse` also checks that every large object the directory lists
+has its file, opening none, so one cut short goes unseen.
 Each table's data carries its compression's own checksum where `pg_dump` wrote
 one, as it does for gzip, and a read of the whole table is held to it. A read that
 stops early, as a `LIMIT` in `pgdt sql` does, is not.
@@ -552,7 +556,7 @@ that it finds no cache:
 | An archive at a URL | Copy it to this machine. |
 | An archive somebody compressed whole, `mydb.dump.xz` | Decompress it; `pg_dump -Fc` compresses its own. |
 | The `toc.dat` of a directory archive | Give the directory itself. |
-| The rows of a `--format=directory` archive | Take a `--format=custom` or plain dump: `info` lists a directory's tables, and no command reads their rows yet. |
+| A directory archive's file under gzip, lz4 or zstd, `3473.dat.gz` | Decompress it in place: only a directory's uncompressed files are read yet. |
 | An archive of another version | Dump it again with a `pg_dump` from 13 to 18. |
 | A damaged table of contents | Nothing after it can be found. |
 

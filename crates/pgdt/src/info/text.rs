@@ -4,10 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::datatypes::DataType;
 use pgdt_codec::ColumnResolution;
+use pgdt_core::{ArchiveRefusal, NotWhole};
 use pgdt_dump::cache::CompressionShape;
 use pgdt_mapping::StrictUnchecked;
 use pgdt_model::{
-    Archive, ArchiveFormat, Diagnostic, DumpIndex, DumpMetadata, EntryFile, Finding, RowSyntax,
+    Archive, ArchiveFormat, Diagnostic, DumpIndex, DumpMetadata, EntryData, Finding, RowSyntax,
     Severity, StandardStrings,
 };
 
@@ -115,8 +116,8 @@ fn compression_line(shape: &CompressionShape) -> String {
 /// The line an archive's listing opens its file's facts with: the format, its
 /// version and method, when it was begun, and whether where each table's data is
 /// is not known yet, or the file is known to end ahead of some of it. Of a
-/// directory, the compressions its files of rows were found in, and how many
-/// files are not there.
+/// directory, the compressions its files of rows were found in, and which of
+/// its files are not whole.
 fn archive_line(archive: &Archive) -> String {
     let Archive { format, version, method, created, .. } = archive;
     let (format, method) = match format {
@@ -129,13 +130,14 @@ fn archive_line(archive: &Archive) -> String {
         "archive: --format={format}, version {version}, {method}, created {created} by its \
          writer's clock"
     );
-    let files = archive.entries.iter().filter_map(|entry| entry.file.as_ref());
-    let missing: Vec<&EntryFile> = files.filter(|file| file.found.is_none()).collect();
-    if let [first, ..] = missing[..] {
-        let (count, stated) = (missing.len(), &first.stated);
-        return match count {
-            1 => format!("{line}; not whole, its file `{stated}` missing"),
-            _ => format!("{line}; not whole, {count} of its files missing, `{stated}` the first"),
+    if format == "directory" {
+        return match &not_whole(archive)[..] {
+            [] => line,
+            [(file, how)] => format!("{line}; not whole, its file `{file}` {how}"),
+            [(file, _), rest @ ..] => format!(
+                "{line}; not whole, {} of its files missing or short, `{file}` the first",
+                rest.len() + 1
+            ),
         };
     }
     match archive.cut() {
@@ -146,6 +148,24 @@ fn archive_line(archive: &Archive) -> String {
         ),
         None => line,
     }
+}
+
+/// Each file of a directory archive that is not whole, in the table of
+/// contents' order, and what it is short of.
+fn not_whole(archive: &Archive) -> Vec<(String, &'static str)> {
+    let cut = archive.entries.iter().filter(|entry| entry.data == EntryData::Cut);
+    let said = cut.map(|entry| match archive.cut_refusal(&entry.name) {
+        ArchiveRefusal::FileNotWhole { file, how, .. } => (
+            file,
+            match how {
+                NotWhole::Missing => "missing",
+                NotWhole::Short => "cut short",
+                NotWhole::ObjectMissing => "naming a large object whose file is missing",
+            },
+        ),
+        other => unreachable!("a directory's entry is refused by its file: {other}"),
+    });
+    said.collect()
 }
 
 /// Print the whole listing, below whatever coverage line [`super::report`] already

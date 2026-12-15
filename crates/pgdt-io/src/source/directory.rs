@@ -1,5 +1,6 @@
 //! **A directory archive as a source**: `toc.dat` read, and its files
-//! ([`DirectoryFiles`]) laid end to end spanned as one file's bytes are
+//! ([`DirectoryFiles`]) laid end to end spanned as one file's bytes are, each
+//! entry's read through a source of its own ([`EntryFileSource`])
 //! (`docs/design/decisions.md`, "D309").
 
 use std::future::Future;
@@ -18,8 +19,10 @@ use crate::parallelism::{Parallelism, WorkerMemory};
 use super::local::LocalFileSource;
 use super::{BlockingRead, ByteRangeSource, CompressionIndex, Extent, Recommendation, WaitPolicy};
 
+mod entry;
 mod files;
 
+pub use self::entry::EntryFileSource;
 pub use self::files::{CONTENTS_FILE, DirectoryFiles, FoundFile};
 
 /// **A directory archive's files, spanned as one file is**: `toc.dat`, then

@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use pgdt_core::EntryName;
+use pgdt_core::{ArchiveRefusal, EntryName, NotWhole};
 
 use crate::{Archive, ArchiveMethod, ArchiveTime, ArchiveVersion, EntryData};
 
@@ -23,6 +23,21 @@ impl Archive {
     /// later one's.
     pub fn cut(&self) -> Option<&Arc<EntryName>> {
         self.entries.iter().find(|entry| entry.data == EntryData::Cut).map(|entry| &entry.name)
+    }
+
+    /// **Why the data of the entry `name`, one cut ([`EntryData::Cut`]), is
+    /// not read**: the file ends before it does, or in a directory its own file
+    /// is not whole, said from what the map holds so that every run over it
+    /// says the same.
+    pub fn cut_refusal(&self, name: &Arc<EntryName>) -> ArchiveRefusal {
+        let entry = &self.entries[name.place as usize];
+        let Some(file) = &entry.file else { return ArchiveRefusal::EntryCut(Arc::clone(name)) };
+        let (file, how) = match &file.found {
+            None => (file.stated.clone(), NotWhole::Missing),
+            Some(found) if name.table.is_some() => (found.clone(), NotWhole::Short),
+            Some(found) => (found.clone(), NotWhole::ObjectMissing),
+        };
+        ArchiveRefusal::FileNotWhole { entry: Arc::clone(name), file, how }
     }
 }
 

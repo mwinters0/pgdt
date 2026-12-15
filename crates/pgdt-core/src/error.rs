@@ -7,7 +7,7 @@ use crate::Position;
 mod archive;
 mod memory;
 
-pub use self::archive::ArchiveRefusal;
+pub use self::archive::{ArchiveRefusal, NotWhole};
 pub use self::memory::{AllowanceFrom, Holding};
 
 /// A dependency's error, carried opaquely: the library's failures are its own

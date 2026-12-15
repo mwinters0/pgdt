@@ -8,17 +8,12 @@ use std::time::{Duration, SystemTime};
 
 use pgdt_core::{ArchiveRefusal, Error, Unusable};
 use pgdt_dump::cache::{CacheMode, Held, Opened, StrictIdentity, colocated_path};
-use pgdt_dump::{ReadOptions, check_tiling};
+use pgdt_dump::check_tiling;
 use pgdt_fixtures::{
-    archive_fixture, arranged, directory_fixture, fixtures_root, sandboxed_directory,
+    archive_fixture, directory_fixture, extracted_tar, fixtures_root, sandboxed_directory,
 };
 use pgdt_io::{EntryCodec, Origin};
-use pgdt_mapping::map_file;
-use pgdt_mapping::statistics::StatisticsRequest;
-use pgdt_model::{
-    ArchiveEntry, ArchiveMethod, DiagnosticKind, DumpIndex, EntryData, PostgresInvalidValues,
-};
-use tokio_util::sync::CancellationToken;
+use pgdt_model::{ArchiveEntry, ArchiveMethod, DiagnosticKind, DumpIndex, EntryData};
 
 /// A private copy of v16's `edge_cases` directory, its files uncompressed.
 fn copy() -> (tempfile::TempDir, PathBuf) {
@@ -189,32 +184,15 @@ async fn a_directory_not_read_is_refused_by_what_it_is() {
     assert_eq!(found(rows(&contents(&path).await)[0]), None);
 }
 
-/// Each member of the tar at `tar` as a file of `directory`.
-fn extract(tar: &Path, directory: &Path) {
-    let bytes = std::fs::read(tar).unwrap();
-    let field = |header: &[u8]| {
-        let end = header.iter().position(|b| *b == 0).unwrap_or(header.len());
-        String::from_utf8(header[..end].to_vec()).unwrap()
-    };
-    let mut at = 0;
-    while bytes[at] != 0 {
-        let header = &bytes[at..at + 512];
-        let size = usize::from_str_radix(field(&header[124..136]).trim(), 8).unwrap();
-        let data = &bytes[at + 512..at + 512 + size];
-        std::fs::write(directory.join(field(&header[..100])), data).unwrap();
-        at += 512 + size.next_multiple_of(512);
-    }
-}
-
 /// **A tar extracted is a directory archive**, at every major, its listings of
 /// large objects found though from v17 its entries name a file that is no
 /// member of it (I117).
 #[tokio::test]
 async fn an_extracted_tar_is_a_directory() {
     for version in pgdt_fixtures::VERSIONS {
-        let dir = tempfile::tempdir().unwrap();
-        extract(&fixtures_root().join(format!("{version}/objects/tar.tar")), dir.path());
-        let index = contents(dir.path()).await;
+        let (_dir, path) =
+            extracted_tar(&fixtures_root().join(format!("{version}/objects/tar.tar")));
+        let index = contents(&path).await;
         let own = contents(&directory_fixture(version, "objects", "directory")).await;
         let listings = |index: &DumpIndex| {
             let entries = index.archive.as_ref().unwrap().entries.iter();
@@ -433,30 +411,4 @@ async fn a_source_in_hand_opens_as_its_path_does() {
     let replacing = replacing.open_source(source()).await.unwrap();
     assert!(matches!(replacing.cache, Held::Replacing(_)));
     replacing.watch.check(replacing.source.as_ref()).await.unwrap();
-}
-
-/// **A parse refuses a directory's rows by name and saves no block of them**,
-/// nothing reading a file yet.
-#[tokio::test]
-async fn a_parse_refuses_a_directory_s_rows() {
-    for (schema, flag_set) in [("edge_cases", "directory"), ("objects", "directory")] {
-        let source = directory_fixture(18, schema, flag_set);
-        let (_dir, path) = sandboxed_directory(&source, "a.dir");
-        let (invalid, token) = (PostgresInvalidValues::Default, CancellationToken::new());
-        let request = StatisticsRequest::default();
-        let (opened_once, read) = (opened(&path).await.unwrap(), ReadOptions::default());
-        match map_file(opened_once, read, &arranged(1), invalid, &request, &token).await {
-            Err(Error::ArchiveRefused(ArchiveRefusal::DirectoryRows)) => {}
-            other => panic!("{schema}: {:?}", other.map(drop)),
-        }
-        let after = opened(&path).await.unwrap();
-        let index = after.contents.map_or_else(
-            || match after.cache {
-                Held::Loaded(loaded) => loaded.index,
-                other => panic!("{other:?}"),
-            },
-            |contents| contents.index,
-        );
-        assert_eq!(index.blocks().count(), 0, "{schema}");
-    }
 }

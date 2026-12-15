@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use pgdt_core::EntryName;
 use pgdt_model::{
-    Archive, DataBlock, DumpIndex, EntryData, LargeObjectRegion, Span, SpanBody, TocHeader,
+    Archive, ArchiveFormat, DataBlock, DumpIndex, EntryData, LargeObjectRegion, Span, SpanBody,
+    TocHeader,
 };
 
 /// **How far an archive's data is placed**: the first entry that is not, whose
@@ -111,9 +112,17 @@ impl Frontier {
 }
 
 /// **The file ends before the data of the entry `name` does**, whose place
-/// `index`'s archive states, and so before every later one's.
+/// `index`'s archive states, and so before every later one's; or in a
+/// directory its own file is not whole, which condemns no other
+/// (`docs/design/decisions.md`, "D312").
 pub fn mark_cut(index: &mut DumpIndex, name: &EntryName) {
-    for entry in &mut archive_mut(index).entries[name.place as usize..] {
+    let archive = archive_mut(index);
+    let at = name.place as usize;
+    let to = match archive.format {
+        ArchiveFormat::Custom => archive.entries.len(),
+        ArchiveFormat::Directory => at + 1,
+    };
+    for entry in &mut archive.entries[at..to] {
         cut(&mut entry.data);
     }
 }

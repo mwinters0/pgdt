@@ -30,10 +30,11 @@ pub use parallelism::{BatchSpan, Parallelism, WorkerMemory};
 pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUnit};
 pub use source::{
     BlockingRead, ByteRangeSource, CONTENTS_FILE, CompressedFileSource, CompressionIndex,
-    DirectoryFiles, DirectorySource, EntryCodec, EntrySource, Extent, FetchedCompressedSource,
-    FoundFile, GzipIndex, KnownCompression, LocalFileSource, Lz4Index, Origin, OriginProbe,
-    ParkedReader, Recognized, Recommendation, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-    SeekTable, WaitPolicy, WindowProvider, ZstdIndex, entry_end, large_objects_end, open,
+    DirectoryFiles, DirectorySource, EntryCodec, EntryFileSource, EntrySource, Extent,
+    FetchedCompressedSource, FoundFile, GzipIndex, KnownCompression, LocalFileSource, Lz4Index,
+    Origin, OriginProbe, ParkedReader, Recognized, Recommendation, RemoteIdentity,
+    SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, WaitPolicy, WindowProvider, ZstdIndex, entry_end,
+    large_objects_end, open,
 };
 #[cfg(feature = "http")]
 pub use source::{REMOTE_READ_TIMEOUT, RemoteSource};

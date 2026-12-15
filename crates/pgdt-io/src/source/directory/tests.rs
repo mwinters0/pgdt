@@ -52,3 +52,39 @@ async fn the_files_watched_are_found_again_at_each_ask() {
     source.files.lay(vec!["2.dat".into()], 20);
     assert_eq!(names().await, [contents, two]);
 }
+
+/// **An entry's file is read from its own first byte**, advised as a plain
+/// file is, and answers what the archive is by the archive: its readers
+/// recommended one where the archive decodes an entry. Every method of the
+/// trait is its own.
+#[tokio::test]
+async fn an_entry_s_file_reads_its_own_bytes_and_the_archive_answers_for_it() {
+    fn declared<'t>(text: &'t str, opening: &str) -> Vec<&'t str> {
+        let body = text.split_once(opening).unwrap().1.split_once("\n}\n").unwrap().0;
+        let names = body.lines().filter_map(|line| line.strip_prefix("    fn "));
+        let mut names: Vec<&str> =
+            names.map(|rest| rest.split(['(', '<']).next().unwrap()).collect();
+        names.sort_unstable();
+        names
+    }
+    let methods = declared(include_str!("../../source.rs"), "pub trait ByteRangeSource");
+    let answered = declared(include_str!("entry.rs"), "impl ByteRangeSource for EntryFileSource");
+    assert_eq!(answered, methods);
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(CONTENTS_FILE), "contents").unwrap();
+    std::fs::write(dir.path().join("1.dat"), "rows\n\\.\n\n\n").unwrap();
+    let archive: Arc<dyn ByteRangeSource> = Arc::new(DirectorySource::open(dir.path()).unwrap());
+    archive.directory().unwrap().lay(vec!["1.dat".into()], 18);
+    let entry = EntryFileSource::open(Arc::clone(&archive), "1.dat").unwrap();
+    assert_eq!(entry.extent().await.unwrap(), Extent::Exact(10));
+    assert_eq!(&entry.read_at_most(0, 4).await.unwrap()[..], b"rows");
+    assert_eq!(entry.stored_size().await.unwrap(), 18);
+    assert!(entry.directory().is_some());
+    let anywhere = crate::PartitionBoundaries::Anywhere;
+    assert_eq!(*entry.partitions(0..10).boundaries(), anywhere);
+    assert!(matches!(entry.default_workers(), Recommendation::Ceiling(_)));
+    entry.hint_entry_decode(1);
+    assert_eq!(archive.default_workers(), Recommendation::Workers(1));
+    assert!(EntryFileSource::open(archive, "2.dat").is_err());
+}

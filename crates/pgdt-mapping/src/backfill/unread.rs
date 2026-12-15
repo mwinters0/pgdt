@@ -8,9 +8,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
-use pgdt_dump::internal::{announce_read_loop, entry_source, finish_block, read_out};
+use pgdt_dump::internal::{
+    EntryRead, announce_read_loop, entry_source, finish_block, inserts_whole, read_out,
+};
 use pgdt_io::ByteRangeSource;
-use pgdt_model::{Block, DataBlock, DumpIndex, DumpMetadata, Span, SpanBody, UnreadBlock};
+use pgdt_model::{
+    Archive, ArchiveFormat, Block, DataBlock, DumpIndex, DumpMetadata, Span, SpanBody, UnreadBlock,
+};
 
 use super::places::{Places, Walked, refused};
 use super::{Rereads, cached_block_changed, read_copy, run};
@@ -42,7 +46,9 @@ pub struct UnreadRun {
 /// (`docs/design/decisions.md`, "D307"). **An archive's data that does not read
 /// fails it with every block read before it saved**, one the file ends before
 /// the end of among them; a parse, which answers for the whole file, is failed
-/// by the first such entry whether or not it holds a block.
+/// by the first such entry whether or not it holds a block. A directory's file
+/// not whole condemns its own entry alone, so a parse reads every other first
+/// (`docs/design/decisions.md`, "D312").
 ///
 /// **Under a strict parse the blocks no strict parse checked are read again
 /// among them**, each where it lies: a query may have read one past others
@@ -72,8 +78,8 @@ pub async fn read_unread(
             places.bank(ctx, index).await?;
             // Large objects cut short may lie ahead of the block that met it.
             let first = index.archive.as_deref().and_then(|archive| archive.cut());
-            Err(match (pass, first, &why) {
-                (Pass::Parse(_), Some(first), ArchiveRefusal::EntryCut(_)) => refused(first),
+            Err(match (pass, first) {
+                (Pass::Parse(_), Some(first)) if why.is_cut() => refused(index, first),
                 _ => Error::ArchiveRefused(why),
             })
         }
@@ -86,6 +92,28 @@ fn entry_of(span: &Span) -> Option<Arc<EntryName>> {
     match &span.body {
         SpanBody::Data(DataBlock::Unread(block)) => block.start.entry.clone(),
         _ => None,
+    }
+}
+
+/// **The entry `name` whose block a read refused with `error`, where that
+/// says its directory's file is not whole**: one ending before a `COPY`'s
+/// `\.` does, which a plain dump's reader takes for the file's end, or before
+/// the newlines ending `INSERT`s ([`read_block`]); the error itself where it
+/// says anything else.
+fn not_whole(
+    index: &DumpIndex,
+    name: Option<&Arc<EntryName>>,
+    error: Error,
+) -> Result<Arc<EntryName>> {
+    let directory = |archive: &&Archive| archive.format == ArchiveFormat::Directory;
+    match (index.archive.as_deref().filter(directory), name, &error) {
+        (
+            Some(_),
+            Some(name),
+            Error::UnterminatedCopyBlock { .. }
+            | Error::ArchiveRefused(ArchiveRefusal::EntryCut(_)),
+        ) => Ok(Arc::clone(name)),
+        _ => Err(error),
     }
 }
 
@@ -135,18 +163,22 @@ async fn read_listed(
         // Where its span is once its place is known, and what it is read
         // through where that is an entry's.
         let (mut at, mut entry) = (next, None);
-        if let Some(name) = entry_of(&index.spans[next]) {
-            let Walked::Reached { start, block } = places.reach(ctx, index, &name, next).await?
+        let name = entry_of(&index.spans[next]);
+        if let Some(name) = &name {
+            if matches!(pass, Pass::Parse(_)) && Places::passes(index, name) {
+                (from, left) = (next + 1, left - 1);
+                continue;
+            }
+            let Walked::Reached { start, block } = places.reach(ctx, index, name, next).await?
             else {
                 run.interrupted = true;
                 return Ok(run);
             };
             let archive = index.archive.as_deref().expect("a block in an entry is an archive's");
-            let stated = &archive.entries[name.place as usize];
-            entry = Some(entry_source(ctx.read.source, stated, start));
+            entry = Some(entry_source(ctx.read.source, archive, name, start)?);
             at = block;
         }
-        let own = entry.clone().map_or_else(|| Arc::clone(ctx.read.source), |entry| entry as _);
+        let own = entry.as_ref().map_or_else(|| Arc::clone(ctx.read.source), EntryRead::source);
         let DumpIndex { spans, metadata, .. } = &mut *index;
         let Span { database, body, .. } = &mut spans[at];
         let (metadata, database) = (metadata.as_ref(), database.as_deref());
@@ -161,12 +193,24 @@ async fn read_listed(
                         false
                     }
                     Ok(None) => true,
-                    Err(error) => {
-                        if let Error::ArchiveRefused(ArchiveRefusal::EntryCut(name)) = &error {
-                            places.cut(index, name);
+                    Err(error) => match not_whole(index, name.as_ref(), error) {
+                        // A directory's file, which condemns no other.
+                        Ok(short) if matches!(pass, Pass::Parse(_)) => {
+                            places.cut(index, &short);
+                            (from, left) = (next + 1, left - 1);
+                            continue;
                         }
-                        return Err(error);
-                    }
+                        Ok(short) => {
+                            places.cut(index, &short);
+                            return Err(refused(index, &short));
+                        }
+                        Err(error) => {
+                            if let Error::ArchiveRefused(ArchiveRefusal::EntryCut(name)) = &error {
+                                places.cut(index, name);
+                            }
+                            return Err(error);
+                        }
+                    },
                 }
             }
             SpanBody::Data(DataBlock::Rows(block)) => {
@@ -185,7 +229,7 @@ async fn read_listed(
             return Ok(run);
         }
         // Its place told, its block is where the stretch ahead of it was.
-        let end = entry.as_ref().and_then(|entry| entry.data_end());
+        let end = entry.as_ref().and_then(EntryRead::data_end);
         from = if places.read(index, at, end) { at } else { at + 1 };
         if ctx.cancel().is_cancelled() && left > 0 {
             run.interrupted = true;
@@ -218,7 +262,13 @@ async fn read_block(
         let moved = || cached_block_changed(cache_path, block);
         let read = run::read_unread_run(ctx, (metadata, database), block, pass, moved).await?;
         if let Some(read) = &read {
-            read_out(own.as_ref(), &block.start, read.address.end_offset).await?;
+            let end = read.address.end_offset;
+            if let Some(name) = block.start.entry.as_ref().filter(|_| own.directory().is_some())
+                && !inserts_whole(own.as_ref(), end).await?
+            {
+                return Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(name))));
+            }
+            read_out(own.as_ref(), &block.start, end).await?;
         }
         return Ok(read);
     }

@@ -223,6 +223,27 @@ offsets, a second coordinate for every consumer; a map of `toc.dat` alone, not t
 the directory. Code: `source/directory/`, `archive/directory.rs`, `info/files.rs`. Evidence:
 `a_file_is_the_first_of_its_names_there_is`.
 
+### D311 A directory's entry is read through its own file, advised as a plain file and recommended as its archive
+`EntryFileSource` reads the file an entry's `EntryFile::found` names from its first byte: its reads, extent and cut are
+that file's, so an uncompressed one is read by as many readers as a plain block is; what the archive is, its identity,
+the readers recommended and the decode charged, is the archive's, so one compressed file of rows makes an unstated
+count one reader for every file (D308). A file under a compression's suffix is refused by name, nothing decoding it
+yet. Opened as its block is read. Rejected: `EntrySource` given the file, walking chunks nothing frames, one partition
+an entry; the file's own recommendation, a mixed directory's plain files then charged no decode; a descriptor held an
+entry from the open, as many as tables. Code: `source/directory/entry.rs`, `entry_source`. Evidence:
+`every_directory_s_rows_are_its_plain_twin_s`, `every_table_of_a_directory_reads_as_its_plain_twin_s`.
+
+### D312 A directory's file not whole condemns its entry alone, and its large objects are answered for by a `stat`
+Missing at the open, or ending before its `\.`, or past its `INSERT`s before their two newlines (`inserts_whole`,
+I108), a file leaves its own entry `EntryData::Cut` (`mark_cut`), whose refusal `Archive::cut_refusal` says from the
+map, so every run over it says the same. A parse passes over its block (`Places::passes`), reads every other and is
+refused by the first not whole; a query, by its own table alone. Each listing of large objects is read a line at a
+time and each object found as `pg_restore` finds it, opening none; one missing cuts the listing's entry. Why: a
+directory's files are written and lost apart, and one cut on a row's end restores silently (I121). Rejected: a cut
+condemning every later entry, as a custom archive's file does; each object opened for its length, an open an object
+for bytes nothing reads. Code: `backfill/places.rs`, `backfill/unread.rs`, `DirectoryFiles::object_missing`. Evidence:
+`a_file_not_whole_condemns_its_own_table_alone`, `the_large_objects_are_answered_for_by_their_files`.
+
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is
 (`BlockAddress`, its id the header's) and what a pass found (`BlockRecord`), each offset in it from the block's data, so

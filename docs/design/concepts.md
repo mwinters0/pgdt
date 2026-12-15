@@ -50,7 +50,9 @@ the compressed file pulled or fetched, the remote object
   directory `open`'s caller names, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
   behind them. Beside them are a directory archive's source, finding its files
-  and reading `toc.dat` (D309), and an arm over another source: an archive's
+  and the files its listings of large objects name, and reading `toc.dat`
+  (D309, D312), an entry's file read as a plain file is, the archive answering
+  for what it is (D311), and an arm over another source: an archive's
   entry, its plaintext walked out of the file's chunks, as the byte an entry
   ends at is (D307), and, where they are
   compressed, decoded by one forward pass of the codec's leaf crate, over a
@@ -351,7 +353,7 @@ de-framed by an arm of the read contract, under "The byte sources" with the rest
 ([`decisions.md`](decisions.md), "D304"), told where the entry is by what reads
 the table of contents above it, and how it is compressed, which picks the codec
 whose adapter decodes it there (D306); so is a directory's source, which finds the
-files that parser names (D309); a gzip entry's zlib stream is decoded by
+files that parser names (D309), and the source an entry's file is read through (D311); a gzip entry's zlib stream is decoded by
 `pgdt-gzip-seek` as a gzip member is (D305).
 
 ## The mapping pass

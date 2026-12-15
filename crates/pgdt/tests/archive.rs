@@ -176,15 +176,41 @@ fn info_says_what_a_directory_s_files_were_found_to_be() {
     let missing = format!("; not whole, its file `{}` missing", name(&files[1]));
     assert!(line(&path).ends_with(&missing), "{}", line(&path));
     std::fs::remove_file(&files[2]).unwrap();
-    assert!(line(&path).contains("; not whole, 2 of its files missing, `"), "{}", line(&path));
+    let two = "; not whole, 2 of its files missing or short, `";
+    assert!(line(&path).contains(two), "{}", line(&path));
     let map = run_ok(&["info", "--map", "--source", path.to_str().unwrap()]);
     assert!(map.contains(&format!("\n{} (missing) ", name(&files[1]))), "{map}");
 }
 
-/// **A directory's rows are refused by name**, by a `parse` and by a `query`,
-/// which leave no file in it.
+/// **A file of rows cut short is found so by the read of it**, which a `parse`
+/// is refused by, naming the file, once it has read every other; `info` then
+/// says so, and a `query` of another table answers.
 #[test]
-fn a_directory_s_rows_are_refused_by_name() {
+fn a_short_file_is_refused_by_name_and_said_by_info() {
+    let source = directory_fixture(18, "edge_cases", "directory-uncompressed");
+    let (_dir, path) = sandboxed_directory(&source, "mydb.dir");
+    let spelled = path.to_str().unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&run_ok(&["info", "--source", spelled, "--json"])).unwrap();
+    let entries = document["archive"]["entries"].as_array().unwrap();
+    let widgets = entries.iter().find(|entry| entry["name"]["table"] == "public.widgets").unwrap();
+    let name = widgets["file"]["found"].as_str().unwrap();
+    let bytes = std::fs::read(path.join(name)).unwrap();
+    let rows_end = bytes.windows(3).rposition(|w| w == b"\\.\n").unwrap();
+    std::fs::write(path.join(name), &bytes[..rows_end]).unwrap();
+    let said = refused(&["parse", "--source", spelled]);
+    assert!(said.contains(&format!("`{name}`, holding the data of entry ")), "{said}");
+    assert!(said.contains("ends before its rows do"), "{said}");
+    let info = run_ok(&["info", "--source", spelled]);
+    assert!(info.contains(&format!("; not whole, its file `{name}` cut short\n")), "{info}");
+    assert!(info.starts_with("Scan completion: 5 of 6 table(s) read ("), "{info}");
+    run_ok(&["query", "--source", spelled, "--table", "logs.events"]);
+}
+
+/// **A compressed file of rows is refused by name**, by a `parse` and by a
+/// `query`, which leave no file in it.
+#[test]
+fn a_compressed_file_is_refused_by_name() {
     let source = directory_fixture(16, "edge_cases", "directory");
     let (_dir, path) = sandboxed_directory(&source, "mydb.dir");
     let held = || std::fs::read_dir(&path).unwrap().count();
@@ -192,7 +218,8 @@ fn a_directory_s_rows_are_refused_by_name() {
     let spelled = format!("{}/", path.to_str().unwrap());
     for args in [&["parse"][..], &["query", "--table", "public.widgets"]] {
         let said = refused(&[args, &["--source", &spelled]].concat());
-        assert!(said.contains("mydb.dir/: the rows of a `--format=directory` archive"), "{said}");
+        let named = said.contains("mydb.dir/: `") && said.contains(".dat.gz` in the archive's");
+        assert!(named && said.contains("is compressed, which is not read yet"), "{said}");
     }
     assert_eq!(held(), files);
 }
@@ -234,7 +261,7 @@ fn an_entry_failing_its_check_is_refused_and_not_saved() {
 }
 
 /// **`query` and `sql` over an archive print what they print over
-/// its plain twin**, whatever compresses it, a filtered read and an aggregate
+/// its plain twin**, a directory's among them, whatever compresses it, a filtered read and an aggregate
 /// among them, with no parse before the one and one before the other; and
 /// `info` counts what each read.
 #[test]
@@ -246,9 +273,15 @@ fn an_archive_answers_as_its_plain_twin() {
         (18, "custom-uncompressed"),
         (18, "custom-lz4"),
         (18, "custom-zstd"),
+        (13, "directory-uncompressed"),
+        (18, "directory-uncompressed"),
     ] {
-        let archive = archive_fixture(version, "edge_cases", flag_set).0;
-        let (dir, path) = sandboxed(&archive, "a.dump");
+        let (dir, path) = match flag_set.strip_prefix("directory") {
+            Some(_) => {
+                sandboxed_directory(&directory_fixture(version, "edge_cases", flag_set), "a.dir")
+            }
+            None => sandboxed(&archive_fixture(version, "edge_cases", flag_set).0, "a.dump"),
+        };
         let plain = dir.path().join("a.sql");
         std::fs::copy(edge_cases_fixture(version, "default"), &plain).unwrap();
         let [archive, plain] = [&path, &plain].map(|path| path.to_str().unwrap());

@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D310 -->
+<!-- decision-watermark: D312 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -206,6 +206,8 @@ are `docs/process.md`, "The decision register".
 - **D307** An archive stating no place is walked as far as a read needs, each place found its map's
 - **D308** How an entry is compressed is the entry's to state, the header's method decoding nothing
 - **D309** A directory archive's files are laid end to end in its map and found as `pg_restore` finds them, and no read goes through the offsets
+- **D311** A directory's entry is read through its own file, advised as a plain file and recommended as its archive
+- **D312** A directory's file not whole condemns its entry alone, and its large objects are answered for by a `stat`
 - **D168** A block is its header, its address and its record, the record shared and copied on write
 - **D169** One recorder takes a block's rows, a held row split once, and a piece observes rows alone
 - **D170** A block is opened in one place under its pass's policy, and a back-fill's re-read merged by the record's one rule

@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
-use pgdt_dump::internal::{Frontier, mark_cut, rows_read};
+use pgdt_dump::internal::{Frontier, mark_cut};
 use pgdt_io::{entry_end, large_objects_end};
-use pgdt_model::{ArchiveEntry, DumpIndex, EntryData};
+use pgdt_model::{ArchiveEntry, ArchiveFormat, ArchiveMethod, DumpIndex, EntryData};
 
 use crate::context::PassContext;
 use crate::forward::SaveThrottle;
@@ -53,12 +53,11 @@ impl Places {
         at: usize,
     ) -> Result<Walked> {
         let archive = index.archive.as_deref().expect("a block in an entry is an archive's");
-        rows_read(archive)?;
         match archive.entries[name.place as usize].data {
             EntryData::At(start) => Ok(Walked::Reached { start, block: at }),
-            EntryData::None | EntryData::Cut => Err(refused(name)),
+            EntryData::None | EntryData::Cut => Err(refused(index, name)),
             EntryData::Unplaced => match self.walk_to(ctx, index, Some(name)).await? {
-                Walked::Ended => Err(refused(name)),
+                Walked::Ended => Err(refused(index, name)),
                 walked => Ok(walked),
             },
         }
@@ -157,8 +156,12 @@ impl Places {
             return Ok(false);
         }
         let Some(archive) = index.archive.as_deref() else { return Ok(true) };
-        if archive.entries.iter().any(|entry| entry.data != EntryData::None) {
-            rows_read(archive)?;
+        if archive.format == ArchiveFormat::Directory {
+            self.find_objects(ctx, index).await?;
+            return match index.archive.as_deref().and_then(|archive| archive.cut()) {
+                Some(first) => Err(refused(index, first)),
+                None => Ok(true),
+            };
         }
         // The last not known to be cut, each ahead of it ending where the next
         // one starts.
@@ -182,13 +185,54 @@ impl Places {
             }
         }
         match index.archive.as_deref().and_then(|archive| archive.cut()) {
-            Some(first) => Err(refused(first)),
+            Some(first) => Err(refused(index, first)),
             None => Ok(true),
         }
     }
+
+    /// **That every large object a directory's listings name has a file**, a
+    /// `stat` each and none opened: a listing naming one that is not there
+    /// leaves its entry cut. An object's file cut short goes unseen
+    /// (`docs/design/decisions.md`, "D312").
+    async fn find_objects(&mut self, ctx: &PassContext<'_>, index: &mut DumpIndex) -> Result<()> {
+        let files = ctx.source().directory().expect("a directory archive's source is one");
+        let archive = index.archive.as_deref().expect("a directory archive");
+        let listings = archive
+            .entries
+            .iter()
+            .filter(|entry| entry.name.table.is_none() && matches!(entry.data, EntryData::At(_)));
+        let mut missing = Vec::new();
+        for entry in listings {
+            let listing = entry.file.as_ref().and_then(|file| file.found.clone());
+            let listing = listing.expect("a placed entry's file was found");
+            if entry.method != Some(ArchiveMethod::None) {
+                return Err(Error::ArchiveRefused(ArchiveRefusal::FileCompressed(listing)));
+            }
+            if files.object_missing(listing, entry.name.dump_id).await?.is_some() {
+                missing.push(Arc::clone(&entry.name));
+            }
+        }
+        for name in missing {
+            self.cut(index, &name);
+        }
+        Ok(())
+    }
+
+    /// **Whether a parse passes over the block of the entry `name`**, whose
+    /// directory's file is not whole: it condemns no other, so the parse reads
+    /// every one that is and is refused by it at its end ([`Self::finish`],
+    /// `docs/design/decisions.md`, "D312").
+    pub(super) fn passes(index: &DumpIndex, name: &EntryName) -> bool {
+        let archive = index.archive.as_deref().expect("a block in an entry is an archive's");
+        let entry = &archive.entries[name.place as usize];
+        archive.format == ArchiveFormat::Directory && entry.data == EntryData::Cut
+    }
 }
 
-/// The refusal of the entry `name`, which the file ends before the end of.
-pub(super) fn refused(name: &Arc<EntryName>) -> Error {
-    Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(name)))
+/// **The refusal of the entry `name` of `index`'s archive, whose data is not
+/// all there**: the file ends before its end, or in a directory its own file
+/// is not whole.
+pub(super) fn refused(index: &DumpIndex, name: &Arc<EntryName>) -> Error {
+    let archive = index.archive.as_deref().expect("an entry is an archive's");
+    Error::ArchiveRefused(archive.cut_refusal(name))
 }

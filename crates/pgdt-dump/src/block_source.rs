@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{ArchiveRefusal, Error, Result};
-use pgdt_io::{ByteRangeSource, EntryCodec, EntrySource};
+use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
+use pgdt_io::{ByteRangeSource, EntryCodec, EntryFileSource, EntrySource};
 use pgdt_model::{
     Archive, ArchiveEntry, ArchiveFormat, ArchiveMethod, BlockStart, DumpIndex, EntryData,
 };
@@ -26,37 +26,65 @@ pub fn block_source(
 ) -> Result<Arc<dyn ByteRangeSource>> {
     let Some(name) = &block.entry else { return Ok(Arc::clone(file)) };
     let archive = archive.expect("a block in an entry is an archive's map's");
-    rows_read(archive)?;
-    let entry = &archive.entries[name.place as usize];
-    match entry.data {
-        EntryData::At(start) => Ok(entry_source(file, entry, start)),
+    match archive.entries[name.place as usize].data {
+        EntryData::At(start) => Ok(entry_source(file, archive, name, start)?.source()),
         // No block a pass has read is one of these.
         EntryData::Unplaced | EntryData::None | EntryData::Cut => {
-            Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(name))))
+            Err(Error::ArchiveRefused(archive.cut_refusal(name)))
         }
     }
 }
 
-/// **Refuse an archive whose entries' data nothing reads**: a directory's, a
-/// place in whose map is in no file ([`ArchiveFormat::Directory`]), so it is
-/// asked before any entry's place is taken.
-pub fn rows_read(archive: &Archive) -> Result<()> {
-    match archive.format {
-        ArchiveFormat::Custom => Ok(()),
-        ArchiveFormat::Directory => Err(Error::ArchiveRefused(ArchiveRefusal::DirectoryRows)),
+/// What an archive's entry is read through ([`entry_source`]).
+pub enum EntryRead {
+    /// Its chunks, in the archive's one file.
+    Framed(Arc<EntrySource>),
+    /// A file of its own, in a directory archive's.
+    File(Arc<EntryFileSource>),
+}
+
+impl EntryRead {
+    /// The source its data is read through, its offsets the entry's.
+    pub fn source(&self) -> Arc<dyn ByteRangeSource> {
+        match self {
+            Self::Framed(framed) => Arc::clone(framed) as _,
+            Self::File(file) => Arc::clone(file) as _,
+        }
+    }
+
+    /// The byte of the archive's file just past its data, once a read has met
+    /// its end, where that is a place in the file ([`EntrySource::data_end`]).
+    pub fn data_end(&self) -> Option<u64> {
+        match self {
+            Self::Framed(framed) => framed.data_end(),
+            Self::File(_) => None,
+        }
     }
 }
 
-/// The source of `entry`, whose data block starts `start` bytes into the
-/// archive `file` reads: where `entry` says, or a pass has walked to and not
-/// yet told the map ([`Frontier`]).
+/// **The source of the entry `name` of `archive`, whose data block starts
+/// `start` bytes into the archive `file` reads**: where the entry says, or a
+/// pass has walked to and not yet told the map ([`Frontier`]). A directory's
+/// entry is read through its own file, from its first byte, the place laid
+/// for it in the map being in no file (`docs/design/decisions.md`, "D309");
+/// one compressed is refused until such a file is decoded.
 pub fn entry_source(
     file: &Arc<dyn ByteRangeSource>,
-    entry: &ArchiveEntry,
+    archive: &Archive,
+    name: &Arc<EntryName>,
     start: u64,
-) -> Arc<EntrySource> {
-    let name = Arc::clone(&entry.name);
-    Arc::new(EntrySource::new(Arc::clone(file), start, name, codec(entry)))
+) -> Result<EntryRead> {
+    let entry = &archive.entries[name.place as usize];
+    if archive.format == ArchiveFormat::Custom {
+        let framed = EntrySource::new(Arc::clone(file), start, Arc::clone(name), codec(entry));
+        return Ok(EntryRead::Framed(Arc::new(framed)));
+    }
+    let found = entry.file.as_ref().and_then(|file| file.found.as_deref());
+    let found = found.expect("a placed entry's file was found");
+    if codec(entry).is_some() {
+        return Err(Error::ArchiveRefused(ArchiveRefusal::FileCompressed(found.to_owned())));
+    }
+    Ok(EntryRead::File(Arc::new(EntryFileSource::open(Arc::clone(file), found)?)))
 }
 
 /// What decodes `entry`'s data, where it is compressed.
@@ -77,12 +105,10 @@ fn codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
 /// compressed.
 pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
-    // Nothing decodes one's entries ([`rows_read`]).
-    if rows_read(archive).is_err() {
-        return;
-    }
     let frontier = Frontier::of(index);
     let place = |entry: &ArchiveEntry| match entry.data {
+        // A directory's entry starts at no place in the file its source reads.
+        _ if archive.format == ArchiveFormat::Directory => None,
         EntryData::At(start) => Some(start),
         // The first one's data opens the stretch no pass has walked.
         EntryData::Unplaced => {
@@ -109,6 +135,15 @@ pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index
     if let Some(most) = most {
         file.hint_entry_decode(most);
     }
+}
+
+/// **Whether the file `source` reads, a directory's entry's holding
+/// `INSERT`s, goes on past `end`, where the last of them does, with the two
+/// newlines `pg_dump` ends them with** (`docs/design/postgres-invariants.md`,
+/// I108): a file cut on a statement's end lacks them, and nothing else says it
+/// is short.
+pub async fn inserts_whole(source: &dyn ByteRangeSource, end: u64) -> Result<bool> {
+    Ok(source.read_at_most(end, 2).await?[..] == *b"\n\n")
 }
 
 /// How much of what follows an entry's rows is read at a time, all of it two

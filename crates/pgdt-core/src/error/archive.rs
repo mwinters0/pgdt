@@ -33,8 +33,8 @@ pub enum ArchiveRefusal {
     FileName { dump_id: u32, name: String },
     /// The file of this name in the directory is not a regular one.
     NotRegular(String),
-    /// A directory archive's files, which hold its rows, are asked for.
-    DirectoryRows,
+    /// The file of this name in the directory, an entry's data, is compressed.
+    FileCompressed(String),
     /// The archive is fetched from a server.
     Remote,
     /// The archive lies under a compression of the whole file.
@@ -45,6 +45,9 @@ pub enum ArchiveRefusal {
     /// The file ends before this entry's data does, inside it or ahead of it:
     /// its `pg_dump` stopped, or a copy of it did.
     EntryCut(Arc<EntryName>),
+    /// The file `file` of a directory archive, holding the data of `entry`, is
+    /// not whole, as `how` says; no other file is any less whole for it.
+    FileNotWhole { entry: Arc<EntryName>, file: String, how: NotWhole },
     /// The data of the entry `dump_id` does not read: `offset` bytes into the
     /// file is `found`.
     EntryDamaged { dump_id: u32, offset: u64, found: String },
@@ -52,6 +55,27 @@ pub enum ArchiveRefusal {
     /// `codec` says of it, an offset in it counting the entry's compressed
     /// bytes.
     EntryUndecodable { dump_id: u32, codec: &'static str, found: String },
+}
+
+/// How a directory archive's file is not whole
+/// ([`ArchiveRefusal::FileNotWhole`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotWhole {
+    /// It is not there.
+    Missing,
+    /// It ends before its rows do: no `\.` ends a `COPY`'s, nor two newlines
+    /// `INSERT`s'.
+    Short,
+    /// It is a listing of large objects, one of whose files is not there.
+    ObjectMissing,
+}
+
+impl ArchiveRefusal {
+    /// Whether it says the data of an entry is not all there: the file ends
+    /// before it, or a directory's file is not whole.
+    pub fn is_cut(&self) -> bool {
+        matches!(self, Self::EntryCut(_) | Self::FileNotWhole { .. })
+    }
 }
 
 impl fmt::Display for ArchiveRefusal {
@@ -94,9 +118,10 @@ impl fmt::Display for ArchiveRefusal {
             Self::NotRegular(name) => {
                 write!(f, "`{name}` in the archive's directory is not a regular file")
             }
-            Self::DirectoryRows => f.write_str(
-                "the rows of a `--format=directory` archive are not read yet, only its table of \
-                 contents — take a `--format=custom` or plain dump to read them",
+            Self::FileCompressed(name) => write!(
+                f,
+                "`{name}` in the archive's directory is compressed, which is not read yet — \
+                 decompress it in place"
             ),
             Self::Remote => f.write_str(
                 "a `pg_dump` archive is not read from a server — copy it to this machine and \
@@ -114,6 +139,22 @@ impl fmt::Display for ArchiveRefusal {
                 "the archive is cut short: the file ends before the data of {entry} does, and \
                  only the tables whose data is whole can be read"
             ),
+            Self::FileNotWhole { entry, file, how } => {
+                f.write_str("the archive is not whole: ")?;
+                match how {
+                    NotWhole::Missing => {
+                        write!(f, "`{file}`, holding the data of {entry}, is not in its directory")
+                    }
+                    NotWhole::Short => {
+                        write!(f, "`{file}`, holding the data of {entry}, ends before its rows do")
+                    }
+                    NotWhole::ObjectMissing => write!(
+                        f,
+                        "a large object `{file}` lists for {entry} has no file in its directory"
+                    ),
+                }?;
+                f.write_str(", and only the tables whose files are whole can be read")
+            }
             Self::EntryDamaged { dump_id, offset, found } => write!(
                 f,
                 "the data of entry {dump_id} is damaged: at byte {offset} of the file is {found}"

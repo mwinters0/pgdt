@@ -2,7 +2,7 @@
 //! (`docs/design/postgres-invariants.md`, I118) and described, and what its map
 //! says of them, told from above (`docs/design/decisions.md`, "D309").
 
-use std::io::ErrorKind;
+use std::io::{BufRead, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
@@ -108,9 +108,67 @@ impl DirectoryFiles {
         self.laid().extent
     }
 
+    /// The directory the files are in.
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// **The first large object the listing `listing` names whose file is not
+    /// there**, of the entry `dump_id`, or `None` where each is: each line
+    /// `<oid> <name>`, as `pg_restore` reads one (I117), the file found as
+    /// [`Self::find`] finds one and none opened. A line not so, or naming a
+    /// path, is refused. Read a line at a time on one blocking thread, a
+    /// `stat` a name tried.
+    pub async fn object_missing(&self, listing: String, dump_id: u32) -> Result<Option<String>> {
+        let path = Arc::clone(&self.path);
+        tokio::task::spawn_blocking(move || object_missing(&path, &listing, dump_id))
+            .await
+            .map_err(Error::join)?
+    }
+
     fn laid(&self) -> MutexGuard<'_, Laid> {
         self.laid.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// What [`Error::File`] says was being done to a listing that did not read.
+const READ_LISTING: &str = "read the large objects' listing at";
+
+/// [`DirectoryFiles::object_missing`], on the calling thread.
+fn object_missing(directory: &Path, listing: &str, dump_id: u32) -> Result<Option<String>> {
+    let path = directory.join(listing);
+    let file = std::fs::File::open(&path).map_err(|e| Error::file(READ_LISTING, &path, e))?;
+    let mut lines = std::io::BufReader::new(file);
+    let (mut line, mut offset) = (Vec::new(), 0);
+    loop {
+        line.clear();
+        let read =
+            lines.read_until(b'\n', &mut line).map_err(|e| Error::file(READ_LISTING, &path, e))?;
+        if read == 0 {
+            return Ok(None);
+        }
+        let name = object_file(&line).ok_or_else(|| {
+            let found = format!("the line {:?}", String::from_utf8_lossy(&line));
+            Error::ArchiveRefused(ArchiveRefusal::EntryDamaged { dump_id, offset, found })
+        })?;
+        if name.contains('/') {
+            let name = name.to_owned();
+            return Err(Error::ArchiveRefused(ArchiveRefusal::FileName { dump_id, name }));
+        }
+        if look_for(directory, name)?.is_none() {
+            return Ok(Some(name.to_owned()));
+        }
+        offset += read as u64;
+    }
+}
+
+/// The file a listing's `line` names, `<oid> <name>` and its newline, or
+/// `None` where it is not one.
+fn object_file(line: &[u8]) -> Option<&str> {
+    let line = std::str::from_utf8(line).ok()?;
+    let (oid, name) = line.strip_suffix('\n').unwrap_or(line).split_once(' ')?;
+    let valid = oid.parse::<u32>().is_ok() && !name.is_empty();
+    valid.then_some(name).filter(|name| !name.contains(char::is_whitespace))
 }
 
 /// The file `name` is in within `directory`, tried under each of [`SUFFIXES`]

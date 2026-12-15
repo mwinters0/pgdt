@@ -306,6 +306,56 @@ pub fn sandboxed_directory(source: &Path, name: &str) -> (tempfile::TempDir, Pat
     (dir, copy)
 }
 
+/// **The tar at `tar` extracted** into a directory of its own, each member a
+/// file, as `tar xf` would leave it: the directory archive a person is told to
+/// make of a tar its reader refuses.
+pub fn extracted_tar(tar: &Path) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let directory = dir.path().join("extracted.dir");
+    std::fs::create_dir(&directory).unwrap();
+    let bytes = std::fs::read(tar).unwrap();
+    let field = |header: &[u8]| {
+        let end = header.iter().position(|b| *b == 0).unwrap_or(header.len());
+        String::from_utf8(header[..end].to_vec()).unwrap()
+    };
+    let mut at = 0;
+    while bytes[at] != 0 {
+        let header = &bytes[at..at + 512];
+        let size = usize::from_str_radix(field(&header[124..136]).trim(), 8).unwrap();
+        let data = &bytes[at + 512..at + 512 + size];
+        std::fs::write(directory.join(field(&header[..100])), data).unwrap();
+        at += 512 + size.next_multiple_of(512);
+    }
+    (dir, directory)
+}
+
+/// [`sandboxed_directory`], each file under gzip, lz4 or zstd written
+/// decompressed by hand under its name without the suffix, as a person would
+/// decompress it, the compressed one gone.
+pub fn decompressed_directory(source: &Path, name: &str) -> (tempfile::TempDir, PathBuf) {
+    use std::io::Read;
+    let (dir, copy) = sandboxed_directory(source, name);
+    for file in std::fs::read_dir(&copy).unwrap() {
+        let path = file.unwrap().path();
+        let compressed = std::fs::read(&path).unwrap();
+        let mut plain = Vec::new();
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("gz") => {
+                flate2::read::MultiGzDecoder::new(&compressed[..]).read_to_end(&mut plain).map(drop)
+            }
+            Some("lz4") => lz4_flex::frame::FrameDecoder::new(&compressed[..])
+                .read_to_end(&mut plain)
+                .map(drop),
+            Some("zst") => zstd::stream::decode_all(&compressed[..]).map(|read| plain = read),
+            _ => continue,
+        }
+        .unwrap();
+        std::fs::write(path.with_extension(""), plain).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+    (dir, copy)
+}
+
 /// [`sandboxed`] applied to the hand-written [`edge_cases`] dump — the
 /// cache tests' default subject.
 pub fn sandboxed_edge_cases() -> (tempfile::TempDir, PathBuf) {

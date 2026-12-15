@@ -7,19 +7,10 @@ What the next slices inherit. The decisions are
 
 - **`DirectorySource` is the dump's source**: it reads `toc.dat` and recommends
   readers as a plain file does. `ByteRangeSource::directory` gives its
-  `DirectoryFiles`, which finds names. 42.4 gives each entry a source over its own file,
-  which `ArchiveEntry::file` names and which reads from zero, never from
-  `EntryData::At`.
-- **`rows_read` (`block_source.rs`) is the one refusal of a directory's rows**, asked by
-  `block_source`, by a first read reaching an entry (`Places::reach`), by a parse
-  answering for the large objects (`Places::finish`) and by `announce_entry_decode`,
-  which charges a directory nothing. 42.4 removes it, with
-  `ArchiveRefusal::DirectoryRows` and the manual's row.
-- **A missing file is `EntryData::Cut` with `EntryFile::found` `None`**; one short will be
-  `Cut` with a name. `EntryCut`'s sentence, `mark_cut` and `Places::finish`'s walk all
-  speak of one file whose later entries are cut too, and no directory's are.
-- **`info`'s `archive:` line counts missing files alone**: 42.4's short ones fall through to
-  a custom archive's sentence.
+  `DirectoryFiles`, which finds names. An entry's file is read through a source of its
+  own ([`roadmap-P42.4-directory-read-notes.md`](roadmap-P42.4-directory-read-notes.md)).
+- **A missing file is `EntryData::Cut` with `EntryFile::found` `None`**; a short one is
+  `Cut` with a name.
 
 ## What is refused until a later slice
 

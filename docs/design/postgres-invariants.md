@@ -6702,7 +6702,8 @@ found whole in its plain twin (`scripts/test_archive_contents.py`, `test_i108_â€
 `test_each_table_is_its_plain_twin_s_byte_for_byte`).
 
 **Relied on by:** `scripts/generate_fixtures.py`, `twin_problems`; [`decisions.md`](decisions.md), "D303", a block's table, columns and syntax, and
-"D304", its first row opening its entry, and "D306", its rows ending before its data does.
+"D304", its first row opening its entry, "D306", its rows ending before its data does, and "D312", a directory's
+`INSERT`s whole where their two newlines end them.
 
 **Re-verify.**
 
@@ -7111,7 +7112,8 @@ object from v17.
 18.7 (I120's command).
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"Facts the design rests on"; [`decisions.md`](decisions.md), "D309".
+"Facts the design rests on"; [`decisions.md`](decisions.md), "D309", and "D312", each listing's line read for the
+object's file it names.
 
 **Re-verify.**
 
@@ -7159,7 +7161,8 @@ earlier minor of a major may have neither.
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A directory is the files `pg_restore` would read"; [`decisions.md`](decisions.md), "D308", "D309".
+"A directory is the files `pg_restore` would read"; [`decisions.md`](decisions.md), "D308", "D309", and "D312", a
+large object's file found by the same names.
 
 **Re-verify.**
 
@@ -7330,7 +7333,8 @@ nothing; `pg_backup_archiver.c`, `restore_toc_entry`, whose `EndDBCopyMode` send
 cut streams were not.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"What is cut short, and what is answered for the large objects".
+"What is cut short, and what is answered for the large objects"; [`decisions.md`](decisions.md), "D312", a file
+whole only where its `\.` ends it.
 
 **Re-verify.**
 
