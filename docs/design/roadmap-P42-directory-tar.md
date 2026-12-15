@@ -30,13 +30,16 @@ whole-file decoders read it as they read a compressed plain dump, under the one
 checkpoint index a cache already holds. What it needs is a map built before the
 file's length is known, a first pass telling that only at its end.
 
-**An open looks inside a compressed file for one**, where it is local and no
-cache answers for it: `pgdt info` then answers for a `mydb.tar.gz` no pass has
-read, its table of contents lying at the front. A plain dump so compressed pays
-the decode of its first bytes, which a parse or a query makes next and `info`
-alone pays for nothing; the slice that lands it measures that first read over an
-`.xz` of large blocks, the widest there is. This reverses a clause of D303. A URL
-is fetched no further to look.
+**A compressed file's archive is recognised by the scan that meets it**: the
+preamble scan's first read, made once the run's floor is checked and its readers
+hinted, hands it to the archive's open rather than refusing it. An open still
+pays no decode to look (D303), so `pgdt info` before a parse answers for a
+`mydb.tar.gz` as for a compressed plain dump: no cache, and the `parse` that
+makes one. *Rejected*: the open looking inside the file, so that `info` answers
+unparsed — its decoder sized by the file before any floor exists (D288), and
+every compressed plain dump paying for a look. A URL is never looked into.
+([2026-12-15](../status/history/2026-12-15.md), "42.8 reviewed: an archive in a
+compressed file is found by its scan").
 
 **Left to P50**, each refused by name until then: an archive over HTTP, and a
 compressed entry inside a compressed file (`pg_dump -Fc | gzip`), whose reader
