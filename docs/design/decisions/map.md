@@ -226,12 +226,12 @@ the directory. Code: `source/directory/`, `archive/directory.rs`, `info/files.rs
 ### D311 A directory's entry is read through its own file, advised as a plain file and recommended as its archive
 `EntryFileSource` reads the file an entry's `EntryFile::found` names from its first byte: its reads, extent and cut are
 that file's, so an uncompressed one is read by as many readers as a plain block is; what the archive is, its identity,
-the readers recommended and the decode charged, is the archive's, so one compressed file of rows makes an unstated
-count one reader for every file (D308). A file under a compression's suffix is refused by name, nothing decoding it
-yet. Opened as its block is read. Rejected: `EntrySource` given the file, walking chunks nothing frames, one partition
-an entry; the file's own recommendation, a mixed directory's plain files then charged no decode; a descriptor held an
-entry from the open, as many as tables. Code: `source/directory/entry.rs`, `entry_source`. Evidence:
-`every_directory_s_rows_are_its_plain_twin_s`, `every_table_of_a_directory_reads_as_its_plain_twin_s`.
+the readers recommended and the decode charged, is the archive's, so one compressed file of rows makes an unstated count
+one reader for every file (D308), and one compressed is decoded (D313). Opened as its block is read. Rejected:
+`EntrySource` given the file, walking chunks nothing frames, one partition an entry; the file's own recommendation, a
+mixed directory's plain files then charged no decode; a descriptor held an entry from the open, as many as tables. Code:
+`source/directory/entry.rs`, `entry_source`. Evidence: `every_directory_s_rows_are_its_plain_twin_s`,
+`every_table_of_a_directory_reads_as_its_plain_twin_s`.
 
 ### D312 A directory's file not whole condemns its entry alone, and its large objects are answered for by a `stat`
 Missing at the open, or ending before its `\.`, or past its `INSERT`s before their two newlines (`inserts_whole`,
@@ -243,6 +243,16 @@ directory's files are written and lost apart, and one cut on a row's end restore
 condemning every later entry, as a custom archive's file does; each object opened for its length, an open an object
 for bytes nothing reads. Code: `backfill/places.rs`, `backfill/unread.rs`, `DirectoryFiles::object_missing`. Evidence:
 `a_file_not_whole_condemns_its_own_table_alone`, `the_large_objects_are_answered_for_by_their_files`.
+
+### D313 A directory's compressed file is decoded as an entry is, its stream the whole file, and ending inside it is a cut
+`EntrySource::in_file` decodes an entry's file by its suffix's codec from its first byte, by one reader, as D306 does
+a custom archive's chunks, a gzip one a gzip file (I116); the file ending inside the stream is `EntryCut`, a short file
+(D312), and bytes past it are damage. `toc.dat` and a listing found compressed are decoded in order, the first whole at
+the open, its plaintext what the map tiles. Why: `pg_restore` reads a file by the name found, and `gzip mydb.dir/*`
+compresses all three (I118). Rejected: a decoder beside `EntrySource`'s for the same codecs; a truncated stream as
+damage, a `pg_dump` stopped mid-file then refusing the parse. Reopens: P50. Code: `Entry::file`,
+`source/directory/decoded.rs`, `entry_source`. Evidence: `a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does`,
+`a_directory_compressed_by_hand_reads_as_pg_dump_s`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is

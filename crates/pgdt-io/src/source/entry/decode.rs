@@ -3,7 +3,7 @@
 //! back into it (`docs/design/decisions.md`, "D306").
 
 use std::io::Error as IoError;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use pgdt_core::{ArchiveRefusal, Error, Position, Result};
@@ -11,7 +11,7 @@ use pgdt_core::{ArchiveRefusal, Error, Position, Result};
 use super::walk::{Entry, FRAMED_READ, Place, Walk};
 use crate::ledger::RunFloor;
 use crate::source::ByteRangeSource;
-use crate::source::compressed::{EntryCodec, EntryStream, Fed, StreamBound};
+use crate::source::compressed::{EntryCodec, EntryStream, Fed, HeldIn, StreamBound};
 
 /// The most of its stream's bytes a decode holds not yet taken: what one read
 /// of the archive brings.
@@ -119,7 +119,7 @@ impl Decode {
             beside: BESIDE,
             at: Position::in_entry(entry.name().clone(), 0),
         });
-        let stream = self.codec.begin(bound).map_err(|e| undecodable(entry, e))?;
+        let stream = self.codec.begin(bound, entry.held()).map_err(|e| undecodable(entry, e))?;
         Ok((Decoding::from(stream, entry.opening()), 0))
     }
 
@@ -234,7 +234,14 @@ impl Decoding {
             // It needs more than it holds.
             if self.place.ends() {
                 self.ended = stream.position();
-                self.stream.take().expect("a decode to finish").finish()?;
+                let finished = self.stream.take().expect("a decode to finish").finish();
+                // A file ending inside its stream is cut short, as a custom
+                // archive's chunks ending is (`docs/design/decisions.md`, "D313").
+                if let (Err(_), HeldIn::File) = (&finished, entry.held()) {
+                    let cut = ArchiveRefusal::EntryCut(Arc::clone(entry.name()));
+                    return Err(Error::ArchiveRefused(cut));
+                }
+                finished?;
                 entry.ended(self.ended, self.place.at());
                 self.input = Vec::new();
                 return Ok(None);

@@ -1,7 +1,8 @@
 //! **A table read out of a directory archive is its plain twin's**
-//! (`docs/design/decisions.md`, "D309"): every table of every generated
-//! directory, its files decompressed by hand, cold and over a complete map,
-//! read by one reader and by as many as its blocks are cut for; and over one
+//! (`docs/design/decisions.md`, "D309", "D313"): every table of every generated
+//! directory, as `pg_dump` wrote it and its files decompressed by hand, cold and
+//! over a complete map, read by one reader and by as many as its blocks are cut
+//! for; and over one
 //! whose file is missing or short, every other table answering and that one
 //! refused by its own file, with a cache and with none.
 
@@ -61,13 +62,20 @@ fn select(name: &pgdt_model::TableName) -> TableSelector {
         .in_schema(name.schema.clone().expect("every fixture's table has a schema"))
 }
 
-/// **Each table of each directory answers as its plain twin's does**, cold and
-/// over its whole map, by one reader and by four.
+/// **Each table of each directory answers as its plain twin's does**, as
+/// written and decompressed, cold and over its whole map, by one reader and by
+/// four.
 #[tokio::test]
 async fn every_table_of_a_directory_reads_as_its_plain_twin_s() {
     let (mut tables, mut rows) = (0, 0);
-    for (fixture, _, twin) in all_directories() {
-        let (_dir, path) = decompressed_directory(&fixture, "a.dir");
+    let written = all_directories()
+        .into_iter()
+        .flat_map(|fixture| [(fixture.clone(), false), (fixture, true)]);
+    for ((fixture, _, twin), decompressed) in written {
+        let (_dir, path) = match decompressed {
+            true => decompressed_directory(&fixture, "a.dir"),
+            false => sandboxed_directory(&fixture, "a.dir"),
+        };
         let request = sweep_request(&twin);
         let plain = mapped(Arc::new(LocalFileSource::open(&twin).unwrap()), &request).await;
         let whole = mapped(directory(&path), &request).await;
@@ -79,7 +87,8 @@ async fn every_table_of_a_directory_reads_as_its_plain_twin_s() {
             let read = [cold.unwrap().unwrap(), whole.table(&select(name)).unwrap().unwrap()];
             let expected = plain.table(&select(name)).unwrap().unwrap();
             for inheritance in [Inheritance::Descendants, Inheritance::Only] {
-                let at = format!("{}: {qualified}, {inheritance:?}", fixture.display());
+                let at =
+                    format!("{} ({decompressed}): {qualified}, {inheritance:?}", fixture.display());
                 let expected = outcome(&expected, inheritance, 1).await;
                 for (table, jobs) in read.iter().flat_map(|table| [(table, 1), (table, 4)]) {
                     assert_eq!(outcome(table, inheritance, jobs).await, expected, "{at}, {jobs}");
@@ -89,7 +98,7 @@ async fn every_table_of_a_directory_reads_as_its_plain_twin_s() {
             tables += 1;
         }
     }
-    assert!(tables > 300 && rows > 20_000, "{tables}, {rows}");
+    assert!(tables > 600 && rows > 40_000, "{tables}, {rows}");
 }
 
 /// **Over a directory one of whose files is missing or short, a query of

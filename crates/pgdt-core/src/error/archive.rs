@@ -25,16 +25,14 @@ pub enum ArchiveRefusal {
     ContentsAlone { directory: Option<PathBuf> },
     /// The directory holds no `toc.dat`, so it is no archive.
     NoContents,
-    /// The table of contents of a directory archive, found under this name, is
-    /// compressed.
-    ContentsCompressed(String),
+    /// The table of contents of a directory archive, found under the name
+    /// `name`, does not decode: `found` is what its codec says of it.
+    ContentsUndecodable { name: String, found: String },
     /// The entry `dump_id` names its file by `name`, which holds a path
     /// separator.
     FileName { dump_id: u32, name: String },
     /// The file of this name in the directory is not a regular one.
     NotRegular(String),
-    /// The file of this name in the directory, an entry's data, is compressed.
-    FileCompressed(String),
     /// The archive is fetched from a server.
     Remote,
     /// The archive lies under a compression of the whole file.
@@ -105,11 +103,9 @@ impl fmt::Display for ArchiveRefusal {
                 "the directory holds no `toc.dat`, so it is not a `pg_dump --format=directory` \
                  archive",
             ),
-            Self::ContentsCompressed(name) => write!(
-                f,
-                "the archive's table of contents is compressed, which is not read yet — \
-                 decompress `{name}` in place"
-            ),
+            Self::ContentsUndecodable { name, found } => {
+                write!(f, "the archive's table of contents, `{name}`, is damaged: {found}")
+            }
             Self::FileName { dump_id, name } => write!(
                 f,
                 "entry {dump_id} names its file `{name}`, a path and not a file of the archive's \
@@ -118,11 +114,6 @@ impl fmt::Display for ArchiveRefusal {
             Self::NotRegular(name) => {
                 write!(f, "`{name}` in the archive's directory is not a regular file")
             }
-            Self::FileCompressed(name) => write!(
-                f,
-                "`{name}` in the archive's directory is compressed, which is not read yet — \
-                 decompress it in place"
-            ),
             Self::Remote => f.write_str(
                 "a `pg_dump` archive is not read from a server — copy it to this machine and \
                  read the copy",

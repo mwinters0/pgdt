@@ -1,10 +1,11 @@
-//! An archive entry's zlib stream, decoded by the forward pass a gzip member is
-//! (`docs/design/decisions.md`, "D305").
+//! An archive entry's deflate stream, a custom archive's a zlib stream decoded
+//! by the forward pass a gzip member is (`docs/design/decisions.md`, "D305"),
+//! and a directory's file a gzip file.
 
 use pgdt_core::Result;
 use pgdt_gzip_seek::Framing;
 
-use super::super::stream::{EntryStream, Fed, NO_CHECKPOINTS};
+use super::super::stream::{EntryStream, Fed, HeldIn, NO_CHECKPOINTS};
 use super::gzip_error;
 
 /// What its decode holds: the inflater's, and the window a pass hands a
@@ -12,9 +13,20 @@ use super::gzip_error;
 pub(crate) const STREAM_BYTES: u64 =
     pgdt_gzip_seek::DECODER_BYTES + pgdt_gzip_seek::WINDOW_SIZE as u64;
 
-/// A decode from the stream's first byte.
-pub(crate) fn entry_stream() -> Result<impl EntryStream + 'static> {
-    pgdt_gzip_seek::Forward::new(Framing::Zlib, NO_CHECKPOINTS).map_err(gzip_error)
+/// A decode from the first byte of a stream held in `held`.
+// deficiency: KD243 — `pg_restore` reads a directory's `.gz` file through
+// zlib's `gzread`, which ignores whatever follows a gzip stream that is no
+// member's header and copies a file that is no gzip at all as it is (`zlib.h`,
+// `gzread`). This decode refuses both, as damage of its entry. Reading them
+// would take a framing that ends at the first non-member and one that falls
+// back to the plain bytes, beside the walk of a file's suffix. **(c) unowned**;
+// promoted by a user with such a directory.
+pub(crate) fn entry_stream(held: HeldIn) -> Result<impl EntryStream + 'static> {
+    let framing = match held {
+        HeldIn::Chunks => Framing::Zlib,
+        HeldIn::File => Framing::Gzip,
+    };
+    pgdt_gzip_seek::Forward::new(framing, NO_CHECKPOINTS).map_err(gzip_error)
 }
 
 impl EntryStream for pgdt_gzip_seek::Forward {

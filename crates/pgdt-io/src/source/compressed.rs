@@ -48,7 +48,7 @@ pub(crate) use self::first_pass::Feed;
 pub(crate) use self::lz4::Lz4FirstPass;
 use self::spacing::CHECKPOINT_SPACING;
 pub use self::stream::EntryCodec;
-pub(crate) use self::stream::{EntryStream, Fed, StreamBound};
+pub(crate) use self::stream::{EntryStream, Fed, HeldIn, StreamBound};
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::xz::walk_seek_table;
 #[cfg(feature = "http")]
@@ -185,11 +185,15 @@ fn codec_over(index: CompressionIndex, stored_size: u64) -> Result<std::sync::Ar
 }
 
 impl EntryCodec {
-    /// A decode of an entry's one stream from its first byte, refusing a frame
-    /// `bound` cannot hold the decode of.
-    pub(crate) fn begin(self, bound: Option<StreamBound>) -> Result<Box<dyn EntryStream>> {
+    /// A decode of an entry's one stream, held in `held`, from its first
+    /// byte, refusing a frame `bound` cannot hold the decode of.
+    pub(crate) fn begin(
+        self,
+        bound: Option<StreamBound>,
+        held: HeldIn,
+    ) -> Result<Box<dyn EntryStream>> {
         Ok(match self {
-            Self::Gzip => Box::new(deflate::entry_stream()?),
+            Self::Gzip => Box::new(deflate::entry_stream(held)?),
             Self::Lz4 => Box::new(lz4::entry_stream()),
             Self::Zstd => Box::new(zstd::ZstdStream::new(bound)),
         })

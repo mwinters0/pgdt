@@ -146,11 +146,16 @@ async fn a_directory_not_read_is_refused_by_what_it_is() {
     assert_eq!(refused(&toc).await, alone);
     assert!(alone.to_string().contains(path.to_str().unwrap()), "{alone}");
 
-    // A compressed one, which the bare name beside it answers for.
+    // A compressed one, which the bare name beside it answers for, and that
+    // does not decode.
     std::fs::write(path.join("toc.dat.gz"), "x").unwrap();
     contents(&path).await;
     std::fs::remove_file(&toc).unwrap();
-    assert_eq!(refused(&path).await, ArchiveRefusal::ContentsCompressed("toc.dat.gz".into()));
+    let why = refused(&path).await;
+    let undecoded =
+        matches!(&why, ArchiveRefusal::ContentsUndecodable { name, .. } if name == "toc.dat.gz");
+    assert!(undecoded, "{why}");
+    std::fs::remove_file(path.join("toc.dat.gz")).unwrap();
 
     // A custom archive's contents, and a dump's text.
     let custom = std::fs::read(archive_fixture(16, "edge_cases", "custom").0).unwrap();

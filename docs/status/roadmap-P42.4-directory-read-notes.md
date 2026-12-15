@@ -8,13 +8,6 @@ What the next slices inherit. The decisions are
 - **`entry_source` (`block_source.rs`) answers an `EntryRead`**, `Framed` over a custom
   archive's chunks or `File` over a directory's `EntryFileSource`, so the back-fill, a
   query's census and the replay all reach a file through `block_source` as before.
-- **A compressed file is refused by `ArchiveRefusal::FileCompressed` in two places**:
-  `entry_source`, for a file of rows, and `Places::find_objects`, for a listing. 42.5
-  removes both, with the manual's row.
-- **`announce_entry_decode` charges a directory's codecs from no head**, a file starting at
-  no place in the file the source reads; so a zstd file is charged the least a zstd
-  decode takes. Every compressed file of rows still makes the unstated count one reader.
-  42.5 sizes zstd's by its first file's head, read through `EntryFileSource`.
 - **`pgdt-fixtures` makes what a person would**: `decompressed_directory` writes each
   file decompressed under its bare name, and `extracted_tar` lays a tar's members out as
   `tar xf` would.

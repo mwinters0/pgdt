@@ -22,6 +22,43 @@ async fn only_the_contents_are_read_and_the_files_laid_are_spanned() {
     assert!(source.read_range(8, 4).await.is_err());
 }
 
+/// **A compressed `toc.dat` is read decoded**, its length the plaintext's,
+/// under each name it is found by; one that does not decode is refused by its
+/// name.
+#[tokio::test]
+async fn a_compressed_table_of_contents_is_read_decoded() {
+    use std::io::Write;
+    let plain = b"contents".repeat(1000);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gzip.write_all(&plain).unwrap();
+    let gzip = gzip.finish().unwrap();
+    for (suffix, bytes) in [
+        (".gz", gzip),
+        (".lz4", crate::test_support::lz4_frame(&plain)),
+        (".zst", crate::test_support::zstd_frame(&plain)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("{CONTENTS_FILE}{suffix}");
+        std::fs::write(dir.path().join(&name), &bytes).unwrap();
+        let source = DirectorySource::open(dir.path()).unwrap();
+        assert_eq!(source.files.contents_length(), plain.len() as u64, "{suffix}");
+        assert_eq!(source.extent().await.unwrap(), Extent::Exact(plain.len() as u64));
+        assert_eq!(&source.read_at_most(7992, 100).await.unwrap()[..], b"contents");
+        assert!(source.read_range(7992, 100).await.is_err());
+        let read = source.blocking_read().unwrap();
+        assert_eq!(&read.read_range(8, 8).unwrap()[..], b"contents");
+
+        std::fs::write(dir.path().join(&name), &bytes[..bytes.len() / 2]).unwrap();
+        match DirectorySource::open(dir.path()).map(drop) {
+            Err(pgdt_core::Error::ArchiveRefused(ArchiveRefusal::ContentsUndecodable {
+                name: refused,
+                ..
+            })) => assert_eq!(refused, name),
+            other => panic!("{suffix}: {other:?}"),
+        }
+    }
+}
+
 /// **Its files are `toc.dat` and those it was told to watch, found again at each
 /// ask**, by the name looked for, and told anew they are the new ones alone.
 #[tokio::test]

@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD242 -->
+rather than being deleted. <!-- deficiency-watermark: KD243 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -815,3 +815,9 @@ than reading as a phase nobody has sliced.
   promoted by a user of a dump too large to recompress, past a terabyte say, who
   would take a cache of that size for it. Detail:
   `crates/pgdt-io/src/source/compressed/xz.rs`.
+
+- **KD243** — a directory's file under `.gz` that `gzread` reads and pgdt does not
+  is refused as damaged: one with bytes after its gzip stream, which `gzread`
+  ignores, or one that is no gzip at all, which it reads as it is. `pg_dump`
+  writes neither. **(c) unowned**; promoted by a user with such a directory.
+  Detail: `crates/pgdt-io/src/source/compressed/deflate/stream.rs`.

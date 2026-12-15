@@ -17,7 +17,7 @@ pub(crate) use self::directory::lay;
 pub use self::frontier::{Frontier, mark_cut};
 
 use pgdt_core::{ArchiveRefusal, Error, Result};
-use pgdt_io::{ByteRangeSource, CONTENTS_FILE, DirectoryFiles};
+use pgdt_io::ByteRangeSource;
 use pgdt_model::{ArchiveFormat, DumpIndex};
 
 use self::contents::{Contents, MAGIC, Stop};
@@ -53,7 +53,7 @@ pub(crate) async fn open(source: &dyn ByteRangeSource) -> Result<Option<DumpInde
     }
     let directory = source.directory();
     let (format, size) = match directory {
-        Some(directory) => (ArchiveFormat::Directory, contents_size(directory).await?),
+        Some(directory) => (ArchiveFormat::Directory, directory.contents_length()),
         None => match source.extent().await?.exact() {
             Some(size) => (ArchiveFormat::Custom, size),
             None => return Ok(None),
@@ -91,13 +91,6 @@ pub(crate) async fn open(source: &dyn ByteRangeSource) -> Result<Option<DumpInde
             }
         }
     }
-}
-
-/// How many bytes a directory's `toc.dat` holds, as its identity is read.
-async fn contents_size(directory: &DirectoryFiles) -> Result<u64> {
-    let contents = directory.find(vec![CONTENTS_FILE.to_owned()]).await?;
-    let contents = contents.into_iter().next().flatten();
-    contents.map(|found| found.stored_size).ok_or(Error::ArchiveRefused(ArchiveRefusal::NoContents))
 }
 
 /// **Why the archive `source` was found to hold, scanned from its start as

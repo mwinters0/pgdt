@@ -356,6 +356,47 @@ pub fn decompressed_directory(source: &Path, name: &str) -> (tempfile::TempDir, 
     (dir, copy)
 }
 
+/// [`sandboxed_directory`], each file under none of gzip, lz4 and zstd
+/// compressed by hand under `suffix`'s, `.gz`, `.lz4` or `.zst`, the bare one
+/// gone: what `gzip mydb.dir/*` and its like leave, `toc.dat` and the
+/// listings of large objects among them, each one gzip member, lz4 frame or
+/// zstd frame as the tool writes it.
+pub fn compressed_directory(
+    source: &Path,
+    name: &str,
+    suffix: &str,
+) -> (tempfile::TempDir, PathBuf) {
+    use std::io::Write;
+    let (dir, copy) = sandboxed_directory(source, name);
+    for file in std::fs::read_dir(&copy).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_some_and(|e| ["gz", "lz4", "zst"].iter().any(|c| e == *c)) {
+            continue;
+        }
+        let plain = std::fs::read(&path).unwrap();
+        let compressed = match suffix {
+            ".gz" => {
+                let level = flate2::Compression::default();
+                let mut encoder = flate2::write::GzEncoder::new(Vec::new(), level);
+                encoder.write_all(&plain).unwrap();
+                encoder.finish().unwrap()
+            }
+            ".lz4" => {
+                let mut encoder = lz4_flex::frame::FrameEncoder::new(Vec::new());
+                encoder.write_all(&plain).unwrap();
+                encoder.finish().unwrap()
+            }
+            ".zst" => zstd::stream::encode_all(&plain[..], 3).unwrap(),
+            other => panic!("no compression is named {other}"),
+        };
+        let mut named = path.clone().into_os_string();
+        named.push(suffix);
+        std::fs::write(named, compressed).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+    (dir, copy)
+}
+
 /// [`sandboxed`] applied to the hand-written [`edge_cases`] dump — the
 /// cache tests' default subject.
 pub fn sandboxed_edge_cases() -> (tempfile::TempDir, PathBuf) {

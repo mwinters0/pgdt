@@ -4,7 +4,7 @@
 
 use std::io::Write;
 
-use flate2::write::ZlibEncoder;
+use flate2::write::{GzEncoder, ZlibEncoder};
 
 use super::*;
 use crate::test_support::{lz4_frame, zstd_frame};
@@ -196,6 +196,62 @@ async fn a_damaged_stream_is_refused_as_the_entry_s() {
     assert!(rows && found.contains("Adler-32"), "{found}");
 }
 
+/// `plain` as a directory's file under `codec`: a gzip one a gzip file of two
+/// members, as `gzread` reads one (I116), the others as a custom archive's.
+fn file_stream(codec: EntryCodec, plain: &[u8]) -> Vec<u8> {
+    let member = |plain: &[u8]| {
+        let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(plain).unwrap();
+        encoder.finish().unwrap()
+    };
+    match codec {
+        EntryCodec::Gzip => {
+            [member(&plain[..plain.len() / 3]), member(&plain[plain.len() / 3..])].concat()
+        }
+        EntryCodec::Lz4 | EntryCodec::Zstd => stream(codec, plain),
+    }
+}
+
+/// **A directory's compressed file reads as its plaintext, and ending inside
+/// its stream is cut short**, as a custom archive's chunks ending is, the rows
+/// before the cut read; one that is not the codec's, or that goes on past its
+/// stream, is damaged (`docs/design/decisions.md`, "D313").
+#[tokio::test]
+async fn a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does() {
+    let plain = plaintext(300_000);
+    for codec in CODECS {
+        let whole = file_stream(codec, &plain);
+        let read = async |bytes: &[u8]| {
+            let (_file, local) = source_of(bytes);
+            let entry = EntrySource::in_file(Arc::new(local), named(7), codec);
+            let first = entry.read_at_most(0, 100_000).await?;
+            let rest = entry.read_at_most(100_000, 1 << 20).await?;
+            assert!(entry.partitions(0..10).is_one_readers(), "{codec:?}");
+            Ok::<_, Error>([first, rest].concat())
+        };
+        assert!(read(&whole).await.unwrap() == plain, "{codec:?}");
+        assert_eq!(read(&whole).await.unwrap().len(), plain.len());
+        for cut in [0, 1, 10, whole.len() / 2, whole.len() - 1] {
+            match read(&whole[..cut]).await {
+                Err(Error::ArchiveRefused(why)) => {
+                    assert_eq!(why, ArchiveRefusal::EntryCut(named(7)), "{codec:?}, {cut}");
+                }
+                other => panic!("{codec:?}, {cut}: {other:?}"),
+            }
+        }
+        for damaged in [&[&whole[..], b"trailing bytes"].concat()[..], &plain[..]] {
+            match read(damaged).await {
+                Err(Error::ArchiveRefused(ArchiveRefusal::EntryUndecodable {
+                    dump_id, ..
+                })) => {
+                    assert_eq!(dump_id, 7, "{codec:?}");
+                }
+                other => panic!("{codec:?}: {other:?}"),
+            }
+        }
+    }
+}
+
 /// `plain` as a zstd frame declaring a window of `1 << log` bytes.
 fn windowed(plain: &[u8], log: u32) -> Vec<u8> {
     let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
@@ -216,7 +272,8 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
     let asked = async |codec, bytes: &[u8]| {
         let (_file, local) = source_of(bytes);
         let file: Arc<dyn ByteRangeSource> = Arc::new(local);
-        EntrySource::decode_bytes(&file, codec, Some((0, named(7)))).await
+        let stream = EntrySource::new(file, 0, named(7), None);
+        EntrySource::decode_bytes(codec, Some(&stream)).await
     };
     let [gzip, lz4, zstd] = CODECS;
     assert!(asked(gzip, &narrow).await < 1 << 20);
@@ -250,7 +307,8 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
     let plain = plaintext(100_000);
     let (_file, local) = source_of(&framed(&windowed(&plain, 27), 4096, 0, 7));
     let file: Arc<dyn ByteRangeSource> = Arc::new(local);
-    let wide = EntrySource::decode_bytes(&file, EntryCodec::Zstd, Some((0, named(7)))).await;
+    let stream = EntrySource::new(Arc::clone(&file), 0, named(7), None);
+    let wide = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
     file.hint_entry_decode(wide - 3 * (127 << 20));
     let request =
         ArrangementRequest { jobs: Jobs::Stated(1), ..ArrangementRequest::of(&*file, None) };

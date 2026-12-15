@@ -1,26 +1,30 @@
-//! **A directory archive as a source**: `toc.dat` read, and its files
-//! ([`DirectoryFiles`]) laid end to end spanned as one file's bytes are, each
-//! entry's read through a source of its own ([`EntryFileSource`])
-//! (`docs/design/decisions.md`, "D309").
+//! **A directory archive as a source**: `toc.dat` read, decoded whole where it
+//! is compressed ([`decoded`]), and its files ([`DirectoryFiles`]) laid end to
+//! end spanned as one file's bytes are, each entry's read through a source of
+//! its own ([`EntryFileSource`]) (`docs/design/decisions.md`, "D309", "D313").
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::io::{Error as IoError, ErrorKind, Read};
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use bytes::Bytes;
 
-use pgdt_core::Result;
+use pgdt_core::{ArchiveRefusal, Error, Result};
 
 use crate::ledger::RunFloor;
 use crate::parallelism::{Parallelism, WorkerMemory};
 
+use super::compressed::EntryCodec;
 use super::local::LocalFileSource;
 use super::{BlockingRead, ByteRangeSource, CompressionIndex, Extent, Recommendation, WaitPolicy};
 
+mod decoded;
 mod entry;
 mod files;
+mod listing;
 
 pub use self::entry::EntryFileSource;
 pub use self::files::{CONTENTS_FILE, DirectoryFiles, FoundFile};
@@ -31,21 +35,75 @@ pub use self::files::{CONTENTS_FILE, DirectoryFiles, FoundFile};
 /// crate.
 ///
 /// **Only `toc.dat` is read through it**, at its own offsets, which open the
-/// span; a read past it answers that the source ends there. An entry's file is
-/// read through a source of its own. What it recommends a reader is a plain
-/// file's.
+/// span; a read past it answers that the source ends there. A compressed one
+/// is decoded whole as it is opened, the schema's size bounding it, and read
+/// from memory. An entry's file is read through a source of its own. What it
+/// recommends a reader is a plain file's.
 pub struct DirectorySource {
     files: DirectoryFiles,
+    /// The file `toc.dat` was found in, which every hint is the file's to hear.
     contents: LocalFileSource,
+    /// What it holds, where it is compressed.
+    decoded: Option<Arc<Plaintext>>,
 }
 
 impl DirectorySource {
     /// The archive in the directory at `path`, refused where it holds no
-    /// `toc.dat`, or a compressed one.
+    /// `toc.dat`, or one that does not decode.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
-        let files = DirectoryFiles::in_directory(path);
-        let contents = LocalFileSource::open(files.contents()?)?;
-        Ok(Self { files, contents })
+        let mut files = DirectoryFiles::in_directory(path);
+        let found = files.contents()?;
+        let path = files.path().join(&found.name);
+        let contents = LocalFileSource::open(&path)?;
+        let decoded = match found.codec {
+            None => None,
+            Some(codec) => Some(Arc::new(Plaintext(decode_contents(&path, codec, found.name)?))),
+        };
+        let length = decoded.as_ref().map_or(found.stored_size, |held| held.0.len() as u64);
+        files.hold_contents(length);
+        Ok(Self { files, contents, decoded })
+    }
+}
+
+/// What [`Error::File`] says was being done to a `toc.dat` that did not decode.
+const DECODE_CONTENTS: &str = "decode the table of contents at";
+
+/// The whole of `toc.dat`, at `path` under the name `name`, compressed by
+/// `codec`.
+fn decode_contents(path: &Path, codec: EntryCodec, name: String) -> Result<Bytes> {
+    let file = std::fs::File::open(path).map_err(|e| Error::file(DECODE_CONTENTS, path, e))?;
+    let mut plain = Vec::new();
+    match decoded::Decoded::new(file, codec)?.read_to_end(&mut plain) {
+        Ok(_) => Ok(plain.into()),
+        Err(e) => Err(match Error::from(e) {
+            Error::Codec { cause, .. } => {
+                let found = cause.to_string();
+                Error::ArchiveRefused(ArchiveRefusal::ContentsUndecodable { name, found })
+            }
+            Error::Io(e) => Error::file(DECODE_CONTENTS, path, e),
+            other => other,
+        }),
+    }
+}
+
+/// `toc.dat` decoded, read from memory.
+struct Plaintext(Bytes);
+
+impl BlockingRead for Plaintext {
+    fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
+        let read = self.read_at_most(offset, len)?;
+        match read.len() == len {
+            true => Ok(read),
+            false => {
+                let said = format!("the table of contents ends before {len} bytes at {offset}");
+                Err(Error::Io(IoError::new(ErrorKind::UnexpectedEof, said)))
+            }
+        }
+    }
+
+    fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
+        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(self.0.len());
+        Ok(self.0.slice(start..start.saturating_add(len).min(self.0.len())))
     }
 }
 
@@ -57,7 +115,10 @@ impl ByteRangeSource for DirectorySource {
         offset: u64,
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        self.contents.read_range(offset, len)
+        match &self.decoded {
+            Some(held) => Box::pin(std::future::ready(held.read_range(offset, len))),
+            None => self.contents.read_range(offset, len),
+        }
     }
 
     fn read_at_most(
@@ -65,20 +126,22 @@ impl ByteRangeSource for DirectorySource {
         offset: u64,
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        self.contents.read_at_most(offset, len)
+        match &self.decoded {
+            Some(held) => Box::pin(std::future::ready(held.read_at_most(offset, len))),
+            None => self.contents.read_at_most(offset, len),
+        }
     }
 
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
-        self.contents.blocking_read()
+        match &self.decoded {
+            Some(held) => Some(Arc::clone(held) as _),
+            None => self.contents.blocking_read(),
+        }
     }
 
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
-        Box::pin(async move {
-            match self.files.extent() {
-                Some(extent) => Ok(Extent::Exact(extent)),
-                None => self.contents.extent().await,
-            }
-        })
+        let extent = self.files.extent().unwrap_or(self.files.contents_length());
+        Box::pin(std::future::ready(Ok(Extent::Exact(extent))))
     }
 
     /// `toc.dat`'s, the archive's being each file's

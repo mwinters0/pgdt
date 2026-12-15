@@ -9,13 +9,24 @@ use pgdt_core::{Position, Result};
 use crate::ledger::RunFloor;
 
 /// **How an archive compresses its entries' data**, each entry one stream of
-/// its own (`docs/design/postgres-invariants.md`, I112).
+/// its own (`docs/design/postgres-invariants.md`, I112, I116).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryCodec {
-    /// A zlib stream, not the gzip member a compressed plain dump is.
+    /// Deflate: a zlib stream in a custom archive's chunks, a gzip file as a
+    /// directory's file.
     Gzip,
     Lz4,
     Zstd,
+}
+
+/// **What an entry's stream is held in**, which says how a gzip one is framed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeldIn {
+    /// A custom archive's chunks: a gzip one a zlib stream (I112).
+    Chunks,
+    /// A directory archive's file of its own: a gzip one a gzip file, one
+    /// member or more, as `gzread` reads it (I116).
+    File,
 }
 
 /// **A forward pass asked for no checkpoint past its first**: what it would

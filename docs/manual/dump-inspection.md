@@ -505,6 +505,14 @@ could begin, so each query of a large table decompresses it again as far as it
 needs. `parse` reads one table at a time. An interrupted one keeps every table it
 finished and reads the one it was in again.
 
+Of a `--format=directory` archive, a file is read by the name it is found under,
+as `pg_restore` reads it: one compressed by `pg_dump` or by hand — `gzip mydb.dir/*`,
+`toc.dat` and all — is decompressed as it is read, and one decompressed by hand is
+read as it is. A table's file under none is read by as many readers as a plain
+dump is, unless any table's file is compressed: then an unstated `--jobs` reads
+every one by one reader, and a stated one gives an uncompressed file up to that
+many, each reader holding what a decompression takes besides.
+
 **`--map` lists each object by the ID `pg_restore --list` gives it**, its
 definition and its data apart:
 
@@ -537,8 +545,8 @@ Error: mydb.dump: the archive is cut short: the file ends before the data of ent
 
 Once a run has found that, `info` says on its `archive:` line where the file stops.
 Of a `--format=directory` archive, each table's data is a file of its own, so one
-missing or cut short is that table's alone: `parse` reads every other first, and
-names the file. A `parse` also checks that every large object the directory lists
+missing or cut short — a compressed one ending inside its compression too — is that
+table's alone: `parse` reads every other first, and names the file. A `parse` also checks that every large object the directory lists
 has its file, opening none, so one cut short goes unseen.
 Each table's data carries its compression's own checksum where `pg_dump` wrote
 one, as it does for gzip, and a read of the whole table is held to it. A read that
@@ -556,7 +564,6 @@ that it finds no cache:
 | An archive at a URL | Copy it to this machine. |
 | An archive somebody compressed whole, `mydb.dump.xz` | Decompress it; `pg_dump -Fc` compresses its own. |
 | The `toc.dat` of a directory archive | Give the directory itself. |
-| A directory archive's file under gzip, lz4 or zstd, `3473.dat.gz` | Decompress it in place: only a directory's uncompressed files are read yet. |
 | An archive of another version | Dump it again with a `pg_dump` from 13 to 18. |
 | A damaged table of contents | Nothing after it can be found. |
 

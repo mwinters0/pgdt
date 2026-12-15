@@ -2,7 +2,7 @@
 //! (`docs/design/postgres-invariants.md`, I118) and described, and what its map
 //! says of them, told from above (`docs/design/decisions.md`, "D309").
 
-use std::io::{BufRead, ErrorKind};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
@@ -45,6 +45,8 @@ pub struct FoundFile {
 #[derive(Debug)]
 pub struct DirectoryFiles {
     path: Arc<Path>,
+    /// How many bytes `toc.dat` holds, decoded where it is compressed.
+    contents_length: u64,
     laid: Mutex<Laid>,
 }
 
@@ -60,17 +62,24 @@ struct Laid {
 impl DirectoryFiles {
     /// The directory at `path`, nothing in it looked for.
     pub(super) fn in_directory(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into().into(), laid: Mutex::default() }
+        Self { path: path.into().into(), contents_length: 0, laid: Mutex::default() }
     }
 
-    /// `toc.dat`'s path, refused where there is none or a compressed one.
-    pub(super) fn contents(&self) -> Result<PathBuf> {
+    /// `toc.dat`, found as any other file is, or refused where there is none.
+    pub(super) fn contents(&self) -> Result<FoundFile> {
         let found = look_for(&self.path, CONTENTS_FILE)?;
-        let found = found.ok_or(Error::ArchiveRefused(ArchiveRefusal::NoContents))?;
-        match found.codec {
-            None => Ok(self.path.join(found.name)),
-            Some(_) => Err(Error::ArchiveRefused(ArchiveRefusal::ContentsCompressed(found.name))),
-        }
+        found.ok_or(Error::ArchiveRefused(ArchiveRefusal::NoContents))
+    }
+
+    /// Told how many bytes `toc.dat` holds, as it is read.
+    pub(super) fn hold_contents(&mut self, length: u64) {
+        self.contents_length = length;
+    }
+
+    /// **How many bytes `toc.dat` holds**, decoded where it is compressed: what
+    /// the map tiles of it, whatever it is stored in.
+    pub fn contents_length(&self) -> u64 {
+        self.contents_length
     }
 
     /// **The file each of `names` is in**, as `pg_restore` finds it: under the
@@ -113,68 +122,15 @@ impl DirectoryFiles {
         &self.path
     }
 
-    /// **The first large object the listing `listing` names whose file is not
-    /// there**, of the entry `dump_id`, or `None` where each is: each line
-    /// `<oid> <name>`, as `pg_restore` reads one (I117), the file found as
-    /// [`Self::find`] finds one and none opened. A line not so, or naming a
-    /// path, is refused. Read a line at a time on one blocking thread, a
-    /// `stat` a name tried.
-    pub async fn object_missing(&self, listing: String, dump_id: u32) -> Result<Option<String>> {
-        let path = Arc::clone(&self.path);
-        tokio::task::spawn_blocking(move || object_missing(&path, &listing, dump_id))
-            .await
-            .map_err(Error::join)?
-    }
-
     fn laid(&self) -> MutexGuard<'_, Laid> {
         self.laid.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// What [`Error::File`] says was being done to a listing that did not read.
-const READ_LISTING: &str = "read the large objects' listing at";
-
-/// [`DirectoryFiles::object_missing`], on the calling thread.
-fn object_missing(directory: &Path, listing: &str, dump_id: u32) -> Result<Option<String>> {
-    let path = directory.join(listing);
-    let file = std::fs::File::open(&path).map_err(|e| Error::file(READ_LISTING, &path, e))?;
-    let mut lines = std::io::BufReader::new(file);
-    let (mut line, mut offset) = (Vec::new(), 0);
-    loop {
-        line.clear();
-        let read =
-            lines.read_until(b'\n', &mut line).map_err(|e| Error::file(READ_LISTING, &path, e))?;
-        if read == 0 {
-            return Ok(None);
-        }
-        let name = object_file(&line).ok_or_else(|| {
-            let found = format!("the line {:?}", String::from_utf8_lossy(&line));
-            Error::ArchiveRefused(ArchiveRefusal::EntryDamaged { dump_id, offset, found })
-        })?;
-        if name.contains('/') {
-            let name = name.to_owned();
-            return Err(Error::ArchiveRefused(ArchiveRefusal::FileName { dump_id, name }));
-        }
-        if look_for(directory, name)?.is_none() {
-            return Ok(Some(name.to_owned()));
-        }
-        offset += read as u64;
-    }
-}
-
-/// The file a listing's `line` names, `<oid> <name>` and its newline, or
-/// `None` where it is not one.
-fn object_file(line: &[u8]) -> Option<&str> {
-    let line = std::str::from_utf8(line).ok()?;
-    let (oid, name) = line.strip_suffix('\n').unwrap_or(line).split_once(' ')?;
-    let valid = oid.parse::<u32>().is_ok() && !name.is_empty();
-    valid.then_some(name).filter(|name| !name.contains(char::is_whitespace))
-}
-
 /// The file `name` is in within `directory`, tried under each of [`SUFFIXES`]
 /// in turn. A symbolic link leading nowhere is passed over as a name not there
 /// is, and one leading somewhere is refused, as `pg_restore` does.
-fn look_for(directory: &Path, name: &str) -> Result<Option<FoundFile>> {
+pub(super) fn look_for(directory: &Path, name: &str) -> Result<Option<FoundFile>> {
     for (suffix, codec) in SUFFIXES {
         let name = format!("{name}{suffix}");
         let path = directory.join(&name);

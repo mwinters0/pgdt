@@ -7067,7 +7067,8 @@ entry listed and its files missing or short: in the table of contents' order, bu
 (`scripts/test_directory_archive.py`, `test_i116_…`), none written under `--jobs`.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"Facts the design rests on"; [`decisions.md`](decisions.md), "D309".
+"Facts the design rests on"; [`decisions.md`](decisions.md), "D309", and "D313", a gzip file decoded as a gzip
+file's members.
 
 **Re-verify.**
 
@@ -7161,8 +7162,9 @@ earlier minor of a major may have neither.
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A directory is the files `pg_restore` would read"; [`decisions.md`](decisions.md), "D308", "D309", and "D312", a
-large object's file found by the same names.
+"A directory is the files `pg_restore` would read"; [`decisions.md`](decisions.md), "D308", "D309", "D312", a
+large object's file found by the same names, and "D313", each file decoded by the name found, `toc.dat` and a listing
+among them.
 
 **Re-verify.**
 
@@ -7334,7 +7336,7 @@ cut streams were not.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
 "What is cut short, and what is answered for the large objects"; [`decisions.md`](decisions.md), "D312", a file
-whole only where its `\.` ends it.
+whole only where its `\.` ends it, and "D313", a compressed one so too.
 
 **Re-verify.**
 

@@ -63,7 +63,7 @@ async fn the_decode_announced_is_the_widest_of_the_entries() {
         assert_eq!(announced(&file, &index).await, 0, "{flag_set}");
     }
     let (file, mut index) = opened("custom").await;
-    let least = |codec| EntrySource::decode_bytes(&file, codec, None);
+    let least = |codec| EntrySource::decode_bytes(codec, None);
     let (gzip, lz4) = (least(EntryCodec::Gzip).await, least(EntryCodec::Lz4).await);
     assert_ne!(gzip, lz4);
     assert_eq!(announced(&file, &index).await, gzip);
@@ -94,8 +94,9 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
     else {
         panic!("an archive written to a file states its places")
     };
-    let sized = EntrySource::decode_bytes(&file, EntryCodec::Zstd, Some((start, name))).await;
-    assert_ne!(sized, EntrySource::decode_bytes(&file, EntryCodec::Zstd, None).await);
+    let stream = EntrySource::new(Arc::clone(&file), start, name, None);
+    let sized = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
+    assert_ne!(sized, EntrySource::decode_bytes(EntryCodec::Zstd, None).await);
     assert_eq!(announced(&file, &index).await, sized);
 
     let path = archive_fixture(16, "edge_cases", "custom-zstd").0;
@@ -110,5 +111,20 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
     let file: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(piped.path()).unwrap());
     let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
     assert!(index.archive.as_ref().unwrap().unplaced());
+    assert_eq!(announced(&file, &index).await, sized);
+}
+
+/// **A directory's decode is sized by its first compressed file's own head**,
+/// as an archive's is by its first entry's, read from the file's first byte.
+#[tokio::test]
+async fn a_directory_announces_its_first_file_s_decode() {
+    let path = pgdt_fixtures::directory_fixture(16, "edge_cases", "directory-zstd");
+    let file: Arc<dyn ByteRangeSource> = Arc::new(pgdt_io::DirectorySource::open(&path).unwrap());
+    let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
+    let first = index.archive.as_ref().unwrap().entries.iter().find(|e| e.name.table.is_some());
+    let found = first.unwrap().file.as_ref().unwrap().found.clone().unwrap();
+    let own = EntryFileSource::open(Arc::clone(&file), &found).unwrap();
+    let sized = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&own)).await;
+    assert_ne!(sized, EntrySource::decode_bytes(EntryCodec::Zstd, None).await);
     assert_eq!(announced(&file, &index).await, sized);
 }

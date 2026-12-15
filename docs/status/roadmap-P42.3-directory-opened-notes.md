@@ -12,12 +12,6 @@ What the next slices inherit. The decisions are
 - **A missing file is `EntryData::Cut` with `EntryFile::found` `None`**; a short one is
   `Cut` with a name.
 
-## What is refused until a later slice
-
-- **A compressed `toc.dat`** (`ArchiveRefusal::ContentsCompressed`), 42.5's to decode.
-  `DirectoryFiles::contents` raises it, and the map's spans then count in its plaintext
-  while its stored size is the file's, and `directory::place` takes one number for both.
-
 ## What the spec does not say
 
 - **A cache says nothing of a directory with no `toc.dat`**: the open refuses it as no

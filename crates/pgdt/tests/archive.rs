@@ -10,7 +10,8 @@ use std::path::Path;
 use common::oracle::Oracle;
 use common::{lz4_frame, run, run_in, run_ok, stderr_of, stdout_of, zstd_frame};
 use pgdt_fixtures::{
-    archive_fixture, directory_fixture, edge_cases_fixture, sandboxed, sandboxed_directory,
+    archive_fixture, compressed_directory, decompressed_directory, directory_fixture,
+    edge_cases_fixture, sandboxed, sandboxed_directory,
 };
 
 mod common;
@@ -207,21 +208,28 @@ fn a_short_file_is_refused_by_name_and_said_by_info() {
     run_ok(&["query", "--source", spelled, "--table", "logs.events"]);
 }
 
-/// **A compressed file of rows is refused by name**, by a `parse` and by a
-/// `query`, which leave no file in it.
+/// **A directory's compressed files are read**, by a `parse` and by a `query`,
+/// which leave no file in it, the query printing what it does over the same
+/// files decompressed; and so is one compressed by hand, `toc.dat` and all,
+/// which `info` answers for before any parse.
 #[test]
-fn a_compressed_file_is_refused_by_name() {
+fn a_compressed_file_is_read() {
     let source = directory_fixture(16, "edge_cases", "directory");
     let (_dir, path) = sandboxed_directory(&source, "mydb.dir");
+    let (_plain_dir, plain) = decompressed_directory(&source, "plain.dir");
     let held = || std::fs::read_dir(&path).unwrap().count();
     let files = held();
     let spelled = format!("{}/", path.to_str().unwrap());
-    for args in [&["parse"][..], &["query", "--table", "public.widgets"]] {
-        let said = refused(&[args, &["--source", &spelled]].concat());
-        let named = said.contains("mydb.dir/: `") && said.contains(".dat.gz` in the archive's");
-        assert!(named && said.contains("is compressed, which is not read yet"), "{said}");
-    }
+    run_ok(&["parse", "--source", &spelled, "--jobs", "4"]);
+    let query = |source: &str| run_ok(&["query", "--source", source, "--table", "public.widgets"]);
+    assert_eq!(query(&spelled), query(plain.to_str().unwrap()));
     assert_eq!(held(), files);
+    let (_hand_dir, hand) = compressed_directory(&plain, "hand.dir", ".zst");
+    let hand = hand.to_str().unwrap();
+    let said = run_ok(&["info", "--source", hand]);
+    assert!(said.contains("archive: --format=directory, version "), "{said}");
+    assert!(said.contains(", zstd, "), "{said}");
+    assert_eq!(query(hand), query(plain.to_str().unwrap()));
 }
 
 /// What `args` is refused with, on stderr.

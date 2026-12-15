@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
+use pgdt_core::{EntryName, Error, Result};
 use pgdt_io::{ByteRangeSource, EntryCodec, EntryFileSource, EntrySource};
 use pgdt_model::{
     Archive, ArchiveEntry, ArchiveFormat, ArchiveMethod, BlockStart, DumpIndex, EntryData,
@@ -39,8 +39,9 @@ pub fn block_source(
 pub enum EntryRead {
     /// Its chunks, in the archive's one file.
     Framed(Arc<EntrySource>),
-    /// A file of its own, in a directory archive's.
-    File(Arc<EntryFileSource>),
+    /// A file of its own, in a directory archive's: an [`EntryFileSource`], or
+    /// an [`EntrySource`] decoding one.
+    File(Arc<dyn ByteRangeSource>),
 }
 
 impl EntryRead {
@@ -48,7 +49,7 @@ impl EntryRead {
     pub fn source(&self) -> Arc<dyn ByteRangeSource> {
         match self {
             Self::Framed(framed) => Arc::clone(framed) as _,
-            Self::File(file) => Arc::clone(file) as _,
+            Self::File(file) => Arc::clone(file),
         }
     }
 
@@ -66,8 +67,8 @@ impl EntryRead {
 /// `start` bytes into the archive `file` reads**: where the entry says, or a
 /// pass has walked to and not yet told the map ([`Frontier`]). A directory's
 /// entry is read through its own file, from its first byte, the place laid
-/// for it in the map being in no file (`docs/design/decisions.md`, "D309");
-/// one compressed is refused until such a file is decoded.
+/// for it in the map being in no file (`docs/design/decisions.md`, "D309"),
+/// and decoded from there where it is compressed ("D313").
 pub fn entry_source(
     file: &Arc<dyn ByteRangeSource>,
     archive: &Archive,
@@ -76,19 +77,27 @@ pub fn entry_source(
 ) -> Result<EntryRead> {
     let entry = &archive.entries[name.place as usize];
     if archive.format == ArchiveFormat::Custom {
-        let framed = EntrySource::new(Arc::clone(file), start, Arc::clone(name), codec(entry));
+        let codec = entry_codec(entry);
+        let framed = EntrySource::new(Arc::clone(file), start, Arc::clone(name), codec);
         return Ok(EntryRead::Framed(Arc::new(framed)));
     }
-    let found = entry.file.as_ref().and_then(|file| file.found.as_deref());
-    let found = found.expect("a placed entry's file was found");
-    if codec(entry).is_some() {
-        return Err(Error::ArchiveRefused(ArchiveRefusal::FileCompressed(found.to_owned())));
-    }
-    Ok(EntryRead::File(Arc::new(EntryFileSource::open(Arc::clone(file), found)?)))
+    let own: Arc<dyn ByteRangeSource> = Arc::new(entry_file(file, entry)?);
+    Ok(EntryRead::File(match entry_codec(entry) {
+        None => own,
+        Some(codec) => Arc::new(EntrySource::in_file(own, Arc::clone(name), codec)),
+    }))
 }
 
-/// What decodes `entry`'s data, where it is compressed.
-fn codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
+/// The file of the directory archive `file` reads holding `entry`'s data, a
+/// placed one's, opened.
+fn entry_file(file: &Arc<dyn ByteRangeSource>, entry: &ArchiveEntry) -> Result<EntryFileSource> {
+    let found = entry.file.as_ref().and_then(|file| file.found.as_deref());
+    EntryFileSource::open(Arc::clone(file), found.expect("a placed entry's file was found"))
+}
+
+/// What decodes `entry`'s data, where it is compressed: in a directory, how
+/// its file was found named (`docs/design/decisions.md`, "D308").
+pub fn entry_codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
     match entry.method? {
         ArchiveMethod::None => None,
         ArchiveMethod::Gzip => Some(EntryCodec::Gzip),
@@ -107,8 +116,6 @@ pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index
     let Some(archive) = index.archive.as_deref() else { return };
     let frontier = Frontier::of(index);
     let place = |entry: &ArchiveEntry| match entry.data {
-        // A directory's entry starts at no place in the file its source reads.
-        _ if archive.format == ArchiveFormat::Directory => None,
         EntryData::At(start) => Some(start),
         // The first one's data opens the stretch no pass has walked.
         EntryData::Unplaced => {
@@ -120,7 +127,7 @@ pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index
     // Each codec's first entry, and where it is.
     let mut firsts: Vec<(EntryCodec, &ArchiveEntry, Option<u64>)> = Vec::new();
     for entry in archive.entries.iter().filter(|entry| entry.name.table.is_some()) {
-        let Some(codec) = codec(entry) else { continue };
+        let Some(codec) = entry_codec(entry) else { continue };
         match firsts.iter_mut().find(|(met, ..)| *met == codec) {
             Some((_, _, Some(_))) => {}
             Some(first) => *first = (codec, entry, place(entry)),
@@ -129,8 +136,18 @@ pub(crate) async fn announce_entry_decode(file: &Arc<dyn ByteRangeSource>, index
     }
     let mut most = None;
     for (codec, entry, start) in firsts {
-        let first = start.map(|start| (start, Arc::clone(&entry.name)));
-        most = most.max(Some(EntrySource::decode_bytes(file, codec, first).await));
+        // Its stream, undecoded: a directory's own file from its first byte.
+        let stream: Option<Arc<dyn ByteRangeSource>> = match (start, archive.format) {
+            (None, _) => None,
+            (Some(_), ArchiveFormat::Directory) => {
+                entry_file(file, entry).ok().map(|own| Arc::new(own) as _)
+            }
+            (Some(start), ArchiveFormat::Custom) => {
+                let name = Arc::clone(&entry.name);
+                Some(Arc::new(EntrySource::new(Arc::clone(file), start, name, None)))
+            }
+        };
+        most = most.max(Some(EntrySource::decode_bytes(codec, stream.as_deref()).await));
     }
     if let Some(most) = most {
         file.hint_entry_decode(most);

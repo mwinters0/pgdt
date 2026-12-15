@@ -1,7 +1,8 @@
 //! One entry of a `--format=custom` archive, read as a file of its own: its
 //! chunks de-framed out of the archive's file ([`walk`]) and, where they are
 //! compressed, decoded ([`decode`]), into a plaintext whose offsets count from
-//! zero (`docs/design/decisions.md`, "D304", "D306").
+//! zero (`docs/design/decisions.md`, "D304", "D306"); or a directory's
+//! compressed file, decoded so from its first byte ("D313").
 
 use std::future::Future;
 use std::io::{Error as IoError, ErrorKind};
@@ -72,29 +73,41 @@ impl EntrySource {
         name: Arc<EntryName>,
         codec: Option<EntryCodec>,
     ) -> Self {
+        Self::over(file, Entry::at(start, name), codec)
+    }
+
+    /// **The entry `name` whose stream is the whole of what `file` reads**, a
+    /// directory's file compressed by `codec`, a gzip one a gzip file
+    /// (`docs/design/postgres-invariants.md`, I116): decoded as a custom
+    /// archive's entry is, and cut short where the file ends inside its stream
+    /// (`docs/design/decisions.md`, "D313").
+    pub fn in_file(
+        file: Arc<dyn ByteRangeSource>,
+        name: Arc<EntryName>,
+        codec: EntryCodec,
+    ) -> Self {
+        Self::over(file, Entry::file(name), Some(codec))
+    }
+
+    fn over(file: Arc<dyn ByteRangeSource>, entry: Entry, codec: Option<EntryCodec>) -> Self {
         let decode = codec.map(|codec| {
             let charged = file.default_worker_memory().map_or(0, WorkerMemory::decoder);
             Arc::new(Decode::new(codec, charged))
         });
         let (pool, seats) = (Arc::new(BufferPool::default()), Seats::default());
-        Self { file, entry: Arc::new(Entry::at(start, name)), decode, pool, seats }
+        Self { file, entry: Arc::new(entry), decode, pool, seats }
     }
 
     /// **What a reader of an archive's entries holds to decode one**, its
-    /// plaintext aside, `first` where one of them starts and which it is, as
-    /// [`Self::new`] takes it: what its file is told
-    /// ([`ByteRangeSource::hint_entry_decode`]) before a run is carved. Its
-    /// first bytes are read where `codec` sizes a decode by them, as zstd does
-    /// its window (`docs/design/decisions.md`, "D306"); one that does not read
-    /// is taken to ask the least, the read of its rows saying why.
-    pub async fn decode_bytes(
-        file: &Arc<dyn ByteRangeSource>,
-        codec: EntryCodec,
-        first: Option<(u64, Arc<EntryName>)>,
-    ) -> u64 {
-        let head = match (codec, first) {
-            (EntryCodec::Zstd, Some((start, name))) => {
-                let stream = Self::new(Arc::clone(file), start, name, None);
+    /// plaintext aside, `stream` the first of them under `codec` where it is
+    /// known, read from its stream's first byte undecoded: what its file is
+    /// told ([`ByteRangeSource::hint_entry_decode`]) before a run is carved.
+    /// Its first bytes are read where `codec` sizes a decode by them, as zstd
+    /// does its window (`docs/design/decisions.md`, "D306"); one that does not
+    /// read is taken to ask the least, the read of its rows saying why.
+    pub async fn decode_bytes(codec: EntryCodec, stream: Option<&dyn ByteRangeSource>) -> u64 {
+        let head = match (codec, stream) {
+            (EntryCodec::Zstd, Some(stream)) => {
                 stream.read_at_most(0, ZSTD_HEADER_MAX).await.unwrap_or_default()
             }
             (EntryCodec::Gzip | EntryCodec::Lz4 | EntryCodec::Zstd, _) => Bytes::new(),

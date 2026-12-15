@@ -1,9 +1,10 @@
 //! **A directory archive's files of rows read as its plain twin's blocks**
-//! (`docs/design/decisions.md`, "D309"): each through its own file, from its
-//! first byte, by as many readers as a plain block where none is compressed;
-//! a file missing or short condemning its own table alone, and a parse
-//! answering for the large objects' files without opening one. What a person
-//! does to an archive is done to a copy.
+//! (`docs/design/decisions.md`, "D309", "D313"): each through its own file,
+//! from its first byte, by as many readers as a plain block where none is
+//! compressed, and decoded by one where it is, however it came to be; a file
+//! missing or short condemning its own table alone, and a parse answering for
+//! the large objects' files without opening one. What a person does to an
+//! archive is done to a copy.
 
 use std::path::Path;
 
@@ -12,13 +13,13 @@ use pgdt_dump::cache::{CacheMode, Held, colocated_path};
 use pgdt_dump::internal::block_source;
 use pgdt_dump::{ReadOptions, check_tiling};
 use pgdt_fixtures::{
-    all_directories, arranged, decompressed_directory, directory_fixture, extracted_tar,
-    fixtures_root, sandboxed, sandboxed_directory,
+    all_directories, arranged, compressed_directory, decompressed_directory, directory_fixture,
+    extracted_tar, fixtures_root, sandboxed, sandboxed_directory,
 };
 use pgdt_io::{Origin, PartitionBoundaries, Recommendation};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
-use pgdt_model::{ArchiveEntry, DumpIndex, EntryData, PostgresInvalidValues};
+use pgdt_model::{ArchiveEntry, ArchiveMethod, DumpIndex, EntryData, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
 /// A parse of `path`, `jobs` readers allowed, each reading as `read` says,
@@ -55,74 +56,134 @@ fn found(entry: &ArchiveEntry) -> &str {
     entry.file.as_ref().unwrap().found.as_deref().unwrap()
 }
 
-/// **Every table of every directory reads as its plain twin's**, its files
-/// decompressed by hand, by one reader and by four over small chunks: each
+/// The blocks of `read` against those of `plain`, its plain twin's: each
 /// block's rows counted, censused, gathered and checked alike, its offsets
-/// counted from its file's first byte. Each is advised as a plain file is, the
-/// archive's readers recommended as a plain dump's.
+/// counted from its file's first byte. How many, and how many are runs.
+fn held_to_twin(read: &DumpIndex, plain: &DumpIndex, at: &str) -> (usize, usize) {
+    let (mut blocks, mut runs) = (0, 0);
+    assert_eq!(read.blocks().count(), plain.blocks().count(), "{at}");
+    for (read, plain) in read.blocks().zip(plain.blocks()) {
+        let at = format!("{at}: {}", read.header.qualified_name());
+        assert_eq!(read.syntax, plain.syntax, "{at}");
+        assert_eq!(read.header, plain.header, "{at}");
+        assert_eq!(read.partition_root, plain.partition_root, "{at}");
+        assert_eq!(read.record, plain.record, "{at}");
+        let (own, theirs) = (&read.address, &plain.address);
+        assert_eq!((own.header_offset, own.data_offset), (0, 0), "{at}");
+        let past = |offset: u64| offset - theirs.data_offset;
+        assert_eq!(own.terminator_offset, past(theirs.terminator_offset), "{at}");
+        assert_eq!(own.end_offset, past(theirs.end_offset), "{at}");
+        (blocks, runs) = (blocks + 1, runs + usize::from(read.syntax.is_insert()));
+    }
+    (blocks, runs)
+}
+
+/// **Every table of every directory reads as its plain twin's**, as `pg_dump`
+/// wrote it and its files decompressed by hand, by one reader and by four over
+/// small chunks ([`held_to_twin`]). A file under none is advised as a plain
+/// file is, the archive's readers recommended as a plain dump's where no file
+/// of rows is compressed; one compressed is one reader's, and makes the
+/// archive's one.
 #[tokio::test]
 async fn every_directory_s_rows_are_its_plain_twin_s() {
     let (mut blocks, mut runs) = (0, 0);
-    for (directory, _, twin) in all_directories() {
-        let (_dir, path) = decompressed_directory(&directory, "a.dir");
+    for ((directory, _, twin), decompressed) in all_directories()
+        .into_iter()
+        .flat_map(|fixture| [(fixture.clone(), false), (fixture, true)])
+    {
+        let (_dir, path) = match decompressed {
+            true => decompressed_directory(&directory, "a.dir"),
+            false => sandboxed_directory(&directory, "a.dir"),
+        };
         let (_plain_dir, plain) = sandboxed(&twin, "plain.sql");
         let plain = parsed(&plain).await.unwrap().index;
         for (jobs, read) in [(1, 1 << 20), (4, 1 << 10)] {
-            let at = format!("{}, {jobs} readers", directory.display());
+            let at =
+                format!("{}, decompressed {decompressed}, {jobs} readers", directory.display());
             std::fs::remove_file(colocated_path(&path)).ok();
             let read = ReadOptions::default().with_chunk_size(read);
             let run = parsed_at(&path, jobs, read).await.unwrap_or_else(|e| panic!("{at}: {e}"));
             assert_eq!(run.interrupted, None, "{at}");
             assert_eq!(run.index.unread().count(), 0, "{at}");
             assert_eq!(check_tiling(&run.index.spans, run.index.scanned_through), [], "{at}");
-            assert_eq!(run.index.blocks().count(), plain.blocks().count(), "{at}");
-            for (read, plain) in run.index.blocks().zip(plain.blocks()) {
-                let at = format!("{at}: {}", read.header.qualified_name());
-                assert_eq!(read.syntax, plain.syntax, "{at}");
-                assert_eq!(read.header, plain.header, "{at}");
-                assert_eq!(read.partition_root, plain.partition_root, "{at}");
-                assert_eq!(read.record, plain.record, "{at}");
-                let (own, theirs) = (&read.address, &plain.address);
-                assert_eq!((own.header_offset, own.data_offset), (0, 0), "{at}");
-                let past = |offset: u64| offset - theirs.data_offset;
-                assert_eq!(own.terminator_offset, past(theirs.terminator_offset), "{at}");
-                assert_eq!(own.end_offset, past(theirs.end_offset), "{at}");
-                (blocks, runs) = (blocks + 1, runs + usize::from(read.syntax.is_insert()));
-            }
+            let (read, inserts) = held_to_twin(&run.index, &plain, &at);
+            (blocks, runs) = (blocks + read, runs + inserts);
             let (mut saved, mut index) = (saved(&path).await, run.index);
             (saved.diagnostics, index.diagnostics) = (Vec::new(), Vec::new());
             assert!(saved == index, "{at}");
         }
-
-        let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
-        let ceiling = matches!(opened.source.default_workers(), Recommendation::Ceiling(_));
-        assert!(ceiling, "{}", directory.display());
-        let index = opened.contents.unwrap().index;
-        for block in index.unread() {
-            let own = block_source(&opened.source, index.archive.as_deref(), &block.start).unwrap();
-            let advice = own.partitions(0..own.extent().await.unwrap().exact().unwrap());
-            let anywhere = matches!(advice.boundaries(), PartitionBoundaries::Anywhere);
-            assert!(anywhere, "{}: {}", directory.display(), block.header.qualified_name());
-        }
+        let at = format!("{}, decompressed {decompressed}", directory.display());
+        advised(&path, &at).await;
     }
-    assert!(blocks > 1000 && runs > 50, "{blocks} blocks, {runs} of them runs");
+    assert!(blocks > 2000 && runs > 100, "{blocks} blocks, {runs} of them runs");
 }
 
-/// **A compressed file of rows is refused by name**, and makes the archive's
-/// readers one, an unstated count reading each file of it by one.
-#[tokio::test]
-async fn a_compressed_file_is_refused_by_name() {
-    let (_dir, path) =
-        sandboxed_directory(&directory_fixture(16, "edge_cases", "directory"), "a.dir");
-    let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
-    assert_eq!(opened.source.default_workers(), Recommendation::Workers(1));
-    let first = found(rows(&opened.contents.unwrap().index)[0]).to_owned();
-    match parsed(&path).await.map(drop) {
-        Err(Error::ArchiveRefused(ArchiveRefusal::FileCompressed(name))) => {
-            assert_eq!(name, first);
-        }
-        other => panic!("not refused so: {other:?}"),
+/// **What the directory at `path` advises**: a file of rows under none as a
+/// plain file is, one compressed one reader's; the archive's readers a plain
+/// dump's where none is compressed, else one.
+async fn advised(path: &Path, at: &str) {
+    let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
+    let index = opened.contents.unwrap().index;
+    let compressed = |entry: &ArchiveEntry| entry.method != Some(ArchiveMethod::None);
+    let any = rows(&index).into_iter().any(compressed);
+    match opened.source.default_workers() {
+        Recommendation::Ceiling(_) => assert!(!any, "{at}"),
+        Recommendation::Workers(one) => assert!(any && one == 1, "{at}"),
     }
+    let archive = index.archive.as_deref();
+    for block in index.unread() {
+        let at = format!("{at}: {}", block.header.qualified_name());
+        let name = block.start.entry.as_ref().unwrap();
+        let own = block_source(&opened.source, archive, &block.start).unwrap();
+        let advice = own.partitions(0..1 << 20);
+        match compressed(&archive.unwrap().entries[name.place as usize]) {
+            true => assert!(advice.is_one_readers(), "{at}"),
+            false => assert_eq!(*advice.boundaries(), PartitionBoundaries::Anywhere, "{at}"),
+        }
+    }
+}
+
+/// **A directory whose files are compressed by hand reads as `pg_dump`'s
+/// does**, `toc.dat` among them: each under gzip, lz4 or zstd, and each file
+/// under another of them or none, its rows read by one reader and by four.
+#[tokio::test]
+async fn a_directory_compressed_by_hand_reads_as_pg_dump_s() {
+    let mut read = 0;
+    for flag_set in ["directory-uncompressed", "directory-inserts"] {
+        let fixture = directory_fixture(16, "edge_cases", flag_set);
+        let (_whole_dir, whole) = decompressed_directory(&fixture, "a.dir");
+        let plain = parsed(&whole).await.unwrap().index;
+        let mut by = Vec::new();
+        for suffix in [".gz", ".lz4", ".zst"] {
+            by.push((suffix, compressed_directory(&whole, "a.dir", suffix)));
+        }
+        // Each file of rows under the next of the three and none.
+        let (_mixed_dir, mixed) = sandboxed_directory(&whole, "a.dir");
+        std::fs::remove_file(mixed.join("toc.dat")).unwrap();
+        std::fs::copy(by[0].1.1.join("toc.dat.gz"), mixed.join("toc.dat.gz")).unwrap();
+        for (nth, entry) in rows(&plain).into_iter().enumerate() {
+            let Some((suffix, (_, from))) = by.get(nth % 4) else { continue };
+            let name = found(entry);
+            std::fs::remove_file(mixed.join(name)).unwrap();
+            let named = format!("{name}{suffix}");
+            std::fs::copy(from.join(&named), mixed.join(&named)).unwrap();
+        }
+        let paths = by.iter().map(|(suffix, (_, path))| (*suffix, path.as_path()));
+        for (suffix, path) in paths.chain([("mixed", mixed.as_path())]) {
+            for (jobs, chunk) in [(1, 1 << 20), (4, 1 << 10)] {
+                let at = format!("{flag_set}, {suffix}, {jobs} readers");
+                std::fs::remove_file(colocated_path(path)).ok();
+                let options = ReadOptions::default().with_chunk_size(chunk);
+                let run =
+                    parsed_at(path, jobs, options).await.unwrap_or_else(|e| panic!("{at}: {e}"));
+                assert_eq!(run.index.unread().count(), 0, "{at}");
+                held_to_twin(&run.index, &plain, &at);
+                read += 1;
+            }
+            advised(path, &format!("{flag_set}, {suffix}")).await;
+        }
+    }
+    assert_eq!(read, 16);
 }
 
 /// What is done to the file of a table to leave it not whole.
@@ -217,6 +278,56 @@ async fn a_file_not_whole_condemns_its_own_table_alone() {
     assert!(refusals > 40, "{refusals}");
 }
 
+/// **A compressed file not whole condemns its own table alone, as one under
+/// none does**: cut on a row's end and compressed again, which its stream
+/// cannot say (I121), its stream cut short, or emptied.
+#[tokio::test]
+async fn a_compressed_file_not_whole_condemns_its_own_table_alone() {
+    let fixture = directory_fixture(16, "edge_cases", "directory-uncompressed");
+    let (_whole_dir, whole) = decompressed_directory(&fixture, "a.dir");
+    let tables = parsed(&whole).await.unwrap().index;
+    std::fs::remove_file(colocated_path(&whole)).unwrap();
+    let entries = rows(&tables);
+    let mut refusals = 0;
+    for suffix in [".gz", ".lz4", ".zst"] {
+        for entry in &entries {
+            let bare = found(entry);
+            let name = format!("{bare}{suffix}");
+            for damage in ["cut on a row and compressed", "its stream cut", "emptied"] {
+                let at = format!("{name}, {damage}");
+                let (_dir, path) = if damage == "cut on a row and compressed" {
+                    let (_cut_dir, cut) = sandboxed_directory(&whole, "a.dir");
+                    let bytes = std::fs::read(cut.join(bare)).unwrap();
+                    std::fs::write(cut.join(bare), Damage::CutOnARow.of(&bytes).unwrap()).unwrap();
+                    compressed_directory(&cut, "a.dir", suffix)
+                } else {
+                    let (dir, path) = compressed_directory(&whole, "a.dir", suffix);
+                    let bytes = std::fs::read(path.join(&name)).unwrap();
+                    let left = if damage == "emptied" { 0 } else { bytes.len() / 2 };
+                    std::fs::write(path.join(&name), &bytes[..left]).unwrap();
+                    (dir, path)
+                };
+                match parsed(&path).await.map(drop) {
+                    Err(Error::ArchiveRefused(ArchiveRefusal::FileNotWhole {
+                        entry: of,
+                        file,
+                        how,
+                    })) => {
+                        assert_eq!(
+                            (&of, file.as_str(), how),
+                            (&entry.name, &*name, NotWhole::Short)
+                        );
+                    }
+                    other => panic!("{at}: not refused so: {other:?}"),
+                }
+                assert_eq!(saved(&path).await.blocks().count(), entries.len() - 1, "{at}");
+                refusals += 1;
+            }
+        }
+    }
+    assert!(refusals > 40, "{refusals}");
+}
+
 /// **A parse answers for the large objects by their files being there, and
 /// opens none**: a listing naming an object with no file leaves its entry not
 /// whole, every table read; one whose object is there under a suffix, or cut
@@ -255,9 +366,25 @@ async fn the_large_objects_are_answered_for_by_their_files() {
             }
             other => panic!("{version}: not refused so: {other:?}"),
         }
-        let saved = saved(&path).await;
-        assert_eq!(saved.blocks().count(), tables, "{version}");
-        assert!(saved.archive.as_ref().unwrap().cut().is_some(), "{version}");
+        let left = saved(&path).await;
+        assert_eq!(left.blocks().count(), tables, "{version}");
+        assert!(left.archive.as_ref().unwrap().cut().is_some(), "{version}");
+
+        // Every file compressed by hand, the listing among them, and then one
+        // object gone.
+        for suffix in [".gz", ".lz4", ".zst"] {
+            let (_dir, path) = compressed_directory(&whole, "a.dir", suffix);
+            parsed(&path).await.unwrap_or_else(|e| panic!("{version}, {suffix}: {e}"));
+            assert_eq!(saved(&path).await.blocks().count(), tables, "{version}");
+            std::fs::remove_file(colocated_path(&path)).unwrap();
+            std::fs::remove_file(path.join(format!("{object}{suffix}"))).unwrap();
+            match parsed(&path).await.map(drop) {
+                Err(Error::ArchiveRefused(ArchiveRefusal::FileNotWhole { how, .. })) => {
+                    assert_eq!(how, NotWhole::ObjectMissing, "{version}, {suffix}");
+                }
+                other => panic!("{version}, {suffix}: not refused so: {other:?}"),
+            }
+        }
 
         // There under a suffix, short, or empty: nothing is opened.
         let suffixed = |path: &Path| {

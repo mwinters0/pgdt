@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
-use pgdt_dump::internal::{Frontier, mark_cut};
+use pgdt_dump::internal::{Frontier, entry_codec, mark_cut};
 use pgdt_io::{entry_end, large_objects_end};
-use pgdt_model::{ArchiveEntry, ArchiveFormat, ArchiveMethod, DumpIndex, EntryData};
+use pgdt_model::{ArchiveEntry, ArchiveFormat, DumpIndex, EntryData};
 
 use crate::context::PassContext;
 use crate::forward::SaveThrottle;
@@ -205,10 +205,8 @@ impl Places {
         for entry in listings {
             let listing = entry.file.as_ref().and_then(|file| file.found.clone());
             let listing = listing.expect("a placed entry's file was found");
-            if entry.method != Some(ArchiveMethod::None) {
-                return Err(Error::ArchiveRefused(ArchiveRefusal::FileCompressed(listing)));
-            }
-            if files.object_missing(listing, entry.name.dump_id).await?.is_some() {
+            let (dump_id, codec) = (entry.name.dump_id, entry_codec(entry));
+            if files.object_missing(listing, dump_id, codec).await?.is_some() {
                 missing.push(Arc::clone(&entry.name));
             }
         }

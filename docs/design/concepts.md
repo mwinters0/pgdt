@@ -51,12 +51,13 @@ the compressed file pulled or fetched, the remote object
   Recognition reads past a file's leading skippable frames to the magic
   behind them. Beside them are a directory archive's source, finding its files
   and the files its listings of large objects name, and reading `toc.dat`
-  (D309, D312), an entry's file read as a plain file is, the archive answering
-  for what it is (D311), and an arm over another source: an archive's
-  entry, its plaintext walked out of the file's chunks, as the byte an entry
-  ends at is (D307), and, where they are
-  compressed, decoded by one forward pass of the codec's leaf crate, over a
-  trait each codec's adapter implements (D306).
+  (D309, D312), either decoded in order where it is compressed (D313), an
+  entry's file read as a plain file is, the archive answering for what it is
+  (D311), and an arm over another source: an archive's entry, its plaintext
+  walked out of the file's chunks, as the byte an entry ends at is (D307), or a
+  directory's compressed file whole, and, where they are compressed, decoded by
+  one forward pass of the codec's leaf crate, over a trait each codec's adapter
+  implements (D306, D313).
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
   `speculate/`, `find.rs`, `native/`, `chunk.rs`, `unit.rs`, `bgzf.rs`,
   `engine.rs`, `member.rs`, `framing.rs`, `check.rs`, `zlib.rs`, `error.rs`:
@@ -354,7 +355,7 @@ de-framed by an arm of the read contract, under "The byte sources" with the rest
 the table of contents above it, and how it is compressed, which picks the codec
 whose adapter decodes it there (D306); so is a directory's source, which finds the
 files that parser names (D309), and the source an entry's file is read through (D311); a gzip entry's zlib stream is decoded by
-`pgdt-gzip-seek` as a gzip member is (D305).
+`pgdt-gzip-seek` as a gzip member is (D305), and a directory's gzip file as a gzip file (D313).
 
 ## The mapping pass
 
