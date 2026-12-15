@@ -246,13 +246,14 @@ for bytes nothing reads. Code: `backfill/places.rs`, `backfill/unread.rs`, `Dire
 
 ### D313 A directory's compressed file is decoded as an entry is, its stream the whole file, and ending inside it is a cut
 `EntrySource::in_file` decodes an entry's file by its suffix's codec from its first byte, by one reader, as D306 does
-a custom archive's chunks, a gzip one a gzip file (I116); the file ending inside the stream is `EntryCut`, a short file
-(D312), and bytes past it are damage. `toc.dat` and a listing found compressed are decoded in order, the first whole at
-the open, its plaintext what the map tiles. Why: `pg_restore` reads a file by the name found, and `gzip mydb.dir/*`
-compresses all three (I118). Rejected: a decoder beside `EntrySource`'s for the same codecs; a truncated stream as
-damage, a `pg_dump` stopped mid-file then refusing the parse. Reopens: P50. Code: `Entry::file`,
-`source/directory/decoded.rs`, `entry_source`. Evidence: `a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does`,
-`a_directory_compressed_by_hand_reads_as_pg_dump_s`.
+a custom archive's chunks, a gzip one a gzip file (I116); the file ending inside the stream, if only in its trailer, is
+`EntryCut`, a short file (D312), and bytes past it are damage. `toc.dat` and a listing found compressed are decoded in
+order, the first whole at the open, its plaintext what the map tiles. Why: `pg_restore` reads a file by the name found,
+and `gzip mydb.dir/*` compresses all three (I118); a cut lz4 or zstd file loses rows silently (I121). Rejected: a
+decoder beside `EntrySource`'s; a cut stream as damage, as `pg_restore` stops under gzip, a `pg_dump` stopped mid-file
+then refusing the parse; a file whose `\.` decoded taken as whole, its codec's checks unmet (D306). Reopens: P50. Code:
+`Entry::file`, `source/directory/decoded.rs`, `entry_source`. Evidence:
+`a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does`, `a_directory_compressed_by_hand_reads_as_pg_dump_s`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write
 `Block` holds how its rows are written (`syntax`), what it holds rows of (`header`, `partition_root`), where it is

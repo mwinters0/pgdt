@@ -7324,15 +7324,22 @@ and the server's `COPY` from a client ends with the data as well as at `\.`. So 
 uncompressed file cut on a row's end restores the rows before the cut and exits 0, with no
 message, as one compressed again after such a cut does, and one of `INSERT` statements cut
 on a statement's end. The `\.` line of I108, or under `--inserts` its two newlines, not
-being there is all that says so. A compressed file cut inside its stream fails.
+being there is all that says so. A file cut inside its compressed stream is not alike
+across codecs: under gzip it fails and the restore stops there, no later table restored,
+even where only the stream's trailer is gone; under lz4 or zstd it restores what decoded
+before the cut and exits 0, with no message, as an uncompressed one does, unless the cut
+leaves a part of a row, which fails its table's `COPY` alone.
 
 **Proof.** `pg_backup_directory.c`, `_PrintFileData`, whose loop ends where a read answers
 nothing; `pg_backup_archiver.c`, `restore_toc_entry`, whose `EndDBCopyMode` sends
-`PQputCopyEnd` after it.
+`PQputCopyEnd` after it. Under gzip, `gzclose` reports the stream unfinished and
+`_PrintFileData` exits on it (`could not close data file`); `compress_lz4.c`'s
+`LZ4Stream_read_internal` and `compress_zstd.c`'s `Zstd_read_internal` stop at the file's
+end and ask nothing of the stream there.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
-(source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run. lz4's and zstd's
-cut streams were not.
+(source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run, lz4's and zstd's cut
+streams at 16.16, 17.12 and 18.7.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
 "What is cut short, and what is answered for the large objects"; [`decisions.md`](decisions.md), "D312", a file
@@ -7356,8 +7363,16 @@ pg_dump -Fd -Z0 -f rows; pg_dump -Fd -Z0 --inserts -f inserts; pg_dump -Fd -f ag
 for d in rows inserts; do f=$(ls $d/[0-9]*.dat); head -n 100 $f >y; cp y $f; restore $d; done
 f=$(ls again/[0-9]*.gz); gunzip -c $f | head -n 100 | gzip >y; cp y $f; restore again
 truncate -s -20 $(ls inside/[0-9]*.gz); restore inside
+[ "${PG_MAJOR:-13}" -ge 16 ] && for z in gzip lz4 zstd; do
+  pg_dump -Fd -Z $z -f end_$z; truncate -s -4 $(ls end_$z/[0-9]*.*); restore end_$z
+  pg_dump -Fd -Z $z -f half_$z; f=$(ls half_$z/[0-9]*.*); truncate -s $(($(stat -c %s $f) / 2)) $f; restore half_$z
+done
 IN
 done
 ```
 
 It prints `0 100` for the first three at every major and `1 0` with an error for `inside`.
+From v16, both gzip ones print `1 0`, `could not close data file`; the four under lz4 and
+zstd `0` and fewer rows than 2000, none where the cut leaves no block whole, with no error.
+A cut leaving part of a row instead prints `1 0` and its `COPY`'s failure: 20,000 rows of
+`a` cut halfway under lz4 do.

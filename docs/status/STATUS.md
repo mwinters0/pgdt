@@ -131,16 +131,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A directory's compressed file ending inside its stream is cut short, not
-  damaged** (42.5, [`../design/decisions.md`](../design/decisions.md), "D313").
-  The spec says a file of rows is whole where its `\.` ends it, and is silent on a
-  stream cut short, which I121 says `pg_restore` fails on. The call: such a file
-  is `NotWhole::Short`, condemning its own table alone, a `parse` reading every
-  other first — even where its rows and `\.` all decode and only the trailer is
-  gone — while bytes past the stream, or a stream that is no codec's, are
-  `EntryUndecodable`, refusing at once. Why: a `pg_dump` stopped mid-file under
-  `--jobs` leaves exactly this, and D312 already makes a short file its table's
-  alone. Reconsidering — treating it as damage — moves one arm in
-  `source/entry/decode.rs` (`Decoding::step`) and the expectation of
-  `a_compressed_file_not_whole_condemns_its_own_table_alone`.

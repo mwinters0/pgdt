@@ -25,7 +25,8 @@ What the next slices inherit. The decision is
 
 - **A file ending inside its compressed stream is cut short** (`NotWhole::Short`), its
   table alone condemned, even where its rows and `\.` decode whole and only the trailer
-  is gone. It is under STATUS's "Decisions worth another look".
+  is gone (D313). `Short`'s message then says the file ends before its rows do, which is
+  false; `M397` rewords it.
 - **`pg_restore` reads two `.gz` files pgdt refuses as damaged**: one with bytes after its
   gzip stream, and one that is no gzip at all (`KD243`).
 - **`pgdt info --map` names a compressed `toc.dat`'s spans `toc.dat`**, at offsets in its
