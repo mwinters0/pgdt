@@ -1,17 +1,25 @@
 # P54.2 — The cache's figure: notes
 
-What the next slices inherit. The instrument is landed as `cache-written`
-(`scripts/measurement/figures/cache_written.py`) and **its readings remain**, taken from a
-commit holding it:
+What the next slices inherit. The figure is `cache-written`
+([`../design/measurements.md`](../design/measurements.md), "What a cache holds, and what a parse
+writes to make it"), taken before any reader it reads moved, and every later slice's before: a
+sitting of minutes, borrowing nothing (`runs/measure-20261216T091055/`).
 
-```sh
-cd scripts && uv run measure.py --figure cache-written
-```
+## What it says to the slices after
 
-A sitting of minutes, its inputs generated and kept in the harness's cache, borrowing nothing. Taking
-it moves the entry from `register.UNTAKEN` to `FIGURES`, with its section and marker in
-[`../design/measurements.md`](../design/measurements.md) and `test_cache_written.py`'s
-`test_it_is_built_and_borrows_nothing` following, and ticks the box.
+- **A total follows how many saves fell due**, which differs between traces of one build, so 54.4's
+  and 54.6's gain is read off the per-trace lines, the saves' bytes over their count, not off the
+  multiple over the cache.
+- **What windows do not account for is 6 MB, one size under every codec**: the map and its
+  statistics, which every save copies too. 54.4 and 54.6 leave that copying as it is and 54.7 ends
+  it, so over gzip, whose windows are the smaller part, most of the copying stands until then.
+- **54.8's default is likely not 10%.** The spec takes 10% where a default zstd dump's windows, each
+  compressed alone at level 1, are at or under about 8% of the dump, and this file's come to 8.6% by
+  hand (`runs/p54.2-window-sizes/`, the 2 MiB ahead of every 24 MiB of its plaintext, `zstd -1`; no
+  figure, 54.4's windows not existing yet). Arithmetic says the same of any such dump: the windows
+  are a twelfth of the plaintext (D286), 8.3%, so they come under that share of the dump only where
+  2 MiB alone at level 1 packs tighter than the whole does at level 3. The reading after 54.4 settles
+  it, and the maintainer the number.
 
 ## What is there to build on
 
@@ -28,9 +36,8 @@ it moves the entry from `register.UNTAKEN` to `FIGURES`, with its section and ma
   save makes partway never show.
 - **The repeat query's cost is the units it decodes.** Eight rows about eight of a default zstd
   frame's units apart, so 54.8's wider units show in it until several times as wide; a query of
-  the same cache whose statistics rule out every group is a small part of it. The trial
-  (`runs/p54.2-trial/`: `trace.log`, `query.log`, and `measure-reps1/`, the whole figure at one rep; no
-  figure, taken from an uncommitted tree) is where it was checked. 54.8's shares want the parse's flag on
+  the same cache whose statistics rule out every group is a small part of it
+  (`runs/p54.2-trial/query.log`). 54.8's shares want the parse's flag on
   `shapes.CACHE_PARSE`, which the trace and the query's builder both run.
 
 ## Negative results

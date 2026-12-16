@@ -89,11 +89,9 @@ class CacheWritten(unittest.TestCase):
 
     N = 6
 
-    def test_it_is_built_and_borrows_nothing(self):
-        # Waiting on a commit to name (`register.UNTAKEN`); taken, it moves
-        # to `FIGURES`.
-        fig = register.SELECTABLE_BY_ID[cw.FIGURE]
-        self.assertIn(fig, register.UNTAKEN)
+    def test_it_is_taken_and_borrows_nothing(self):
+        fig = register.FIGURES_BY_ID[cw.FIGURE]
+        self.assertNotIn(fig, register.UNTAKEN)
         self.assertEqual((fig.shares, fig.subtracts, fig.memory), ((), (), None))
         self.assertEqual(fig.warm_inputs, tuple(name for name, _ in inputs.SPLIT_INPUTS))
         cfg = config.Config()
@@ -105,7 +103,7 @@ class CacheWritten(unittest.TestCase):
         self.assertIs(runners.RUNS[cw.FIGURE], cw.run_cache_written)
 
     def test_what_can_move_it_is_declared(self):
-        fig = register.SELECTABLE_BY_ID[cw.FIGURE]
+        fig = register.FIGURES_BY_ID[cw.FIGURE]
         for path in (
             *register.GZIP_READ,
             *register.FRAME_READ,
