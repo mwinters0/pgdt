@@ -105,3 +105,17 @@ the framed bytes it reads through, `FRAMED_READ` at most.
 is, never committed. "Resident stays inside the charge" needs the charge whole first.
 
 **Origin.** The archive formats' wrap, 2026-12-13. *Contingent on* both files.
+
+---
+
+## The grilling's own notes are on the maintainer's machine
+
+**Fact.** `runs/p50-grill-probe/CHECKPOINT.md`, ignored by git and on that machine alone, holds what this phase's
+grilling left when P54 was split from it: what is left of its tree, the probes by hand it rests on, their scripts and
+output beside it (first parses by level and codec, koji's custom archive, a text crossing cache domains, windows
+compressed), and the code facts read for it, each to be read against the code again.
+
+**Why P50 cares.** Its grilling goes on from that file once P54 wraps, and deletes it when it ends.
+
+**Origin.** P50's grilling, 2026-12-16. *Contingent on* the file being there: without it, the spec and this inbox are
+the record.
