@@ -40,6 +40,7 @@ REFUSED = [
     "ls; target/release/pgdt parse",
     "ls\ntarget/release/pgdt parse",
     "setsid -f nohup target/release/pgdt parse > runs/x.log 2>&1 &",
+    "for j in 1 2; do target/release/pgdt parse --jobs $j; done",
 ]
 
 ALLOWED = [
@@ -64,6 +65,39 @@ ALLOWED = [
 ]
 
 
+UNNAMED = [
+    # The command a round waited six hours on.
+    "D=/tmp/s/blank; mkdir -p $D; cp pgdt $D/old; rm $D/*.pgdt $D/old",
+    'rm -f "$S/t1.log"',
+    "rm -rf ${D}/x",
+    "rm /tmp/s/*.pgdt",
+    "rm /tmp/s/leg-?.log",
+    "rm /tmp/s/leg-[12].log",
+    "rm $(ls /tmp/s)",
+    "rm /tmp/s/a $(ls /tmp/s)",
+    "rm `cat list`",
+    'for f in a b; do rm "$f"; done',
+    "if true; then rm -r $D; fi",
+    "sudo rm -r $D",
+    "/usr/bin/rm $D/x",
+    "rmdir $D/*",
+    "bash -c 'rm $D/x'",
+]
+
+NAMED = [
+    "rm /tmp/s/a /tmp/s/b",
+    "rm -rf /tmp/s/blank",
+    "D=/tmp/s; ls $D/*.log; rm /tmp/s/a.log",
+    "rm /tmp/s/a && echo $HOME",
+    "sudo nerdctl run --rm img rm -rf $D",
+    "sudo nerdctl rm $C",
+    "git rm 'docs/*.md'",
+    'git commit -m "rm $D/*"',
+    "rg 'rm $D' scripts/",
+    "cat <<'EOF' > runs/x.sh\nrm $D/*\nEOF",
+]
+
+
 class Uncontained(unittest.TestCase):
     def test_each_reading_outside_a_container_is_refused(self):
         for command in REFUSED:
@@ -82,6 +116,18 @@ class Uncontained(unittest.TestCase):
         )
 
 
+class UnnamedRemoval(unittest.TestCase):
+    def test_each_rm_of_an_unwritten_path_is_refused(self):
+        for command in UNNAMED:
+            with self.subTest(command=command):
+                self.assertIsNotNone(contained.unnamed_removal(command))
+
+    def test_each_rm_of_written_paths_and_each_look_alike_is_let_through(self):
+        for command in NAMED:
+            with self.subTest(command=command):
+                self.assertIsNone(contained.unnamed_removal(command))
+
+
 class Hook(unittest.TestCase):
     def event(self, command: str, tool: str = "Bash") -> str:
         return json.dumps({"tool_name": tool, "tool_input": {"command": command}})
@@ -92,6 +138,12 @@ class Hook(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("scripts/contained.py", err.getvalue())
         self.assertIn("perf record -- ls", err.getvalue())
+
+    def test_a_refused_removal_exits_2_and_says_to_write_the_path(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = contained.hook(self.event("rm $D/*.pgdt"))
+        self.assertEqual(code, 2)
+        self.assertIn("Write each path out in full", err.getvalue())
 
     def test_anything_else_exits_0(self):
         self.assertEqual(contained.hook(self.event("ls")), 0)

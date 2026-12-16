@@ -25,7 +25,10 @@ the host may need a newer glibc than the image's; build it in the image
 handing it a Bash command, which it refuses when the command runs a built
 binary, `cargo run`, `cargo bench` or a profiler outside a container
 (`uncontained`). The printed recipes are held to the same classifier in
-`scripts/measurement/recipes/test_recipes.py`.
+`scripts/measurement/recipes/test_recipes.py`. It refuses too an `rm` or
+`rmdir` naming what it removes by a variable, a substitution or a glob (`unnamed_removal`):
+Claude Code holds some of those for a person's approval even where its
+permissions are bypassed, and an unattended session would wait on one for good.
 
 Usage:
 
@@ -230,6 +233,9 @@ WRAPPERS: dict[str, frozenset[str]] = {
 #: duration, `taskset`'s mask.
 _POSITIONAL = {"timeout": 1, "taskset": 1}
 
+#: Words of the shell's grammar a simple command may follow in its segment.
+KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "{", "!"})
+
 #: Shells whose `-c` string is itself checked.
 SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
 
@@ -283,18 +289,19 @@ def segments(command: str) -> list[list[str]]:
             redirect = True
         elif redirect:
             redirect = False
-        elif word not in ("", "$"):
+        elif word:
             out[-1].append(word)
     return [seg for seg in out if seg]
 
 
 def _program(words: list[str]) -> list[str]:
-    """`words` from the program a wrapper or an assignment leaves running."""
+    """`words` from the program a keyword, a wrapper or an assignment leaves
+    running."""
     i = 0
     while i < len(words):
         word = words[i]
         name = os.path.basename(word)
-        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
+        if word in KEYWORDS or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
             i += 1
         elif name in WRAPPERS:
             takes = WRAPPERS[name]
@@ -317,31 +324,38 @@ def _built(program: str) -> bool:
     return "/" in program and any(d in parts[:-1] for d in BUILT_DIRS)
 
 
+def _simple_commands(command: str) -> Iterable[tuple[list[str], list[str]]]:
+    """Each simple command in `command` and in a shell's `-c` string, as its
+    segment and as the words from its program on, a container runtime's left
+    out. A command that does not parse has none: the hook is a guard, not a
+    shell."""
+    try:
+        found = segments(command)
+    except ValueError:
+        return
+    for seg in found:
+        words = _program(seg)
+        if not words:
+            continue
+        name = os.path.basename(words[0])
+        if name in CONTAINERS:
+            continue
+        if name in SHELLS and "-c" in words[1:-1]:
+            yield from _simple_commands(words[words.index("-c") + 1])
+            continue
+        yield seg, words
+
+
 def uncontained(command: str) -> str | None:
     """The simple command in `command` that runs a reading outside a
     container, as text, or `None`.
 
     A reading is a built binary run (bar `--version` and `--help`), `cargo
     run` or `cargo bench`, or an instrument running a program; a segment
-    whose program is a container runtime is contained. A command that does not
-    parse is let through: the hook is a guard, not a shell."""
-    try:
-        found = segments(command)
-    except ValueError:
-        return None
-    for seg in found:
-        words = _program(seg)
-        if not words:
-            continue
+    whose program is a container runtime is contained."""
+    for seg, words in _simple_commands(command):
         name = os.path.basename(words[0])
         args = words[1:]
-        if name in CONTAINERS:
-            continue
-        if name in SHELLS and "-c" in args[:-1]:
-            inner = uncontained(args[args.index("-c") + 1])
-            if inner is not None:
-                return inner
-            continue
         refused = (
             (_built(words[0]) and not (args and set(args) <= SELF_REPORTS))
             or (name == "cargo" and next((a for a in args if not a.startswith("+")), "") in ("run", "bench", "r"))
@@ -349,6 +363,17 @@ def uncontained(command: str) -> str | None:
             or (name == "perf" and next((a for a in args if not a.startswith("-")), "") in PERF_RUNNING)
         )
         if refused:
+            return shlex.join(seg)
+    return None
+
+
+def unnamed_removal(command: str) -> str | None:
+    """The `rm` or `rmdir` in `command` that names what it removes by a
+    variable, a substitution or a glob, as text, or `None`. Quoting is gone by here, so a
+    quoted `*` is refused as a bare one is."""
+    for seg, words in _simple_commands(command):
+        removes = os.path.basename(words[0]) in ("rm", "rmdir")
+        if removes and any(c in word for word in words[1:] for c in "$`*?["):
             return shlex.join(seg)
     return None
 
@@ -362,9 +387,17 @@ REFUSAL = (
 )
 
 
+REMOVAL_REFUSAL = (
+    "Refused: `{segment}` names what it removes by a variable, a substitution or a glob, "
+    "which can stop this session until a person approves it. Write each path out in full, "
+    "with no variable and no wildcard: `rm /full/path/a /full/path/b`, or `rm -r` of a "
+    "directory you made, by its full path. Nothing in the command was run."
+)
+
+
 def hook(stdin: str) -> int:
-    """A `PreToolUse` event: 2, the refusal on stderr, for an uncontained
-    Bash command; 0 otherwise."""
+    """A `PreToolUse` event: 2, the refusal on stderr, for a Bash command
+    that is uncontained or removes what it does not name; 0 otherwise."""
     try:
         event = json.loads(stdin)
     except json.JSONDecodeError:
@@ -372,11 +405,12 @@ def hook(stdin: str) -> int:
     if event.get("tool_name") != "Bash":
         return 0
     command = (event.get("tool_input") or {}).get("command") or ""
-    segment = uncontained(command)
-    if segment is None:
-        return 0
-    print(REFUSAL.format(segment=segment), file=sys.stderr)
-    return 2
+    for find, refusal in ((uncontained, REFUSAL), (unnamed_removal, REMOVAL_REFUSAL)):
+        segment = find(command)
+        if segment is not None:
+            print(refusal.format(segment=segment), file=sys.stderr)
+            return 2
+    return 0
 
 
 def main(args: Sequence[str] | None = None) -> int:
