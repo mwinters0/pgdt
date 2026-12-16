@@ -2,7 +2,7 @@
 source: crates/pgdt/tests/help_text.rs
 expression: "help_page(&[\"-h\"])"
 ---
-Query pg_dump files, plain or --format=custom, without loading them into memory
+Query pg_dump files, in any of its formats, without loading them into memory
 
 Usage: pgdt <COMMAND>
 
@@ -17,8 +17,8 @@ Commands:
   info   Report what a dump's cache holds. **`info` never scans** — it reads the cache `pgdt parse`
          wrote and errors if there is not one, rather than starting an hours-long scan on your
          behalf. A cache from an unfinished scan is reported for as far as it got, with the coverage
-         stated at the top. A `--format=custom` archive needs no cache: its own table of contents
-         answers, but for row counts
+         stated at the top. An archive (`--format=custom`, `directory` or `tar`) needs no cache
+         unless it is compressed whole: its own table of contents answers, but for row counts
   query  Stream a table's rows, optionally projected to named columns and filtered by a boolean
          expression over single-column predicates
   sql    A SQL shell over dumps `pgdt parse` has cached: DataFusion's own CLI, with each `--source`

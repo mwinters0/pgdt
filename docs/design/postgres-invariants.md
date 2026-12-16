@@ -7222,11 +7222,13 @@ size is eleven octal digits and a space, or from 8 GiB a byte of 0x80 and eleven
 **Proof.** `pg_backup_tar.c`, `_CloseArchive`, `_tarAddFile`, `_tarWriteHeader`;
 `src/port/tar.c`, `tarCreateHeader`, `print_tar_number`.
 
-**Scope limit.** No fixture's member reaches 8 GiB: base 256 is read in the source alone.
+**Scope limit.** No fixture's member reaches 8 GiB. Base 256 is observed at 16.15 alone, in
+the koji replica's tar, and read in the source at every other major.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); every tar of 13 to 18 under `fixtures/`
-(`scripts/test_directory_archive.py`, `test_i119_…`).
+(`scripts/test_directory_archive.py`, `test_i119_…`); the koji replica's, by `pg_dump`
+16.15, whose `4390.dat` states its 13,309,853,973 bytes as `80 00 00 00 00 00 00 03 19 54 41 15`.
 
 **Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
 "A tar is an archive that states no place"; [`decisions.md`](decisions.md), "D314", a member found by its header and

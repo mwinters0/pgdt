@@ -164,11 +164,11 @@ formats until we reach v1.0.**
     - `pg_dump` formats
         - [x] plain, including `pg_dumpall` / multi-database dumps
         - [x] plain with `--inserts` / `--column-inserts` (rows as `INSERT` statements)
-        - [ ] directory
-        - [ ] tar
+        - [x] directory, as a local directory
+        - [x] tar, as a local file, compressed or not, e.g. `pg_dump -Ft | zstd`
             - [ ] A directory dump packed with `tar`, e.g. `tar czf mydb.tar.gz mydb.dir/`.  (See: KD241)
-        - [x] custom, as a local file (see: [`--format=custom`
-        archives](docs/manual/dump-inspection.md#--formatcustom-archives))
+        - [x] custom, as a local file (see:
+        [archives](docs/manual/dump-inspection.md#archives---formatcustom-directory-and-tar))
             - [ ] Parallel reads within an archive, and repeat queries that skip to their rows
     - `psql` COPY formats
         - [ ] CSV

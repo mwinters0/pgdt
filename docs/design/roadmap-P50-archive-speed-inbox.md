@@ -60,6 +60,24 @@ and what a save rewrites is then the whole archive's windows.
 
 ---
 
+## Over a large zstd file, a save is the copy of its windows
+
+**Fact.** koji's tar through zstd, parsed once, leaves a cache nine tenths the archive's size, all of it but some 15 MB the
+windows, 2 MiB a checkpoint. Its parse read the archive once and, but for an early small save, two window sections: one after
+`buildroot_listing`, and the whole of it after the last table, over nine minutes on the HDD with nothing on stderr. The three
+account for the bytes the process read (`runs/koji-tar-20261215-1636/full/progress`, `koji-tar-parse.log`). What sets the
+copy's rate, the disk or the CRC-32s, is unattributed. That is what reopens
+[`decisions.md`](decisions.md), "D114": a save's copy of the section, not the index's, setting its duration. A plain
+dump through zstd is saved by the same code, so the archive has no part in it.
+
+**Why P50 cares.** It gives the cache an index for each large entry, so it redraws the section every save rewrites, and a
+zstd archive's entries save windows as wide. Whether a save appends what is new, and whether a parse says it is saving, is
+settled there or before it.
+
+**Origin.** The koji tar's check by hand, 2026-12-15. *Contingent on* `crates/pgdt-dump/src/cache/file/windows.rs`.
+
+---
+
 ## Only gzip's framing is inflated ahead, or persisted
 
 **Fact.** `pgdt-gzip-seek`'s serial pass and unit decode read a zlib stream

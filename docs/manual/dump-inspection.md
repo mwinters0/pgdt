@@ -15,9 +15,10 @@ disk and `info` is instant. Splitting them means a command that reads like a
 question — "what is in this file?" — can never turn into an hour of I/O you
 did not ask for.
 
-A `pg_dump --format=custom` archive is the exception: it opens with a listing of
-its own, which `info` reports with no `parse` first (below, "`--format=custom`
-archives").
+An archive, which `pg_dump` writes under `--format=custom`, `directory` or `tar`,
+is the exception: it opens with a listing of its own, which `info` reports with no
+`parse` first unless the archive was compressed whole (below, "Archives:
+`--format=custom`, `directory` and `tar`").
 
 Run `parse` once per dump file. Everything after that is `info`, answered from
 the cache, and `query`, which answers from the cache *and* the blocks it
@@ -133,7 +134,8 @@ TYPE` ahead of any table's data, `COPY` blocks or `INSERT` statements alike.
 It leaves an ordinary — partial — cache, which `info` then reads like any
 other. The table listing stays empty until you run a full `parse`, and the
 roles, tablespaces and object kinds `info` names are those the header block holds,
-the rest coming later in the file.
+the rest coming later in the file. An archive's lists every table, each `not read`,
+and every object, its own listing standing at its start.
 
 ### `.xz` files are read directly
 
@@ -385,7 +387,10 @@ beginning inside a zstd file needs the history the frame's header declares, its
 further. What `pg_dump --compress=zstd` writes declares a 2 MiB window, so its
 units are 24 MiB, as gzip's are; but the history it saves for each is the
 whole window, so the cache, and the file the pass writes them to as it goes,
-grow by about a twelfth of the dump — some 65 GB for a 784 GB dump. An lz4
+grow by about a twelfth of the dump — some 65 GB for a 784 GB dump. Every save
+of the cache writes all of it again, the last one after the final table, so a
+`parse` of a dump that size ends several minutes on a hard disk after it has read
+everything, with nothing on stderr meanwhile. An lz4
 file's history is at most 64 KiB a place, none where its blocks are
 independent, as the `lz4` tool writes them by default.
 
@@ -448,27 +453,32 @@ is held to that.
 compression: zstd — 5 unit(s) in 1 frame(s), largest unit 25165824 bytes uncompressed
 ```
 
-### `--format=custom` archives
+### Archives: `--format=custom`, `directory` and `tar`
 
-An archive `pg_dump -Fc` writes is read as the plain dump of the same database
-is: name it as `--source`, to every command. It is recognized by its content,
-whatever it is called.
+An archive `pg_dump` writes with `-Fc`, `-Fd` or `-Ft` is read as the plain dump of
+the same database is: name it as `--source`, to every command, a directory archive
+by its directory. It is recognized by its content, whatever it is called.
 
 ```sh
 pgdt info  --source mydb.dump                          # needs no parse
-pgdt query --source mydb.dump --table public.widgets   # reads that table alone
-pgdt parse --source mydb.dump                          # reads them all
+pgdt query --source mydb.dir --table public.widgets    # reads that table alone
+pgdt parse --source mydb.tar.zst                       # reads them all
 ```
 
-Every archive `pg_dump` 13 to 18 writes is read, compressed by gzip, lz4 or zstd
-or not at all, its rows as `COPY` data or as `INSERT` statements. One whose data
-is not compressed is read inside a file compressed whole by gzip, `xz`, zstd or
-lz4 too, `pg_dump -Fc -Z0 | zstd > mydb.dump.zst`, though `info` answers for that
-one only after a `parse`, as for a compressed plain dump.
+Every archive `pg_dump` 13 to 18 writes is read, its rows as `COPY` data or as
+`INSERT` statements, and its data compressed by gzip, lz4 or zstd or not at all; a
+tar's never is. The cache sits beside the archive, and beside a directory rather than
+in it: `mydb.dir.pgdt`.
 
-**`info` answers before any `parse`.** An archive opens with a table of contents
-naming every object in it, so its tables and their columns, its roles, its object
-kinds and its versions are known without a row being read. What only the rows
+**An archive whose data is not compressed is read inside a file compressed whole**, by
+gzip, `xz`, zstd or lz4: any `mydb.tar.gz` of a tar `pg_dump` wrote, `pg_dump -Ft |
+zstd`, `pg_dump -Fc -Z0 | zstd`. It is read as a compressed plain dump is (above), so
+`info` finds no cache until a `parse`, of which `--preamble-only` is enough to list
+every table.
+
+**`info` answers before any `parse`** of any other. An archive opens with a table of
+contents naming every object in it, so its tables and their columns, its roles, its
+object kinds and its versions are known without a row being read. What only the rows
 say, how many there are, waits for a `parse`:
 
 ```
@@ -492,7 +502,8 @@ public.widgets (5 rows)
 ```
 
 `Scan completion` counts tables, and the bytes their data takes in the archive, as
-it is stored there, left out while any table's place is unknown (below). The `archive:` line gives the format's version, the compression and when
+it is stored there, left out while any table's place is unknown (below). The `archive:` line gives the format and its version, the compression — of a directory,
+what its tables' files were found in, `gzip and uncompressed` where they differ — and when
 `pg_dump` began, by the clock of the machine it ran on: the archive states no
 time zone.
 
@@ -506,15 +517,18 @@ lists the tables read so far and names each other one on stderr, until a `parse`
 from its start, whatever `--jobs` says, and nothing is kept of where a later read
 could begin, so each query of a large table decompresses it again as far as it
 needs. `parse` reads one table at a time. An interrupted one keeps every table it
-finished and reads the one it was in again.
+finished and reads the one it was in again. An uncompressed table's data in a directory
+or a tar is read as a plain dump's is, by as many readers.
 
-Of a `--format=directory` archive, a file is read by the name it is found under,
-as `pg_restore` reads it: one compressed by `pg_dump` or by hand — `gzip mydb.dir/*`,
-`toc.dat` and all — is decompressed as it is read, and one decompressed by hand is
-read as it is. A table's file under none is read by as many readers as a plain
-dump is, unless any table's file is compressed: then an unstated `--jobs` reads
+**Each table of a directory archive is a file of its own**, read by the name it is found
+under, as `pg_restore` reads it: one compressed by `pg_dump` or by hand — `gzip
+mydb.dir/*`, `toc.dat` and all — is decompressed as it is read, and one decompressed by
+hand is read as it is. Where any table's file is compressed, an unstated `--jobs` reads
 every one by one reader, and a stated one gives an uncompressed file up to that
-many, each reader holding what a decompression takes besides.
+many, each reader holding what a decompression takes besides. The cache records
+the name and size of `toc.dat` and of each table's file, and one that differs, is gone or
+is new refuses it, naming the file ("When `info` says it cannot answer", below). Their
+modification times, which copying a directory often renews, are only warned of.
 
 **`--map` lists each object by the ID `pg_restore --list` gives it**, its
 definition and its data apart:
@@ -525,17 +539,26 @@ definition and its data apart:
 [7836, 8086) 3473; COPY public.widgets (5 rows)
 ```
 
+and of a directory names the file each lies in, and where in that file:
+
+```
+toc.dat [3186, 3505) 220; TABLE public.widgets
+...
+3473.dat.gz [0, 246) 3473; COPY public.widgets (5 rows)
+```
+
 A value refused inside a table's data has its place named the same way, as an offset in that
 entry's uncompressed data — `offset 93 of entry 3473 (TABLE DATA public.widgets)` —
 and its line as the server's own `COPY` error would, from 1 at the table's first row.
 Data that is itself damaged is named by the entry's ID alone, and where in the archive.
 
-**An archive written to a pipe does not say where each table's data is** —
-`docker exec db pg_dump -Fc mydb > mydb.dump` writes one — so the file is read to
+**A tar does not say where each table's data is, nor does a custom archive written to a
+pipe** — `docker exec db pg_dump -Fc mydb > mydb.dump` writes one — so the file is read to
 find it, and a line on stderr says so. `info` finds nothing it needs there. A
 `query` reads as far as its table, decompressing only that table, and a `parse`
-each table where the last one ended. What either finds is kept in the cache, and a
-later run looks on from there.
+each table where the last one ended; in a tar either passes over a table from its
+header, unless the tar is compressed whole, when what lies between is decompressed.
+What either finds is kept in the cache, and a later run looks on from there.
 
 **An archive cut short is read as far as it is whole** — a `pg_dump` that
 stopped, or a copy that did. A `query` of a table whose data is all there
@@ -547,9 +570,9 @@ Error: mydb.dump: the archive is cut short: the file ends before the data of ent
 ```
 
 Once a run has found that, `info` says on its `archive:` line where the file stops.
-Of a `--format=directory` archive, each table's data is a file of its own, so one
-missing or cut short — a compressed one ending inside its compression too — is that
-table's alone: `parse` reads every other first, and names the file. A `parse` also checks that every large object the directory lists
+In a directory archive, a file missing or cut short — a compressed one ending inside
+its compression too — costs its own table alone: `parse` reads every other first, and
+names the file. A `parse` also checks that every large object the directory lists
 has its file, opening none, so one cut short goes unseen.
 Each table's data carries its compression's own checksum where `pg_dump` wrote
 one, as it does for gzip, and a read of the whole table is held to it. A read that
@@ -559,14 +582,16 @@ stops early, as a `LIMIT` in `pgdt sql` does, is not.
 its encoding, as a plain dump does only under `--create`
 ([type handling](type-handling.md#text-ordering-is-bytewise-and-your-servers-may-not-be)).
 
-These are refused, each by name, the first two by `parse` and `query`, `info` saying only
-that it finds no cache:
+These are refused, each by name. Of one at a URL or compressed whole, it is `parse` and
+`query` that say so, `info` saying only that it finds no cache:
 
 | What | What to do |
 |---|---|
 | An archive at a URL | Copy it to this machine. |
 | An archive whose data is compressed, compressed whole again, `pg_dump -Fc \| gzip` | Decompress the file; `pg_dump -Fc` compresses its own. |
+| A directory archive packed with `tar`, `tar czf mydb.tar.gz mydb.dir/`, or any other tar not opening with `toc.dat` | Extract it and give the directory holding `toc.dat`. |
 | The `toc.dat` of a directory archive | Give the directory itself. |
+| A file of a directory archive that is a symbolic link, or otherwise not a regular file | Put the file itself there. |
 | An archive of another version | Dump it again with a `pg_dump` from 13 to 18. |
 | A damaged table of contents | Nothing after it can be found. |
 
@@ -677,6 +702,7 @@ pgdt query --source mydump.sql --table public.widgets --strict-identity=time
 ```
 
 - **`time`** binds the modification signal: a local file's modification time,
+  of a directory archive its `toc.dat`'s and each table's file's,
   and for a URL the server's `Last-Modified` and its `ETag`: a strong tag
   decides it wherever both the cache and the server have one, then
   `Last-Modified`, and a weak tag (`W/"…"`, which promises equivalent content
@@ -1902,12 +1928,12 @@ group's own values are shown here; `--json --detail` carries every one of them.
 ### When `info` says it cannot answer
 
 `info` exits non-zero rather than scanning. Beside an archive it does not read
-("`--format=custom` archives", above) and a `--strict-identity` that does not hold,
+("Archives: `--format=custom`, `directory` and `tar`", above) and a `--strict-identity` that does not hold,
 eight things can go wrong, each with a message of its own:
 
 | Message | What happened |
 |---|---|
-| `no cache at …` | You have not parsed this file yet. A `--format=custom` or `--format=directory` archive needs none, unless it is compressed whole. |
+| `no cache at …` | You have not parsed this file yet. An archive needs none, unless it is compressed whole. |
 | `… is not a pgdt cache` | Something else is at that path. Check `--cache`. |
 | `… is cut short or damaged` | A pgdt cache, but not all of it is there, or not as it was saved. |
 | `… was written by a different pgdt build` | The cache's format version is not this build's. Pre-1.0 this happens after an upgrade; nothing is migrated. |
@@ -1969,7 +1995,7 @@ provisional.** A partial index is missing *records*, not confidence. A `COPY`
 block enters the map only once the scan has walked it end to end, so every
 block listed — its row count, its columns, its offsets — is as final as it
 would be after a complete parse. There is no half-known block; there are only
-blocks past the frontier that are not there at all. A `--format=custom` archive
+blocks past the frontier that are not there at all. An archive
 lists every table from the start, and one whose data no run has read says `not
 read` where its row count would be.
 

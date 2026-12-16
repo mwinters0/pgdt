@@ -100,7 +100,7 @@ rework tested code and read nothing new.
 - [x] **42.6** A bare tar: recognised, its members found as far as a read needs, read, and cut short; any other tar refused by name ([notes](roadmap-P42.6-tar-notes.md))
 - [x] **42.7** An archive's map over a file whose length is not known, plain and custom dumps unchanged; nothing new is read ([notes](roadmap-P42.7-open-length-notes.md))
 - [x] **42.8** A tar and an uncompressed custom archive inside a whole-file gzip, `.xz`, zstd or lz4, recognised by the scan that meets it ([notes](roadmap-P42.8-wrapped-notes.md))
-- [ ] **42.9** The koji check, a tar through zstd, and the user's record: the manual, the compatibility matrix, the README
+- [x] **42.9** The koji check, a tar through zstd, and the user's record: the manual, the compatibility matrix, the README ([notes](roadmap-P42.9-koji-and-user-record-notes.md))
 
 ## Not started
 

@@ -17,7 +17,7 @@ pgdt sql --source koji=koji.dump   # then query it
 ```
 
 **It reads a dump only through the cache `pgdt parse` leaves**, and only a
-cache covering the whole file — of a `--format=custom` archive, the tables that cache
+cache covering the whole file — of an archive, the tables that cache
 holds, each other one named on stderr until a `parse` or a `query` reads it. It never parses: a dump with no cache, or a
 plain one with the cache an interrupted parse left, is refused before any SQL runs, with the `pgdt
 parse` command that would build it. So `pgdt parse` first, once per dump; see
@@ -51,7 +51,7 @@ which is left out and named on stderr with why
 ([below](#what-it-says-on-stderr)). `--source` is repeatable.
 
 - **A database the file names is a catalog of that name.** A dump taken with
-  `--create`, every database in a `pg_dumpall` file, and a `--format=custom` archive's
+  `--create`, every database in a `pg_dumpall` file, and an archive's
   are named by the file.
 - **`NAME=` names a dump that names no database** — a plain `pg_dump` taken
   without `--create`, which is the common case — and is required there. Given
@@ -87,7 +87,8 @@ which is left out and named on stderr with why
   it; `:postgres-invalid-values=strict`, a `pgdt parse` mode alone, is
   refused.
 - **SOURCE is anything `pgdt parse --source` takes**: a path, an `.xz`, gzip,
-  zstd or lz4 file, a `--format=custom` archive, or an `http(s)://` URL. A path containing `=` is written `./a=b.sql`; a URL's
+  zstd or lz4 file, a `--format=custom` or `tar` archive or a `directory` one's directory,
+  or an `http(s)://` URL. A path containing `=` is written `./a=b.sql`; a URL's
   `=` is never read as a name.
 
 ## `CREATE EXTERNAL TABLE … STORED AS PGDUMP`: one table
