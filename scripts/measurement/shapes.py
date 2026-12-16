@@ -236,13 +236,18 @@ GZRSS_FAMILY = "parse-gzrss-jobs-"
 #: exempted from `SWEEP_JOBS` as `GZRSS_FAMILY` is.
 ZRSS_PASS = "parse-zrss-pass"
 
-#: `zstd-resident`'s resumed pass: `ZRSS_PASS` timed over the cache an
-#: untimed builder of the same `parse` saved when it was stopped past its
-#: first window (`stopped_builder`), so the timed run resumes a first pass
-#: inside the frame. One stopped
-#: before a window was placed resumes at checkpoint 0, which the figure
-#: refuses.
+#: `zstd-resident`'s resumed pass: `ZRSS_PASS` timed over the cache
+#: `ZRSS_STOPPED` untimed builders of the same `parse` left, each stopped past
+#: the first window it placed itself (`stopped_builder`) and the next resuming
+#: it, so the timed run resumes a first pass inside the frame, a closed unit
+#: at least between the one its scan restarts in and its frontier.
 ZRSS_RESUMED = "parse-zrss-resumed"
+
+#: How many stopped builders run before the resumed pass, so the checkpoint it
+#: resumes at, at least: each places one window or more past the checkpoint
+#: it began at. One resumed earlier had a builder stopped before it placed
+#: any, which the figure refuses (`zstd_resident.cell_problems`).
+ZRSS_STOPPED = 2
 
 #: `zstd-resident`'s cold query: `pgdt query` of the `long` frame's first
 #: table with no cache before it, at `SWEEP_JOBS`, under `GZPASS_BUDGET`, its
@@ -700,7 +705,8 @@ def builder(command: str) -> str:
 #: until a file in the cache's directory with no name, open in it, holds
 #: bytes — the spill file a first pass makes at its first window holding any
 #: (`window/store.rs`, `WindowStore`), which only a checkpoint past a frame's
-#: start carries. It ends too where the builder has exited, `kill -0`
+#: start carries; a resumed pass's holds its own windows alone, those it
+#: resumed over staying the cache's. It ends too where the builder has exited, `kill -0`
 #: answering a zombie, so its state is read instead.
 SPILLED = (
     "alive() { local s; read -r _ _ s _ < /proc/$p/stat 2>/dev/null && [ \"$s\" != Z ]; }; "
@@ -1755,13 +1761,13 @@ def _script(command: str) -> str:
             f"{j} --memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns} >/dev/null"
         )
     if command == ZRSS_RESUMED:
-        # The same pass, its builder stopped past its first window and the
-        # timed run resuming it.
+        # The same pass, each builder stopped past its own first window and
+        # the timed run resuming the last.
         parse = (
             f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} "
             f"--memory {memory_model.stated_allowance(GZPASS_BUDGET)} {ns}"
         )
-        return stopped_builder(parse) + f"time {parsing.PEAK_RSS} {parse} >/dev/null"
+        return ZRSS_STOPPED * stopped_builder(parse) + f"time {parsing.PEAK_RSS} {parse} >/dev/null"
     if command == ZRSS_COLD:
         # A query with no cache before it: the settle is the first pass, and
         # the replay reads behind its frontier.

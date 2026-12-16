@@ -8,7 +8,7 @@ and "D115".
 **What it costs is read and accepted**: a zstd first pass slower past small, lz4 level, no gzip cell separating
 ([2026-12-16](history/2026-12-16.md), "54.4's readings reviewed: the price accepted, `zstd-resident`'s leg repaired").
 
-- **`zstd-resident`, after `M400`**: `cd scripts && uv run measure.py --figure zstd-resident`, the compression's
+- **`zstd-resident`**: `cd scripts && uv run measure.py --figure zstd-resident`, the compression's
   context being billed no term.
 - **Then the five figures folded into the document**, the other four already taken, in the directories that entry
   names. `cache-written`'s prose says a zstd cache's windows are stored as they are and are 98% of it, which is true
@@ -31,9 +31,10 @@ and "D115".
   so the table can then go into it, one per stream.
 - **A seekable zstd file's windows are compressed at each save**, the one kind no pass places: they are its
   seek table's entries, read at open and held.
-- **`zstd-resident`'s builder is stopped by its spill** (`scripts/measurement/shapes.py`, `SPILLED`): it waits for a
-  file with no name in the cache's directory to hold bytes. 54.6 makes the cache's own file the store, so that wait
-  then never ends but by the builder finishing, and 54.6 must teach it the new file.
+- **`zstd-resident`'s two builders are each stopped by its spill** (`scripts/measurement/shapes.py`, `SPILLED`): each
+  waits for a file with no name in the cache's directory to hold bytes. 54.6 makes the cache's own file the store, so
+  that wait then never ends but by the builder finishing, and 54.6 must teach it the new file, which holds the first
+  builder's windows as the second begins: the wait is then for a window past those.
 
 ## Negative results
 

@@ -46,8 +46,11 @@ COLD_LABEL = "zstd, level 3 `long`, a table behind, cold query"
 COLD_UNITS = 1
 
 #: How many unit ends the resumed pass's scan crosses behind its frontier at
-#: least: unit 0's, where it restarts at the map's watermark, into the open
-#: unit at the checkpoint it resumed from (`runs/p18.12-probe/`).
+#: least: unit 0's, where it restarts at the map's watermark, into unit 1,
+#: closed. **A read behind the frontier stops where the frontier stands**, at
+#: the checkpoint the pass resumed from, so one resumed at checkpoint `k`
+#: crosses `k` − 1 ends and one at checkpoint 1 none: what
+#: `shapes.ZRSS_STOPPED` is two for (`runs/p54.4-resume-probe/`).
 RESUMED_CROSSED = 1
 
 #: The legs billed a first pass at one worker: a pass from the frame's start,
@@ -112,9 +115,9 @@ def resumed_spec() -> runspec.RunSpec:
 
 def resumed_instrument_spec() -> runspec.RunSpec:
     """The resumed pass on the introspection build, untimed: the same
-    command and input, its stopped builder included, on the instrument's
+    command and input, its stopped builders included, on the instrument's
     binary, read for `CROSSED_KEY`, `BEGUN_KEY` and `HOLDING_KEY`. The
-    builder's report is overwritten by the timed run's, the last writer's."""
+    builders' reports are overwritten by the timed run's, the last writer's."""
     timed = resumed_spec()
     return runspec.RunSpec(
         "introspect", timed.input, timed.command, REGIME, f"{timed.label}, counted", instrument=True
@@ -259,15 +262,15 @@ def cold_count_problem(reports: list[Mapping[str, str]], crossings: int) -> str 
 
 
 def resumed_count_problem(reports: list[Mapping[str, str]]) -> str | None:
-    """`behind_problem` for the resumed pass: unit 0's end, into the open
-    unit (`RESUMED_CROSSED`), so the leg reads a decode resumed inside the
-    frame behind a resumed frontier, the reading `decoder_bytes`' property
-    rests on (`pgdt_zstd_seek`'s `frame.rs`)."""
+    """`behind_problem` for the resumed pass: unit 0's end, into unit 1
+    (`RESUMED_CROSSED`), so the leg reads a decode begun inside the frame
+    behind a resumed frontier, the reading `decoder_bytes`' property rests on
+    (`pgdt_zstd_seek`'s `frame.rs`)."""
     return behind_problem(
         reports,
         "the resumed pass",
         RESUMED_CROSSED,
-        "its scan from unit 0 into the open unit crosses",
+        "its scan from unit 0 into unit 1 crosses",
     )
 
 
@@ -320,8 +323,8 @@ def cell_problems(
 
     A first pass must resolve one worker and bill the mirror's pass, and say
     it opened a serial pass; a resumed one must also say it resumed, and
-    from a checkpoint past the frame's start, whose decode resumes with a
-    window. A block cell must state its count, open no first
+    at checkpoint `shapes.ZRSS_STOPPED` or later, short of which its scan
+    crosses no unit end behind the frontier (`RESUMED_CROSSED`). A block cell must state its count, open no first
     pass, check at least one block, run every reader it was billed
     (`scan arrangement`'s silence), and bill a charge whose unit each count
     of its file solves to alike (`frame_charge.unit_problem`).
@@ -359,10 +362,15 @@ def cell_problems(
                 problems.append(f"{spec.label}: the run resumed a pass at checkpoint {resumed_at}")
             if spec.command == shapes.ZRSS_RESUMED and resumed_at is None:
                 problems.append(f"{spec.label}: the run resumed no first pass")
-            if spec.command == shapes.ZRSS_RESUMED and resumed_at == "0":
+            if (
+                spec.command == shapes.ZRSS_RESUMED
+                and resumed_at is not None
+                and int(resumed_at) < shapes.ZRSS_STOPPED
+            ):
                 problems.append(
-                    f"{spec.label}: the run resumed at checkpoint 0, the frame's start, so its "
-                    "builder was stopped before it placed a window"
+                    f"{spec.label}: the run resumed at checkpoint {resumed_at}, where its "
+                    f"{shapes.ZRSS_STOPPED} builders place a window each, so one was stopped before "
+                    "it did"
                 )
             continue
         if report.get("cli_resolved_jobs") != str(jobs):
@@ -450,14 +458,14 @@ def run_zstd_resident(session: Session) -> str:
     refused before any leg is read unless it holds a whole unit for every one
     its widest pool is billed (`long_units_problem`), and a `--jobs 3` that
     resolves lower refuses it at the sitting (`cell_problems`), as does a
-    resumed pass whose started line names checkpoint 0, its builder stopped
-    before a window was placed (`shapes.ZRSS_RESUMED`). A `--dry-run` writes no such
+    resumed pass whose started line names a checkpoint before
+    `shapes.ZRSS_STOPPED`, a builder stopped before it placed a window. A `--dry-run` writes no such
     line, so its stand-in reports the mirror's bill over a unit at the
     spacing (`stand_ins.zstd_resident`).
 
     **The cold query** is the one leg whose read moves between units behind
     a fresh first pass's frontier, and **the resumed pass** one whose scan
-    crosses from unit 0 into the open unit there, its decode resumed inside
+    crosses from unit 0 into unit 1 there, that unit's decode begun inside
     the frame: an untimed run of each on the introspection build, one rep
     unless the sitting overrides its reps,
     counts the decodes begun behind the frontier and the unit ends crossed
@@ -576,13 +584,13 @@ def run_zstd_resident(session: Session) -> str:
         "cache an untimed default `parse` wrote in the same container, every block re-read "
         "through the block cache, billed a reader its unit, the scan's chunk and its decode, and "
         "the readers together the pool's retention list. **The resumed pass** is the `long` frame's "
-        "first pass again, over the cache an untimed builder of it saved when it was sent "
-        f"`SIGTERM` once it had placed a window, resuming at checkpoint {resumed_at}, billed as a "
-        "first pass is. An untimed run of it on the introspection build counted "
+        f"first pass again, over the cache {shapes.ZRSS_STOPPED} untimed builders of it left, each "
+        "resuming the one before and sent `SIGTERM` once it had placed a window of its own, "
+        f"resuming at checkpoint {resumed_at}, billed as a first pass is. An untimed run of it on the introspection build counted "
         + counts_text(resumed_counts)
         + " unit end(s) crossed behind its frontier, no decode begun while the one it left was "
         f"held, of at least the {RESUMED_CROSSED} its scan crosses from the map's watermark in "
-        "unit 0 into the open unit. "
+        "unit 0 into unit 1, a read behind the frontier stopping where the frontier stands. "
         "**The cold query** is a `query` of the first table of a `long` frame "
         "with a table behind it, with no cache before it and its plan reading one narrow field, "
         "`v_smallint`, so its reader holds a batch's lines: its "

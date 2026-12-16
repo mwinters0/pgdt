@@ -39,9 +39,8 @@ class ZstdResident(unittest.TestCase):
     #: run resolving its row's count. Each file is `control` written as its
     #: frame, the `long` one too, so its units are the generated input's;
     #: every unit solved to its spacing exactly. The resumed pass's is
-    #: `runs/p18.7.5-probe/trial.txt`'s, `shapes.ZRSS_RESUMED`'s own script
-    #: run over `control` written as a `long` frame, which resumed at
-    #: checkpoint 1. The cold query's are `runs/p18.7.6-probe/`'s
+    #: `runs/p54.4-resume-probe/out-2.txt`'s, over the generated input,
+    #: resumed at checkpoint 2. The cold query's are `runs/p18.7.6-probe/`'s
     #: `trial-control_zst_long_tail.txt`, its settle's `scan started` and its
     #: replay's `resolved the arrangement`, over `COLD_INPUT` as its generator
     #: writes it.
@@ -244,7 +243,8 @@ class ZstdResident(unittest.TestCase):
         crossed = zstd_resident.CROSSED_KEY
         count = lambda c, h, b="4": {crossed: c, holding: h, begun: b}  # noqa: E731
         # `runs/p18.12-probe/`: the cold query crossed `control`'s two unit
-        # ends of four decodes begun, and the resumed pass one of two.
+        # ends of four decodes begun; `runs/p54.4-resume-probe/`: the
+        # resumed pass, at checkpoint 2, one of two.
         self.assertIsNone(zstd_resident.cold_count_problem([count("2", "0")], 2))
         self.assertIsNone(zstd_resident.cold_count_problem([count("3", "0")], 2))
         self.assertIsNone(zstd_resident.resumed_count_problem([count("1", "0", "2")]))
@@ -262,7 +262,7 @@ class ZstdResident(unittest.TestCase):
         for problem, need in (
             (zstd_resident.cold_count_problem([count("1", "0")], 2), "geometry crosses 2"),
             (zstd_resident.cold_count_problem([count("2", "0")], 3), "geometry crosses 3"),
-            (zstd_resident.resumed_count_problem([count("0", "0")]), "open unit crosses 1"),
+            (zstd_resident.resumed_count_problem([count("0", "0")]), "into unit 1 crosses 1"),
             (zstd_resident.resumed_count_problem([count("1", "0"), count("0", "0")]), "crosses 1"),
         ):
             with self.subTest(problem=problem):
@@ -296,22 +296,31 @@ class ZstdResident(unittest.TestCase):
         self.assertIn(f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} ", script)
         self.assertNotIn(shapes.STRICT_FLAG, script)
 
-    def test_a_resumed_pass_is_the_first_pass_over_the_cache_its_stopped_builder_saved(self):
+    def test_a_resumed_pass_is_the_first_pass_over_the_cache_its_stopped_builders_left(self):
         script = shapes._script(shapes.ZRSS_RESUMED)
         built, timed = shapes.split_builder(script)
         parse = (
             f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {shapes.SWEEP_JOBS} "
             f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} {shapes.NO_STATISTICS}"
         )
-        # The builder is the timed pass unwrapped, backgrounded, waited on
+        # Each builder is the timed pass unwrapped, backgrounded, waited on
         # past its first window, sent `SIGTERM`, and admitted only by the
         # status a run the signal stopped exits with.
-        self.assertEqual(built, f"{{ {parse} >/dev/null & p=$!; {shapes.SPILLED}{shapes.STOPPED_GATE}; }}")
+        stopped = f"{{ {parse} >/dev/null & p=$!; {shapes.SPILLED}{shapes.STOPPED_GATE}; }}"
+        self.assertEqual(built.split(shapes.BUILDER_END), [stopped] * shapes.ZRSS_STOPPED)
         self.assertIn("kill -TERM $p", shapes.STOPPED_GATE)
         self.assertIn("[ $s -eq 143 ] || {", shapes.STOPPED_GATE)
         self.assertEqual(timed, f"time {parsing.PEAK_RSS} {parse} >/dev/null")
         self.assertNotIn(shapes.STRICT_FLAG, script)
-        self.assertEqual(parsing.timed_stderr(script, f"builder\n{parsing.BUILDER_DONE}\ntimed\n"), "timed\n")
+        self.assertEqual(
+            parsing.timed_stderr(script, f"builder\n{parsing.BUILDER_DONE}\n" * 2 + "timed\n"), "timed\n"
+        )
+
+    def test_as_many_builders_are_stopped_as_the_scan_s_crossing_needs(self):
+        # A pass resumed at checkpoint `k` crosses `k` − 1 ends behind it.
+        self.assertEqual(shapes.ZRSS_STOPPED - 1, zstd_resident.RESUMED_CROSSED)
+        # The timed pass still has a window of its own to place.
+        self.assertLess(shapes.ZRSS_STOPPED, inputs.ZSTD_LONG_UNITS)
 
     def _spill_wait(self, writer: str) -> tuple[str, float]:
         """What the stopped builder's wait and gate say of `writer`, a Python
@@ -541,7 +550,8 @@ class ZstdResident(unittest.TestCase):
         for spec, change, words in (
             (first, {"first_pass_checkpoint": "2"}, "resumed a pass at checkpoint 2"),
             (resumed, {"first_pass_checkpoint": None}, "resumed no first pass"),
-            (resumed, {"first_pass_checkpoint": "0"}, "its builder was stopped before it placed a window"),
+            (resumed, {"first_pass_checkpoint": "0"}, "resumed at checkpoint 0, where its 2 builders"),
+            (resumed, {"first_pass_checkpoint": "1"}, "resumed at checkpoint 1, where its 2 builders"),
             (resumed, {"resolved_budget": "1"}, "the mirror is not the library's charge"),
             (first, {"resolved_jobs": "2"}, "resolved 2 worker(s)"),
             (first, {"resolved_budget": "1"}, "the mirror is not the library's charge"),

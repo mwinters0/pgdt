@@ -268,7 +268,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
                     frame_charge.frame_first_pass_charge(shapes.SWEEP_JOBS, terms.pass_bytes)
                 ),
                 "first_pass_workers": "1",
-                **({"first_pass_checkpoint": "1"} if spec.command == shapes.ZRSS_RESUMED else {}),
+                **({"first_pass_checkpoint": str(shapes.ZRSS_STOPPED)} if spec.command == shapes.ZRSS_RESUMED else {}),
             },
             instrument=(
                 {

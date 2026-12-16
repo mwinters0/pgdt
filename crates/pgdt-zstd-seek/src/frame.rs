@@ -225,9 +225,11 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 /// window is a local of the call that resumes the decode (in `pgdt_io`, the
 /// zstd pass's `resumed` and `begin_behind`), dropped as it returns, before
 /// any feed decodes into the buffer or the window handed out. No test reads
-/// that order; `zstd-resident`'s resumed pass is the reading of a decode
-/// resumed so, its introspection twin refusing a sitting whose scan crosses no
-/// unit end behind the frontier.
+/// that order; `zstd-resident`'s resumed pass is the reading of both, its
+/// frontier resumed at checkpoint 2 or later and its scan, restarted in unit
+/// 0, crossing that unit's end into unit 1, whose decode begins inside the
+/// frame behind it. Its introspection twin refuses a sitting whose scan
+/// crosses no unit end there.
 pub fn decoder_bytes(window: u64) -> u64 {
     window
         .saturating_mul(3)
