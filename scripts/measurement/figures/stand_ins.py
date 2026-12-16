@@ -181,6 +181,15 @@ def gzip_first_pass(spec: RunSpec, digest: bytes) -> StandIn:
     )
 
 
+def cache_written(spec: RunSpec, digest: bytes) -> StandIn:
+    """The repeat query's own count and notes: its table refuses a query that
+    returned other than the rows asked for or pruned nothing."""
+    if spec.command != shapes.REPEAT_QUERY:
+        return NOTHING
+    asked = str(len(shapes.REPEAT_IDS))
+    return StandIn({"rows_returned": asked, "groups": "1536", "skipped_groups": "1528"})
+
+
 def frame_first_pass(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution and a started line: the frame table refuses a leg whose
     run resolved another count, a frame's leg that opened no serial first

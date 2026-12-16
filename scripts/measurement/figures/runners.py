@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from measurement.figures import allocator
 from measurement.figures import backfill
 from measurement.figures import blocks
+from measurement.figures import cache_written
 from measurement.figures import dynfilter
 from measurement.figures import frame_first_pass
 from measurement.figures import gathering
@@ -75,6 +76,7 @@ RUNS: dict[str, Callable[[Session], str]] = {
     "gzip-resident": gzip_resident.run_gzip_resident,
     "gzip-first-pass": gzip_first_pass.run_gzip_first_pass,
     "frame-first-pass": frame_first_pass.run_frame_first_pass,
+    "cache-written": cache_written.run_cache_written,
     "zstd-resident": zstd_resident.run_zstd_resident,
     "long-line-resident": long_line.run_long_line_resident,
     "backfill-reread": backfill.run_backfill_reread,

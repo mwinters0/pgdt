@@ -835,7 +835,7 @@ it, and compared across two revisions when a generator changes
   `generate_block_count_bench.py`, `generate_dynamic_filter_bench.py`,
   `generate_insert_run_bench.py`, `generate_large_object_bench.py`,
   `generate_long_lines.py`, `generate_pruning_bench.py`,
-  `generate_repeated_rows.py`, `generate_xz_input.py`,
+  `generate_repeated_rows.py`, `generate_split_tables.py`, `generate_xz_input.py`,
   `generate_gzip_input.py`, `generate_frame_input.py`,
   `generate_xzseek_bench.py`: the generators
   top-level scripts, a hand run and a crate's tests running them as the

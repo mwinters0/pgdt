@@ -884,6 +884,27 @@ PRUNING_LEGS = ("none", "all")
 #: for. The pruned legs bound the decode from above, each decoding the whole
 #: cache inside its wall, and the figure's prose states that bound.
 
+#: The parse `cache-written` sizes and traces, and its repeat query's untimed
+#: builder: what a default `parse` gathers, so the cache is the one a person
+#: has, stated (`GATHER_STATISTICS`).
+CACHE_PARSE = (
+    f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} {GATHER_STATISTICS}"
+)
+
+#: `cache-written`'s repeat query: rows far apart in the dump's large table
+#: asked for by `id` over a cache that parse wrote, pruned to a row group
+#: each, so what it costs is decoding the units those groups lie in, each from
+#: its checkpoint's window.
+REPEAT_QUERY = "query-repeat"
+
+#: The ids it asks for. **Far apart, and off the round thousands a unit's
+#: start could follow**: eight evenly spaced over the 407,000 rows the
+#: register's 3.00 GiB leaves the table (`generate_split_tables.py`), about
+#: eight units of a default zstd frame between two, so each stays a unit of
+#: its own until units are several times as wide, and the query's cost
+#: follows a unit's width.
+REPEAT_IDS: tuple[int, ...] = tuple(25_013 + 50_000 * n for n in range(8))
+
 #: DataFusion's CLI, as the binary the figures time carries it: `pgdt`'s
 #: `sql`, run after a `pgdt parse` that builds the cache it reads.
 SQL_SHELL = "/pgdt sql"
@@ -1585,6 +1606,14 @@ def _script(command: str) -> str:
             + f"{q} query --source /dump.sql --table public.perf --cache /tmp/x.pgdt "
             f"--schema-mode typed --where '{expr}' --statistics {leg} {j} >/dev/null"
         )
+    if command == REPEAT_QUERY:
+        # `cache-written`. Pruning on, what a person's query does.
+        ids = ", ".join(map(str, REPEAT_IDS))
+        return (
+            builder(CACHE_PARSE)
+            + f"{q} query --source /dump.sql --table public.perf --cache /tmp/x.pgdt "
+            f"--schema-mode typed --where 'id in ({ids})' --statistics all {j} >/dev/null"
+        )
     if command == DYNFILTER_STARTUP:
         # The builder and the registration exactly as a leg has them, and a
         # query whose answer is read back outside the timer, so a startup that
@@ -1954,6 +1983,7 @@ def command_shapes() -> tuple[str, ...]:
         STRICT_PARSE,
         *(f"{BACKFILL_FAMILY}{leg}" for leg in BACKFILL_LEGS),
         *(f"{PRUNING_FAMILY}{name}-{leg}" for name in PRUNING_FILTERS for leg in PRUNING_LEGS),
+        REPEAT_QUERY,
         *dynfilter_shapes(),
         DYNFILTER_STARTUP,
         PARALLEL_SCAN,
@@ -2110,6 +2140,7 @@ GATHERING_FAMILIES: tuple[str, ...] = (
     STRICT_PARSE,
     BACKFILL_FAMILY,
     PRUNING_FAMILY,
+    REPEAT_QUERY,
     DYNFILTER_FAMILY,
     PARALLEL_SCAN,
     *DATA_LEVEL_QUERIES,
@@ -2133,7 +2164,8 @@ def statistics_flag_problems() -> list[str]:
     wrote (`DATA_LEVEL_QUERIES`, `PARALLEL_SCAN`), and `long-line-resident`'s, a default
     parse being one of its passes (`LONG_RSS_FAMILY`) and its instrument legs reading
     through its builder's cache (`LONG_FACTOR_FAMILY`), and `backfill-reread`'s, a
-    strict check over a default parse's cache (`BACKFILL_FAMILY`) — and a `parse` of theirs that inherits
+    strict check over a default parse's cache (`BACKFILL_FAMILY`), and
+    `cache-written`'s, whose cache is a default parse's (`REPEAT_QUERY`) — and a `parse` of theirs that inherits
     the request is reported exactly as anyone else's is."""
     return [
         command

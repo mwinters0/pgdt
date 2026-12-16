@@ -280,6 +280,56 @@ for _name, _codec in FRAME_INPUTS:
         nominal_bytes={"zstd": 1024, "lz4": 1536}[_codec] * config.MIB,
     )
 
+#: How many tables `cache-written`'s plaintext holds: one of half the rows and
+#: 31 of an equal share, about 48 MiB each at the register's size, so a save
+#: falls due at a table's end many times over the second half
+#: (`generate_split_tables.py`).
+SPLIT_TABLES = 32
+
+#: `cache-written`'s plaintext: `control`'s rows dealt into `SPLIT_TABLES`
+#: tables, since a parse saves as a block closes and `control` holds one.
+INPUTS["split"] = InputSpec(
+    "split",
+    "generate_split_tables.py",
+    ("--from-dump", "@SOURCE@", "--tables", str(SPLIT_TABLES)),
+    scales=False,
+    derives_from="control",
+    nominal_bytes=3 * config.GIB,
+)
+
+#: Its files: `split` as `pg_dump --compress` writes it, by each codec whose
+#: cache holds windows, and what its table calls it. Nominals `control`'s
+#: compressions'.
+SPLIT_INPUTS: tuple[tuple[str, str], ...] = (
+    ("split_gz", "gzip, level 6"),
+    ("split_zst", "zstd, level 3"),
+    ("split_lz4", "lz4, 64 KiB blocks"),
+)
+
+INPUTS["split_gz"] = InputSpec(
+    "split_gz",
+    "generate_gzip_input.py",
+    ("--from-dump", "@SOURCE@"),
+    scales=False,
+    suffix=".gz",
+    derives_from="split",
+    nominal_bytes=1024 * config.MIB,
+)
+
+for _name, _codec, _suffix, _mib in (
+    ("split_zst", "zstd", ".zst", 1024),
+    ("split_lz4", "lz4", ".lz4", 1536),
+):
+    INPUTS[_name] = InputSpec(
+        _name,
+        "generate_frame_input.py",
+        ("--from-dump", "@SOURCE@", "--codec", _codec),
+        scales=False,
+        suffix=_suffix,
+        derives_from="split",
+        nominal_bytes=_mib * config.MIB,
+    )
+
 #: How many whole units of a `long` frame `zstd-resident`'s `long` input holds
 #: at least: its widest cell's readers and `POOL_DEPTH` − 1, so every unit
 #: the pool is billed is held, which `zstd_resident.long_units_problem`

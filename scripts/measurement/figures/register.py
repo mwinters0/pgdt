@@ -1402,6 +1402,40 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
 UNTAKEN: list[declaration.Figure] = [
+    # A finished cache's size over a dump in each codec whose cache holds
+    # windows, the bytes a parse writes to make it, and a repeat query over
+    # the zstd one. `depends` is the parse that makes the cache and the query
+    # reading it: each codec's read path, the save's throttle in `SCAN`, the
+    # cache's and the model's persisted shapes whole, every one of which is
+    # bytes in the file, and the pruned query's decode.
+    declaration.Figure(
+        id="cache-written",
+        stand_in=stand_ins.cache_written,
+        section="What a cache holds, and what a parse writes to make it",
+        stage="warm",
+        depends=declaration._declare(
+            *declaration.SCAN,
+            *declaration.MAP,
+            *declaration.READ,
+            *declaration.KEPT,
+            *GZIP_READ,
+            *FRAME_READ,
+            "crates/pgdt-dump/src/cache.rs",
+            "crates/pgdt-dump/src/cache/",
+            "crates/pgdt-model/src/persisted/",
+            *declaration.STATISTICS,
+            *declaration.UNREPRESENTABLE,
+            "crates/pgdt-query/src/prune.rs",
+            *declaration.NESTED,
+            *declaration.DECODE,
+            *declaration.QUERY_CLI,
+            "scripts/generate_split_tables.py",
+            "scripts/generate_gzip_input.py",
+            "scripts/generate_frame_input.py",
+            *declaration.GEN_PERF,
+        ),
+        warm_inputs=tuple(name for name, _ in inputs.SPLIT_INPUTS),
+    ),
 ]
 
 #: A figure that no sweep produces, because it is computed *across* two of
