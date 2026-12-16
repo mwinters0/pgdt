@@ -1199,7 +1199,12 @@ slower than every baseline rep**, which reps exchangeable inside an interleave
 do by chance one time in `C(m + n, n)` — 20 at three reps a leg, 252 at five,
 924 at six — and the reader prints how many of the sitting's cells chance alone
 would separate; a separated cell's figure is re-taken once, interleaved again,
-and a cell separating the same way in both sittings is the verdict. **Where the
+and a cell separating the same way in both sittings is the verdict. **One slow
+baseline rep keeps a cell from separating**, so the reader prints beside the
+verdict every cell's median paired change and how many of its pairs are slower,
+and marks one slower past small (`measurement.separation.paired_table`): a
+mark is for a person to weigh and moves no exit, an A/A's labels alone marking
+some, four of 139 cells in `runs/measure-20261205T035912`. **Where the
 two builds are one file's bytes, an A/A, a cell separating faster counts too**:
 its two labels are arbitrary, so either direction doubts that reps are
 exchangeable, and chance separates twice as many

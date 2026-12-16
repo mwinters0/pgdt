@@ -13,7 +13,12 @@ baseline rep**, which reps exchangeable inside an interleave do by chance one
 time in `C(m + n, n)`; a counted cell's figure is re-taken once, interleaved
 again, and a cell separating the same way in both sittings is the verdict.
 Counted is slower alone, but where the two builds are one file's bytes, an A/A,
-either way (`counted`)."""
+either way (`counted`).
+
+**One slow baseline rep keeps a cell from separating, whatever the rest say**, so
+beside the verdict every cell's reps are read in their pairs (`paired`): the
+median change, how many pairs are slower, and a mark on a cell slower past
+small. The mark is for a person to weigh: it is no verdict and moves no exit."""
 
 from __future__ import annotations
 
@@ -27,6 +32,7 @@ from measurement import formatting
 from measurement import gating
 from measurement import git
 from measurement import machine_state
+from measurement import runspec
 from measurement.builds import checkout
 from measurement.builds import leg_binaries
 from measurement.staleness import stale
@@ -202,6 +208,57 @@ def twice(raw: dict, retake: dict) -> list[str]:
     return sorted(k for k, d in count.items() if retaken.get(k) == d)
 
 
+def paired(raw: dict) -> dict[str, list[float]]:
+    """Each cell's paired changes, rep by rep: the tree's wall over the
+    baseline's in the same rep, less one. A rep's two runs are adjacent, so a
+    pair shares what drifts between reps. A cell a run of which was killed is
+    left out: a kill leaves no reading, so later reps no longer line up."""
+    killed = {
+        runspec.RunSpec(**r["spec"]).key(r["figure"]) for r in raw.get("runs", []) if r.get("killed")
+    }
+    return {
+        key: [t / b - 1 for t, b in zip(tree, base)]
+        for key, (tree, base) in cells(raw).items()
+        if key not in killed
+    }
+
+
+def past_small(changes: Sequence[float]) -> bool:
+    """Whether a cell's median paired change is slower past small
+    (`formatting.SMALL`)."""
+    return formatting.median(changes) >= formatting.SMALL
+
+
+def paired_table(raw: dict, retake: dict | None = None) -> str:
+    """Every cell's median paired change and how many of its pairs are slower,
+    one slower past small marked, and the same of each the re-take holds."""
+    sittings = [paired(raw)] + ([paired(retake)] if retake is not None else [])
+    every = sorted(cells(raw))
+
+    def read(changes: Sequence[float] | None) -> list[str]:
+        if changes is None:
+            return ["—", "—"]
+        change = f"{formatting.median(changes) * 100:+.2f}%"
+        slower = sum(c > 0 for c in changes)
+        return [f"**{change}, past small**" if past_small(changes) else change, f"{slower} of {len(changes)}"]
+
+    marked = [k for k in every if k in sittings[0] and past_small(sittings[0][k])]
+    headers = ["median paired change", "pairs slower"]
+    if retake is not None:
+        headers += ["re-taken: median paired change", "re-taken: pairs slower"]
+    table = formatting.md_table(
+        ["Figure", "Reading", *headers],
+        [
+            [key.split("/")[0], f"`{'/'.join(key.split('/')[1:])}`", *(c for s in sittings for c in read(s.get(key)))]
+            for key in every
+        ],
+    )
+    return (
+        f"Paired by rep, the tree against the baseline: **{len(marked)} of {len(every)} cells slower past "
+        f"small**, a median change of {formatting.SMALL:.0%} or more, for a person to weigh and no verdict.\n\n{table}"
+    )
+
+
 def _range(values: Sequence[float]) -> str:
     lo, hi = formatting.spread(values)
     return f"{lo:.3f}–{hi:.3f} ({len(values)})"
@@ -215,7 +272,8 @@ def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
     """The cells a two-build sitting separates, and with `retake`, a second
     sitting of the same two builds, those separating the same way in both:
     the verdict, and whether any cell gave it. Only a counted cell's
-    "twice" is read (`counted`), and the re-take must hold every one."""
+    "twice" is read (`counted`), and the re-take must hold every one. Every
+    cell's paired change follows, outside the verdict (`paired_table`)."""
     every = cells(raw)
     split, expected = separated(raw)
     count = counted(raw)
@@ -283,6 +341,7 @@ def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
             "Re-take each once, interleaved again, then read both: `measure.py --alone "
             f"--baseline {base[:10]} --figure {','.join(figures)}`, and `--separation <this> <re-take>`.",
         ]
+    lines += ["", paired_table(raw, retake)]
     return "\n".join(lines) + "\n", bool(again)
 
 

@@ -202,11 +202,6 @@ PROFILE_LEGS: tuple[tuple[str, str], ...] = (
 #: to by `downstream_verdict`.
 SHIPPED_PROFILE_LEG = "release-fat"
 
-#: How far the default leg may trail the shipped one in wall clock: the order's
-#: "small", which `roadmap.md`'s "A downstream build is within 3% of ours"
-#: states and this mirrors.
-DOWNSTREAM_GAP = 0.03
-
 #: What `pgdt --version` names of the profile (`crates/pgdt/src/profile.rs`).
 PROFILE_RE = re.compile(r"\(profile: ([a-z0-9-]+)\)")
 

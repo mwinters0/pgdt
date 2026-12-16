@@ -21,6 +21,12 @@ def spread(values: Sequence[float]) -> tuple[float, float]:
     return (min(values), max(values))
 
 
+#: The standing rules' "small", which a move in wall clock is under
+#: (`docs/design/roadmap.md`, "Where a setting trades one workload for another,
+#: the typed DataFusion query wins"), stated there and mirrored here.
+SMALL = 0.03
+
+
 def resolved_above(high: Sequence[float], low: Sequence[float]) -> bool:
     """Whether `high`'s readings lie wholly above `low`'s — its fewest above
     the other's most. The register's one test of a gap's being **resolved**

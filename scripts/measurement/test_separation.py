@@ -247,6 +247,38 @@ class Separation(unittest.TestCase):
         with self.assertRaises(ValueError):
             separation.separation_table(first, _raw({}, {}, sha="other"))
 
+    def test_a_shift_one_slow_baseline_rep_hides_is_marked_and_moves_no_exit(self):
+        raw = _raw(
+            # `a` slower by 5% in two pairs of three, its first baseline rep the slowest; `b` by 2%
+            # in all three; `c` faster by 5% in all three.
+            {"f/pgdt/a/p/warm": [1.05, 1.05, 2.10], "f/pgdt/b/p/warm": [1.02, 2.04, 1.02],
+             "f/pgdt/c/p/warm": [0.95, 1.90, 0.95]},
+            {"f/pgdt/a/p/warm": [3.00, 1.00, 2.00], "f/pgdt/b/p/warm": [1.00, 2.00, 1.00],
+             "f/pgdt/c/p/warm": [1.00, 2.00, 1.00]},
+        )
+        text, stops = separation.separation_table(raw)
+        self.assertFalse(stops)
+        self.assertIn("**0 separate slower**", text)
+        self.assertIn("**1 of 3 cells slower past small**, a median change of 3% or more", text)
+        self.assertIn("| f | `pgdt/a/p/warm` | **+5.00%, past small** | 2 of 3 |", text)
+        self.assertIn("| f | `pgdt/b/p/warm` | +2.00% | 3 of 3 |", text)
+        self.assertIn("| f | `pgdt/c/p/warm` | -5.00% | 0 of 3 |", text)
+        # Marked in the re-take too, it is still no verdict; one the re-take
+        # does not hold says so.
+        again = _raw({"f/pgdt/a/p/warm": [1.10, 1.0]}, {"f/pgdt/a/p/warm": [1.0, 1.0]})
+        text, stops = separation.separation_table(raw, again)
+        self.assertFalse(stops)
+        self.assertIn("**+5.00%, past small** | 2 of 3 | **+5.00%, past small** | 1 of 2 |", text)
+        self.assertIn("| +2.00% | 3 of 3 | — | — |", text)
+
+    def test_a_cell_with_a_killed_run_has_no_pairs(self):
+        key = "f/pgdt/a/p/warm"
+        raw = _raw({key: [1.0, 2.0], "f/pgdt/b/p/warm": [1.0]}, {key: [2.0, 1.0], "f/pgdt/b/p/warm": [1.0]})
+        spec = {"binary": "pgdt", "input": "a", "command": "p", "regime": "warm", "label": ""}
+        raw["runs"] = [{"figure": "f", "spec": spec, "killed": True}]
+        self.assertEqual(separation.paired(raw), {"f/pgdt/b/p/warm": [0.0]})
+        self.assertIn("| f | `pgdt/a/p/warm` | — | — |", separation.paired_table(raw))
+
     def test_a_gate_cell_separating_twice_is_handed_to_the_layout_test(self):
         first = _raw({"f/pgdt/a/p/warm": [2.0]}, {"f/pgdt/a/p/warm": [1.0]})
         text, _ = separation.separation_table(first, first)

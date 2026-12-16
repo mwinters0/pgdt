@@ -140,7 +140,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="one runs/measure-* directory taken with --baseline: name each cell whose every "
         "tree rep is slower than every baseline rep, or either way where the two builds are one "
         "file's bytes (an A/A); a second, its re-take, names those separating the same way in "
-        "both, and exits 1 if any does",
+        "both, and exits 1 if any does; beside it every cell's median paired change and how many "
+        "of its pairs are slower, one slower past small marked and no exit moved",
     )
     parser.add_argument(
         "--koji-recipe",

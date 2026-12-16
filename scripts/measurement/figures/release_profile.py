@@ -220,12 +220,12 @@ def downstream_verdict(
     A gap is how far the default trails, against the default's median, and
     **resolved** where the two legs' readings do not meet — the default's
     fewest above the shipped leg's most. The gate fails on a resolved gap past
-    `DOWNSTREAM_GAP`; a failure owes the remedy only where the count's gap is
+    `formatting.SMALL`; a failure owes the remedy only where the count's gap is
     resolved too, no second threshold, and is layout where it is not."""
     default, shipped = walls
     gap = 1 - formatting.median(shipped) / formatting.median(default)
     resolved = formatting.resolved_above(default, shipped)
-    fails = gap > leg_binaries.DOWNSTREAM_GAP and resolved
+    fails = gap > formatting.SMALL and resolved
     met = "resolved" if resolved else "unresolved, the two legs' readings meeting"
     head = f"{'**fails**' if fails else 'passes'} — {gap * 100:+.2f}% in wall clock, {met}"
     if counts is None:
