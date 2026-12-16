@@ -21,8 +21,8 @@ const SAVE_THROTTLE_K: u32 = 20;
 /// interrupt all save unconditionally, an interrupt before the first read
 /// included; a target settled before the loop saves nothing.
 ///
-/// The gate also decides when the map is rebuilt (`close_block`; the
-/// cost is [`splice`](super::splice)'s `KD5`).
+/// The map is appended to at every block's close whatever this says
+/// (`close_block`).
 pub(crate) struct SaveThrottle {
     last_save: Instant,
     last_cost: Duration,

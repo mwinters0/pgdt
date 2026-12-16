@@ -35,56 +35,44 @@ mod tests;
 
 pub(crate) use self::save::SaveThrottle;
 
-/// Replace everything a mapping scan covered with what it built: `prefix`
-/// (the spans that already tiled `[0, seg_start)`, untouched) followed by
-/// `built` (a complete tiling of `[seg_start, watermark)` from
-/// [`pgdt_dump::internal::Builder`]), plus the trailing [`SpanBody::Unscanned`] span
-/// that makes the result tile the whole file even though the scan stopped
-/// early (`docs/design/decisions.md`, "D30") — where the file's end, `end`,
-/// is known: a map of a source whose end is not yet read ends at `watermark`.
+/// **Append `built` to the map at its frontier**: `built`, the spans a scan
+/// recognized from the frontier on ([`pgdt_dump::internal::Builder`]), join
+/// `spans`, the map so far, which then ends at `watermark`, with the trailing
+/// [`SpanBody::Unscanned`] span that makes it tile the whole file though the
+/// scan stopped early (`docs/design/decisions.md`, "D30") — where the file's
+/// end, `end`, is known: a map of a source whose end is not yet read ends at
+/// `watermark`. It costs what `built` holds, whatever the map does.
 ///
-/// Whole-region replacement rather than an incremental merge because
-/// `Builder`'s output is already a complete tiling of everything the segment
-/// walked, so there is nothing to reconcile — only the seam at `seg_start`
-/// has to be closed, and it is closed the same way `Builder::push_span`
-/// closes every other boundary: **by extending the preceding span to where
-/// the next one starts**.
-///
-/// That is what keeps interstitial blank lines attributed to the span before
-/// them (`docs/design/decisions.md`, "D48") even across a stopping point. A previous scan
-/// that stopped on a block's `end_offset` left that block's span ending
-/// exactly there; the blank line that follows belongs to it, not to whatever
-/// the next segment happens to recognize first.
-///
-/// Deficiency register: `deficiency: KD5` — the replacement is a whole-list
-/// clone, so mapping is O(blocks × splices) and O(blocks²) wherever the save
-/// throttle's gate seldom closes, which is every `--cache none` scan, a
-/// no-op save closing it only for blocks that end within
-/// `forward::save`'s `SAVE_THROTTLE_K` times its own measured duration
-/// (`measurements.md`, `per-block-quadratic`). **(b) owned by P54**. Closing
-/// it means an appendable frontier here rather than a rebuild; a floor under
-/// the throttle was refused, since it makes the cache's rate govern the map's
-/// cost.
+/// The seam is closed the way `Builder::push_span` closes every other
+/// boundary: **by extending the preceding span to where the next one
+/// starts**. That is what keeps interstitial blank lines attributed to the
+/// span before them (`docs/design/decisions.md`, "D48") even across a
+/// stopping point: a map ending on a block's `end_offset` has that block's
+/// span end exactly there, and the blank line that follows belongs to it, not
+/// to whatever is recognized next.
 pub fn splice(
-    prefix: &[Span],
-    mut built: Vec<Span>,
-    seg_start: u64,
+    spans: &mut Vec<Span>,
+    built: impl IntoIterator<Item = Span>,
     watermark: u64,
     end: Option<u64>,
-) -> Vec<Span> {
-    let mut spans: Vec<Span> = prefix.to_vec();
-    match (spans.last_mut(), built.first_mut()) {
-        (Some(last), Some(first)) => last.end = first.start,
-        // The segment recognized nothing at all, so everything it walked
-        // belongs to the span that was already open at the seam.
-        (Some(last), None) => last.end = watermark,
-        // Nothing precedes this segment (the file's first bytes are already
-        // inside it), so its own start is the floor — otherwise leading blank
-        // lines, which open no span, would be left unattributed.
-        (None, Some(first)) => first.start = seg_start,
-        (None, None) => {}
-    }
+) {
+    let seam = mapped(spans).len();
+    spans.truncate(seam);
     spans.extend(built);
+    match seam.checked_sub(1) {
+        Some(last) => spans[last].end = spans.get(seam).map_or(watermark, |next| next.start),
+        // Nothing precedes these, so the file's first byte is the floor —
+        // otherwise leading blank lines, which open no span, would be left
+        // unattributed.
+        None => {
+            if let Some(first) = spans.first_mut() {
+                first.start = 0;
+            }
+        }
+    }
+    if let Some(last) = spans.last_mut() {
+        last.end = watermark;
+    }
     if let Some(end) = end.filter(|&end| watermark < end) {
         spans.push(Span {
             start: watermark,
@@ -96,7 +84,15 @@ pub fn splice(
             body: SpanBody::Unscanned,
         });
     }
-    spans
+}
+
+/// The spans a scan has mapped: `spans` without the [`SpanBody::Unscanned`]
+/// tail a partial map ends on ([`splice`]).
+fn mapped(spans: &[Span]) -> &[Span] {
+    match spans.split_last() {
+        Some((tail, mapped)) if matches!(tail.body, SpanBody::Unscanned) => mapped,
+        _ => spans,
+    }
 }
 
 /// The table a query's pass may stop early for, as the query states it: whether
@@ -147,32 +143,10 @@ pub enum MapStop {
     /// EOF, or the queried table settled.
     Reached,
     /// The pass's cancellation fired, which is the only thing that answers
-    /// this. The index's spans are consistent at the last spliced watermark,
+    /// this. The index's spans end at the last block or run to have closed,
     /// its metadata perhaps restated at a database's first block past it, and
-    /// it has been persisted; everything past the watermark is unscanned.
+    /// it has been persisted; everything past that is unscanned.
     Interrupted,
-}
-
-/// The stretch of the file one [`map_forward`] call maps, and what its
-/// [`splice`]s close it against: the spans that already tiled the file up to
-/// its start, untouched, and where the file ends, wherever the source has said
-/// so.
-struct Segment {
-    /// The spans tiling `[0, start)`.
-    prefix: Vec<Span>,
-    /// The frontier the call started from.
-    start: u64,
-    /// Where the file ends, or `None` while the source has not said: a map
-    /// of such a source ends at each watermark ([`splice`]).
-    file_end: Option<u64>,
-}
-
-impl Segment {
-    /// The map through `watermark`: the prefix, then `built`, a complete
-    /// tiling of `[start, watermark)` ([`splice`]).
-    fn splice(&self, built: Vec<Span>, watermark: u64) -> Vec<Span> {
-        splice(&self.prefix, built, self.start, watermark, self.file_end)
-    }
 }
 
 /// Whether this error is the interrupt arriving by another door.
@@ -188,8 +162,8 @@ pub(crate) fn cancelled_read(error: &Error, cancel: &CancellationToken) -> bool 
 }
 
 /// [`map_forward`]'s answer to its cancellation at a check point of its own:
-/// bank `index`, consistent at the last spliced watermark whatever the
-/// scanner's buffer holds, and stop ([`MapStop::Interrupted`]).
+/// bank `index`, its map ending at the last block or run to have closed
+/// whatever the scanner's buffer holds, and stop ([`MapStop::Interrupted`]).
 async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop> {
     ctx.save(index).await?;
     Ok(MapStop::Interrupted)
@@ -205,8 +179,9 @@ async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop
 /// reader has to prove is unused.
 ///
 /// The [`pgdt_dump::internal::Builder`] is seeded with the database in scope at the
-/// frontier, which it cannot infer; [`splice`] places its spans after the
-/// frontier (`docs/design/decisions.md`, "D48").
+/// frontier, which it cannot infer, and [`splice`] appends what it recognized
+/// to the map as each block or run closes (`docs/design/decisions.md`, "D48",
+/// "D62").
 ///
 /// **Not every completed block is persisted; every exit from the loop but
 /// an error is** — see `SaveThrottle`, an interrupt before the first read
@@ -277,13 +252,14 @@ pub(crate) async fn forward(
     );
 
     let start = index.scanned_through;
-    let prefix: Vec<Span> = index.spans.iter().filter(|s| s.end <= start).cloned().collect();
-    // The prefix tiles `[0, start)`, so its last span ends exactly at the
-    // frontier and its `database` is the one in scope there. With no prefix
-    // the frontier is byte zero — a preamble of no bytes, or a prepass
+    // The map tiles `[0, start)`, so its last span ends exactly at the
+    // frontier and its `database` is the one in scope there. With no span the
+    // file opens here — on a block, past blank lines at most, or a prepass
     // skipped for a first preamble already known — and I1 puts it inside the
     // first database the metadata captured.
-    let database = prefix.last().and_then(|s| s.database.clone()).or_else(|| {
+    let last = mapped(&index.spans).last();
+    debug_assert!(last.is_none_or(|last| last.end == start), "the map ends at its frontier");
+    let database = last.and_then(|s| s.database.clone()).or_else(|| {
         index.metadata.as_ref().and_then(|m| m.databases.first()).and_then(|db| db.name.clone())
     });
 
@@ -318,7 +294,7 @@ pub(crate) async fn forward(
     // not known yet is asked again after each chunk, a read being where it
     // can meet the end — so a map saved after it carries the tail the saved
     // extent states.
-    let mut segment = Segment { prefix, start, file_end: extent.exact() };
+    let mut file_end = extent.exact();
     let mut throttle = SaveThrottle::new();
     // Whether the open block — a `COPY` block or an `INSERT` run — is one
     // `target_settled` would count: see `Stop::Closed`'s arm, the
@@ -332,7 +308,7 @@ pub(crate) async fn forward(
     'chunks: loop {
         // Once per chunk, the close of a block carrying the other check
         // (`docs/design/decisions.md`, "D63").
-        // `index`'s spans are consistent at the last *spliced* watermark
+        // `index`'s spans end at the last block or run to have closed
         // whatever the buffer holds, so the save needs no snapshot logic of
         // its own.
         if ctx.cancel().is_cancelled() {
@@ -360,8 +336,8 @@ pub(crate) async fn forward(
             Err(e) if cancelled_read(&e, ctx.cancel()) => return interrupted(ctx, index).await,
             Err(e) => return Err(e),
         }
-        if segment.file_end.is_none() {
-            segment.file_end = source.extent().await?.exact();
+        if file_end.is_none() {
+            file_end = source.extent().await?.exact();
         }
 
         let mut fed = Some(bytes);
@@ -370,7 +346,7 @@ pub(crate) async fn forward(
             // Where the file's end is known, nothing between two chunks
             // awaits but a draw: the job runs on across each boundary whose
             // draw waits on nothing (`docs/design/decisions.md`, "D281").
-            let (runs_on, cancel) = (segment.file_end.is_some(), ctx.cancel().clone());
+            let (runs_on, cancel) = (file_end.is_some(), ctx.cancel().clone());
             let (scanned, stop) = thread
                 .run_reading(move |next| {
                     let stop = serial.scan_on(bytes, next, runs_on, &cancel);
@@ -383,12 +359,10 @@ pub(crate) async fn forward(
                 Stop::CopyStart(start) => {
                     // The current database's first `COPY` block is the
                     // recurring one of the two boundaries
-                    // `dump_metadata_from_spans` may be called at (I1).
-                    // Retreat to a pending TOC comment's own start as
-                    // `pgdt_dump::internal::scan_preamble` does, so the span list
-                    // ends where the `Data` span is about to begin.
+                    // `dump_metadata_from_spans` may be called at (I1), and
+                    // the builder, opening the block, has closed every span
+                    // before it.
                     let builder = &mut serial.builder;
-                    let boundary = builder.pending_comment_start().unwrap_or(start.header_offset);
                     // Read off the header, for the offer below.
                     let header_offset = start.header_offset;
                     let data_offset = start.data_offset;
@@ -397,14 +371,13 @@ pub(crate) async fn forward(
                     builder.on_copy_start(*start);
                     let db = builder.database().map(str::to_owned);
                     // Whether this block can be the one that settles
-                    // `target` — the close's reason to splice for
-                    // a block the throttle would have skipped. **The
-                    // target's own test alone**, a superset of
+                    // `target` — the close's reason to walk the map for
+                    // it. **The target's own test alone**, a superset of
                     // `target_settled`'s, whose partition-root and
                     // `\connect` vetoes need the map.
                     open_block_targets =
                         target.is_some_and(|target| target(db.as_deref(), &header));
-                    restate_metadata(index, &mut metadata_covers, &segment, builder, boundary);
+                    restate_metadata(index, &mut metadata_covers, builder);
                     serial.metadata = index.metadata.clone();
                     // After the restatement, so the count and the
                     // observer resolve the block against its database's
@@ -464,7 +437,7 @@ pub(crate) async fn forward(
                                 index,
                                 &mut serial.builder,
                                 &mut throttle,
-                                &segment,
+                                file_end,
                                 settles,
                                 (watermark, strings, line),
                             )
@@ -497,8 +470,8 @@ pub(crate) async fn forward(
                         // region and reads on into it.
                         RegionScan::Declined => {}
                         // Cancelled between two windows, so nothing about
-                        // this block is known. `index` is consistent at
-                        // the last spliced watermark, which is before it.
+                        // this block is known. `index`'s map ends at the
+                        // last block or run to have closed, before it.
                         RegionScan::Cancelled => return interrupted(ctx, index).await,
                     }
                 }
@@ -509,7 +482,6 @@ pub(crate) async fn forward(
                 // by (D181).
                 Stop::RunStart(start) => {
                     let builder = &mut serial.builder;
-                    let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
                     // The target's own test alone, as at `CopyStart`.
                     let header = BlockHeader {
@@ -522,7 +494,7 @@ pub(crate) async fn forward(
                     serial.run = Some(OpenRun::new(&start, &Position::in_file(0)));
                     let opened = (*start).clone();
                     builder.on_run_start(*start);
-                    restate_metadata(index, &mut metadata_covers, &segment, builder, boundary);
+                    restate_metadata(index, &mut metadata_covers, builder);
                     serial.metadata = index.metadata.clone();
                     let db = serial.builder.database();
                     let declared = open_run(&table, index.metadata.as_deref(), db);
@@ -553,8 +525,8 @@ pub(crate) async fn forward(
                     let region = RunRegion { start: &opened, entry, run, opening, thread: &thread };
                     let (end, record) = match scan_run(&ctx.read, &arrangement, region).await? {
                         RunScan::Closed(end, record) => (end, record),
-                        // `index` is consistent at the last spliced
-                        // watermark, which is before the run.
+                        // `index`'s map ends at the last block or run to
+                        // have closed, before this one.
                         RunScan::Cancelled => return interrupted(ctx, index).await,
                     };
                     // Closed as a run the serial scanner reads is closed,
@@ -569,7 +541,7 @@ pub(crate) async fn forward(
                         index,
                         &mut serial.builder,
                         &mut throttle,
-                        &segment,
+                        file_end,
                         settles,
                         (end_offset, strings, line),
                     )
@@ -596,7 +568,7 @@ pub(crate) async fn forward(
                         index,
                         &mut serial.builder,
                         &mut throttle,
-                        &segment,
+                        file_end,
                         settles,
                         (watermark, strings, line),
                     )
@@ -618,25 +590,28 @@ pub(crate) async fn forward(
         }
     }
 
-    // **The text is attached before the index advances**, so a read dropped
-    // here ([`cancelled_read`]) leaves the map at the watermark it already
-    // held rather than at one whose spans lost their text with nothing that
-    // would ever re-attach it — a resumed run past `scanned_through` re-reads
-    // nothing.
     // Its last draw held through the text and the save.
-    let Serial { chunked, builder, holder: _holder, .. } = *serial;
-    let roles: Vec<String> = builder.roles().iter().cloned().collect();
-    let tablespaces: Vec<String> = builder.tablespaces().iter().cloned().collect();
+    let Serial { chunked, mut builder, holder: _holder, .. } = *serial;
+    let (roles, tablespaces) = builder.take_cross_refs();
     let size = chunked.end().expect("a scan out of its loop reached the end");
-    let mut spans = splice(&segment.prefix, builder.finish(size), start, size, Some(size));
-    match attach_text(source, &mut spans).await {
-        Ok(()) => {}
-        Err(e) if cancelled_read(&e, ctx.cancel()) => return interrupted(ctx, index).await,
-        Err(e) => return Err(e),
+    let closed = mapped(&index.spans).len();
+    splice(&mut index.spans, builder.finish(size), size, Some(size));
+    // **The map advances only with its text attached**: a read failing here,
+    // one dropped ([`cancelled_read`]) among them, puts it back where the last
+    // block or run closed, rather than leave it whole with spans holding no
+    // text and nothing that would ever attach it — a resumed run past
+    // `scanned_through` re-reads nothing. The text the spans kept have by then
+    // is attached again by the run that resumes them.
+    if let Err(e) = attach_text(source, &mut index.spans).await {
+        index.spans.truncate(closed);
+        splice(&mut index.spans, [], index.scanned_through, file_end);
+        return match cancelled_read(&e, ctx.cancel()) {
+            true => interrupted(ctx, index).await,
+            false => Err(e),
+        };
     }
     index.roles.extend(roles);
     index.tablespaces.extend(tablespaces);
-    index.spans = spans;
     index.scanned_through = size;
     index.standard_strings = chunked.scanner().standard_strings();
     index.line = chunked.scanner().line();
@@ -687,7 +662,7 @@ enum Stop {
     /// An `INSERT` run's start, which the loop opens and offers.
     RunStart(Box<RunStart>),
     /// A block or run the scanner read closed at a watermark, the file
-    /// having stated its strings there, on a line: what the loop splices and
+    /// having stated its strings there, on a line: what the loop appends and
     /// may save.
     Closed(u64, StandardStrings, FileLine),
 }
@@ -847,22 +822,17 @@ fn scan_complete(width: &Width, bytes: u64, reached_eof: bool) {
 }
 
 /// **Restate `index.metadata` at the first block or run of its database**
-/// (I1), which `builder` has just opened at `boundary`, where `covers` — the
-/// database the metadata in hand was stated for, `None` for none — is another
-/// (`docs/design/decisions.md`, "D34"). Once per database, not once per
-/// block: recomputing at every block would put a third whole-index-sized cost
-/// in the mapping loop.
-fn restate_metadata(
-    index: &mut DumpIndex,
-    covers: &mut Option<Option<String>>,
-    segment: &Segment,
-    builder: &Builder,
-    boundary: u64,
-) {
+/// (I1), which `builder` has just opened, where `covers` — the database the
+/// metadata in hand was stated for, `None` for none — is another
+/// (`docs/design/decisions.md`, "D34"): off the map and the spans `builder`
+/// has recognized since it was last appended to, which join it when the block
+/// or run closes. Once per database, not once per block, the fold walking the
+/// whole map.
+fn restate_metadata(index: &mut DumpIndex, covers: &mut Option<Option<String>>, builder: &Builder) {
     let db = builder.database().map(str::to_owned);
     if covers.as_ref() != Some(&db) {
-        let spans = segment.splice(builder.snapshot(boundary), boundary);
-        index.metadata = Some(Arc::new(dump_metadata_from_spans(&spans)));
+        let spans = mapped(&index.spans).iter().chain(builder.spans());
+        index.metadata = Some(Arc::new(dump_metadata_from_spans(spans)));
         *covers = Some(db);
     }
 }
@@ -886,10 +856,10 @@ enum BlockClose {
 /// ([`finish_block`]) — a default record where no `CopyStart` opened one, a
 /// scanner resumed inside a block, whose close the builder ignores — and
 /// answer the watermark it closed at. **A refused field fails the pass
-/// here**, before the splice and the save: the map stands at the last
-/// watermark it was spliced at. `end_offset` is always a safe, resumable
+/// here**, before the splice and the save: the map stands at the block or
+/// run that closed before it. `end_offset` is always a safe, resumable
 /// watermark — the scanner is back in its `Outside` state there — and
-/// `on_copy_end` leaves the builder `Idle`, where `snapshot` is sound.
+/// `on_copy_end` leaves the builder `Idle`, where `take_spans` is sound.
 fn close_open(
     builder: &mut Builder,
     open: &mut Option<(BlockHeader, Recorder)>,
@@ -919,7 +889,7 @@ async fn close_block(
     index: &mut DumpIndex,
     builder: &mut Builder,
     throttle: &mut SaveThrottle,
-    segment: &Segment,
+    file_end: Option<u64>,
     settles: Option<Target<'_>>,
     (watermark, strings, line): (u64, StandardStrings, FileLine),
 ) -> Result<BlockClose> {
@@ -928,43 +898,35 @@ async fn close_block(
     // and a block, or by a leader window while a region is cut.
     let cancelled = ctx.cancel().is_cancelled();
     let due = throttle.due();
-    // **The splice rides the throttle's gate** (`docs/design/decisions.md`,
-    // "D62"). Nothing between gate openings needs `index.spans` current: an
-    // interrupt's save persists the last spliced map, consistent as it
-    // stands, the metadata recompute in the `CopyStart` and `RunStart` arms
-    // splices its own copy, and
-    // `target_settled` is the one reader that would — which is why a block
-    // whose header could satisfy it opens the gate too.
-    if settles.is_some() || cancelled || due {
-        index.spans = segment.splice(builder.snapshot(watermark), watermark);
-        index.roles.extend(builder.roles().iter().cloned());
-        index.tablespaces.extend(builder.tablespaces().iter().cloned());
-        if watermark >= index.scanned_through {
-            index.scanned_through = watermark;
-            index.standard_strings = strings;
-            index.line = line;
-        }
-    }
-    // Only a block `target_settled` counts can turn it from false to true, and
-    // `index` has just been spliced for exactly those — so this always reads a
-    // map current through `watermark`.
+    // **The map is appended to at every close, whatever the throttle says**
+    // (`docs/design/decisions.md`, "D62"): what closed since the last joins
+    // it, at the cost of that alone, so `index` is current for the settled
+    // test below and for an interrupt's save anywhere before the next.
+    splice(&mut index.spans, builder.take_spans(), watermark, file_end);
+    let (roles, tablespaces) = builder.take_cross_refs();
+    index.roles.extend(roles);
+    index.tablespaces.extend(tablespaces);
+    index.scanned_through = watermark;
+    index.standard_strings = strings;
+    index.line = line;
+    // Only a block `target_settled` counts can turn it from false to true.
     let settled = settles.is_some_and(|target| target_settled(index, target));
     // The save at the *last* watermark before an early stop is what persists
     // the map for the next query, so a settled target and an interrupt save
     // whether or not the throttle would have.
     //
     // deficiency: KD178 — a block ending at the file's end completes the map
-    // here, `watermark` being the file's size, and a settled target's or an
-    // interrupt's save writes it before `map_forward`'s end-of-file path
-    // attaches the text of the spans past the preamble and finishes the watch
-    // — as does a due save, which that path's own save overwrites unless
-    // attaching the text or finishing the watch fails first:
-    // the cache holds a complete map those spans carry no text in, and whose
-    // last unit was never compared against its own check. A later query's
-    // `map_forward` stops at once over it; a later parse's back-fill may
-    // re-read that unit before its `map_file` finishes the watch, and no run
-    // attaches the text. The end-of-file path reaches half that state, its
-    // text attached and its watch not finished, where its own `watch.finish`
+    // here, `watermark` being the file's size, and a settled target's save,
+    // or an interrupt's here or at any read after, writes it before
+    // `map_forward`'s end-of-file path attaches the text of the spans past
+    // the preamble and finishes the watch — as does a due save, which that
+    // path's own save overwrites unless attaching the text or finishing the
+    // watch fails first: the cache holds a complete map those spans carry no
+    // text in, and whose last unit was never compared against its own check.
+    // A later query's `map_forward` stops at once over it; a later parse's
+    // back-fill may re-read that unit before its `map_file` finishes the
+    // watch, and no run attaches the text. The end-of-file path reaches half
+    // that state, its text attached and its watch not finished, where its own `watch.finish`
     // fetches on a fetched gzip first pass (`complete_reads`) and an
     // interrupt lands there: `scanned_through` is set, and `map_file`'s
     // unwinding arm saves it. **(c) unowned**; promoted

@@ -1501,15 +1501,14 @@ def _script(command: str) -> str:
             + f"time {parsing.PEAK_RSS} /pgdt info --cache /tmp/x.pgdt >/dev/null"
         )
     if command in ("query-nomatch-cached-rss", "query-nomatch-rss"):
-        # The pair that isolates the un-throttled splice, one flag apart. A
-        # table that never matches maps to EOF and renders no row, so what
-        # differs between them is the save throttle and nothing else: with a
-        # cache path `parse`'s throttle governs, with `--cache none` the
-        # whole-list rebuild is paid per block (`KD5`).
+        # The pair that isolates the saves, one flag apart. A table that
+        # never matches maps to EOF and renders no row, so what differs
+        # between them is the cache's saves and nothing else, the map being
+        # appended to a block at a time under both (D62).
         #
         # `query` rather than `parse` because `parse` refuses `--cache none`
         # outright -- "cache is disabled, but `parse` requires a cache file" --
-        # so the un-throttled shape is reachable only through `query`.
+        # so the shape that saves nothing is reachable only through `query`.
         cache = "/tmp/x.pgdt" if command.endswith("cached-rss") else "none"
         return (
             f"time {parsing.PEAK_RSS} /pgdt query --source /dump.sql "

@@ -17,8 +17,8 @@
 //! it — or, absent one, at the first byte of a recognized statement.
 //! It runs greedily to the byte before the next span opens. **A span's `end`
 //! is where the next span starts**: pushing a span closes the one before it
-//! there, and [`Builder::finish`]/[`Builder::snapshot`] close the last at the
-//! scan's end.
+//! there, and [`Builder::finish`] closes the last at the scan's end; one
+//! [taken](Builder::take_spans) first is closed by the map it joined.
 //!
 //! The anchor is the TOC block rather than statement completion because
 //! [`crate::scan::Scanner`] emits no [`crate::scan::Event::Line`] for a
@@ -107,8 +107,8 @@
 //! (`docs/design/decisions.md`, "D6").
 //! `every_fixture_tiles_exactly` (`pgdt-mapping`'s `tests/map.rs`) checks an
 //! eagerly built map over the fixtures,
-//! `snapshot_tiles_the_prefix_seen_so_far_at_every_copy_end` a builder's
-//! prefix at each block's end, and `pgdt-query`'s `tests/cache.rs` and
+//! `the_map_tiles_after_every_close` beside it a map appended to at each
+//! block's and run's end, and `pgdt-query`'s `tests/cache.rs` and
 //! `tests/query_cache.rs` a partial index with its `Unscanned` tail and a
 //! query's.
 //! `DumpMetadata` is [`crate::ddl::dump_metadata_from_spans`], a derived
@@ -355,8 +355,9 @@ impl Builder {
     /// span's true end exactly the next span's start — fix up the
     /// previously-pushed span's placeholder `end` at the same time. Only the
     /// span still open when this call returns (`self.spans.last()`) carries a
-    /// not-yet-real `end`; [`finish`](Self::finish)/[`snapshot`](Self::snapshot)
-    /// close that one out. The partway-through case is the module docs'.
+    /// not-yet-real `end`, which [`finish`](Self::finish) closes out, or
+    /// whoever [took](Self::take_spans) it. The partway-through case is the
+    /// module docs'.
     ///
     /// `toc_owned` is `true` iff *this span's own* preceding comment carried
     /// a TOC header — `false` for a follow-on statement inheriting
@@ -872,36 +873,38 @@ impl Builder {
         self.spans
     }
 
-    /// The spans recognized so far, without consuming `self` — unlike
-    /// [`finish`](Self::finish), callable only once, at true end of scan.
-    /// `end` closes out the still-open last span, the caller supplying it
-    /// because this module only ever decides where the *next* span starts.
+    /// The spans recognized since [`take_spans`](Self::take_spans) last took
+    /// them, the last one's `end` not yet real. At a block's or a run's start
+    /// they are every span before it, which at a database's first is the list
+    /// I1 lets `crate::ddl::dump_metadata_from_spans` be called over.
+    pub fn spans(&self) -> &[Span] {
+        &self.spans
+    }
+
+    /// **The spans [`spans`](Self::spans) answers, handed over** as a block
+    /// or a run closes, which is how a map is appended to
+    /// (`pgdt_mapping::forward::splice`): this builder goes on from there, the
+    /// entry a statement inherits and the database in scope unmoved, and the
+    /// last span taken is the taker's to close, at that end and then where the
+    /// next one taken starts.
     ///
-    /// Only sound to call where nothing is mid-classification — `self.mode`
-    /// is `Mode::Idle` **and** no large-object region is pending — since
-    /// otherwise the last-pushed span is the one *before* the span open at
-    /// `end`, and stamping its `end` there would be wrong.
-    ///
-    /// A `COPY` block's two edges are both such boundaries, and
-    /// `pgdt_mapping`'s mapping pass calls this at both, and at a run's start
-    /// as at a block's: right after
-    /// [`on_copy_end`](Self::on_copy_end), or a run's end, where the save
-    /// throttle's gate opens, the run is cancelled or the block could settle
-    /// what a query waits on, to bank progress at a completed block (`mode` is `Idle` for the block's
-    /// duration and I12 puts the large-object region strictly after it, so
-    /// nothing pends one either); and right after
-    /// [`on_copy_start`](Self::on_copy_start) at a database's first block, at
-    /// the *start* offset of the still-pending `Data` span, where
-    /// `self.spans.last()` is the DDL span before it and I1 makes this the
-    /// boundary `crate::ddl::dump_metadata_from_spans` may be called at.
-    pub fn snapshot(&self, end: u64) -> Vec<Span> {
+    /// Only sound where nothing is mid-classification — `self.mode` is
+    /// `Mode::Idle` **and** no large-object region is pending — since
+    /// otherwise the span open there is missing from what is taken. Right
+    /// after [`on_copy_end`](Self::on_copy_end) or
+    /// [`on_run_end`](Self::on_run_end) both hold: `mode` is `Idle` for the
+    /// block's or run's duration, and the span pushed there flushed a pending
+    /// region.
+    pub fn take_spans(&mut self) -> std::vec::Drain<'_, Span> {
         debug_assert!(matches!(self.mode, Mode::Idle));
         debug_assert!(self.pending_large_objects.is_none());
-        let mut spans = self.spans.clone();
-        if let Some(last) = spans.last_mut() {
-            last.end = end;
-        }
-        spans
+        self.spans.drain(..)
+    }
+
+    /// The [`roles`](Self::roles) and [`tablespaces`](Self::tablespaces)
+    /// referenced since they were last taken, handed over.
+    pub fn take_cross_refs(&mut self) -> (BTreeSet<String>, BTreeSet<String>) {
+        (std::mem::take(&mut self.roles), std::mem::take(&mut self.tablespaces))
     }
 
     /// The start offset of a comment block currently being absorbed —

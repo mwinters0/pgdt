@@ -284,10 +284,10 @@ MAP = (
     "crates/pgdt-model/src/persisted/span.rs",
 )
 
-#: The map's own per-block cost is two modules, not one: `map::Builder::snapshot`
-#: clones the span list and `forward::splice` rebuilds the index from it,
-#: under the save throttle's gate. A figure that prices the map declares both,
-#: or a change to the gate reads green against a table it just moved.
+#: The map's own per-block cost is two modules, not one: `map::Builder` hands
+#: over the spans a block's close completes and `forward::splice` appends them
+#: to the index. A figure that prices the map declares both, or a change to the
+#: second reads green against a table it just moved.
 MAP_BUILD = (*MAP, *STREAM)
 
 #: Where a filter term is resolved and evaluated, and the ordering keys it

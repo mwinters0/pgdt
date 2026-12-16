@@ -175,7 +175,8 @@ impl ColdPass<'_> {
                     // Asked again: a source whose end was open at the start may
                     // have met it in the preamble's reads.
                     let end = source.extent().await?.exact();
-                    index.spans = splice(&[], preamble.spans, 0, preamble.end, end);
+                    index.spans = preamble.spans;
+                    splice(&mut index.spans, [], preamble.end, end);
                     index.roles.extend(preamble.roles);
                     index.tablespaces.extend(preamble.tablespaces);
                     if preamble.end >= index.scanned_through {

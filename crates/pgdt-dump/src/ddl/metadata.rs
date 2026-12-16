@@ -31,7 +31,8 @@ use pgdt_model::{
 /// Nor may they be an archive's: no `\connect` there names its database, and its
 /// first data span follows every post-data statement, so its schema is the one
 /// its open folded (`docs/design/decisions.md`, "D303").
-pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
+pub fn dump_metadata_from_spans<'a>(spans: impl IntoIterator<Item = &'a Span>) -> DumpMetadata {
+    let spans: Vec<&Span> = spans.into_iter().collect();
     let mut seen_connect = false;
     let mut current = Segment::default();
     let mut databases = Vec::new();
@@ -104,7 +105,7 @@ pub fn dump_metadata_from_spans(spans: &[Span]) -> DumpMetadata {
             | SpanBody::Unscanned => {}
         }
     }
-    databases.push(current.fold(spans));
+    databases.push(current.fold(&spans));
     DumpMetadata { databases }
 }
 
@@ -124,7 +125,7 @@ struct Segment {
 
 impl Segment {
     /// Its schema, `spans` ending where it does.
-    fn fold(self, spans: &[Span]) -> DatabaseMetadata {
+    fn fold(self, spans: &[&Span]) -> DatabaseMetadata {
         let stretch = self.created.into_iter().chain(self.start..spans.len());
         let statements = stretch.filter_map(|at| match &spans[at].body {
             SpanBody::Statement(statement) => Some((at, statement)),

@@ -305,7 +305,7 @@ are `docs/process.md`, "The decision register".
 ## The CLI
 [`decisions/cli.md`](decisions/cli.md)
 - **D61** `info` never scans
-- **D62** The save throttle is a ratio, and its gate opens splice too
+- **D62** The save throttle is a ratio, and the map is appended to whatever it says
 - **D63** The interrupt flag is read at both extremes; resume is the default
 - **D64** An omitted `--jobs` asks the source; provenance is the CLI's fact
 - **D66** Output of what `pg_dump` writes is byte-identical whether typing is on or off, but for a value its type cannot hold or an `escape` `bytea`

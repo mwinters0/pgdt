@@ -114,7 +114,7 @@ pub async fn scan_preamble(source: &dyn ByteRangeSource, options: &ScanOptions) 
     let mut spans = spans.finish(end);
     // Blank lines open no span, so the first one recognized may start past
     // a file opening on them; it is floored at byte 0, as
-    // `pgdt_mapping`'s `forward::splice` floors a segment's first span.
+    // `pgdt_mapping`'s `forward::splice` floors a map's first span.
     if let Some(first) = spans.first_mut() {
         first.start = 0;
     }

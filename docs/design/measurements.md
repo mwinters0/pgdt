@@ -2201,12 +2201,14 @@ whose save copies had been a larger share of jemalloc's and mimalloc's slopes
 than of glibc's, and why one transient costs three allocators differently is
 unattributed, being retention, which the counting allocator cannot see.
 
-**Retention is real, and not only where the throttle is off.** `--cache none`
-splices per block (`KD5`), and there `system`'s +13,801 B sits **4,336 B above
-mimalloc's +9,465** and 3,206 B above jemalloc's +10,595. Under the throttle
-`system` sits 3,610 B and 615 B above the same two, so this is not the one
-place a different allocator recovers anything. Against its own cached twin,
-which differs in that one flag and nothing else, the un-throttled splice costs
+**Retention is real, and not only where the throttle is off.** The build this
+table was taken on rebuilt the map at nearly every block under `--cache none`,
+where the tree's appends to it ([`decisions.md`](decisions.md), "D62"), and
+there `system`'s +13,801 B sits **4,336 B above mimalloc's +9,465** and 3,206 B
+above jemalloc's +10,595. Under the throttle `system` sits 3,610 B and 615 B
+above the same two, so this is not the one place a different allocator recovers
+anything. Against its own cached twin,
+which differs in that one flag and nothing else, the un-throttled rebuild cost
 **+2,351 B a block** on the shipped build. That is the whole-list clone's price
 in resident bytes, and it is about a quarter of that leg's growth rather than
 its cause. It is also a noisy leg: six sittings on the platform allocator read
@@ -6831,19 +6833,17 @@ a control nothing runs is one that goes stale without anyone noticing.
 figure or `--count-pair` row, which is the check that catches one sitting unread.
 
 **The series roughly doubles per doubling, 1.7× to 2.4×, rather than quadrupling**, which
-is the shape a scan of a file twice as long should have. Two mechanisms
-produced that between them and they are not separable here, because the second
-changed the input to the first: the save throttle skips a save unless 20× the
-last save's own duration has elapsed, and the gate it opens also decides when
-pgdt-mapping's `forward::splice` rebuilds the map ([`decisions.md`](decisions.md), "D62").
-Removing the per-block rebuild shortened the scan, and a shorter scan earns
-fewer saves under a rule that is a ratio against elapsed time — so the save
-count is **6** at every size rather than tracking the block count at `1/K` of
-it. What is left of the original quadratic is the rebuild *itself*,
-which is O(blocks) each time it runs and still runs per block wherever the gate
-does not close — and it closes for no more than twenty times what a save takes, which
-of a cache that is off is next to nothing, so with the cache **disabled entirely** the
-map is O(blocks²) as it was:
+is the shape a scan of a file twice as long should have. The save count is **6**
+at every size because the throttle is a ratio: it skips a save unless 20× the
+last save's own duration has elapsed ([`decisions.md`](decisions.md), "D62").
+
+**Both tables of this section were taken on a build that rebuilt the map whole
+wherever the throttle's gate opened**, where the tree's appends to it what each
+block closes (`forward::splice`, "D62"), so neither says what the tree costs and
+both are red until taken again. Under a cache that build's gate kept the rebuilds
+as few as the saves, which the table above holds; with the cache **disabled
+entirely** a save costs next to nothing, so the gate stood open at nearly every
+block and the map was O(blocks²):
 
 ```sh
 # maps to EOF (the table never matches) and never saves
@@ -6863,38 +6863,10 @@ Per-rep readings (s):
 
 Apparatus over every run in this table: CPU stall ≤0.23%, I/O stall ≤6.30%, machine ≤6% busy, steal ≤0.00%, busiest core ≥3.79 GHz, ≤66°C.
 
-**This table is what says the gate above did nothing here**, which is why it is
-re-taken alongside it rather than assumed. Nine stamps have read it, the first
-seven on the platform allocator: 1.012 / 4.56 / 19.03, 1.004 / 3.98 / 19.07,
-0.984 / 3.86 / 18.37, 1.053 / 4.65 / 19.28, 1.005 / 4.25 / 18.84,
-1.027 / 4.26 / 19.17, 1.070 / 4.35 / 19.68, 0.505 / 2.84 / 17.08 and
-0.490 / 2.43 / 16.34 s.
-`--cache none` makes `cache::CacheMode::save` a no-op, so the throttle has no
-cost to amortize, its gate seldom closes, and the map is rebuilt at nearly
-every `CopyEnd`. Across the seven the 1000- and 4000-block rows held inside 9% and 7%
-and the 2000-block row moved, 3.86–4.65 s; the last two are not read against
-them, differing by the allocator and every commit between, and within them the
-2000-block row's reps span 2.25–3.08 s and 2.37–2.55 s. The sizes, which are
-what this figure is for, have never been in question — every stamp reads each
-doubling of blocks at roughly four times the time or more, the eighth at 5.6×
-and 6.0× and the ninth at 5.0× and 6.7×. **The
-read-path work did not touch it**, because a 2 MB file's cost is the map's
-rebuild and not its bytes.
-
-So the two tables bracket the same mechanism from either side. **With a cache,
-the map's rebuild is gone**: 0.193 s at 4000 blocks against the 20.75 s the
-same command cost when it spliced per block, on the platform allocator — a
-cross-sitting difference, and the only kind this document permits, since 107×
-is two orders of magnitude past the 17% a session's own drift reaches.
-**Without a cache it is the whole cost**: 16.3 s for the same file. The
-*unthrottled* `b726f6b` build put the same 4000-block `parse` at 47.7 s with
-4003 saves ([`decisions.md`](decisions.md), "D62"), which splits roughly as
-29 s of saving on top of the ~19 s of mapping this table read on the platform
-allocator — a historical
-reading rather than a column, that build being retired. What is left is `KD5`
-([`../status/deficiencies.md`](../status/deficiencies.md),
-"Known deficiencies"): the rebuild is a whole-list clone, so it is only ever
-as cheap as the gate is closed.
+**What it prices is that build's rebuild and not its bytes**: nine stamps read
+each doubling of blocks at roughly four times the time or more, at 4000 blocks
+between 16.34 and 19.68 s for a 2 MB file, whose `parse` under a cache, the
+table above's, takes 0.193 s.
 
 Save counts come from `strace -f -e trace=open,openat` filtered to the cache
 path (a save opens once, the file it writes beside the cache and renames over

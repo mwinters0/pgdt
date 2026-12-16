@@ -109,19 +109,18 @@ would end it elsewhere: `docker stop`'s `SIGTERM` and Ctrl-\'s `SIGQUIT` among
 them. A crash's signal — `SIGSEGV`, `SIGBUS` and the like — still ends it as a
 crash; sent by hand, it is ignored.
 
-A clean stop loses whatever the scan has done since it last banked, which is
-the block it was reading plus any that finished in the moment before the
-signal. A **second** Ctrl-C exits immediately without waiting for the write,
-and so does `kill -9`, a power cut or a crash — they fall back to that same
-last banking. `parse` banks often enough that the skipped work stays a small
-fraction of the scan, and it spaces the bankings by what one costs rather than
-by a fixed interval, because a scan that banked after every block would spend
-more time banking than scanning. On a large dump, where blocks are minutes
-apart, every block is banked and a clean stop loses only the one it was
-reading. Nothing is ever left *corrupt*: a write is made beside the cache and
-swapped in whole once finished, so a kill in the middle of one leaves the
-previous banking in place, and a file named after the cache and ending `.tmp`
-beside it, which is safe to delete. `pgdt info` states how far the cache goes.
+A clean stop loses only the block it was reading. A **second** Ctrl-C exits
+immediately without waiting for the write, and so does `kill -9`, a power cut
+or a crash — they fall back to the last banking, losing any block that finished
+since. `parse` banks often enough that the skipped work stays a small fraction
+of the scan, and it spaces the bankings by what one costs rather than by a
+fixed interval, because a scan that banked after every block would spend more
+time banking than scanning. On a large dump, where blocks are minutes apart,
+every block is banked as it finishes. Nothing is ever left *corrupt*: a write
+is made beside the cache and swapped in whole once finished, so a kill in the
+middle of one leaves the previous banking in place, and a file named after the
+cache and ending `.tmp` beside it, which is safe to delete. `pgdt info` states
+how far the cache goes.
 
 ### `parse --preamble-only`
 

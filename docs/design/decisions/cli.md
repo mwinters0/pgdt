@@ -11,11 +11,14 @@ The surprise is that a scan happened at all; `parse` scans ahead, a `query` maps
 never a `pgdt_query::Dump`, which holds no partial map, container or envelope. Rejected: a scanning fallback;
 `--no-scan`; a `Dump` where the cache is complete, a second path for one cache.
 
-### D62 The save throttle is a ratio, and its gate opens splice too
+### D62 The save throttle is a ratio, and the map is appended to whatever it says
 A save is skipped unless `K` times the last save's duration has elapsed since it: a ratio bounds overhead in every
-regime, with no interval to tune. Short of a stop or the end, the map is rebuilt only where the gate opens, each rebuild
-being `KD5`'s cost, the gate opening too on a block that could settle a queried table. Rejected: every N seconds or
-bytes; a disabled-cache floor. Evidence: `per-block-quadratic`.
+regime, with no interval to tune. The map is no part of that: each `COPY` block's or `INSERT` run's close appends the
+spans it completed (`forward::splice`), so mapping goes as the block count, cached or not, and an interrupt banks every
+block that closed. Rejected: a save every N seconds or bytes; the map rebuilt whole from the builder's spans where the
+gate opens, a gate a cheap save, or none under `--cache none`, leaves open at nearly every block, so quadratic; rebuilds
+on a throttle of their own, the quadratic kept and a second gate beside it. Evidence: `per-block-quadratic`, `map-only`,
+`an_interrupt_banks_every_block_that_closed`, `the_map_tiles_after_every_close`.
 
 ### D63 The interrupt flag is read at both extremes; resume is the default
 Per chunk and at every completed block, since neither alone bounds the response. A resumed scan is span-identical to a

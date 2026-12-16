@@ -38,7 +38,7 @@ Every fact has one owner, `blocks()` and `metadata` views over `spans` (`metadat
 persisted, but these: a catalog block's recorded rows (D133) and a gathered block's groups repeat its `row_count`,
 `roles` and `tablespaces` the TOC names, and an archive's entries their spans' names and places (D303). Whole-file facts
 (roles, tablespaces, a reported schema) are believed only once `is_complete`; a streamed schema commits over the blocks
-it replays, ungated (I2). Statistics sit in their block behind an `Arc` (`KD5`), a row group a byte range, so no piece
+it replays, ungated (I2). Statistics sit in their block behind an `Arc` (D168), a row group a byte range, so no piece
 needs a global row index. A back-fill keeps a block's columns, and its size unless a stated size or bound it did not
 record moves it, a maximum it breaks at the size a gather starts from re-reading it at the size its groups predict.
 Rejected: `SparseRowIndex`; padded `character` bounds and entries; a back-fill dropping only re-read blocks' columns.
@@ -323,11 +323,11 @@ of; the merge in the back-fill, a rule of the record's, not the pass's. Code: `p
 
 ### D176 The map records the `standard_conforming_strings` stated at its frontier, which a pass resuming there lexes under
 `DumpIndex::standard_strings` is the setting the scanner had reached at `scanned_through`, set with it wherever it moves
-— the prepass's end, a spliced block's end, the file's end — and read by `map_forward`'s resume. Why: the prepass stops
-at the first block or run, so every mapping pass resumes there, and a hand-written `off` file's `\'` past it, or a run's
-value, lexes otherwise under `on` (I50); no span records a `SET`, so nothing else persisted holds it. Rejected: each
-database's setting from the `SET` its preamble states (wrong past a later hand-written one); each run's own alone, as no
-forward resume starts in a run but past a block or at the first one. Code: `forward.rs` (`map_forward`,
+— the prepass's end, a closed block's or run's end, the file's end — and read by `map_forward`'s resume. Why: the
+prepass stops at the first block or run, so every mapping pass resumes there, and a hand-written `off` file's `\'` past
+it, or a run's value, lexes otherwise under `on` (I50); no span records a `SET`, so nothing else persisted holds it.
+Rejected: each database's setting from the `SET` its preamble states (wrong past a later hand-written one); each run's
+own alone, as no forward resume starts in a run but past a block or at the first one. Code: `forward.rs` (`map_forward`,
 `close_block`), `preamble::Preamble`. Evidence: `a_resumed_pass_lexes_under_the_strings_the_file_stated`.
 
 ### D177 A run's record holds the line of its first statement a read cannot take, and apart, of its first holding a `\v`

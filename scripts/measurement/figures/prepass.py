@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from measurement.timing import Session
 
 
-# -- the map's own quadratic ------------------------------------------------
+# -- the map's own cost -----------------------------------------------------
 
 
 def run_map_only(session: Session) -> str:

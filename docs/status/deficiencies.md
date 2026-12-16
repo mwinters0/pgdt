@@ -70,12 +70,6 @@ than reading as a phase nobody has sliced.
   or scientific data, for whom a string is the wrong answer. Detail:
   `crates/pgdt-codec/src/pgtype.rs`.
 
-- **KD5** — a map rebuild is still a whole-list clone, so mapping is O(blocks²)
-  wherever the save throttle's gate seldom closes — which is every
-  `--cache none` scan, since a no-op save leaves next to nothing to amortize.
-  **(b) owned by P54**, whose slice 54.3 appends to the map's frontier.
-  Detail: `crates/pgdt-mapping/src/forward.rs`.
-
 - **KD6** — a conflicting table past a query's stopping point is never seen, so
   `Error::AmbiguousTable` is not raised for it and the query returns the
   candidate it found. The DataFusion provider never shows it, reading only a
@@ -537,7 +531,7 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a dump ending so at `--jobs` above one.
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
-- **KD178** — a complete map is saved before its watch is finished: at the
+- **KD178** — a complete map is saved before its watch is finished: from the
   close of a block or run ending the file, by a settled query, an interrupt or
   a due save the end-of-file path's then fails to overwrite, before the text
   of its spans past the preamble is attached, or, text attached, by an

@@ -5,11 +5,13 @@
 
 use std::path::Path;
 
-use pgdt_dump::{ScanOptions, check_tiling, dump_metadata_from_spans};
+use pgdt_dump::internal::Builder;
+use pgdt_dump::{Event, ScanOptions, Scanner, check_tiling, dump_metadata_from_spans};
 use pgdt_fixtures::{build_index, build_map};
 use pgdt_io::LocalFileSource;
+use pgdt_mapping::internal::splice;
 use pgdt_model::DiagnosticKind;
-use pgdt_model::{Block, DataBlock, SchemaStatement, Span, SpanBody, TilingIssue};
+use pgdt_model::{Block, BlockRecord, DataBlock, SchemaStatement, Span, SpanBody, TilingIssue};
 
 use pgdt_fixtures::{all_fixtures, edge_cases, edge_cases_fixture, objects_fixture};
 
@@ -35,6 +37,73 @@ async fn every_fixture_tiles_exactly() {
         }
     }
     assert!(failures.is_empty(), "tiling violations:\n{}", failures.join("\n"));
+}
+
+/// **A map appended to at each block's and run's close tiles its file every
+/// time**, its `Unscanned` tail included, and ends as the map one builder
+/// keeping every span finishes, roles and tablespaces with it, over every
+/// fixture (`docs/design/decisions.md`, "D30", "D62"): taking a builder's
+/// spans moves nothing it recognizes after.
+#[test]
+fn the_map_tiles_after_every_close() {
+    let mut closes = 0;
+    for path in all_fixtures().into_iter().chain(std::iter::once(edge_cases())) {
+        let text = std::fs::read(&path).unwrap();
+        let size = text.len() as u64;
+        let (mut taken, mut kept) = (Builder::new(), Builder::new());
+        let (mut map, mut roles, mut tablespaces) =
+            (Vec::new(), taken.roles().clone(), taken.tablespaces().clone());
+        let mut join_refs = |taken: &mut Builder| {
+            let (mut more_roles, mut more_tablespaces) = taken.take_cross_refs();
+            roles.append(&mut more_roles);
+            tablespaces.append(&mut more_tablespaces);
+        };
+        let mut scanner = Scanner::new();
+        while let Some(event) = scanner.next_event(&text, true).unwrap() {
+            let closed = match &event {
+                Event::CopyEnd(end) => Some(end.end_offset),
+                Event::RunEnd(end) => Some(end.end_offset),
+                _ => None,
+            };
+            for builder in [&mut taken, &mut kept] {
+                match &event {
+                    Event::Line(line) => builder.feed_line(line),
+                    Event::DollarQuoteEnd(end) => builder.on_dollar_quote_end(end.offset),
+                    Event::LargeObjectStart(start) => {
+                        builder.on_large_object_start(start.start_offset)
+                    }
+                    Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
+                    Event::CopyStart(start) => builder.on_copy_start((**start).clone()),
+                    Event::CopyEnd(end) => {
+                        let record =
+                            BlockRecord { row_count: end.row_count, ..BlockRecord::default() };
+                        builder.on_copy_end((**end).clone(), record);
+                    }
+                    Event::RunStart(start) => builder.on_run_start((**start).clone()),
+                    Event::RunEnd(end) => {
+                        builder.on_run_end((**end).clone(), BlockRecord::default())
+                    }
+                    Event::Row(_)
+                    | Event::StreamedRow(_)
+                    | Event::RunTuple(_)
+                    | Event::RunStatementEnd(_) => {}
+                }
+            }
+            if let Some(watermark) = closed {
+                splice(&mut map, taken.take_spans(), watermark, Some(size));
+                join_refs(&mut taken);
+                closes += 1;
+                let issues = check_tiling(&map, size);
+                assert!(issues.is_empty(), "{} at {watermark}: {issues:?}", path.display());
+            }
+        }
+        join_refs(&mut taken);
+        splice(&mut map, taken.finish(size), size, Some(size));
+        assert_eq!(roles, *kept.roles(), "{}", path.display());
+        assert_eq!(tablespaces, *kept.tablespaces(), "{}", path.display());
+        assert_eq!(map, kept.finish(size), "{}", path.display());
+    }
+    assert!(closes > 1000, "{closes} closes, too few to say so");
 }
 
 /// `build_index` builds its spans via the same `map::Builder`

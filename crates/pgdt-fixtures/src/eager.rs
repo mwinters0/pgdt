@@ -148,11 +148,10 @@ impl Eager {
         while let Some(event) = chunk.next_event()? {
             match event {
                 Event::CopyStart(start) => {
-                    let boundary = builder.pending_comment_start().unwrap_or(start.header_offset);
                     let header = start.header.clone();
                     let at = (Position::in_file(start.data_offset), start.line);
                     builder.on_copy_start(*start);
-                    let (db, metadata) = state(stated, builder, boundary);
+                    let (db, metadata) = state(stated, builder);
                     let OpenBlock { recorder, .. } = open(&header, at, metadata, db, Policy::Eager);
                     *opened = Some((header, recorder));
                 }
@@ -177,11 +176,10 @@ impl Eager {
                 Event::LargeObjectStart(start) => builder.on_large_object_start(start.start_offset),
                 Event::LargeObjectEnd(end) => builder.on_large_object_end(end.end_offset),
                 Event::RunStart(start) => {
-                    let boundary = builder.pending_comment_start().unwrap_or(start.offset);
                     let table = start.qualified_name();
                     *run = Some(OpenRun::new(&start, &Position::in_file(0)));
                     builder.on_run_start(*start);
-                    let (db, metadata) = state(stated, builder, boundary);
+                    let (db, metadata) = state(stated, builder);
                     chunk.declare_run(open_run(&table, metadata, db));
                 }
                 Event::RunTuple(tuple) => {
@@ -217,17 +215,16 @@ impl Eager {
     }
 }
 
-/// The DDL of the database `builder` has just opened a block or run of at
-/// `boundary`, stated once per database, as the forward pass restates it:
+/// The DDL of the database `builder` has just opened a block or run of,
+/// stated once per database, as the forward pass restates it:
 /// the database, and its metadata.
 fn state<'s>(
     stated: &'s mut Option<(Option<String>, DumpMetadata)>,
     builder: &'s Builder,
-    boundary: u64,
 ) -> (Option<&'s str>, Option<&'s DumpMetadata>) {
     let db = builder.database().map(str::to_owned);
     if stated.as_ref().is_none_or(|(covers, _)| *covers != db) {
-        let metadata = dump_metadata_from_spans(&builder.snapshot(boundary));
+        let metadata = dump_metadata_from_spans(builder.spans());
         *stated = Some((db, metadata));
     }
     (builder.database(), stated.as_ref().map(|(_, metadata)| metadata))

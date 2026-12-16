@@ -48,8 +48,8 @@ pub struct MapRun {
     pub watch: SourceWatch,
     /// The map as it stands after the run: whole-file when `interrupted` is
     /// `None` or [`StoppedIn::Backfill`], and otherwise everything up to the
-    /// last *spliced* watermark, which is also the last save
-    /// (`SaveThrottle`) — the whole file where that watermark is its end
+    /// last block or run to have closed, which an interrupt saves
+    /// (`SaveThrottle`) — the whole file where that one ends it
     /// (`KD178`), or where what was stopped is the read of the blocks it lists
     /// unread.
     pub index: DumpIndex,
@@ -182,7 +182,7 @@ impl Mapped {
 /// [`map_forward`] with no stop target, plus the three whole-file facts that
 /// only a scan reaching EOF may state; `pgdt_fixtures::build_index` stays the
 /// eager, cache-blind producer it is held to. Rejected: teaching *it* to resume, which
-/// duplicates the splice-onto-a-prefix logic here.
+/// duplicates the append at a frontier here.
 ///
 /// **It opens with the bounded preamble prepass** `pgdt_query::Table::settle` runs, under
 /// the same "unless the first database's preamble is already complete" guard
@@ -364,7 +364,7 @@ async fn map_file_watched(
             // Asked again rather than read off `extent`: a source whose end
             // was open at the start may have met it in the preamble's reads.
             let end = source.extent().await?.exact();
-            preamble.spans = splice(&[], preamble.spans, 0, preamble.end, end);
+            splice(&mut preamble.spans, [], preamble.end, end);
             attach_text(source, &mut preamble.spans).await?;
             Ok::<_, Error>(Prepass::Preamble(preamble))
         }

@@ -25,7 +25,7 @@ use arrow::datatypes::{DataType, TimeUnit};
 use futures::StreamExt;
 use pgdt_codec::{ColumnResolution, SchemaMode, resolve_columns};
 use pgdt_dump::cache::{CacheMode, CacheStatus, LoadedCache};
-use pgdt_dump::{ReadOptions, ScanOptions, cache, preamble_only};
+use pgdt_dump::{ReadOptions, ScanOptions, cache, check_tiling, preamble_only};
 use pgdt_fixtures::build_index;
 use pgdt_fixtures::{INSERT_FLAG_SETS, arranged};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
@@ -299,20 +299,14 @@ fn block_rich(dir: &Path, tables: usize) -> PathBuf {
     dump
 }
 
-/// **The gate the splice rides.** `stream::splice` fires at the save
-/// throttle's openings rather than at every `CopyEnd`, so on a block-rich file
-/// most blocks never rebuild `index.spans` on their own. Two things must
-/// survive that, and neither is visible on a fixture with three blocks:
+/// **A map of many blocks, most of them closing where no save fell due**
+/// (`docs/design/decisions.md`, "D62"), which no fixture with three blocks
+/// shows:
 ///
-/// - **The early stop.** `target_settled` is the one reader of `index.spans`
-///   inside the mapping loop, so a block whose header could settle the query
-///   opens the gate itself. Query the *last* table and the stop still lands on
-///   its block, short of EOF — if the gate had eaten it, the scan would run to
-///   EOF and `scanned_through` would be the file's size.
-/// - **The map is whole anyway.** A skipped splice is not a lost block: the
-///   `Builder` accumulates every one, and the next splice snapshots all of
-///   them. So the cache the query banks holds all 40, and finishing it
-///   reproduces the eager index span for span.
+/// - **The early stop.** `target_settled` reads the map, so a query of the
+///   *last* table stops on its block, short of EOF.
+/// - **The map is whole.** The cache the query banks holds all 40 blocks, and
+///   finishing it reproduces the eager index span for span.
 #[tokio::test]
 async fn a_query_settles_on_a_late_block_and_banks_every_block_before_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -350,7 +344,136 @@ async fn a_query_settles_on_a_late_block_and_banks_every_block_before_it() {
     )
     .await
     .unwrap();
-    assert_matches_eager(&run.index, &eager, "finished from a gated query's cache");
+    assert_matches_eager(&run.index, &eager, "finished from a query's cache");
+}
+
+/// **An interrupt banks every block that closed before it**, whether or not a
+/// save fell due there (`docs/design/decisions.md`, "D62"): the flag trips
+/// inside the 31st of 40 small blocks, whose closes come faster than a save
+/// earns its cost, and the map and the cache both end at the 30th's end.
+#[tokio::test]
+async fn an_interrupt_banks_every_block_that_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = block_rich(dir.path(), 40);
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let size = source.extent().await.unwrap().exact().unwrap();
+    let mode = CacheMode::enabled(cache::colocated_path(&dump));
+    let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+    let addresses: Vec<_> = eager.blocks().map(|block| block.address.clone()).collect();
+    let (last_closed, open) = (addresses[29].end_offset, addresses[30].data_offset);
+
+    let cancel = CancellationToken::new();
+    let tripping = CancelsPast { inner: Arc::clone(&source), trip: open, cancel: cancel.clone() };
+    let run = map_file(
+        mode.open_source(Arc::new(tripping)).await.unwrap(),
+        ReadOptions::default().with_chunk_size(1),
+        &arranged(1),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::DATA,
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping));
+    let saved = saved(&mode, source.as_ref()).await.expect("the interrupt banked the map");
+    for (index, which) in [(&run.index, "the map"), (&saved, "the cache")] {
+        assert_eq!(index.scanned_through, last_closed, "{which}");
+        assert_eq!(index.blocks().count(), 30, "{which}");
+        assert_eq!(check_tiling(&index.spans, size), vec![], "{which}");
+    }
+}
+
+/// **A read dropped as the pass reads its spans' text back, the scan at the
+/// file's end, leaves the map where its last block closed**, tiling the file
+/// with neither the statement past that block nor its own text in it, so a
+/// resumed run reads the end again and attaches every span's text.
+#[tokio::test]
+async fn a_read_dropped_attaching_the_text_leaves_the_map_at_its_last_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = block_rich(dir.path(), 3);
+    let mut sql = std::fs::read(&dump).unwrap();
+    sql.extend_from_slice(b"CREATE INDEX t0_id ON public.t0 USING btree (id);\n");
+    std::fs::write(&dump, sql).unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let size = source.extent().await.unwrap().exact().unwrap();
+    let mode = CacheMode::enabled(cache::colocated_path(&dump));
+    let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+    let last_end = eager.blocks().last().unwrap().address.end_offset;
+    assert!(
+        !matches!(eager.spans.last().unwrap().body, SpanBody::Data(_)),
+        "sanity: a span opens past the last block, for the pass to take back"
+    );
+
+    // The text's reads go back to the file's start, the scan having read its
+    // end; the prepass's own come before any read of it. **Put in place past
+    // the open**, whose check for an archive reads a file this small whole.
+    let cancel = CancellationToken::new();
+    let at_end = std::sync::atomic::AtomicBool::new(false);
+    let dropping = Drops {
+        inner: Arc::clone(&source),
+        when: Box::new(move |offset, len| {
+            use std::sync::atomic::Ordering::Relaxed;
+            at_end.fetch_or(offset + len as u64 >= size, Relaxed) && offset == 0
+        }),
+        cancel: cancel.clone(),
+    };
+    let mut opened = mode.open_source(Arc::clone(&source)).await.unwrap();
+    opened.source = Arc::new(dropping);
+    let run = map_file(
+        opened,
+        ReadOptions::default().with_chunk_size(16),
+        &arranged(1),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::DATA,
+        &cancel,
+    )
+    .await
+    .expect("a dropped read is an interrupted run, not an error");
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping));
+    let saved = saved(&mode, source.as_ref()).await.expect("the interrupt banked the map");
+    for (index, which) in [(&run.index, "the map"), (&saved, "the cache")] {
+        assert_eq!(index.scanned_through, last_end, "{which}");
+        assert_eq!(check_tiling(&index.spans, size), vec![], "{which}");
+        let tail = index.spans.last().unwrap();
+        assert!(matches!(tail.body, SpanBody::Unscanned), "{which}: {tail:?}");
+        assert_eq!(tail.start, last_end, "{which}");
+    }
+
+    let resumed = map_file(
+        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        ReadOptions::default(),
+        &arranged(1),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::DATA,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resumed.resumed_from, last_end);
+    assert_matches_eager(&resumed.index, &eager, "resumed after a dropped read of the text");
+}
+
+/// **A file opening on blank lines ahead of its first block maps from byte
+/// 0**: no span opens on them and the preamble holds none to extend, so the
+/// block's reaches back over them.
+#[tokio::test]
+async fn blank_lines_ahead_of_the_first_block_are_the_block_s() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("dump.sql");
+    std::fs::write(&dump, b"\n\nCOPY public.t (a) FROM stdin;\n1\n\\.\n\nSELECT 1;\n").unwrap();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let size = source.extent().await.unwrap().exact().unwrap();
+    let run = map_file(
+        CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+        ReadOptions::default(),
+        &arranged(1),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::DATA,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(check_tiling(&run.index.spans, size), vec![]);
 }
 
 /// The other shape of partial cache: `--preamble-only`, which stops at the
@@ -702,19 +825,27 @@ impl ByteRangeSource for CancelsPast {
     }
 }
 
-/// A [`ByteRangeSource`] that answers a read at or past `trip` the way a
-/// source whose wait is a request answers one: it trips the cancellation and
-/// **drops the read**, handing back `Error::ScanCancelled` instead of bytes
+/// A [`ByteRangeSource`] that answers a read `when` picks, by its offset and
+/// length, the way a source whose wait is a request answers one: it trips the
+/// cancellation and **drops the read**, handing back `Error::ScanCancelled` instead of bytes
 /// (`docs/design/decisions.md`, "D26"). [`CancelsPast`] is the other provider
 /// at the same offset — flag set, bytes delivered — so a pair of tests over
 /// the two says whether the run's shape follows the run or the provider.
-struct DropsPast {
+struct Drops {
     inner: Arc<dyn ByteRangeSource>,
-    trip: u64,
+    when: Box<dyn Fn(u64, usize) -> bool + Send + Sync>,
     cancel: CancellationToken,
 }
 
-impl ByteRangeSource for DropsPast {
+impl Drops {
+    /// Every read at or past `trip`.
+    fn past(trip: u64, inner: &Arc<dyn ByteRangeSource>, cancel: &CancellationToken) -> Self {
+        let when = Box::new(move |offset, _| offset >= trip);
+        Self { inner: Arc::clone(inner), when, cancel: cancel.clone() }
+    }
+}
+
+impl ByteRangeSource for Drops {
     fn read_range(
         &self,
         offset: u64,
@@ -722,7 +853,7 @@ impl ByteRangeSource for DropsPast {
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = pgdt_core::Result<bytes::Bytes>> + Send + '_>,
     > {
-        if offset >= self.trip {
+        if (self.when)(offset, len) {
             self.cancel.cancel();
             return Box::pin(std::future::ready(Err(pgdt_core::Error::ScanCancelled {
                 scanned_through: offset,
@@ -768,8 +899,8 @@ impl ByteRangeSource for DropsPast {
 /// **The interrupt guard, reached inside a region the workers were splitting.**
 /// A `COPY` block long enough to need several windows is cancelled between two
 /// of them, which is where a region's leader reads the flag, abandoning a block
-/// already partly scanned: nothing about it is banked, the last
-/// spliced watermark stands, and the scan is a resume point like any other.
+/// already partly scanned: nothing about it is banked, the map ends at the
+/// last block to have closed, and the scan is a resume point like any other.
 ///
 /// The flag trips on the first read at or past the block's `data_offset`, which
 /// is the leader's own first read — so window one dispatches, window two sees
@@ -944,18 +1075,15 @@ async fn the_lowest_offset_error_is_the_one_a_split_region_raises() {
 }
 
 /// **The interrupt guard.** A cancelled scan is not an error and not a lie: it
-/// reports `interrupted`, the index it returns stops at the last **spliced**
-/// watermark, and the cache on disk holds exactly that — every exit holding a
+/// reports `interrupted`, the index it returns stops at the last block or run
+/// to have closed, and the cache on disk holds exactly that — every exit holding a
 /// watermark saves, so what is on disk is never behind what is in hand. (The
 /// one exit that holds none writes nothing at all:
 /// `a_dropped_read_inside_the_prepass_banks_and_writes_nothing`.)
 ///
 /// The flag trips one byte past the first block's end, with one-byte reads so
 /// that offset is a read boundary: the block's `CopyEnd` has been processed,
-/// nothing after it has. **The first block of a segment is always a spliced
-/// watermark** — `SaveThrottle::new` starts due — so "last spliced" and "last
-/// completed" coincide here, which is what keeps this assertion exact rather
-/// than timing-dependent.
+/// nothing after it has.
 #[tokio::test]
 async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
     let (_dir, dump) = sandboxed();
@@ -984,7 +1112,7 @@ async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
     .await
     .unwrap();
     assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "a cancelled scan says so");
-    assert_eq!(run.index.scanned_through, first_block_end, "banked the first spliced watermark");
+    assert_eq!(run.index.scanned_through, first_block_end, "banked the first block");
     assert!(!run.index.is_complete(size), "and does not claim the whole file");
 
     let status = pgdt_dump::internal::load(&cache_path, source.as_ref()).await.unwrap();
@@ -1034,8 +1162,7 @@ async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
     let first_block_end = eager.blocks().next().expect("the fixture has blocks").address.end_offset;
 
     let cancel = CancellationToken::new();
-    let dropping =
-        DropsPast { inner: Arc::clone(&source), trip: first_block_end, cancel: cancel.clone() };
+    let dropping = Drops::past(first_block_end, &source, &cancel);
     let options = ReadOptions::default().with_chunk_size(1);
 
     let run = map_file(
@@ -1049,7 +1176,7 @@ async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
     .await
     .expect("a dropped read is an interrupted run, not an error");
     assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "a dropped read says so");
-    assert_eq!(run.index.scanned_through, first_block_end, "banked the first spliced watermark");
+    assert_eq!(run.index.scanned_through, first_block_end, "banked the first block");
     assert!(!run.index.is_complete(size), "and does not claim the whole file");
 
     let status = pgdt_dump::internal::load(&cache_path, source.as_ref()).await.unwrap();
@@ -1099,8 +1226,7 @@ async fn a_dropped_read_inside_the_prepass_banks_and_writes_nothing() {
     // interrupt: the token is the run's, announced past the open.
     let cancel = CancellationToken::new();
     let mut opened = mode.open_source(Arc::clone(&source)).await.unwrap();
-    opened.source =
-        Arc::new(DropsPast { inner: Arc::clone(&source), trip: 0, cancel: cancel.clone() });
+    opened.source = Arc::new(Drops::past(0, &source, &cancel));
 
     let run = map_file(
         opened,
@@ -1157,7 +1283,7 @@ async fn a_dropped_read_inside_the_backfill_reports_the_backfills_counts() {
     let second = bare.index.blocks().nth(1).unwrap().address.data_offset;
 
     let cancel = CancellationToken::new();
-    let dropping = DropsPast { inner: Arc::clone(&source), trip: second, cancel: cancel.clone() };
+    let dropping = Drops::past(second, &source, &cancel);
     let options = ReadOptions::default().with_chunk_size(1);
     let run = map_file(
         mode.open_source(Arc::new(dropping)).await.unwrap(),
@@ -1449,11 +1575,7 @@ async fn an_interrupted_scans_banked_blocks_resolve_against_real_ddl() {
 ///
 /// **The flag trips on the read delivering that block's terminating LF**, one
 /// byte before its end: the block's own close is then the check point that
-/// hears it, and an interrupt there splices and banks the block whatever the
-/// save throttle says (`docs/design/decisions.md`, "D62", "D63"). Tripping at
-/// the end instead leaves the next chunk's check point to hear it, which banks
-/// the last *spliced* watermark — this block only where the throttle was due
-/// at its close, a clock a loaded machine moves.
+/// hears it (`docs/design/decisions.md`, "D63").
 async fn assert_an_interrupt_inside(dump: &Path, second: &str, label: &str) {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
     let mode = CacheMode::enabled(cache::colocated_path(dump));
