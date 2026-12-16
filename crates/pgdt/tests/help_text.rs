@@ -4,24 +4,19 @@
 //! `help` attributes (`docs/design/decisions.md`, "D67"), so the help pages
 //! are paragraphs of prose rather than one-line captions — and the rendering of
 //! a paragraph is invisible from the source, which is why `clap`'s `wrap_help`
-//! feature and these snapshots matter: without wrapping, a page prints single
+//! feature and these tests matter: without wrapping, a page prints single
 //! lines that a terminal hard-wraps mid-word, with none of the hanging indent
 //! an option list is read by.
 //!
-//! **The snapshots are here to make the rendered shape reviewable, not to
-//! assert that the prose is true.** A wording change is expected to move them
-//! and `cargo insta review` is the point at which someone sees the result. What
-//! is asserted outright is what a snapshot cannot carry:
-//! [`no_help_page_exceeds_the_wrap_width`], since a snapshot taken against an
-//! unwrapped page looks exactly as plausible as one taken against a wrapped
-//! page, so dropping the feature again would be accepted as "the text
-//! changed"; [`no_flag_renders_without_help`]; and [`every_page_renders`].
+//! **What is asserted is how a page renders, never what it says.** The prose is
+//! a constant, and a copy of it held beside it fails on every wording change and
+//! on nothing else.
 //!
 //! `clap` picks the width from the terminal, falling back to `COLUMNS` and then
 //! to its own 100-column default (`clap_builder`'s `help_template::dimensions`).
 //! Every run here is a pipe with no terminal on any descriptor, so `COLUMNS` is
-//! what decides — and it is stated rather than inherited, so the snapshots do
-//! not move with the shell that launched `cargo test`.
+//! what decides — and it is stated rather than inherited, so no page moves with
+//! the shell that launched `cargo test`.
 
 use std::process::Command;
 
@@ -43,8 +38,8 @@ const WRAP_WIDTH: usize = 100;
 ///
 /// The root page's two depths currently render identically, because the only
 /// prose on it is the subcommand list and `clap` always takes the short form
-/// there. Both are still snapshotted rather than one: a root-level flag with a
-/// multi-paragraph doc comment would split them, and the pair is what notices.
+/// there. Both are still rendered rather than one: a root-level flag with a
+/// multi-paragraph doc comment would split them.
 const PAGES: &[(&str, &[&str])] = &[
     ("root_short", &["-h"]),
     ("root_long", &["--help"]),
@@ -72,11 +67,13 @@ fn help_page(args: &[&str]) -> String {
     stdout_of(&out)
 }
 
-/// The property the snapshots cannot carry: with `wrap_help` off, `clap` wraps
-/// at no width at all, and a snapshot of the unwrapped page is as plausible as
-/// a snapshot of the wrapped one.
+/// Every line within the page, as `clap`'s `wrap_help` wraps it and no width
+/// does without it, and none indented past half of it: where a page's help lies
+/// beside its flags' specs, a long spec sets that column past the middle and
+/// prints each flag's help a few words to a line
+/// (`docs/design/decisions.md`, "D67").
 #[test]
-fn no_help_page_exceeds_the_wrap_width() {
+fn every_help_page_prints_across_the_page_and_within_it() {
     for (name, args) in PAGES {
         for line in help_page(args).lines() {
             // Every line, an option's spec included: `clap` never breaks a
@@ -90,6 +87,12 @@ fn no_help_page_exceeds_the_wrap_width() {
                 "{name} ({args:?}) prints a {columns}-column line at COLUMNS={WRAP_WIDTH}; \
                  `clap`'s `wrap_help` feature is what wraps these, and without it no width \
                  wraps them. The line: {line:?}"
+            );
+            let indent = columns - line.trim_start().chars().count();
+            assert!(
+                indent < WRAP_WIDTH / 2,
+                "{name} ({args:?}) indents a line {indent} columns at COLUMNS={WRAP_WIDTH}, a \
+                 help column pushed past half the page. The line: {line:?}"
             );
         }
     }
@@ -110,8 +113,7 @@ fn is_bare_spec(line: &str) -> bool {
 /// No flag renders with nothing beside it. A flag's help is its doc comment
 /// (`docs/design/decisions.md`, "D67"), so a flag added without one prints as a bare spec in the option
 /// list — invisible from the source, which is exactly the failure this
-/// assertion is for. Snapshots alone would not catch it: a blank is as
-/// plausible a snapshot as a paragraph.
+/// assertion is for.
 ///
 /// Both of `clap`'s option layouts are accepted, because which one a page gets
 /// depends on how wide its widest flag spec is: the description either follows
@@ -152,54 +154,4 @@ fn every_page_renders() {
         assert!(page.lines().count() > 3, "{name} ({args:?}) rendered almost nothing: {page:?}");
         assert!(page.contains("Usage: pgdt"), "{name} ({args:?}) has no usage line: {page:?}");
     }
-}
-
-#[test]
-fn root_short_help() {
-    insta::assert_snapshot!(help_page(&["-h"]));
-}
-
-#[test]
-fn root_long_help() {
-    insta::assert_snapshot!(help_page(&["--help"]));
-}
-
-#[test]
-fn parse_short_help() {
-    insta::assert_snapshot!(help_page(&["parse", "-h"]));
-}
-
-#[test]
-fn parse_long_help() {
-    insta::assert_snapshot!(help_page(&["parse", "--help"]));
-}
-
-#[test]
-fn info_short_help() {
-    insta::assert_snapshot!(help_page(&["info", "-h"]));
-}
-
-#[test]
-fn info_long_help() {
-    insta::assert_snapshot!(help_page(&["info", "--help"]));
-}
-
-#[test]
-fn query_short_help() {
-    insta::assert_snapshot!(help_page(&["query", "-h"]));
-}
-
-#[test]
-fn query_long_help() {
-    insta::assert_snapshot!(help_page(&["query", "--help"]));
-}
-
-#[test]
-fn sql_short_help() {
-    insta::assert_snapshot!(help_page(&["sql", "-h"]));
-}
-
-#[test]
-fn sql_long_help() {
-    insta::assert_snapshot!(help_page(&["sql", "--help"]));
 }

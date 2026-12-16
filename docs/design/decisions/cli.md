@@ -44,11 +44,11 @@ The cache file, keyed by block, no version of its own, compact and streamed: a s
 spanning blocks (I2) with no merge rule but statistics' sums, the listing's alone. `--detail` adds what grows with the
 data and few scripts read: group statistics, run checkpoints, the compression index. Without it their keys are absent,
 `null` being the cache's "none". Coverage is one line at the top, nothing below qualified. No `help` attributes but
-`sql`'s, upstream's style; pages are snapshotted with width and bare-flag assertions. `sql --source`'s value name is
-`[NAME=]SOURCE[:SUFFIX]...`, its paragraph naming each suffix, as `query --filter`'s keeps its grammar. Rejected: `null`
-for what is left out; `long_help` per flag; a rollup; a value name spelling every suffix (past the page: an embedder's
-`Args` without `next_line_help` prints help a word to a line); `OPTION` for `SUFFIX`, which `STORED AS PGDUMP`'s
-`OPTIONS` means.
+`sql`'s, upstream's style; a page is held to its width, its indent and a help for each flag. `sql --source`'s value name
+is `[NAME=]SOURCE[:SUFFIX]...`, its paragraph naming each suffix, as `query --filter`'s keeps its grammar. Rejected: a
+snapshot of each page, a tautology over constant text; `null` for what is left out; `long_help` per flag; a rollup; a
+value name spelling every suffix (past the page: an embedder's `Args` without `next_line_help` prints help a word to a
+line); `OPTION` for `SUFFIX`, which `STORED AS PGDUMP`'s `OPTIONS` means.
 
 ### D200 `PGDT_LOG` filters the status output by target; the probe's windows are read through it
 The status output admits `tracing_subscriber`'s `Targets` directives from `PGDT_LOG` over `INFO`, a default level it

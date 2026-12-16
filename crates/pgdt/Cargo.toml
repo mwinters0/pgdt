@@ -54,8 +54,7 @@ arrow = { workspace = true }
 # terminal hard-wraps mid-word, losing the hanging indent an option list is read
 # by. A flag's help *is* its doc comment here
 # (`docs/design/decisions.md`, "D67"), so those paragraphs are the normal case rather than the
-# exception. `tests/help_text.rs` snapshots every page so the rendering is
-# reviewable at all. `string`, so a mode flag's `--help` lists its library
+# exception. `tests/help_text.rs` holds every page to its width. `string`, so a mode flag's `--help` lists its library
 # type's words as that type displays them, owned (`src/args.rs`'s `ModeParser`).
 clap = { workspace = true, features = ["derive", "string", "wrap_help"] }
 # `pgdt sql`: DataFusion's own CLI, whose copied arguments are the
@@ -157,7 +156,7 @@ zstd-safe-7 = { package = "zstd-safe", version = "=7.3.0", default-features = fa
 # `tests/remote.rs`: the low half of XXH64 a seekable-format file's table
 # lists per frame, which `zeekstd` writes none of, as the leaf crate reads it.
 twox-hash = { version = "2.1.4", default-features = false, features = ["xxhash64"] }
-# `tests/help_text.rs` only. The workspace's version, as `pgdt-query`'s, so
+# `tests/archive.rs` only. The workspace's version, as `pgdt-query`'s, so
 # one `cargo insta review` covers both crates' snapshots.
 insta = { workspace = true }
 # `tests/namespace_init.rs` runs the binary as a PID namespace's init.

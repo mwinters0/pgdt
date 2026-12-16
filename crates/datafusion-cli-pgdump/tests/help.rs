@@ -2,7 +2,7 @@
 //! `wrap_help` wraps it, and with none of `pgdt sql`'s own settings — no
 //! `next_line_help` above all, `clap` choosing each page's layout itself.
 //!
-//! `pgdt`'s `help_text.rs` snapshots the pages `pgdt sql` prints; this holds
+//! `pgdt`'s `help_text.rs` holds the pages `pgdt sql` prints; this holds
 //! the library's own, which no `pgdt` attribute can rescue.
 
 use clap::CommandFactory;
