@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P42 — `--format=directory` and `--format=tar` | Current | [spec](roadmap-P42-directory-tar.md) — read correctly; speed is P50's |
+| P42 — `--format=directory` and `--format=tar` | Complete | [spec](roadmap-P42-directory-tar.md), [notes](../status/roadmap-P42-directory-tar-notes.md) — read correctly; speed is P50's |
 | P50 — archives read at speed | Sketched; not grilled | this file, below; [inbox](roadmap-P50-archive-speed-inbox.md) — its direction settled with the maintainer |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
@@ -750,12 +750,14 @@ item; see below.
 
 ## P42 — `--format=directory` and `--format=tar`
 
-**Specified in [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md)**:
+**Specified in [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md)**, and
+complete, its notes
+[`../status/roadmap-P42-directory-tar-notes.md`](../status/roadmap-P42-directory-tar-notes.md):
 both read by the model a custom archive is ([`decisions.md`](decisions.md),
 "D298" to "D307"), correctly and not yet fast, and an archive whose entries are
 not compressed read inside a whole-file compression, as nearly every tar is
-kept. It is current, and comes **before P50** so that a second and a third
-container test the model before speed is built on it.
+kept. It came **before P50** so that a second and a third container tested the
+model before speed is built on it.
 
 No major's `pg_dumpall` writes an archive, v19's included, so no phase owes a reader of a cluster's.
 

@@ -85,25 +85,11 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
-## P42 progress
-
-`--format=directory` and `--format=tar` read as a custom archive is
-([`../design/roadmap-P42-directory-tar.md`](../design/roadmap-P42-directory-tar.md)),
-correct before they are fast. Its first slice is evidence, and 42.2 and 42.7
-rework tested code and read nothing new.
-
-- [x] **42.1** Each schema dumped `directory` and `tar` beside its plain and custom dumps off one load at every major, `edge_cases` carrying the variants, and both formats' invariants, each with its re-verification; no reader ([notes](roadmap-P42.1-directory-tar-fixtures-notes.md))
-- [x] **42.2** How an entry is compressed and where its data lies stated an entry, a custom archive's behaviour unchanged but where it holds no rows, which is charged no decode ([notes](roadmap-P42.2-entry-method-notes.md))
-- [x] **42.3** A directory opened: its files found as `pg_restore` finds them, its map held to `pg_restore --list`, its identity each file's, its cache beside it, `pgdt info` over it, and the refusals ([notes](roadmap-P42.3-directory-opened-notes.md))
-- [x] **42.4** A directory's uncompressed files read, by as many readers as a plain block where none of rows is compressed, each held to its plain twin; files missing and short; the large objects' check, an extracted tar's among them ([notes](roadmap-P42.4-directory-read-notes.md))
-- [x] **42.5** Its gzip, lz4 and zstd files read, those compressed or decompressed by hand and `toc.dat` among them ([notes](roadmap-P42.5-directory-compressed-notes.md))
-- [x] **42.6** A bare tar: recognised, its members found as far as a read needs, read, and cut short; any other tar refused by name ([notes](roadmap-P42.6-tar-notes.md))
-- [x] **42.7** An archive's map over a file whose length is not known, plain and custom dumps unchanged; nothing new is read ([notes](roadmap-P42.7-open-length-notes.md))
-- [x] **42.8** A tar and an uncompressed custom archive inside a whole-file gzip, `.xz`, zstd or lz4, recognised by the scan that meets it ([notes](roadmap-P42.8-wrapped-notes.md))
-- [x] **42.9** The koji check, a tar through zstd, and the user's record: the manual, the compatibility matrix, the README ([notes](roadmap-P42.9-koji-and-user-record-notes.md))
-
 ## Not started
 
+- **No phase is current**: P42 is complete
+  ([`roadmap-P42-directory-tar-notes.md`](roadmap-P42-directory-tar-notes.md)), and P50 is
+  next in the roadmap table's order, grilled before it is specified.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.

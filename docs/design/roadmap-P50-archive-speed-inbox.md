@@ -35,11 +35,33 @@ table 2.2%. Of the plain dump's text the same two are 45% and 49%, so `task`, th
 
 **Why P50 cares.** A reader an entry stops scaling near two on such an archive, which is why a large entry is split as
 well as entries spread. Stored and decoded sizes rank the two differently, so a schedule by either is
-wrong about the other. The archive is kept for this phase, no other in hand being large enough to split:
-`/mnt/ssd/fedora/scratch/pgdump_query/koji-custom/koji-2026-07-23.custom.dump`. Its run's `compare.py` exits 1 over any
-archive of the replica: the plain dump holds no `COPY` of `public.sessions`, which the archive lists empty.
+wrong about the other.
 
 **Origin.** The koji archive's check by hand, 2026-12-13.
+
+---
+
+## Both koji archives are kept
+
+**Fact.** Both are of the same replica, 74 tables holding rows, 19,575,829,920 of them, each held to the plain dump's
+counts, columns and types. Under `/mnt/ssd/fedora/scratch/pgdump_query/`:
+
+- `koji-custom/koji-2026-07-23.custom.dump`, 112,914,627,082 bytes: `pg_dump -Fc`, gzip, every place stated. Its run is
+  `runs/koji-custom-20261213-1530/`, whose `full/koji.pgdt` is cache format 122, which a later build refuses: a parse
+  makes another.
+- `koji-tar/koji-2026-07-23.tar.zst`, 71,373,530,523 bytes: `pg_dump -Ft | zstd` at its default level, one frame stating
+  no length; `dry.tar.zst` beside it is six of its tables. Its run is `runs/koji-tar-20261215-1636/`, whose
+  `full/koji.pgdt`, 65,352,275,051 bytes at format 128, is its complete map and index.
+
+Each run directory holds the `run.sh` that made its archive and parsed it, the `pgdt` it ran, `info.json`, and a
+`compare.py` against the plain dump's `koji-order/info.json`; the custom one's exits 1 over any archive of the replica,
+the plain dump holding no `COPY` of `public.sessions`, which an archive lists empty.
+
+**Why P50 cares.** No other archive in hand is large enough to split. The tar with its cache is also what shows `KD244`,
+its second large table lying past the first, and what a save of its windows costs (below), neither needing a parse first.
+A cache format this phase moves makes that cache unreadable, so what needs it is read before.
+
+**Origin.** The two checks by hand, 2026-12-13 and 2026-12-15, and the phase's wrap.
 
 ---
 
