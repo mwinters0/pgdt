@@ -10,10 +10,12 @@ and so is the trace it reads in Claude Code's transcript: a message whose first
 thinking block is empty, as every one is here, followed by a thinking block that
 is not, which is the paraphrase, and no text block (`paraphrase`).
 
-`--hook` is the check: a Claude Code `Stop` hook (`.claude/settings.json`),
-which reads the turn that is ending and, where it holds such a message, keeps
-the session from stopping once, quoting each paraphrase, so that it says what was
-lost while it still holds the original. It never stops a session twice running.
+`--hook` is the check: a Claude Code `Stop` hook the `grilling` skill declares
+(`.claude/skills/grilling/SKILL.md`), so it runs from that skill's first use in
+a session to the session's end, and in no session without it. It reads the turn
+that is ending and, where it holds such a message, keeps the session from
+stopping once, quoting each paraphrase, so that it says what was lost while it
+still holds the original. It never stops a session twice running.
 
 `--scan` asks whether the trace is still there to be read: over this project's
 recent transcripts, a version of Claude Code at a time, how many messages that
@@ -105,9 +107,10 @@ def _content(record: dict) -> object:
 
 
 def is_prompt(record: dict) -> bool:
-    """Whether `record` opens a turn: the user's, or a notice that woke the
-    session, and neither a tool's result nor what the harness adds."""
-    if record.get("type") != "user" or record.get("isMeta"):
+    """Whether `record` opens a turn: the user's, or what woke the session, and
+    neither a tool's result nor what the harness adds to a turn. A scheduled
+    prompt is marked the harness's too, and its `turnOrigin` tells it apart."""
+    if record.get("type") != "user" or (record.get("isMeta") and not record.get("turnOrigin")):
         return False
     content = _content(record)
     if isinstance(content, str):
@@ -205,7 +208,7 @@ def prose(transcript: Iterable[dict]) -> str:
     for record in transcript:
         content = _content(record)
         if is_prompt(record):
-            if (record.get("origin") or {}).get("kind", "human") != "human":
+            if record.get("isMeta") or (record.get("origin") or {}).get("kind", "human") != "human":
                 continue
             words = content if isinstance(content, str) else "\n".join(b.get("text") or "" for b in content)
             if not words.startswith(("<command-", "<local-command-")):

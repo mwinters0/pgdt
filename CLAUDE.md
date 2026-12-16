@@ -141,7 +141,7 @@ A citation names a document and a section; `citations.py` resolves every one: ru
 - **What the user must know goes in the turn's last message.** Text before a
   tool call, past a sentence or two, reaches them only as another model's
   paraphrase: write one short sentence there, and repeat at the end any answer
-  given before acting. `scripts/condensed.py`, a `Stop` hook, catches a slip.
+  given before acting. In `grilling`, a `Stop` hook (`condensed.py`) checks it.
 - **The session scratchpad is not a home.** Before a session or round reports,
   what a later one needs moves to `runs/` or a data directory
   `CLAUDE.local.md` names, and the record (notes doc, history entry, handoff

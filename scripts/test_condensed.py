@@ -84,18 +84,28 @@ class Hook(unittest.TestCase):
         added = prompt("Base directory for this skill", isMeta=True)
         self.assertIsNotNone(self.answer([prompt("Thoughts?"), *LOST, RESULT, added, *WHOLE]))
 
+    def test_a_scheduled_prompt_opens_a_turn(self):
+        fired = prompt("Check the job.", isMeta=True, turnOrigin="scheduled")
+        self.assertIsNone(self.answer([prompt("Thoughts?"), *LOST, RESULT, *WHOLE, fired, *WHOLE]))
+        self.assertIsNotNone(self.answer([prompt("Thoughts?"), *WHOLE, fired, *LOST, RESULT, *WHOLE]))
+
     def test_one_that_cannot_look_says_so(self):
         for stdin in ("not json", "{}", json.dumps({"transcript_path": "/nowhere.jsonl"})):
             with self.subTest(stdin=stdin):
                 self.assertIn("nothing says whether", condensed.hook(stdin)["systemMessage"])
 
-    def test_settings_run_this_hook_as_a_turn_ends(self):
-        settings = json.loads((condensed.REPO / ".claude/settings.json").read_text())
-        hooks = [h["command"] for entry in settings["hooks"]["Stop"] for h in entry["hooks"]]
-        self.assertTrue(any("scripts/condensed.py" in h and "--hook" in h for h in hooks), hooks)
+    def test_the_grilling_skill_alone_runs_this_hook_as_a_turn_ends(self):
+        skill = (condensed.REPO / ".claude/skills/grilling/SKILL.md").read_text()
+        _, frontmatter, _ = skill.split("---\n", 2)
+        self.assertRegex(frontmatter, r"(?m)^hooks:\n  Stop:\n(    .*\n)*? +command: .*scripts/condensed\.py\S* --hook$")
+        self.assertNotIn("condensed.py", (condensed.REPO / ".claude/settings.json").read_text())
 
 
 class Prose(unittest.TestCase):
+    def test_a_scheduled_prompt_is_not_the_user_s_words(self):
+        fired = prompt("Check the job.", isMeta=True, turnOrigin="scheduled")
+        self.assertNotIn("Check the job.", condensed.prose([prompt("Thoughts?"), fired, *WHOLE]))
+
     def test_each_side_is_there_as_shown_and_no_tool_call_is(self):
         question = {"question": "Which?", "options": [{"label": "A", "description": "the first"}]}
         dialog = {"type": "tool_use", "id": "q", "name": "AskUserQuestion", "input": {"questions": [question]}}
