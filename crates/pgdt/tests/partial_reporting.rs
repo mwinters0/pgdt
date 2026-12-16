@@ -774,9 +774,9 @@ fn json_types(json: &serde_json::Value) -> BTreeMap<String, serde_json::Value> {
     out
 }
 
-/// **`--detail` names every user-defined type, beneath the count.** Nothing
+/// **`--detail` names every user-defined type, beneath the count.** Little
 /// else in `info`'s text says more of one than its kind, which `--map` names, a
-/// column naming only its declared type.
+/// column naming its declared type and an enum's its labels.
 ///
 /// The listing is one line per type in declaration order, and **every
 /// `TypeKind` arm renders** — a listing headed `user-defined types` that

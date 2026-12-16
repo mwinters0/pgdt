@@ -287,8 +287,8 @@ pub(crate) async fn forward(
         index.metadata.as_ref().and_then(|m| m.databases.first()).and_then(|db| db.name.clone())
     });
 
-    // The database whose first `COPY` block the metadata in hand was computed
-    // at — the outer `None` meaning "no metadata at all", the inner one a
+    // The database at whose first block or run the metadata in hand was computed
+    // — the outer `None` meaning "no metadata at all", the inner one a
     // database with no `\connect` to name it. `dump_metadata_from_spans`
     // finalizes the *last* database it walks, so the last entry is it.
     let mut metadata_covers: Option<Option<String>> =

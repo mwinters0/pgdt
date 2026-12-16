@@ -26,8 +26,9 @@ mod spans;
 /// does not itself carry: the source's size, the container's shape derived
 /// from its seek table, the diagnostics `#[serde(skip)]` drops
 /// (`docs/design/decisions.md`, "D34"), the per-block type resolution, a codec
-/// conclusion the model's index has no field for, and what each TimescaleDB
-/// database's catalog concludes. No schema stability is promised — see the `--json` flag's help
+/// conclusion the model's index has no field for, the file of a directory
+/// archive each span is in, and what each TimescaleDB database's catalog
+/// concludes. No schema stability is promised — see the `--json` flag's help
 /// text.
 ///
 /// **Coverage is components, not a rendered percentage**: `scanned_through`

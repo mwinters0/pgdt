@@ -64,8 +64,8 @@ impl Dump {
     /// own ([`Opened::contents`]), no block of it read — refused,
     /// [`Error::MapIncomplete`], where that map is a plain dump's stopping
     /// short of the file's end ([`pgdt_dump::cache::LoadedCache::is_complete`])
-    /// or there is none: a plain dump with no cache at the path, the cache
-    /// disabled, or one being replaced. Building the rest is a mapping pass's
+    /// or there is none: a plain dump, or an archive compressed whole, with no
+    /// cache at the path, the cache disabled, or one being replaced. Building the rest is a mapping pass's
     /// ([`Dump::mapped`]); a dump never scans.
     pub async fn opened(opened: Opened) -> Result<Self> {
         let Opened { source, watch, cache, contents, .. } = opened;
@@ -343,7 +343,10 @@ impl Table {
     /// map lists that no pass has read ([`Error::BlocksNotRead`]) — but for
     /// the refuse mode's, which
     /// only planning raises, and a projection naming a column twice, which
-    /// only planning refuses: here the column comes back twice.
+    /// only planning refuses: here the column comes back twice. What is the
+    /// source's or the arrangement's is planning's alone too: a source changed
+    /// or that nothing can pin, a line past the floor, an entry the file ends
+    /// inside.
     ///
     /// **A table read alone that holds no block of its own** — a
     /// partitioned table — reads no row, under the columns the blocks

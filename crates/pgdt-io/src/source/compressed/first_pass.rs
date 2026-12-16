@@ -102,7 +102,8 @@ pub(crate) struct Shared<P: CodecPass> {
     stored_size: u64,
     /// The codec's decodes and the index as far as they have got, locked for
     /// a pulled read whole, its hand-over included, a fetched read's decode
-    /// steps and hand-over, a floor heard, or a snapshot, never across an `await`.
+    /// steps and hand-over, a floor heard, the decode behind left as a run's reads
+    /// complete, or a snapshot, never across an `await`.
     inner: Arc<Mutex<P>>,
     /// Serialises a fetched feed's reads: the frontier goes forward only, and
     /// the feed releases `inner` while it waits for bytes.

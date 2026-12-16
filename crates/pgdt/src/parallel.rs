@@ -146,8 +146,9 @@ impl ParallelArgs {
     /// (`docs/design/decisions.md`, "D64").
     ///
     /// **Read once, even where `--memory` was stated**: the mode is a fact
-    /// about the run, not the flag, and every pass the run carves resolves
-    /// from this one reading, so the limit announced is the limit carved.
+    /// about the run, not the flag, and every pass the run carves under no
+    /// stated one resolves from this one reading, so the limit announced is
+    /// then the limit carved.
     ///
     /// **What the allocator retains is billed on every pass it carves**
     /// (`crate::alloc::RETAINED_BOUND`; `docs/design/decisions.md`, "D165").
@@ -602,8 +603,9 @@ impl Resolved {
     }
 
     /// [`Resolved::announce`], naming `held` as `held_bytes=` where the pass
-    /// was carved around statistics it holds, and `line` as `line_bytes=`
-    /// where it was carved around its longest line.
+    /// was carved around statistics it holds, and `carve`'s as `line_bytes=`
+    /// where it was carved around its longest line and `reader_bytes=` where
+    /// around what each reader holds.
     fn announce_holding(&self, held: u64, carve: Carve) {
         let (jobs, memory_bytes) = (self.jobs_display(), self.budget_display());
         let statistics_bytes = self.statistics_allowance_display();

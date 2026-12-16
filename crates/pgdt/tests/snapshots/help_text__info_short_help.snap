@@ -5,8 +5,8 @@ expression: "help_page(&[\"info\", \"-h\"])"
 Report what a dump's cache holds. **`info` never scans** — it reads the cache `pgdt parse` wrote and
 errors if there is not one, rather than starting an hours-long scan on your behalf. A cache from an
 unfinished scan is reported for as far as it got, with the coverage stated at the top. An archive
-(`--format=custom`, `directory` or `tar`) needs no cache unless it is compressed whole: its own
-table of contents answers, but for row counts
+(`--format=custom`, `directory` or `tar`) on this machine needs no cache unless it is compressed
+whole: its own table of contents answers, but for row counts
 
 Usage: pgdt info [OPTIONS]
 

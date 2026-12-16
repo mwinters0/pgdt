@@ -214,7 +214,7 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     // The dump is opened through its cache once, the cache decoded once
     // and handed to the pass: one that cannot be used is refused here as
     // it is by `info` and `query`, having read no more than the file's
-    // leading bytes, unless `--overwrite-unusable-cache` says it may be
+    // leading bytes, or a directory's table of contents, unless `--overwrite-unusable-cache` says it may be
     // replaced (`docs/design/decisions.md`, "D20"). The flags and the
     // limit are announced ahead of it, neither waiting on the file (D64).
     let stated = parallel.discover();
@@ -266,8 +266,8 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
         // No listing: `pgdt info` is the command that reports. Both
         // lines go to stderr, so a caller redirecting stdout gets an
         // empty report rather than a truncated one.
-        // A stop inside the statistics back-fill leaves the map
-        // whole, and only the same statistics flags pick it up again.
+        // A stop inside the back-fill leaves the map whole, and only the
+        // same flags pick it up again.
         match stopped {
             StoppedIn::Backfill if run.lacking_statistics == 0 => {
                 eprintln!(

@@ -37,8 +37,8 @@ the functions [`ANCHORS`] names beside them:
   rustc's exhaustiveness is what makes a *new* kind choose, and a kind that
   joins an existing arm has joined an answer that already has evidence.
 * `comparison_walk`, the walk `comparison_for` enters under its visit bound --
-  its two branches that are not a match arm at all, the array shape and the
-  built-in name nothing recognises, plus
+  its branch that is not a match arm at all, the array shape, with
+  `builtin_scalar`'s answer to a name nothing recognises, plus
   `comparison_user_type`'s early return for a type absent from the dump's
   `CREATE TYPE` list (I10's multirange companion arrives there). Those three,
   and the two range arms, are named here rather than parsed, and the parse asserts the anchors they
@@ -56,9 +56,8 @@ the functions [`ANCHORS`] names beside them:
   an encoding for its database that does not order as UTF-8 (`on_c`). Joining on
   the declared type alone collapses those to one, and a ninth could be added with
   nothing behind it. Which built-in arms branch is read from the source too --
-  an arm whose body calls `collated_text` is one -- so `character` stops
-  counting the moment its arm starts consulting a clause, and starts counting
-  the moment it does.
+  an arm whose body calls `collated_text` is one -- so `character`
+  counts exactly while its arm consults a clause.
 
 **Five of those eight carry an exemption, and an exemption names where the
 evidence is.** The oracle asks the server what it answers under a collation, and
@@ -128,8 +127,9 @@ REGISTER = (
     REPO / "crates" / "pgdt-codec" / "src" / "pgtype.rs",
 )
 
-#: The DDL the oracle's database is loaded from, and therefore the only source
-#: that says what kind a `public.*` case names.
+#: The DDL the oracle's database is loaded from, and so what says what kind a
+#: `public.*` case names. At 18 it loads `fixture_schema_types.18.sql` too,
+#: which is not read here and declares no type or domain.
 SCHEMA = REPO / "scripts" / "fixture_schema_types.sql"
 
 #: SQLSTATE 42704, `undefined_object`, is what a server answers for a type it
@@ -185,7 +185,8 @@ class Arm:
 
 #: The five branches of the walk that are not match arms. They are named here
 #: because there is nothing to enumerate: each is an `if`/`else` in
-#: `comparison_walk` or `comparison_user_type`, and `parse_register` checks the
+#: `comparison_walk` or `comparison_user_type`, or the last arm of
+#: `builtin_scalar`, and `parse_register` checks the
 #: anchor each hangs off rather than trusting this list to stay true.
 #:
 #: **The two range arms are one arm each, not one per name**, which is the

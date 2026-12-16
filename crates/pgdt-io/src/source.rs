@@ -3,7 +3,7 @@
 //! caller scales from, and beneath it the sources themselves: the plain file,
 //! the compressed file pulled or fetched, the remote object, a directory
 //! archive, an archive's entry, the origin a `--source` argument resolves to, and the buffer pool
-//! every source but the remote one reads into.
+//! a read of a local file goes into.
 
 use std::future::Future;
 use std::ops::Range;
@@ -121,11 +121,12 @@ pub trait ByteRangeSource: Send + Sync {
     /// than crossing to the runtime and back (`docs/design/decisions.md`,
     /// "D280").
     ///
-    /// **One body with [`ByteRangeSource::read_range`]**: a source giving one
+    /// **One body with [`ByteRangeSource::read_range`]**: a file's source
     /// answers its async read by running this read on a blocking thread, so
     /// the two answer alike, pooled buffers, wait policy and errors included.
-    /// The plain file and the local compressed file give one, the compressed
-    /// file decoding on the caller's thread.
+    /// The plain file and the local compressed file are such, the compressed
+    /// file decoding on the caller's thread, and an archive's entry. A tar's
+    /// member alone has a body for each, both reading through its file's.
     ///
     /// **The default declines**, right for a source whose bytes arrive on the
     /// runtime, a fetched one: its reader keeps reading there and handing the
@@ -162,7 +163,9 @@ pub trait ByteRangeSource: Send + Sync {
     ///
     /// Defaults to the exact extent, right for a source that does not
     /// decompress, whose extent is always `Exact`; a decompressing source
-    /// overrides it to the compressed file's own length.
+    /// overrides it to the compressed file's own length. A directory archive's
+    /// is the default too, each of its files being identified by itself
+    /// ([`DirectoryFiles::identified`]).
     fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
         Box::pin(async move { self.extent().await?.require_exact("stored_size") })
     }
@@ -179,8 +182,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// cache envelope to persist alongside it. See
     /// `docs/design/decisions.md`, "D18".
     ///
-    /// `None` by default, right for a source with no compression layer. Every
-    /// compressed source answers `Some` — a gzip file's first pass the index
+    /// `None` by default, right for a source with no compression layer, and for
+    /// an archive's entry, whose decode keeps no index. Every source of a file
+    /// compressed whole answers `Some` — a gzip file's first pass the index
     /// as far as it has got — and the index is otherwise either the one built
     /// at open ([`CompressedFileSource::open`](crate::CompressedFileSource::open),
     /// [`open`](crate::open) over a URL) or the one handed in from a cache
@@ -239,7 +243,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// **It is a raw count, not a budgeted one**: what the byte budget affords
     /// is `worker_count`'s question, asked of every count alike. The remote
     /// source inherits the default; [`LocalFileSource`](crate::LocalFileSource)
-    /// answers a ceiling, and the compressed sources and a gzip first pass a
+    /// answers a ceiling, but one where it holds an archive of compressed
+    /// entries, and the compressed sources and a gzip first pass a
     /// count. See `docs/design/decisions.md`, "D1" and "D2".
     fn default_workers(&self) -> Recommendation {
         Recommendation::Workers(1)
@@ -275,7 +280,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// (`docs/design/decisions.md`, "D299", "D306").
     ///
     /// **Advisory, and it defaults to doing nothing**, right for every source
-    /// but the local file's, the one an archive's entries are read out of.
+    /// but the local file's, which an arrangement is carved by, and those
+    /// passing it on to one.
     fn hint_entry_decode(&self, _decoder: u64) {}
     /// How much concurrency this caller allows, and how many bytes the source
     /// may hold while serving it — announced once before a read loop starts,
@@ -354,8 +360,8 @@ pub trait ByteRangeSource: Send + Sync {
     fn remote_identity(&self) -> Option<RemoteIdentity> {
         None
     }
-    /// The files of the directory archive this source is; `None`, the default,
-    /// for every source of one file's bytes.
+    /// The files of the directory archive this source is, or reads an entry's
+    /// file of; `None`, the default, for every other.
     fn directory(&self) -> Option<&DirectoryFiles> {
         None
     }
@@ -402,7 +408,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// beyond the block's own extent.
     ///
     /// **The default does nothing**, right for a source whose bytes carry no
-    /// check of their own or whose every read compares before it returns. It
+    /// check of their own or whose every read compares before it returns. An
+    /// archive's compressed entry compares nothing here either: its rows' reader
+    /// reads it to its end (`docs/design/decisions.md`, "D306"). It
     /// is not a mid-run call: finishing a block a forward scan sits inside
     /// makes the scan's next read start that block again.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
@@ -452,7 +460,8 @@ pub enum Extent {
     /// Exactly this many bytes.
     Exact(u64),
     /// At least this many, the end not reached yet: a stream whose length
-    /// only a decode to its end tells, before one has.
+    /// only a decode to its end tells, or an archive's entry whose length only a
+    /// walk of its chunks does, before one has.
     Open { at_least: u64 },
 }
 
@@ -512,7 +521,15 @@ impl RemoteIdentity {
     }
 
     /// Where the object was fetched from, as a message names it — the URL,
-    /// with no credential in it, [`Origin`](crate::Origin)'s own display form.
+    /// [`Origin`](crate::Origin)'s own display form.
+    ///
+    /// Deficiency register: `deficiency: KD245` — the URL is whole, its query
+    /// string with it, and no username or password, which are refused. A
+    /// presigned URL's query is its credential, so the signature is saved in
+    /// the dump's cache, printed by what names the source, and compared as part
+    /// of the origin, under which the same object signed again is another.
+    /// **(c) unowned**; closing it means an origin recorded and shown without
+    /// its query, two objects a query alone tells apart then agreeing.
     pub fn origin(&self) -> &str {
         &self.origin
     }

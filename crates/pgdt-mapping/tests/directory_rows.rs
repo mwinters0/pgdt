@@ -214,8 +214,7 @@ impl Damage {
 
 /// **A file of rows missing or short condemns its own table alone**: a parse
 /// reads and saves every other, then is refused by the first that is not
-/// whole, naming its file, and refused so again over what it saved; a query
-/// of another table answers.
+/// whole, naming its file, and refused so again over what it saved.
 #[tokio::test]
 async fn a_file_not_whole_condemns_its_own_table_alone() {
     let mut refusals = 0;

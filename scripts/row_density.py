@@ -42,8 +42,10 @@ reasonable width. "Close" is `CLOSE_RATIO` of the bound; both were set before
 koji was read. A block of uniform density that coarsens at all lands
 between a quarter and a half of it -- the size before the chosen one held under
 `m` a group, the chosen one under `2m` -- and one already dense at the gathered
-size there or lower, so a ratio past `CLOSE_RATIO` is skew no uniform block
-reaches. A block whose rows never reach `m` even as one group is reported and
+size there or lower, so over more than a few groups a ratio past `CLOSE_RATIO`
+is skew no uniform block reaches. Over two or three it is not: a trailing short
+group counts whole, so a uniform block barely past one full group meets the
+bound. A block whose rows never reach `m` even as one group is reported and
 kept out of the criterion: its bound is under two groups, and no size is
 chosen by the minimum there at all.
 
@@ -91,7 +93,7 @@ REASONABLE_ROW_BYTES = 1024
 
 #: How near the `2R/m` bound a block's groups at the median's size must come to
 #: count as "close" under the registered criterion. Past a half, which is the
-#: most a block of uniform density reaches.
+#: most a block of uniform density reaches over more than a few groups.
 CLOSE_RATIO = 0.75
 
 #: The quantile the minimum is registered at -- read as the upper middle group,

@@ -80,9 +80,9 @@ walk staying as D36 states it.
 ## The emitter register enumerates what there is to capture
 
 **Fact.** The emitter register ([`decisions.md`](decisions.md), "D71")
-extracts every literal the `pg_dump` functions pgdt
+extracts every literal of three characters or more the `pg_dump` functions pgdt
 reads append, and every long option, at each major, and requires each to
-reach a fixture. Its function list is `scripts/emitter_register.py`'s
+reach a fixture or be exempt with a reason. Its function list is `scripts/emitter_register.py`'s
 `FUNCTIONS`, held to what pgdt reads today by a check: each statement keyword
 the scanner, the map and the preamble recognise maps, in `READS`, to the
 listed functions writing it. A buffer's append is a query's text only where

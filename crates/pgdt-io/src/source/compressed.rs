@@ -62,7 +62,7 @@ pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
 /// [`Positioned`] a call reads through — the file [`CompressedFileSource`]
 /// pulls from, or a `HeldBlock`'s fetched window. What the two arms do not
 /// share is the loop around it, their scheduling differing: the local one
-/// decodes a whole read inside one `spawn_blocking`, the fetched one returns
+/// decodes a whole read on the one thread making it, the fetched one returns
 /// to the runtime between units to fetch the next window
 /// (`docs/design/decisions.md`, "D15").
 ///
@@ -125,8 +125,8 @@ impl LiveBlock {
     /// live one where it can reach that byte, a fresh one otherwise, the unit
     /// it leaves completed first.
     ///
-    /// This is the local arm's whole loop body, which decodes inside the one
-    /// `spawn_blocking` its read already sits in; the fetched arm drives the
+    /// This is the local arm's whole loop body, which decodes on the thread its
+    /// read is made on; the fetched arm drives the
     /// same calls around an `await` instead
     /// ([`FetchedCompressedSource::read_in_pieces`]).
     fn serve(

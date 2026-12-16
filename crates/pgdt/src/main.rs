@@ -37,7 +37,8 @@ enum Invocation {
     /// with each `--source` registered as catalogs, one per database it holds.
     ///
     /// It never parses: a dump is read through the complete cache `pgdt parse`
-    /// leaves, and one without is refused naming the `parse` that builds it.
+    /// leaves, and one without is refused naming the `parse` that builds it. Of
+    /// an archive, the tables its cache holds are read.
     /// `CREATE EXTERNAL TABLE … STORED AS PGDUMP` registers one table, and `SET
     /// pgdump.*` states a session's provider settings. Every flag but `--source`
     /// and `--strict-identity` is DataFusion's own, as its CLI ships it —
@@ -71,8 +72,8 @@ enum Command {
     /// starting an hours-long scan on your behalf. A cache from an
     /// unfinished scan is reported for as far as it got, with the coverage
     /// stated at the top. An archive (`--format=custom`, `directory` or `tar`)
-    /// needs no cache unless it is compressed whole: its own table of
-    /// contents answers, but for row counts.
+    /// on this machine needs no cache unless it is compressed whole: its own
+    /// table of contents answers, but for row counts.
     Info(info::InfoArgs),
     /// Stream a table's rows, optionally projected to named columns and
     /// filtered by a boolean expression over single-column predicates.

@@ -17,8 +17,8 @@ use crate::{
 
 use super::*;
 
-/// The spacing the tests place checkpoints at: a few dozen units over the
-/// payload, each past several deflate blocks.
+/// The spacing the tests place checkpoints at, short enough that the payload
+/// is several units.
 const SPACING: NonZeroU64 = NonZeroU64::new(32 * 1024).unwrap();
 
 /// The two feeds a pass reads through: the file pulled from, and the same

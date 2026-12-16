@@ -1,7 +1,7 @@
 //! **An archive of uncompressed entries inside a compression of the whole
 //! file is read as the bare archive is** (`docs/design/decisions.md`,
-//! "D316"): every tar, and every `--format=custom` archive written again with
-//! its entries uncompressed, as written and as a pipe takes it, under gzip,
+//! "D316"): every tar, and each schema's `--format=custom` archive, its `INSERT`
+//! twin among them, written again with its entries uncompressed, as written and as a pipe takes it, under gzip,
 //! `.xz`, zstd and lz4, met by the scan rather than at the open, and each
 //! table's rows its plain twin's; and one whose entries are compressed too
 //! refused by name.
@@ -144,9 +144,9 @@ async fn every_wrapped_tar_s_rows_are_its_plain_twin_s() {
     assert!(blocks > 3000, "{blocks} blocks");
 }
 
-/// **Every `--format=custom` archive written again with its entries
-/// uncompressed reads under each whole-file compression as its plain twin
-/// does**, stating its places and as a pipe takes it, stating none:
+/// **Each schema's `--format=custom` archives of rows, written again with their
+/// entries uncompressed, read under each whole-file compression as their plain twins
+/// do**, stating their places and as a pipe takes them, stating none:
 /// `pg_dump -Fc -Z0 | zstd`.
 #[tokio::test]
 async fn every_wrapped_uncompressed_archive_s_rows_are_its_plain_twin_s() {

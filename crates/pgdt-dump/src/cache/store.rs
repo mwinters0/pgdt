@@ -61,7 +61,7 @@ pub async fn load(path: &Path, source: &dyn ByteRangeSource) -> Result<CacheStat
 /// A decoded cache file checked against `source`'s current identity: the
 /// stored size, or a directory archive's files, which refuse, then the weak
 /// signals, which do not. A directory's source is told of them first, by the
-/// cache's map ([`archive::lay`](crate::archive::lay)).
+/// cache's map ([`archive::lay`](crate::archive::lay)), which is the open's to do.
 ///
 /// **The compression layer is compared as well as the size**: a source opened
 /// without the cache's claim — an embedder's, or one opened claiming nothing
@@ -96,7 +96,9 @@ pub(super) async fn against_source(
 /// another one's — its stored size against [`pgdt_io::Origin::probe`]'s, the
 /// same rule the live comparison applies ([`against_source`]). An origin that
 /// cannot be probed settles [`KnownCompression::Unknown`], that failure being
-/// left to the open that follows, which is where it has a sentence to say.
+/// left to the open that follows, which is where it has a sentence to say. A
+/// directory is never probed, so another's cache is refused once its `toc.dat`
+/// is open, decoded whole where it is compressed.
 pub(super) async fn settled_by(
     file: &CacheFile,
     origin: &Origin,

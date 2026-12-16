@@ -147,8 +147,8 @@ entry is about a single database's dump.
 
 **Verified against:** v16.15 (observed), source read v16.15 and v18.6.
 **Relied on by:** `decisions.md` ("D49" — several blocks
-under one key are legitimate, not an ambiguity; "D48" — a query cannot stop at the first matching block; "D174" — a
-run of no rows through a root names the root).
+under one key are legitimate, not an ambiguity, so a query stops at the first matching block only where nothing says
+the table may have another; "D174" — a run of no rows through a root names the root).
 **Re-verify:** against any live server,
 
 ```sh
@@ -656,31 +656,34 @@ routine version matrix (13-18) spans both shapes — confirmed by
 
 | | v13-16 | v17-18 |
 |---|---|---|
-| Definition entry (ownership/comment/ACL) | one `BLOB` entry per object | one `BLOB METADATA` entry per object |
-| Data entry | **one `BLOBS` entry for every large object in the dump**, one shared `BEGIN;`/`COMMIT;` wrapping every object's `lo_open`/`lowrite*`/`lo_close` run back to back | **one `BLOBS` entry per object**, each with its own `BEGIN;`/`COMMIT;` |
+| Definition entry (ownership/comment) | one `BLOB` entry per object | one `BLOB METADATA` entry per group of objects of one owner and ACL, up to 1,000 |
+| Data entry | **one `BLOBS` entry for every large object in the dump**, one shared `BEGIN;`/`COMMIT;` wrapping every object's `lo_open`/`lowrite*`/`lo_close` run back to back | **one `BLOBS` entry per such group**, each with its own `BEGIN;`/`COMMIT;` |
 | `lo_create` call | inside the `BLOB` definition entry | inside the `BLOB METADATA` definition entry, in the same position |
 
-Large-object *definitions* (ownership, ACL, comments) are separate entries,
+Large-object *definitions* (ownership, comments) are separate entries,
 ahead of the pre-data boundary on v13-16 and from v17 in the data section,
-between the sequences' values and the first `BLOBS` entry.
+between the sequences' values and the first `BLOBS` entry. Their `ACL`s sort with
+them, and a plain dump prints each in a later pass, after the post-data DDL, as it
+does every `ACL`.
 
 **Proof.** `dbObjectTypePriorities` (`pg_dump_sort.c`) places
 `PRIO_LARGE_OBJECT_DATA` between `PRIO_TABLE_DATA` and
 `PRIO_POST_DATA_BOUNDARY`, and `PRIO_LARGE_OBJECT` (the definition entries)
 before `PRIO_PRE_DATA_BOUNDARY` to v16 and directly before
-`PRIO_LARGE_OBJECT_DATA` from v17 — so the data region sits in a fixed position
+`PRIO_LARGE_OBJECT_DATA` from v17 (`PRIO_BLOB_DATA` and `PRIO_BLOB` on v14 and v15,
+unnamed numbers in the same order on v13) — so the data region sits in a fixed position
 either way, never interleaved with table data. On v13-16, `pg_dump.c`
 creates exactly one archive entry named `BLOBS` (`.description = "BLOBS"`)
 covering every large object in the database; on v17+ (`pg_dump.c`, "Create a
 BLOBS data item for the group, too") large objects are split into groups, each
 group with its own `BLOBS` entry — a fixture with two large objects exercises
-only one group, so this evidence does not pin down the grouping threshold,
-only that v17+ is not always exactly one.
+only one group, so the threshold, `MAX_BLOBS_PER_ARCHIVE_ENTRY`, is the source's
+alone.
 `_StartLOs()`/`_EndLOs()` (`pg_backup_null.c`, the plain format's archiver;
 `_StartBlobs()`/`_EndBlobs()` before v16) emit the `BEGIN;`/`COMMIT;` wrapper
 (one per data entry, whatever it covers) — `pg_backup_archiver.c`'s
 `StartRestoreLOs()` writes its own only for `pg_restore`; `_StartLO()` emits the `lo_open(...)` line,
-and `dump_lo_buf()`'s no-connection branch emits each chunk through
+and `_WriteLOData()` there (`_WriteBlobData()` before v16) each chunk through
 `appendByteaLiteralAHX()` as `SELECT pg_catalog.lowrite(0, %s);`.
 
 **Size.** Chunks are `LOBBUFSIZE`-bounded but the region is not: hex encoding
@@ -698,31 +701,32 @@ one (`decisions.md`, "D33").
 
 On v17+, `crate::map::Builder` merges the several `BEGIN;`/`COMMIT;` regions
 the scanner reports into one `Data(LargeObjects)` span, on the priority-band
-fact above: `BLOB METADATA`/`ACL`/`COMMENT` definition entries sort entirely
-*before* the first `BLOBS` data entry and every one of those sorts together in
-its own contiguous band, so nothing else can legitimately arrive between two
+fact above: `BLOB METADATA` and `COMMENT` definition entries sort entirely
+*before* the first `BLOBS` data entry, their `ACL`s are printed after the whole
+data section, and the `BLOBS` sort together in
+their own contiguous band, so nothing else can legitimately arrive between two
 of a v17+ file's `BLOBS` entries and a second `BEGIN;` arriving before any
 span push is the same region continuing. An input violating this ordering
-degrades to several smaller spans, still correctly tiled. The per-object OID
-is recoverable from the TOC header alone on v17+
-(`-- Data for Name: <oid>; Type: BLOBS`) and only from the
-`lo_open('<oid>', ...)` line on v13-16, where every object's data shares one
-entry; per-object spans are not built either way.
+degrades to several smaller spans, still correctly tiled. An object's OID
+is recoverable from the TOC header alone only on v17+, for a group of one
+(`-- Data for Name: <oid>; Type: BLOBS`, a larger one's being `<first>..<last>`),
+and otherwise from the `lo_open('<oid>', ...)` line; per-object spans are not built
+either way.
 
 **Verified against:** v13.23 through v18.6 source (`pg_dump_sort.c`
 priorities; `dumpLOs`/`BLOBS`/`BLOB METADATA` entries; `_StartLOs`, `_StartLO`
-in `pg_backup_null.c`; `dump_lo_buf` in `pg_backup_archiver.c`) and
+and `_WriteLOData` in `pg_backup_null.c`) and
 real fixture output on all 6 routine versions
 (`fixtures/<version>/objects/default.sql`) — koji has no large objects, so
 this is fixture-only.
 **Relied on by:** `decisions.md` ("D33"); `pg-dump-compatibility.md`.
-**Re-verify:** `grep -n 'PRIO_LARGE_OBJECT_DATA' src/bin/pg_dump/pg_dump_sort.c`
+**Re-verify:** `grep -nE 'PRIO_(LARGE_OBJECT|BLOB)_DATA|DO_BLOB' src/bin/pg_dump/pg_dump_sort.c`
 — confirm it still sits between `PRIO_TABLE_DATA` and
-`PRIO_POST_DATA_BOUNDARY`; `grep -n 'lowrite' src/bin/pg_dump/pg_backup_archiver.c`
-— confirm the no-connection branch still emits one bytea literal per
+`PRIO_POST_DATA_BOUNDARY`; `grep -n 'lowrite' src/bin/pg_dump/pg_backup_null.c`
+— confirm it still emits one bytea literal per
 statement; `grep -n 'description = "BLOB' src/bin/pg_dump/pg_dump.c` — confirm
 whether a given major still uses `BLOB`/`BLOBS` per-database or `BLOB
-METADATA` per-object.
+METADATA` per group.
 
 ---
 
@@ -994,10 +998,9 @@ Tablespace: fixture_ts`), created via `generate_fixtures.py`'s
 `prepare_tablespace_dir` (`mkdir`/`chown` in the fixture container, then
 `CREATE TABLESPACE fixture_ts LOCATION ...` in
 `scripts/fixture_schema_objects.sql`). `TOC_PREFIX_STATS` is exercised by
-`fixtures/18/objects/stats.sql` (`-- Statistics for Name: stats_table;
-Type: STATISTICS DATA; Schema: public; Owner: -` — the empty-owner shape,
-distinct from `Owner: -`, and not covered by the `Owner:`/`Schema:` grammar
-above, since `dumpRelationStats` sets no owner at all). The flag that produces
+`fixtures/18/objects/stats.sql` (`-- Statistics for Name: events;
+Type: STATISTICS DATA; Schema: objects; Owner: -`, `dumpRelationStats` setting no
+owner). The flag that produces
 it is `--statistics`; `--with-statistics` exists in no version.
 `map::toc::parse_toc_header_line` recognizes all three prefixes; the boundary
 signal `looks_like_toc_name_line` recognizes `TOC_PREFIX_STATS`, whose entry
@@ -1506,7 +1509,7 @@ with real `pg_dump` output — `fixtures/*/types/default.sql`'s
 cannot be typed as nested `List`s, since one `NestedPlan::Array` chain would
 have to mean two different depths; the column resolves to `Utf8View` with
 `ColumnResolution::NestedArrayElement`, which lets
-`resolve::retype_from_census` assume every plan it sees is
+`resolve::retype_from_census` assume every array plan it sees is
 `Array(non-array)`.
 
 **Re-verify:**
@@ -2742,8 +2745,7 @@ newline are each refused.
 
 The behavioural half is committed and reaches every branch of the order.
 `fixtures/<13–18>/oracle/comparisons.tsv` holds the server's own answer for all
-225 ordered pairs of the `jsonb` case list — 8,316 cells across the six majors
-— over both booleans, a string, a number, JSON `null`, both empty containers,
+225 ordered pairs of the `jsonb` case list, at each of the six majors, over both booleans, a string, a number, JSON `null`, both empty containers,
 an array, five one-pair objects and two two-pair ones. That is where the kind
 numbering, `false < true`, a container's size deciding before any member,
 storage order differing from alphabetical, and the raw-scalar anomaly
@@ -2900,11 +2902,12 @@ other provider. `tests/preamble.rs`'s
 `the_types_schema_declares_one_deterministic_and_one_non_deterministic_collation`
 reads both back.
 
-**`version =` is observed by its absence and by its one presence.** Neither
+**`version =` is observed by its absence and by its presence under
+`--binary-upgrade` alone.** Neither
 line above carries one, in `default.sql` or in `data-only.sql`; the same
 `nd_collation` in `fixtures/<13-18>/types/binary-upgrade.sql` reads `…, locale
-= 'und', version = '153.128');`. That is the only ICU release number in the
-tree and it moves when the base images move, which is the drift that keeps ICU
+= 'und', version = '153.128');`, as `emitters`' ICU collation does in its own. That is
+the only ICU release number in the tree and it moves when the base images move, which is the drift that keeps ICU
 out of the comparison columns and out of the oracle. Both halves of this
 paragraph are asserted by `tests/preamble.rs`'s
 `the_icu_collversion_reaches_binary_upgrade_alone_and_agrees_across_majors`:
@@ -3048,9 +3051,9 @@ must not act on, because it is a property of that libc and the file names only
 the collation.
 
 **Consequence.** These are the collations pgdt can order **without knowing
-anything about the server that wrote the dump** but that its database is in
-UTF-8 — no libc version, no ICU
-version, no platform. That is what the comparison register's *Agrees, on every
+anything about the server that wrote the dump** but that its database's
+encoding orders as UTF-8 does, taken so where none is stated (`KD238`) — no libc
+version, no ICU version, no platform. That is what the comparison register's *Agrees, on every
 server* verdict means and the only thing that earns it; every other collation's
 order is a function of the source server's provider version, which no plain
 dump carries (I32, I42). The register reaches the verdict from the collation's
@@ -3059,7 +3062,8 @@ dump carries (I32, I42). The register reaches the verdict from the collation's
 **Relied on by.** The comparison register's *Agrees* verdict for `COLLATE "C"`,
 `COLLATE "POSIX"` and a bare `name` column
 ([`decisions.md`](decisions.md), "D40"), and for text and a `jsonb`'s strings on
-a database's collation stated as either ([`decisions.md`](decisions.md), "D301"); the
+a database's collation stated as either, under libc or the built-in provider
+([`decisions.md`](decisions.md), "D301"); the
 scope limit, in the same entry's `DatabaseEncoding` and `JsonbStringEncoding`; and
 I37's "a bare `name` column is bytewise on every server", which asserts this
 without proving it. The roadmap's Future item "Collation-aware comparison"
@@ -5973,8 +5977,8 @@ I2).
 
 **Observed.** The answers committed beside `fixtures/<major>/inheritance/`
 and `partitions/` at every routine major (D130): `SELECT … FROM ONLY` of
-`reading`, `reading_2020` and each `partitions` root answers no row, in both
-flag sets.
+`reading`, `reading_2020` and each `partitions` root answers no row, in every
+flag set answered.
 
 **Scope limit.** Declarative partitioning; an `INHERITS` parent holds rows of
 its own and is outside it.
@@ -6307,8 +6311,8 @@ under `if (rows_this_statement > 0)`, so a cursor returning no row writes two
 newlines. `_printTocEntry` (`pg_backup_archiver.c`) writes the entry's comment
 whatever its dumper writes (I3). Observed: `fixtures/<13–18>/edge_cases/inserts.sql`'s
 `public.empty_table`, and the partitions of `fixtures/<13–18>/partitions/inserts.sql`'s
-hash-on-enum roots the load routed no row to, `public.spread_z` at every major, its one row
-a sibling's.
+hash-on-enum roots the load routed no row to, `public.spread`'s one row being in one of
+its two, which of them the load's OIDs decide.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0
 (source); every generated `INSERT` set at 13 to 18, each entry holding no
@@ -6773,7 +6777,9 @@ contents is otherwise whole, its last block cut and the later ones missing.
 **Proof.** `pg_backup_custom.c`, `_ArchiveEntry`, `_StartData` and `_CloseArchive`,
 whose second `WriteToc` is under `ctx->hasSeek`; `checkSeek` in
 `pg_backup_archiver.c`. From v18 the rewrite is skipped for a dump of no data, which
-has no offset to set.
+has no offset to set, but for v19's `--binary-upgrade --no-data`, as `pg_upgrade` runs it:
+it dumps catalogs' rows of its own (`pg_shdepend`'s), whose offsets stay unset in a
+file finished and seekable.
 
 **Scope limit.** `fixtures/<13–18>/edge_cases/custom-cut.dump` is `custom-pipe`'s
 kind of file ended by the generator, not an interrupted run's: the two differ only in
@@ -6805,8 +6811,10 @@ It prints states 1, 2 and 3 and `WriteToc`, `WriteDataChunks`, the `hasSeek` tes
 ## I111 — A chunk's size is its method's and its major's, and an uncompressed one is a write's before v19
 
 **Claim.** Through v18 a gzip entry's chunks are 4,096 bytes but the last; an lz4
-entry's first is its frame header alone and each later one what 4,096 bytes of a write,
-or the write's last of them, made the encoder give out, as a zstd entry's is, up to libzstd's own output buffer; and an
+entry's first is its frame header alone, each later one what 4,096 bytes of a write,
+or the write's last of them, made the encoder give out, and its last the frame's end; a
+zstd entry's is what a whole write made the encoder give out, up to libzstd's own
+output buffer; and an
 uncompressed entry's are the writer's own writes, one a `COPY` row and one for the
 end, and under `--inserts` several a row, a value and a separator each its own. v19
 fills a buffer of about 128 KiB for every method before it writes one. So no reader
@@ -6889,13 +6897,13 @@ its comments, its opening settings, `\restrict` and `\unrestrict`, and statement
 default_tablespace`, `SET default_table_access_method`, a partitioned table's `SET
 ACCESS METHOD`, and for large objects the `lo_` calls, between `BEGIN` and `COMMIT`
 where they write contents, and from v17 an `ACL`'s statements again for each object.
-So an object's owner, tablespace and access method are its entry's fields (I107), no
+So an object's owner and tablespace and a table's access method are its entry's fields (I107), no
 SQL of the archive's but a `DATABASE` entry's `TABLESPACE` option (I114).
 
 **Proof.** `pg_backup_archiver.c`, `_printTocEntry`, `_becomeOwner`,
 `_selectTablespace`, `_selectTableAccessMethod`, `_printTableAccessMethodNoStorage`
 (from v17), `_doSetFixedOutputState`; `_selectOutputSchema` writes nothing (I88), the
-`SEARCHPATH` entry having set the path once; `IssueACLPerBlob`.
+`SEARCHPATH` entry having set the path once; `IssueACLPerBlob` (`pg_backup_db.c`).
 
 **Scope limit.** A restore's options make it write others: `--create`'s `\connect`,
 `--clean`'s drop statements, `--disable-triggers`' two `ALTER TABLE`s, `SET SESSION
@@ -6935,14 +6943,15 @@ collation every text of the database's default is ordered by and the encoding wh
 bytes `C` orders (I43):
 
 - `ENCODING = '…'` at every major: the database's, by `pg_encoding_to_char`'s name for
-  it, the first option after the template, and under `--binary-upgrade` after `OID` and
-  `STRATEGY`. A hand-written one may be any alias, its letters and digits alone matched
+  it, the first option after the template, and under `--binary-upgrade` after `OID`
+  from v15 and `STRATEGY` from v18. A hand-written one may be any alias, its letters and digits alone matched
   and in any case (`pg_char_to_encoding`), or the encoding's number.
 - `LOCALE_PROVIDER = libc`, `icu` (both from v15) or `builtin` (from v17), bare; none
   on v13 and v14, whose databases are all libc's.
 - `LOCALE = '…'` where the database's `LC_COLLATE` and `LC_CTYPE` are alike, else
   `LC_COLLATE` and `LC_CTYPE` apart. **They order text in a libc database alone**: an
-  ICU or a built-in one states them too, and they say nothing of its order.
+  ICU or a built-in one states them too, and beside its own option, which `pg_dump`
+  always writes, they say nothing of its order.
 - `ICU_LOCALE = '…'` in an ICU database, or `BUILTIN_LOCALE = '…'` in a built-in one:
   what its provider orders by, an ICU one's tailored by `ICU_RULES = '…'` (from v16)
   where it has rules.
@@ -6953,8 +6962,9 @@ Which of the rest are bytewise is I43's.
 
 **Proof.** `pg_dump.c`, `dumpDatabase`, each option appended in one place. Which
 orders: `dbcommands.c`, `createdb`, sets `dbcollate` from `LOCALE` or `LC_COLLATE`
-and, from v17, `dblocale` from `LOCALE`, `ICU_LOCALE` or `BUILTIN_LOCALE`, dropping the
-second for libc, where v15 and v16 refuse an `ICU_LOCALE` there; `pg_locale_icu.c`'s
+and, from v17, `dblocale` from `LOCALE`, `ICU_LOCALE` or `BUILTIN_LOCALE`, dropping
+`LOCALE`'s for libc, as v16 takes an ICU database's from `LOCALE` where no `ICU_LOCALE`
+is stated; every major having `ICU_LOCALE` refuses one for libc; `pg_locale_icu.c`'s
 `create_pg_locale_icu` sets `collate_is_c = false` (through v17, `pg_locale.c`), and each
 provider's file `deterministic = true` for the default collation (v15 to v17,
 `postinit.c`; before, no database has another kind).
@@ -7019,7 +7029,7 @@ set `AH->format` to `archTar` around `WriteHead` and `ReadHead`; `_ArchiveEntry`
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); every directory and tar of 13 to 18 under `fixtures/`, its entries
-compared with the custom archive's of the same flags, and all of I106 to I108 and I113
+compared with the custom archive's of the same load, and all of I106 to I108 and I113
 held of them too (`scripts/test_directory_archive.py`, `test_i115_…`;
 `scripts/test_archive_contents.py`).
 
@@ -7051,7 +7061,8 @@ write; the tests pass.
 the name the entry states where it is not compressed and with `.gz`, `.lz4` or `.zst`
 after it where it is. Each is one stream of its own: gzip's an RFC 1952 member, where a
 custom archive's is a zlib stream (I112), stating no name and no time; lz4's and zstd's
-a frame as I105's are. `toc.dat` and a listing of large objects are never compressed by
+a frame as I105's are, but of no bytes written, as of an empty large object, when the
+file is empty. `toc.dat` and a listing of large objects are never compressed by
 `pg_dump`. The directory holds nothing else.
 
 `toc.dat` is closed before any data is written, so a dump that stopped leaves every
@@ -7141,7 +7152,9 @@ and its line. The tests pass.
 **Claim.** For a file an entry names, a listing, or `toc.dat`, `pg_restore` opens the
 first there is of the name itself, then with `.gz`, `.lz4` and `.zst` after it, in that
 order, `.gz` alone before v16, and decompresses by the suffix it found, the bare name
-read as it is. The method the header states decides nothing. So a directory whose files
+read as it is; a name itself ending in a suffix, which `pg_dump` states none of, is
+read by that one alone. The method the header states decides how no file is read: it is
+asked only whether the build has it, a restore of data refused where not. So a directory whose files
 somebody gzipped or gunzipped, `toc.dat` included, restores as it did before, and so does
 one whose files are each compressed another way. A file missing under every name fails
 the restore there.
@@ -7211,8 +7224,8 @@ file, where v13 follows the link and prints 0.
 
 ## I119 — A `--format=tar` archive's members are `toc.dat`, each entry's data in order and `restore.sql`, then two blocks of zeros
 
-**Claim.** `pg_dump` writes them in that order and compresses none, refusing `--compress`:
-an entry's data is the member `<dumpId>.dat`, in the table of contents' order, and a
+**Claim.** `pg_dump` writes them in that order and compresses none, refusing `--compress`
+but of none: an entry's data is the member `<dumpId>.dat`, in the table of contents' order, and a
 `BLOBS` entry's each object's and then their listing (I117). `restore.sql` is a script for
 a person and `pg_restore` reads none of it. A member is a 512-byte ustar header, its data,
 and zeros to the next multiple of 512, so one's header and size say where the next is. The
@@ -7257,12 +7270,15 @@ tests pass.
 **Claim.** It reads a tar front to back and once. Any ustar or GNU header whose checksum
 holds is taken; the first member must be named `toc.dat` and nothing else, not
 `./toc.dat`; and each later entry's data must lie past the one before it, members between
-that no entry owes being passed over. So a tar somebody made of a directory archive's
-files, `toc.dat` first and the rest in their first order, reads whole, without
+that no entry owes being passed over. So a tar somebody made of an uncompressed directory
+archive's files, or an extracted tar's, `toc.dat` first and the rest in their first order,
+reads whole, without
 `restore.sql` and without its closing zeros too. Refused are a tar of the directory
 itself, one with `toc.dat` later, one whose data is out of order, one GNU tar wrote with
-`--format=posix`, whose first member is a pax header, and one compressed. Over one that
-ends inside a member, a restore going on to a later entry never returns.
+`--format=posix`, whose first member is a pax header, one compressed, and one whose
+`toc.dat` states a compression, as a directory's does by default. Over one that
+ends inside the member last read, a restore going on to a later entry never returns;
+inside one passed over, it fails finding no header.
 
 **Proof.** `pg_backup_tar.c`, `_tarPositionTo`, whose reads up to the next member do not
 test for the file's end, and `_tarGetHeader`; `isValidTarHeader`
@@ -7270,7 +7286,8 @@ test for the file's end, and `_tarGetHeader`; `isValidTarHeader`
 `pg_backup_archiver.c`, which looks for `PGDMP` and then for a tar header and inside no
 compression.
 
-**Scope limit.** v13 finds no fault with members before `toc.dat` and goes on to it, its
+**Scope limit.** The test for a member before `toc.dat` is a minor release's, v14.25's
+and its siblings'. v13 finds no fault with one and goes on to it, its
 table of contents' lookups then built empty: it crashes over a pax tar and elsewhere fails
 to find the first entry's data.
 
@@ -7330,16 +7347,17 @@ message, as one compressed again after such a cut does, and one of `INSERT` stat
 on a statement's end. The `\.` line of I108, or under `--inserts` its two newlines, not
 being there is all that says so. A file cut inside its compressed stream is not alike
 across codecs: under gzip it fails and the restore stops there, no later table restored,
-even where only the stream's trailer is gone; under lz4 or zstd it restores what decoded
-before the cut and exits 0, with no message, as an uncompressed one does, unless the cut
-leaves a part of a row, which fails its table's `COPY` alone.
+even where only the stream's trailer is gone; under lz4 or zstd, through v18, it restores
+what decoded before the cut and exits 0, with no message, as an uncompressed one does,
+unless the cut leaves a part of a row, which fails its table's `COPY` alone. v19 fails
+there as under gzip.
 
 **Proof.** `pg_backup_directory.c`, `_PrintFileData`, whose loop ends where a read answers
 nothing; `pg_backup_archiver.c`, `restore_toc_entry`, whose `EndDBCopyMode` sends
 `PQputCopyEnd` after it. Under gzip, `gzclose` reports the stream unfinished and
 `_PrintFileData` exits on it (`could not close data file`); `compress_lz4.c`'s
 `LZ4Stream_read_internal` and `compress_zstd.c`'s `Zstd_read_internal` stop at the file's
-end and ask nothing of the stream there.
+end and, before v19's `frame_finished`, ask nothing of the stream there.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run, lz4's and zstd's cut

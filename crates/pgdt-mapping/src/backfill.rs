@@ -146,7 +146,7 @@ pub(crate) async fn backfill_statistics(
     };
     // **This pass's saves check the watch and do not finish it**, though a
     // map at EOF is complete: every unit it re-reads was compared against its
-    // own check by the forward pass that completed the map, under the
+    // own check by the pass that first read it, under the
     // identity the watch still holds ([`SourceWatch::finish`]) — but a map
     // `KD178` saves, whose last unit nothing compared — and finishing
     // before each save would decode a unit again per save and slow an
@@ -346,8 +346,9 @@ impl Rereads<'_> {
     ) -> Result<bool> {
         // **At most two reads of a block**, the second being the finer size a
         // stated maximum a block broke at the size it gathered from asks for
-        // ([`StatisticsRequest::backfill`]); nothing asks for a third, and the
-        // bound here is what says so. `Some(None)` is a read checking the
+        // ([`StatisticsRequest::backfill`]), or the first again, to no more
+        // purpose, of a run that keeps no statistics (`KD193`); nothing asks for
+        // a third, and the bound here is what says so. `Some(None)` is a read checking the
         // block alone.
         let mut next = Some(plan);
         for _ in 0..2 {
@@ -422,7 +423,8 @@ impl Rereads<'_> {
 /// "D184"); a reader reads and scans each chunk on a thread it keeps
 /// ("D281"). `None` is
 /// `ctx`'s token stopping it first, by its flag or by a read it dropped, whichever
-/// reader made that read, and nothing else answers it; a block no
+/// reader made that read, and nothing else answers it, but a read past an
+/// entry's rows dropped so is the error it returns; a block no
 /// longer ending where the map says is [`Error::CachedBlockChanged`], naming
 /// `cache_path`, or one with no terminator where none comes before the
 /// source's end. An entry is read out past its rows, as its first read is

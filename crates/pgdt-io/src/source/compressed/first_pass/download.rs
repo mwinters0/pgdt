@@ -15,10 +15,10 @@
 //! A piece the frontier has passed is dropped, every task reading it being of
 //! no further use, and a task asking for one past the room is refused, so it
 //! hands back nothing and the frontier meets those bytes itself; the frontier
-//! is never refused. The tasks ahead are handed out no further than the room
-//! reaches ([`Download::last_chunk`]), so a task is refused only where its
-//! chunk's speculation runs past the piece after it, or after the room has
-//! narrowed: by a `complete_reads` (`KD138`), or a read made under a lower
+//! is never refused. Speculations are handed out no further than the room
+//! reaches ([`Download::last_chunk`]), so short of the hand-over a task is
+//! refused only where the frontier has passed its piece, where its chunk's
+//! speculation runs past the piece after it, or after the room has narrowed: by a `complete_reads` (`KD138`), or a read made under a lower
 //! parallelism than the task was handed out under.
 
 use std::collections::BTreeMap;

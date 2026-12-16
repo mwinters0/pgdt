@@ -284,7 +284,7 @@ SCHEMAS: dict[str, dict[str, FlagSet | tuple[str, FlagSet]]] = {
         "disable-triggers": ["--data-only", "--disable-triggers"],
         # The plain dump compressed whole, one gzip member at every major,
         # written as `compress.sql.gz` (`output_suffix`): what the gzip
-        # source reads, its shape asserted by `pgdt-io`'s `test_support`.
+        # source reads.
         "compress": ["--compress=6"],
         # The same as one lz4 frame, `compress-lz4.sql.lz4`: what the lz4
         # source reads, a method `pg_dump` takes from 16.
@@ -1407,7 +1407,8 @@ def _run() -> int:
     parser.add_argument(
         "--skip-oracle",
         action="store_true",
-        help="don't regenerate fixtures/<version>/oracle/",
+        help="don't regenerate fixtures/<version>/oracle/'s comparisons; --skip-values "
+        "is its values.tsv's",
     )
     parser.add_argument(
         "--skip-floor",

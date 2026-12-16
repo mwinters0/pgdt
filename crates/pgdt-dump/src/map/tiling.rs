@@ -89,7 +89,7 @@ pub async fn attach_text(source: &dyn ByteRangeSource, spans: &mut [Span]) -> Re
     Ok(())
 }
 
-/// Whether `span` may hold no bytes, as only an archive's span does: a block no
+/// Whether `span` may hold no bytes, as an archive's span may: a block no
 /// pass has read whose place the file does not state, or that lies past the
 /// file's end (`docs/design/decisions.md`, "D303"); or where its map ends, the
 /// file's length not known yet, the stretch no pass has walked and the large
@@ -174,15 +174,17 @@ fn toc_coverage_diagnostic(spans: &[Span]) -> Diagnostic {
 /// addressable `size` and the source's compression `index`. **The one place they are computed**, for
 /// every site a whole map is finished or loaded — `pgdt_fixtures::build_index`,
 /// `pgdt_mapping::map_file`, `pgdt_mapping::map_forward` at EOF and
-/// `crate::cache::store::loaded_from_file` — so no site carries a subset of
-/// what another does.
+/// `crate::cache::store::loaded_from_file` — so none of those carries a subset
+/// of what another does. [`preamble_only`](crate::preamble_only) finishes no
+/// map, so an archive its scan meets under a whole-file compression gets them
+/// as its cache is loaded.
 pub fn derived_diagnostics(
     mapped: &DumpIndex,
     size: u64,
     index: Option<&pgdt_io::CompressionIndex>,
 ) -> Vec<Diagnostic> {
-    // An archive's map ends where the file is known to, its own end, which is
-    // `size` where that is known ("D315").
+    // An archive's map ends where the file is shown to run, its own end, short
+    // of `size` where no read has gone on to it ("D315").
     let tiled_to = if mapped.archive.is_some() { mapped.scanned_through } else { size };
     let mut diagnostics = tiling_diagnostics(&mapped.spans, tiled_to);
     diagnostics.push(toc_coverage_diagnostic(&mapped.spans));

@@ -56,7 +56,7 @@ impl<'a> DatabaseHeadings<'a> {
 /// Under `detail`, the `user-defined types` count becomes the heading of a
 /// listing of the types themselves, one line each, in the order the dump
 /// declares them. The count, and `--map`'s line naming each one's kind, are
-/// otherwise their only trace in a text listing.
+/// otherwise all that says what each is.
 pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
     let multi = metadata.databases.len() > 1;
     for db in &metadata.databases {
@@ -176,7 +176,7 @@ fn not_whole(archive: &Archive) -> Vec<(String, &'static str)> {
 /// stated. `complete` is passed straight through to [`block_resolutions`],
 /// which is where it means something, and **nothing here is qualified by how
 /// much of the file was scanned** — the coverage line says it once
-/// (see [`super::completion_line`]), a listed table no pass has read alone
+/// (see [`super::completion_line`]), what an archive lists and no pass has read
 /// saying so itself. `unchecked` prints each block's `unchecked by
 /// a strict parse` lines, which every listing otherwise counts alone: `info`
 /// passes its `--detail`, `parse` whether it was strict, so what `info` shows
@@ -635,7 +635,8 @@ fn print_object_kinds(index: &DumpIndex) -> bool {
 /// structure `DumpIndex::spans` keeps, not the per-table view `blocks()`
 /// filters it down to (`docs/design/decisions.md`, "D34"). Grouped by
 /// [`DatabaseHeadings`], as the ordinary block listing is. A directory
-/// archive's lead with the file each is in, its offsets that file's.
+/// archive's lead with the file each is in, its offsets that file's, and
+/// `toc.dat`'s its plaintext's.
 fn print_map(index: &DumpIndex) {
     let mut headings = DatabaseHeadings::new(index.spans.iter().map(|s| s.database.as_deref()));
     let files = Files::of(index);

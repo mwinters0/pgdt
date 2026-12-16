@@ -20,7 +20,7 @@ use pgdt_model::internal::DiagnosticExt;
 /// (`docs/design/decisions.md`, "D87").
 ///
 /// **Advisory by default and only two states**, where the modification signal
-/// has five: an absent origin is not silence, it is the positive statement
+/// has more: an absent origin is not silence, it is the positive statement
 /// that a source was not fetched from anywhere, so two of them agree and
 /// [`StrictIdentity::location`] binds nothing on a local file (D87).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,8 +54,8 @@ impl OriginMatch {
 /// What the weak half of identity said when a cache was checked against the
 /// live source it was written for (`docs/design/decisions.md`, "D21").
 ///
-/// **Five states rather than a `bool`, because [`StrictIdentity::time`]
-/// refuses on four of them.** A source that offers no modification signal at
+/// **States rather than a `bool`, because [`StrictIdentity::time`]
+/// refuses on each but agreement.** A source that offers no modification signal at
 /// all and a cache that recorded none agree on nothing: they are silent, and
 /// silence is exactly what a caller asking for a guarantee is refused on. A
 /// weak entity tag that agrees is the same want of a guarantee, spoken.
@@ -386,7 +386,8 @@ impl SourceWatch {
     /// nothing can make ([`Error::SourceUncheckable`],
     /// [`ByteRangeSource::in_flight_unchecked`]): called where a read begins —
     /// the mapping pass and `crate::preamble_only` at their start, a query's
-    /// mapping pass at its — before it reads a byte. Under
+    /// mapping pass at its, a replay as it is planned and a provider as it is
+    /// registered — before it reads a byte. Under
     /// [`StrictIdentity::NONE`] it answers `Ok`, there being no check to turn
     /// off.
     pub fn require_checkable(&self, source: &dyn ByteRangeSource) -> Result<()> {
@@ -454,10 +455,11 @@ impl SourceWatch {
 /// **Opaque, not a struct** (`docs/design/decisions.md`, "D21"): each variant
 /// carries whatever evidence its own kind of source has, an ETag not being a
 /// `SystemTime` and a local file having no origin at all
-/// (`docs/design/decisions.md`, "D87"). What the three
-/// comparisons below read is a *signal* — origin, modification, stored size —
-/// rather than a variant, so a pairing of two kinds is compared rather than
-/// refused.
+/// (`docs/design/decisions.md`, "D87"). What the comparisons
+/// below read is a *signal* — origin, modification, stored size —
+/// rather than a variant, so a local file and a fetched one are compared rather
+/// than refused. A directory archive is compared by its files, and no other
+/// kind is one (`SourceIdentity::directory_change`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceIdentity {
     /// Backed by [`ByteRangeSource::stored_size`]/`modified` — a source that

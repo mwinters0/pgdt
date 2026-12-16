@@ -1139,7 +1139,7 @@ fn a_position_with_no_order_refuses_the_whole_column() {
             Some((path.to_string(), at.to_string(), divergence)),
             "{declared}"
         );
-        // The three refused for a reason of *this build's* announce
+        // Those refused for a reason of *this build's* announce
         // nothing: PostgreSQL compares `box[]` element-wise, and this
         // build knows neither `public.gtype`'s order nor, here,
         // `public.intarr`.

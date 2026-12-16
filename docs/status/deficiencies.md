@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD243 -->
+rather than being deleted. <!-- deficiency-watermark: KD246 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -614,7 +614,7 @@ than reading as a phase nobody has sliced.
 - **KD193** — an `INSERT` run a read could contradict is re-read by every
   back-fill whose request tracks its table and re-checked by every strict
   parse, the one mapping it included, nothing in its record saying its rows
-  were read. **(c) unowned**; promoted by such runs slowing a parse over a
+  were read; and a back-fill reads it twice. **(c) unowned**; promoted by such runs slowing a parse over a
   complete cache. Detail: `crates/pgdt-mapping/src/backfill.rs`.
 
 - **KD198** — a partitioned table read alone is refused for a statement no
@@ -821,3 +821,22 @@ than reading as a phase nobody has sliced.
   ignores, or one that is no gzip at all, which it reads as it is. `pg_dump`
   writes neither. **(c) unowned**; promoted by a user with such a directory.
   Detail: `crates/pgdt-io/src/source/compressed/deflate/stream.rs`.
+
+- **KD244** — a table in a tar compressed whole is cut among readers at the
+  wrong places once the file's index is complete, the compressed file's
+  boundaries being taken for the member's: one lying further into the tar than
+  it is long is read by one reader whatever `--jobs` says. Its rows are right.
+  **(c) unowned**; promoted by the next change to a tar's reads, or by a user
+  querying one. Detail: `crates/pgdt-io/src/source/tar/member.rs`.
+
+- **KD245** — a presigned URL's signature is kept with the rest of the URL: in
+  the cache of the dump it fetched, in what `pgdt info --json` prints of it and
+  in each message naming the source; and the same object signed again is
+  warned of as fetched from elsewhere. **(c) unowned**; promoted by a user
+  sharing a cache of a private dump. Detail: `crates/pgdt-io/src/source.rs`.
+
+- **KD246** — a `parse` meeting an entry of a custom archive whose chunk
+  lengths are damaged takes the file to end there, and a table after it that
+  an earlier `query` read is then refused as cut short, though it reads.
+  **(c) unowned**; promoted by a damaged archive in hand. Detail:
+  `crates/pgdt-dump/src/block_source.rs`.

@@ -222,7 +222,7 @@ impl ColdPass<'_> {
         }
 
         // Read *after* the mapping pass, not before it: `map_forward` states
-        // the metadata at each `\connect`ed database's first `COPY` block, so
+        // the metadata at each `\connect`ed database's first block or run, so
         // the schema depends on the map and never on how far a replay has got.
         let metadata = index.metadata.clone();
 

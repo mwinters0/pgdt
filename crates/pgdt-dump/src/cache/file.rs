@@ -50,11 +50,10 @@ pub const CACHE_MAGIC: [u8; 8] = *b"pgdtcach";
 /// conflated. Read off the index as it is saved
 /// ([`pgdt_model::DumpIndex::archive`]).
 ///
-/// A compressed source's indexed offsets are *also* plain-format offsets —
-/// byte for byte what a plain scan of the same decompressed content
-/// produces — so a compressed source never sets this to anything but
-/// `Plain`; what changes is the [`CompressionIndex`] beside it
-/// (`docs/design/decisions.md`, "D21").
+/// A source compressed whole is indexed by its plaintext's offsets — byte for
+/// byte what a scan of the same content uncompressed produces — so this says
+/// what that plaintext is, and the compression is the [`CompressionIndex`]
+/// beside it (`docs/design/decisions.md`, "D21", "D316").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ContainerKind {
     Plain,
@@ -254,7 +253,7 @@ impl LoadedCache {
 }
 
 /// Read and header-check the cache at `path`, shared by every read of one.
-/// `Err(status)` is an outcome that needs no live source to reach; the two that
+/// `Err(status)` is an outcome that needs no live source to reach; those that
 /// compare against one are the store's (`super::store`).
 ///
 /// **The header is read before anything is decoded** ([`CACHE_MAGIC`]), so

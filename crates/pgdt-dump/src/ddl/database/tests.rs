@@ -85,7 +85,7 @@ fn a_hand_written_database_is_read_as_the_server_reads_it() {
     }
 }
 
-/// I114: the encoding is the statement's `ENCODING`, the name verbatim, whatever
+/// I114: the encoding is the statement's `ENCODING`, a quoted name verbatim, whatever
 /// the provider and beside a collation not known; the template's, so unsaid,
 /// where the statement leaves it out.
 #[test]

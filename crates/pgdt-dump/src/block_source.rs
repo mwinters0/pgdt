@@ -28,7 +28,14 @@ pub fn block_source(
     let archive = archive.expect("a block in an entry is an archive's map's");
     match archive.entries[name.place as usize].data {
         EntryData::At(start) => Ok(entry_source(file, archive, name, start)?.source()),
-        // No block a pass has read is one of these.
+        // A block a pass has read is the last of these alone, where a later
+        // parse found the file to end ahead of it.
+        // deficiency: KD246 — an entry whose chunk lengths are damaged reads as
+        // one the file ends inside, and `mark_cut` marks every later entry cut
+        // with it, those a query has read among them, whose rows it then
+        // refuses though they read. Only an archive stating its places has a
+        // table read ahead of an earlier one. **(c) unowned**; closing it means
+        // an entry already read kept as it is.
         EntryData::Unplaced | EntryData::None | EntryData::Cut => {
             Err(Error::ArchiveRefused(archive.cut_refusal(name)))
         }

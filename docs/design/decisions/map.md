@@ -137,13 +137,13 @@ or testing each statement's section, which an `ACL` or a `COMMENT` does not stat
 
 ### D301 A database's collation and encoding are its `CREATE DATABASE`'s options, folded as a statement and judged by name
 `DatabaseCollation` holds the provider and the locale it orders by, so nothing past the grammar meets the `LC_COLLATE`
-an ICU database states and is not ordered by (I114). The statement precedes a plain dump's `\connect`, so the walk hands
-the fold the last of its name before it. Text with no clause and a `jsonb`'s strings are exact under `C` and `POSIX`,
-else diverge. `C` orders the encoding's bytes (I43), a field of its own, met by a column's `C` too: one not ordering as
-UTF-8, or not known, diverges, and none stated is the dump's (`KD238`). Rejected: a kind of span, which an archive
-lacks; the options kept as words; the built-in provider's every locale read as bytewise, which it is: a clause is judged
-by name too, `KD7`'s Future item widening both; `client_encoding` read too, sparing a WIN1251 dump, all ASCII where
-read, a warning. Code: `ddl/database.rs`, `on_database_collation`, `on_c`. Evidence:
+an ICU database states and is not ordered by (I114). It precedes a plain dump's `\connect`, so the walk hands the fold
+the last of its name. Text with no clause and a `jsonb`'s strings are exact under libc's or the built-in `C` and
+`POSIX`, else diverge. `C` orders the encoding's bytes (I43), a field of its own, met by a column's `C` too: one not
+ordering as UTF-8, or not known, diverges, and none stated is the dump's (`KD238`). Rejected: a kind of span, which an
+archive lacks; the options kept as words; the built-in provider's every locale read as bytewise, which it is: a clause
+is judged by name too, `KD7`'s Future item widening both; `client_encoding` read too, sparing a WIN1251 dump, all ASCII
+where read, a warning. Code: `ddl/database.rs`, `on_database_collation`, `on_c`. Evidence:
 `the_database_s_stated_collation_judges_every_position_on_it`, `the_database_s_stated_encoding_judges_text_on_c`.
 
 ### D302 A block the map lists and no pass has read is a type of its own, read as a pass maps one before any back-fill
@@ -170,14 +170,14 @@ Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
 
 ### D304 An archive's entry is read start to finish through a source de-framing the file's, a cold query its table's alone
 `EntrySource` is told where an entry is, its name and its method, and answers its plaintext from zero. A chunk states
-its length alone and may hold one value (I111), so an offset is found by walking: a read goes on from a kept place, one
+its length alone and may hold one value (I111), so an offset is walked to: a read goes on from a kept place, one
 partition is advised, and the end is open until met. It answers every method of the trait, a forgotten forward
 compiling. No header line precedes the first row, so a replay enters there by name (`SegmentEntry::FirstRow`).
 `Table::settle` reads the unread blocks its table needs, TimescaleDB's catalog ahead of rows it may refuse, and saves
-them, so a strict parse checks each in its place among the unread. Rejected: a whole walk first, or an index of chunks,
-as long as the rows; a virtual header byte, moving every offset printed; a query saving nothing, its next reading the
-table twice again. Reopens: P50. Code: `source/entry.rs`, `dump/settle.rs`. Evidence:
-`every_entry_s_rows_are_its_plain_twin_s`, `every_table_of_an_archive_reads_as_its_plain_twin_s`.
+them, so a strict parse checks each in its place among the unread, or ahead where the file's end is unknown (D315).
+Rejected: a whole walk first, or an index of chunks, as long as the rows; a virtual header byte, moving every offset
+printed; a query saving nothing, the next reading it again. Reopens: P50. Code: `source/entry.rs`, `dump/settle.rs`.
+Evidence: `every_entry_s_rows_are_its_plain_twin_s`, `every_table_of_an_archive_reads_as_its_plain_twin_s`.
 
 ### D306 A compressed entry is decoded start to finish by one reader, its checks met before what it read is kept
 `EntrySource` holds one decode, kept between reads: a read going on continues it, one behind the last begins again. The
@@ -194,11 +194,11 @@ Evidence: `only_a_read_going_back_decodes_the_start_again`, `an_entry_s_check_is
 An entry's data runs to the next one's start (I109), so one `Frontier` parts what is placed from what is not: the first
 entry not placed starts where the unread stretch does. A pass wanting one walks there over chunk lengths; one it reads
 to its end places the next. The map is told each, saved with it, so a walked archive's map is the one stating its
-places. A file ending first leaves its entry and every later one `EntryData::Cut`, refused by name; a pass meeting data
-that does not read saves what it read first. A parse answers for the large objects too, walked where their place is
-stated only if their end does not read as one. Why: a dump written to a pipe, or stopped, states none (I110). Rejected:
-the walk at the open; a cut entry left unplaced, each query past it walking it again; a parse walking stated large
-objects, read again each time. Code: `archive/frontier.rs`, `backfill/places.rs`, `entry_end`. Evidence:
+places. A file ending first leaves its entry and every later one `EntryData::Cut`, refused by name; a pass the archive
+refuses saves what it read first. A parse answers for the large objects too, walked where their place is stated only if
+their end does not read as one. Why: a dump written to a pipe, or stopped, states none (I110). Rejected: the walk at the
+open; a cut entry left unplaced, each query past it walking it again; a parse walking stated large objects, read again
+each time. Code: `archive/frontier.rs`, `backfill/places.rs`, `entry_end`. Evidence:
 `a_cut_archive_is_parsed_as_far_as_it_is_whole`, `a_cold_query_walks_to_its_table_once`.
 
 ### D308 How an entry is compressed is the entry's to state, the header's method decoding nothing
@@ -256,32 +256,32 @@ then refusing the parse; a file whose `\.` decoded taken as whole, its codec's c
 `a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does`, `a_directory_compressed_by_hand_reads_as_pg_dump_s`.
 
 ### D314 A tar's entry is read through its member, hopped to from where the last ended, its large objects one span where it ends whole
-`MemberSource` finds the member `<dumpId>.dat` from the entry's place, where the last entry's data ended, passing
-another member and a block of zeros as `_tarPositionTo` does (I120), and reads its data as the file's bytes, advised as
-the file is, as many readers as a plain block's. No place is stated, so each entry is found by D307's frontier,
-`member_end` hopping header to header; the large objects, the last data (I119), take the rest of the file as one span
-where it ends in its two blocks of zeros (`place_rest`), and are hopped to their listing where it does not. A tar whose
-first member is not `toc.dat` is refused naming it (`ForeignTar`). Why: `pg_restore` reads no other (I120), and an
-object's header is a read an object. Rejected: every header read at the open, decoding a compressed tar whole for
-`info`; the chunk walk framing a member, one reader an entry. Code: `source/tar.rs`, `archive/tar.rs`,
-`Places::walk_to`. Evidence: `every_tar_s_rows_are_its_plain_twin_s`, `a_cut_tar_is_parsed_as_far_as_it_is_whole`.
+`MemberSource` finds the member `<dumpId>.dat` from where the last entry's data ended, passing another member and a
+block of zeros as `_tarPositionTo` does (I120), and reads its data as the file's bytes, by as many readers as a plain
+block's, but where the file is compressed (`KD244`). No place is stated, so D307's frontier finds each, `member_end`
+hopping header to header; the large objects, the last data (I119), take the rest as one span where the file ends in its
+two blocks of zeros (`place_rest`), and are hopped to their listing where it does not. A tar whose first member is not
+`toc.dat` is refused naming it (`ForeignTar`). Why: `pg_restore` reads no other (I120), and an object's header is a read
+an object. Rejected: every header read at the open, decoding a compressed tar whole for `info`; the chunk walk framing a
+member, one reader an entry. Code: `source/tar.rs`, `archive/tar.rs`, `Places::walk_to`. Evidence:
+`every_tar_s_rows_are_its_plain_twin_s`, `a_cut_tar_is_parsed_as_far_as_it_is_whole`.
 
 ### D315 An archive's map over a file of no known length ends where the file is shown to run, and grows as reads show more
 Where the source's extent is open at the open, the map ends where the archive says the file runs, its table of contents
-or the last place it states, and cuts no entry. A walk or read placing an entry past that end, or the source learning
-its length, moves it (`reach`); a place found at it leaves the next walk to meet the file's end. The map lists every
-block, so its cache is whole whatever its extent (`DumpIndex::is_whole`), its tiling checked to its own end. A parse
-reads on to the file's end, so its map is the plain file's. Why: a first pass tells the length only at its end, and no
-span claims bytes nothing has shown exist, as none of a plain map's does past its watermark. Rejected: a sentinel end,
-printed as a number no file has; a saved map refused as short until the end is read. Code: `archive/frontier.rs`
-(`reach`), `backfill/places.rs`. Evidence: `a_map_of_a_file_of_no_known_length_grows_into_the_one_that_knows_it`,
+or the last place it states, and cuts no entry. A walk or read placing an entry past that end moves it (`reach`), as a
+parse reading on does; a place found at it leaves the next walk to meet the file's end. The map lists every block, so
+its cache is whole whatever its extent (`DumpIndex::is_whole`), its tiling checked to its own end. A parse reads on to
+the file's end, so its map is the plain file's. Why: a first pass tells the length only at its end, and no span claims
+bytes nothing has shown exist, as none of a plain map's does past its watermark. Rejected: a sentinel end, printed as a
+number no file has; a saved map refused as short until the end is read. Code: `archive/frontier.rs` (`reach`),
+`backfill/places.rs`. Evidence: `a_map_of_a_file_of_no_known_length_grows_into_the_one_that_knows_it`,
 `an_archive_over_an_open_extent_parses_as_the_plain_file_does`.
 
 ### D316 An archive under a local whole-file compression is met by the preamble scan, which reads its map as an open does
 `scan_preamble`'s first read, meeting an archive's first bytes where the open read none, reads its table of contents as
 an open would (`archive::met`) and hands the pass its whole map (`Prepass::Archive`), which builds forward from it as
-from `Opened::contents`. A member or an entry is then a range of the plaintext, read and advised as a compressed plain
-dump is, its length open until a first pass ends (D315). One whose entry is compressed too is refused there
+from `Opened::contents`. A member or an entry is then a range of the plaintext, read as a bare archive's is, the file's
+length open until a first pass ends (D315). One whose entry is compressed too is refused there
 (`ArchiveRefusal::Compressed`), a reader holding two decoders. Why: the scan reads once the run's floor is checked
 (D288) and its readers hinted, so its decode is sized and announced as a plain dump's, and an open still decodes nothing
 (D303). Rejected: the open looking inside, so `info` answers unparsed, its decoder sized before any floor exists and

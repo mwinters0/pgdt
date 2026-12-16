@@ -153,8 +153,8 @@ cut
 
 A caller's ask that a scan stop, and a signal that ends the process
 ([`decisions.md`](decisions.md), "D26"). The ask is `tokio_util`'s
-`CancellationToken`, which no module of ours holds: the mapping pass takes
-and polls it, and hands it to a source whose wait is a request.
+`CancellationToken`, which no module of ours holds: a mapping pass takes
+and polls it, and a whole file's hands it to a source whose wait is a request.
 
 - **namespace-init** — `lib.rs`, `unshare.rs`: ending as a PID namespace's
   init on a signal, shared by `pgdt` and the DataFusion CLI it composes.

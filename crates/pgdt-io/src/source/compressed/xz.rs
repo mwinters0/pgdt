@@ -246,7 +246,7 @@ impl UnitRead for XzRead {
 ///
 /// `leading` is what the caller already holds of the file's first bytes — an
 /// [`Origin`](crate::Origin) probe's, normally. The walk's first request is the six magic
-/// bytes at offset zero, which is exactly what that probe fetched, so a caller
+/// bytes at offset zero, which that probe's read opens with, so a caller
 /// passing them spends no round trip on them. Passing an empty slice is
 /// correct and costs one.
 ///

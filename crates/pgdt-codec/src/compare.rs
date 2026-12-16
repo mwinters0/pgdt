@@ -250,7 +250,7 @@ impl CompareKind {
     /// becomes its field-wise variant. `Text`'s `varying` passes through, the
     /// key's order dropping it in DataFusion's semantics: cleared here,
     /// `bounds_kinds` would keep a second bounds set for every `character
-    /// varying` column.
+    /// varying` column whose comparison agrees with the server's.
     ///
     /// A special value the emitted type cannot hold (D96) keeps its rank in
     /// the key, which no Arrow value contradicts.
@@ -361,7 +361,8 @@ pub enum ComparisonDivergence {
     /// A collatable text column whose collation the file does not state: it
     /// carries no `COLLATE` clause and its type's default collation is the
     /// *database's*, which this dump holds no `CREATE DATABASE` to state (I32).
-    /// Bytewise is PostgreSQL's answer only if that collation is `C`/`POSIX`.
+    /// Bytewise is PostgreSQL's answer only if that collation is, `C` and
+    /// `POSIX` foremost (I43).
     UnknownCollation,
     /// [`Self::UnknownCollation`]'s column in a dump that states the database's
     /// collation, and one other than `C`/`POSIX`, whose order this build does not
@@ -390,7 +391,7 @@ pub enum ComparisonDivergence {
     /// are not byte comparisons either, so two values that differ byte for
     /// byte can be equal to the server and this build calls them distinct.
     ///
-    /// **It is the only divergence a plain dump states outright** — the
+    /// **It is the only divergence of equality a dump states outright** — the
     /// collation's *order* still needs a provider version the file does not
     /// carry, but `pg_dump` writes `, deterministic = false` unconditionally
     /// (I42).
@@ -521,7 +522,7 @@ impl ComparisonDivergence {
     /// *deterministic* collation makes `varstr_cmp` return zero exactly when
     /// the bytes are equal, so `texteq`/`bpchareq` are byte comparisons
     /// whatever that collation otherwise orders, leaving its divergences of
-    /// *order* alone but [`Self::NonDeterministicCollation`], the one a dump
+    /// *order* alone but [`Self::NonDeterministicCollation`], which a dump
     /// states outright, and [`Self::UndefinedCollation`], whose determinism it
     /// does not state (I42). An encoding's are of order alone too, a character
     /// being the same bytes wherever it is written but in `EUC_TW` and `EUC_JP`
@@ -589,9 +590,10 @@ pub(crate) enum TypeCollation {
 /// containers only where the types beneath them are one
 /// (`docs/design/decisions.md`, "D56").
 ///
-/// **`json` beneath a nested type is a refusal, not a divergence**:
+/// **`json` beneath a nested type has no order, rather than another one**:
 /// `array_cmp` raises when the element type has no comparison proc, so a
-/// `json[]` column has no `=` and no `<` on the server either.
+/// `json[]` column has no `=` and no `<` on the server either. `<` is refused
+/// here, and `=` answered over the container's text and announced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NestedCompare {
     /// A scalar position: the declared type as the DDL spelled it, and the
@@ -841,9 +843,9 @@ impl NestedCompare {
 /// Arrow type.
 ///
 /// **No operator refusal carries a `pg-refuses` marker**, which marks a
-/// refusal of a value's text (`scripts/pg_refuses.py`). The one ordering
-/// refusal the server shares, `json` beneath a container
-/// ([`NestedCompare::Uncomparable`]), is held by I45 instead.
+/// refusal of a value's text (`scripts/pg_refuses.py`). `json`'s beneath a container
+/// ([`NestedCompare::Uncomparable`]), which the server shares, is held by I45
+/// instead.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ComparisonPlan {
     /// Values decode through `kind` and compare by that order; `divergence`
@@ -1012,8 +1014,8 @@ impl ComparisonPlan {
         Self::Compared { kind, divergence: None }
     }
 
-    /// Bytewise over the text the file holds, for the one type PostgreSQL
-    /// orders not at all. A collatable type goes through [`collated_text`]
+    /// Bytewise over the text the file holds, for the one type this register
+    /// compares and PostgreSQL orders not at all. A collatable type goes through [`collated_text`]
     /// instead and every other `Utf8View` type carries a comparison of its
     /// own, so this constant has exactly one member: `json`.
     ///

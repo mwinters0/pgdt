@@ -1106,10 +1106,10 @@ dispatches on a different one.** Decode and render dispatch on
 `(NestedPlan, DataType)`, order keys on `CompareKind`, and the strict parse on
 `ComparisonPlan` or else a text grammar. The unrepresentable test dispatches
 on a private `Leaf` recovered from the Arrow type and the plan (`unrepresentable.rs`,
-`Leaf::of`), which falls to `Leaf::Held` for any type it does not list. Six
+`Leaf::of`), which falls to `Leaf::Held` for any type it does not list. Seven
 walks re-read the declared string — `resolve_walk`, `comparison_walk`,
 `extension_for`, `text_grammar`, `unread`/`domains_beneath`,
-`domain_not_null`/`typdelim` — and comments keep them in step. Adding a scalar
+`domain_not_null`/`typdelim`, `bare_number`'s — and comments keep them in step. Adding a scalar
 type touches a match arm in each consumer. Sketched to corner-avoidance depth.
 
 **Why it is a phase, and why it comes before P39.** The Future item
@@ -1137,7 +1137,8 @@ What it inherits:
   `ComparisonDivergence::AsText` at six sites, so a second type given that
   divergence would be strict-parsed as JSON. `nested_key`
   (`value/nested/key.rs`) and `checked_key` (`grammar/walk.rs`) are one
-  recursion that differs only in error type and leaf call. And the names a
+  recursion, differing in error type and leaf call and in what each does at an
+  array's delimiter and at a position with no comparison. And the names a
   newcomer trips on: `ResolvedColumn::plan()` returns a `NestedPlan` with a
   `Scalar` variant, three unrelated types are named `ArrayShape`, and
   `ComparisonPlan::Nested(NestedCompare)` sits beside `NestedPlan`.
@@ -1301,7 +1302,7 @@ which is what makes the difference worth minding at the moment one is found.
   owned `toc`, and `on_copy_start`'s `Mode::Idle` arm must inherit
   `governing_toc`. The third is why this is a graded slice rather than
   out-of-band work — `decisions.md` states `governing_toc`'s inheritance as
-  a decision. The fixture half is a seventh `edge_cases` flag set (`--data-only
+  a decision. The fixture half is there, `edge_cases`' `disable-triggers` (`--data-only
   --disable-triggers`), which by I31's scope limit is the only combination that
   emits anything.
 
@@ -1430,7 +1431,8 @@ which is what makes the difference worth minding at the moment one is found.
   `Struct{dims: List<Int32>, lbounds: List<Int32>, elements: List<T>}` is
   lossless for every array PostgreSQL can produce — any dimensionality, any
   lower bound, varying freely from row to row — where the `List<T>` that ships
-  today covers only the uniform 1-D case and degrades the rest to `Utf8View`
+  today, nested to a column's one depth, covers only the uniform case and degrades the
+  rest to `Utf8View`
   ([`decisions.md`](decisions.md), "D35"). `List<T>` was chosen on koji-shaped evidence: short,
   uniform, one-dimensional arrays, where the struct costs +16 bytes per row and
   the loss of `List` as the signal every generic Arrow consumer reads as "this

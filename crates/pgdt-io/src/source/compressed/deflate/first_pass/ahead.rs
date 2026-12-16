@@ -299,7 +299,7 @@ struct Ahead {
     landing: mpsc::Sender<Landed>,
     landed: mpsc::Receiver<Landed>,
     /// Each task handed out, until its result lands: empty once a blocking
-    /// thread or the frontier has taken it to run.
+    /// thread, a fetched feed's async task or the frontier has taken it to run.
     unstarted: BTreeMap<pgdt_gzip_seek::TaskId, Slot>,
     /// Tasks that panicked, which the pass would otherwise wait for forever.
     failed: BTreeSet<pgdt_gzip_seek::TaskId>,

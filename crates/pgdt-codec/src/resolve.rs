@@ -81,8 +81,9 @@ pub enum ColumnResolution {
     /// about any column where the scan never reached that DDL at all.
     ///
     /// **No mapping scan produces this pairing**: `pgdt_mapping`'s mapping
-    /// pass states a database's DDL at that database's first `COPY` block
-    /// (I1's recurring boundary), before any of its blocks can be banked.
+    /// pass states a database's DDL at that database's first `COPY` block or
+    /// `INSERT` run (I1's recurring boundary), before any of its blocks can be
+    /// banked, and an archive's is stated at its open.
     /// What keeps the variant is that [`resolve_columns`] is public and takes
     /// its `metadata` from the caller, so an embedder resolving against an
     /// index it assembled itself can still present the condition.

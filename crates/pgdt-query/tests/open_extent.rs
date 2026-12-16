@@ -1,7 +1,7 @@
 //! A source whose extent is open until a read reaches its end
 //! ([`pgdt_io::Extent::Open`]) — what a single gzip member is before its
 //! first pass ends, built over a plain file ([`OpenUntilEnd`]) so every site
-//! reading an extent meets one before any such source exists.
+//! reading an extent meets one with no decoder beneath it.
 //!
 //! **The claim**: an open extent changes how a pass learns where the file
 //! ends, never what it maps. A pass over one writes the map a pass over the

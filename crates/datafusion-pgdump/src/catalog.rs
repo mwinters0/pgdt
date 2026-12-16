@@ -99,7 +99,8 @@ pub fn register_dump(
 ///
 /// **Every table's provider is built when the catalog is**, from the map
 /// alone, so `SHOW TABLES` and `information_schema`, which ask for every
-/// table, find each one built and none is built twice. **A table whose plan
+/// table, find each one built and none is built twice. Of two a hand-written file
+/// gives one name, `t` and `public.t`, the first alone is. **A table whose plan
 /// refuses is not listed**: its refusal is a [`RefusedTable`] finding the
 /// sink hears instead, so a listing names what can be queried. *Rejected:
 /// listing it and raising its refusal where it is asked for*, which fails every

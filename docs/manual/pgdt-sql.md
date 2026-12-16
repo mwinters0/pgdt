@@ -17,7 +17,7 @@ pgdt sql --source koji=koji.dump   # then query it
 ```
 
 **It reads a dump only through the cache `pgdt parse` leaves**, and only a
-cache covering the whole file — of an archive, the tables that cache
+cache covering the whole file — of an archive, one a `query` left too, and the tables it
 holds, each other one named on stderr until a `parse` or a `query` reads it. It never parses: a dump with no cache, or a
 plain one with the cache an interrupted parse left, is refused before any SQL runs, with the `pgdt
 parse` command that would build it. So `pgdt parse` first, once per dump; see

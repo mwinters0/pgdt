@@ -171,7 +171,8 @@ async fn a_member_reads_its_own_bytes() {
 }
 
 /// **No method of the trait is left to its default here**, each answered by
-/// the file beneath it, and a member is cut among readers as the file is.
+/// the file beneath it but the member's own extent and the index it has none
+/// of, and a member is cut among readers as the file is.
 #[tokio::test]
 async fn every_method_of_the_trait_is_the_file_s() {
     fn declared<'t>(text: &'t str, opening: &str) -> Vec<&'t str> {

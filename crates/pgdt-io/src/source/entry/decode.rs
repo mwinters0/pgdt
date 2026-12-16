@@ -21,7 +21,7 @@ const INPUT: usize = FRAMED_READ;
 /// fed, and the framed ones they are taken out of.
 const BESIDE: u64 = (INPUT + FRAMED_READ) as u64;
 
-/// The least plaintext a read passing over some decodes at a time.
+/// The least buffer a read passing over some plaintext decodes it into.
 const SKIP: usize = 64 * 1024;
 
 /// What a reader of an entry under `codec` holds to decode it, the plaintext

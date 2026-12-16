@@ -13,7 +13,8 @@ pub(super) struct Files<'a> {
     of: HashMap<u32, (&'a EntryFile, Option<u64>)>,
 }
 
-/// Where a span is: its file's name and the bytes of that file it covers.
+/// Where a span is: its file's name and the bytes of that file it covers,
+/// `toc.dat`'s by that name and in its plaintext however it was compressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub(super) struct FilePlace<'a> {
     pub(super) name: &'a str,

@@ -6797,8 +6797,9 @@ fewer saves under a rule that is a ratio against elapsed time — so the save
 count is **6** at every size rather than tracking the block count at `1/K` of
 it. What is left of the original quadratic is the rebuild *itself*,
 which is O(blocks) each time it runs and still runs per block wherever the gate
-does not close — and the gate cannot close on a cache that costs nothing, so
-with the cache **disabled entirely** the map is O(blocks²) exactly as it was:
+does not close — and it closes for no more than twenty times what a save takes, which
+of a cache that is off is next to nothing, so with the cache **disabled entirely** the
+map is O(blocks²) as it was:
 
 ```sh
 # maps to EOF (the table never matches) and never saves

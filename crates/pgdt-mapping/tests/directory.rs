@@ -348,8 +348,8 @@ async fn a_moved_time_warns_and_refuses_only_where_it_binds() {
     }
 }
 
-/// **During a run any file's change is an error naming it, its modification time
-/// alone among them**, which nothing is saved past.
+/// **During a run a change to `toc.dat` or a table's file is an error naming it,
+/// its modification time alone among them**, which nothing is saved past.
 #[tokio::test]
 async fn a_file_changing_under_a_run_stops_it() {
     let (_dir, path) = copy();

@@ -10,6 +10,8 @@ use crate::EntryName;
 /// ([`Error::ArchiveRefused`](super::Error::ArchiveRefused)). Each naming no
 /// entry is found before a row is read: opening the dump, or, of an archive
 /// fetched or under a whole-file compression, as a scan meets its first bytes.
+/// But a large object's file that is [`NotRegular`](Self::NotRegular), which a
+/// parse meets after every row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArchiveRefusal {
     /// The archive's format version, `(major, minor, revision)`, is none this
@@ -21,7 +23,8 @@ pub enum ArchiveRefusal {
     /// naming it.
     Format(u8),
     /// The file is the table of contents of a directory archive, `toc.dat`,
-    /// given alone: `directory` is where it lies, where the source has a path.
+    /// given alone: `directory` is where it lies, where the dump was opened by a
+    /// path.
     ContentsAlone { directory: Option<PathBuf> },
     /// The directory holds no `toc.dat`, so it is no archive.
     NoContents,
@@ -33,8 +36,8 @@ pub enum ArchiveRefusal {
     FileName { dump_id: u32, name: String },
     /// The file of this name in the directory is not a regular one.
     NotRegular(String),
-    /// The file is a tar whose first member is `first` and not `toc.dat`, as
-    /// a tar `pg_dump` wrote opens, or one somebody made of its files does
+    /// The file is a tar whose first member is `first` and not an archive's
+    /// `toc.dat`, as a tar `pg_dump` wrote opens, or one somebody made of its files does
     /// (`docs/design/postgres-invariants.md`, I120): none `pg_restore` reads.
     ForeignTar { first: String },
     /// The archive is fetched from a server.

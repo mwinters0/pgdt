@@ -30,9 +30,10 @@ pub(super) enum Comparison {
     /// `=`/`!=` on a scalar column, against the literal's [`Equality`]: its
     /// `*_out` spellings, its text trimmed, or its key
     /// ([`literal_equality`]) — or, where the register gives the column no
-    /// comparison, its own text as the one spelling.
+    /// comparison, a nested one among them, its own text as the one spelling.
     Equal(Equality),
-    /// A nested column, under **any** comparing operator: both sides read
+    /// A nested column whose every position is compared, under **any**
+    /// comparing operator: both sides read
     /// into a [`NestedKey`] and compared structurally.
     /// One variant for both operator
     /// families, where a scalar has one for each and its equality three
@@ -213,8 +214,7 @@ impl ResolvedTerm {
 /// [`pgdt_codec::ResolvedColumn::comparison`].
 ///
 /// **Under [`ComparisonSemantics::DataFusion`]** a scalar compares by its kind's
-/// [`CompareKind::datafusion_order`], a column with no plan — every one of which
-/// emits `Utf8View` — compares bytewise under every operator, every
+/// [`CompareKind::datafusion_order`], a text column with no plan compares bytewise under every operator, every
 /// comparing operator on a nested column is refused, statistics are read only where they are ordered or equated
 /// that way, and no term announces a divergence from PostgreSQL, which is a
 /// property of the column rather than of the term ([`column_divergences`](super::column_divergences);
@@ -305,7 +305,8 @@ pub(super) fn resolve_term(
         }
     } else if !record.plan().is_scalar() {
         // A column the *resolver* calls nested and the register does not.
-        // One shape reaches it — a range whose DDL stated no `subtype`, so
+        // One shape reaches it — a range whose DDL stated no `subtype`, or its
+        // multirange, so
         // the resolver keeps the struct with `Utf8View` bounds and the
         // register has no bound type to name a refusal after — and it is also
         // where the two walks would land if they disagreed about a declared

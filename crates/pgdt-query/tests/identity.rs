@@ -250,8 +250,8 @@ async fn an_aborted_run_leaves_the_cache_on_disk_exactly_as_it_was() {
 }
 
 /// **What the run saved before the change was noticed stands**, which is why
-/// the refusal says nothing *more* was saved: a cold run banks its first
-/// block, and the save the change is noticed at leaves that cache as it was
+/// the refusal says nothing *more* was saved: a cold run banks its
+/// preamble, and the save the change is noticed at leaves that cache as it was
 /// (`docs/design/decisions.md`, "D20").
 #[tokio::test]
 async fn an_aborted_run_leaves_its_own_earlier_save() {
@@ -276,8 +276,8 @@ async fn an_aborted_run_leaves_its_own_earlier_save() {
     assert!(left.index.scanned_through > 0 && !left.is_complete(), "the prefix that save banked");
 }
 
-/// **A complete map is saved only once the reads that built it are
-/// completed** ([`SourceWatch::finish`]): a cold parse whose source refuses
+/// **The save at a plain file's end waits for the reads that built its map to
+/// be completed** ([`SourceWatch::finish`]): a cold parse whose source refuses
 /// to complete its reads fails with that refusal, and the cache it leaves
 /// holds no complete map — the forward pass's end-of-file save finishing the
 /// watch before it writes one, not only `map_file`'s last.
@@ -371,8 +371,8 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
 
 /// **A run ended by a dropped read is checked too.** The interrupt arriving
 /// by another door is still an interrupt (`pgdt_mapping`'s `cancelled_read`), and the
-/// two arms that catch one leave `map_file` without passing the end-of-run
-/// check the polled path takes — so each asks the source itself. Under
+/// two arms that catch one leave `map_file` by the one exit the polled path
+/// takes, which asks the source itself. Under
 /// `--cache none` there is no save to inherit the question from, which is
 /// the case this pins; with a cache enabled the save asks it anyway, except
 /// in the prepass, which saves nothing at all

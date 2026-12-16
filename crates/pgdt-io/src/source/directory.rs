@@ -107,8 +107,8 @@ impl BlockingRead for Plaintext {
     }
 }
 
-/// `toc.dat`'s answers but for the extent, the files laid out's, and the
-/// identity, each file's own.
+/// `toc.dat`'s answers but for the extent, and the stored size it defaults to,
+/// the files laid out's, and the identity, each file's own.
 impl ByteRangeSource for DirectorySource {
     fn read_range(
         &self,

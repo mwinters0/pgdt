@@ -8,8 +8,8 @@ these entries rest on are `measurements.md`'s `scan-throughput-*`, `reserve` and
 
 ### D1 The library never spawns threads by surprise
 `Parallelism::default()` is `Serial`; discovery is opt-in, asked for by the CLI and by the DataFusion provider's
-`ScanBudget` unless built with an allowance (`ScanBudget::new`). Rejected: `default_workers` read in the library, so
-silence means concurrency.
+`ScanBudget` unless built with an allowance (`ScanBudget::new`). Rejected: a pass reading `default_workers` for a caller
+who resolved no arrangement, so silence means concurrency.
 
 ### D2 A local plain file recommends a ceiling at its CPU quota; a local compressed one that quota as a count
 A local plain file recommends a ceiling at `available_parallelism`, which a mapping pass probes from one (D201) and a
@@ -128,15 +128,15 @@ the unit alone (a decode reserves off the escaped field, D154). Code: `Written`,
 `a_held_tuple_is_charged_with_the_row_it_is_written_as`, `long-line-resident`.
 
 ### D188 A run's largest row excess is recorded, and a query carves it beside its block's longest line
-Every pass mapping a run records the most a row it wrote passes `RUN_ROW_FACTOR` times its tuple by, at that tuple's
-`(` (`BlockRecord::row_excess`), off the row it writes anyway; a query's plan charges it read as its line, beside the
-block's longest line or alone where that fits its chunk (`held_line`), so the floor refuses it before a byte (D161).
-Why: a tuple's draw is what its reader holds and its excess (D189), its reader's line bounded only by the longest.
-Rejected: the larger of the two (short where the tuple is held past its chunk); a block's frontier of holds and
+Every pass mapping a run records the most a row it wrote passes `RUN_ROW_FACTOR` times its tuple by, at that tuple's `(`
+(`BlockRecord::row_excess`), off the row it writes anyway; a query's plan charges it read as its line, beside the
+block's longest line or the chunk's rows where that fits its chunk (`held_line`), so the floor refuses it before a byte
+(D161). Why: a tuple's draw is what its reader holds and its excess (D189), its reader's line bounded only by the
+longest. Rejected: the larger of the two (short where the tuple is held past its chunk); a block's frontier of holds and
 excesses, exact at any chunk: a record of no fixed size, gaining only on forms `pg_dump` never writes; a static factor
 on every unit, charging every real dump's for forms it never holds; the excess left to the live draw, met mid-read;
-sizing a second time to record it. Code: `Excess`, `held_line`. Evidence:
-`a_run_s_end_states_its_largest_row_excess`, `a_run_s_largest_row_excess_is_carved_beside_its_longest_line`.
+sizing a second time to record it. Code: `Excess`, `held_line`. Evidence: `a_run_s_end_states_its_largest_row_excess`,
+`a_run_s_largest_row_excess_is_carved_beside_its_longest_line`.
 
 ### D189 A row past twice its tuple is sized at its `)`, its reader stopped at its `(` to draw the excess first
 Where its loop draws, a reader sizes a tuple its lexer met an `X''` string, an exponent or, in a run holding an
@@ -219,14 +219,14 @@ Rejected: generics per command; `enum AnySource`; `size()` beside a flag each si
 an `Unscanned` tail to the bound, which each save re-reads, or open-ended, a case for every span consumer.
 
 ### D280 A source's synchronous read is optional, one body with its async read; a fetched source declines
-`blocking_read` hands a reader's own blocking thread a read it makes there, exact or to an open end, so a chunk is read
-and scanned on one thread. A source giving one answers its async reads by running that body on a blocking thread, so the
-two cannot drift: the plain file; the local compressed file, decoding on the caller's thread (D14); a local first
-pass, its frontier's job on the caller's thread under the pass's lock until it hands over, then the indexed source's
-(D126). Rejected: one on every source, a fetched one holding its reader's thread on the network and racing the run's
-cancellation for no placement gain; a second body beside the async one, two reads free to disagree; a first pass
-declining, a crossing on the one reader of the one open-extent local source. Reopens: a reading pricing a fetched
-reader's crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
+`blocking_read` hands a reader's own blocking thread a read it makes there, exact or to an open end: a chunk is read and
+scanned on one thread. A source giving one answers its async reads by running that body on a blocking thread, so the two
+cannot drift: the plain file; the local compressed file, decoding on the caller's thread (D14); a local first pass, its
+frontier's job on the caller's thread under the pass's lock until it hands over, then the indexed source's (D126); an
+archive's entry. A tar's member has two (D314). Rejected: one on every source, a fetched one holding its reader's thread
+on the network and racing the run's cancellation for no placement gain; a second body beside the async one, free to
+disagree; a first pass declining, a crossing on that source's one reader. Reopens: a reading pricing a fetched reader's
+crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
 `a_blocking_read_answers_what_the_async_read_answers_on_either_arm`,
 `a_local_pass_reads_on_the_calling_thread_until_it_hands_over`.
 

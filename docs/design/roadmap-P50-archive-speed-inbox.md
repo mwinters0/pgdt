@@ -46,8 +46,8 @@ archive of the replica: the plain dump holds no `COPY` of `public.sessions`, whi
 ## The cache holds exactly one compression index
 
 **Fact.** `CacheFile::compression` is one `CompressionIndex`, and the window
-section is its windows in checkpoint order with no table, positions being
-running sums, the file refused unless it ends at the last window
+section is its windows in checkpoint order, each followed by its CRC-32, with no
+table, positions being running sums, the file refused unless it ends at the last of those
 (`crates/pgdt-dump/src/cache/file/windows.rs`). `WindowProvider` is asked by
 checkpoint number alone. Every save rewrites the whole section (D114). A
 checkpoint at a stream's start has no window, so an entry under one spacing
@@ -210,11 +210,13 @@ pruned runs together, or the places found be kept past the source, is this phase
 ## An archive stating no place hands out its entries one at a time
 
 **Fact.** Where no place is stated, an entry's start is the end of the one before it, so a
-parse learns it by reading that one to its end, and a query by walking each ahead of its own
+parse of a custom archive learns it by reading that one to its end, and a query by walking each ahead of its own
 ([`decisions.md`](decisions.md), "D307"; `crates/pgdt-mapping/src/backfill/places.rs`). A walk
 passes a chunk over only past what one 64 KiB read holds
 (`crates/pgdt-io/src/source/entry/walk.rs`, `FRAMED_READ`), so over chunks of 4 KiB or a row
-(I111) it reads the whole file, and one read is in flight at a time. Its speed is unmeasured.
+(I111) it reads the whole file, and one read is in flight at a time. A tar's walk reads
+headers alone, each entry's end known once its header is, but decodes what lies between them
+under a whole-file compression. Its speed is unmeasured.
 
 **Why P50 cares.** Entries read beside one another need their places ahead of the readers: a
 walk running before them is a second reading of the file where the chunks are short, and all
@@ -228,8 +230,9 @@ but free where they are v19's. Such an archive may have to stay one reader's.
 
 **Fact.** A pass reads an entry out past its rows to compare its checks
 (`crates/pgdt-dump/src/block_source.rs`, `read_out`), and a parse reads the large objects' end
-(`crates/pgdt-mapping/src/backfill/places.rs`, `finish`). Neither call asks whether the error it
-meets is the interrupt's, as every other read of a pass does (`cancelled_read`, `forward.rs`), so
+(`crates/pgdt-mapping/src/backfill/places.rs`, `finish`, `read_on`, `tar_ends_whole`), an
+`INSERT` run's end being read so too (`unread.rs`, `inserts_whole`). None asks whether the error it
+meets is the interrupt's, as a pass's other reads do (`cancelled_read`, `forward.rs`), so
 a source that drops a read for one has it answered as a failure, what was read not saved.
 
 **Why P50 cares.** Only a fetched source drops a read, and this phase reads an archive through

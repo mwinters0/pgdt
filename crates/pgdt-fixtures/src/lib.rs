@@ -13,7 +13,7 @@
 //! graph one-way (`docs/design/decisions.md`, "D68").
 //!
 //! Everything here is a *path* or an *expectation*, but for archives written
-//! again (`reframed.rs`), the pool a test's fixtures run on (`pool.rs`), a file
+//! again (`reframed.rs`, and here as a person would with `tar` or `gzip`), the pool a test's fixtures run on (`pool.rs`), a file
 //! whose end is not known until a read meets it (`open_extent.rs`) and the
 //! calls into the library behind `mapping`: a fixture copied out of the tree and mapped
 //! beside its cache, which every test reading a map starts from and which
@@ -408,7 +408,7 @@ pub fn decompressed_directory(source: &Path, name: &str) -> (tempfile::TempDir, 
 /// compressed by hand under `suffix`'s, `.gz`, `.lz4` or `.zst`, the bare one
 /// gone: what `gzip mydb.dir/*` and its like leave, `toc.dat` and the
 /// listings of large objects among them, each one gzip member, lz4 frame or
-/// zstd frame as the tool writes it.
+/// zstd frame ([`compressed_as`]).
 pub fn compressed_directory(
     source: &Path,
     name: &str,
@@ -433,8 +433,9 @@ pub fn compressed_directory(
 pub const WHOLE_FILE_SUFFIXES: [&str; 4] = [".gz", ".xz", ".zst", ".lz4"];
 
 /// **`plain` compressed whole under `suffix`'s**, `.gz`, `.lz4`, `.zst` or
-/// `.xz`, as the tool of its name writes it with no option: one gzip member,
-/// lz4 frame or zstd frame, but `.xz` in blocks of 4 KiB, so that a file of a
+/// `.xz`: one gzip member, lz4 frame or zstd frame, as the tool of its name
+/// writes but for the lz4 and zstd content checksum, which theirs state and
+/// these do not; and `.xz` in blocks of 4 KiB, so that a file of a
 /// few of them is read a block at a time. `.xz` is `xz`'s own, which must be
 /// on the path.
 pub fn compressed_as(plain: &[u8], suffix: &str) -> Vec<u8> {

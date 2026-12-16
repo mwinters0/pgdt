@@ -807,7 +807,7 @@ oracle, `crates/pgdt/tests/remote.rs`).
 
 **Relied on by:** `source::remote::RemoteObject::probe` ([`decisions.md`](decisions.md),
 "D14") — the origin probe costs one round trip rather than a `HEAD` and a
-`GET`, and one more for each skippable frame the object opens with.
+`GET`, and one more for each skippable frame the object opens with, up to four.
 
 **Re-verify:**
 

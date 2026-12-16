@@ -32,7 +32,7 @@ const FIRST_READ: usize = 256 * 1024;
 
 /// Whether `leading`, a file's first bytes, are an archive's: its magic and a
 /// control byte for a major version, which no dump's text holds there; or a
-/// tar's header, whichever tar it is.
+/// ustar or GNU tar's header, whatever the tar holds.
 pub(crate) fn opens(leading: &[u8]) -> bool {
     let custom =
         leading.strip_prefix(MAGIC).and_then(<[u8]>::first).is_some_and(|major| *major < 32);

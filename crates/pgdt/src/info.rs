@@ -119,8 +119,8 @@ pub(crate) async fn run(args: InfoArgs) -> Result<()> {
         })?
         .to_path_buf();
     // A cache `info` cannot use leaves it nothing to report from, and
-    // it says so having read no more than the file's leading bytes, in
-    // the library's sentence with `pgdt`'s spelling, then the `parse` the
+    // it says so having read no more than the file's leading bytes, or a
+    // directory's table of contents, in the library's sentence with `pgdt`'s spelling, then the `parse` the
     // ways out enable: it never writes. A strict-identity refusal is
     // about a source that moved, so it goes out through the classifier
     // the scanning commands use; the selection means here what it means
@@ -173,7 +173,8 @@ async fn info_offline(path: &Path, detail: bool, map: bool, json: bool) -> Resul
 /// write over it (`docs/design/decisions.md`, "D20").
 ///
 /// `source` is `None` in cache-only mode, which cannot reach
-/// [`pgdt_core::Unusable::SourceChanged`] or
+/// [`pgdt_core::Unusable::SourceChanged`],
+/// [`pgdt_core::Unusable::DirectoryChanged`] or
 /// [`pgdt_core::Unusable::CompressionContradicted`] at
 /// all, there being no live file to compare against — what its
 /// `CacheOffline` diagnostic warns about.
@@ -194,8 +195,8 @@ fn unusable_cache_message(err: pgdt_core::Error, source: Option<&Origin>) -> Str
 /// How much of the file the index covers, stated **once, at the top**, with
 /// nothing below it qualified (`docs/design/decisions.md`, "D67").
 ///
-/// A partial index lacks *records*, not confidence: a block enters the map
-/// only at a `CopyEnd` or `RunEnd` watermark, holding what its level records of every
+/// A partial index lacks *records*, not confidence: a block's record enters the
+/// map only at a `CopyEnd` or `RunEnd` watermark, holding what its level records of every
 /// row, so every record it holds is complete in itself, and there is no
 /// half-known block: one the map lists that no pass has read says so on its
 /// own line, its rows alone unknown.

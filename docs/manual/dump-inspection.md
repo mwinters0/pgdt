@@ -17,7 +17,7 @@ did not ask for.
 
 An archive, which `pg_dump` writes under `--format=custom`, `directory` or `tar`,
 is the exception: it opens with a listing of its own, which `info` reports with no
-`parse` first unless the archive was compressed whole (below, "Archives:
+`parse` first unless the archive was compressed whole or is at a URL (below, "Archives:
 `--format=custom`, `directory` and `tar`").
 
 Run `parse` once per dump file. Everything after that is `info`, answered from
@@ -96,7 +96,8 @@ re-run `pgdt parse --source koji.dump` to continue
 An interrupt that arrives before the first banking says so instead — `nothing
 was scanned or written`, and the re-run it suggests starts from the beginning
 rather than continuing. No cache file is left behind in that case, so nothing
-is named. One that arrives after the scan has finished — while the listing
+is named. An archive's listing is known from the start, so one interrupted says how many
+of its tables are not read, and leaves a cache. One that arrives after the scan has finished — while the listing
 prints — finds nothing to stop: the cache is whole, and the process ends at
 once, cutting the listing short; `pgdt info` prints it from the cache.
 
@@ -476,10 +477,10 @@ zstd`, `pg_dump -Fc -Z0 | zstd`. It is read as a compressed plain dump is (above
 `info` finds no cache until a `parse`, of which `--preamble-only` is enough to list
 every table.
 
-**`info` answers before any `parse`** of any other. An archive opens with a table of
+**`info` answers before any `parse`** of any other on this machine. An archive opens with a table of
 contents naming every object in it, so its tables and their columns, its roles, its
 object kinds and its versions are known without a row being read. What only the rows
-say, how many there are, waits for a `parse`:
+say, how many there are, waits for a `parse`, or for a `query` of that table:
 
 ```
 Scan completion: 1 of 6 table(s) read (250 of 959 stored bytes)
@@ -501,8 +502,9 @@ public.widgets (5 rows)
 6 COPY block(s), 5 row(s) in 1 block(s), 5 not read
 ```
 
-`Scan completion` counts tables, and the bytes their data takes in the archive, as
-it is stored there, left out while any table's place is unknown (below). The `archive:` line gives the format and its version, the compression — of a directory,
+`Scan completion` counts tables, and the bytes of their data the file holds, as
+it is stored there, left out while any table's place, or where the file ends, is unknown
+(below). The `archive:` line gives the format and its version, the compression — of a directory,
 what its tables' files were found in, `gzip and uncompressed` where they differ — and when
 `pg_dump` began, by the clock of the machine it ran on: the archive states no
 time zone.
@@ -517,8 +519,9 @@ lists the tables read so far and names each other one on stderr, until a `parse`
 from its start, whatever `--jobs` says, and nothing is kept of where a later read
 could begin, so each query of a large table decompresses it again as far as it
 needs. `parse` reads one table at a time. An interrupted one keeps every table it
-finished and reads the one it was in again. An uncompressed table's data in a directory
-or a tar is read as a plain dump's is, by as many readers.
+finished and reads the one it was in again. An uncompressed table's `COPY` data in a
+directory or a tar is read as a plain dump's is, by as many readers; a tar compressed
+whole may get fewer.
 
 **Each table of a directory archive is a file of its own**, read by the name it is found
 under, as `pg_restore` reads it: one compressed by `pg_dump` or by hand — `gzip
@@ -539,7 +542,8 @@ definition and its data apart:
 [7836, 8086) 3473; COPY public.widgets (5 rows)
 ```
 
-and of a directory names the file each lies in, and where in that file:
+and of a directory names the file each lies in, and where in that file — in `toc.dat`,
+by that name and in its decompressed bytes, where one was compressed by hand:
 
 ```
 toc.dat [3186, 3505) 220; TABLE public.widgets
@@ -549,8 +553,9 @@ toc.dat [3186, 3505) 220; TABLE public.widgets
 
 A value refused inside a table's data has its place named the same way, as an offset in that
 entry's uncompressed data — `offset 93 of entry 3473 (TABLE DATA public.widgets)` —
-and its line as the server's own `COPY` error would, from 1 at the table's first row.
-Data that is itself damaged is named by the entry's ID alone, and where in the archive.
+and, by a `parse`, its line as the server's own `COPY` error would, from 1 at the table's first row.
+Data that is itself damaged is named by the entry's ID alone, with where in the archive,
+or what its decompression says of it.
 
 **A tar does not say where each table's data is, nor does a custom archive written to a
 pipe** — `docker exec db pg_dump -Fc mydb > mydb.dump` writes one — so the file is read to
@@ -591,7 +596,7 @@ These are refused, each by name. Of one at a URL or compressed whole, it is `par
 | An archive whose data is compressed, compressed whole again, `pg_dump -Fc \| gzip` | Decompress the file; `pg_dump -Fc` compresses its own. |
 | A directory archive packed with `tar`, `tar czf mydb.tar.gz mydb.dir/`, or any other tar not opening with `toc.dat` | Extract it and give the directory holding `toc.dat`. |
 | The `toc.dat` of a directory archive | Give the directory itself. |
-| A file of a directory archive that is a symbolic link, or otherwise not a regular file | Put the file itself there. |
+| A file of a directory archive that is a symbolic link to one, or otherwise not a regular file | Put the file itself there. |
 | An archive of another version | Dump it again with a `pg_dump` from 13 to 18. |
 | A damaged table of contents | Nothing after it can be found. |
 
@@ -1286,7 +1291,7 @@ compressed dump serially, `--jobs 8` splits a plain one, and neither is lowered
 by any budget — how many of those workers really read is then decided from the
 budget, as it always was.
 
-It states what is asked for rather than what you get: one input shape admits no
+It states what is asked for rather than what you get: some input shapes admit no
 parallelism at all whatever you set, and a plain file gets no more workers than
 its read buffers pay for. Both are below. The `scan started` line says the
 count that was resolved (below, "Status on stderr"), which is where to look if
@@ -1402,9 +1407,10 @@ with no room to hold what they decode buys less than either number suggests.
 > typed, and per-thread memory does not fall away in proportion to the thread count
 > in any case.
 
-**One shape will never get parallelism, whatever you set**: an `.xz` file with
+**Two shapes will never get parallelism, whatever you set**: an `.xz` file with
 a single block has no seam to split at — the warning above says so when you hit
-it.
+it — and a compressed table's data in an archive is read by one reader ("Archives:
+`--format=custom`, `directory` and `tar`", above).
 
 An `INSERT` run — a dump taken with `pg_dump --inserts` — is split at whatever
 count is in force, as a `COPY` block's rows are: on a plain file with no
@@ -1933,7 +1939,7 @@ eight things can go wrong, each with a message of its own:
 
 | Message | What happened |
 |---|---|
-| `no cache at …` | You have not parsed this file yet. An archive needs none, unless it is compressed whole. |
+| `no cache at …` | You have not parsed this file yet. An archive needs none, unless it is compressed whole or at a URL. |
 | `… is not a pgdt cache` | Something else is at that path. Check `--cache`. |
 | `… is cut short or damaged` | A pgdt cache, but not all of it is there, or not as it was saved. |
 | `… was written by a different pgdt build` | The cache's format version is not this build's. Pre-1.0 this happens after an upgrade; nothing is migrated. |
@@ -1966,7 +1972,7 @@ start, a dump that changes while it is being read still stopping the run.
 
 `--cache none`, which for `query` means "ignore the cache", is rejected on
 `info` — with nothing to read and no scan to fall back on, there would be
-nothing left to report. If you reached for it because the directory beside the
+nothing left to report of a plain dump, and it is refused of an archive alike. If you reached for it because the directory beside the
 dump is read-only, put the cache somewhere else instead:
 
 ```sh
@@ -2000,7 +2006,8 @@ lists every table from the start, and one whose data no run has read says `not
 read` where its row count would be.
 
 That is why coverage is stated once, at the top, and nothing below it carries a
-caveat. Finish the `parse` and the listing grows; nothing in it changes but
+caveat. Finish the `parse` and the listing grows; nothing in it changes but an
+archive's tables not read, as they are, and
 an array column's resolution, which a partial map reads optimistically until
 every block's array shapes are in.
 
@@ -2049,7 +2056,8 @@ A dump run with `--inserts`/`--column-inserts` shows a table's data as an
 `INSERT run` entry instead of a `COPY` block — same idea, a table's rows
 merged into one line, just written differently by `pg_dump`. A dump
 containing large objects (`lo_create`/`lowrite` calls, not `COPY` data) shows
-their whole region as a single `large objects` entry — pgdt accounts for the
+their whole region as a single `large objects` entry, or in an archive one for each
+entry `pg_restore --list` gives them — pgdt accounts for the
 bytes but does not read large-object contents; see
 [`docs/design/pg-dump-compatibility.md`](../design/pg-dump-compatibility.md)'s
 "Large objects (BLOBs)" row if you need to know why.
@@ -2122,7 +2130,8 @@ carries these, which the text views state differently or leave out:
   it leaves out, each with its ID, kind and, under `method`, how its data is compressed,
   `null` where it has none, and under `data`, where that data begins. Of a directory,
   an entry's `file` gives the name looked for and the one found, and each span under
-  `spans` a `file` of its own: its name, and the bytes of that file the span covers.
+  `spans` a `file` of its own: its name, and the bytes of that file the span covers, of
+`toc.dat` as decompressed.
 - **`timescaledb`**, one record per TimescaleDB database: what its catalog
   concludes, which the text listing states under that database.
 

@@ -121,7 +121,7 @@ running another queued decode while it waits. Reopens: the second decode removed
 `a_speculation_is_placed_its_lead_past_where_it_lands`, `decodes_and_speculations_are_handed_out_and_counted_apart`.
 
 ### D121 A parallel first pass cuts its file at rapidgzip's chunk, four input chunks
-`Chunking::SHIPPED`'s chunk is four of the input chunks every gzip decode pulls, rapidgzip's length: at the default
+`Chunking::SHIPPED`'s chunk is four of the input chunks a local gzip decode pulls, rapidgzip's length: at the default
 count the input chunk beats it on no file and is beaten on a level-6 writer's. Every task is charged it twice, as its
 chunk and its feed, which the figure, affording every count its memory, does not price. Rejected: the input chunk
 (`gzip-1mib-chunks`), the limit held, which a local task reads in one positioned read. Reopens: a re-take at the default
@@ -309,15 +309,15 @@ several readers, D291's open serving it. Code: `pgdt_zstd_seek::Forward::check_a
 Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
 
 ### D295 A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
-A frame's pass has one frontier, decoded inside its reader's read under the pass's lock (D280), so a chunk is read and
-scanned on one thread (D281) and the pass charges a worker no task, its decodes, scratch and download alone. Why: all a
-thread ahead could take off the reader is the scan, a small share of a pass that is its decode or its device's read.
-Rejected: the frontier decoding ahead on a thread of the pass's own, its lead one unit charged as a task (D124) — it won
-no cell of `first-pass-thread` and lost one, its queue costing about as much CPU as it could save, and its unit charged
-at every count; a parallel pass speculating as gzip's does (D125), failing at the first block reusing its predecessor's
-tables. Reopens: a pass whose scan is no longer a small share of it: a zstd decode made much cheaper (D286's walk), or a
-scan made dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence: `first-pass-thread`, a
-record outside the register; `frame-first-pass` bounds the scan's share.
+A frame's pass has one frontier, decoded inside its reader's read under the pass's lock, so a local chunk is read and
+scanned on one thread (D280, D281) and the pass charges a worker no task, its decodes, scratch and download alone. Why:
+all a thread ahead could take off the reader is the scan, a small share of a pass that is its decode or its device's
+read. Rejected: the frontier decoding ahead on a thread of the pass's own, its lead one unit charged as a task (D124) —
+it won no cell of `first-pass-thread` and lost one, its queue costing about as much CPU as it could save, and its unit
+charged at every count; a parallel pass speculating as gzip's does (D125), failing at the first block reusing its
+predecessor's tables. Reopens: a pass whose scan is no longer a small share of it: a zstd decode made much cheaper
+(D286's walk), or a scan made dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence:
+`first-pass-thread`, a record outside the register; `frame-first-pass` bounds the scan's share.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one `pgdt-io` module naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,
@@ -365,12 +365,12 @@ open gets another file's map); damage as only what fails to decode (a window's r
 
 ### D21 Identity is `stored_size()` plus weak signals, in an opaque enum
 `stored_size()` keeps the staleness check a `stat` where `extent()` needs a decompressing source opened first.
-`SourceIdentity` is opaque, read through signal accessors, so two kinds compare rather than refuse. Between runs a weak
-signal — modification, origin (D87) — is advisory, warned and never persisted, binding only under its own
-`StrictIdentity` term, absence included. During a run a change is an error, checked where asking is cheap: locally at
-the save's cadence (D62), at run end and before a failure is reported (the failure is often the change); remotely by a
-precondition on every ranged GET. A source nothing can pin is refused unless `NONE`. Rejected: a check per chunk (rows
-still reach a caller first); an unpinned run merely warned of.
+`SourceIdentity` is opaque, read through signal accessors, so a local and a fetched file compare rather than refuse; a
+directory is compared by its files (D310). Between runs a weak signal — modification, origin (D87) — is advisory, warned
+and never persisted, binding only under its own `StrictIdentity` term, absence included. During a run a change is an
+error, checked where asking is cheap: locally at the save's cadence (D62), at run end and before a failure is reported
+(the failure is often the change); remotely by a precondition on every ranged GET. A source nothing can pin is refused
+unless `NONE`. Rejected: a check per chunk (rows still reach a caller first); an unpinned run merely warned of.
 
 ### D87 A remote cache is named from the URL, and the origin it records is advisory
 Default `./<last URL segment>.pgdt`; no last segment is refused by name. Another origin is a diagnostic, the stored
@@ -391,7 +391,7 @@ A file of another size, name or presence refuses the cache, naming it; a time th
 new, and binds under `time`. During a run the same `stat`s are made at the save's cadence (D62), a time alone an error.
 They are named by the table of contents, read after the watch is taken, or by the cache's map: `SourceWatch::widen`
 takes the rest into the baseline, `toc.dat` held to what it was. Large objects' files and listings are in none, a `stat`
-each for bytes nothing reads; so the extent is what the map laid, not what lies there now. The cache is `<dir>.pgdt`
+each for bytes no row rests on; so the extent is what the map laid, not what lies there now. The cache is `<dir>.pgdt`
 beside the directory, a path ending in no name resolved first. Rejected: the sizes' sum and the newest time, the same
 `stat`s naming no file; a descriptor held a file, as many as tables. Code: `cache/identity.rs`, `cache/open.rs`.
 Evidence: `a_cache_is_refused_by_the_file_that_changed`.

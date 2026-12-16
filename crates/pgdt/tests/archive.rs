@@ -1,5 +1,6 @@
 //! `pgdt` over an archive: `info` answering from its table of
-//! contents with no cache, inside a compression of the whole file too, what
+//! contents with no cache, or inside a compression of the whole file after a
+//! `--preamble-only` parse, what
 //! refuses one (`docs/design/decisions.md`, "D303"), and a custom one's tables
 //! queried as a plain dump's are ("D304"). What its
 //! map holds is `pgdt-mapping`'s `tests/archive.rs`, and every table's rows
@@ -156,8 +157,8 @@ fn info_json_names_each_span_s_file() {
     }
 }
 
-/// **A directory's files compressed by hand, and one missing, are what `info`
-/// says they are**, and a directory holding no rows says that.
+/// **How a directory's files are compressed is what `info` finds their names to
+/// say**, not its header, and one missing is said to be.
 #[test]
 fn info_says_what_a_directory_s_files_were_found_to_be() {
     let source = directory_fixture(18, "edge_cases", "directory-uncompressed");
@@ -404,8 +405,8 @@ fn another_tar_is_refused_by_name() {
 }
 
 /// **An archive cut short is refused by the entry it ends inside**, what is
-/// whole ahead of it parsed and queried, and `info` says where it ends once a
-/// read has found it.
+/// whole ahead of it parsed, and `info` says where it ends once a read has
+/// found it.
 #[test]
 fn a_cut_archive_is_read_as_far_as_it_is_whole() {
     let (_dir, path) = sandboxed(&archive_fixture(16, "edge_cases", "custom-cut").0, "a.dump");

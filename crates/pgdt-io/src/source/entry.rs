@@ -56,8 +56,8 @@ pub struct EntrySource {
     entry: Arc<Entry>,
     /// What decodes it, where it is compressed.
     decode: Option<Arc<Decode>>,
-    /// What a synchronous read's plaintext is read into, an async one's being
-    /// a buffer of its own. The archive's own pool serves the framed bytes, [`walk::FRAMED_READ`] at most at a time.
+    /// What a read's plaintext is read into, but an async one's over a file
+    /// declining a synchronous read, which has a buffer of its own. The archive's own pool serves the framed bytes, [`walk::FRAMED_READ`] at most at a time.
     pool: Arc<BufferPool>,
     seats: Seats,
 }

@@ -22,7 +22,7 @@ use pgdt_model::{DatabaseCollation, Finding, LocaleProvider, Severity};
 ///
 /// Per term, a divergence being operator-conditional
 /// ([`ComparisonDivergence::affects_equality`]): a `text` column on
-/// a collation not stated bytewise earns a note under `<` and none under `=`, so a query
+/// a collation not stated earns a note under `<` and none under `=`, so a query
 /// filtering it with both operators carries one note. The same record is also
 /// a column's, from [`Table::divergences`](crate::Table::divergences),
 /// whatever terms a query names.
@@ -78,8 +78,7 @@ impl ComparisonNote {
                 "the column declares a collation other than C/POSIX, and PostgreSQL orders it by \
                  that collation"
             }
-            // The one sentence reporting what the dump *said* rather than
-            // what it left out, which is why it names equality outright.
+            // The dump *said* so, which is why it names equality outright.
             ComparisonDivergence::NonDeterministicCollation => {
                 "the column declares a collation this dump declares non-deterministic, so \
                  PostgreSQL neither orders nor compares it byte for byte — two values spelled \
@@ -277,15 +276,14 @@ pub(super) type DivergingPosition = (Option<String>, String, ComparisonDivergenc
 /// A column that *fell out of a tree* — one with an uncompared position,
 /// whose `=` compares the container's text — announces per position as a
 /// compared tree does: the position that refused the order, and any other
-/// whose divergence reaches equality. A position the *resolver* declined
-/// instead (I22, I26) never reaches the tree; its column is not `Mapped`.
+/// whose divergence reaches equality. A column the *resolver* declined
+/// instead (I22, I26) has no tree; it is not `Mapped`.
 ///
 /// A column that does not compare as declared announces off its own
 /// **resolution**, and only `UnknownType` and `OpaqueBaseType` do: the file
 /// *named* a type this build models nothing for — `box`, `money`, a C-level
 /// base type — and `box_eq` compares areas, so bytewise is a guess there
-/// ([`ComparisonDivergence::UnmodelledType`]). Every other outcome is silent,
-/// there being no declared type to qualify.
+/// ([`ComparisonDivergence::UnmodelledType`]). Every other outcome is silent.
 pub(super) fn announced(
     resolved: &ResolvedSchema,
     index: usize,

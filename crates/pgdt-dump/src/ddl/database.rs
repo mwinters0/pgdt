@@ -13,7 +13,7 @@ pub(super) struct CreateDatabase {
     pub(super) name: String,
     /// `None` too where the options name a provider this build does not know.
     pub(super) collation: Option<DatabaseCollation>,
-    /// The encoding's name, verbatim.
+    /// The encoding's name: a quoted one verbatim, a bare word in lower case.
     pub(super) encoding: Option<String>,
 }
 

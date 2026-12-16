@@ -405,7 +405,9 @@ async fn map_file_watched(
     // first**, so the first field it refuses is the first in file order. Over
     // a whole map the back-fill below checks them, in the read gathering any
     // statistics they lack — or, where it lists blocks no pass has read, their
-    // read does, each in its place among them ([`read_unread`]).
+    // read does, each in its place among them ([`read_unread`]). An archive's
+    // whose end is not known is short of it here, so what a query read of it is
+    // checked ahead of what is unread, whichever lies first.
     let mut checked_before = 0;
     if !extent.reached_by(resumed_from) {
         let checked =
@@ -440,8 +442,9 @@ async fn map_file_watched(
         return interrupted(ctx, index, resumed_from, &account).await;
     }
 
-    // The pass reached the end, so the map's watermark is the file's end
-    // where the source could not say it at the start.
+    // The pass reached the end, so a plain map's watermark is the file's end
+    // where the source could not say it at the start, and an archive's is as far
+    // as the file is shown to run, which the unread blocks' read moves on.
     let size = extent.exact().unwrap_or(index.scanned_through);
     // An archive's is what its open folded: its spans hold no `\connect`, and
     // its post-data statements lie ahead of its rows (D303).

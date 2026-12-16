@@ -210,7 +210,7 @@ fn a_stated_budget_reaches_the_source_with_no_jobs_flag() {
 ///
 /// Asserted against the file's own order rather than against another run, so
 /// it fails on a merge that is consistently wrong as well as on one that is
-/// unstable. `public.widgets` is five rows in a 371-byte data region, which
+/// unstable. `public.widgets` is five rows of some 70 bytes, which
 /// eight workers cut into eight pieces, so the ids really do come from
 /// different sub-streams.
 #[test]

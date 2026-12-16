@@ -46,7 +46,7 @@ rewrite of the one it changes, written as what is.
   ([`decisions.md`](decisions.md), "D162", "D163").
 - **Two places keep a thread on purpose**: a local first pass, gzip's, lz4's or zstd's, runs its
   frontier for an async read on one kept `spawn_blocking` so its decode state
-  stays on one core ([`decisions.md`](decisions.md), "D126"), and for a
+  stays on one thread ([`decisions.md`](decisions.md), "D126"), and for a
   synchronous one on the caller's thread ([`decisions.md`](decisions.md),
   "D280"), a gzip one's speculative decodes on the pool beside it
   ([`decisions.md`](decisions.md), "D117"); and a mapping pass's readers read

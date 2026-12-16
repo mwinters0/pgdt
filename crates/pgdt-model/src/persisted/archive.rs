@@ -119,8 +119,8 @@ pub enum ArchiveSection {
 pub enum EntryData {
     /// It has none.
     None,
-    /// It has some, and the archive does not say where: one written to a
-    /// pipe, or whose dump did not finish. It lies past every entry that is
+    /// It has some, and the archive does not say where: a tar, or a custom one
+    /// written to a pipe or whose dump did not finish. It lies past every entry that is
     /// placed, where no pass has walked to it
     /// (`docs/design/decisions.md`, "D307").
     Unplaced,

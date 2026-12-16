@@ -45,7 +45,8 @@ pub struct UnreadRun {
 /// what either finds is the map's, so no later run finds it again
 /// (`docs/design/decisions.md`, "D307"). **An archive's data that does not read
 /// fails it with every block read before it saved**, one the file ends before
-/// the end of among them; a parse, which answers for the whole file, is failed
+/// the end of among them, where the archive is what refuses it: any other
+/// failure leaves what the last save held; a parse, which answers for the whole file, is failed
 /// by the first such entry whether or not it holds a block. A directory's file
 /// not whole condemns its own entry alone, so a parse reads every other first
 /// (`docs/design/decisions.md`, "D312").
@@ -53,7 +54,8 @@ pub struct UnreadRun {
 /// **Under a strict parse the blocks no strict parse checked are read again
 /// among them**, each where it lies: a query may have read one past others
 /// still unread, and the first field the parse refuses is the first in file
-/// order.
+/// order. Over a file whose end is not known, `map_file` has checked them
+/// already, ahead of every unread one.
 pub async fn read_unread(
     ctx: &PassContext<'_>,
     index: &mut DumpIndex,

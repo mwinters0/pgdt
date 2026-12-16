@@ -4,8 +4,8 @@ use super::*;
 /// that `advisory` and `none` are exclusive rather than overrides — naming
 /// either beside another term is a contradiction, and a contradiction is
 /// refused rather than resolved (`docs/design/decisions.md`, "D60" is the
-/// precedent for refusing at the flag). Every selection reads back as it
-/// is written.
+/// precedent for refusing at the flag). Every selection reads back as the
+/// one it is, its terms in one order.
 #[test]
 fn the_strict_identity_selection_is_read_and_its_contradictions_refused() {
     let binds = |text: &str| parse_strict_identity(text).unwrap();

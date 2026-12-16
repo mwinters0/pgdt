@@ -2,7 +2,7 @@
 //! (`docs/design/decisions.md`, "D314"): every table of every generated tar,
 //! cold and over a complete map, read by one reader and by four; and over one
 //! cut short, each table whose member is whole answering and every other
-//! refused by the first entry the file ends inside, with a cache and with none.
+//! refused by its own entry, with a cache and with none.
 
 mod common;
 

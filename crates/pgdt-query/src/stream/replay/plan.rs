@@ -68,7 +68,7 @@ pub(in crate::stream) struct ReplayPlan {
     pub(in crate::stream) blocks: BTreeMap<BlockId, PlannedBlock>,
     /// The runs of row groups each pruned block keeps, keyed as `blocks` is
     /// ([`crate::prune::BlockPruning::kept`]); a block absent here is read
-    /// whole.
+    /// whole, or to its stop.
     pub(in crate::stream) kept: BTreeMap<BlockId, Vec<Range<u64>>>,
     /// Where each block sorted on a column the filter bounds stops being read,
     /// keyed as `blocks` is ([`SortedStop`]).
