@@ -1,26 +1,20 @@
 # P54.4 — A window stored compressed: notes
 
 What the next slices inherit. The decisions are [`../design/decisions.md`](../design/decisions.md), "D114"
-and "D115". **The readings it owes are not taken**, so nothing here says what the compression costs a first
-pass or a resumed read.
+and "D115".
 
 ## What remains
 
-From the commit holding this change, each published alone
-([`../design/measurements.md`](../design/measurements.md), "A figure may be published outside the sweep"):
+**What it costs is read and accepted**: a zstd first pass slower past small, lz4 level, no gzip cell separating
+([2026-12-16](history/2026-12-16.md), "54.4's readings reviewed: the price accepted, `zstd-resident`'s leg repaired").
 
-- **What it costs, as two builds**: `cd scripts && uv run measure.py --alone --baseline <that commit's
-  parent> --figure frame-first-pass,gzip-first-pass,cache-written`, read with `--separation`.
-  `frame-first-pass` and `gzip-first-pass` were last taken many commits back, so neither's old table prices
-  this change. `cache-written`'s repeat query is the resumed read, eight zstd units each begun from a stored
-  window. A zstd first pass slower past small is the maintainer's to weigh (P54's spec, "What must pass").
-- **The three figures themselves**: `uv run measure.py --figure
-  frame-first-pass,gzip-first-pass,cache-written`. `cache-written`'s prose says a zstd cache's windows are
-  stored as they are and are 98% of it, which is true of the table it holds until then.
-- **`gzip-resident` and `zstd-resident`**, the compression's context being billed no term: `--figure
-  gzip-resident,zstd-resident`.
-- **The maintainer's number for 54.8 waits on `cache-written`**: the windows' share of a default zstd dump,
-  8.6% by hand ([54.2's notes](roadmap-P54.2-cache-figure-notes.md)).
+- **`zstd-resident`, after `M400`**: `cd scripts && uv run measure.py --figure zstd-resident`, the compression's
+  context being billed no term.
+- **Then the five figures folded into the document**, the other four already taken, in the directories that entry
+  names. `cache-written`'s prose says a zstd cache's windows are stored as they are and are 98% of it, which is true
+  of the table it holds until then.
+- **The maintainer's number for 54.8 waits on `cache-written`**: the windows' share of a default zstd dump, 8.6% by
+  hand ([54.2's notes](roadmap-P54.2-cache-figure-notes.md)).
 
 ## What is there to build on
 
@@ -37,6 +31,9 @@ From the commit holding this change, each published alone
   so the table can then go into it, one per stream.
 - **A seekable zstd file's windows are compressed at each save**, the one kind no pass places: they are its
   seek table's entries, read at open and held.
+- **`zstd-resident`'s builder is stopped by its spill** (`scripts/measurement/shapes.py`, `SPILLED`): it waits for a
+  file with no name in the cache's directory to hold bytes. 54.6 makes the cache's own file the store, so that wait
+  then never ends but by the builder finishing, and 54.6 must teach it the new file.
 
 ## Negative results
 

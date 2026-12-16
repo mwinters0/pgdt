@@ -64,14 +64,14 @@ boundary. Reopens: a resume's fixed cost not small at it; a gzip resident readin
 Code: `CHECKPOINT_SPACING`. Evidence: `gzseek-spacing`, `gzip-resident`, `reserve`.
 
 ### D114 A checkpoint's window is compressed alone as it is placed, and every save copies it into the cache
-Each gzip, lz4 or zstd window is one zstd frame at level 1 from when its pass places it, read back whole before the
-decode it is for begins. The frames follow the encoded `CacheFile` in the one cache file, a table of their lengths and
-checksums last, so a load holds none and D20's and D21's checks and D78's rename cover them; a frame is checked as it is
-read, its damage the cache's, not the dump's. Every save copies them through the provider the index carries,
-compressing none, under D62's ratio. Rejected: windows inside the envelope, resident at open before any budget
-exists; a file beside the cache, which no identity check covers (D78); appending in place, which leaves a killed save no
-whole previous cache; one checksum over the file, reading every window at open. Reopens: a save's copy of the windows,
-not the index's, setting its duration. Code: `window/stored.rs`, `pgdt_dump::cache::file::windows`. Evidence:
+Each gzip, lz4 or zstd window is one zstd frame at level 1 from when its pass places it, read back whole before its
+decode. The frames follow the encoded `CacheFile`, a table of their lengths and checksums last, so a load holds none and
+D20's, D21's and D78's rules cover them; each is checked as it is read, its damage the cache's. Every save copies them,
+compressing none, under D62's ratio. It slows a zstd first pass past small, accepted: paid once, for a smaller cache.
+Rejected: compressing on another thread, a second core and window at `--jobs 1`; a faster level, no quicker on rows;
+zstd's windows raw; windows inside the envelope, resident at open; a file beside the cache (D78); appending in place, a
+killed save leaving none whole; one checksum over the file, every window read at open. Reopens: a save's copy of them
+setting its duration. Code: `window/stored.rs`, `pgdt_dump::cache::file::windows`. Evidence:
 `a_cache_saved_over_itself_keeps_its_windows_and_reads_its_file`, `a_damaged_window_refuses_the_cache`.
 
 ### D115 A first pass spills its windows to a file with no name, beside the cache or in the temp directory
