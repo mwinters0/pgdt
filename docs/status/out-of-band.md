@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M396 are spent**, and nothing at or below `M396` is reused; those the
+**M1–M398 are spent**, and nothing at or below `M398` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -74,9 +74,3 @@ table as a work queue.
 
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
-| M393 | 2026-12-14 | `row_density.py select` reads a table's `columns` from its declaration and `density` a block's database off its span, as `pgdt` writes them | | [2026-12-14](history/2026-12-14.md), "M393: `row_density.py` reads what `pgdt` writes" |
-| M394 | 2026-12-14 | A changed source's refusal says nothing more was saved, an earlier save of the run standing, and `check.py` says no run of these checks, the tree perhaps having one of another list | | [2026-12-14](history/2026-12-14.md), "M394: two messages say what is so" |
-| M395 | 2026-12-14 | A `CREATE DATABASE`'s `ENCODING` is read and judges text on `C`: exact under `UTF8`, `SQL_ASCII` and, but for `jsonb`, `LATIN1`, else a `DatabaseEncoding` divergence of order (D301 amended; `KD238` narrowed to a dump stating none, stance (a); `CACHE_FORMAT_VERSION` bumped) | | [2026-12-14](history/2026-12-14.md), "M395: a database's encoding judges text on `C`" |
-| M396 | 2026-12-14 | A collation the dump names outside `pg_catalog` and does not define is an `UndefinedCollation` divergence, announced under `=` too (`KD239` struck; `CACHE_FORMAT_VERSION` bumped) | | [2026-12-14](history/2026-12-14.md), "M396: a collation the dump does not define is warned of under `=`" |
-| M397 | 2026-12-16 | A directory's file `NotWhole::Short` refuses is said to be cut short, ending before its rows do or inside the compressed stream holding them, so its message is true of a file whose stream alone is cut | | [2026-12-16](history/2026-12-16.md), "M397: a file cut short is said to be cut either way" |
-| M398 | 2026-12-15 | A gzip, lz4 or zstd first pass whose read begun behind its frontier meets the file's end completes its index | | [2026-12-15](history/2026-12-15.md), "M398: a read from behind the frontier completes the index" |

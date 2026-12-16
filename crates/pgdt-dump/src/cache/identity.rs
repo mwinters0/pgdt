@@ -369,7 +369,9 @@ impl SourceWatch {
     /// **The baseline taken again over every file of a directory archive**, once
     /// its source is told of those past `toc.dat` from that one's contents, which
     /// are the ones this watch saw only if `toc.dat` has not changed since. Of
-    /// any other source, nothing.
+    /// any other source, nothing. A file that grew since the map looked for it
+    /// is taken as grown, its block's stored size then short; a read of it takes
+    /// its end from the file.
     pub(super) async fn widen(&mut self, source: &dyn ByteRangeSource) -> Result<()> {
         let SourceIdentity::Directory { files } = &mut self.baseline else { return Ok(()) };
         files.truncate(1);

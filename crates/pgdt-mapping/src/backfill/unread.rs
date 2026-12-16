@@ -101,7 +101,9 @@ fn entry_of(span: &Span) -> Option<Arc<EntryName>> {
 /// says its directory's file is not whole**: one ending before a `COPY`'s
 /// `\.` does, which a plain dump's reader takes for the file's end, before the
 /// newlines ending `INSERT`s ([`read_block`]), or inside its compressed stream;
-/// the error itself where it says anything else.
+/// the error itself where it says anything else. A `\.` whose newline alone is
+/// gone is such an end to the interior split (`KD177`), and to the serial
+/// scanner an `UnendedCopyTerminator`, which is not.
 fn not_whole(
     index: &DumpIndex,
     name: Option<&Arc<EntryName>>,

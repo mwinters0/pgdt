@@ -95,7 +95,8 @@ fn method(found: &FoundFile) -> ArchiveMethod {
 /// **`directory` told of the files `index` maps**: how long they are laid end
 /// to end, and those holding a table's rows, which its identity is read from
 /// beside `toc.dat`. A large object's is none of them, nor their listing
-/// (`docs/design/decisions.md`, "D310"). Nothing of a map that is no
+/// (`docs/design/decisions.md`, "D310"), so a listing changed since it was
+/// mapped keeps the size it had, which no read goes by. Nothing of a map that is no
 /// directory's, which the cache holding it is then refused for.
 pub(crate) fn lay(directory: &DirectoryFiles, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };

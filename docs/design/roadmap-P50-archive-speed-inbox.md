@@ -44,7 +44,7 @@ wrong about the other.
 ## Both koji archives are kept
 
 **Fact.** Both are of the same replica, 74 tables holding rows, 19,575,829,920 of them, each held to the plain dump's
-counts, columns and types. Under `/mnt/ssd/fedora/scratch/pgdump_query/`:
+counts, columns and types, and no field's value compared. Under `/mnt/ssd/fedora/scratch/pgdump_query/`:
 
 - `koji-custom/koji-2026-07-23.custom.dump`, 112,914,627,082 bytes: `pg_dump -Fc`, gzip, every place stated. Its run is
   `runs/koji-custom-20261213-1530/`, whose `full/koji.pgdt` is cache format 122, which a later build refuses: a parse
@@ -61,7 +61,7 @@ the plain dump holding no `COPY` of `public.sessions`, which an archive lists em
 its second large table lying past the first, and what a save of its windows costs (below), neither needing a parse first.
 A cache format this phase moves makes that cache unreadable, so what needs it is read before.
 
-**Origin.** The two checks by hand, 2026-12-13 and 2026-12-15, and the phase's wrap.
+**Origin.** The two checks by hand, 2026-12-13 and 2026-12-15, and the maintainer's word, 2026-12-16.
 
 ---
 
@@ -203,13 +203,13 @@ the recommendation wrong; which entry sizes it, where their windows differ, is t
 **Fact.** The count recommended is the archive's, and one entry of rows being compressed
 makes it one (`crates/pgdt-io/src/source/local.rs`, `default_workers`), so the uncompressed
 files of a directory somebody compressed in part are read by one reader too, until
-`--jobs` is stated. P42 keeps that, and its spec narrows a plain block's count to
-an archive none of whose files of rows is compressed.
+`--jobs` is stated ([`decisions.md`](decisions.md), "D311"): a plain block's count is
+an archive's none of whose files of rows is compressed.
 
 **Why P50 cares.** Its unstated counts are by archive, a compressed one a count and an
 uncompressed one a probed ceiling; a directory holding both is neither.
 
-**Origin.** The review of 42.2, 2026-12-14. *Contingent on* that file.
+**Origin.** The review of what an archive is charged to decode, 2026-12-14. *Contingent on* that file.
 
 ---
 

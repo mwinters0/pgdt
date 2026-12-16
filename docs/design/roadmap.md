@@ -15,8 +15,7 @@ reused, including a struck phase's.
 
 | Phase | State | Where it is |
 |---|---|---|
-| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P42 — `--format=directory` and `--format=tar` | Complete | [spec](roadmap-P42-directory-tar.md), [notes](../status/roadmap-P42-directory-tar-notes.md) — read correctly; speed is P50's |
+| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P50 — archives read at speed | Sketched; not grilled | this file, below; [inbox](roadmap-P50-archive-speed-inbox.md) — its direction settled with the maintainer |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
@@ -748,27 +747,15 @@ and "I/O, memory and parallelism").
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
 
-## P42 — `--format=directory` and `--format=tar`
-
-**Specified in [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md)**, and
-complete, its notes
-[`../status/roadmap-P42-directory-tar-notes.md`](../status/roadmap-P42-directory-tar-notes.md):
-both read by the model a custom archive is ([`decisions.md`](decisions.md),
-"D298" to "D307"), correctly and not yet fast, and an archive whose entries are
-not compressed read inside a whole-file compression, as nearly every tar is
-kept. It came **before P50** so that a second and a third container tested the
-model before speed is built on it.
-
-No major's `pg_dumpall` writes an archive, v19's included, so no phase owes a reader of a cluster's.
-
 ## P50 — Archives read at speed
 
 **Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
 
-All three containers, read correctly by then, made fast, and read
-wherever a dump is. Its direction was settled with the maintainer as the
+Custom, directory and tar, each read correctly by one model ([`decisions.md`](decisions.md), "D298" to
+"D316"), made fast, and read wherever a dump is. Its direction was settled with the maintainer as the
 formats were split between phases; its own grilling settles what those
-readers change of it, and its slices.
+readers change of it, and its slices. No major's `pg_dumpall` writes an
+archive, v19's included, so no phase owes a reader of a cluster's.
 
 - **A large entry is split across readers** by a checkpoint index of its own,
   saved in the cache, whose format holds one index today, and a gzip entry's
@@ -784,7 +771,7 @@ readers change of it, and its slices.
 - **An archive over HTTP, and one of compressed entries inside a whole-file
   compression**, are held to the same answers, the archive layer reading its file
   through `ByteRangeSource`. The second, `pg_dump -Fc | gzip`, holds two decoders a
-  reader; one of uncompressed entries is P42's. A figure is owed for a local
+  reader; one of uncompressed entries is read ("D316"). A figure is owed for a local
   unwrapped archive alone.
 - **What must pass**: a gzip archive of one large table parses first no slower
   than its `.gz` twin, past the figure's noise and 3%; a zstd archive of many

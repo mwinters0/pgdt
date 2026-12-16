@@ -142,7 +142,9 @@ impl Hop {
     pub(crate) fn take(&mut self, read: &[u8]) -> Result<Option<Member>> {
         let at = self.next();
         let Some(block) = read.first_chunk::<TAR_BLOCK>() else {
-            // The file ends ahead of the member, or inside its header.
+            // The file ends ahead of the member, or inside its header; or the
+            // member lies behind, in a tar made again out of order, which is
+            // not looked for and `pg_restore` refuses too (I120).
             return Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(&self.name))));
         };
         let (name, size) = match TarBlock::of(block) {

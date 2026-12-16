@@ -178,7 +178,8 @@ impl ByteRangeSource for MemberSource {
         None
     }
 
-    /// The file's, over the member's bytes where its header has been read.
+    /// The file's, over the member's bytes where its header has been read, as
+    /// [`Self::extent`] reads it: a plan asks that first.
     ///
     /// Deficiency register: `deficiency: KD244` — the range is put in the file's
     /// offsets and the boundaries answered are left there, where the caller cuts

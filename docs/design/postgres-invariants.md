@@ -7033,8 +7033,8 @@ compared with the custom archive's of the same load, and all of I106 to I108 and
 held of them too (`scripts/test_directory_archive.py`, `test_i115_…`;
 `scripts/test_archive_contents.py`).
 
-**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"Facts the design rests on"; [`decisions.md`](decisions.md), "D309".
+**Relied on by:** [`decisions.md`](decisions.md), "D309", and "D314", a tar's first member read as
+a directory's `toc.dat` is.
 
 **Re-verify.**
 
@@ -7077,8 +7077,7 @@ entry listed and its files missing or short: in the table of contents' order, bu
 (source); every directory of 13 to 18 under `fixtures/`
 (`scripts/test_directory_archive.py`, `test_i116_…`), none written under `--jobs`.
 
-**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"Facts the design rests on"; [`decisions.md`](decisions.md), "D309", and "D313", a gzip file decoded as a gzip
+**Relied on by:** [`decisions.md`](decisions.md), "D309", and "D313", a gzip file decoded as a gzip
 file's members.
 
 **Re-verify.**
@@ -7123,9 +7122,8 @@ object from v17.
 (`scripts/test_directory_archive.py`, `test_i117_…`), and the extracted tar on 13.23 to
 18.7 (I120's command).
 
-**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"Facts the design rests on"; [`decisions.md`](decisions.md), "D309", and "D312", each listing's line read for the
-object's file it names.
+**Relied on by:** [`decisions.md`](decisions.md), "D309", "D312", each listing's line read for the
+object's file it names, and "D314", a tar's objects hopped over to their listing.
 
 **Re-verify.**
 
@@ -7174,8 +7172,7 @@ earlier minor of a major may have neither.
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
 
-**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A directory is the files `pg_restore` would read"; [`decisions.md`](decisions.md), "D308", "D309", "D312", a
+**Relied on by:** [`decisions.md`](decisions.md), "D308", "D309", "D312", a
 large object's file found by the same names, and "D313", each file decoded by the name found, `toc.dat` and a listing
 among them.
 
@@ -7243,8 +7240,7 @@ the koji replica's tar, and read in the source at every other major.
 (`scripts/test_directory_archive.py`, `test_i119_…`); the koji replica's, by `pg_dump`
 16.15, whose `4390.dat` states its 13,309,853,973 bytes as `80 00 00 00 00 00 00 03 19 54 41 15`.
 
-**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A tar is an archive that states no place"; [`decisions.md`](decisions.md), "D314", a member found by its header and
+**Relied on by:** [`decisions.md`](decisions.md), "D314", a member found by its header and
 its size, and a tar ending in its zeros taken for one whose large objects are whole.
 
 **Re-verify.**
@@ -7294,8 +7290,7 @@ to find the first entry's data.
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run.
 
-**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"A tar is an archive that states no place"; [`decisions.md`](decisions.md), "D314", the headers taken, a member named
+**Relied on by:** [`decisions.md`](decisions.md), "D314", the headers taken, a member named
 otherwise passed over, and any tar not opening with `toc.dat` refused.
 
 **Re-verify.**
@@ -7363,8 +7358,7 @@ end and, before v19's `frame_finished`, ask nothing of the stream there.
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run, lz4's and zstd's cut
 streams at 16.16, 17.12 and 18.7.
 
-**Relied on by:** [`roadmap-P42-directory-tar.md`](roadmap-P42-directory-tar.md),
-"What is cut short, and what is answered for the large objects"; [`decisions.md`](decisions.md), "D312", a file
+**Relied on by:** [`decisions.md`](decisions.md), "D312", a file
 whole only where its `\.` ends it, and "D313", a compressed one so too.
 
 **Re-verify.**
