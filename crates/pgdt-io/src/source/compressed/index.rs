@@ -132,7 +132,7 @@ impl CompressionIndex {
 
     /// Fill `out`, [`CompressionIndex::window_len`] long, with checkpoint
     /// `checkpoint`'s window, read through the provider riding beside the
-    /// checkpoints: what a cache saving the index writes out.
+    /// checkpoints.
     ///
     /// # Errors
     ///
@@ -141,13 +141,27 @@ impl CompressionIndex {
     /// length, or a window with no provider to read it through.
     pub fn read_window(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()> {
         match self {
-            Self::Xz(_) => Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "an `.xz` table's units need no window",
-            )),
+            Self::Xz(_) => Err(no_window()),
             Self::Gzip(index) => index.read_window(checkpoint, out),
             Self::Lz4(index) => index.read_window(checkpoint, out),
             Self::Zstd(index) => index.read_window(checkpoint, out),
+        }
+    }
+
+    /// Checkpoint `checkpoint`'s window in its stored form, compressed alone,
+    /// or no bytes for an empty one: what a cache saving the index writes out,
+    /// and a [`WindowProvider`] it attaches on a load answers, whatever the
+    /// codec.
+    ///
+    /// # Errors
+    ///
+    /// As [`CompressionIndex::read_window`]'s.
+    pub fn stored_window(&self, checkpoint: usize) -> std::io::Result<Vec<u8>> {
+        match self {
+            Self::Xz(_) => Err(no_window()),
+            Self::Gzip(index) => index.stored_window(checkpoint),
+            Self::Lz4(index) => index.stored_window(checkpoint),
+            Self::Zstd(index) => index.stored_window(checkpoint),
         }
     }
 
@@ -173,6 +187,11 @@ impl CompressionIndex {
             Self::Zstd(_) => Format::Zstd,
         }
     }
+}
+
+/// A window asked of an `.xz` table.
+fn no_window() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, "an `.xz` table's units need no window")
 }
 
 /// A compressed container this build reads, as its first bytes name it.

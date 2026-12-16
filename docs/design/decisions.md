@@ -51,7 +51,7 @@ are `docs/process.md`, "The decision register".
 - **D19** A budget decline is a `PlanNote`; a non-seekable file is warned, not refused
 - **D112** `pgdt-gzip-seek` inflates through zlib-rs, by `libz-rs-sys`'s zlib C API
 - **D113** gzip's checkpoint spacing is the block `xz -T0` writes by default
-- **D114** A cache's checkpoint windows follow its encoded file, and every save writes them all
+- **D114** A checkpoint's window is compressed alone as it is placed, and every save copies it into the cache
 - **D115** A first pass spills its windows to a file with no name, beside the cache or in the temp directory
 - **D116** A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 - **D117** A parallel first pass speculates with a decoder of `pgdt-gzip-seek`'s own, and hands out only the engine's plaintext

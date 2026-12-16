@@ -1,14 +1,18 @@
-//! Where a first pass keeps the windows it places: a file of its own with no
-//! name, made in the directory [`open`](crate::open)'s caller names, written as
-//! each window is placed and read back positionally, as a loaded cache's
-//! window section is (`docs/design/decisions.md`, "D115").
+//! The window store: where a first pass keeps the windows it places, each
+//! appended in its stored form (`stored.rs`) as it is placed and read back
+//! positionally, as a loaded cache's window section is — a file of its own with
+//! no name, made in the directory [`open`](crate::open)'s caller names
+//! (`docs/design/decisions.md`, "D115").
 
 use std::fs::File;
+use std::io::Write;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use pgdt_core::{Error, Result};
+
+use super::stored;
 
 /// What a failure of the spill file was doing, each naming the codec whose
 /// pass made it and then the directory it was made in: the file has no name
@@ -20,8 +24,8 @@ pub(crate) struct Spilling {
     pub(crate) read: &'static str,
 }
 
-/// Every window a pass has placed from checkpoint `base` on, in its spill
-/// file for as long as an index carrying it lives — the one the pass hands
+/// Every window a pass has placed from checkpoint `base` on, stored in its
+/// spill file for as long as an index carrying it lives — the one the pass hands
 /// over included. A codec's provider reads those before `base` through the
 /// index it resumed over.
 ///
@@ -31,32 +35,33 @@ pub(crate) struct Spilling {
 /// under the spacing, or one resumed into its last unit — makes none, and
 /// never at open: `info` and the DataFusion provider open a pass before
 /// refusing to scan, and an unwritable directory would refuse them too.
-pub(crate) struct Spill {
+pub(crate) struct WindowStore {
     /// The first checkpoint whose window is held here.
     base: usize,
     /// The directory the spill file is made in.
     dir: PathBuf,
     /// What a failure says it was doing.
     doing: &'static Spilling,
-    spilled: RwLock<Spilled>,
+    placed: RwLock<Placed>,
 }
 
 /// The spill file and where each window the pass placed sits in it.
 #[derive(Default)]
-struct Spilled {
+struct Placed {
     /// Made at the first window with any bytes.
     file: Option<File>,
-    /// Each placed checkpoint's window: its offset in `file` and its length.
+    /// Each placed checkpoint's window: its offset in `file` and its stored
+    /// length, zero for an empty one.
     at: Vec<(u64, u32)>,
     /// Where the next window is written.
     end: u64,
 }
 
-impl Spill {
+impl WindowStore {
     /// The windows a pass places from checkpoint `base` on, spilled into
     /// `dir`, a failure saying it was `doing`: none yet.
-    pub(crate) fn after(base: usize, dir: &Path, doing: &'static Spilling) -> Spill {
-        Spill { base, dir: dir.to_path_buf(), doing, spilled: RwLock::default() }
+    pub(crate) fn after(base: usize, dir: &Path, doing: &'static Spilling) -> WindowStore {
+        WindowStore { base, dir: dir.to_path_buf(), doing, placed: RwLock::default() }
     }
 
     /// The first checkpoint whose window is held here.
@@ -64,9 +69,9 @@ impl Spill {
         self.base
     }
 
-    /// Checkpoint `checkpoint` was placed with `window`: written to the spill
-    /// file, unless it lies before `base` — one the resumed index already
-    /// held, placed again.
+    /// Checkpoint `checkpoint` was placed with `window`: compressed to the
+    /// store's end, unless it lies before `base` — one the resumed index
+    /// already held, placed again.
     ///
     /// # Errors
     ///
@@ -77,25 +82,25 @@ impl Spill {
         if checkpoint < self.base {
             return Ok(());
         }
-        let mut guard = self.spilled.write().unwrap_or_else(|e| e.into_inner());
-        let spilled = &mut *guard;
+        let mut guard = self.placed.write().unwrap_or_else(|e| e.into_inner());
+        let placed = &mut *guard;
         debug_assert_eq!(
             checkpoint,
-            self.base + spilled.at.len(),
+            self.base + placed.at.len(),
             "checkpoints are placed in order"
         );
-        let offset = spilled.end;
+        let offset = placed.end;
+        let mut len = 0;
         if !window.is_empty() {
-            let file = match &mut spilled.file {
+            let file = match &mut placed.file {
                 Some(file) => file,
                 none => none.insert(self.make()?),
             };
-            file.write_all_at(window, offset)
+            len = stored::write(window, Appending { file, at: offset })
                 .map_err(|e| Error::file(self.doing.write, &self.dir, e))?;
         }
-        let len = u32::try_from(window.len()).expect("a window is under 4 GiB");
-        spilled.at.push((offset, len));
-        spilled.end += u64::from(len);
+        placed.at.push((offset, u32::try_from(len).expect("a stored window is under 4 GiB")));
+        placed.end += len;
         Ok(())
     }
 
@@ -105,39 +110,52 @@ impl Spill {
         tempfile::tempfile_in(&self.dir).map_err(|e| Error::file(self.doing.make, &self.dir, e))
     }
 
-    /// Fill `out` with the window of checkpoint `checkpoint`, at or past
-    /// `base`, exactly its length.
+    /// The stored form of checkpoint `checkpoint`'s window, at or past
+    /// `base`: nothing for an empty one.
     ///
     /// A failed read back names the spill file's directory inside its
     /// `io::Error`, an [`Error::File`] as the payload ([`Error::into_io`]), so
     /// a codec's window provider stays `io::Result`, as a cache's windows do.
-    pub(crate) fn read(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()> {
-        let spilled = self.spilled.read().unwrap_or_else(|e| e.into_inner());
+    pub(crate) fn stored(&self, checkpoint: usize) -> std::io::Result<Vec<u8>> {
+        let placed = self.placed.read().unwrap_or_else(|e| e.into_inner());
         let &(offset, len) = checkpoint
             .checked_sub(self.base)
-            .and_then(|at| spilled.at.get(at))
+            .and_then(|at| placed.at.get(at))
             .ok_or_else(|| std::io::Error::other("a checkpoint the pass has not placed"))?;
-        if len as usize != out.len() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "a window is read whole, into a buffer of its length",
-            ));
+        let mut stored = vec![0u8; len as usize];
+        if let Some(file) = placed.file.as_ref().filter(|_| len > 0) {
+            file.read_exact_at(&mut stored, offset)
+                .map_err(|e| Error::file(self.doing.read, &self.dir, e).into_io())?;
         }
-        match &spilled.file {
-            Some(file) if len > 0 => file
-                .read_exact_at(out, offset)
-                .map_err(|e| Error::file(self.doing.read, &self.dir, e).into_io()),
-            _ => Ok(()),
-        }
+        Ok(stored)
     }
 
     /// The windows of a pass from the file's start, spilled into `file` as
     /// though it had been made in `dir`: a spill file whose writes or reads
     /// fail, on any filesystem.
     #[cfg(test)]
-    pub(crate) fn spilling_into(file: File, dir: &Path, doing: &'static Spilling) -> Spill {
-        let spill = Self::after(0, dir, doing);
-        spill.spilled.write().unwrap().file = Some(file);
-        spill
+    pub(crate) fn spilling_into(file: File, dir: &Path, doing: &'static Spilling) -> WindowStore {
+        let store = Self::after(0, dir, doing);
+        store.placed.write().unwrap().file = Some(file);
+        store
+    }
+}
+
+/// The store's file past `at`, where the next window goes: a write failing
+/// partway leaves bytes no window is named in, which the next one's write over.
+struct Appending<'a> {
+    file: &'a File,
+    at: u64,
+}
+
+impl Write for Appending<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let written = self.file.write_at(buf, self.at)?;
+        self.at += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }

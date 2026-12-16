@@ -189,10 +189,13 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
 _RESERVE_BASELINE = runspec.RunSpec("pgdt", "control", "parse-rss", "warm", "plain, serial default")
 
 #: The first pass every codec's serial or speculating pass runs through: the
-#: shell drawn out of `deflate/`, which a gzip, zstd or lz4 first pass reads by.
+#: shell drawn out of `deflate/`, which a gzip, zstd or lz4 first pass reads
+#: by, and the window store it compresses each window into.
 FIRST_PASS_SHELL = (
     "crates/pgdt-io/src/source/compressed/first_pass.rs",
     "crates/pgdt-io/src/source/compressed/first_pass/",
+    "crates/pgdt-io/src/source/compressed/window.rs",
+    "crates/pgdt-io/src/source/compressed/window/",
 )
 
 #: The read path a gzip `parse` adds to `READ`: the deflate adapter, its first
@@ -207,12 +210,12 @@ GZIP_READ = (
 )
 
 #: The read path a zstd or lz4 `parse` adds to `READ`, the shell aside: each
-#: adapter and its pass, the window and spacing they size units by, and the
-#: crates beneath them.
+#: adapter and its pass, the spacing they size units by, and the crates
+#: beneath them.
 FRAME_READ = (
     *(
         f"crates/pgdt-io/src/source/compressed/{name}"
-        for name in ("zstd.rs", "zstd/", "lz4.rs", "lz4/", "codec.rs", "spacing.rs", "window.rs")
+        for name in ("zstd.rs", "zstd/", "lz4.rs", "lz4/", "codec.rs", "spacing.rs")
     ),
     "crates/pgdt-zstd-seek/src/",
     "crates/pgdt-zstd-seek/Cargo.toml",

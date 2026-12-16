@@ -43,10 +43,12 @@ the compressed file pulled or fetched, the remote object
   the table riding beside it as its windows' provider, and the table a
   fetched one's first pass is held to; and
   beside the adapters the provider a checkpoint's window is read through,
-  whatever the codec, and the first pass's codec-neutral shell, the source a
+  the form it is stored in, zstd's whatever the codec and the one module
+  outside zstd's adapter naming a zstd crate, and the store a first pass
+  appends those it places to, and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
   over a trait each codec's pass implements, with the one download a fetched
-  file's frontier and tasks read, and the file its windows spill to, in the
+  file's frontier and tasks read, and its stored windows, in a file in the
   directory `open`'s caller names, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
   behind them. Beside them are a directory archive's source, finding its files

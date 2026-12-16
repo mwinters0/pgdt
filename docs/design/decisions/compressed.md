@@ -63,25 +63,26 @@ one whose legs overran `MEMORY_RESERVE`; a power of two for its own sake, a unit
 boundary. Reopens: a resume's fixed cost not small at it; a gzip resident reading overrunning `MEMORY_UNPOOLED_BOUND`.
 Code: `CHECKPOINT_SPACING`. Evidence: `gzseek-spacing`, `gzip-resident`, `reserve`.
 
-### D114 A cache's checkpoint windows follow its encoded file, and every save writes them all
-Each gzip, lz4 or zstd checkpoint's window, its CRC-32 after it, follows the encoded `CacheFile` in the one cache file,
-so a load holds none and D20's and D21's checks and D78's rename cover them with the map; a window's CRC-32 is checked
-as it is read, so its damage is the cache's (D20), not the dump's. Every save rewrites the whole section through the
-provider the saved index carries, its cost under D62's ratio. Rejected: windows inside the envelope, resident at open
-before any budget exists; a file beside the cache, which no identity check covers, as D78 refused one for statistics;
-appending in place, which leaves a killed save no whole previous cache; one checksum over the file, reading the section
-at open; checking a resume's window alone, a closed unit's blamed on the dump. Reopens: a save's copy of the section,
-not the index's, setting a save's duration. Code: `pgdt_dump::cache::file::windows`. Evidence:
+### D114 A checkpoint's window is compressed alone as it is placed, and every save copies it into the cache
+Each gzip, lz4 or zstd window is one zstd frame at level 1 from when its pass places it, read back whole before the
+decode it is for begins. The frames follow the encoded `CacheFile` in the one cache file, a table of their lengths and
+checksums last, so a load holds none and D20's and D21's checks and D78's rename cover them; a frame is checked as it is
+read, its damage the cache's, not the dump's. Every save copies them through the provider the index carries,
+compressing none, under D62's ratio. Rejected: windows inside the envelope, resident at open before any budget
+exists; a file beside the cache, which no identity check covers (D78); appending in place, which leaves a killed save no
+whole previous cache; one checksum over the file, reading every window at open. Reopens: a save's copy of the windows,
+not the index's, setting its duration. Code: `window/stored.rs`, `pgdt_dump::cache::file::windows`. Evidence:
 `a_cache_saved_over_itself_keeps_its_windows_and_reads_its_file`, `a_damaged_window_refuses_the_cache`.
 
 ### D115 A first pass spills its windows to a file with no name, beside the cache or in the temp directory
-Each window is written as it is placed to a file with no name (RT24), each save copying the section out of it: none is
-resident in any cache mode, nothing outlives the run, and no name exists for D20's and D21's checks to cover. It is made
-in the enabled cache's directory, else the OS temp directory, `open`'s caller naming it so `pgdt-io` names no cache.
-Rejected: the windows in memory, unbilled, or billed by a `WorkerMemory` term that bounds nothing; re-basing onto each
-saved cache, covering no disabled cache; the temp directory always, a tmpfs charged to the run's cgroup; a disabled
-cache's would-be directory, beside a dump often on a read-only mount. Reopens: a spill directory named apart from the
-cache's. Code: `CacheMode::spill_dir`. Evidence: `a_first_pass_spills_beside_its_cache_or_in_the_temp_directory`.
+Each window is compressed as it is placed (D114) into a file with no name (RT24), each save copying the section out of
+it: none is resident in any cache mode, nothing outlives the run, and no name exists for D20's and D21's checks to
+cover. It is made in the enabled cache's directory, else the OS temp directory, `open`'s caller naming it so `pgdt-io`
+names no cache. Rejected: the windows in memory, unbilled, or billed by a `WorkerMemory` term that bounds nothing;
+re-basing onto each saved cache, covering no disabled cache; the temp directory always, a tmpfs charged to the run's
+cgroup; a disabled cache's would-be directory, beside a dump often on a read-only mount. Reopens: a spill directory named
+apart from the cache's. Code: `CacheMode::spill_dir`, `WindowStore`. Evidence:
+`a_first_pass_spills_beside_its_cache_or_in_the_temp_directory`.
 
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not

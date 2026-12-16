@@ -80,6 +80,11 @@ url = { version = "2.5.8", optional = true }
 # The `.xz` codec's crate, named by `source/compressed/xz.rs` alone, which
 # builds a seek table by walking the file's stream footers at open time.
 pgdt-xz-seek = { workspace = true }
+# What a checkpoint's window is compressed with as it is stored, whatever the
+# codec, named by `source/compressed/window/stored.rs` alone: the streaming
+# wrapper over the libzstd `pgdt-zstd-seek` decodes with, and the writer the
+# tests' zstd files are written with (`docs/design/decisions.md`, "D114").
+zstd = { version = "0.14.0", default-features = false }
 
 [dev-dependencies]
 # The cache's own encoding, which a gzip index's persisted parts are read back
@@ -93,9 +98,6 @@ flate2 = { workspace = true }
 # The lz4 frame writer the tests' lz4 files are written with, the leaf
 # crate's own oracle, pinned as it pins it.
 lz4_flex = { version = "=0.14.0", default-features = false, features = ["frame"] }
-# The zstd writer the tests' zstd files are written with, the leaf crate's own
-# oracle, pinned as it pins it.
-zstd = { version = "0.14.0", default-features = false }
 # The low half of XXH64 a seekable-format file's table lists per frame, as
 # the leaf crate reads it.
 twox-hash = { version = "2.1.4", default-features = false, features = ["xxhash64"] }

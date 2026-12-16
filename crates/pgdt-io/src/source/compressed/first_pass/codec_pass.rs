@@ -16,7 +16,7 @@ use crate::source::compressed::{CompressionIndex, DumpFile};
 /// A codec's first pass, as the shell runs it: the decode at the frontier
 /// placing checkpoints, any behind it reading what the frontier has passed,
 /// what runs ahead of the frontier, and the index they build, its windows
-/// spilled through a `Spill` the pass holds.
+/// stored through the `PassWindows` the pass holds.
 ///
 /// **Every call is made under the pass's lock**, one read's at a time, so a
 /// pass places its checkpoints in file order whichever thread reads.

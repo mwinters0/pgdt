@@ -699,7 +699,7 @@ def builder(command: str) -> str:
 #: The wait for a builder backgrounded as `$p` to place a first pass's window:
 #: until a file in the cache's directory with no name, open in it, holds
 #: bytes — the spill file a first pass makes at its first window holding any
-#: (`first_pass/spill.rs`, `Spill`), which only a checkpoint past a frame's
+#: (`window/store.rs`, `WindowStore`), which only a checkpoint past a frame's
 #: start carries. It ends too where the builder has exited, `kill -0`
 #: answering a zombie, so its state is read instead.
 SPILLED = (

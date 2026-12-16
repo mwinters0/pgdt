@@ -29,7 +29,8 @@ use pgdt_zstd_seek::SeekTable;
 use super::super::CHECKPOINT_SPACING;
 #[cfg(any(feature = "http", test))]
 use super::super::INPUT_CHUNK;
-use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Spilling, Started};
+use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
+use super::super::window::Spilling;
 use super::{FrameHead, ZstdIndex, zstd_error};
 
 mod feeding;

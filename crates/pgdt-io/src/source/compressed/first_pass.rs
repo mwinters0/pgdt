@@ -7,9 +7,9 @@
 //! ([`CodecPass`]). What every codec's pass shares is here: the read handed
 //! to the indexed source once there is one and to the pass until then, the
 //! hints replayed on the indexed source at the hand-over, the one download a
-//! fetched file's frontier and tasks read (`download.rs`), the file its
-//! windows spill to (`spill.rs`) and the provider reading them back beside a
-//! resumed index's (`windows.rs`), and the kept thread a local file's async
+//! fetched file's frontier and tasks read (`download.rs`), the provider
+//! reading the windows it stored (`window/store.rs`) beside a resumed index's
+//! (`windows.rs`), and the kept thread a local file's async
 //! reads run on. What a codec's pass decides — where a checkpoint lies, what
 //! it carries, which decode serves a read and what runs ahead of the frontier
 //! — is its adapter's.
@@ -17,14 +17,14 @@
 //! **One partition until the end, then the indexed source.** The extent is
 //! open until a read meets the file's end, so nothing cuts the file and one
 //! forward pass serves the scan; at the end the complete index, its windows
-//! in the pass's spill file, opens the source a later run opens from its
+//! in the pass's store, opens the source a later run opens from its
 //! cache ([`CompressedFileSource`],
 //! [`FetchedCompressedSource`](crate::FetchedCompressedSource)), and every
 //! read, partitioning and worker recommendation is that source's from then on
 //! — so a cold `query`'s replay planned once the pass has ended reads units,
 //! one planned before with one reader (`docs/design/decisions.md`, "D19").
 //!
-//! **No window is resident**: each is written as it is placed to a file the
+//! **No window is resident**: each is compressed as it is placed into a file the
 //! run alone holds, in the directory `open`'s caller names
 //! (`docs/design/decisions.md`, "D115").
 //!
@@ -64,13 +64,11 @@ use super::{CompressedFileSource, CompressionIndex, DumpFile, short_read};
 mod codec_pass;
 #[cfg(any(feature = "http", test))]
 mod download;
-mod spill;
 mod windows;
 
 pub(crate) use self::codec_pass::{CodecPass, Lift, Reads, Route, Served, Sizing};
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::download::Download;
-pub(crate) use self::spill::{Spill, Spilling};
 pub(crate) use self::windows::PassWindows;
 
 /// A compressed file read by its first pass ([`open`](crate::open)'s source
@@ -538,7 +536,7 @@ impl<P: CodecPass> Shared<P> {
     }
 
     /// The pass has reached the end, `pass` holding its complete index: the
-    /// indexed source over it, its windows still read out of the spill file,
+    /// indexed source over it, its windows still read out of the pass's store,
     /// which every read, partitioning and index answer is from now on — the
     /// identity answers staying the feed's — with what callers announced
     /// replayed on it, saying what the index holds.

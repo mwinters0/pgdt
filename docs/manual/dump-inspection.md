@@ -386,11 +386,13 @@ beginning inside a zstd file needs the history the frame's header declares, its
 *window*, so pgdt places them every 24 MiB or every twelve windows, whichever is
 further. What `pg_dump --compress=zstd` writes declares a 2 MiB window, so its
 units are 24 MiB, as gzip's are; but the history it saves for each is the
-whole window, so the cache, and the file the pass writes them to as it goes,
-grow by about a twelfth of the dump — some 65 GB for a 784 GB dump. Every save
-of the cache writes all of it again, the last one after the final table, so a
-`parse` of a dump that size ends several minutes on a hard disk after it has read
-everything, with nothing on stderr meanwhile. An lz4
+whole window, about a twelfth of the dump over all of them. Each is compressed
+as it is saved, which takes rows of text to between a quarter and a tenth, so
+the cache, and the file the pass writes them to as it goes, grow by some 7 GB
+for a 784 GB dump whose rows compress as well as that last. Every save of the
+cache writes all of it again, the last one after the final table, so a `parse`
+of a dump that size goes on writing for a while after it has read everything,
+with nothing on stderr meanwhile. An lz4
 file's history is at most 64 KiB a place, none where its blocks are
 independent, as the `lz4` tool writes them by default.
 

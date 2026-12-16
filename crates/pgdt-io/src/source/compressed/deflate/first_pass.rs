@@ -22,7 +22,8 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Spilling, Started};
+use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
+use super::super::window::Spilling;
 use super::{CHECKPOINT_SPACING, GzipIndex, INPUT_CHUNK, gzip_error};
 
 mod ahead;

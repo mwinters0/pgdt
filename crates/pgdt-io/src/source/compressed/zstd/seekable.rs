@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::window::WindowProvider;
+use super::super::window::{WindowProvider, stored};
 use super::super::{CHECKPOINT_SPACING, DumpFile, INPUT_CHUNK, Positioned};
 use super::{ZSTD, ZstdIndex, zstd_error};
 
@@ -247,29 +247,27 @@ fn too_long() -> Error {
 }
 
 /// A seekable file's windows, read from its table: each unit's entries, as
-/// the file holds them. Held until a save writes them into the cache's
-/// section, beside an index nothing bills either (`KD26`).
+/// the file holds them, compressed as one is asked for, being a few bytes a
+/// frame. Held until a save writes them into the cache's section, beside an index nothing bills either (`KD26`).
 struct TableWindows {
     table: pgdt_zstd_seek::SeekTable,
     index: pgdt_zstd_seek::Index,
 }
 
 impl WindowProvider for TableWindows {
-    fn read_window(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()> {
+    fn stored_window(&self, checkpoint: usize) -> std::io::Result<Vec<u8>> {
         let window = self
             .index
             .checkpoints()
             .get(checkpoint)
             .and_then(|checkpoint| self.table.window(checkpoint))
-            .filter(|window| window.len() == out.len())
             .ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    "no window of that length in the seek table for that checkpoint",
+                    "no window in the seek table for that checkpoint",
                 )
             })?;
-        out.copy_from_slice(window);
-        Ok(())
+        stored::held(window)
     }
 }
 

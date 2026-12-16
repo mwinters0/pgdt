@@ -141,8 +141,7 @@ impl Lz4Index {
 
     /// Fill `out`, [`Lz4Index::window_len`] long, with checkpoint
     /// `checkpoint`'s window, read through the provider riding beside the
-    /// checkpoints — what a cache saving this index writes out — or nothing
-    /// read for an empty one.
+    /// checkpoints, or nothing read for an empty one.
     ///
     /// # Errors
     ///
@@ -150,18 +149,44 @@ impl Lz4Index {
     /// checkpoint the index does not hold, an `out` of another length, or a
     /// window with no provider to read it through.
     pub fn read_window(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()> {
+        let provider = self.window_provider(checkpoint)?;
+        if self.window_len(checkpoint) != Some(out.len()) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "a window is read whole, into a buffer of its length",
+            ));
+        }
+        provider.map_or(Ok(()), |windows| windows.read_window(checkpoint, out))
+    }
+
+    /// Checkpoint `checkpoint`'s window in the form its provider keeps it,
+    /// compressed alone — what a cache saving this index writes out, and hands
+    /// back as a provider of its own — or no bytes for an empty one.
+    ///
+    /// # Errors
+    ///
+    /// The provider's, and [`std::io::ErrorKind::InvalidInput`] for a
+    /// checkpoint the index does not hold or a window with no provider to
+    /// read it through.
+    pub fn stored_window(&self, checkpoint: usize) -> std::io::Result<Vec<u8>> {
+        let provider = self.window_provider(checkpoint)?;
+        provider.map_or(Ok(Vec::new()), |windows| windows.stored_window(checkpoint))
+    }
+
+    /// The provider checkpoint `checkpoint`'s window is read through, `None`
+    /// for an empty window.
+    fn window_provider(
+        &self,
+        checkpoint: usize,
+    ) -> std::io::Result<Option<&Arc<dyn WindowProvider>>> {
         let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, why);
-        let len = self.window_len(checkpoint).ok_or_else(|| invalid("no such checkpoint"))?;
-        if out.len() != len {
-            return Err(invalid("a window is read whole, into a buffer of its length"));
+        match self.window_len(checkpoint) {
+            None => Err(invalid("no such checkpoint")),
+            Some(0) => Ok(None),
+            Some(_) => self.windows.as_ref().map(Some).ok_or_else(|| {
+                invalid("an lz4 checkpoint's window has no provider to be read through")
+            }),
         }
-        if len == 0 {
-            return Ok(());
-        }
-        let windows = self.windows.as_ref().ok_or_else(|| {
-            invalid("an lz4 checkpoint's window has no provider to be read through")
-        })?;
-        windows.read_window(checkpoint, out)
     }
 
     /// Unit `unit`, which the caller has counted.

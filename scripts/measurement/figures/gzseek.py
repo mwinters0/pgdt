@@ -169,7 +169,8 @@ def run_gzseek_spacing(session: Session) -> str:
     time less the `forward` shape's over the unit count, both of one binary in
     one sweep, an upper bound because it holds the first block's header a
     whole unit decode reads anyway; and **the window section**, every
-    checkpoint's window as the instrument counts it (`windows=`). Every unit
+    checkpoint's window as the instrument counts it (`windows=`), before a
+    cache compresses each. Every unit
     decoded whole, the `units` shape less `forward`, is the whole of a read at
     each spacing. What a unit's size moves that xz shares — residency, the
     block pool, the partition grain — is read off xz's figures, not here.

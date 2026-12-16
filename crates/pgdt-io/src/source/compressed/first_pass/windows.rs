@@ -1,5 +1,5 @@
 //! Where a first pass keeps its windows, whatever its codec: those it places
-//! in its spill file, and those of the index it resumed over through that
+//! in its window store, and those of the index it resumed over through that
 //! index's own provider.
 
 use std::path::Path;
@@ -8,16 +8,16 @@ use std::sync::Arc;
 use pgdt_core::Result;
 
 use super::super::WindowProvider;
-use super::{Spill, Spilling};
+use super::super::window::{Spilling, WindowStore};
 
-/// Every window the pass has placed, in its spill file, and before them
+/// Every window the pass has placed, in its store, and before them
 /// those of the index it was resumed over, read through that index's own
 /// provider: what a saved index's windows are read through.
 pub(crate) struct PassWindows {
-    /// The resumed index's provider, for the checkpoints before the spill's
+    /// The resumed index's provider, for the checkpoints before the store's
     /// base.
     earlier: Option<Arc<dyn WindowProvider>>,
-    spill: Spill,
+    store: WindowStore,
 }
 
 impl PassWindows {
@@ -35,12 +35,12 @@ impl PassWindows {
         dir: &Path,
         doing: &'static Spilling,
     ) -> PassWindows {
-        PassWindows { earlier, spill: Spill::after(base, dir, doing) }
+        PassWindows { earlier, store: WindowStore::after(base, dir, doing) }
     }
 
-    /// Checkpoint `checkpoint` was placed with `window` ([`Spill::place`]).
+    /// Checkpoint `checkpoint` was placed with `window` ([`WindowStore::place`]).
     pub(crate) fn place(&self, checkpoint: usize, window: &[u8]) -> Result<()> {
-        self.spill.place(checkpoint, window)
+        self.store.place(checkpoint, window)
     }
 
     /// The windows of a pass from the file's start, spilled into `file` as
@@ -52,19 +52,19 @@ impl PassWindows {
         dir: &Path,
         doing: &'static Spilling,
     ) -> PassWindows {
-        PassWindows { earlier: None, spill: Spill::spilling_into(file, dir, doing) }
+        PassWindows { earlier: None, store: WindowStore::spilling_into(file, dir, doing) }
     }
 }
 
 impl WindowProvider for PassWindows {
-    fn read_window(&self, checkpoint: usize, out: &mut [u8]) -> std::io::Result<()> {
-        if checkpoint < self.spill.base() {
+    fn stored_window(&self, checkpoint: usize) -> std::io::Result<Vec<u8>> {
+        if checkpoint < self.store.base() {
             let earlier = self
                 .earlier
                 .as_ref()
                 .ok_or_else(|| std::io::Error::other("a resumed index's window has no provider"))?;
-            return earlier.read_window(checkpoint, out);
+            return earlier.stored_window(checkpoint);
         }
-        self.spill.read(checkpoint, out)
+        self.store.stored(checkpoint)
     }
 }

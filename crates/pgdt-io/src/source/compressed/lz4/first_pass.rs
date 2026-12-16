@@ -19,7 +19,8 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Spilling, Started};
+use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
+use super::super::window::Spilling;
 use super::super::{CHECKPOINT_SPACING, INPUT_CHUNK};
 use super::{Lz4Index, lz4_error};
 

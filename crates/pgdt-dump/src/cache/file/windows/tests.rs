@@ -32,6 +32,12 @@ fn gzip_file() -> (tempfile::TempDir, PathBuf, Vec<u8>, GzipIndex) {
     (dir, path, plaintext, index)
 }
 
+/// Every checkpoint's window in its stored form, through whichever provider
+/// `index` carries.
+fn stored_of(index: &CompressionIndex) -> Vec<Vec<u8>> {
+    (0..index.window_count().unwrap()).map(|c| index.stored_window(c).unwrap()).collect()
+}
+
 /// Every checkpoint's window, read through whichever provider `index` carries.
 fn windows_of(index: &GzipIndex) -> Vec<Vec<u8>> {
     (0..index.checkpoint_count())
@@ -63,9 +69,14 @@ fn checksummed(encoded: &[u8]) -> Vec<u8> {
     [encoded, &crc32fast::hash(encoded).to_le_bytes()[..]].concat()
 }
 
-/// The window section a save writes for `windows`: each window, then its CRC-32.
-fn section(windows: &[Vec<u8>]) -> Vec<u8> {
-    windows.iter().flat_map(|window| checksummed(window)).collect()
+/// The window section a save writes for the windows `stored`: each as it is
+/// stored, then the table of their lengths and CRC-32s, checksummed itself.
+fn section(stored: &[Vec<u8>]) -> Vec<u8> {
+    let entry = |window: &Vec<u8>| {
+        [(window.len() as u32).to_le_bytes(), crc32fast::hash(window).to_le_bytes()].concat()
+    };
+    let table: Vec<u8> = stored.iter().flat_map(entry).collect();
+    [stored.concat(), checksummed(&table)].concat()
 }
 
 fn write(path: &Path, file: &CacheFile) {
@@ -81,11 +92,11 @@ fn write(path: &Path, file: &CacheFile) {
 }
 
 /// **A gzip cache is the encoded file and its CRC-32, then each checkpoint's
-/// window and its CRC-32 in checkpoint order**, read through the provider its
-/// index carried; it reads
+/// window as the index's provider stored it, in checkpoint order, then the
+/// table of them**; it reads
 /// back as the same index carrying a provider of its own, which reads each
-/// window back out of the section. A file cut inside the section, or run on
-/// past it, is unreadable — ours, so overwritable — never an index whose
+/// window back out of the section. A file cut inside the section, run on
+/// past it, or damaged in its table, is unreadable — ours, so overwritable — never an index whose
 /// windows are someone else's bytes.
 #[tokio::test]
 async fn a_gzip_cache_holds_each_window_after_the_encoded_file() {
@@ -93,16 +104,20 @@ async fn a_gzip_cache_holds_each_window_after_the_encoded_file() {
     let windows = windows_of(&index);
     assert!(windows.len() > 2, "{} checkpoints", windows.len());
     assert!(windows[0].is_empty() && windows[1..].iter().all(|w| !w.is_empty()));
+    let stored = stored_of(&CompressionIndex::Gzip(index.clone()));
+    assert!(stored[0].is_empty(), "an empty window is stored as nothing");
+    assert!(stored.concat().len() * 2 < windows.concat().len(), "the windows are compressed");
     let (file, _) = cache_of(&dump, CompressionIndex::Gzip(index.clone())).await;
     let path = dir.path().join("dump.sql.gz.pgdt");
     write(&path, &file);
 
     let bytes = std::fs::read(&path).unwrap();
     let header = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
+    let header_len = header.len();
     let encoded = bincode::serde::encode_to_vec(&file, bincode::config::standard()).unwrap();
     assert_eq!(
         bytes,
-        [header, checksummed(&encoded), section(&windows)].concat(),
+        [header, checksummed(&encoded), section(&stored)].concat(),
         "the saved bytes"
     );
 
@@ -113,9 +128,14 @@ async fn a_gzip_cache_holds_each_window_after_the_encoded_file() {
     assert_eq!(windows_of(back), windows, "each window read back out of the section");
     drop(read);
 
+    let mut table = bytes.clone();
+    *table.last_chunk_mut::<{ CRC_LEN + ENTRY_LEN }>().unwrap().first_mut().unwrap() ^= 1;
+    let cut_at = header_len + encoded.len() + CRC_LEN + 1;
     for (cut, damaged) in [
         ("cut inside the section", &bytes[..bytes.len() - 1]),
+        ("cut shorter than its table", &bytes[..cut_at]),
         ("run on past it", &[&bytes[..], b"x"].concat()[..]),
+        ("damaged in its table", &table[..]),
     ] {
         std::fs::write(&path, damaged).unwrap();
         assert!(
@@ -189,13 +209,15 @@ async fn a_failing_window_read_names_the_cache() {
 #[tokio::test]
 async fn a_damaged_window_refuses_the_cache() {
     let (dir, dump, plaintext, index) = gzip_file();
-    let windows = windows_of(&index);
-    let (file, _) = cache_of(&dump, CompressionIndex::Gzip(index)).await;
+    let index = CompressionIndex::Gzip(index);
+    let windows = stored_of(&index);
+    let (file, _) = cache_of(&dump, index).await;
     let path = dir.path().join("dump.sql.gz.pgdt");
     write(&path, &file);
     let mut bytes = std::fs::read(&path).unwrap();
     let last = windows.last().unwrap();
-    let at = bytes.len() - 4 - last.len() / 2;
+    let table = (windows.len() * ENTRY_LEN) + CRC_LEN;
+    let at = bytes.len() - table - last.len() / 2;
     bytes[at] ^= 0x01;
     std::fs::write(&path, &bytes).unwrap();
 
@@ -215,7 +237,7 @@ async fn a_damaged_window_refuses_the_cache() {
 }
 
 /// **An lz4 cache holds its windows as a gzip one does**: the encoded file,
-/// then each checkpoint's window in checkpoint order, read back as the same
+/// then each checkpoint's window in checkpoint order and their table, read back as the same
 /// index — its frames counted — carrying the section's provider, over which
 /// a source reads the whole plaintext; a section cut short is unreadable.
 #[tokio::test]
@@ -235,14 +257,8 @@ async fn an_lz4_cache_holds_each_window_after_the_encoded_file() {
     let index =
         CompressionIndex::Lz4(pgdt_io::internal::lz4_indexed_in_memory(&compressed, 4 * SPACING));
     let count = index.window_count().unwrap();
-    let windows: Vec<Vec<u8>> = (0..count)
-        .map(|c| {
-            let mut window = vec![0u8; index.window_len(c).unwrap()];
-            index.read_window(c, &mut window).unwrap();
-            window
-        })
-        .collect();
-    assert!(count > 2 && windows[1..].iter().all(|w| !w.is_empty()), "{count} checkpoints");
+    let stored = stored_of(&index);
+    assert!(count > 2 && stored[1..].iter().all(|w| !w.is_empty()), "{count} checkpoints");
     let (file, _) = cache_of(&dump, index.clone()).await;
     let path = dir.path().join("dump.sql.lz4.pgdt");
     write(&path, &file);
@@ -252,7 +268,7 @@ async fn an_lz4_cache_holds_each_window_after_the_encoded_file() {
     let encoded = bincode::serde::encode_to_vec(&file, bincode::config::standard()).unwrap();
     assert_eq!(
         bytes,
-        [header, checksummed(&encoded), section(&windows)].concat(),
+        [header, checksummed(&encoded), section(&stored)].concat(),
         "the saved bytes"
     );
 
@@ -288,14 +304,8 @@ async fn a_zstd_cache_holds_each_window_after_the_encoded_file() {
     let index =
         CompressionIndex::Zstd(pgdt_io::internal::zstd_indexed_in_memory(&compressed, 4 * SPACING));
     let count = index.window_count().unwrap();
-    let windows: Vec<Vec<u8>> = (0..count)
-        .map(|c| {
-            let mut window = vec![0u8; index.window_len(c).unwrap()];
-            index.read_window(c, &mut window).unwrap();
-            window
-        })
-        .collect();
-    assert!(count > 2 && windows[1..].iter().all(|w| !w.is_empty()), "{count} checkpoints");
+    let stored = stored_of(&index);
+    assert!(count > 2 && stored[1..].iter().all(|w| !w.is_empty()), "{count} checkpoints");
     let (file, _) = cache_of(&dump, index.clone()).await;
     let path = dir.path().join("dump.sql.zst.pgdt");
     write(&path, &file);
@@ -305,7 +315,7 @@ async fn a_zstd_cache_holds_each_window_after_the_encoded_file() {
     let encoded = bincode::serde::encode_to_vec(&file, bincode::config::standard()).unwrap();
     assert_eq!(
         bytes,
-        [header, checksummed(&encoded), section(&windows)].concat(),
+        [header, checksummed(&encoded), section(&stored)].concat(),
         "the saved bytes"
     );
 
@@ -367,7 +377,7 @@ async fn a_seekable_zstd_file_s_table_is_saved_as_its_windows() {
     write(&path, &file);
 
     let bytes = std::fs::read(&path).unwrap();
-    assert!(bytes.ends_with(&section(&windows)), "the entries after the encoded file");
+    assert!(bytes.ends_with(&section(&stored_of(&index))), "the entries after the encoded file");
     let Ok(Ok(read)) = read_cache_file(&path) else { panic!("the cache reads back") };
     let Some(back @ CompressionIndex::Zstd(zstd)) = &read.compression else {
         panic!("a zstd index")

@@ -40,8 +40,11 @@ async fn a_damaged_window_an_open_resumes_on_is_the_open_s_refusal() {
     opened.source.read_range(0, read).await.unwrap();
     let index = opened.source.compression_index().unwrap();
     let windows = index.window_count().unwrap();
-    let last = index.window_len(windows - 1).unwrap();
-    assert!(windows >= 2 && last > 0, "{windows} checkpoints, the last's window {last} bytes");
+    let last = index.stored_window(windows - 1).unwrap().len();
+    assert!(
+        windows >= 2 && last > 0,
+        "{windows} checkpoints, the last's window stored in {last} bytes"
+    );
     crate::cache::store::save(&path, opened.source.as_ref(), &pgdt_model::DumpIndex::default())
         .await
         .unwrap();
@@ -49,7 +52,7 @@ async fn a_damaged_window_an_open_resumes_on_is_the_open_s_refusal() {
     assert!(matches!(mode.open(&origin).await.unwrap().cache, Held::Loaded(_)), "as saved");
 
     let mut bytes = std::fs::read(&path).unwrap();
-    let at = bytes.len() - 4 - last / 2;
+    let at = bytes.len() - (windows * 8 + 4) - last / 2;
     bytes[at] ^= 0x01;
     std::fs::write(&path, &bytes).unwrap();
     let refused = mode.open(&origin).await.map(|_| ()).expect_err("a damaged window");
