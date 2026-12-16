@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **23 of the 42 figures below come from that sitting.** The other 19 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`6f0e0b11`), `frame-first-pass` (`e5d02cd8`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`baecdc87`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **22 of the 42 figures below come from that sitting.** The other 20 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`6f0e0b11`), `frame-first-pass` (`e5d02cd8`), `gzip-first-pass` (`055c8d27`), `gzip-resident` (`055c8d27`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`baecdc87`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -6773,7 +6773,7 @@ clock, and little of it is the cache's load: by hand, over a like file, a query
 whose statistics ruled out every row group took 0.018 s
 (`runs/p54.2-trial/query.log`). The rest is the units its rows lie in, decoded.
 
-## Per-block cache saving is quadratic in block count, and so is the map
+## Per-block cache saving is quadratic in block count
 
 <!-- figure: per-block-quadratic — reproduce with `cd scripts && uv run measure.py --figure per-block-quadratic` -->
 
@@ -6837,36 +6837,35 @@ is the shape a scan of a file twice as long should have. The save count is **6**
 at every size because the throttle is a ratio: it skips a save unless 20× the
 last save's own duration has elapsed ([`decisions.md`](decisions.md), "D62").
 
-**Both tables of this section were taken on a build that rebuilt the map whole
-wherever the throttle's gate opened**, where the tree's appends to it what each
-block closes (`forward::splice`, "D62"), so neither says what the tree costs and
-both are red until taken again. Under a cache that build's gate kept the rebuilds
-as few as the saves, which the table above holds; with the cache **disabled
-entirely** a save costs next to nothing, so the gate stood open at nearly every
-block and the map was O(blocks²):
+**The table above was taken on a build that rebuilt the map whole wherever the
+throttle's gate opened**, where the tree's appends to it what each block closes
+(`forward::splice`, "D62"), so it does not say what the tree costs and is red
+until a sweep takes it again. The table below is the tree's, with the cache
+**disabled entirely**, where a save costs next to nothing and that gate stands
+open at nearly every block:
 
 ```sh
 # maps to EOF (the table never matches) and never saves
 /pgdt query --source /dump.sql --table public.nosuchtable --cache none --jobs 1
 ```
 
-<!-- figure: map-only — reproduce with `cd scripts && uv run measure.py --figure map-only` -->
+<!-- figure: map-only — taken at `06f4f3ad` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure map-only` -->
 
 | blocks | 1000 | 2000 | 4000 |
 |---|---|---|---|
-| map only, no saving | 0.490 s | 2.43 s | 16.34 s |
+| map only, no saving | 0.037 s | 0.065 s | 0.122 s |
 
 Per-rep readings (s):
-- 1000 blocks: 0.490, 0.492, 0.477
-- 2000 blocks: 2.55, 2.43, 2.37
-- 4000 blocks: 16.34, 16.41, 16.29
+- 1000 blocks: 0.037, 0.034, 0.039
+- 2000 blocks: 0.065, 0.065, 0.073
+- 4000 blocks: 0.120, 0.122, 0.129
 
-Apparatus over every run in this table: CPU stall ≤0.23%, I/O stall ≤6.30%, machine ≤6% busy, steal ≤0.00%, busiest core ≥3.79 GHz, ≤66°C.
+Apparatus over every run in this table: CPU stall ≤0.39%, I/O stall ≤6.92%, machine ≤6% busy, steal ≤0.00%, busiest core ≥4.09 GHz, ≤49°C.
 
-**What it prices is that build's rebuild and not its bytes**: nine stamps read
-each doubling of blocks at roughly four times the time or more, at 4000 blocks
-between 16.34 and 19.68 s for a 2 MB file, whose `parse` under a cache, the
-table above's, takes 0.193 s.
+**Mapping goes as the block count**: each doubling of blocks takes under twice
+the time, 1.8× and then 1.9×. Rebuilt, it took five times and then nearly seven
+times as long a doubling: 0.490 s, 2.43 s and 16.34 s over the same block counts
+at `3a34f062`.
 
 Save counts come from `strace -f -e trace=open,openat` filtered to the cache
 path (a save opens once, the file it writes beside the cache and renames over

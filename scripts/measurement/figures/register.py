@@ -437,7 +437,7 @@ FIGURES: list[declaration.Figure] = [
     ),
     declaration.Figure(
         id="per-block-quadratic",
-        section="Per-block cache saving is quadratic in block count, and so is the map",
+        section="Per-block cache saving is quadratic in block count",
         stage="warm",
         depends=(*declaration.MAP_BUILD, *declaration.READ, *declaration.CACHE, *declaration.GEN_BLOCKS, *declaration.GEN_PERF),
         warm_inputs=tuple(name for name, _ in _QUADRATIC_ROWS),
@@ -491,7 +491,7 @@ FIGURES: list[declaration.Figure] = [
     ),
     declaration.Figure(
         id="map-only",
-        section="Per-block cache saving is quadratic in block count, and so is the map (map alone)",
+        section="Per-block cache saving is quadratic in block count (the map alone, which is not)",
         stage="warm",
         depends=(*declaration.MAP_BUILD, *declaration.READ, *declaration.QUERY_CLI, *declaration.GEN_BLOCKS),
         warm_inputs=("blocks1000", "blocks2000", "blocks4000"),
