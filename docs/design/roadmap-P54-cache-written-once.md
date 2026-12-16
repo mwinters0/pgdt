@@ -49,10 +49,21 @@ and both land on this format, while every compressed dump's parse gains by it al
   head inside it and ends the same way, the file holding one head after. A cache never finished stays its file and its
   journal, an archive only ever queried among them, nothing compacting a journal short of that. *Rejected*: the windows
   copied into one file at the end, the one long save left, and again by each save of a later run.
-- **One run writes a cache at a time**, by the kernel's lock on its file, which a killed run leaves none of: where
-  today each writes its own file and the last renamed wins, a `parse` that cannot take it is refused at its start,
+- **One process writes a cache at a time**, by the kernel's lock on its file, which a killed process leaves none of:
+  where today each writes its own file and the last renamed wins, a `parse` that cannot take it is refused at its start,
   naming the cache, a `query` or `sql` goes on, saves nothing and warns once, and a read that would write nothing
-  never asks.
+  never asks. The lock is for a second `pgdt` alone, a `query` run during a `parse`: no thread of ours is coordinated
+  by it, and, being advisory, it stops no other program. It belongs to the open file (`flock`'s kind), so a second open
+  of one cache in one process is met as another process's is. *Rejected*: a lock the process owns (`fcntl`'s POSIX
+  kind), which that second open passes and the closing of either drops; a lock in memory alone, which another process
+  never sees.
+- **Nothing is right only because the lock held.** A network filesystem may grant one that another host does not see,
+  so two processes writing one cache past it may cost frames dropped or a cache refused, by the CRC-32 of each window,
+  frame and head, and never a wrong row.
+- **Our own threads are coordinated in memory.** An open cache has one owner of its store's end and one of its
+  journal's, each moved under a lock in memory or by one thread the others hand to, whichever its slice finds simpler;
+  P52's readers append through them and never to a file of their own accord. A window is whole in the store before the
+  frame naming it is appended.
 - **A pair that does not match is refused, never replaced** ("D20"): a cache's file with no head inside and no journal
   beside it, or a journal naming another id, is an unusable cache, which `--overwrite-unusable-cache` starts cold over.
 - **The cache holds an index for each stream, in one table** in `pgdt-dump`'s `CacheFile`, where it held one: the
@@ -117,7 +128,8 @@ Held by tests:
   step of the last save.
 - Frames in any order, and a parse stopped and resumed any number of times, come to the head one parse straight
   through writes.
-- A second `parse` is refused and a second `query` saves nothing; a killed writer leaves no lock.
+- A second `parse` is refused and a second `query` saves nothing, the first writer another process or another open in
+  this one; a killed writer leaves no lock.
 - A pair that does not match, and a damaged window, are each refused.
 - A later run changing a finished cache leaves one file holding one head.
 - `KD244`: a compressed tar of several units is cut at its member's offsets.
@@ -144,7 +156,7 @@ Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing ru
 | 54.2 | The cache's figure, no reader changed: a finished cache's size over a `.gz`, a `.zst` and an `.lz4` dump, the bytes a parse writes to make it, and a repeat query over the `.zst` one, taken as the tree stands |
 | 54.3 | `KD5`: the map's frontier appended to, a closed span joining it with no rebuild; `per-block-quadratic` taken again with no cache |
 | 54.4 | A window stored compressed, with its own length: the window store in place of the spill, a cache's windows found through a table, the cache still written whole; what it costs a first pass and a resumed read, read |
-| 54.5 | One run writes a cache at a time: the lock, a second `parse` refused, a second query saving nothing, a filesystem refusing locks, and its invariant |
+| 54.5 | One process writes a cache at a time: the file's lock, a second `parse` refused, a second query saving nothing, a filesystem refusing locks, and its invariant |
 | 54.6 | The cache's file is the store: a window written once, the head beside it while a parse is unfinished and inside it once finished, one file; the table of indexes by stream; a pair that does not match refused; the last save's sync |
 | 54.7 | The journal: the head beside a cache appended in frames as spans close, in any order; its replay; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache |
 | 54.8 | The budget: a stream's windows a share of its stored bytes, `--checkpoint-budget`, the share an index records; its default set from 54.2's figure taken again at more than one share |
@@ -153,7 +165,7 @@ Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing ru
 Each makes the next one's mistakes visible. 54.1 needs the cache a later slice makes unreadable. 54.2 is read before
 anything it reads moves, so every later slice has its before. 54.3 reworks a tested path and reads nothing new, and
 gives 54.7 the closed span it writes. 54.4 is a new module and the windows' stored form, shipping a smaller cache
-alone; 54.5 lands the lock before 54.6 makes two writers of one store a hazard. 54.6 leaves the head written whole
-beside the cache and renamed, as a save writes it today, which 54.7 replaces with frames: the file's layout and the
-frames are two reviews. The format's version moves at 54.4, 54.6, 54.7 and 54.8, and not again for P50's rows. A
+alone; 54.5 lands the lock before 54.6 makes two processes writing one store a hazard. 54.6 leaves the head written
+whole beside the cache and renamed, as a save writes it today, which 54.7 replaces with frames: the file's layout and
+the frames are two reviews. The format's version moves at 54.4, 54.6, 54.7 and 54.8, and not again for P50's rows. A
 slice changing what a person meets, a second file, a refusal, a flag, corrects the manual in the same change.
