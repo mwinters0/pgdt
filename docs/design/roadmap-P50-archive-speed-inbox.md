@@ -26,8 +26,8 @@ Each run directory holds the `run.sh` that made its archive and parsed it, the `
 `compare.py` against the plain dump's `koji-order/info.json`; the custom one's exits 1 over any archive of the replica,
 the plain dump holding no `COPY` of `public.sessions`, which an archive lists empty.
 
-**Why P50 cares.** No other archive in hand is large enough to split. The tar with its cache is also what shows `KD244`,
-its second large table lying past the first, and what a save of its windows costs, neither needing a parse first.
+**Why P50 cares.** No other archive in hand is large enough to split. The tar with its cache also shows what a
+save of its windows costs, with no parse first.
 P54 moves the cache's format, which makes that cache unreadable, so what needs it is read before
 ([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), "Settled").
 

@@ -822,12 +822,6 @@ than reading as a phase nobody has sliced.
   writes neither. **(c) unowned**; promoted by a user with such a directory.
   Detail: `crates/pgdt-io/src/source/compressed/deflate/stream.rs`.
 
-- **KD244** — a table in a tar compressed whole is cut among readers at the
-  wrong places once the file's index is complete, the compressed file's
-  boundaries being taken for the member's: one lying further into the tar than
-  it is long is read by one reader whatever `--jobs` says. Its rows are right.
-  **(b) owned by P54**, its slice 54.1. Detail: `crates/pgdt-io/src/source/tar/member.rs`.
-
 - **KD246** — a `parse` meeting an entry of a custom archive whose chunk
   lengths are damaged takes the file to end there, and a table after it that
   an earlier `query` read is then refused as cut short, though it reads.

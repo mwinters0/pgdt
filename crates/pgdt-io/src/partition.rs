@@ -178,6 +178,16 @@ impl Partitioning {
         Self::at(Vec::new(), partition_bytes)
     }
 
+    /// This advice, asked of a range of a file, for what reads a stretch of it
+    /// beginning `origin` bytes in: each offset counted from there, and
+    /// nothing else of it moved. The range asked of began no earlier.
+    pub(crate) fn counted_from(mut self, origin: u64) -> Self {
+        if let PartitionBoundaries::At(offsets) = &mut self.boundaries {
+            offsets.iter_mut().for_each(|offset| *offset -= origin);
+        }
+        self
+    }
+
     /// State that **one reader is to read all a plan reads of this range**,
     /// the pieces of it that plan keeps included, each reader more making the
     /// source decode what lies before its first piece again

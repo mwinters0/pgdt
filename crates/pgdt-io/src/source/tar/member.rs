@@ -18,7 +18,7 @@ use super::super::{
     BlockingRead, ByteRangeSource, CompressionIndex, DirectoryFiles, Extent, Recommendation,
     RemoteIdentity, WaitPolicy,
 };
-use super::{Hop, Member};
+use super::{Hop, Member, TAR_BLOCK};
 use crate::ledger::RunFloor;
 use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
@@ -48,6 +48,19 @@ struct Found {
 impl Found {
     fn cut(&self) -> Error {
         Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(&self.name)))
+    }
+
+    /// **Where in the file the member's data starts**: where the hop found it,
+    /// or, asked ahead of any read as a query's plan asks, past the first
+    /// header the hop would read, the member's own in every tar `pg_dump`
+    /// writes (`docs/design/postgres-invariants.md`, I119). In a tar somebody
+    /// made with another member ahead of it, a plan's cuts of a compressed file
+    /// fall inside its units, where each row is still one reader's.
+    fn data(&self) -> u64 {
+        match self.member.get() {
+            Some(member) => member.data,
+            None => Hop::from(self.start, &self.name).next() + TAR_BLOCK as u64,
+        }
     }
 
     /// `read`, what the file holds of the `want` bytes asked of it.
@@ -178,21 +191,11 @@ impl ByteRangeSource for MemberSource {
         None
     }
 
-    /// The file's, over the member's bytes where its header has been read, as
-    /// [`Self::extent`] reads it: a plan asks that first.
-    ///
-    /// Deficiency register: `deficiency: KD244` — the range is put in the file's
-    /// offsets and the boundaries answered are left there, where the caller cuts
-    /// in the member's. A plain file answers none, and a compressed one whose
-    /// index is complete answers its units' starts: so a member lying further
-    /// into the file than it is long is cut nowhere, one reader reading it, and
-    /// any other is cut off its units' starts and not at all in as many bytes
-    /// from its own as lie ahead of it. No row is read twice or left out.
-    /// **(b) owned by P54**; closing it means the boundaries moved back by the
-    /// same offset, and a test over a compressed tar of several units.
+    /// The file's over the member's bytes, its offsets the member's own
+    /// (`Found::data`): a compressed file's are its units' starts.
     fn partitions(&self, range: Range<u64>) -> Partitioning {
-        let data = self.found.member.get().map_or(0, |member| member.data);
-        self.file.partitions(range.start + data..range.end + data)
+        let data = self.found.data();
+        self.file.partitions(range.start + data..range.end + data).counted_from(data)
     }
 
     fn block_decode_bytes(&self) -> Option<u64> {

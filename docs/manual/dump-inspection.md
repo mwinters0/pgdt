@@ -520,8 +520,8 @@ from its start, whatever `--jobs` says, and nothing is kept of where a later rea
 could begin, so each query of a large table decompresses it again as far as it
 needs. `parse` reads one table at a time. An interrupted one keeps every table it
 finished and reads the one it was in again. An uncompressed table's `COPY` data in a
-directory or a tar is read as a plain dump's is, by as many readers; a tar compressed
-whole may get fewer.
+directory or a tar is read as a plain dump's is, by as many readers, and in a tar
+compressed whole by as many as a plain dump compressed the same way.
 
 **Each table of a directory archive is a file of its own**, read by the name it is found
 under, as `pg_restore` reads it: one compressed by `pg_dump` or by hand — `gzip

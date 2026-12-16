@@ -7241,7 +7241,8 @@ the koji replica's tar, and read in the source at every other major.
 16.15, whose `4390.dat` states its 13,309,853,973 bytes as `80 00 00 00 00 00 00 03 19 54 41 15`.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D314", a member found by its header and
-its size, and a tar ending in its zeros taken for one whose large objects are whole.
+its size, an entry's taken to be the next one where a query's plan cuts it, and a tar ending in its zeros taken for one
+whose large objects are whole.
 
 **Re-verify.**
 

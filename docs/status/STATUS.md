@@ -91,7 +91,7 @@ A cache each byte of which is written once
 ([`../design/roadmap-P54-cache-written-once.md`](../design/roadmap-P54-cache-written-once.md)). Its second slice is
 evidence, and 54.3 reworks tested code and reads nothing new.
 
-- [ ] **54.1** `KD244`: a compressed tar's member cut at its own offsets, held by a tar of several units and read over koji's tar through its cache, before the format moves
+- [x] **54.1** `KD244`: a compressed tar's member cut at its own offsets, held by a tar of several units and read over koji's tar through its cache, before the format moves ([notes](roadmap-P54.1-tar-member-cuts-notes.md))
 - [ ] **54.2** The cache's figure, no reader changed: a finished cache's size over a `.gz`, a `.zst` and an `.lz4` dump, the bytes a parse writes to make it, and a repeat query over the `.zst` one, taken as the tree stands
 - [ ] **54.3** `KD5`: the map's frontier appended to, a closed span joining it with no rebuild; `per-block-quadratic` taken again with no cache
 - [ ] **54.4** A window stored compressed, with its own length: the window store in place of the spill, a cache's windows found through a table, the cache still written whole; what it costs a first pass and a resumed read, read

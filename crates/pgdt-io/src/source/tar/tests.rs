@@ -3,7 +3,8 @@
 //! method of the trait.
 
 use super::*;
-use crate::test_support::source_of;
+use crate::source::CompressedFileSource;
+use crate::test_support::{gzip_test_payload, seek_table_of, source_of, xz_compress};
 use crate::{Extent, PartitionBoundaries, Recommendation};
 
 /// A ustar header for the member `name` of `size` bytes, its size written by
@@ -168,6 +169,45 @@ async fn a_member_reads_its_own_bytes() {
     assert_eq!(&blocking[..], b"1\ton");
     let past = member.blocking_read().unwrap().read_at_most(2, 64);
     assert!(matches!(past, Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(_)))));
+}
+
+/// **A member of a compressed tar is cut at its file's units' starts, counted
+/// from its own first byte**: one lying further into the tar than it is long,
+/// and over any range of it, asked ahead of any read, as a query's plan asks,
+/// as after its header is read. A member somebody put ahead of it moves what
+/// is asked ahead of a read off those starts, and inside the range still.
+#[tokio::test]
+async fn a_member_of_a_compressed_tar_is_cut_at_its_own_offsets() {
+    let ahead = gzip_test_payload();
+    let rows = &ahead[..ahead.len() / 4];
+    for passed in [None, Some(("README", &ahead[..700]))] {
+        let listed = [("toc.dat", &b"contents"[..]), ("6.dat", &ahead)];
+        let members: Vec<_> = listed.into_iter().chain(passed).chain([("7.dat", rows)]).collect();
+        let compressed = xz_compress(&tar(&members), &["--block-size=4096"]);
+        let file = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
+        let units: Vec<u64> =
+            seek_table_of(file.as_ref()).block_ranges().map(|unit| unit.start).collect();
+        let start = 1024 + 512 + ahead.len() as u64;
+        let member = MemberSource::new(file, start, named(7, true));
+        let cuts = |range: std::ops::Range<u64>| match member.partitions(range).boundaries() {
+            PartitionBoundaries::At(cuts) => cuts.clone(),
+            PartitionBoundaries::Anywhere => panic!("a compressed file is cut at its units"),
+        };
+        let size = rows.len() as u64;
+        let planned = cuts(0..size);
+        assert_eq!(member.data_end(), None, "a plan reads nothing");
+        assert_eq!(member.extent().await.unwrap(), Extent::Exact(size));
+        let data = member.data_end().unwrap() - size;
+        assert!(data > size && !data.is_multiple_of(4096), "{data}");
+        for range in [0..size, 5000..size - 5000, 1..2] {
+            let inside = |unit: &u64| *unit > data + range.start && *unit < data + range.end;
+            let own = units.iter().filter(|unit| inside(unit)).map(|unit| unit - data);
+            assert_eq!(cuts(range.clone()), own.collect::<Vec<_>>(), "{range:?}");
+        }
+        assert!(cuts(0..size).len() > 10, "{size} bytes of rows");
+        assert_eq!(planned == cuts(0..size), passed.is_none());
+        assert!(planned.len() > 10 && planned.iter().all(|cut| (1..size).contains(cut)));
+    }
 }
 
 /// **No method of the trait is left to its default here**, each answered by
