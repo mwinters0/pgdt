@@ -188,8 +188,8 @@ impl ByteRangeSource for MemberSource {
     /// into the file than it is long is cut nowhere, one reader reading it, and
     /// any other is cut off its units' starts and not at all in as many bytes
     /// from its own as lie ahead of it. No row is read twice or left out.
-    /// **(c) unowned**; closing it means the boundaries moved back by the same
-    /// offset, and a test over a compressed tar of several units.
+    /// **(b) owned by P54**; closing it means the boundaries moved back by the
+    /// same offset, and a test over a compressed tar of several units.
     fn partitions(&self, range: Range<u64>) -> Partitioning {
         let data = self.found.member.get().map_or(0, |member| member.data);
         self.file.partitions(range.start + data..range.end + data)

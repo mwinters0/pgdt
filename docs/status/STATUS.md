@@ -85,10 +85,24 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P54 progress
+
+A cache each byte of which is written once
+([`../design/roadmap-P54-cache-written-once.md`](../design/roadmap-P54-cache-written-once.md)). Its second slice is
+evidence, and 54.3 reworks tested code and reads nothing new.
+
+- [ ] **54.1** `KD244`: a compressed tar's member cut at its own offsets, held by a tar of several units and read over koji's tar through its cache, before the format moves
+- [ ] **54.2** The cache's figure, no reader changed: a finished cache's size over a `.gz`, a `.zst` and an `.lz4` dump, the bytes a parse writes to make it, and a repeat query over the `.zst` one, taken as the tree stands
+- [ ] **54.3** `KD5`: the map's frontier appended to, a closed span joining it with no rebuild; `per-block-quadratic` taken again with no cache
+- [ ] **54.4** A window stored compressed, with its own length: the window store in place of the spill, a cache's windows found through a table, the cache still written whole; what it costs a first pass and a resumed read, read
+- [ ] **54.5** One run writes a cache at a time: the lock, a second `parse` refused, a second query saving nothing, a filesystem refusing locks, and its invariant
+- [ ] **54.6** The cache's file is the store: a window written once, the head beside it while a parse is unfinished and inside it once finished, one file; the table of indexes by stream; a pair that does not match refused; the last save's sync
+- [ ] **54.7** The journal: the head beside a cache appended in frames as spans close, in any order; its replay; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache
+- [ ] **54.8** The budget: a stream's windows a share of its stored bytes, `--checkpoint-budget`, the share an index records; its default set from 54.2's figure taken again at more than one share
+- [ ] **54.9** koji's tar parsed again by hand: its cache's size, no save a person waits on, one file at its end
+
 ## Not started
 
-- **No phase is current**: P50 is next in the roadmap table's order, grilled
-  before it is specified.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
@@ -101,7 +115,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Fifteen phases remain sketched — P50, P49, P32, P34, P37, P22,
+  Eighteen phases remain sketched — P50, P51, P52, P53, P49, P32, P34, P37, P22,
   P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it

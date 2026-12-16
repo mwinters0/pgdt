@@ -1,0 +1,91 @@
+# P51 inbox — facts filed for its grilling
+
+Evidence found in earlier phases that P51 (a first parse shared among readers) will need.
+**This is a queue, not a document**: when P51 is grilled, walk every entry, fold
+it into the spec or discard it as stale, and delete this file. See
+`docs/process.md`, "Inboxes: facts filed by destination".
+
+Each entry says what the fact is, why *this* phase cares, and where it came
+from — go re-check the origin rather than trusting an entry that has aged.
+
+---
+
+## Only gzip's framing is inflated ahead, or persisted
+
+**Fact.** `pgdt-gzip-seek`'s serial pass and unit decode read a zlib stream
+([`decisions.md`](decisions.md), "D305"); `Parallel::resume` refuses its index, and
+`Parallel::new` reads gzip. What ties the parallel pass to a member: a speculation looks for
+a BGZF chain and a member's magic (`speculate/members.rs`, `find.rs`), reads an
+eight-byte trailer and goes on to another member (`speculate.rs`), and its decoder takes
+a symbol only with 64 bits held from its first (`native/inflate.rs`, `SYMBOL_LOOKAHEAD`), where a
+zlib trailer holds 32, so a speculation reaching a stream's end is refused; a decode's
+trailer event, and what compares it, hold a CRC-32 and a length (`chunk.rs`, `parallel.rs`).
+The serial pass meets none of these: its walk of a static block needs no bits past a
+symbol. `GzipIndex`'s persisted parts state no framing and no Adler-32
+(`deflate/checkpoints.rs`).
+
+**Why P51 cares.** A gzip entry's first pass inflating ahead needs each of these taught
+zlib's framing, and a saved index of one needs both fields, the units' Adler-32 being what a
+resumed pass compares the trailer by.
+
+**Origin.** The zlib framing's landing, 2026-12-13
+([`decisions.md`](decisions.md), "D305").
+
+---
+
+## A first parse of one stream is bounded by its rows' statistics, on one thread
+
+**Fact.** Until a compressed stream's first decode meets its end, its length is unknown and one reader scans it and
+gathers its statistics (`crates/pgdt-mapping/src/interior.rs`, `arranged`; `first_pass.rs`, "One partition until the
+end"), an entry of an archive and a plain dump through gzip, zstd or lz4 alike. At the default level that thread is
+the floor, the decode beside it the lesser part. koji's gzip archive spends four fifths of its parse in
+`buildroot_listing`, and read at the metadata level that entry goes by some ten times faster. `control_gz.gz`
+at 12 jobs is inflated ahead and gains under a third of its default parse, where `control.sql` at 12 jobs gains seven
+eighths of its own. Probes by hand, no figure: `runs/p50-grill-probe/` (`results.txt`, two reps a leg;
+`koji-meta.rate`, the archive's bytes read by second) beside `runs/koji-custom-20261213-1530/full/progress`.
+
+**Why P51 cares.** On koji neither entries read beside one another nor a gzip entry inflated ahead moves much: the
+first is held by its longest entry, the second by the scan. What does is the decoded text of one stream handed to
+several scanning readers, which is every compressed dump's gain and not an archive's alone.
+
+**Origin.** P50's grilling, 2026-12-16.
+
+---
+
+## What a text's crossing to another cache domain costs, against what its rows do
+
+**Fact.** A 1 MiB chunk written by a thread in one L3 domain and searched for its line ends by one in another costs the
+search about four times what it does within the domain over lines of 240 bytes, 0.09 ns a byte more, and next to nothing
+more over lines of 20 bytes (`runs/p50-grill-probe/crossing.c`, `crossing.txt`, three reps a leg, pinned; no figure).
+Against that, a default parse of `control` spends about 1.5 ns a byte on a plain dump's rows, and koji's
+`buildroot_listing` about 20. The metadata level's whole scan is about 0.1.
+
+Three settled decisions bear on it. D281 has one thread read and scan a chunk. D126 keeps a first pass's frontier on one
+thread, which a decode handed from reader to reader would undo. D295 refused a thread decoding ahead of the scan, on a
+sitting whose every leg stated `--statistics-level metadata` (`scripts/measurement/shapes.py`, `FRAME_PASS`), where the
+scan is nearly nothing; its `Reopens` names "a scan made dearer", and the default level's is.
+
+**Why P51 cares.** At the data level a crossing costs some 6% of the rows' own work at `control`'s shape, less at
+koji's, and is paid by the readers, who are many, not by the decode, which is one. At the metadata level it costs about
+what the whole scan does. Four workers fill no one domain of the reference machine, three cores each. A gzip task
+ahead of the frontier has the text of its chunk on its own thread already, and could scan it there with no crossing,
+where today the frontier copies it out.
+
+**Origin.** P50's grilling, 2026-12-16.
+
+---
+
+## A read stopped inside an entry begins it again on one reader
+
+**Fact.** An entry's index is saved only when a read of the entry finishes
+([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"), so a parse stopped inside one reads
+it again from its first byte, by one reader. A plain compressed file's stopped first pass does keep its index as far as
+it got, its scan resuming at a later block's start and its frontier at the last checkpoint
+(`crates/pgdt-mapping/src/forward.rs`, `first_pass.rs`), but reads what lies behind the frontier by one reader too
+("One partition until the end"). No reader takes an indexed part by several readers and the rest by a first pass.
+
+**Why P51 cares.** It gives a first read several readers. A reader of an indexed part and an unindexed rest is what
+would make a partial index of an entry worth saving, and koji's `buildroot_listing`, two hours of one reader, is where
+a stopped parse loses most.
+
+**Origin.** P50's grilling, 2026-12-16, the maintainer agreeing an entry's partial index is not P50's.

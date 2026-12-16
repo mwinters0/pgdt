@@ -61,10 +61,10 @@ pub(crate) use self::save::SaveThrottle;
 /// throttle's gate seldom closes, which is every `--cache none` scan, a
 /// no-op save closing it only for blocks that end within
 /// `forward::save`'s `SAVE_THROTTLE_K` times its own measured duration
-/// (`measurements.md`, `per-block-quadratic`). **(c) unowned**; promoted by a
-/// dump of thousands of blocks scanned that way. Closing it means an
-/// appendable frontier here rather than a rebuild; a floor under the throttle
-/// was refused, since it makes the cache's rate govern the map's cost.
+/// (`measurements.md`, `per-block-quadratic`). **(b) owned by P54**. Closing
+/// it means an appendable frontier here rather than a rebuild; a floor under
+/// the throttle was refused, since it makes the cache's rate govern the map's
+/// cost.
 pub fn splice(
     prefix: &[Span],
     mut built: Vec<Span>,

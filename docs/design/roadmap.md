@@ -16,8 +16,12 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P50 — archives read at speed | Sketched; not grilled | this file, below; [inbox](roadmap-P50-archive-speed-inbox.md) — its direction settled with the maintainer |
-| P49 — PostgreSQL 19 | Sketched; not grilled | this file, below |
+| P54 — a cache written once | **Current** | [roadmap-P54-cache-written-once.md](roadmap-P54-cache-written-once.md); [`STATUS.md`](../status/STATUS.md), "P54 progress" |
+| P50 — an archive's large entries read again by index | Sketched; grilled in part, the rest after P54 | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
+| P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
+| P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
+| P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
+| P49 — PostgreSQL 19 | Sketched; not grilled | this file, below — after every dump format and codec is at production level, by the maintainer's order |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
 | P37 — Parquet export as a Parquet-native writer leaves it | Sketched; not grilled | this file, below; [inbox](roadmap-P37-parquet-export-inbox.md) — the maintainer sets its order |
@@ -51,7 +55,7 @@ The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
 centering"). In git, a notes doc and the out-of-band ledger are under
-`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P50`** — nothing at or below it
+`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P54`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -747,36 +751,54 @@ and "I/O, memory and parallelism").
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
 
-## P50 — Archives read at speed
+## P54 — A cache written once
 
-**Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+Specified: [`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md).
 
-Custom, directory and tar, each read correctly by one model ([`decisions.md`](decisions.md), "D298" to
-"D316"), made fast, and read wherever a dump is. Its direction was settled with the maintainer as the
-formats were split between phases; its own grilling settles what those
-readers change of it, and its slices. No major's `pg_dumpall` writes an
-archive, v19's included, so no phase owes a reader of a cluster's.
+**Every byte of a cache is written once**: a checkpoint's window compressed and appended as it is placed, what a pass
+learns appended in frames beside it, and a finished `parse` leaving one file. Split from P50 at its grilling and ahead
+of it: a cache holding an index for each entry is this one, and every compressed dump's parse gains by it alone.
 
-- **A large entry is split across readers** by a checkpoint index of its own,
-  saved in the cache, whose format holds one index today, and a gzip entry's
-  first pass inflates ahead of its frontier (D117, D120). An interrupted parse
-  keeps the index of the entry it was inside.
-- **A run spreads its readers across entries under one allowance**, work handed
-  out in file order, each entry saved as it closes. The archive holds the one
-  budget and its pools, an entry or a directory's file owning neither.
-  Unstated, a compressed archive recommends a count and an uncompressed one a
-  probed ceiling (D2). Where offsets are unset, the walk runs ahead of the
-  readers. *Rejected*: one entry at a time, under which a zstd or lz4 archive's
-  first parse is one core's (D295).
-- **An archive over HTTP, and one of compressed entries inside a whole-file
-  compression**, are held to the same answers, the archive layer reading its file
-  through `ByteRangeSource`. The second, `pg_dump -Fc | gzip`, holds two decoders a
-  reader; one of uncompressed entries is read ("D316"). A figure is owed for a local
-  unwrapped archive alone.
-- **What must pass**: a gzip archive of one large table parses first no slower
-  than its `.gz` twin, past the figure's noise and 3%; a zstd archive of many
-  tables gains from one worker to four, twenty-four no worse a worker; resident
-  stays inside the charge with thousands of entries; a plain dump pays nothing.
+## P50 — An archive's large entries read again by index
+
+Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest once P54 wraps.
+**Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — drained as it is grilled.
+
+An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four
+phases, each shipping alone, on the cache P54 redraws: P50 a read of an entry already read, P51 the first read of one
+stream, P52 a run over many entries, P53 an archive over HTTP or compressed twice.
+
+## P51 — A first parse shared among readers
+
+**Inbox:** [`roadmap-P51-first-parse-inbox.md`](roadmap-P51-first-parse-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+
+**The first read of one compressed stream, an archive's entry or a plain dump through gzip, zstd or lz4, is scanned by
+several readers** while one decode goes forward, folded in file order as a plain block's pieces are ("D52"), and a gzip
+entry's decode runs ahead of its frontier as a gzip file's does ("D117", "D120"). The statistics gathered of the rows
+are the floor, not the inflate. **It undoes nothing D281 and D126 settled**: a stream's text is shared only where its
+rows are gathered, it crosses threads once at most, the decode's state stays on one, and the metadata level, whose scan
+a crossing about doubles, keeps its one reader. **A prototype is measured first**, against today's one reader at
+both levels, before the design is fixed: a gzip task ahead scanning the chunk it inflated is tried first, crossing
+nothing. D295 reopens at the data level, the sitting under it having read the metadata one. *Must pass*: a gzip archive of one large table parses first no slower than its `.gz` twin, past the
+figure's noise and 3%; the metadata level's first passes no slower than they were; a plain dump pays nothing.
+
+## P52 — An archive's entries read beside one another
+
+**Inbox:** [`roadmap-P52-entries-abreast-inbox.md`](roadmap-P52-entries-abreast-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+
+**A run spreads its readers across entries under one allowance**, work handed out in file order, each entry saved as it
+closes. Unstated, a compressed archive recommends a count and an uncompressed one a probed ceiling ("D2"). Where offsets
+are unset, the walk runs ahead of the readers. *Rejected*: one entry at a time, under which a zstd or lz4 archive's
+first parse is one core's decode ("D295"). *Must pass*: a zstd archive of many tables gains from one worker to four,
+twenty-four no worse a worker; resident stays inside the charge with thousands of entries; a plain dump pays nothing.
+
+## P53 — An archive read wherever a dump is
+
+**Inbox:** [`roadmap-P53-archive-reach-inbox.md`](roadmap-P53-archive-reach-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+
+**An archive over HTTP, and one of compressed entries inside a whole-file compression**, held to the answers of a local
+one, the archive layer reading its file through `ByteRangeSource`. The second, `pg_dump -Fc | gzip`, holds two decoders
+a reader; one of uncompressed entries is read ("D316"). No figure is owed: a local unwrapped archive alone has one.
 
 ## P49 — PostgreSQL 19
 

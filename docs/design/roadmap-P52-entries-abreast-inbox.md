@@ -1,0 +1,111 @@
+# P52 inbox — facts filed for its grilling
+
+Evidence found in earlier phases that P52 (entries read beside one another) will need.
+**This is a queue, not a document**: when P52 is grilled, walk every entry, fold
+it into the spec or discard it as stale, and delete this file. See
+`docs/process.md`, "Inboxes: facts filed by destination".
+
+Each entry says what the fact is, why *this* phase cares, and where it came
+from — go re-check the origin rather than trusting an entry that has aged.
+
+---
+
+## Every source sizes itself as the run's only source
+
+**Fact.** `DecodeBudget` apportions the whole stated budget to its own pools
+(`source/compressed/blocks.rs`), and an entry's source sets its own pool to that whole budget
+(`source/entry.rs`, `hint_parallelism`). A query's plan holds one source for each block it reads, an
+entry's its own, and announces the one parallelism to every one of them
+(`crates/pgdt-query/src/stream/replay/partition.rs`, `BlockSources`). A gzip first pass runs ahead the
+tasks the allowance affords at a task's charge, less the frontier's one (`first_pass.rs`,
+`ahead_tasks`). An unstated worker count is asked of the file alone (`ArrangementRequest::of`), an
+entry's source answering one.
+
+**Why P52 cares.** N entries, or a directory's N files, opened as N sources make N claims on
+`--memory`; this phase decides who apportions it. The aggregate is inferred from the per-source
+sites, not observed.
+
+**Origin.** An architecture review at `ec20c8fd`, 2026-11-20, read against the code again at P50's grilling,
+2026-12-16. *Contingent on* `crates/pgdt-io/src/source/compressed/blocks.rs` and `source/entry.rs`.
+
+---
+
+## One table is over half of koji's archive
+
+**Fact.** Of the data in a gzip archive of the koji replica, `buildroot_listing` is 55.9% and `task` 33.2%, the next
+table 2.2%. Of the plain dump's text the same two are 45% and 49%, so `task`, the smaller entry, decodes to the more
+(`runs/koji-custom-20261213-1530/full/compare.txt`).
+
+**Why P52 cares.** A reader an entry stops scaling near two on such an archive, which is why a large entry is split as
+well as entries spread. Stored and decoded sizes rank the two differently, so a schedule by either is
+wrong about the other.
+
+**Origin.** The koji archive's check by hand, 2026-12-13.
+
+---
+
+## A held statement's draws each count an entry's shared name
+
+**Fact.** A position in an entry holds its name by a shared count, so each one a draw
+makes for the ledger is an atomic count (`crates/pgdt-dump/src/scan/chunked.rs`,
+`draw_here`; `Holder::begin`). An `INSERT` statement held past its chunk is joined and
+drawn for a line at a time (D157), so there that is paid a line, where a `COPY` block
+pays it a chunk.
+
+**Why P52 cares.** An `--inserts` archive's entries read beside one another count on one
+name an entry, from every thread reading a piece of it. No count of it exists: a plain
+dump's positions hold no name.
+
+**Origin.** Pricing a block's own source, 2026-12-13: over a plain dump the test for an entry alone is a
+rise of the metadata level over held statements, accepted (`runs/callgrind-41.3-20261213/`).
+
+---
+
+## A stated `--jobs` bills each worker an entry's decode a parse never runs
+
+**Fact.** The file's source of a compressed archive recommends one worker and charges each a
+decode (`crates/pgdt-io/src/source/local.rs`, `default_workers`, `default_worker_memory`). A
+stated count is carved as stated, though a mapping pass reads one entry at a time, so its
+pieces' chunks are cut for decodes that do not run, and a query's batch span is
+narrowed for readers its one sub-stream an entry never seats. lz4's is charged at its legacy maximum
+("D285"), zstd's at the first entry's window.
+
+**Why P52 cares.** Once entries are read beside one another the charge a worker is right and
+the recommendation wrong; which entry sizes it, where their windows differ, is this phase's.
+
+**Origin.** The compressed entries' landing, 2026-12-13
+([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
+
+---
+
+## One compressed file makes a directory's unstated `--jobs` one reader
+
+**Fact.** The count recommended is the archive's, and one entry of rows being compressed
+makes it one (`crates/pgdt-io/src/source/local.rs`, `default_workers`), so the uncompressed
+files of a directory somebody compressed in part are read by one reader too, until
+`--jobs` is stated ([`decisions.md`](decisions.md), "D311"): a plain block's count is
+an archive's none of whose files of rows is compressed.
+
+**Why P52 cares.** Its unstated counts are by archive, a compressed one a count and an
+uncompressed one a probed ceiling; a directory holding both is neither.
+
+**Origin.** The review of what an archive is charged to decode, 2026-12-14. *Contingent on* that file.
+
+---
+
+## An archive stating no place hands out its entries one at a time
+
+**Fact.** Where no place is stated, an entry's start is the end of the one before it, so a
+parse of a custom archive learns it by reading that one to its end, and a query by walking each ahead of its own
+([`decisions.md`](decisions.md), "D307"; `crates/pgdt-mapping/src/backfill/places.rs`). A walk
+passes a chunk over only past what one 64 KiB read holds
+(`crates/pgdt-io/src/source/entry/walk.rs`, `FRAMED_READ`), so over chunks of 4 KiB or a row
+(I111) it reads the whole file, and one read is in flight at a time. A tar's walk reads
+headers alone, each entry's end known once its header is, but decodes what lies between them
+under a whole-file compression. Its speed is unmeasured.
+
+**Why P52 cares.** Entries read beside one another need their places ahead of the readers: a
+walk running before them is a second reading of the file where the chunks are short, and all
+but free where they are v19's. Such an archive may have to stay one reader's.
+
+**Origin.** The unplaced archives' landing, 2026-12-13. *Contingent on* both files.

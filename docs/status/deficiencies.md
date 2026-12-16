@@ -73,8 +73,8 @@ than reading as a phase nobody has sliced.
 - **KD5** — a map rebuild is still a whole-list clone, so mapping is O(blocks²)
   wherever the save throttle's gate seldom closes — which is every
   `--cache none` scan, since a no-op save leaves next to nothing to amortize.
-  **(c) unowned**; promoted by a dump with thousands of blocks
-  scanned under `--cache none`. Detail: `crates/pgdt-mapping/src/forward.rs`.
+  **(b) owned by P54**, whose slice 54.3 appends to the map's frontier.
+  Detail: `crates/pgdt-mapping/src/forward.rs`.
 
 - **KD6** — a conflicting table past a query's stopping point is never seen, so
   `Error::AmbiguousTable` is not raised for it and the query returns the
@@ -826,8 +826,7 @@ than reading as a phase nobody has sliced.
   wrong places once the file's index is complete, the compressed file's
   boundaries being taken for the member's: one lying further into the tar than
   it is long is read by one reader whatever `--jobs` says. Its rows are right.
-  **(c) unowned**; promoted by the next change to a tar's reads, or by a user
-  querying one. Detail: `crates/pgdt-io/src/source/tar/member.rs`.
+  **(b) owned by P54**, its slice 54.1. Detail: `crates/pgdt-io/src/source/tar/member.rs`.
 
 - **KD246** — a `parse` meeting an entry of a custom archive whose chunk
   lengths are damaged takes the file to end there, and a table after it that
