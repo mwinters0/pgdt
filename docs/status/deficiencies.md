@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD246 -->
+rather than being deleted. <!-- deficiency-watermark: KD247 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -832,11 +832,18 @@ than reading as a phase nobody has sliced.
 - **KD245** — a presigned URL's signature is kept with the rest of the URL: in
   the cache of the dump it fetched, in what `pgdt info --json` prints of it and
   in each message naming the source; and the same object signed again is
-  warned of as fetched from elsewhere. **(c) unowned**; promoted by a user
-  sharing a cache of a private dump. Detail: `crates/pgdt-io/src/source.rs`.
+  warned of as fetched from elsewhere. **(b) owned by `M399`**. Detail:
+  `crates/pgdt-io/src/source.rs`.
 
 - **KD246** — a `parse` meeting an entry of a custom archive whose chunk
   lengths are damaged takes the file to end there, and a table after it that
   an earlier `query` read is then refused as cut short, though it reads.
   **(c) unowned**; promoted by a damaged archive in hand. Detail:
   `crates/pgdt-dump/src/block_source.rs`.
+
+- **KD247** — a dump behind HTTP basic authentication cannot be read: a URL
+  carrying a username or password is refused, and there is no other way to
+  state them. Accepted, they are sent to the server and kept out of the origin
+  a cache records and compares and of every message, as a query is. **(c)
+  unowned**; promoted by a dump behind such a server. Detail:
+  `crates/pgdt-io/src/source/origin.rs`.

@@ -143,6 +143,17 @@ impl Origin {
     ///
     /// The client is built here and reading nothing: the first round trip is
     /// [`Origin::probe`]'s.
+    ///
+    /// Deficiency register: `deficiency: KD247` — a server asking for basic
+    /// authentication cannot be read from at all, the refusal above being the
+    /// only answer a username and password get. Accepting them means sending
+    /// the `Authorization` header ourselves: `object_store` 0.14.2 hands
+    /// `reqwest` a request built past the step that turns a URL's userinfo
+    /// into one, so nothing would be sent. They go to the server and nowhere
+    /// else: the origin a cache records and compares, and every message, are of
+    /// the URL without them, as without its query (`KD245`), so one object read
+    /// under two accounts is one origin. **(c) unowned**; promoted by a dump
+    /// behind such a server.
     #[cfg(feature = "http")]
     pub fn remote(url: &url::Url) -> Result<Self> {
         Self::remote_with_read_timeout(url, REMOTE_READ_TIMEOUT)

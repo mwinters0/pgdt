@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M398 are spent**, and nothing at or below `M398` is reused; those the
+**M1–M399 are spent**, and nothing at or below `M399` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -74,3 +74,4 @@ table as a work queue.
 
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
+| M399 | | A remote origin is recorded and compared as its URL without query, fragment or userinfo, and every message, log line and transport error shows it so, `?…` marking a query left out; requests keep the whole URL (D87 amended; `KD245` struck; `CACHE_FORMAT_VERSION` stands) | | [2026-12-16](history/2026-12-16.md), "`KD245` grilled: an origin without its query" |

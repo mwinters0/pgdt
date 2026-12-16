@@ -528,8 +528,8 @@ impl RemoteIdentity {
     /// presigned URL's query is its credential, so the signature is saved in
     /// the dump's cache, printed by what names the source, and compared as part
     /// of the origin, under which the same object signed again is another.
-    /// **(c) unowned**; closing it means an origin recorded and shown without
-    /// its query, two objects a query alone tells apart then agreeing.
+    /// Closing it means an origin recorded and shown without its query, two
+    /// objects a query alone tells apart then agreeing.
     pub fn origin(&self) -> &str {
         &self.origin
     }
