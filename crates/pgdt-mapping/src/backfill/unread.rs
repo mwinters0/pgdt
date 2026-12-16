@@ -97,9 +97,9 @@ fn entry_of(span: &Span) -> Option<Arc<EntryName>> {
 
 /// **The entry `name` whose block a read refused with `error`, where that
 /// says its directory's file is not whole**: one ending before a `COPY`'s
-/// `\.` does, which a plain dump's reader takes for the file's end, or before
-/// the newlines ending `INSERT`s ([`read_block`]); the error itself where it
-/// says anything else.
+/// `\.` does, which a plain dump's reader takes for the file's end, before the
+/// newlines ending `INSERT`s ([`read_block`]), or inside its compressed stream;
+/// the error itself where it says anything else.
 fn not_whole(
     index: &DumpIndex,
     name: Option<&Arc<EntryName>>,

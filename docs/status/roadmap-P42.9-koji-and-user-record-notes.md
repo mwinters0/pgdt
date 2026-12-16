@@ -30,6 +30,5 @@ What the next phase inherits.
   the manual now says. It is filed to P50
   ([`../design/roadmap-P50-archive-speed-inbox.md`](../design/roadmap-P50-archive-speed-inbox.md), "Over a large zstd file, a
   save is the copy of its windows").
-- **`M397` is open**: a directory's file cut inside its compressed stream is said to end before its rows do.
 
 No reader's path changed, so no count pair was taken.

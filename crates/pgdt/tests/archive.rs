@@ -185,29 +185,43 @@ fn info_says_what_a_directory_s_files_were_found_to_be() {
     assert!(map.contains(&format!("\n{} (missing) ", name(&files[1]))), "{map}");
 }
 
-/// **A file of rows cut short is found so by the read of it**, which a `parse`
-/// is refused by, naming the file, once it has read every other; `info` then
-/// says so, and a `query` of another table answers.
+/// **A file of rows cut short is found so by the read of it**, its rows' end
+/// missing or its gzip stream's alone, which a `parse` is refused by, naming the
+/// file and saying what is true of either, once it has read every other; `info`
+/// then says so, and a `query` of another table answers.
 #[test]
 fn a_short_file_is_refused_by_name_and_said_by_info() {
-    let source = directory_fixture(18, "edge_cases", "directory-uncompressed");
-    let (_dir, path) = sandboxed_directory(&source, "mydb.dir");
-    let spelled = path.to_str().unwrap();
-    let document: serde_json::Value =
-        serde_json::from_str(&run_ok(&["info", "--source", spelled, "--json"])).unwrap();
-    let entries = document["archive"]["entries"].as_array().unwrap();
-    let widgets = entries.iter().find(|entry| entry["name"]["table"] == "public.widgets").unwrap();
-    let name = widgets["file"]["found"].as_str().unwrap();
-    let bytes = std::fs::read(path.join(name)).unwrap();
-    let rows_end = bytes.windows(3).rposition(|w| w == b"\\.\n").unwrap();
-    std::fs::write(path.join(name), &bytes[..rows_end]).unwrap();
-    let said = refused(&["parse", "--source", spelled]);
-    assert!(said.contains(&format!("`{name}`, holding the data of entry ")), "{said}");
-    assert!(said.contains("ends before its rows do"), "{said}");
-    let info = run_ok(&["info", "--source", spelled]);
-    assert!(info.contains(&format!("; not whole, its file `{name}` cut short\n")), "{info}");
-    assert!(info.starts_with("Scan completion: 5 of 6 table(s) read ("), "{info}");
-    run_ok(&["query", "--source", spelled, "--table", "logs.events"]);
+    for flag_set in ["directory-uncompressed", "directory"] {
+        let source = directory_fixture(18, "edge_cases", flag_set);
+        let (_dir, path) = sandboxed_directory(&source, "mydb.dir");
+        let spelled = path.to_str().unwrap();
+        let document: serde_json::Value =
+            serde_json::from_str(&run_ok(&["info", "--source", spelled, "--json"])).unwrap();
+        let entries = document["archive"]["entries"].as_array().unwrap();
+        let widgets =
+            entries.iter().find(|entry| entry["name"]["table"] == "public.widgets").unwrap();
+        let name = widgets["file"]["found"].as_str().unwrap();
+        let bytes = std::fs::read(path.join(name)).unwrap();
+        let end = match flag_set {
+            "directory" => {
+                assert!(name.ends_with(".gz"), "{name}");
+                // The last 4 bytes are the length its trailer states, so every
+                // row and the `\.` still decode.
+                bytes.len() - 4
+            }
+            _ => bytes.windows(3).rposition(|w| w == b"\\.\n").unwrap(),
+        };
+        std::fs::write(path.join(name), &bytes[..end]).unwrap();
+        let said = refused(&["parse", "--source", spelled]);
+        assert!(said.contains(&format!("`{name}`, holding the data of entry ")), "{said}");
+        let how = "is cut short, ending before its rows do or inside the compressed stream \
+                   holding them, and only the tables";
+        assert!(said.contains(how), "{said}");
+        let info = run_ok(&["info", "--source", spelled]);
+        assert!(info.contains(&format!("; not whole, its file `{name}` cut short\n")), "{info}");
+        assert!(info.starts_with("Scan completion: 5 of 6 table(s) read ("), "{info}");
+        run_ok(&["query", "--source", spelled, "--table", "logs.events"]);
+    }
 }
 
 /// **A directory's compressed files are read**, by a `parse` and by a `query`,

@@ -132,7 +132,7 @@ pub enum EntryData {
     At(u64),
     /// It has some, and the file ends before it does, inside it or ahead of
     /// it; or in a directory its own file is not whole: not there, short of
-    /// its rows' end, or a listing naming a large object whose file is not
-    /// there.
+    /// its rows' end or its compressed stream's, or a listing naming a large
+    /// object whose file is not there.
     Cut,
 }
