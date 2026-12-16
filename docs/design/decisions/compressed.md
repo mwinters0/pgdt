@@ -374,9 +374,13 @@ unless `NONE`. Rejected: a check per chunk (rows still reach a caller first); an
 
 ### D87 A remote cache is named from the URL, and the origin it records is advisory
 Default `./<last URL segment>.pgdt`; no last segment is refused by name. Another origin is a diagnostic, the stored
-size still refusing (D20), so two same-named dumps of equal size from different hosts in one directory read each other's
-map with a warning the origin makes legible. A local cache records none, its default sitting beside the dump. Rejected:
-a canonical path as a local origin, advisory after every move.
+size still refusing (D20), so same-named dumps of equal size from two hosts in one directory read each other's map with
+a warning. A local cache records none, its default sitting beside the dump. The origin is the URL without its query,
+fragment and userinfo, a presigned URL's query being its credential and another at each signing; requests keep it whole,
+and messages show the origin, `?…` marking a query left out. So objects only a query tells apart are one origin, as they
+share a default cache path. Rejected: a canonical path as a local origin, advisory after every move; leaving out the
+signature parameters known, which leaks one unknown; a digest of the query, new at each signing. Code:
+`source/remote.rs` (`recorded_origin`, `shown_origin`).
 
 ### D90 The DataFusion provider reads only a complete cache, never maps
 `PgDump::open` believes only a cache reaching the file's end whose identity checks pass, and refuses anything short

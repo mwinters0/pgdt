@@ -74,4 +74,4 @@ table as a work queue.
 
 | Item | Date | What changed | Blocks | Why |
 |---|---|---|---|---|
-| M399 | | A remote origin is recorded and compared as its URL without query, fragment or userinfo, and every message, log line and transport error shows it so, `?…` marking a query left out; requests keep the whole URL (D87 amended; `KD245` struck; `CACHE_FORMAT_VERSION` stands) | | [2026-12-16](history/2026-12-16.md), "`KD245` grilled: an origin without its query" |
+| M399 | 2026-12-16 | A remote origin is recorded and compared as its URL without query, fragment or userinfo, and every message, log line and transport error shows it so, `?…` marking a query left out; requests keep the whole URL (D87 amended; `KD245` struck; `CACHE_FORMAT_VERSION` stands) | | [2026-12-16](history/2026-12-16.md), "`KD245` grilled: an origin without its query" |

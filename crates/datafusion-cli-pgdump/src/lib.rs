@@ -189,7 +189,7 @@ pub struct Args {
         long = "source",
         value_name = "[NAME=]SOURCE[:SUFFIX]...",
         help = pgdump::SOURCE_HELP,
-        value_parser(pgdump::DumpArg::parse)
+        value_parser(pgdump::DumpArgParser)
     )]
     dumps: Vec<pgdump::DumpArg>,
 

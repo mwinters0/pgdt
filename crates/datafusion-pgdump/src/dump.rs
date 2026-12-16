@@ -136,7 +136,7 @@ impl PgDump {
         let mode = CacheMode::resolve(&origin, options.cache_path.as_deref())
             .with_strict_identity(options.strict_identity);
         let pass = MappingPass {
-            location: location.to_string(),
+            location: origin.to_string(),
             cache_path: options.cache_path.clone(),
             postgres_invalid_values: options.postgres_invalid_values,
         };

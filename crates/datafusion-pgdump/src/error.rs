@@ -80,14 +80,15 @@ pub enum Refusal {
 }
 
 /// **The mapping pass that builds the cache a dump reads**, as a refusal
-/// naming it carries it for a front end to spell: the dump as the open was
-/// handed it, the cache path stated for it, and the mode it reads a field
+/// naming it carries it for a front end to spell: the dump as a message names
+/// it, the cache path stated for it, and the mode it reads a field
 /// PostgreSQL refuses under — under `Ignore`, the pass must go past such a
 /// field too, where the default pass fails at the first it keys
 /// (`docs/design/decisions.md`, "D103").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MappingPass {
-    /// The dump, as [`crate::PgDump::open`] was handed it.
+    /// The dump as a message names it ([`crate::PgDump::origin`]): a URL
+    /// without its query, so this opens nothing a query is the credential of.
     pub location: String,
     /// The cache path the open stated, `None` where it read the default one.
     pub cache_path: Option<PathBuf>,

@@ -407,7 +407,10 @@ struct Response {
 fn respond(request: &Request, ordinal: usize, state: &Arc<State>) -> Response {
     let knobs = state.knobs;
     if Knobs::fires(knobs.not_found_after, ordinal) {
-        return simple(404, "Not Found", b"no such object\n".to_vec(), None);
+        // Echoing the target, as many a server's error page does, its query
+        // with it.
+        let page = format!("no such object: {}\n", request.path);
+        return simple(404, "Not Found", page.into_bytes(), None);
     }
     if request.method != "GET" && request.method != "HEAD" {
         return simple(405, "Method Not Allowed", b"GET and HEAD only\n".to_vec(), None);

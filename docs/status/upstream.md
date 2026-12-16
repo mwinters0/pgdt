@@ -11,8 +11,8 @@ which keeps the mechanism's detail; this file keeps the upstream side.
 
 Each site to revisit carries an `upstream: UF<k>` comment, and
 `cd scripts && uv run upstream.py` resolves every entry to its markers and
-back. **`UF1`–`UF8` are allocated, and none is reused.**
-<!-- upstream-watermark: UF8 -->
+back. **`UF1`–`UF9` are allocated, and none is reused.**
+<!-- upstream-watermark: UF9 -->
 
 ## UF1 — DataFusion's ungrouped-aggregate dynamic filter loses a column's bounds
 
@@ -287,3 +287,31 @@ back. **`UF1`–`UF8` are allocated, and none is reused.**
   adding the check.
 - **When it lands.** Invert or delete that test, and strike `KD210` and its
   marker on it.
+
+## UF9 — `object_store`'s HTTP store states a request's URL whole in its errors
+
+- **The issue.** `object_store` 0.14.2's `RetryError` prints the request's URL,
+  query included, unless the request was marked sensitive
+  (`src/client/retry.rs`), which its HTTP store never does
+  (`src/http/client.rs`), so an error over a presigned URL prints its
+  signature.
+- **Upstream.** No issue, PR or discussion found for the HTTP store (searched
+  2026-12-16: apache/arrow-rs-object-store issues and PRs for "sensitive",
+  "redact", "presigned error message", "leak query string", "url in error").
+  [#52](https://github.com/apache/arrow-rs-object-store/issues/52), Azure SAS
+  tokens visible in the same errors, closed;
+  [#415](https://github.com/apache/arrow-rs-object-store/issues/415), asking to
+  turn the Azure store's redaction off, open. Unchanged on `main` at `ae762997`.
+- **Fixed when.** The pinned `object_store`'s HTTP store marks its requests
+  sensitive, or lets a caller.
+- **Workaround.** `remote_failure` (`crates/pgdt-io/src/source/remote.rs`) puts
+  `?…` for the query wherever the error's text spells it as the URL does, the
+  server's own page echoing it included, under
+  [`../design/decisions.md`](../design/decisions.md), "D87". Rejected: wording of
+  our own from the error's variant, which loses the status, the retries and the
+  server's page.
+- **Watch.** `no_output_prints_a_url_s_query` (`crates/pgdt/tests/remote.rs`)
+  asserts the URL in `object_store`'s own wording, so it fails where the store
+  leaves it out.
+- **When it lands.** Drop that assertion. The replacement in `remote_failure`
+  stays only for a server's page echoing its request.

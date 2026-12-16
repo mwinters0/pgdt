@@ -520,16 +520,11 @@ impl RemoteIdentity {
         Self { origin: origin.into(), etag }
     }
 
-    /// Where the object was fetched from, as a message names it — the URL,
-    /// [`Origin`](crate::Origin)'s own display form.
-    ///
-    /// Deficiency register: `deficiency: KD245` — the URL is whole, its query
-    /// string with it, and no username or password, which are refused. A
-    /// presigned URL's query is its credential, so the signature is saved in
-    /// the dump's cache, printed by what names the source, and compared as part
-    /// of the origin, under which the same object signed again is another.
-    /// Closing it means an origin recorded and shown without its query, two
-    /// objects a query alone tells apart then agreeing.
+    /// Where the object was fetched from: its URL without the query, the
+    /// fragment and any username and password, so a presigned URL's signature
+    /// is in no cache and the object signed again is the same origin. Two
+    /// objects a query alone tells apart are then one origin
+    /// (`docs/design/decisions.md`, "D87").
     pub fn origin(&self) -> &str {
         &self.origin
     }

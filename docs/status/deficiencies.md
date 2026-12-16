@@ -829,12 +829,6 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by the next change to a tar's reads, or by a user
   querying one. Detail: `crates/pgdt-io/src/source/tar/member.rs`.
 
-- **KD245** — a presigned URL's signature is kept with the rest of the URL: in
-  the cache of the dump it fetched, in what `pgdt info --json` prints of it and
-  in each message naming the source; and the same object signed again is
-  warned of as fetched from elsewhere. **(b) owned by `M399`**. Detail:
-  `crates/pgdt-io/src/source.rs`.
-
 - **KD246** — a `parse` meeting an entry of a custom archive whose chunk
   lengths are damaged takes the file to end there, and a table after it that
   an earlier `query` read is then refused as cut short, though it reads.

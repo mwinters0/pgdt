@@ -19,9 +19,7 @@ use super::compressed::{
 use super::directory::DirectorySource;
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
 #[cfg(feature = "http")]
-use super::remote::{
-    REMOTE_READ_TIMEOUT, RemoteObject, open_remote, remote_name_of, without_credentials,
-};
+use super::remote::{REMOTE_READ_TIMEOUT, RemoteObject, open_remote, remote_name_of, shown_origin};
 
 /// How many leading bytes an [`Origin`] probe brings back: as many as
 /// recognition reads — the longest magic [`Format::recognize`] compares, or a
@@ -139,7 +137,8 @@ impl Origin {
     /// `http` or `https`, and a URL carrying a username or password is refused
     /// by name rather than silently stripped, so nobody believes a credential
     /// was sent. A presigned URL needs none — the signature rides in the
-    /// query string, which this preserves.
+    /// query string, which every request keeps and no cache or message holds
+    /// (`docs/design/decisions.md`, "D87").
     ///
     /// The client is built here and reading nothing: the first round trip is
     /// [`Origin::probe`]'s.
@@ -151,7 +150,7 @@ impl Origin {
     /// `reqwest` a request built past the step that turns a URL's userinfo
     /// into one, so nothing would be sent. They go to the server and nowhere
     /// else: the origin a cache records and compares, and every message, are of
-    /// the URL without them, as without its query (`KD245`), so one object read
+    /// the URL without them already, as without its query, so one object read
     /// under two accounts is one origin. **(c) unowned**; promoted by a dump
     /// behind such a server.
     #[cfg(feature = "http")]
@@ -169,7 +168,7 @@ impl Origin {
     #[cfg(feature = "http")]
     pub fn remote_with_read_timeout(url: &url::Url, read_timeout: Duration) -> Result<Self> {
         let refuse = |why: &str| Error::SourceNotReadable {
-            origin: without_credentials(url),
+            origin: shown_origin(url),
             why: why.to_string(),
         };
         if !matches!(url.scheme(), "http" | "https") {
@@ -207,10 +206,19 @@ impl Origin {
     /// **Anything that is not a URL is a path**, exactly as before this phase.
     #[cfg(feature = "http")]
     pub fn resolve(argument: &str) -> Result<Self> {
-        let refuse = |why: String| Error::SourceNotReadable { origin: argument.to_string(), why };
         let Ok(url) = url::Url::parse(argument) else {
             return Ok(Self::local(argument));
         };
+        // As it was typed, for a path read as a URL to be recognised by, but
+        // where it holds what no message may.
+        let typed = if url.query().or(url.fragment()).or(url.password()).is_none()
+            && url.username().is_empty()
+        {
+            argument.to_string()
+        } else {
+            shown_origin(&url)
+        };
+        let refuse = |why: String| Error::SourceNotReadable { origin: typed.clone(), why };
         match url.scheme() {
             "http" | "https" => Self::remote(&url),
             // `to_file_path` refuses a host naming another machine, and on
@@ -229,7 +237,7 @@ impl Origin {
             scheme => Err(refuse(format!(
                 "the `{scheme}:` scheme is not one this build reads — `http:`, `https:` and \
                  `file:` are, and a path whose first segment holds a colon is \
-                 written `./{argument}`"
+                 written `./{typed}`"
             ))),
         }
     }
@@ -277,12 +285,13 @@ impl Origin {
 }
 
 impl std::fmt::Display for Origin {
-    /// How a message to the user names this source.
+    /// How a message to the user names this source: a path as it is, and a URL
+    /// without its query, `?…` standing for one.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.location {
             Location::LocalFile(path) => write!(f, "{}", path.display()),
             #[cfg(feature = "http")]
-            Location::Remote(object) => write!(f, "{}", object.url),
+            Location::Remote(object) => f.write_str(&shown_origin(&object.url)),
         }
     }
 }

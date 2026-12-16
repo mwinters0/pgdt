@@ -9,8 +9,11 @@
 //! refused, spelled with the `pgdt parse` that builds one
 //! (`docs/design/decisions.md`, "D90").
 
+use std::ffi::OsStr;
 use std::sync::Arc;
 
+use clap::builder::TypedValueParser;
+use clap::error::ErrorKind;
 use datafusion::error::Result;
 use datafusion::prelude::SessionContext;
 use datafusion_pgdump::{PgDump, PgDumpOptions, register_dump, register_table_factory};
@@ -209,6 +212,30 @@ impl DumpArg {
             restoring_major_floor: floor.unwrap_or_default(),
             strict_identity,
         })
+    }
+}
+
+/// [`DumpArg::parse`] as `clap` calls it, refusing in that parser's words
+/// alone: `clap`'s own refusal repeats the argument, and a presigned URL's
+/// query is a credential no message prints (`docs/design/decisions.md`,
+/// "D87").
+#[derive(Debug, Clone, Copy)]
+pub struct DumpArgParser;
+
+impl TypedValueParser for DumpArgParser {
+    type Value = DumpArg;
+
+    fn parse_ref(
+        &self,
+        cmd: &clap::Command,
+        _arg: Option<&clap::Arg>,
+        value: &OsStr,
+    ) -> std::result::Result<DumpArg, clap::Error> {
+        let Some(value) = value.to_str() else {
+            return Err(clap::Error::new(ErrorKind::InvalidUtf8).with_cmd(cmd));
+        };
+        DumpArg::parse(value)
+            .map_err(|why| clap::Error::raw(ErrorKind::ValueValidation, why + "\n").with_cmd(cmd))
     }
 }
 

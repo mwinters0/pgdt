@@ -279,8 +279,7 @@ async fn a_read_past_the_end_is_an_unexpected_eof_naming_the_url() {
 #[tokio::test]
 async fn the_query_string_of_a_presigned_url_survives_into_every_request() {
     let oracle = serving_dump();
-    let url = format!("{}?X-Amz-Signature=deadbeef", oracle.url());
-    let source = source_of(&url).await;
+    let source = source_of(&signed(&oracle)).await;
     source.read_range(0, 16).await.unwrap();
 
     let requests = oracle.requests();
@@ -546,6 +545,124 @@ fn a_cache_recorded_against_another_object_names_the_url_that_refused_it() {
     let said = stderr_of(&refused);
     assert!(said.contains(&format!("Error: {}: the cache at", elsewhere.url())), "{said}");
     assert!(said.contains("dump.sql.pgdt"), "the cache is still named: {said}");
+}
+
+// ---------------------------------------------------------------------------
+// An origin without its query (D87)
+// ---------------------------------------------------------------------------
+
+/// A presigned URL's credential, which no test below may find anywhere but in
+/// a request.
+const SIGNATURE: &str = "X-Amz-Signature=deadbeef";
+
+fn signed(oracle: &Oracle) -> String {
+    format!("{}?{SIGNATURE}", oracle.url())
+}
+
+/// Every message names a source by this one form: what was left out is marked
+/// where it was a query, and a fragment, which no request carries, is not.
+#[test]
+fn a_url_is_shown_without_its_query() {
+    for (url, shown) in [
+        ("https://h/koji.dump?sig=abc&id=1", "https://h/koji.dump?…"),
+        ("https://h/koji.dump?sig=abc#part", "https://h/koji.dump?…"),
+        ("https://h/koji.dump#part", "https://h/koji.dump"),
+        ("https://h/koji.dump?", "https://h/koji.dump"),
+        ("https://h:8443/a%20b/koji.dump", "https://h:8443/a%20b/koji.dump"),
+    ] {
+        let origin = Origin::resolve(url).unwrap();
+        assert_eq!(origin.to_string(), shown, "{url}");
+        let debugged = format!("{origin:?}");
+        assert!(debugged.contains(shown) && !debugged.contains("abc"), "{url}: {debugged}");
+    }
+}
+
+/// A refusal of a URL is a message too, whichever scheme it is refused for.
+#[test]
+fn a_refused_url_is_named_without_what_no_message_prints() {
+    for url in [
+        "s3://user:hunter2@bucket/koji.dump?sig=abc",
+        "ftp:user:hunter2@host/koji.dump",
+        "file://elsewhere/koji.dump?sig=abc",
+        "https://user:hunter2@h/koji.dump?sig=abc",
+        "https://h/dumps/?sig=abc",
+    ] {
+        let err = Origin::resolve(url).unwrap_err().to_string();
+        assert!(!err.contains("hunter2") && !err.contains("abc"), "{url}: {err}");
+    }
+    // A path read as a URL is still said as it was typed.
+    let err = Origin::resolve("Koji:2026 07.dump").unwrap_err().to_string();
+    assert!(err.contains("`./Koji:2026 07.dump`"), "{err}");
+}
+
+/// **One object signed twice, or not at all, is one origin**: nothing is
+/// warned of, and `location` binds nothing between them. Two objects only a
+/// query tells apart are one origin too, the price of that (D87).
+#[test]
+fn an_object_signed_again_is_the_same_origin() {
+    let oracle = serving_dump();
+    let dir = tempfile::tempdir().unwrap();
+    let listing = run_ok_in(&dir, &["parse", "--source", &signed(&oracle)]);
+    assert!(!listing.contains(SIGNATURE), "{listing}");
+
+    let again = format!("{}?X-Amz-Signature=cafe", oracle.url());
+    for url in [&again, &oracle.url()] {
+        let report = run_ok_in(&dir, &["info", "--source", url, "--strict-identity=location"]);
+        assert!(report.contains("public.widgets"), "{report}");
+        assert!(!report.contains("fetched from somewhere else"), "{report}");
+    }
+    // What the cache recorded, read from it alone.
+    let recorded = run_ok_in(&dir, &["info", "--cache", "dump.sql.pgdt", "--json"]);
+    assert!(recorded.contains(&format!("\"{}\"", oracle.url())), "{recorded}");
+    assert!(!recorded.contains("Signature"), "{recorded}");
+}
+
+/// **No output of a run prints the query, at any level**: a scan that
+/// succeeds, one the server refuses with a page echoing the request's target,
+/// and the transport's own lines, which `PGDT_LOG=trace` admits.
+#[test]
+fn no_output_prints_a_url_s_query() {
+    let whole = serving_dump();
+    let withdrawn = Oracle::serving(dump_bytes()).not_found_after(1).start();
+    for (oracle, succeeds) in [(&whole, true), (&withdrawn, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let out = common::pgdt()
+            .current_dir(&dir)
+            .env("PGDT_LOG", "trace")
+            .args(["parse", "--source", &signed(oracle)])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), succeeds, "{}", stderr_of(&out));
+        assert!(stderr_of(&out).contains("TRACE"), "the transport's lines are in it");
+        let said = common::stdout_of(&out) + &stderr_of(&out);
+        assert!(!said.contains("deadbeef"), "{said}");
+        if !succeeds {
+            // `object_store`'s own wording, which states the URL it requested.
+            // upstream: UF9
+            let performing = format!("Error performing GET {}?… in", oracle.url());
+            assert!(said.contains(&performing), "{said}");
+            assert!(said.contains("no such object: /dump.sql?…"), "{said}");
+        }
+    }
+}
+
+/// `pgdt sql` spells the `pgdt parse` a dump without a cache needs, and
+/// refuses a malformed `--source`, neither printing the query.
+#[test]
+fn the_shell_s_refusals_print_no_query() {
+    let oracle = serving_dump();
+    let dir = tempfile::tempdir().unwrap();
+    let url = signed(&oracle);
+    for (source, says) in [
+        (url.clone(), format!("`pgdt parse --source {}?…`", oracle.url())),
+        (format!("{url}:inheritance=all"), "--source :inheritance=all: ".to_string()),
+    ] {
+        let out = run_in(&dir, &["sql", "-q", "--source", &source, "-c", "SELECT 1"]);
+        assert!(!out.status.success());
+        let said = common::stdout_of(&out) + &stderr_of(&out);
+        assert!(said.contains(&says), "{said}");
+        assert!(!said.contains("deadbeef"), "{said}");
+    }
 }
 
 // ---------------------------------------------------------------------------

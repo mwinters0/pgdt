@@ -636,7 +636,9 @@ dump fetched from somewhere else. `--strict-identity=location` turns that warnin
 **No credentials are sent, ever.** A URL carrying `user:password@` is refused
 rather than quietly stripped, so nobody is left believing a password went out.
 For a private object, use a **presigned URL**: the signature rides in the query
-string, which pgdt preserves on every request it makes.
+string, which pgdt preserves on every request it makes and keeps nowhere else. The
+cache records the URL without it, and what pgdt prints shows the URL ending `?…`,
+so a command it suggests you re-run needs the whole URL put back.
 
 `http://` and `https://` are the schemes read over the network. `file://` is
 accepted too and means a path on this machine, so having learned that
@@ -719,8 +721,11 @@ pgdt query --source mydump.sql --table public.widgets --strict-identity=time
   either is weak stop the run too, where without the flag they are not
   mentioned.
 - **`location`** binds where a source was fetched from — the URL a remote cache
-  records. A local file was not fetched from anywhere and records no origin, so
-  two local runs always agree and this binds nothing there.
+  records, without its query string, so one object under two presigned URLs is
+  the same place. So are two objects only the query tells apart,
+  `download.php?id=1` and `?id=2`: give each its own `--cache <path>`. A local
+  file was not fetched from anywhere and records no origin, so two local runs
+  always agree and this binds nothing there.
 - **`advisory`** is the default, stated: nothing binds between runs and the
   check below stays on — the same as leaving the flag off.
 - **`none`** binds nothing at all, and is the only way to turn off the check

@@ -49,8 +49,10 @@ pub const REMOTE_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// **The client is built once, here.** The probe and every later read go
 /// through this one store, so they share a connection pool and cannot
 /// disagree about timeouts or retries.
-#[derive(Debug)]
 pub(super) struct RemoteObject {
+    /// Whole, its query with it, which is what a request needs and nothing
+    /// else may have: a cache records [`recorded_origin`]'s answer, and a
+    /// message names [`shown_origin`]'s.
     pub(super) url: url::Url,
     store: object_store::http::HttpStore,
     /// What the probe's response said the object was: kept whole rather than
@@ -62,6 +64,16 @@ pub(super) struct RemoteObject {
     /// [`Origin::probe`] retries until one does, so a failed probe leaves
     /// nothing for a retried one's requests to pin against.
     meta: std::sync::OnceLock<object_store::ObjectMeta>,
+}
+
+/// The URL as a message names it, and nothing of the store, whose own `Debug`
+/// prints the URL whole.
+impl std::fmt::Debug for RemoteObject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteObject")
+            .field("url", &shown_origin(&self.url))
+            .finish_non_exhaustive()
+    }
 }
 
 impl RemoteObject {
@@ -247,26 +259,52 @@ pub(super) fn remote_name_of(url: &url::Url) -> Option<&str> {
     url.path_segments()?.next_back().filter(|segment| !segment.is_empty())
 }
 
-/// A URL as a message may print it: with any username and password taken out.
-///
-/// The refusal of a credential-carrying URL is the one place a password could
-/// reach a terminal or a redirected log, and echoing one back at a user who
-/// has just been told it will not be sent is the wrong way to say it.
-pub(super) fn without_credentials(url: &url::Url) -> String {
-    let mut shown = url.clone();
-    // Both setters fail only on a URL that cannot have a host, which one with
-    // an `http` scheme always can. A failure leaves the field as it was, so
-    // the fallback below is the redaction failing safe rather than silently.
-    if shown.set_username("").is_err() || shown.set_password(None).is_err() {
+/// **Where an object is, as a cache records and compares it**: its URL without
+/// the query, the fragment and any username and password
+/// (`docs/design/decisions.md`, "D87"). A presigned URL's query is its
+/// credential, and another at each signing.
+pub(super) fn recorded_origin(url: &url::Url) -> String {
+    let mut kept = url.clone();
+    kept.set_query(None);
+    kept.set_fragment(None);
+    // Both setters refuse a URL that can have no host, which holds neither. One
+    // left holding either would be the redaction failing, so it fails safe.
+    let _ = kept.set_username("");
+    let _ = kept.set_password(None);
+    if !kept.username().is_empty() || kept.password().is_some() {
         return format!("{}://{}", url.scheme(), url.host_str().unwrap_or("(no host)"));
     }
-    shown.to_string()
+    kept.to_string()
 }
+
+/// A URL as every message names it: [`recorded_origin`], ending `?…` where a
+/// query was left out, so a reader sees that this is not the whole of it.
+pub(super) fn shown_origin(url: &url::Url) -> String {
+    let mut shown = recorded_origin(url);
+    if url.query().is_some_and(|query| !query.is_empty()) {
+        shown.push_str(QUERY_LEFT_OUT);
+    }
+    shown
+}
+
+/// What stands in a message for a URL's query.
+const QUERY_LEFT_OUT: &str = "?…";
 
 /// `object_store`'s wording, named against the URL it is about rather than
 /// surfaced raw.
+///
+/// **Its request errors state the URL whole**, its HTTP store never marking a
+/// request sensitive, so the query is taken out wherever the wording spells it
+/// as the URL does, a server's own error page echoing the request's target
+/// included. One that says a parameter in another form is passed on.
+///
+/// upstream: UF9
 fn remote_failure(url: &url::Url, error: &object_store::Error) -> Error {
-    Error::Remote { url: url.to_string(), message: error.to_string() }
+    let mut message = error.to_string();
+    if let Some(query) = url.query().filter(|query| !query.is_empty()) {
+        message = message.replace(&format!("?{query}"), QUERY_LEFT_OUT);
+    }
+    Error::Remote { url: shown_origin(url), message }
 }
 
 /// A dump an HTTP server answers ranged GETs for.
@@ -313,11 +351,6 @@ impl RemoteSource {
             cancel: Mutex::new(None),
             precondition: AtomicBool::new(true),
         }
-    }
-
-    /// The URL this source reads, which is how a message names it.
-    pub fn url(&self) -> &url::Url {
-        &self.object.url
     }
 
     /// What a failed request means, named against the URL it is about.
@@ -375,7 +408,7 @@ impl RemoteSource {
                 std::io::ErrorKind::UnexpectedEof,
                 format!(
                     "{} answered {} byte(s) of the {len} asked for at offset {offset}",
-                    self.object.url,
+                    shown_origin(&self.object.url),
                     bytes.len()
                 ),
             )));
@@ -424,13 +457,11 @@ impl ByteRangeSource for RemoteSource {
         *self.cancel.lock().unwrap() = Some(cancel);
     }
 
-    /// The URL and the entity tag, which is what a remote cache records
-    /// beyond the size and modification time every source answers.
+    /// The URL without its query, and the entity tag, which is what a remote
+    /// cache records beyond the size and modification time every source
+    /// answers.
     fn remote_identity(&self) -> Option<RemoteIdentity> {
-        // The same string `Origin`'s `Display` prints, which is what a
-        // refusal naming an origin has to match; a URL carrying a credential
-        // never reaches here, `Origin::remote` having refused it.
-        Some(RemoteIdentity::new(self.object.url.to_string(), self.etag.clone()))
+        Some(RemoteIdentity::new(recorded_origin(&self.object.url), self.etag.clone()))
     }
 
     /// **The only thing that stops pinning the object**, which is what
