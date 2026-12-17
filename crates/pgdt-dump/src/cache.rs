@@ -9,8 +9,8 @@
 //! [`Error::CacheUnusable`](pgdt_core::Error::CacheUnusable) before the dump
 //! is read past its magic, naming which of those it is ([`Unusable`]). [`CacheMode::with_overwrite_unusable`] opts into
 //! starting cold and replacing it instead, for a source whose file is replaced
-//! under a stable name; a file that is not a pgdt cache at all is refused
-//! whatever is asked. Only a missing cache starts cold unasked. Writing is not
+//! under a stable name; a file pgdt did not write, at either of a cache's two
+//! paths, is refused whatever is asked. Only a missing cache starts cold unasked. Writing is not
 //! best-effort either: [`CacheWriter::save`] propagates I/O failures rather than
 //! silently degrading every future run of the same command back to a full
 //! scan.
@@ -71,5 +71,5 @@ pub use self::mode::{CacheMode, OfflineCache};
 pub use self::open::{Held, Opened};
 pub use self::store::colocated_path;
 pub use self::writer::CacheWriter;
-pub use pgdt_core::Unusable;
 pub use pgdt_core::internal::OVERWRITE_WAYS_OUT;
+pub use pgdt_core::{Unpaired, Unusable};

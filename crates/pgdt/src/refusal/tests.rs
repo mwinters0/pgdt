@@ -104,6 +104,10 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             pgdt_core::Error::CacheUnusable { path: cache(), unusable: Unusable::NotACache },
             &["`--cache <path>`"],
         ),
+        (
+            pgdt_core::Error::CacheUnusable { path: cache(), unusable: Unusable::NotAHead },
+            &["`--cache <path>`"],
+        ),
         (pgdt_core::Error::CacheWindowDamaged { path: cache() }, &["`--cache <path>`"]),
         (
             pgdt_core::Error::CacheWrittenElsewhere { path: cache(), other: OtherWriter::Writing },

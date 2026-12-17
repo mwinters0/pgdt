@@ -2,7 +2,7 @@ use std::io::Error as IoError;
 
 use super::*;
 use crate::cache::file::read_cache_file;
-use crate::cache::{CacheStatus, Held, Opened, StrictIdentity};
+use crate::cache::{CacheStatus, Held, Opened, StrictIdentity, Unpaired, Unusable};
 
 /// A one-comment dump in its own directory, and the path of the cache beside
 /// it.
@@ -122,7 +122,7 @@ async fn a_run_that_saves_nothing_leaves_nothing() {
 fn a_device_is_no_empty_cache() {
     assert!(matches!(
         read_cache_file(Path::new("/dev/null")),
-        Ok(Err(CacheStatus::Unusable(pgdt_core::Unusable::NotACache)))
+        Ok(Err(CacheStatus::Unusable(Unusable::NotACache)))
     ));
 }
 
@@ -193,7 +193,8 @@ async fn a_filesystem_that_takes_no_lock_is_written_without_one() {
         match read_cache_file(&path).unwrap() {
             Ok(cache) => assert_eq!(cache.index.scanned_through, n),
             Err(status) => {
-                assert_eq!((n, status), (3, CacheStatus::Unusable(pgdt_core::Unusable::Unpaired)));
+                let another_s = Unusable::Unpaired(Unpaired::AnothersMap);
+                assert_eq!((n, status), (3, CacheStatus::Unusable(another_s)));
             }
         }
     }

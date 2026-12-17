@@ -129,7 +129,7 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         Lib::StrictIdentityUnmet { term, .. } => {
             format!("`pgdt parse`; `--strict-identity` without `{term}`")
         }
-        // A file that is not a pgdt cache names another path alone, no flag
+        // A file pgdt did not write names another path alone, no flag
         // replacing it (`docs/design/decisions.md`, "D20").
         Lib::CacheUnusable { unusable, .. } if unusable.overwritable() => {
             "`--cache <path>`; `--overwrite-unusable-cache`".to_string()

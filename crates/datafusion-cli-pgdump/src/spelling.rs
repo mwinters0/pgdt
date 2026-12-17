@@ -73,7 +73,7 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
             });
         }
         // The shell names no cache path, so of the three ways out it spells
-        // the scan replacing it; a file that is not a pgdt cache no scan
+        // the scan replacing it; a file pgdt did not write no scan
         // replaces (`docs/design/decisions.md`, "D20").
         Lib::CacheUnusable { unusable, .. } if unusable.overwritable() => {
             return Some("`pgdt parse --overwrite-unusable-cache`".to_string());

@@ -133,7 +133,7 @@ impl CacheStore {
             Err(e) => return Err(read(e)),
         };
         match read_prefix(&head).map_err(read)? {
-            Ok(version) if version.id == self.version.id => remove_head(&self.path),
+            Ok(Some(version)) if version.id == self.version.id => remove_head(&self.path),
             _ => Ok(()),
         }
     }

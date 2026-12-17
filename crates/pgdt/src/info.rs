@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::Args;
-use pgdt_dump::cache::{CacheStatus, Held, LoadedCache, OfflineCache, Opened};
+use pgdt_dump::cache::{CacheStatus, Held, LoadedCache, OfflineCache, Opened, Unpaired, Unusable};
 use pgdt_io::{Extent, Origin};
 use pgdt_model::{DataBlock, DumpIndex, SpanBody};
 
@@ -169,8 +169,9 @@ async fn info_offline(path: &Path, detail: bool, map: bool, json: bool) -> Resul
 /// [`pgdt_core::Error::CacheUnusable`], as the scanning commands say it —
 /// worded once, so `info` and a scan never disagree on why — and, with a
 /// source and a cache recognisably ours, the `parse` its ways out enable. A
-/// file that is not a pgdt cache names no `parse`, no scan being allowed to
-/// write over it (`docs/design/decisions.md`, "D20").
+/// file pgdt did not write names no `parse`, no scan being allowed to
+/// write over it (`docs/design/decisions.md`, "D20"), nor does a cache whole
+/// once the map beside it, not its own, is gone.
 ///
 /// `source` is `None` in cache-only mode, which cannot reach
 /// [`pgdt_core::Unusable::SourceChanged`],
@@ -179,12 +180,13 @@ async fn info_offline(path: &Path, detail: bool, map: bool, json: bool) -> Resul
 /// all, there being no live file to compare against — what its
 /// `CacheOffline` diagnostic warns about.
 fn unusable_cache_message(err: pgdt_core::Error, source: Option<&Origin>) -> String {
-    let overwritable = matches!(
+    let owes_a_parse = matches!(
         &err,
-        pgdt_core::Error::CacheUnusable { unusable, .. } if unusable.overwritable()
+        pgdt_core::Error::CacheUnusable { unusable, .. }
+            if unusable.overwritable() && *unusable != Unusable::Unpaired(Unpaired::StrayMap)
     );
     match source {
-        Some(s) if overwritable => {
+        Some(s) if owes_a_parse => {
             format!("{}; `pgdt parse --source {s}` then builds a fresh one", refusal(err, s))
         }
         Some(s) => refusal(err, s).to_string(),

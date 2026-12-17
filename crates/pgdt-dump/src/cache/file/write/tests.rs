@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 
 use pgdt_io::{Extent, LocalFileSource};
-use pgdt_model::{CACHE_FORMAT_VERSION, DumpIndex, calendar_end};
+use pgdt_model::{DumpIndex, calendar_end};
 
 use super::super::{CacheStatus, ContainerKind, StreamIndex, read_cache_file};
 use super::*;
 use crate::cache::identity::SourceIdentity;
-use crate::cache::{CacheMode, Unusable};
+use crate::cache::{CacheMode, Unpaired, Unusable};
 
 /// A cache's two files, as a kill at a step would leave them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -278,15 +278,20 @@ async fn a_window_is_written_once() {
     }
 }
 
-/// **A cache's file and the head beside it that are not a pair are refused,
-/// never read and never begun over** (`docs/design/decisions.md`, "D20"): the
-/// head gone, the file gone, and either another cache's, a finished one's among
-/// them — and started cold over where a run is told it may, leaving one file.
-#[tokio::test]
-async fn a_pair_that_does_not_match_is_refused() {
+/// A cache in a directory of its own, as each of an unfinished parse, another
+/// of the same and a finished one leaves it, and the dump it is of.
+struct Caches {
+    _dir: tempfile::TempDir,
+    origin: pgdt_io::Origin,
+    path: PathBuf,
+    one: Left,
+    other: Left,
+    whole: Left,
+}
+
+async fn caches() -> Caches {
     let dir = tempfile::tempdir().unwrap();
     let identity = identity(dir.path()).await;
-    let origin = pgdt_io::Origin::local(dir.path().join("dump.sql"));
     let path = dir.path().join("c.pgdt");
     let index = scanned_through(3);
     let written = |finished: bool| {
@@ -295,25 +300,92 @@ async fn a_pair_that_does_not_match_is_refused() {
     };
     let (one, other, whole) = (written(false), written(false), written(true));
     assert!(one.head.is_some() && whole.head.is_none());
+    let origin = pgdt_io::Origin::local(dir.path().join("dump.sql"));
+    Caches { origin, path, one, other, whole, _dir: dir }
+}
+
+/// What opening the cache at `path` is refused with, whether or not its open
+/// claims it, the files left as they were.
+async fn refused(origin: &pgdt_io::Origin, path: &Path, overwrite: bool) -> String {
+    let left = Left::at(path);
+    let mut said = Vec::new();
+    for claims in [false, true] {
+        let mode = CacheMode::enabled(path).with_overwrite_unusable(overwrite);
+        let opened = mode.with_claim_at_open(claims).open(origin).await;
+        said.push(opened.expect_err("refused").to_string());
+        assert_eq!(Left::at(path), left, "left as it was: {said:?}");
+    }
+    assert_eq!(said[0], said[1]);
+    said.remove(0)
+}
+
+/// **A cache's file and the head beside it that are not a pair are refused,
+/// never read and never begun over** (`docs/design/decisions.md`, "D20"), each
+/// shape naming the files to remove and no other: what is left once they are
+/// gone is a cache, where the file holds its own map, and nothing otherwise. A
+/// run told it may starts cold over any, leaving one file.
+#[tokio::test]
+async fn a_pair_that_does_not_match_is_refused() {
+    let Caches { origin, path, one, other, whole, _dir } = caches().await;
     let pair = |file: &Left, head: &Left| Left { file: file.file.clone(), head: head.head.clone() };
-    for (what, left) in [
-        ("the head gone", Left { head: None, ..one.clone() }),
-        ("the file gone", Left { file: None, ..one.clone() }),
-        ("the file emptied", Left { file: Some(Vec::new()), ..one.clone() }),
-        ("another's head", pair(&one, &other)),
-        ("another's head beside a finished file", pair(&whole, &one)),
-        ("a head that is no pgdt file", Left { head: Some(b"notes".to_vec()), ..one.clone() }),
+    let mut older = one.clone();
+    older.head.as_mut().unwrap()[8] ^= 1;
+    let cut = Left { file: None, head: Some(one.head.as_ref().unwrap()[..20].to_vec()) };
+    let mut unsaved = one.clone();
+    unsaved.file.as_mut().unwrap()[HEADER_LEN as usize - 1] = HeadAt::Nowhere as u8;
+    let (file, beside) = (path.display().to_string(), head_path(&path).display().to_string());
+    let (file, beside) = (format!("remove {file},"), format!("remove {beside}"));
+    let (only_beside, both) = (format!("{beside},"), "remove both,".to_string());
+    let alone = format!("{beside} alone,");
+    for (what, left, how, removes) in [
+        ("the head gone", Left { head: None, ..one.clone() }, Unpaired::NoMap, &file),
+        (
+            "the head emptied",
+            Left { head: Some(Vec::new()), ..one.clone() },
+            Unpaired::NoMap,
+            &file,
+        ),
+        ("the file gone", Left { file: None, ..one.clone() }, Unpaired::NoCache, &only_beside),
+        (
+            "another build's, alone",
+            Left { file: None, ..older.clone() },
+            Unpaired::NoCache,
+            &only_beside,
+        ),
+        (
+            "the file emptied",
+            Left { file: Some(Vec::new()), ..one.clone() },
+            Unpaired::NoCache,
+            &only_beside,
+        ),
+        ("no save in the file", pair(&unsaved, &other), Unpaired::NoCache, &only_beside),
+        ("another's head", pair(&one, &other), Unpaired::AnothersMap, &both),
+        ("another build's head", older.clone(), Unpaired::AnothersMap, &both),
+        ("a head cut short", pair(&one, &cut), Unpaired::AnothersMap, &both),
+        ("another's, the file finished", pair(&whole, &one), Unpaired::StrayMap, &alone),
+        ("another build's, the file finished", pair(&whole, &older), Unpaired::StrayMap, &alone),
+        ("one cut short, the file finished", pair(&whole, &cut), Unpaired::StrayMap, &alone),
     ] {
         left.lay(&path);
         let found = read_cache_file(&path).unwrap().expect_err(what);
-        assert_eq!(found, CacheStatus::Unusable(Unusable::Unpaired), "{what}");
-        for claims in [false, true] {
-            let mode = CacheMode::enabled(&path).with_claim_at_open(claims);
-            let refused = mode.open(&origin).await.expect_err(what).to_string();
-            assert!(refused.contains("one of two files"), "{what}: {refused}");
-            assert_eq!(Left::at(&path), left, "{what}: left as it was");
+        assert_eq!(found, CacheStatus::Unusable(Unusable::Unpaired(how)), "{what}");
+        let said = refused(&origin, &path, false).await;
+        assert!(said.contains(removes.as_str()), "{what}: {said}");
+
+        // As the refusal says, what is left is no longer refused.
+        let (file, head) = match how {
+            Unpaired::NoCache | Unpaired::StrayMap => (left.file.clone(), None),
+            Unpaired::NoMap => (None, left.head.clone()),
+            Unpaired::AnothersMap => (None, None),
+        };
+        Left { file, head }.lay(&path);
+        let after = read_cache_file(&path).unwrap().map(|cache| cache.index.scanned_through);
+        match how {
+            Unpaired::StrayMap => assert_eq!(after, Ok(3), "{what}"),
+            _ => assert_eq!(after, Err(CacheStatus::Missing), "{what}"),
         }
 
+        left.lay(&path);
         let mode = CacheMode::enabled(&path).with_overwrite_unusable(true);
         let opened = mode.open(&origin).await.unwrap();
         let map = scanned_through(10);
@@ -322,15 +394,36 @@ async fn a_pair_that_does_not_match_is_refused() {
         assert_eq!(held(&path).unwrap().0, 10, "{what}");
         assert!(!head_path(&path).exists(), "{what}");
     }
-    // Another build's head is that, and not a pair of ours.
-    let mut older = one.clone();
-    older.head.as_mut().unwrap()[8] ^= 1;
-    older.lay(&path);
-    let found = CACHE_FORMAT_VERSION ^ 1;
-    assert_eq!(
-        read_cache_file(&path).unwrap().unwrap_err(),
-        CacheStatus::Unusable(Unusable::UnsupportedVersion { found })
-    );
+}
+
+/// **A file pgdt did not write where a head goes is refused and never
+/// replaced**, a run told it may overwrite the cache or not
+/// (`docs/design/decisions.md`, "D20"): whatever is at the cache's path, a cache
+/// the flag would otherwise replace among them.
+#[tokio::test]
+async fn a_head_pgdt_did_not_write_is_never_replaced() {
+    let Caches { origin, path, one, whole, _dir, .. } = caches().await;
+    let notes = Some(b"notes".to_vec());
+    let mut older = one.file.clone().unwrap();
+    older[8] ^= 1;
+    let damaged = whole.file.as_ref().unwrap()[..40].to_vec();
+    for (what, file) in [
+        ("no cache", None),
+        ("an empty file", Some(Vec::new())),
+        ("an unfinished cache", one.file.clone()),
+        ("a finished one", whole.file.clone()),
+        ("another build's", Some(older)),
+        ("a damaged one", Some(damaged)),
+    ] {
+        Left { file, head: notes.clone() }.lay(&path);
+        let found = read_cache_file(&path).unwrap().expect_err(what);
+        assert_eq!(found, CacheStatus::Unusable(Unusable::NotAHead), "{what}");
+        for overwrite in [false, true] {
+            let said = refused(&origin, &path, overwrite).await;
+            let named = format!("{} is not a pgdt file", head_path(&path).display());
+            assert!(said.starts_with(&named), "{what}: {said}");
+        }
+    }
 }
 
 /// **A cache read while a run writes it is one of its saves, whole**: a reader

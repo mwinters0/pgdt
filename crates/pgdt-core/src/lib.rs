@@ -25,7 +25,7 @@ pub use copy::{
 };
 pub use error::{
     AllowanceFrom, ArchiveRefusal, Error, Holding, LineOf, NotWhole, OtherWriter, RowEndingRefusal,
-    Unusable,
+    Unpaired, Unusable,
 };
 pub use header::BlockHeader;
 pub use position::{EntryName, Position};

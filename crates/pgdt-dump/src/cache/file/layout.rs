@@ -181,15 +181,16 @@ pub(super) fn prefix(version: Version) -> [u8; PREFIX_LEN as usize] {
     bytes
 }
 
-/// The version of the head `file` holds, its own file, or why it holds none of
-/// this build's: one this build did not write there is paired with no cache.
-pub(super) fn read_prefix(file: &File) -> std::io::Result<Result<Version, Unusable>> {
+/// The version of the head `file` holds, its own file: `Ok(None)` where it
+/// names no cache of this build's, being another build's or cut short, and
+/// [`Unusable::NotAHead`] where pgdt did not write it.
+pub(super) fn read_prefix(file: &File) -> std::io::Result<Result<Option<Version>, Unusable>> {
     let mut bytes = [0; PREFIX_LEN as usize];
     let read = read_up_to(file, &mut bytes, 0)?;
     Ok(match opening(&bytes[..read], HEAD_MAGIC) {
-        Err(why) => Err(why.unwrap_or(Unusable::Unpaired)),
-        Ok(()) if read < bytes.len() => Err(Unusable::Unreadable),
-        Ok(()) => Ok(Version::read(&bytes[12..])),
+        Err(None) => Err(Unusable::NotAHead),
+        Err(Some(_)) => Ok(None),
+        Ok(()) => Ok((read == bytes.len()).then(|| Version::read(&bytes[12..]))),
     })
 }
 

@@ -880,21 +880,25 @@ impl Error {
 /// that reports it and one that refuses on it name the same reason
 /// (`docs/design/decisions.md`, "D22").
 ///
-/// **Every reason but one is recognisably ours**, and those are what
-/// `pgdt_dump::cache::CacheMode::with_overwrite_unusable` may replace; a file that is not a
-/// pgdt cache is refused whatever is asked ([`Unusable::overwritable`]).
+/// **Every reason but two is recognisably ours**, and those are what
+/// `pgdt_dump::cache::CacheMode::with_overwrite_unusable` may replace; a file pgdt did not
+/// write is refused whatever is asked ([`Unusable::overwritable`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unusable {
     /// The file does not open with the cache header's magic: something else is at this
     /// path. **Never overwritten.**
     NotACache,
+    /// The file beside the cache's, `<cache>.head`, where a cache's map is
+    /// while no parse has finished it, is no file pgdt wrote, whatever is at the
+    /// cache's path. **Never overwritten.**
+    NotAHead,
     /// The cache header's magic, over a rest this build cannot read as a
     /// cache whole — a file cut short or damaged.
     Unreadable,
     /// The cache's file and the file beside it holding its map, `<cache>.head`,
-    /// which it has while no parse has finished it, are not one cache's: either
-    /// is gone, or the one beside was written with another.
-    Unpaired,
+    /// which it has while no parse has finished it, are not one cache's, and
+    /// how.
+    Unpaired(Unpaired),
     /// Another build's cache: `found` is the format version its header
     /// states, where this build reads `pgdt_model::CACHE_FORMAT_VERSION`; nothing
     /// migrates (`docs/design/roadmap.md`, "Pre-1.0").
@@ -930,8 +934,24 @@ impl Unusable {
     /// found in this state: every one that is recognisably a pgdt cache, a
     /// damaged one of this build's header included (`docs/design/decisions.md`, "D20").
     pub fn overwritable(&self) -> bool {
-        !matches!(self, Unusable::NotACache)
+        !matches!(self, Unusable::NotACache | Unusable::NotAHead)
     }
+}
+
+/// How a cache's file and its map's, `<cache>.head`, are not one cache's
+/// ([`Unusable::Unpaired`]), each shape having its own file to remove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unpaired {
+    /// A map beside no cache: no file at the cache's path, or one no save
+    /// finished into. The map's goes.
+    NoCache,
+    /// An unfinished cache whose map is gone. The cache's file goes.
+    NoMap,
+    /// A cache holding its own map, beside one that is not its. **That one
+    /// alone goes**, the cache being whole without it.
+    StrayMap,
+    /// An unfinished cache beside a map that is not its. Both go.
+    AnothersMap,
 }
 
 /// What another run is to a cache this one would write
@@ -979,7 +999,7 @@ pub const OVERWRITE_WAYS_OUT: &str =
 
 /// What a scan refusing an unusable cache says: which way it cannot be used,
 /// then what the user can do. **A cache recognisably ours names three ways
-/// out, and a file that is not one two**, the flag never replacing it
+/// out, and a file pgdt did not write two**, the flag never replacing it
 /// (`pgdt_dump::cache::Unusable::overwritable`).
 fn cache_unusable(path: &Path, unusable: &Unusable) -> String {
     let path = path.display();
@@ -990,15 +1010,16 @@ fn cache_unusable(path: &Path, unusable: &Unusable) -> String {
                  check the path, or name a different cache path"
             );
         }
-        Unusable::Unreadable => format!("the cache at {path} is cut short or damaged"),
-        // Its own ways out: removing one of the two leaves the other refused.
-        Unusable::Unpaired => {
+        Unusable::NotAHead => {
             return format!(
-                "the cache at {path} is one of two files until a parse finishes it, its map being \
-                 at {path}.head, and one of the two is missing or was written with another cache — \
-                 remove both, name a different cache path, or have a scan replace them"
+                "{path}.head is not a pgdt file, and a cache at {path} keeps its map there until a \
+                 parse finishes it — move that file, or name a different cache path"
             );
         }
+        Unusable::Unreadable => format!("the cache at {path} is cut short or damaged"),
+        // Its own ways out, naming the file that is in the way: removing the
+        // other leaves this one refused, or loses a whole cache.
+        Unusable::Unpaired(how) => return unpaired(&path, *how),
         Unusable::UnsupportedVersion { found } => {
             format!(
                 "the cache at {path} was written by a different pgdt build (cache format {found})"
@@ -1023,6 +1044,47 @@ fn cache_unusable(path: &Path, unusable: &Unusable) -> String {
         ),
     };
     format!("{found}{}", OVERWRITE_WAYS_OUT)
+}
+
+/// [`cache_unusable`], of the cache at `path` whose two files are not a pair.
+fn unpaired(path: &std::path::Display<'_>, how: Unpaired) -> String {
+    let (found, remove, replace) = match how {
+        Unpaired::NoCache => (
+            format!(
+                "no cache is at {path}, but the map of one no parse finished is at {path}.head, \
+                 and is no use without it"
+            ),
+            format!("{path}.head"),
+            "it",
+        ),
+        Unpaired::NoMap => (
+            format!(
+                "the cache at {path} is missing its map, which is at {path}.head until a parse \
+                 finishes it"
+            ),
+            format!("{path}"),
+            "it",
+        ),
+        Unpaired::StrayMap => (
+            format!(
+                "the cache at {path} holds its own map, and the one beside it, at {path}.head, is \
+                 not this cache's"
+            ),
+            format!("{path}.head alone"),
+            "both",
+        ),
+        Unpaired::AnothersMap => (
+            format!(
+                "the cache at {path} is missing its map, the one beside it, at {path}.head, not \
+                 being this cache's"
+            ),
+            "both".to_string(),
+            "them",
+        ),
+    };
+    format!(
+        "{found} — remove {remove}, name a different cache path, or have a scan replace {replace}"
+    )
 }
 
 /// Why a restore refuses a row ending other than its block's first row does,

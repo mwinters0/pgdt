@@ -122,7 +122,7 @@ pub(crate) struct OverwriteArgs {
     /// by another pgdt build, or cut short. Left unstated, each of those stops
     /// the run before the dump is read past its first bytes, since it is almost always the wrong
     /// path or a file that changed — this is for a source whose file is
-    /// replaced under the same name. A file that is not a pgdt cache is never
+    /// replaced under the same name. A file pgdt did not write is never
     /// overwritten. It governs only the cache found at the start: a dump that
     /// changes while it is being read still stops the run
     /// (`--strict-identity`).

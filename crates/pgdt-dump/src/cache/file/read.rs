@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bincode::error::DecodeError;
 
-use pgdt_core::{Error, Result, Unusable};
+use pgdt_core::{Error, Result, Unpaired, Unusable};
 use pgdt_io::WindowFile;
 use pgdt_model::calendar_end;
 
@@ -53,22 +53,26 @@ impl Heads {
 /// save has finished.
 ///
 /// **A pair that does not match is no cache** ([`Unusable::Unpaired`]): a file
-/// whose head was beside it and is gone, a head naming another cache, or one
+/// whose head was beside it and is gone, a head not naming this cache, or one
 /// beside no cache at all.
+///
+/// **A file pgdt did not write where a head goes is answered ahead of all
+/// else** ([`Unusable::NotAHead`]): whatever else is wrong a run may be told to
+/// replace, the head's file with it.
 ///
 /// The head beside is looked for first: a last save writes the one inside and
 /// then removes it, so a look meeting neither met no such save between.
 pub(super) fn find(file: &File, path: &Path) -> Result<Usable<Option<Heads>>> {
-    let beside = beside(path)?;
+    let beside = match beside(path)? {
+        Ok(beside) => beside,
+        Err(why) => return Ok(Err(why)),
+    };
     let read = |cause| Error::file(READ_CACHE, path, cause);
     let found = file.metadata().map_err(read)?;
     // A regular file alone: a device reads as empty too, and is no place for
     // a save to write one.
     if found.is_file() && found.len() == 0 {
-        return Ok(match beside {
-            None => Ok(None),
-            Some(_) => Err(Unusable::Unpaired),
-        });
+        return Ok(no_cache(beside.is_some()));
     }
     let header = match Header::read(file).map_err(read)? {
         Ok(header) => header,
@@ -76,32 +80,57 @@ pub(super) fn find(file: &File, path: &Path) -> Result<Usable<Option<Heads>>> {
     };
     let inside = Trailer::read(file, found.len()).map_err(read)?;
     let inside = inside.filter(|trailer| trailer.version.id == header.id);
-    let beside = match beside.transpose() {
-        Ok(beside) => beside,
-        Err(why) => return Ok(Err(why)),
-    };
-    if beside.as_ref().is_some_and(|(_, version)| version.id != header.id) {
-        return Ok(Err(Unusable::Unpaired));
+    let stray = beside.is_some();
+    let beside = beside
+        .and_then(|Beside { file, version }| Some((file, version?)))
+        .filter(|(_, version)| version.id == header.id);
+    if stray && beside.is_none() {
+        return Ok(match (&inside, header.head) {
+            (Some(_), _) => Err(Unusable::Unpaired(Unpaired::StrayMap)),
+            (None, HeadAt::Nowhere) => no_cache(true),
+            (None, _) => Err(Unusable::Unpaired(Unpaired::AnothersMap)),
+        });
     }
     Ok(match (&inside, &beside, header.head) {
         (None, None, HeadAt::Nowhere) => Ok(None),
-        (None, None, HeadAt::Beside) => Err(Unusable::Unpaired),
+        (None, None, HeadAt::Beside) => Err(Unusable::Unpaired(Unpaired::NoMap)),
         (None, None, HeadAt::Inside) => Err(Unusable::Unreadable),
         _ => Ok(Some(Heads { inside, beside })),
     })
 }
 
-/// The head in a file of its own beside the cache at `path`, if any, or why it
-/// is none of this build's.
-fn beside(path: &Path) -> Result<Option<Usable<(File, Version)>>> {
+/// What a path no cache is at holds, a head being beside it or not.
+fn no_cache<T>(beside: bool) -> Usable<Option<T>> {
+    match beside {
+        true => Err(Unusable::Unpaired(Unpaired::NoCache)),
+        false => Ok(None),
+    }
+}
+
+/// A head in a file of its own.
+struct Beside {
+    file: File,
+    /// `None` where it names no cache of this build's ([`read_prefix`]).
+    version: Option<Version>,
+}
+
+/// The head in a file of its own beside the cache at `path`, if any, or the
+/// refusal of a file there that is none. **An empty file is no head**, as one at
+/// the cache's path is no cache: a power cut can leave a head so, and it holds
+/// nothing to lose.
+fn beside(path: &Path) -> Result<Usable<Option<Beside>>> {
     let at = head_path(path);
     let file = match File::open(&at) {
         Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Ok(None)),
         Err(e) => return Err(Error::file(OPEN_CACHE, &at, e)),
     };
-    let version = read_prefix(&file).map_err(|e| Error::file(READ_CACHE, &at, e))?;
-    Ok(Some(version.map(|version| (file, version))))
+    let read = |cause| Error::file(READ_CACHE, &at, cause);
+    let found = file.metadata().map_err(read)?;
+    if found.is_file() && found.len() == 0 {
+        return Ok(Ok(None));
+    }
+    Ok(read_prefix(&file).map_err(read)?.map(|version| Some(Beside { file, version })))
 }
 
 /// What is at `path` now, whose file is `file`.
@@ -136,13 +165,12 @@ pub fn read_cache_file(path: &Path) -> Result<std::result::Result<CacheFile, Cac
 pub(in crate::cache) fn read_cache_at(path: &Path) -> Result<ReadCache> {
     match File::open(path) {
         Ok(file) => read_cache(&file, path),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(match beside(path)? {
-            None => ReadCache { sight: Sight::Nothing, cache: Err(CacheStatus::Missing) },
-            Some(_) => ReadCache {
-                sight: Sight::Unusable(Unusable::Unpaired),
-                cache: Err(CacheStatus::Unusable(Unusable::Unpaired)),
-            },
-        }),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let found = beside(path)?.and_then(|beside| no_cache(beside.is_some()));
+            let sight = sight_of(&found);
+            let status = found.err().map_or(CacheStatus::Missing, CacheStatus::Unusable);
+            Ok(ReadCache { sight, cache: Err(status) })
+        }
         Err(e) => Err(Error::file(OPEN_CACHE, path, e)),
     }
 }
@@ -173,8 +201,10 @@ pub(in crate::cache) fn read_cache(file: &File, path: &Path) -> Result<ReadCache
             Err(why) => Err(CacheStatus::Unusable(why)),
             Ok(Some(heads)) => decode(file, path, heads)?.map_err(CacheStatus::Unusable),
         };
-        let moving =
-            matches!(cache, Err(CacheStatus::Unusable(Unusable::Unreadable | Unusable::Unpaired)));
+        let moving = matches!(
+            cache,
+            Err(CacheStatus::Unusable(Unusable::Unreadable | Unusable::Unpaired(_)))
+        );
         if !moving || before.as_ref() == Some(&sight) {
             return Ok(ReadCache { sight, cache });
         }

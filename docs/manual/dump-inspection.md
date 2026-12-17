@@ -132,11 +132,17 @@ two together, moving or deleting both. The `parse` that finishes the scan leaves
 one, `mydump.sql.pgdt`, having waited for it to reach the disk, so a power cut
 after that costs nothing. A cache only `query` or `--preamble-only` ever wrote
 usually stays two, and works as well. A cache missing one of its two, or paired
-with another's, is refused, and left as it is:
+with another's, is refused, and left as it is, the message naming what to
+remove:
 
 ```
-Error: mydump.sql: the cache at mydump.sql.pgdt is one of two files until a parse finishes it, its map being at mydump.sql.pgdt.head, and one of the two is missing or was written with another cache — remove both, name a different cache path, or have a scan replace them (`--cache <path>`; `--overwrite-unusable-cache`)
+Error: mydump.sql: the cache at mydump.sql.pgdt is missing its map, which is at mydump.sql.pgdt.head until a parse finishes it — remove mydump.sql.pgdt, name a different cache path, or have a scan replace it (`--cache <path>`; `--overwrite-unusable-cache`)
 ```
+
+Take care with a finished cache beside another's `.head`: removing that `.head`
+alone gives you the cache back, where `--overwrite-unusable-cache` scans again
+from the start. A file named `mydump.sql.pgdt.head` that pgdt did not write is
+refused too, and nothing replaces it: move it, or name another cache path.
 
 **One command writes a cache at a time.** While a `parse` runs, or a `query`
 that is still reading through the dump to find its table, a second `parse` over
@@ -1976,14 +1982,15 @@ group's own values are shown here; `--json --detail` carries every one of them.
 
 `info` exits non-zero rather than scanning. Beside an archive it does not read
 ("Archives: `--format=custom`, `directory` and `tar`", above) and a `--strict-identity` that does not hold,
-nine things can go wrong, each with a message of its own:
+these can go wrong, each with a message of its own:
 
 | Message | What happened |
 |---|---|
 | `no cache at …` | You have not parsed this file yet. An archive needs none, unless it is compressed whole or at a URL. |
 | `… is not a pgdt cache` | Something else is at that path. Check `--cache`. |
+| `….head is not a pgdt file` | Something else is where an unfinished cache keeps its map ("`parse`: reading the dump", above). Move it, or name another `--cache`. |
 | `… is cut short or damaged` | A pgdt cache, but not all of it is there, or not as it was saved. |
-| `… is one of two files until a parse finishes it` | One of the two is missing or another cache's ("`parse`: reading the dump", above). The ways out are those below, but that both files are to be removed. |
+| `no cache is at …, but the map of one …`, `… is missing its map`, `… holds its own map, and the one beside it …` | An unfinished cache is two files, and these are not one cache's two ("`parse`: reading the dump", above). The ways out are those below, the message naming which file to remove. |
 | `… was written by a different pgdt build` | The cache's format version is not this build's. Pre-1.0 this happens after an upgrade; nothing is migrated. |
 | `… was written for a source of …` | The dump file's size no longer matches. Every offset in the cache could be wrong. |
 | `… was written for a source that is not this one now: …` | Of a directory archive, the file it names has another size or name, is gone, or is new; or one of the two was a directory and the other is not. |
@@ -1994,10 +2001,10 @@ nine things can go wrong, each with a message of its own:
 refuse every other one too, before scanning any of the dump, rather than
 writing over what they found: each is almost always a wrong path or a file that
 changed, and a cache that does not describe this file is a valid index for
-*some* file. So the last six name three ways out — **remove it, name a
-different cache path, or have a scan replace it**, the last two spelled
-`--cache <path>` and `--overwrite-unusable-cache` after the sentence — and
-`parse` builds a fresh one once you have taken any of them. One check comes
+*some* file. So all but the two that are not pgdt's files name three ways out —
+**remove it, name a different cache path, or have a scan replace it**, the last
+two spelled `--cache <path>` and `--overwrite-unusable-cache` after the sentence
+— and `parse` builds a fresh one once you have taken any of them. One check comes
 later: the windows a gzip, lz4 or zstd dump's cache keeps are each checked as
 a read needs one, so a damaged window can stop a `parse` or `query` partway,
 with `… is damaged: a window it holds failed its check partway through this
@@ -2008,7 +2015,7 @@ start finds nothing wrong.
 `--overwrite-unusable-cache`, on `parse` and `query`, starts cold over such a
 cache and replaces it. It is for a dump whose file is replaced under the same
 name — a nightly export at a stable URL — where a refusal each time would be
-noise. It never replaces something that is not a pgdt cache, which could be
+noise. It never replaces a file pgdt did not write, which could be
 anything, the dump itself included; and it governs only the cache found at the
 start, a dump that changes while it is being read still stopping the run.
 

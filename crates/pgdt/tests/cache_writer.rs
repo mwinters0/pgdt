@@ -177,3 +177,43 @@ fn a_cache_is_two_files_until_a_parse_finishes() {
         assert_eq!(files(), (true, false));
     }
 }
+
+/// **A finished cache beside a map that is not its is refused naming that map
+/// alone**, `info` proposing no fresh parse, which would cost the whole cache;
+/// and a file there that pgdt did not write is replaced by no flag.
+#[test]
+fn a_finished_cache_loses_only_the_file_beside_it() {
+    let (dir, dump) = sandboxed_edge_cases();
+    let (dump, beside) = (dump.to_str().unwrap(), |name: &str| dir.path().join(name));
+    let (cache, head) = (beside("edge_cases.sql.pgdt"), beside("edge_cases.sql.pgdt.head"));
+    let other = beside("other.pgdt");
+    run_ok(&["parse", "--source", dump]);
+    let whole = std::fs::read(&cache).unwrap();
+    run_ok(&["parse", "--source", dump, "--preamble-only", "--cache", other.to_str().unwrap()]);
+    let another_s = std::fs::read(beside("other.pgdt.head")).unwrap();
+
+    let refused = |args: &[&str], left: &[u8]| {
+        let out = run(args);
+        assert!(!out.status.success(), "{args:?}: {}", stdout_of(&out));
+        let files = (std::fs::read(&cache).unwrap(), std::fs::read(&head).unwrap());
+        assert_eq!(files, (whole.clone(), left.to_vec()), "{args:?}: left as they were");
+        stderr_of(&out)
+    };
+    std::fs::write(&head, &another_s).unwrap();
+    for args in [&["info", "--source", dump][..], &["parse", "--source", dump]] {
+        let said = refused(args, &another_s);
+        assert!(said.contains(&format!("remove {} alone,", head.display())), "{args:?}: {said}");
+        assert!(said.contains("`--overwrite-unusable-cache`"), "{args:?}: {said}");
+        assert!(!said.contains("builds a fresh one"), "{args:?}: {said}");
+    }
+
+    std::fs::write(&head, b"notes").unwrap();
+    let parse = ["parse", "--source", dump, "--overwrite-unusable-cache"];
+    for args in [&["info", "--source", dump][..], &parse[..3], &parse] {
+        let said = refused(args, b"notes");
+        assert!(said.contains(&format!("{} is not a pgdt file", head.display())), "{said}");
+        assert!(said.contains("(`--cache <path>`)"), "no flag replaces it: {said}");
+    }
+    std::fs::remove_file(&head).unwrap();
+    run_ok(&["info", "--source", dump]);
+}

@@ -98,7 +98,7 @@ impl CacheMode {
 
     /// State whether a scan may start cold over a cache it cannot use and
     /// replace it — `pgdt --overwrite-unusable-cache`, for a source whose file
-    /// is replaced under a stable name. A file that is not a pgdt cache is
+    /// is replaced under a stable name. A file pgdt did not write is
     /// refused all the same ([`Unusable::overwritable`]). Only
     /// [`CacheMode::Enabled`] has a cache to replace; a disabled mode is
     /// returned unchanged.
