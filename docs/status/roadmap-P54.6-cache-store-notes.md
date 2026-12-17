@@ -27,8 +27,9 @@ What the next slices inherit. The decisions are [`../design/decisions.md`](../de
 - **`zstd-resident`'s third run resumes at checkpoint 2, as it must**, read by hand over the shipped build, no figure
   (`runs/p54.6-trial/`).
 
-## What it costs, unread
+## What it costs
 
 - **A parse's end waits for the cache to reach the disk**, a cold zstd cache's windows being most of it, inside every
-  timed `parse` that writes a cache. No figure prices it: 54.9 meets it first, and a re-take of a first pass's
-  figure set beside an earlier one holds it.
+  timed `parse` that writes a cache. No figure prices it: over koji's tar it is under half a second
+  ([54.9's notes](roadmap-P54.9-koji-tar-notes.md)), and a re-take of a first pass's figure set beside an earlier one
+  holds it.

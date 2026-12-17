@@ -19,19 +19,21 @@ counts, columns and types, and no field's value compared. Under `/mnt/ssd/fedora
   `runs/koji-custom-20261213-1530/`, whose `full/koji.pgdt` is cache format 122, which a later build refuses: a parse
   makes another.
 - `koji-tar/koji-2026-07-23.tar.zst`, 71,373,530,523 bytes: `pg_dump -Ft | zstd` at its default level, one frame stating
-  no length; `dry.tar.zst` beside it is six of its tables. Its run is `runs/koji-tar-20261215-1636/`, whose
-  `full/koji.pgdt`, 65,352,275,051 bytes at format 128, is its complete map and index.
+  no length; `dry.tar.zst` beside it is six of its tables. `runs/koji-tar-20261215-1636/` made it, and the cache there
+  is format 128, which a later build refuses. **Its complete map and index is
+  `runs/p54.9-koji-tar-20261217-1555/full/cache/koji.pgdt`**, 6,687,456,890 bytes at format 132, every unit at the
+  shipped spacing.
 
-Each run directory holds the `run.sh` that made its archive and parsed it, the `pgdt` it ran, `info.json`, and a
-`compare.py` against the plain dump's `koji-order/info.json`; the custom one's exits 1 over any archive of the replica,
-the plain dump holding no `COPY` of `public.sessions`, which an archive lists empty.
+Each run directory holds its `run.sh`, the `pgdt` it ran, what `info --json` said, and a `compare.py` against the plain
+dump's `koji-order/info.json`; the first two made their archive too. The custom one's `compare.py` exits 1 over any
+archive of the replica, the plain dump holding no `COPY` of `public.sessions`, which an archive lists empty.
 
-**Why P50 cares.** No other archive in hand is large enough to split. The tar with its cache also shows what a
-save of its windows costs, with no parse first.
-P54 moves the cache's format, which makes that cache unreadable, so what needs it is read before
-([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), "Settled").
+**Why P50 cares.** No other archive in hand is large enough to split. The tar with its cache is also read with no parse
+of hours first, for as long as the cache's format stands, and P54 leaves it so that P50's rows need not move it
+([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), "Slices"). Its windows say what a
+`--checkpoint-budget` would leave out of it: one under 12% leaves out some (`share.py` there, `full/share.txt`).
 
-**Origin.** The two checks by hand, 2026-12-13 and 2026-12-15, and the maintainer's word, 2026-12-16.
+**Origin.** The three checks by hand, 2026-12-13, 2026-12-15 and 2026-12-17, and the maintainer's word, 2026-12-16.
 
 ---
 

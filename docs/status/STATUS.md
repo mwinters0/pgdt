@@ -99,7 +99,7 @@ evidence, and 54.3 reworks tested code and reads nothing new.
 - [x] **54.6** The cache's file is the store: a window written once, the head beside it while a parse is unfinished and inside it once finished, one file; the table of indexes by stream; a pair that does not match refused; the last save's sync ([notes](roadmap-P54.6-cache-store-notes.md))
 - [x] **54.7** The journal: the head beside a cache appended in frames as spans close, in any order; its replay, and what a power cut leaves; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache ([notes](roadmap-P54.7-journal-notes.md))
 - [x] **54.8** The budget: a stream's windows a share of its stored bytes, `--checkpoint-budget`, the share an index records; its default set from 54.2's figure taken again at more than one share ([notes](roadmap-P54.8-checkpoint-budget-notes.md))
-- [ ] **54.9** koji's tar parsed again by hand: its cache's size, no save a person waits on, one file at its end
+- [x] **54.9** koji's tar parsed again by hand: its cache's size, no save a person waits on, one file at its end ([notes](roadmap-P54.9-koji-tar-notes.md))
 
 ## Not started
 
