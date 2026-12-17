@@ -5,7 +5,7 @@
 //! and the writer ([`save`]) — see the parent module's docs for what each
 //! refuses and why. `load` and [`save`] are no entry point of their own: a
 //! caller opens through [`CacheMode::open`](super::CacheMode::open) and saves
-//! through its watched [`save`](super::CacheMode::save), and tests that write
+//! through its watched [`save`](super::CacheWriter::save), and tests that write
 //! a cache by hand or read back what a run saved reach them through
 //! `internal`.
 
@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use super::file::{
     CacheEnvelope, CacheFile, CacheFileRef, CacheStatus, CompressionShape, ContainerKind,
-    LoadedCache, read_cache_file, write_cache_file,
+    LoadedCache, Saved, read_cache_file, write_cache_file,
 };
 use super::identity::{OriginMatch, SourceIdentity, WeakIdentity};
 use crate::map::derived_diagnostics;
@@ -204,7 +204,8 @@ pub(super) async fn as_loaded(
 /// than swallowing them — see the module docs.
 ///
 /// **This is the writer, not the run's save**: the in-flight identity check a
-/// scan makes rides [`CacheMode::save`](super::CacheMode::save), which is
+/// scan makes, and the cache's lock, ride
+/// [`CacheWriter::save`](super::CacheWriter::save), which is
 /// what every scan entry point calls ([`SourceWatch`](super::SourceWatch)),
 /// and this function is reached only from there and from tests: `store` is
 /// private, and `internal` re-exports it under `test-support` alone.
@@ -220,7 +221,7 @@ pub(super) async fn as_loaded(
 /// cache path that was a symbolic link becomes a regular file, and the file
 /// takes default permissions rather than the old one's. Nothing is synced, so
 /// the guarantee is against a killed process, not a lost machine.
-pub async fn save(path: &Path, source: &dyn ByteRangeSource, index: &DumpIndex) -> Result<()> {
+pub async fn save(path: &Path, source: &dyn ByteRangeSource, index: &DumpIndex) -> Result<Saved> {
     let identity = SourceIdentity::observe(source).await?;
     let extent = source.extent().await?;
     let file = CacheFileRef {

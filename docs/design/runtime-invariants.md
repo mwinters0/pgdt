@@ -13,7 +13,7 @@ surfaces as a process that sized itself wrongly rather than as an error — an O
 kill under an orchestrator, or a scan that took a fifth of the machine it was
 given. The trigger to walk this file is therefore an upgrade of any of these, each
 with its own entries: a **kernel major**, a **container-runtime upgrade**, a **Rust
-toolchain bump** (`RT7`, `RT11`, `RT12` and `RT24`'s `temp_dir`, whose behaviour is `std`'s), a **glibc
+toolchain bump** (`RT7`, `RT11`, `RT12`, `RT24`'s `temp_dir` and `RT37`'s `try_lock`, whose behaviour is `std`'s), a **glibc
 release** — the host's or the figures' image's (`RT10` only) — a **bash
 release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`), a
 **zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`, `RT34`, `RT36`), a **`zeekstd` upgrade** or a new seekable-format version (`RT35`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT36` are allocated**, and nothing at or below `RT36` is reused.
+**`RT1`–`RT37` are allocated**, and nothing at or below `RT37` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1819,3 +1819,48 @@ grep -n 'decode directly from src' "$z/decompress/zstd_decompress.c"
 grep -n 'neededInBuffSize = MAX(zds->fParams.blockSizeMax' "$z/decompress/zstd_decompress.c"
 grep -n 'define WILDCOPY_OVERLENGTH' "$z/common/zstd_internal.h"
 ```
+
+## RT37 — `File::try_lock` is `flock`'s exclusive lock: the open file's, never waited for, and gone with its last descriptor
+
+**Claim.** On Linux, `std::fs::File::try_lock` asks for `flock(2)`'s exclusive
+lock without waiting. The lock is the open file's, not the process's: a second
+open of the file is refused it, in the same process as in another, until every
+descriptor duplicated from the first is closed, a kill included, or one unlocks
+it. It is on the inode, so a file renamed over a locked one is not locked by
+that. On a local filesystem it is advisory, stopping no read, write or rename.
+
+**Proof.** Rust 1.98.0, `library/std/src/sys/fs/unix.rs`, `try_lock`:
+`flock(fd, LOCK_EX | LOCK_NB)`, `EWOULDBLOCK` answered as `WouldBlock` and
+any other errno as `Error`. `flock(2)`: "Locks created by flock() are
+associated with an open file description", released "when all such file
+descriptors have been closed". Linux v7.1, `fs/locks.c`,
+`SYSCALL_DEFINE2(flock, …)`: a filesystem's own `f_op->flock` where it has one.
+Observed on tmpfs and overlayfs (`runs/p54.5-smb-lock-probe/result.txt`).
+
+**Scope limit.** A network filesystem answers for itself, none observed here.
+**NFS** emulates it by a byte-range lock on the server (`fs/nfs/file.c`,
+`nfs_flock`), so an exclusive one wants the file open for writing, and
+`local_lock` keeps it from other hosts. **SMB** does too from Linux 5.5, and
+there the lock is mandatory, "any IO on a locked file will always fail with
+EACCES when done from a separate file descriptor" (`flock(2)`), unless mounted
+`nobrl`; a lock another holds is refused as `EACCES`, not `EWOULDBLOCK`
+(`fs/smb/client/file.c`, "-EACCES, if there is a lock that prevents us and wait
+is false"). `std` says the call under `try_lock` "may change in the future".
+
+**Verified against:** Rust 1.98.0, Linux 7.3.5 (observed), v7.1 (source read).
+
+**Relied on by:** [`decisions.md`](decisions.md), "D317" — one run writing a
+cache at a time, a killed one leaving no lock. `crates/pgdt-dump/src/cache/writer.rs`
+reads the cache through the file it locks, opens it for writing where it may,
+and takes `EACCES` for another's lock, for what SMB and NFS ask.
+
+**Re-verify:**
+
+```sh
+docker run --rm debian:stable-slim perl -e 'use Fcntl ":flock"; open A,"+>","/tmp/c"; open B,"<","/tmp/c"; for (1,2) { print flock(A,LOCK_EX|LOCK_NB)?"held ":"refused " if $_==1; print flock(B,LOCK_EX|LOCK_NB)?"held\n":"refused: $!\n"; close A }'
+cargo nextest run -p pgdt-dump cache::writer && cargo nextest run -p pgdt --test cache_writer
+grep -n "LOCK_EX | libc::LOCK_NB" "$(rustc --print sysroot)/lib/rustlib/src/rust/library/std/src/sys/fs/unix.rs"
+```
+
+The first must print `held refused: Resource temporarily unavailable`, then
+`held`; the tests hold the second open, the kill and the rename.

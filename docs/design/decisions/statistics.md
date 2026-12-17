@@ -42,7 +42,7 @@ None is believed from a cache sized unlike the live source (D20); the mtime stay
 prunes against its predecessor's, knowingly. Bounds, order and dictionary are believed only under the declared type and
 `COLLATE` recorded with them, and changing how a kind orders or equates bumps the version. A save streams into its own
 file renamed over the cache, so no encoded copy is held. Rejected: a separable statistics file; its own semantics
-version; the copy charged. Code: `stored::believed_under`, `CacheMode::save`. Evidence:
+version; the copy charged. Code: `stored::believed_under`, `CacheWriter::save`. Evidence:
 `golden_order_is_pinned_to_the_format_version`.
 
 ### D79 Bounds go in each order a semantics compares by exactly, a dictionary where it equates exactly

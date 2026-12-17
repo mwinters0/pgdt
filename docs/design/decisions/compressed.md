@@ -360,7 +360,7 @@ layer the source contradicts) is almost always a wrong path or a changed file, s
 refused as a decode reads it (D114), no flag named, as a re-run accepts the cache unless it resumes there.
 `--overwrite-unusable-cache` (`with_overwrite_unusable`) starts cold over one recognisably ours, for a file replaced
 under a stable name; foreign bytes never. Rejected: the flag starting cold mid-run (a query may have streamed rows); a
-cold start (a silent re-scan after a typo or an upgrade); the guard in `CacheMode::save` (policy an embedder cannot
+cold start (a silent re-scan after a typo or an upgrade); the guard in the save (policy an embedder cannot
 override); keeping a damaged one of ours from the flag (nothing readable lost); `load` checking size alone (a claimless
 open gets another file's map); damage as only what fails to decode (a window's resumes a pass into wrong rows).
 
@@ -400,6 +400,16 @@ each for bytes no row rests on; so the extent is what the map laid, not what lie
 beside the directory, a path ending in no name resolved first. Rejected: the sizes' sum and the newest time, the same
 `stat`s naming no file; a descriptor held a file, as many as tables. Code: `cache/identity.rs`, `cache/open.rs`.
 Evidence: `a_cache_is_refused_by_the_file_that_changed`.
+
+### D317 One run writes a cache at a time, by the kernel's lock on its file, and a run it stops saves nothing
+Held by `flock` (RT37) from a writer's claim to its end: a save's new file is locked before its rename, so the path
+never names an unlocked one. A `parse` claims at its open, before it reads the cache, and is refused; any other run asks
+at its first save, so one saving nothing never asks, and goes on unsaved, warned once. It asks on the file it read: one
+another run has since replaced is the later map, kept. A cache not yet written is claimed by an empty file, read as no
+cache and gone with a run that saved nothing. A filesystem refusing locks is written without, warned. No row rests on
+the lock. Rejected: `fcntl`'s POSIX lock, the process's, so a second open passes it and either's close drops it; a lock
+in memory, unseen by another process; a lock file, a second file left; waiting, a `parse` hung on another; a query
+asking before it reads, refusing a `parse` for nothing. Code: `CacheWriter`. Evidence: `tests/cache_writer.rs`.
 
 ### D22 `Held` is its own type and `CACHE_FORMAT_VERSION` is bumped freely
 `Held` is its own type: an incomplete cache is usable, `Disabled` is about the caller and `Replacing` carries its reason

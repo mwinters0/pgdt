@@ -5,20 +5,22 @@
 
 use std::path::{Path, PathBuf};
 
-use super::identity::{SourceWatch, StrictIdentity, advisory_identity_diagnostics};
-use super::store::{load_offline, save};
+use super::identity::{StrictIdentity, advisory_identity_diagnostics};
+use super::store::load_offline;
 use super::{CacheStatus, LoadedCache, colocated_path};
 use pgdt_core::{Error, Result, Unusable};
-use pgdt_io::{ByteRangeSource, Origin};
+use pgdt_io::Origin;
+use pgdt_model::Diagnostic;
 use pgdt_model::internal::DiagnosticExt;
-use pgdt_model::{Diagnostic, DumpIndex};
 
 /// How a caller wants the structure cache handled for one operation, and
 /// which identity signals bind while it does. [`CacheMode::resolve`],
 /// [`CacheMode::enabled`] and [`CacheMode::DISABLED`] each leave
-/// [`StrictIdentity::ADVISORY`], an enabled one refusing an unusable cache;
-/// [`CacheMode::with_strict_identity`] and
-/// [`CacheMode::with_overwrite_unusable`] state anything else, as a variant
+/// [`StrictIdentity::ADVISORY`], an enabled one refusing an unusable cache and
+/// asking for the cache's lock when it first saves;
+/// [`CacheMode::with_strict_identity`],
+/// [`CacheMode::with_overwrite_unusable`] and
+/// [`CacheMode::with_claim_at_open`] state anything else, as a variant
 /// built directly does.
 /// **A caller states a disabled cache itself**: no path means one, so a
 /// front end's spelling of "no cache" is its own to parse.
@@ -31,13 +33,15 @@ pub enum CacheMode {
     /// Read/write the cache at this path (the colocated default, or an
     /// explicit path). `overwrite_unusable` is whether a scan starts cold
     /// over a cache it cannot use and replaces it rather than refusing
-    /// ([`CacheMode::refusal`]).
-    Enabled { path: PathBuf, strict: StrictIdentity, overwrite_unusable: bool },
+    /// ([`CacheMode::refusal`]), and `claim_at_open` whether the open takes the
+    /// cache's lock before it reads the cache
+    /// ([`CacheMode::with_claim_at_open`]).
+    Enabled { path: PathBuf, strict: StrictIdentity, overwrite_unusable: bool, claim_at_open: bool },
     /// The caller explicitly opted out: any existing file at what would
     /// otherwise be the resolved location is ignored, and a fresh scan is
     /// not persisted. **It still carries a strictness**, because a run that
     /// writes no cache is still a run that can have the file rewritten
-    /// underneath it ([`SourceWatch`]).
+    /// underneath it ([`SourceWatch`](super::SourceWatch)).
     Disabled { strict: StrictIdentity },
 }
 
@@ -51,6 +55,7 @@ impl CacheMode {
             path: path.into(),
             strict: StrictIdentity::ADVISORY,
             overwrite_unusable: false,
+            claim_at_open: false,
         }
     }
 
@@ -84,8 +89,8 @@ impl CacheMode {
     /// State which identity signals bind.
     pub fn with_strict_identity(self, strict: StrictIdentity) -> CacheMode {
         match self {
-            CacheMode::Enabled { path, overwrite_unusable, .. } => {
-                CacheMode::Enabled { path, strict, overwrite_unusable }
+            CacheMode::Enabled { path, overwrite_unusable, claim_at_open, .. } => {
+                CacheMode::Enabled { path, strict, overwrite_unusable, claim_at_open }
             }
             CacheMode::Disabled { .. } => CacheMode::Disabled { strict },
         }
@@ -99,8 +104,24 @@ impl CacheMode {
     /// returned unchanged.
     pub fn with_overwrite_unusable(self, overwrite_unusable: bool) -> CacheMode {
         match self {
-            CacheMode::Enabled { path, strict, .. } => {
-                CacheMode::Enabled { path, strict, overwrite_unusable }
+            CacheMode::Enabled { path, strict, claim_at_open, .. } => {
+                CacheMode::Enabled { path, strict, overwrite_unusable, claim_at_open }
+            }
+            disabled @ CacheMode::Disabled { .. } => disabled,
+        }
+    }
+
+    /// State whether the open takes the cache's lock before it reads the
+    /// cache, refusing where another run holds it
+    /// ([`Error::CacheWrittenElsewhere`]): `pgdt parse`'s, a run that exists to
+    /// write the cache and would find out only once the open was paid for. Any
+    /// run may go without, its pass or its first save asking
+    /// ([`CacheWriter`](super::CacheWriter); `docs/design/decisions.md`,
+    /// "D317"). A disabled mode is returned unchanged.
+    pub fn with_claim_at_open(self, claim_at_open: bool) -> CacheMode {
+        match self {
+            CacheMode::Enabled { path, strict, overwrite_unusable, .. } => {
+                CacheMode::Enabled { path, strict, overwrite_unusable, claim_at_open }
             }
             disabled @ CacheMode::Disabled { .. } => disabled,
         }
@@ -173,34 +194,6 @@ impl CacheMode {
                 Some(Error::CacheUnusable { path: path.clone(), unusable: unusable.clone() })
             }
             CacheMode::Disabled { .. } => None,
-        }
-    }
-
-    /// Persist `index` per this mode. A disabled cache is a no-op — nothing
-    /// is written, by design. A caller whose operation exists to populate the
-    /// cache rejects a disabled mode up front with
-    /// [`CacheMode::require_enabled`] instead of relying on this. `watch` is
-    /// what an enabled save checks before it writes (`save`).
-    pub async fn save(
-        &self,
-        watch: &SourceWatch,
-        source: &dyn ByteRangeSource,
-        index: &DumpIndex,
-    ) -> Result<()> {
-        match self {
-            CacheMode::Enabled { path, .. } => {
-                // **The check precedes the write**, so a run whose source
-                // moved underneath it (`docs/design/decisions.md`, "D21")
-                // writes no partial map and no statistics, and leaves
-                // whatever is already at `path` exactly as it is
-                // (`docs/design/decisions.md`, "D20").
-                watch.check(source).await?;
-                save(path, source, index).await
-            }
-            // **No check here**: a disabled cache writes nothing, so there is
-            // no save for one to ride, and this run's checks are the ones its
-            // readers make as they end ([`SourceWatch`]).
-            CacheMode::Disabled { .. } => Ok(()),
         }
     }
 

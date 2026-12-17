@@ -207,6 +207,16 @@ pub enum Error {
     /// use.
     #[error("{}", cache_unusable(path, unusable))]
     CacheUnusable { path: PathBuf, unusable: Unusable },
+    /// Another run writes the cache this one exists to write, or wrote it
+    /// since this one opened it, `other` being which, so this one is refused
+    /// rather than replace what that one saves (`docs/design/decisions.md`,
+    /// "D317"). Raised by an open of a mode that claims the cache
+    /// (`pgdt_dump::cache::CacheMode::with_claim_at_open`), and otherwise as
+    /// `pgdt_mapping::map_file` or `pgdt_dump::preamble_only` begins, before
+    /// the dump is read past what the open read. A query is never refused it:
+    /// it goes on and saves nothing.
+    #[error("{}", cache_written_elsewhere(path, *other))]
+    CacheWrittenElsewhere { path: PathBuf, other: OtherWriter },
     /// A checkpoint window the cache at `path` holds is not the bytes its
     /// CRC-32 was taken over, found as a decode reads it: the cache's damage,
     /// in a cache the open accepted. **Its remedies leave out a scan
@@ -917,6 +927,31 @@ impl Unusable {
     /// damaged one of this build's header included (`docs/design/decisions.md`, "D20").
     pub fn overwritable(&self) -> bool {
         !matches!(self, Unusable::NotACache)
+    }
+}
+
+/// What another run is to a cache this one would write
+/// ([`Error::CacheWrittenElsewhere`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherWriter {
+    /// It is writing the cache now.
+    Writing,
+    /// It wrote the cache after this run read it, and has finished.
+    Wrote,
+}
+
+/// What a run refused a cache another writes says, then what the user can do.
+fn cache_written_elsewhere(path: &Path, other: OtherWriter) -> String {
+    let path = path.display();
+    match other {
+        OtherWriter::Writing => format!(
+            "another run is writing the cache at {path} — wait for it to finish, or name a \
+             different cache path"
+        ),
+        OtherWriter::Wrote => format!(
+            "another run wrote the cache at {path} after this one read it — start this one again, \
+             or name a different cache path"
+        ),
     }
 }
 

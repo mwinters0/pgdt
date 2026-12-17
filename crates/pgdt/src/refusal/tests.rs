@@ -1,5 +1,5 @@
 use super::*;
-use pgdt_core::{Position, Unusable};
+use pgdt_core::{OtherWriter, Position, Unusable};
 use std::path::PathBuf;
 
 /// **The source's name is the CLI's to add.** The library detects a
@@ -105,6 +105,10 @@ fn each_refusal_names_the_flag_its_remedy_is() {
             &["`--cache <path>`"],
         ),
         (pgdt_core::Error::CacheWindowDamaged { path: cache() }, &["`--cache <path>`"]),
+        (
+            pgdt_core::Error::CacheWrittenElsewhere { path: cache(), other: OtherWriter::Writing },
+            &["`--cache <path>`"],
+        ),
         (
             pgdt_core::Error::CachedBlockChanged {
                 path: Some(cache()),

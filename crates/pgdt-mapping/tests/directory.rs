@@ -45,7 +45,7 @@ async fn refused(path: &Path) -> ArchiveRefusal {
 async fn saved(path: &Path) -> DumpIndex {
     let opened = opened(path).await.unwrap();
     let index = opened.contents.unwrap().index;
-    opened.mode.save(&opened.watch, opened.source.as_ref(), &index).await.unwrap();
+    opened.writer.save(&opened.watch, opened.source.as_ref(), &index).await.unwrap();
     index
 }
 
@@ -363,7 +363,7 @@ async fn a_file_changing_under_a_run_stops_it() {
         let (source, index) = (opened.source.as_ref(), opened.contents.unwrap().index);
         opened.watch.check(source).await.unwrap();
         touch(&path.join(&name), SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000));
-        match opened.mode.save(&opened.watch, source, &index).await {
+        match opened.writer.save(&opened.watch, source, &index).await {
             Err(Error::SourceChangedWhileRead { differences }) => {
                 assert!(differences.contains(&format!("`{name}`")), "{differences}");
             }

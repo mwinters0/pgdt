@@ -127,8 +127,9 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
         // No remedy, or none the shell has words for: the condition alone, a
         // remedy that is the user's own act, one the sentence states beside
         // the request it refuses, or one the provider never meets — it
-        // always names a cache, never resumes and never maps.
+        // always names a cache, never resumes, never maps and never writes.
         Lib::CacheUnusable { .. }
+        | Lib::CacheWrittenElsewhere { .. }
         | Lib::CacheWindowDamaged { .. }
         | Lib::CachedBlockChanged { path: None, .. }
         | Lib::CacheDisabled { .. }

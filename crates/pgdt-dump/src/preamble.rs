@@ -8,7 +8,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use crate::archive;
-use crate::cache::{CacheMode, Held, LoadedCache, Opened, SourceWatch};
+use crate::cache::{CacheWriter, Held, LoadedCache, Opened, SourceWatch};
 use crate::ddl::dump_metadata_from_spans;
 use crate::map::{Builder, attach_text, newlines_between, non_seekable_compression_diagnostic};
 use crate::scan::{Event, ScanOptions, scan};
@@ -174,11 +174,11 @@ pub struct Preamble {
 /// "D61", `--preamble-only`): reuse the opened cache's already-known metadata
 /// when present, falling back to a fresh [`scan_preamble`] otherwise and
 /// persisting the result when the cache is enabled (a no-op when it isn't —
-/// see [`CacheMode::save`]). Bounded to the file's first `COPY` block or
+/// see [`CacheWriter::save`]). Bounded to the file's first `COPY` block or
 /// `INSERT` run regardless of dump size (I1) — independent of
 /// `pgdt_fixtures::build_index`'s full structural scan.
 ///
-/// **It reads the cache `opened` decoded** ([`CacheMode::open`]), whose
+/// **It reads the cache `opened` decoded** ([`CacheMode::open`](crate::cache::CacheMode::open)), whose
 /// refusals have already been made: an unusable cache reaches it only as one
 /// the mode may replace, which it starts cold over.
 ///
@@ -197,10 +197,11 @@ pub async fn preamble_only(
     opened: Opened,
     options: &ScanOptions,
 ) -> Result<(DumpMetadata, Vec<Diagnostic>)> {
-    let Opened { source, watch, cache, contents, mode } = opened;
+    let Opened { source, watch, cache, contents, writer } = opened;
     watch.require_checkable(source.as_ref())?;
+    writer.require()?;
     let held = (cache, contents);
-    let answer = preamble_only_watched(source.as_ref(), options, &mode, held, &watch).await;
+    let answer = preamble_only_watched(source.as_ref(), options, &writer, held, &watch).await;
     watch.attribute(source.as_ref(), answer).await
 }
 
@@ -209,7 +210,7 @@ pub async fn preamble_only(
 async fn preamble_only_watched(
     source: &dyn ByteRangeSource,
     options: &ScanOptions,
-    cache: &CacheMode,
+    cache: &CacheWriter,
     (held, contents): (Held, Option<LoadedCache>),
     watch: &SourceWatch,
 ) -> Result<(DumpMetadata, Vec<Diagnostic>)> {

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use pgdt_core::Result;
 use pgdt_dump::ScanOptions;
-use pgdt_dump::cache::{CacheMode, SourceWatch};
+use pgdt_dump::cache::{CacheWriter, SourceWatch};
 use pgdt_dump::internal::{announce_read_loop, block_source};
 use pgdt_io::{ByteRangeSource, Extent, Ledger};
 use pgdt_model::{Archive, BlockStart, DumpIndex, PostgresInvalidValues};
@@ -86,16 +86,16 @@ impl<'a> ReadContext<'a> {
     }
 }
 
-/// A mapping pass's context: what its readers read under, and the mode and
+/// A mapping pass's context: what its readers read under, and the writer and
 /// watch it saves through, the watch being the open's, which every save an
-/// enabled mode writes checks the source against ([`CacheMode::save`]).
+/// enabled cache takes checks the source against ([`CacheWriter::save`]).
 #[derive(Clone, Copy)]
 pub struct PassContext<'a> {
     /// What every reader of the pass reads under.
     pub read: ReadContext<'a>,
-    /// The mode every save goes to, whose path a moved block's refusal
+    /// The writer every save goes through, whose path a moved block's refusal
     /// names.
-    pub cache: &'a CacheMode,
+    pub cache: &'a CacheWriter,
     /// The open's watch on the source.
     pub watch: &'a SourceWatch,
 }
@@ -123,8 +123,8 @@ impl<'a> PassContext<'a> {
         Self { read: ReadContext { archive, ..self.read }, ..self }
     }
 
-    /// Persist `index` per the pass's mode, checking the source first where
-    /// the mode writes ([`CacheMode::save`]).
+    /// Persist `index` through the pass's writer, checking the source first
+    /// where one is written ([`CacheWriter::save`]).
     pub(crate) async fn save(&self, index: &DumpIndex) -> Result<()> {
         self.cache.save(self.watch, self.source(), index).await
     }

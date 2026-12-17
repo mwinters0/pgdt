@@ -24,7 +24,7 @@ use pgdt_model::{ArchiveFormat, CACHE_FORMAT_VERSION, DumpIndex, calendar_end};
 mod windows;
 
 /// What [`Error::File`] says was being done to a cache that failed to open.
-const OPEN_CACHE: &str = "open the cache at";
+pub(super) const OPEN_CACHE: &str = "open the cache at";
 /// What [`Error::File`] says was being done to a cache a read of failed.
 const READ_CACHE: &str = "read the cache at";
 /// What [`Error::File`] says was being done to the file a save writes before
@@ -264,17 +264,31 @@ impl LoadedCache {
 /// as any other undecodable content is, and so is one whose encoding is not
 /// the bytes its CRC-32 was taken over, checked before the calendar is
 /// (`docs/design/decisions.md`, "D20"); an I/O failure reading it is still an
-/// error.
+/// error. **An empty file is no cache yet**: one made to be locked by a run
+/// that has saved nothing ([`CacheWriter`](super::CacheWriter)), or left by one
+/// killed before it could.
 pub fn read_cache_file(path: &Path) -> Result<std::result::Result<CacheFile, CacheStatus>> {
+    match File::open(path) {
+        Ok(file) => read_cache(file, path),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Err(CacheStatus::Missing)),
+        Err(e) => Err(Error::file(OPEN_CACHE, path, e)),
+    }
+}
+
+/// [`read_cache_file`] over `file`, open at its start and at `path`.
+pub(super) fn read_cache(
+    file: File,
+    path: &Path,
+) -> Result<std::result::Result<CacheFile, CacheStatus>> {
     let unusable = |why| Ok(Err(CacheStatus::Unusable(why)));
     let read = |cause| Error::file(READ_CACHE, path, cause);
-    let mut reader = match File::open(path) {
-        Ok(file) => BufReader::new(file),
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            return Ok(Err(CacheStatus::Missing));
-        }
-        Err(e) => return Err(Error::file(OPEN_CACHE, path, e)),
-    };
+    let mut reader = BufReader::new(file);
+    // A regular file alone: a device reads as empty too, and is no place for
+    // a save to put one.
+    let found = reader.get_ref().metadata().map_err(read)?;
+    if found.is_file() && found.len() == 0 {
+        return Ok(Err(CacheStatus::Missing));
+    }
     let mut magic = [0u8; CACHE_MAGIC.len()];
     match reader.read_exact(&mut magic) {
         Ok(()) if magic == CACHE_MAGIC => {}
@@ -366,8 +380,9 @@ pub struct CacheFileRef<'a> {
 /// Write `file` to `path` as [`read_cache_file`] reads it back — [`CACHE_MAGIC`],
 /// [`CACHE_FORMAT_VERSION`] as a little-endian `u32`, the encoded file and its
 /// CRC-32, then a gzip, lz4 or zstd index's window section — streamed into a
-/// file beside `path` and renamed over it ([`write_beside`]).
-pub fn write_cache_file(path: &Path, file: &CacheFileRef<'_>) -> Result<()> {
+/// file beside `path` and renamed over it ([`write_beside`]), which is handed
+/// back.
+pub fn write_cache_file(path: &Path, file: &CacheFileRef<'_>) -> Result<Saved> {
     write_beside(path, |writer, beside| {
         let write = |cause| Error::file(WRITE_BESIDE, beside, cause);
         writer.write_all(&CACHE_MAGIC).map_err(write)?;
@@ -425,24 +440,33 @@ impl<W: Write> Write for Checksummed<W> {
     }
 }
 
+/// The file a save put at the cache's path, still open, and what asking for a
+/// lock on it answered, **asked before it was put there**, so the path never
+/// names an unlocked file of a writer holding its lock
+/// ([`CacheWriter`](super::CacheWriter)). Dropped, it holds no lock.
+#[derive(Debug)]
+pub struct Saved {
+    pub(super) file: File,
+    pub(super) locked: std::io::Result<()>,
+}
+
 /// Run `encode` into a new file [`beside`] `path`, handed that file's path to
 /// name in a failure, then rename it over `path`; on any failure, remove it
 /// and leave `path` as it was.
 fn write_beside(
     path: &Path,
     encode: impl FnOnce(&mut BufWriter<File>, &Path) -> Result<()>,
-) -> Result<()> {
+) -> Result<Saved> {
     let beside = beside(path);
     let write = |cause| Error::file(WRITE_BESIDE, &beside, cause);
     let file = OpenOptions::new().write(true).create_new(true).open(&beside).map_err(write)?;
+    let locked = file.try_lock().map_err(std::io::Error::from);
     let written = (|| {
         let mut writer = BufWriter::new(file);
         encode(&mut writer, &beside)?;
-        writer.flush().map_err(write)?;
-        // Closed before the rename, which some platforms need.
-        drop(writer);
+        let file = writer.into_inner().map_err(|e| write(e.into_error()))?;
         std::fs::rename(&beside, path).map_err(|e| Error::file(REPLACE_CACHE, path, e))?;
-        Ok(())
+        Ok(Saved { file, locked })
     })();
     if written.is_err() {
         // Best-effort: the error being returned is the one worth reporting.
@@ -454,8 +478,8 @@ fn write_beside(
 /// The file a save writes before renaming it over `path`: in `path`'s own
 /// directory, so the rename never crosses a filesystem, and named
 /// `<cache file name>.<pid>-<n>.tmp`, unique to this process and this save,
-/// so two saves of one cache — two processes, or two tasks of one — never
-/// write into one file.
+/// so two saves of one cache, where its filesystem takes no lock, never write
+/// into one file.
 fn beside(path: &Path) -> PathBuf {
     static SAVES: AtomicU64 = AtomicU64::new(0);
     let mut name: OsString = path.file_name().map(ToOwned::to_owned).unwrap_or_default();

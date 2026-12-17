@@ -119,8 +119,29 @@ time banking than scanning. On a large dump, where blocks are minutes apart,
 every block is banked as it finishes. Nothing is ever left *corrupt*: a write
 is made beside the cache and swapped in whole once finished, so a kill in the
 middle of one leaves the previous banking in place, and a file named after the
-cache and ending `.tmp` beside it, which is safe to delete. `pgdt info` states
-how far the cache goes.
+cache and ending `.tmp` beside it, which is safe to delete. Killed before its
+first banking, a run can leave an empty cache file, which every command reads
+as no cache at all. `pgdt info` states how far the cache goes.
+
+**One command writes a cache at a time.** While a `parse` runs, or a `query`
+that is still reading through the dump to find its table, a second `parse` over
+the same cache is refused at its start:
+
+```
+Error: koji.dump: another run is writing the cache at koji.dump.pgdt — wait for it to finish, or name a different cache path (`--cache <path>`)
+```
+
+A `query` is not refused: it answers as it always does, saves nothing of what it
+learned, and says so once on stderr (`another run is writing the cache, so this
+one saves nothing to it`). It saves nothing either where another run wrote the
+cache after it began, rather than put its own, older findings over them. `info`, `pgdt sql`,
+and a `query` of a table the cache already covers write nothing, so they read
+the cache whoever is writing it.
+Nothing needs cleaning up after a killed run: the hold it had on the cache ends
+with it. Where the cache is on a filesystem that supports no such hold, pgdt
+warns and carries on without; run one command at a time there. On an SMB (CIFS)
+share not mounted with `nobrl`, another command may be refused even the reading
+of a cache until the run writing it ends.
 
 ### `parse --preamble-only`
 

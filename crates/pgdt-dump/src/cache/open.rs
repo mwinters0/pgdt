@@ -7,10 +7,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::file::{CacheFile, CacheStatus, LoadedCache, read_cache_file};
+use super::file::{CacheFile, CacheStatus, LoadedCache};
 use super::identity::SourceWatch;
 use super::mode::CacheMode;
 use super::store::{against_source, as_loaded, drop_attributed, settled_by};
+use super::writer::CacheWriter;
 use crate::archive;
 use crate::block_source::announce_entry_decode;
 use pgdt_core::{ArchiveRefusal, Error, Result, Unusable};
@@ -18,7 +19,7 @@ use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized};
 use pgdt_model::DumpIndex;
 
 /// A source opened through its cache: the source, the watch its run keeps on
-/// it, what the cache held, and the mode it was opened under — every step of
+/// it, what the cache held, and the writer its saves go through — every step of
 /// the open protocol taken, in its order, by [`CacheMode::open`] or
 /// [`CacheMode::open_source`]. The mapping pass and `crate::preamble_only`
 /// take one whole, so the cache they build forward from is the one the open
@@ -48,12 +49,10 @@ pub struct Opened {
     /// an archive under a compression of the whole file, whose map that scan
     /// meets (`docs/design/decisions.md`, "D316").
     pub contents: Option<LoadedCache>,
-    /// The mode the cache was opened under: the path a pass saves to, and
-    /// the selection its watch and its refusals were taken under. Whole, not
-    /// narrowed to where it saves: its strictness and `overwrite_unusable` are
-    /// the open's own values, and a narrower type would be a second name and
-    /// a second `save`.
-    pub mode: CacheMode,
+    /// What a pass saves through: the path the open read, and who may write
+    /// there. Made before the cache was read, so a cache another run wrote
+    /// since is never saved over.
+    pub writer: CacheWriter,
 }
 
 /// What an open found at the mode's path, short of a refusal.
@@ -105,7 +104,7 @@ impl std::fmt::Debug for Opened {
             .field("watch", &self.watch)
             .field("cache", &self.cache)
             .field("contents", &self.contents)
-            .field("mode", &self.mode)
+            .field("writer", &self.writer)
             .finish_non_exhaustive()
     }
 }
@@ -114,7 +113,8 @@ impl CacheMode {
     /// Open `origin` through the cache this mode names, **decoding the cache
     /// once**.
     ///
-    /// The steps, in their order:
+    /// The steps, in their order, the cache's lock taken ahead of them where
+    /// the mode claims it ([`CacheMode::with_claim_at_open`]), which refuses:
     ///
     /// 1. **What the cache settles before a source exists**: its compression
     ///    layer, or its refusal — a cache this build cannot read, or one whose
@@ -168,10 +168,11 @@ impl CacheMode {
     /// [`CacheMode::open`], but for naming the directory a `toc.dat` given alone
     /// lies in.
     async fn open_origin(&self, origin: &Origin) -> Result<Opened> {
+        let writer = CacheWriter::opening(self)?;
         let spill = self.spill_dir();
         let claimed = match self.path() {
             None => Claimed::Nothing(Held::Disabled),
-            Some(path) => match read_cache_file(path)? {
+            Some(path) => match writer.read(path)? {
                 Ok(file) => match settled_by(&file, origin).await {
                     Ok(known) => Claimed::File(file, known),
                     Err(why) => {
@@ -187,7 +188,7 @@ impl CacheMode {
             Claimed::File(file, known) => {
                 let why = match pgdt_io::open(origin, known, &spill).await {
                     Ok(Recognized::Source(source)) => {
-                        return self.settle(origin, &spill, source, file).await;
+                        return self.settle(origin, &spill, source, file, writer).await;
                     }
                     Ok(Recognized::Mismatch) => Unusable::CompressionContradicted,
                     // Read as the open resumes a first pass on it, so the
@@ -202,7 +203,7 @@ impl CacheMode {
             Claimed::Nothing(held) => (open_claiming_nothing(origin, &spill).await?, held),
         };
         let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
-        self.opened(source, watch, cache).await
+        self.opened(source, watch, cache, writer).await
     }
 
     /// Steps 3 and 4 of [`CacheMode::open`]: the watch over `source`, built on
@@ -214,12 +215,13 @@ impl CacheMode {
         spill: &Path,
         source: Arc<dyn ByteRangeSource>,
         file: CacheFile,
+        writer: CacheWriter,
     ) -> Result<Opened> {
         lay_files(source.as_ref(), &file.index);
         let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         match against_source(file, source.as_ref()).await? {
             CacheStatus::Loaded(loaded) => {
-                self.opened(source, watch, Held::Loaded(self.judged(loaded)?)).await
+                self.opened(source, watch, Held::Loaded(self.judged(loaded)?), writer).await
             }
             // The file moved between the probe and the open, so the source
             // was built on a claim about another file — or the probe failed
@@ -229,7 +231,7 @@ impl CacheMode {
                 let cache = self.replacing(why)?;
                 let source = open_claiming_nothing(origin, spill).await?;
                 let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
-                self.opened(source, watch, cache).await
+                self.opened(source, watch, cache, writer).await
             }
             CacheStatus::Missing => unreachable!("a decoded file is never missing"),
         }
@@ -249,10 +251,11 @@ impl CacheMode {
     /// so the stream footers are not walked again
     /// (`docs/design/decisions.md`, "D18").
     pub async fn open_source(&self, source: Arc<dyn ByteRangeSource>) -> Result<Opened> {
+        let writer = CacheWriter::opening(self)?;
         let mut watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         let cache = match self.path() {
             None => Held::Disabled,
-            Some(path) => match read_cache_file(path)? {
+            Some(path) => match writer.read(path)? {
                 Ok(file) => {
                     lay_files(source.as_ref(), &file.index);
                     watch.widen(source.as_ref()).await?;
@@ -266,7 +269,7 @@ impl CacheMode {
                 Err(_) => Held::Missing,
             },
         };
-        self.opened(source, watch, cache).await
+        self.opened(source, watch, cache, writer).await
     }
 
     /// Where a file's first pass, opened under this mode, writes the
@@ -290,6 +293,7 @@ impl CacheMode {
         source: Arc<dyn ByteRangeSource>,
         mut watch: SourceWatch,
         cache: Held,
+        writer: CacheWriter,
     ) -> Result<Opened> {
         let contents = match &cache {
             Held::Loaded(_) => None,
@@ -311,7 +315,7 @@ impl CacheMode {
         if let Some(map) = map {
             announce_entry_decode(&source, map).await;
         }
-        Ok(Opened { source, watch, cache, contents, mode: self.clone() })
+        Ok(Opened { source, watch, cache, contents, writer })
     }
 
     /// `why`'s refusal, or [`Held::Replacing`] where this mode may replace

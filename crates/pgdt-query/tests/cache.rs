@@ -9,8 +9,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use pgdt_core::Error;
 use pgdt_dump::cache::{
-    CacheMode, CacheStatus, Held, LoadedCache, OfflineCache, SourceWatch, StrictIdentity, Unusable,
-    WeakIdentity,
+    CacheMode, CacheStatus, Held, LoadedCache, OfflineCache, StrictIdentity, Unusable, WeakIdentity,
 };
 use pgdt_dump::{ScanOptions, cache, check_tiling, preamble_only};
 use pgdt_fixtures::build_index;
@@ -36,12 +35,6 @@ use tokio_util::sync::CancellationToken;
 async fn held(mode: &CacheMode, dump: &Path) -> pgdt_core::Result<Held> {
     let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
     Ok(mode.open_source(source).await?.cache)
-}
-
-/// A watch opened on `source` as it stands, for a test whose subject is the
-/// save rather than the in-flight identity check.
-async fn watching(source: &dyn ByteRangeSource) -> SourceWatch {
-    SourceWatch::open(source, StrictIdentity::ADVISORY).await.unwrap()
 }
 
 #[test]
@@ -469,7 +462,8 @@ async fn disabled_cache_ignores_an_existing_file_and_persists_nothing() {
     // Saving under a disabled mode is a no-op: it must not touch whatever is
     // (or isn't) at the would-be colocated path.
     std::fs::write(&path, b"clobbered after the disabled mode was resolved").unwrap();
-    mode.save(&watching(&source).await, &source, &index).await.unwrap();
+    let opened = mode.open(&Origin::local(edge_cases())).await.unwrap();
+    opened.writer.save(&opened.watch, &source, &index).await.unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"clobbered after the disabled mode was resolved");
 }
 

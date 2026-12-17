@@ -165,7 +165,7 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
             extent: Extent::Exact(size),
             width: &width,
         },
-        cache: &CacheMode::DISABLED,
+        cache: &opened.writer,
         watch: &opened.watch,
     };
     let mut index = DumpIndex::default();

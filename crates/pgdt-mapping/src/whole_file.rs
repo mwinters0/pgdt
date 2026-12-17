@@ -2,13 +2,14 @@
 //! back-filled where its blocks lack what was asked.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::statistics_loaded;
 use pgdt_core::{Error, Result};
 use pgdt_dump::attach_text;
-use pgdt_dump::cache::{CacheMode, Held, LoadedCache, Opened, SourceWatch};
+use pgdt_dump::cache::{Held, LoadedCache, Opened, SourceWatch};
 use pgdt_dump::dump_metadata_from_spans;
 use pgdt_dump::internal::{Prepass, derived_diagnostics, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions};
@@ -174,10 +175,12 @@ impl Mapped {
 /// Map the source `opened` holds end to end, **continuing from whatever its
 /// cache already holds** — `pgdt parse`'s scan (`docs/design/decisions.md`,
 /// "D61"). The cache is the one the open decoded and judged
-/// ([`CacheMode::open`]), so its refusals are made before this is called and
+/// ([`CacheMode::open`](pgdt_dump::cache::CacheMode::open)), so its refusals are made before this is called and
 /// an unusable cache reaches it only as one the mode may replace, which it
 /// starts cold over; the watch is the open's, taken before the cache was
-/// believed, and saves go to the open's mode; the source and the watch come
+/// believed, and saves go through the open's writer, which holds the cache or
+/// refuses the run before it reads
+/// ([`CacheWriter::require`](pgdt_dump::cache::CacheWriter::require)); the source and the watch come
 /// back in the [`MapRun`], beside the map built over them. This is
 /// [`map_forward`] with no stop target, plus the three whole-file facts that
 /// only a scan reaching EOF may state; `pgdt_fixtures::build_index` stays the
@@ -270,8 +273,10 @@ pub async fn map_file(
     // The open's watch, taken before anything was read, so every later
     // observation compares against what this run started from
     // (`pgdt_dump::cache::SourceWatch`).
-    let Opened { source, watch, cache, contents, mode, .. } = opened;
+    let Opened { source, watch, cache, contents, writer, .. } = opened;
     watch.require_checkable(source.as_ref())?;
+    // The run exists to write the cache, so it holds it or does not begin.
+    writer.require()?;
     // Before the first read, the prepass's included: it polls nothing, so a
     // source told of the token is what stops a read it has in flight.
     source.hint_cancellation(cancel.clone());
@@ -290,7 +295,7 @@ pub async fn map_file(
             width: &width,
             archive: None,
         },
-        cache: &mode,
+        cache: &writer,
         watch: &watch,
     };
     let allowance = arrangement.statistics_allowance();
@@ -316,7 +321,7 @@ async fn map_file_watched(
     // none of its bytes, whatever the map covers.
     let from_contents = contents.is_some();
     let mut index = held.into_map(contents);
-    refuse_recorded(invalid, cache, statistics, &index)?;
+    refuse_recorded(invalid, cache.path(), statistics, &index)?;
     let account = Arc::new(StatisticsAccount::charging(allowance, ctx.read.ledger.clone()));
     let gathering = Gathering { request: statistics, account: &account, invalid };
     let loaded = index.statistics_heap_bytes();
@@ -567,7 +572,7 @@ fn announce_statistics_held(account: &StatisticsAccount) -> StatisticsHeld {
 /// checked, and fails at the first field there ([`backfill_statistics`]).
 fn refuse_recorded(
     invalid: PostgresInvalidValues,
-    cache: &CacheMode,
+    cache: Option<&Path>,
     statistics: &StatisticsRequest,
     index: &DumpIndex,
 ) -> Result<()> {
@@ -575,7 +580,7 @@ fn refuse_recorded(
         return Ok(());
     }
     // Only a cache read from a file can hold a record.
-    let CacheMode::Enabled { path, .. } = cache else { return Ok(()) };
+    let Some(path) = cache else { return Ok(()) };
     let refused = index.blocks().find_map(|block| {
         let recorded = block.record.ignored_refusals.as_deref()?;
         let tracked = statistics.tracked_columns(&block.header)?;

@@ -77,14 +77,15 @@ async fn write_truncated_cache(
         diagnostics: Vec::new(),
     };
     let path = cache::colocated_path(dump);
-    saved(&path, &source, &index).await;
+    saved(&path, dump, &index).await;
     (path, index)
 }
 
-/// `index` written to the cache at `path` as a run saves it, for `source`.
-async fn saved(path: &Path, source: &LocalFileSource, index: &DumpIndex) {
-    let watch = cache::SourceWatch::open(source, cache::StrictIdentity::ADVISORY).await.unwrap();
-    cache::CacheMode::enabled(path).save(&watch, source, index).await.unwrap();
+/// `index` written to the cache at `path` as a run saves it, for `dump`.
+async fn saved(path: &Path, dump: &Path, index: &DumpIndex) {
+    let mode = cache::CacheMode::enabled(path);
+    let opened = mode.open(&pgdt_io::Origin::local(dump)).await.unwrap();
+    opened.writer.save(&opened.watch, opened.source.as_ref(), index).await.unwrap();
 }
 
 /// The `end_offset` of the `n`-th `COPY` block, as a truncation point that is

@@ -11,9 +11,13 @@
 //! starting cold and replacing it instead, for a source whose file is replaced
 //! under a stable name; a file that is not a pgdt cache at all is refused
 //! whatever is asked. Only a missing cache starts cold unasked. Writing is not
-//! best-effort either: [`CacheMode::save`] propagates I/O failures rather than
+//! best-effort either: [`CacheWriter::save`] propagates I/O failures rather than
 //! silently degrading every future run of the same command back to a full
 //! scan.
+//!
+//! **One run writes a cache at a time**, by the kernel's lock on its file
+//! ([`CacheWriter`]; `docs/design/decisions.md`, "D317"): another is refused,
+//! or goes on and saves nothing.
 //!
 //! **The dump file's identity is checked, not assumed**
 //! (`docs/design/decisions.md`, "D21"). Every cache records the source's
@@ -46,18 +50,21 @@
 //! The comparisons, and which signals bind, are `identity`'s; the file's
 //! format and what a read of it finds, [`file`]'s; a cache read against its
 //! source and written beside it, `store`'s; how a caller asks for the
-//! cache handled, `mode`'s; and the open, `open`'s.
+//! cache handled, `mode`'s; the open, `open`'s; and who may write the cache,
+//! `writer`'s.
 
 pub(crate) mod file;
 pub(crate) mod identity;
 mod mode;
 mod open;
 pub(crate) mod store;
+mod writer;
 
 pub use self::file::{CacheEnvelope, CacheStatus, CompressionShape, LoadedCache};
 pub use self::identity::{OriginMatch, SourceWatch, StrictIdentity, WeakIdentity};
 pub use self::mode::{CacheMode, OfflineCache};
 pub use self::open::{Held, Opened};
 pub use self::store::colocated_path;
+pub use self::writer::CacheWriter;
 pub use pgdt_core::Unusable;
 pub use pgdt_core::internal::OVERWRITE_WAYS_OUT;

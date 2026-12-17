@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD247 -->
+rather than being deleted. <!-- deficiency-watermark: KD248 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -828,3 +828,10 @@ than reading as a phase nobody has sliced.
   a cache records and compares and of every message, as a query is. **(c)
   unowned**; promoted by a dump behind such a server. Detail:
   `crates/pgdt-io/src/source/origin.rs`.
+
+- **KD248** — on an SMB share not mounted `nobrl`, where a lock keeps every
+  other open file from reading (RT37), a cache one run is writing is refused
+  with a permission error by every command reading it, where elsewhere `info`
+  and `query` read it: by the kernel's source, unobserved. **(c) unowned**;
+  promoted by a user keeping caches on such a share.
+  Detail: `crates/pgdt-dump/src/cache/writer.rs`.

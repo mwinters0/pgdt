@@ -22,7 +22,7 @@ use pgdt_codec::compare::ComparisonPlan;
 use pgdt_codec::internal::column_of;
 use pgdt_codec::pgtype::NestedPlan;
 use pgdt_codec::{ColumnResolution, ResolvedColumn, SchemaMode};
-use pgdt_dump::cache::{CacheMode, SourceWatch, StrictIdentity};
+use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{ByteRangeSource, Parallelism};
 use pgdt_mapping::map_file;
@@ -57,8 +57,9 @@ pub async fn dump_over(
     dir: &Path,
 ) -> pgdt_core::Result<Dump> {
     let mode = CacheMode::enabled(dir.join("held.pgdt"));
-    let watch = SourceWatch::open(source.as_ref(), StrictIdentity::ADVISORY).await?;
-    mode.save(&watch, source.as_ref(), index).await?;
+    let opened = mode.open_source(Arc::clone(&source)).await?;
+    opened.writer.save(&opened.watch, source.as_ref(), index).await?;
+    drop(opened);
     Dump::opened(mode.open_source(source).await?).await
 }
 

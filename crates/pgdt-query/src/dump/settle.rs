@@ -9,7 +9,7 @@ use pgdt_codec::SchemaMode;
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::statistics_loaded;
 use pgdt_core::{BlockHeader, Error, Result};
-use pgdt_dump::cache::{CacheMode, Opened, SourceWatch};
+use pgdt_dump::cache::{CacheWriter, Opened, SourceWatch};
 use pgdt_dump::internal::{Prepass, announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, ScanOptions, attach_text};
 use pgdt_io::{Arrangement, ByteRangeSource, Ledger};
@@ -33,7 +33,8 @@ type Settled = (TableName, TableRead, Option<Arc<DumpMetadata>>, Option<Arc<Arch
 impl Table {
     /// **A cold query's one table**: the dump `opened` opened, its map
     /// extended from wherever its cache stops — in `read`'s chunks under
-    /// `arrangement`, saving to the open's mode as it goes — until the table `selector` selects is
+    /// `arrangement`, saving through the open's writer as it goes, and not at
+    /// all where another run writes the cache — until the table `selector` selects is
     /// settled, or to the file's end under [`ScanExtent::Full`]; then that
     /// table, as [`Dump::table`](crate::Dump::table) would hand it back over a
     /// complete map, sharing the open's source and watch. `None` where the
@@ -90,7 +91,7 @@ impl Table {
         schema_mode: SchemaMode,
         cancel: &CancellationToken,
     ) -> Result<Option<Table>> {
-        let Opened { source, watch, cache, contents, mode, .. } = opened;
+        let Opened { source, watch, cache, contents, writer, .. } = opened;
         watch.require_checkable(source.as_ref())?;
         // Before the first read: a source whose decode the file sizes as it
         // reads checks it against the pass's floor (`docs/design/decisions.md`, "D289").
@@ -101,7 +102,7 @@ impl Table {
         let pass = ColdPass {
             source: &source,
             watch: &watch,
-            mode: &mode,
+            writer: &writer,
             scan,
             ledger,
             cancel,
@@ -125,13 +126,13 @@ impl Table {
     }
 }
 
-/// What the pass reads under: the open's source, watch and mode, the
+/// What the pass reads under: the open's source, watch and writer, the
 /// caller's read options, parallelism and token, and the ledger its readers
 /// draw a line held past its chunk from, the caller's arrangement's.
 struct ColdPass<'a> {
     source: &'a Arc<dyn ByteRangeSource>,
     watch: &'a SourceWatch,
-    mode: &'a CacheMode,
+    writer: &'a CacheWriter,
     scan: ScanOptions,
     ledger: Ledger,
     cancel: &'a CancellationToken,
@@ -149,7 +150,7 @@ impl ColdPass<'_> {
         extent: ScanExtent,
         schema_mode: SchemaMode,
     ) -> Result<Option<Settled>> {
-        let (source, watch, mode) = (self.source.as_ref(), self.watch, self.mode);
+        let (source, watch, writer) = (self.source.as_ref(), self.watch, self.writer);
         let source_extent = source.extent().await?;
         // The one statistics term a query has: it keeps no account, so nothing
         // else says what the cache handed it.
@@ -158,7 +159,7 @@ impl ColdPass<'_> {
 
         // The first database's preamble is captured before anything else runs,
         // whatever table this call settles (`docs/design/decisions.md`, "D30").
-        // A disabled mode still runs the scan, its save a no-op. Persisted
+        // A disabled cache still runs the scan, its save a no-op. Persisted
         // immediately, so it survives a caller that drops the pass after it.
         let first_db_preamble_known = index
             .metadata
@@ -191,7 +192,7 @@ impl ColdPass<'_> {
                 // (`docs/design/decisions.md`, "D316").
                 Prepass::Archive(archive) => index = archive,
             }
-            mode.save(watch, source, &index).await?;
+            writer.save(watch, source, &index).await?;
         }
         // Extend the map until the selected table is settled. No rows come
         // out of this.
@@ -214,7 +215,7 @@ impl ColdPass<'_> {
                 extent: source_extent,
                 width: self.width,
             },
-            cache: mode,
+            cache: writer,
             watch,
         };
         let stop = map_forward(&ctx, &mut index, target, Pass::Query).await?;
@@ -291,7 +292,7 @@ impl ColdPass<'_> {
         announce_read_loop(self.source.as_ref(), self.scan.read, self.scan.parallelism);
         let mut arrangement_reported = false;
         for at in lacking {
-            let path = self.mode.path();
+            let path = self.writer.path();
             let reported = &mut arrangement_reported;
             let census = Reread::Censuses;
             let record = reread_rows(read, path, metadata, database, &blocks[at], census, reported);

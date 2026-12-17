@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D316 -->
+<!-- decision-watermark: D317 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -84,6 +84,7 @@ are `docs/process.md`, "The decision register".
 - **D87** A remote cache is named from the URL, and the origin it records is advisory
 - **D90** The DataFusion provider reads only a complete cache, never maps
 - **D310** A directory archive's identity is each file's, `toc.dat`'s and each table's, the watch widened once they are named
+- **D317** One run writes a cache at a time, by the kernel's lock on its file, and a run it stops saves nothing
 - **D22** `Held` is its own type and `CACHE_FORMAT_VERSION` is bumped freely
 
 ## The `.xz` addressing layer

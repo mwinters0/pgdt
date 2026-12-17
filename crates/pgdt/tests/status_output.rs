@@ -91,14 +91,15 @@ async fn write_truncated_cache(dump: &Path, frontier: u64) -> PathBuf {
         diagnostics: Vec::new(),
     };
     let path = cache::colocated_path(dump);
-    saved(&path, &source, &index).await;
+    saved(&path, dump, &index).await;
     path
 }
 
-/// `index` written to the cache at `path` as a run saves it, for `source`.
-async fn saved(path: &Path, source: &LocalFileSource, index: &DumpIndex) {
-    let watch = cache::SourceWatch::open(source, cache::StrictIdentity::ADVISORY).await.unwrap();
-    cache::CacheMode::enabled(path).save(&watch, source, index).await.unwrap();
+/// `index` written to the cache at `path` as a run saves it, for `dump`.
+async fn saved(path: &Path, dump: &Path, index: &DumpIndex) {
+    let mode = cache::CacheMode::enabled(path);
+    let opened = mode.open(&pgdt_io::Origin::local(dump)).await.unwrap();
+    opened.writer.save(&opened.watch, opened.source.as_ref(), index).await.unwrap();
 }
 
 /// The `end_offset` of the `n`-th `COPY` block — a real resumable watermark
@@ -946,7 +947,6 @@ async fn a_query_s_passes_say_what_they_were_carved_around() {
 
     // Cut back to its first two blocks, keeping their statistics, so the
     // query's mapping pass reads on from there under what they hold.
-    let source = LocalFileSource::open(&dump).unwrap();
     let cache::CacheStatus::Loaded(loaded) =
         cache::OfflineCache::new(&cache_path).load().await.unwrap()
     else {
@@ -973,7 +973,7 @@ async fn a_query_s_passes_say_what_they_were_carved_around() {
     let held = truncated.statistics_heap_bytes();
     let kept = table_heap(&truncated);
     assert!(held > 0, "the kept blocks hold statistics");
-    saved(&cache_path, &source, &truncated).await;
+    saved(&cache_path, &dump, &truncated).await;
 
     let stderr = query();
     let main = main_scan_lines(&stderr);

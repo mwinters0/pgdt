@@ -206,7 +206,8 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     let origin = Origin::resolve(&file)?;
     let mode = cache_mode(&origin, cache.as_deref())
         .with_strict_identity(identity.resolve())
-        .with_overwrite_unusable(overwrite.overwrite_unusable_cache);
+        .with_overwrite_unusable(overwrite.overwrite_unusable_cache)
+        .with_claim_at_open(true);
     let path = mode
         .require_enabled("parse")
         .context("`--cache none` cannot be combined with `parse`")?
