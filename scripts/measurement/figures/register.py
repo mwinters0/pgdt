@@ -49,7 +49,7 @@ def subtraction_sweep(source: str, a: str, b: str) -> int:
 #: the one `cross-file-floor` and the allocator table read.
 _NESTED_SWEEPS: tuple[tuple[str, str], ...] = (("control", "composite"), ("control", "arrays"))
 
-# -- the per-block quadratic ------------------------------------------------
+# -- the per-block series ---------------------------------------------------
 
 _BLOCK_COUNTS = (500, 1000, 2000, 4000)
 
@@ -440,7 +440,7 @@ FIGURES: list[declaration.Figure] = [
     ),
     declaration.Figure(
         id="per-block-quadratic",
-        section="Per-block cache saving is quadratic in block count",
+        section="Per-block cache saving goes as the block count",
         stage="warm",
         depends=(*declaration.MAP_BUILD, *declaration.READ, *declaration.CACHE, *declaration.GEN_BLOCKS, *declaration.GEN_PERF),
         warm_inputs=tuple(name for name, _ in _QUADRATIC_ROWS),
@@ -494,7 +494,7 @@ FIGURES: list[declaration.Figure] = [
     ),
     declaration.Figure(
         id="map-only",
-        section="Per-block cache saving is quadratic in block count (the map alone, which is not)",
+        section="Per-block cache saving goes as the block count (the map alone)",
         stage="warm",
         depends=(*declaration.MAP_BUILD, *declaration.READ, *declaration.QUERY_CLI, *declaration.GEN_BLOCKS),
         warm_inputs=("blocks1000", "blocks2000", "blocks4000"),

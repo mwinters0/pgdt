@@ -26,7 +26,7 @@ def run_per_block_quadratic(session: Session) -> str:
     commits, so it charged 453 commits of unrelated work to the throttle while
     the section conceded only that it was "a whole-commit comparison". What the
     throttle and its gate bought is a settled historical fact and is recorded as
-    one beside the mechanism (`decisions.md`, "D63"), which costs a sentence rather than a build with no expiry
+    one beside the mechanism (`decisions.md`, "D62"), which costs a sentence rather than a build with no expiry
     condition on it."""
     figure = "per-block-quadratic"
     specs = [

@@ -82,7 +82,7 @@ ordered by nothing; none whole, the cache is refused as damaged (D20), or is non
 is told from the map (`Mark`, a `Weak` on each record), no pass saying. Over a finished cache the frames go over its
 head. Rejected: the head rewritten at each save; spans keyed by offset, an archive's unplaced sharing one; passes
 marking changes, one forgotten a block lost; windows synced at each save. Reopens: an archive's entries, rewritten whole
-as one is placed, costing a save. Code: `Journal`, `Written`, `Found`. Evidence:
+as one is placed, costing a save. Code: `Journal`, `Written`, `Found`. Evidence: `per-block-quadratic`,
 `a_parse_stopped_over_and_over_saves_the_map_it_holds`, `the_frames_of_a_save_may_come_in_any_order`.
 
 ### D115 A first pass keeps its windows in the cache's file, or in one with no name where it has none

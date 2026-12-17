@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Generate a synthetic pg_dump-shaped dump with a chosen number of COPY blocks.
 
-Backs docs/design/measurements.md ("Per-block cache saving is quadratic in
-block count"): `pgdt parse` serializes the *whole* structure cache at a
-completed block, and the cache grows with the block count, so the total cost of
-saving is O(blocks^2) in a regime no real sample here can reach -- koji is 784
-GB across 74 blocks. This generator supplies the other regime: block-rich and
-byte-poor, the shape a schema with thousands of tables (or one partitioned
+Backs docs/design/measurements.md ("Per-block cache saving goes as the block
+count"): `pgdt parse` maps and saves as each block closes, so a cost of either
+that grew with the map would be O(blocks^2) in a regime no real sample here can
+reach -- koji is 784 GB across 74 blocks. This generator supplies the other
+regime: block-rich and byte-poor, the shape a schema with thousands of tables (or one partitioned
 table with a daily leaf over a decade) actually has.
 
 Parameterized by *block count*, which is why it is its own script rather than a

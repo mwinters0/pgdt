@@ -6,11 +6,11 @@ What the next slices inherit. The decision is [`../design/decisions.md`](../desi
 ## What it read
 
 - **With no cache, mapping goes as the block count**: `map-only`, `per-block-quadratic`'s no-cache table
-  ([`../design/measurements.md`](../design/measurements.md), "Per-block cache saving is quadratic in
+  ([`../design/measurements.md`](../design/measurements.md), "Per-block cache saving goes as the
   block count"), a sitting of its own (`runs/measure-20261216T170332/`).
-- **No other reading is owed by this slice.** Two tables price the old rebuild and are red for it: the
-  cached one of `per-block-quadratic`, which is 54.7's to take, and the `--cache none` legs of
-  `rss-attribution`, which borrows from `peak-rss`, so may not be published alone and waits for a sweep.
+- **No other reading is owed by this slice.** One table prices the old rebuild and is red for it: the
+  `--cache none` legs of `rss-attribution`, which borrows from `peak-rss`, so may not be published alone
+  and waits for a sweep.
 
 ## What is there to build on
 

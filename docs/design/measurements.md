@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **22 of the 42 figures below come from that sitting.** The other 20 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`8595b329`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`eb68c45c`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **20 of the 42 figures below come from that sitting.** The other 22 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`8595b329`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`d361a236`), `preamble-prepass` (`d361a236`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`eb68c45c`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -351,8 +351,8 @@ Eighteen standing rules for reading anything below:
   block or span count cannot express itself in it at all. The save throttle was
   correctly declined on a koji reading of +1.5% wall and 18 MB written, and the
   same code cost 44 s on 4000 small blocks in a 2 MB file, because every save
-  serializes the whole index. `scripts/generate_block_count_bench.py` exists to
-  be that other axis; "Per-block cache saving is quadratic in block count"
+  then serialized the whole index. `scripts/generate_block_count_bench.py` exists to
+  be that other axis; "Per-block cache saving goes as the block count"
   below is the figure it takes.
 
 - **A koji figure taken while local work ran is not a figure.** Whether this
@@ -400,10 +400,9 @@ Eighteen standing rules for reading anything below:
 **Every figure below is taken by `scripts/measure.py`, and the session stamp
 above records the sweep that took the doc as a whole** — every figure, which is
 every section carrying a `<!-- figure: … -->` marker and no other. Figures that
-share a reading share it rather than measuring it twice: the preamble
-table's full-`parse` row *is* the quadratic table's 4000-block `parse` cell,
-and the allocator table's reference column *is* the warm throughput and nested
-tables' readings of the same three shapes. **A borrow crosses only between
+share a reading share it rather than measuring it twice: the allocator
+table's reference column *is* the warm throughput and nested tables' readings
+of the same three shapes. **A borrow crosses only between
 figures in one container**: the allowance a run discovers is its budget, so a
 reading taken under another limit is another measurement (`test_borrowing.py`
 holds every edge to it).
@@ -547,7 +546,7 @@ does this; the trap is recorded because a hand-run one still can.
 — `measurement.shapes.SWEEP_JOBS`, carried by every shape `_script` builds outside the
 exemptions below, by the profile recipe's argv, and by the two untimed
 invocations that publish numbers all the same: the contained `parse` the per-row
-divisors come from and the `strace`d save count the quadratic table quotes.
+divisors come from and the `strace`d save count the block-count table quotes.
 `--check` reconciles the shapes, and a test holds the number in that sentence
 against the harness's, so raising one without the other fails.
 
@@ -3447,7 +3446,7 @@ Three of them move, and each says something different:
   this pair's licence to publish: the disqualifying signature is a slow move
   *shared* across every file's warm floor, and this is its opposite.
 - **The smallest readings in the doc moved most in relative terms and least in
-  absolute.** The extremes fell on the quadratic table's one-block control,
+  absolute.** The extremes fell on the block-count table's one-block control,
   +16.7%, and on `rss-attribution`'s 500-block `info`, −12.5% — a millisecond
   each. A reading of a few milliseconds through a container is near the
   resolution of the whole apparatus; the one-block row exists to hold the byte
@@ -6673,7 +6672,7 @@ does not read the byte total back at all; that is `pgdt info --cache <cache>
 
 ## The preamble prepass is bounded by the schema, not by the dump
 
-<!-- figure: preamble-prepass — reproduce with `cd scripts && uv run measure.py --figure preamble-prepass` -->
+<!-- figure: preamble-prepass — taken at `d361a236` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure preamble-prepass` -->
 
 `pgdt parse` and every cold query over a plain dump open with `preamble::scan_preamble`, which reads
 from byte 0 to the first `COPY` block or `INSERT` run. It polls none of
@@ -6692,31 +6691,24 @@ the worst case the generators can build:
 
 |  | Wall |
 |---|---|
-| `parse --preamble-only`, 4000-table dump | **0.041 s** |
-| full `parse` of the same file | 0.193 s |
+| `parse --preamble-only`, 4000-table dump | **0.050 s** |
 
 The first `COPY` header sits at byte 980,996 of 1,998,741 — 49% of the file is preamble, which is the most preamble-heavy shape available here.
 
-Shared, not measured again — the same binary, command and input:
-- the full-`parse` row, which is the quadratic table's 4000-block `parse` cell, from `per-block-quadratic`.
+Per-rep readings (s): 0.049, 0.050, 0.049, 0.052, 0.051
 
-Per-rep readings (s): 0.042, 0.042, 0.041, 0.041, 0.040
+Apparatus over every run in this table: CPU stall ≤0.27%, I/O stall ≤5.39%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.87 GHz, ≤53°C.
 
-Apparatus over every run in this table: CPU stall ≤0.25%, I/O stall ≤10.77%, machine ≤3% busy, steal ≤0.00%, busiest core ≥4.07 GHz, ≤60°C.
-
-The second row is not a second measurement: it is the quadratic table's
-4000-block `parse` cell. **The pair is not a ratio worth quoting**: the full
-`parse` is priced by the map and the save throttle's gate, which the prepass
-does not touch, so the ratio moves when they do. What has to hold is that the
-unpolled region is *milliseconds*: 41 ms here, on the most preamble-heavy
-shape the generators can build, half of whose bytes are preamble — and 63,333
-bytes of one read on koji, against a scan of an hour.
+**What has to hold is that the unpolled region is *milliseconds***: 50 ms here,
+on the most preamble-heavy shape the generators can build, half of whose bytes
+are preamble — and 63,333 bytes of one read on koji, against a scan of an hour.
+The time is the schema's parse and the one save that ends it.
 
 ```sh
 cd scripts && uv run measure.py --figure preamble-prepass
 ```
 
-Both rows are taken inside the container like every other figure. *Rejected:*
+The row is taken inside the container like every other figure. *Rejected:*
 `/usr/bin/time` around a host `pgdt`, which obeys neither the timer rule nor the
 cgroup one.
 
@@ -6774,9 +6766,9 @@ statistics ruled out every row group took 0.018 s (`runs/p54.2-trial/query.log`)
 The rest is the units its rows lie in, decoded, each from its window
 decompressed.
 
-## Per-block cache saving is quadratic in block count
+## Per-block cache saving goes as the block count
 
-<!-- figure: per-block-quadratic — reproduce with `cd scripts && uv run measure.py --figure per-block-quadratic` -->
+<!-- figure: per-block-quadratic — taken at `d361a236` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure per-block-quadratic` -->
 
 The regime koji cannot show: **block-rich and byte-poor** — a schema with
 thousands of tables, or one partitioned table with a daily leaf over a decade.
@@ -6804,46 +6796,45 @@ blind"), not a second build.
 
 | blocks | dump | final cache | parse | saves |
 |---|---|---|---|---|
-| 1 (control) | 2.0 MB | 1 KB | 0.007 s | 6 |
-| 500 | 242 KB | 325 KB | 0.022 s | 6 |
-| 1000 | 484 KB | 653 KB | 0.038 s | 6 |
-| 2000 | 973 KB | 1.3 MB | 0.080 s | 6 |
-| 4000 | 1.9 MB | 2.6 MB | 0.193 s | 6 |
+| 1 (control) | 2.0 MiB | 1 KiB | 0.005 s | 3 |
+| 500 | 242 KiB | 337 KiB | 0.031 s | 4 |
+| 1000 | 484 KiB | 676 KiB | 0.060 s | 5 |
+| 2000 | 973 KiB | 1.3 MiB | 0.115 s | 7 |
+| 4000 | 1.9 MiB | 2.7 MiB | 0.220 s | 13 |
 
-Save counts are `strace -f -e trace=open,openat` on the host, untimed. Across a block count multiplying by 4,000× from the control, the save count stays at 6 — the throttle is a ratio against elapsed time, not a count of watermarks.
+Save counts are `strace -f -e trace=statx` in a container, untimed, each save asking once after the journal it appends to. Across a block count multiplying by 4,000× from the control, the save count runs 3–13 — the throttle is a ratio against elapsed time, not a count of watermarks.
 
 Per-rep readings (s):
-- 1 (control): 0.007, 0.007
-- 500: 0.022, 0.022
-- 1000: 0.038, 0.038
-- 2000: 0.081, 0.079
-- 4000: 0.193, 0.193
+- 1 (control): 0.006, 0.005
+- 500: 0.029, 0.033
+- 1000: 0.062, 0.058
+- 2000: 0.110, 0.121
+- 4000: 0.208, 0.232
 
-Apparatus over every run in this table: CPU stall ≤0.21%, I/O stall ≤8.73%, machine ≤4% busy, steal ≤0.00%, busiest core ≥4.03 GHz, ≤60°C.
+Apparatus over every run in this table: CPU stall ≤0.34%, I/O stall ≤8.07%, machine ≤6% busy, steal ≤0.00%, busiest core ≥3.87 GHz, ≤50°C.
 
 **The control is the table's first row** — the same byte count in **one**
 `COPY` block — and it is what makes the rest readable as a series rather than a
 curve: it holds the bytes fixed so the only variable left is the block count,
-which is what lets the 4000-block `parse` be read as ~28× the same bytes in one
-block rather than merely as large. The save count does not follow the block
-count, so the series is not pricing saves (below).
+which is what lets the 4000-block `parse` be read as some forty times the same
+bytes in one block rather than merely as large.
 
 **The harness takes that row rather than a reader running it by hand**, because
 a control nothing runs is one that goes stale without anyone noticing.
 `scripts/measurement/figures/test_register.py` asserts that every declared input is consumed by some
 figure or `--count-pair` row, which is the check that catches one sitting unread.
 
-**The series roughly doubles per doubling, 1.7× to 2.4×, rather than quadrupling**, which
-is the shape a scan of a file twice as long should have. The save count is **6**
-at every size because the throttle is a ratio: it skips a save unless 20× the
-last save's own duration has elapsed ([`decisions.md`](decisions.md), "D62").
+**The series doubles per doubling**, 1.9× at each of the three in the medians
+and 1.8× to 2.1× rep by rep, which is the shape a scan of a file twice as long
+should have. **The save count follows the run's length, not the bytes a save
+copies**: the throttle skips a save unless 20× the last one's own duration has
+elapsed ([`decisions.md`](decisions.md), "D62"), and a save appends what closed
+since the last and no more ("D318"), so saves stay as cheap as the map grows
+and fall due more often over a longer file.
 
-**The table above was taken on a build that rebuilt the map whole wherever the
-throttle's gate opened**, where the tree's appends to it what each block closes
-(`forward::splice`, "D62"), so it does not say what the tree costs and is red
-until a sweep takes it again. The table below is the tree's, with the cache
-**disabled entirely**, where a save costs next to nothing and that gate stands
-open at nearly every block:
+**The map is appended to as each block closes** (`forward::splice`, "D62"), so
+it goes the same way with the cache **disabled entirely**, where nothing is
+saved:
 
 ```sh
 # maps to EOF (the table never matches) and never saves

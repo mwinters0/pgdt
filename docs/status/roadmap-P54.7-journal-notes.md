@@ -3,14 +3,19 @@
 What the next slices inherit. The decisions are [`../design/decisions.md`](../design/decisions.md), "D318" and
 "D114"; the frames are `crates/pgdt-dump/src/cache/file/journal.rs`.
 
-## What remains
+## What it read
 
-- **Its readings, taken from its commit**: `cd scripts && uv run measure.py --figure per-block-quadratic
-  --figure preamble-prepass`, minutes on tmpfs. `preamble-prepass` no longer borrows the other's `parse` cell, so each
-  publishes from a sitting of its own; its published table keeps that row, and the prose under it, until the sitting
-  replaces both. What to look for: each doubling of blocks taking about twice as long, and what the prose around the
-  table says of the old rebuild gone with it, the section's heading too if the table is no longer quadratic. The save
-  count moves with the clock and may grow with the block count, a save costing what closed.
+- **With a cache, mapping and saving go as the block count**: `per-block-quadratic`
+  ([`../design/measurements.md`](../design/measurements.md), "Per-block cache saving goes as the block count"),
+  taken with `preamble-prepass` (`runs/measure-20261217T060750/`).
+- **`preamble-prepass` reads past the warm floor slower than October's sweep did, and P54 is a small part of it**:
+  beside 54.3's binary, the two interleaved by hand, no figure, the tree's prepass takes 2% more instructions and
+  2 to 4 ms, its save a journal and a sync, and its whole `parse` of the same file 9% fewer instructions, mapping
+  alone the same (`runs/p54.7-probe/`). The rest has no name: two sittings two months apart, or a commit between
+  them; the same probe over a build of the sweep's commit would say which.
+
+## What later slices owe
+
 - **54.8 takes `cache-written` again**, whose trace counts the journal's bytes and its saves. Read by hand over the
   shipped build, no figure (`runs/p54.7-trial/out.txt`): over `split_zst` and `split_gz` every block's close is now a
   save, and all of them together write one map beside the cache, where 54.6's fewer each wrote it whole. A plain
