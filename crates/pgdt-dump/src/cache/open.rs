@@ -170,7 +170,9 @@ impl CacheMode {
     /// lies in.
     async fn open_origin(&self, origin: &Origin) -> Result<Opened> {
         let writer = CacheWriter::opening(self)?;
-        let windows = writer.windows(self.windows_dir());
+        let windows = writer
+            .windows(self.windows_dir())
+            .budgeted(self.checkpoint_budget().unwrap_or_default());
         let claimed = match self.path() {
             None => Claimed::Nothing(Held::Disabled),
             Some(_) => match writer.read()? {
@@ -288,8 +290,9 @@ impl CacheMode {
 
     /// What an open hands back, under this mode: the last step of each, an
     /// archive's table of contents read where `cache` holds no map, its damage
-    /// put down to the source's having changed where it did, and its source
-    /// told what decoding its entries holds ([`announce_entry_decode`]).
+    /// put down to the source's having changed where it did, its source
+    /// told what decoding its entries holds ([`announce_entry_decode`]), and a
+    /// budget stated that its checkpoints are not placed within said.
     async fn opened(
         &self,
         source: Arc<dyn ByteRangeSource>,
@@ -297,6 +300,7 @@ impl CacheMode {
         cache: Held,
         writer: CacheWriter,
     ) -> Result<Opened> {
+        self.warn_of_another_budget(source.as_ref());
         let contents = match &cache {
             Held::Loaded(_) => None,
             Held::Missing | Held::Disabled | Held::Replacing(_) => {
@@ -318,6 +322,22 @@ impl CacheMode {
             announce_entry_decode(&source, map).await;
         }
         Ok(Opened { source, watch, cache, contents, writer })
+    }
+
+    /// Say where this mode states a share `source`'s checkpoints were not
+    /// placed within, a first pass having begun its index at another: the index
+    /// is used, and gone on with, as it is (`docs/design/decisions.md`, "D319").
+    fn warn_of_another_budget(&self, source: &dyn ByteRangeSource) {
+        let Some(stated) = self.checkpoint_budget() else { return };
+        let spend = source.compression_index().and_then(|index| index.window_spend());
+        if let Some(begun) = spend.map(|spend| spend.budget).filter(|begun| *begun != stated) {
+            tracing::warn!(
+                %begun,
+                %stated,
+                "the checkpoints the cache holds were placed within another budget than the one \
+                 stated, and this run goes on within theirs: remove the cache to place them again",
+            );
+        }
     }
 
     /// `why`'s refusal, or [`Held::Replacing`] where this mode may replace

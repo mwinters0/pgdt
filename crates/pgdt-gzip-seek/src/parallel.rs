@@ -564,6 +564,20 @@ impl Parallel {
         &self.window[..self.window_len]
     }
 
+    /// **Take back the checkpoint the last step placed**, its caller keeping no
+    /// window of it: the unit before it runs on, and the next is owed at the
+    /// next multiple of the spacing, as though this one had been kept. So a
+    /// caller deciding by the checkpoints and their windows alone still builds
+    /// one index, whichever pass runs and wherever one resumes.
+    ///
+    /// # Panics
+    ///
+    /// Where the last checkpoint is a member's start, which needs no window, or
+    /// was not placed by the last step.
+    pub fn withdraw(&mut self) {
+        self.placement.withdraw();
+    }
+
     /// The index as far as the pass has got, as
     /// [`Forward::index`](crate::Forward::index) answers it.
     pub fn index(&self) -> Index {
@@ -929,17 +943,17 @@ impl Parallel {
             }
             PassEvent::Header { bgzf } => self.placement.header(bgzf),
             PassEvent::Block { bit } if self.placement.owes_block(plaintext) => {
-                self.placement.close(Check::gzip(self.unit.crc));
+                self.placement.close(plaintext, Check::gzip(self.unit.crc));
                 self.window_len = self.history.copy_to(&mut self.window);
                 Some(Checkpoint::block(plaintext, bit, self.window_len))
             }
             PassEvent::Symbol { bit, last } if self.placement.owes_block(plaintext) => {
-                self.placement.close(Check::gzip(self.unit.crc));
+                self.placement.close(plaintext, Check::gzip(self.unit.crc));
                 self.window_len = self.history.copy_to(&mut self.window);
                 Some(Checkpoint::symbol(plaintext, bit, self.window_len, last))
             }
             PassEvent::MemberEnd if self.placement.member_end_records_crc() => {
-                self.placement.close(Check::gzip(self.unit.crc));
+                self.placement.close(plaintext, Check::gzip(self.unit.crc));
                 None
             }
             _ => None,

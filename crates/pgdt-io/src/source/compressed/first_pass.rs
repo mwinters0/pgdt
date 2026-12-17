@@ -26,7 +26,8 @@
 //!
 //! **No window is resident**: each is compressed as it is placed into the file of
 //! whoever will save the index, or one the run alone holds, as `open`'s caller
-//! says (`docs/design/decisions.md`, "D115").
+//! says (`docs/design/decisions.md`, "D115") — where the pass's budget affords
+//! it, and else the checkpoint is withdrawn, whatever the codec ("D319").
 //!
 //! **Announced where its first read begins and where it completes**, on the
 //! status channel as the `.xz` walk is: the source says why its scan is one

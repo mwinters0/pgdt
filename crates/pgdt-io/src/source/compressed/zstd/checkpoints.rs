@@ -7,6 +7,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::super::WindowProvider;
+use super::super::budget::WindowSpend;
 use super::super::spacing::CHECKPOINT_SPACING;
 
 /// The longest zstd frame header, which a probe reads behind a file's
@@ -60,6 +61,9 @@ fn magic(bytes: &[u8]) -> Option<pgdt_zstd_seek::Magic> {
 pub struct ZstdIndex {
     pub(crate) index: pgdt_zstd_seek::Index,
     pub(crate) windows: Option<Arc<dyn WindowProvider>>,
+    /// What a first pass's windows took of the budget it placed its
+    /// checkpoints within; `None` where no pass placed them.
+    pub(crate) spend: Option<WindowSpend>,
 }
 
 impl ZstdIndex {
@@ -153,6 +157,12 @@ impl ZstdIndex {
         self.index.end().map(|end| end.compressed)
     }
 
+    /// What the windows took of the budget a first pass placed the checkpoints
+    /// within, `None` where none did.
+    pub fn window_spend(&self) -> Option<WindowSpend> {
+        self.spend
+    }
+
     /// How many checkpoints the index holds: one a unit, and an incomplete
     /// index's last besides, which a pass resumes from.
     pub fn checkpoint_count(&self) -> usize {
@@ -226,7 +236,7 @@ impl ZstdIndex {
 
 impl PartialEq for ZstdIndex {
     /// The checkpoints alone: a provider is where the windows are read from,
-    /// not what they are.
+    /// not what they are, and what they took follows from which were kept.
     fn eq(&self, other: &Self) -> bool {
         self.index == other.index
     }
@@ -239,6 +249,7 @@ impl std::fmt::Debug for ZstdIndex {
         f.debug_struct("ZstdIndex")
             .field("index", &self.index)
             .field("windows", &self.windows.as_ref().map(|_| "attached"))
+            .field("spend", &self.spend)
             .finish()
     }
 }
@@ -259,7 +270,7 @@ mod persisted {
 
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    use super::ZstdIndex;
+    use super::{WindowSpend, ZstdIndex};
 
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed) struct Parts {
@@ -268,6 +279,7 @@ mod persisted {
         frames: u64,
         largest: Option<u64>,
         end: Option<End>,
+        spend: Option<WindowSpend>,
     }
 
     /// A checkpoint: `block`, at a block boundary, what its frame states and
@@ -335,7 +347,7 @@ mod persisted {
         /// `index`'s checkpoints from `from` on, and what it states beside
         /// them.
         pub(in crate::source::compressed) fn of(
-            index: &pgdt_zstd_seek::Index,
+            ZstdIndex { index, spend, .. }: &ZstdIndex,
             from: usize,
         ) -> Parts {
             let checkpoints = index
@@ -375,6 +387,7 @@ mod persisted {
                 frames: index.frame_count(),
                 largest: index.largest_window(),
                 end,
+                spend: *spend,
             }
         }
 
@@ -436,13 +449,13 @@ mod persisted {
                 end,
             )
             .map_err(|e| e.to_string())?;
-            Ok(ZstdIndex { index, windows: None })
+            Ok(ZstdIndex { index, windows: None, spend: self.spend })
         }
     }
 
     impl Serialize for ZstdIndex {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            Parts::of(&self.index, 0).serialize(serializer)
+            Parts::of(self, 0).serialize(serializer)
         }
     }
 

@@ -709,6 +709,68 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
     }
 }
 
+/// **`--checkpoint-budget none` leaves out every place that takes any of the
+/// cache, and a cache keeps the budget it was begun under**: a gzip member, an
+/// lz4 frame and a zstd one are each one unit then, warned as the budget's doing
+/// and not their writer's, and read what they read otherwise; and a `parse`
+/// stating it over a cache begun under the default says so and writes the cache
+/// the default does (`docs/design/decisions.md`, "D319").
+#[tokio::test]
+async fn a_cache_keeps_the_checkpoint_budget_it_was_begun_under() {
+    const NONE: [&str; 2] = ["--checkpoint-budget", "none"];
+    let dir = tempfile::tempdir().unwrap();
+    let text = dump_text(6, 10 << 20);
+    let (lz4, zstd) = (dir.path().join("units.sql.lz4"), dir.path().join("units.sql.zst"));
+    std::fs::write(&lz4, lz4_frame(text.as_bytes())).unwrap();
+    std::fs::write(&zstd, zstd_frame(text.as_bytes())).unwrap();
+    for dump in [gzip_dump_of(dir.path(), 6, 10 << 20), lz4, zstd] {
+        let at = dump.display().to_string();
+        let path = |name: &str| PathBuf::from(format!("{at}.{name}.pgdt"));
+        let metadata = ["--statistics-level", "metadata"];
+        let (by_default, said) = parse_said(&dump, &path("default"), &metadata, &[]);
+        assert!(!said.contains("another budget"), "{at}: {said}");
+        let (_, said) = parse_said(&dump, &path("none"), &metadata, &NONE);
+        assert!(!said.contains("another budget"), "{at}: {said}");
+
+        let rows = |cache: &Path, extra: &[&str]| {
+            let cache = cache.to_str().unwrap();
+            let args = ["query", "--source", &at, "--table", "public.t3", "--cache", cache];
+            let output = run(&[&args[..], extra].concat());
+            assert!(output.status.success(), "{at}: {output:?}");
+            output.stdout
+        };
+        let info = |name: &str| {
+            let cache = path(name);
+            let args = ["info", "--cache", cache.to_str().unwrap(), "--json", "--detail"];
+            let output = run(&args);
+            assert!(output.status.success(), "{at}: {output:?}");
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+        };
+        for (name, units, left_out) in [("default", 3, 0), ("none", 1, 2)] {
+            let info = info(name);
+            assert_eq!(info["compression"]["blocks"], units, "{at}, {name}");
+            let index = info["compression_index"].as_object().unwrap().values().next().unwrap();
+            assert_eq!(index["spend"]["passed_over"], left_out, "{at}, {name}: {index}");
+            let warned = info["diagnostics"].as_array().unwrap().iter().any(|diagnostic| {
+                diagnostic["kind"]["NonSeekableCompressedSource"]["passed_over"] == 2
+            });
+            assert_eq!(warned, left_out > 0, "{at}, {name}: {}", info["diagnostics"]);
+        }
+        let expected = rows(&path("default"), &[]);
+        assert!(expected.len() > 1 << 20, "{at}: {} bytes of rows", expected.len());
+        assert!(rows(&path("none"), &[]) == expected, "{at}: through one unit");
+        assert!(rows(&path("cold"), &NONE) == expected, "{at}: cold");
+
+        interrupted_at(&dump, &path("resumed"), 45 << 20).await;
+        let (resumed, said) = parse_said(&dump, &path("resumed"), &metadata, &NONE);
+        assert!(
+            said.contains("another budget") && said.contains("begun=15% stated=none"),
+            "{said}"
+        );
+        assert_same_cache(&resumed, &by_default, &dump, &NONE);
+    }
+}
+
 /// **A BGZF dump writes the serial cache at every stated parallelism**, byte
 /// for byte, as an `.xz` one does: its index is walked at open, so the
 /// serial reference reads it forward unit by unit, the parallel legs decode

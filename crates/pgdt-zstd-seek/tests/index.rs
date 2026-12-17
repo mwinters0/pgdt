@@ -9,9 +9,12 @@
 mod frame;
 mod support;
 
-use pgdt_zstd_seek::{Index, Magic, Start, Table, spacing};
+use std::num::NonZeroU64;
+
+use pgdt_zstd_seek::{Checkpoint, Forward, Index, Magic, Start, Table, spacing};
 use support::{
-    check_resumes, check_units, noise, pass, reference, sized, skippable, streamed, text,
+    check_resumes, check_resumes_keeping, check_units, noise, pass, reference, run_keeping, sized,
+    skippable, streamed, text,
 };
 
 /// libzstd's streamed frames — `pg_dump`'s shape — at levels 1, 3 and 19,
@@ -261,4 +264,32 @@ fn an_index_survives_its_parts() {
     .unwrap();
     assert_eq!(&rebuilt, index);
     assert_eq!(index.largest_window(), Some(2 << 20));
+}
+
+/// **A checkpoint withdrawn leaves the index as though none had been owed
+/// there**: the unit before runs on, its CRC-32 the whole of it, the next
+/// checkpoint is the one the whole pass places after it, and a pass resumed
+/// anywhere, withdrawing by the same rule, builds the same index.
+#[test]
+fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
+    const SPACING: u64 = 100_000;
+    let file =
+        [streamed(&text(900_000, 5), 3, true, false), sized(&text(900_000, 6), 1, false)].concat();
+    let whole = pass(&file, SPACING, file.len(), 1 << 20).unwrap();
+    // Two in a row, frames' starts among them.
+    let keep = |c: &Checkpoint| (c.plaintext / SPACING).is_multiple_of(3);
+    let begun = Forward::new(NonZeroU64::new(SPACING).unwrap());
+    let snapshots = vec![begun.index()];
+    let kept =
+        run_keeping(&keep, begun, &file, vec![Vec::new()], snapshots, Vec::new(), 70_000, 9_000)
+            .unwrap();
+    let at = |index: &Index| index.checkpoints().iter().map(|c| c.plaintext).collect::<Vec<_>>();
+    let expected: Vec<u64> =
+        whole.index.checkpoints().iter().filter(|c| keep(c)).map(|c| c.plaintext).collect();
+    assert!(expected.len() > 4);
+    assert_eq!(at(&kept.index), expected);
+    assert_eq!(kept.index.frame_count(), whole.index.frame_count());
+    assert!(kept.plaintext == whole.plaintext);
+    check_units(&file, &kept, 9_000);
+    check_resumes_keeping(&keep, &file, &kept);
 }

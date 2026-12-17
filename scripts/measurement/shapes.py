@@ -904,11 +904,28 @@ CACHE_PARSE = (
     f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {SWEEP_JOBS} {GATHER_STATISTICS}"
 )
 
+
+def cache_parse(share: str | None) -> str:
+    """`CACHE_PARSE` placing its checkpoints within `share` of the dump's bytes,
+    or the default budget where it states none."""
+    return CACHE_PARSE if share is None else f"{CACHE_PARSE} --checkpoint-budget {share}"
+
+
 #: `cache-written`'s repeat query: rows far apart in the dump's large table
 #: asked for by `id` over a cache that parse wrote, pruned to a row group
 #: each, so what it costs is decoding the units those groups lie in, each from
 #: its checkpoint's window.
 REPEAT_QUERY = "query-repeat"
+
+#: It over a cache placed within each share of the dump's bytes the figure reads,
+#: by shape: the default's; the share P54's spec takes as the default where a
+#: default zstd dump's windows leave it room; and one they are well past, whose
+#: units are wider.
+REPEAT_SHARES: dict[str, str | None] = {
+    REPEAT_QUERY: None,
+    f"{REPEAT_QUERY}-10": "10%",
+    f"{REPEAT_QUERY}-5": "5%",
+}
 
 #: The ids it asks for. **Far apart, and off the round thousands a unit's
 #: start could follow**: eight evenly spaced over the 407,000 rows the
@@ -1618,11 +1635,11 @@ def _script(command: str) -> str:
             + f"{q} query --source /dump.sql --table public.perf --cache /tmp/x.pgdt "
             f"--schema-mode typed --where '{expr}' --statistics {leg} {j} >/dev/null"
         )
-    if command == REPEAT_QUERY:
+    if command in REPEAT_SHARES:
         # `cache-written`. Pruning on, what a person's query does.
         ids = ", ".join(map(str, REPEAT_IDS))
         return (
-            builder(CACHE_PARSE)
+            builder(cache_parse(REPEAT_SHARES[command]))
             + f"{q} query --source /dump.sql --table public.perf --cache /tmp/x.pgdt "
             f"--schema-mode typed --where 'id in ({ids})' --statistics all {j} >/dev/null"
         )
@@ -1995,7 +2012,7 @@ def command_shapes() -> tuple[str, ...]:
         STRICT_PARSE,
         *(f"{BACKFILL_FAMILY}{leg}" for leg in BACKFILL_LEGS),
         *(f"{PRUNING_FAMILY}{name}-{leg}" for name in PRUNING_FILTERS for leg in PRUNING_LEGS),
-        REPEAT_QUERY,
+        *REPEAT_SHARES,
         *dynfilter_shapes(),
         DYNFILTER_STARTUP,
         PARALLEL_SCAN,

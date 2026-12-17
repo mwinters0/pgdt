@@ -11,7 +11,9 @@
 //! inside a static block, before any symbol but its end-of-block code — so the same file and spacing give the
 //! same index however the caller cuts its buffers, wherever an earlier pass was
 //! interrupted, and whichever decode, on whichever thread, read each piece
-//! (`docs/design/decisions.md`, "D128"). A decode
+//! (`docs/design/decisions.md`, "D128") — but for a checkpoint the caller
+//! [withdraws](Placement::withdraw), keeping no window of it, whose unit runs
+//! on to the next. A decode
 //! reports every block's end, and the rule checks each against the next
 //! multiple; inside a static block the decode walks to the mark
 //! ([`Placement::mark`]) and stops at the first symbol there, so a writer
@@ -66,6 +68,12 @@ pub(crate) struct Placement {
     members: u64,
     /// How many members had begun when the last checkpoint was placed.
     members_at_last: u64,
+    /// The checks of the open unit's plaintext up to a checkpoint withdrawn
+    /// from inside it, and how long that is: what the checks of the run since
+    /// follow.
+    carried: Option<(Check, u64)>,
+    /// `members_at_last` before the last checkpoint was placed.
+    members_before: u64,
     /// The member start the pass begins at and has yet to place, with the
     /// member count of the index it stands for: what [`Placement::index`]
     /// answers until it is placed.
@@ -97,6 +105,8 @@ impl Placement {
             deferred: None,
             members: 0,
             members_at_last: 0,
+            carried: None,
+            members_before: 0,
             replacing: Some((Checkpoint::member(0, 0), 1)),
         }
     }
@@ -157,6 +167,8 @@ impl Placement {
             deferred: None,
             members,
             members_at_last: members,
+            carried: None,
+            members_before: members,
             replacing: None,
         };
         if last.start == Start::Member {
@@ -223,18 +235,38 @@ impl Placement {
         !self.member_bgzf
     }
 
-    /// The unit since the last checkpoint ends here, its checks `check`.
-    pub(crate) fn close(&mut self, check: Check) {
-        self.checkpoints.last_mut().expect("a member began").check = Some(check);
+    /// The unit since the last checkpoint ends at `plaintext`, `check` the
+    /// checks of its plaintext, or of what lies past the last checkpoint
+    /// withdrawn from it.
+    pub(crate) fn close(&mut self, plaintext: u64, check: Check) {
+        let unit = self.checkpoints.last_mut().expect("a member began");
+        unit.check = Some(match self.carried {
+            Some((carried, len)) => carried.then(check, plaintext - unit.plaintext - len),
+            None => check,
+        });
     }
 
     /// Place `checkpoint`, which an event above answered.
     pub(crate) fn place(&mut self, checkpoint: Checkpoint) {
         let plaintext = checkpoint.plaintext;
         self.checkpoints.push(checkpoint);
+        self.members_before = self.members_at_last;
         self.members_at_last = self.members;
+        self.carried = None;
         self.replacing = None;
         self.marked(plaintext);
+    }
+
+    /// Take back the last checkpoint, placed inside a member and nothing read
+    /// since: the unit before it runs on, and the next is owed where it would
+    /// have been after this one.
+    pub(crate) fn withdraw(&mut self) {
+        let withdrawn = self.checkpoints.pop().expect("a checkpoint was placed");
+        assert!(withdrawn.start != Start::Member, "a member's start needs no window");
+        self.members_at_last = self.members_before;
+        let open = self.checkpoints.last_mut().expect("a member began");
+        let check = open.check.take().expect("a unit a block ends is checked");
+        self.carried = Some((check, withdrawn.plaintext - open.plaintext));
     }
 
     /// The index as far as the pass has got: its last checkpoint's unit open.

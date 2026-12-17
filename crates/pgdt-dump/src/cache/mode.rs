@@ -9,7 +9,7 @@ use super::identity::{StrictIdentity, advisory_identity_diagnostics};
 use super::store::load_offline;
 use super::{CacheStatus, LoadedCache, colocated_path};
 use pgdt_core::{Error, Result, Unusable};
-use pgdt_io::Origin;
+use pgdt_io::{CheckpointBudget, Origin};
 use pgdt_model::Diagnostic;
 use pgdt_model::internal::DiagnosticExt;
 
@@ -17,10 +17,12 @@ use pgdt_model::internal::DiagnosticExt;
 /// which identity signals bind while it does. [`CacheMode::resolve`],
 /// [`CacheMode::enabled`] and [`CacheMode::DISABLED`] each leave
 /// [`StrictIdentity::ADVISORY`], an enabled one refusing an unusable cache and
-/// asking for the cache's lock when it first saves;
+/// asking for the cache's lock when it first saves, and a first pass placing
+/// its checkpoints within the default budget;
 /// [`CacheMode::with_strict_identity`],
-/// [`CacheMode::with_overwrite_unusable`] and
-/// [`CacheMode::with_claim_at_open`] state anything else, as a variant
+/// [`CacheMode::with_overwrite_unusable`],
+/// [`CacheMode::with_claim_at_open`] and
+/// [`CacheMode::with_checkpoint_budget`] state anything else, as a variant
 /// built directly does.
 /// **A caller states a disabled cache itself**: no path means one, so a
 /// front end's spelling of "no cache" is its own to parse.
@@ -35,19 +37,29 @@ pub enum CacheMode {
     /// over a cache it cannot use and replaces it rather than refusing
     /// ([`CacheMode::refusal`]), and `claim_at_open` whether the open takes the
     /// cache's lock before it reads the cache
-    /// ([`CacheMode::with_claim_at_open`]).
-    Enabled { path: PathBuf, strict: StrictIdentity, overwrite_unusable: bool, claim_at_open: bool },
+    /// ([`CacheMode::with_claim_at_open`]). `checkpoint_budget` is what a first
+    /// pass over a compressed dump may keep beside it
+    /// ([`CacheMode::with_checkpoint_budget`]), `None` where none is stated.
+    Enabled {
+        path: PathBuf,
+        strict: StrictIdentity,
+        overwrite_unusable: bool,
+        claim_at_open: bool,
+        checkpoint_budget: Option<CheckpointBudget>,
+    },
     /// The caller explicitly opted out: any existing file at what would
     /// otherwise be the resolved location is ignored, and a fresh scan is
     /// not persisted. **It still carries a strictness**, because a run that
     /// writes no cache is still a run that can have the file rewritten
-    /// underneath it ([`SourceWatch`](super::SourceWatch)).
-    Disabled { strict: StrictIdentity },
+    /// underneath it ([`SourceWatch`](super::SourceWatch)), **and a budget**,
+    /// its first pass keeping its windows on disk all the same.
+    Disabled { strict: StrictIdentity, checkpoint_budget: Option<CheckpointBudget> },
 }
 
 impl CacheMode {
     /// A disabled cache at the default strictness.
-    pub const DISABLED: CacheMode = CacheMode::Disabled { strict: StrictIdentity::ADVISORY };
+    pub const DISABLED: CacheMode =
+        CacheMode::Disabled { strict: StrictIdentity::ADVISORY, checkpoint_budget: None };
 
     /// The cache at `path`, at the default strictness.
     pub fn enabled(path: impl Into<PathBuf>) -> CacheMode {
@@ -56,6 +68,7 @@ impl CacheMode {
             strict: StrictIdentity::ADVISORY,
             overwrite_unusable: false,
             claim_at_open: false,
+            checkpoint_budget: None,
         }
     }
 
@@ -87,13 +100,13 @@ impl CacheMode {
     }
 
     /// State which identity signals bind.
-    pub fn with_strict_identity(self, strict: StrictIdentity) -> CacheMode {
-        match self {
-            CacheMode::Enabled { path, overwrite_unusable, claim_at_open, .. } => {
-                CacheMode::Enabled { path, strict, overwrite_unusable, claim_at_open }
+    pub fn with_strict_identity(mut self, stated: StrictIdentity) -> CacheMode {
+        match &mut self {
+            CacheMode::Enabled { strict, .. } | CacheMode::Disabled { strict, .. } => {
+                *strict = stated;
             }
-            CacheMode::Disabled { .. } => CacheMode::Disabled { strict },
         }
+        self
     }
 
     /// State whether a scan may start cold over a cache it cannot use and
@@ -102,13 +115,11 @@ impl CacheMode {
     /// refused all the same ([`Unusable::overwritable`]). Only
     /// [`CacheMode::Enabled`] has a cache to replace; a disabled mode is
     /// returned unchanged.
-    pub fn with_overwrite_unusable(self, overwrite_unusable: bool) -> CacheMode {
-        match self {
-            CacheMode::Enabled { path, strict, claim_at_open, .. } => {
-                CacheMode::Enabled { path, strict, overwrite_unusable, claim_at_open }
-            }
-            disabled @ CacheMode::Disabled { .. } => disabled,
+    pub fn with_overwrite_unusable(mut self, stated: bool) -> CacheMode {
+        if let CacheMode::Enabled { overwrite_unusable, .. } = &mut self {
+            *overwrite_unusable = stated;
         }
+        self
     }
 
     /// State whether the open takes the cache's lock before it reads the
@@ -118,19 +129,39 @@ impl CacheMode {
     /// run may go without, its pass or its first save asking
     /// ([`CacheWriter`](super::CacheWriter); `docs/design/decisions.md`,
     /// "D317"). A disabled mode is returned unchanged.
-    pub fn with_claim_at_open(self, claim_at_open: bool) -> CacheMode {
+    pub fn with_claim_at_open(mut self, stated: bool) -> CacheMode {
+        if let CacheMode::Enabled { claim_at_open, .. } = &mut self {
+            *claim_at_open = stated;
+        }
+        self
+    }
+
+    /// State what share of a compressed dump's bytes a first pass over it may
+    /// keep beside it in its checkpoints' windows, `None` the default
+    /// ([`CheckpointBudget::DEFAULT`]): `pgdt --checkpoint-budget`. **A cache
+    /// whose index a first pass began is read, and resumed, within the share it
+    /// was begun within**, the open warning where another is stated here
+    /// (`docs/design/decisions.md`, "D319").
+    pub fn with_checkpoint_budget(mut self, stated: Option<CheckpointBudget>) -> CacheMode {
+        match &mut self {
+            CacheMode::Enabled { checkpoint_budget, .. }
+            | CacheMode::Disabled { checkpoint_budget, .. } => *checkpoint_budget = stated,
+        }
+        self
+    }
+
+    /// The share this mode states, if it states one.
+    pub fn checkpoint_budget(&self) -> Option<CheckpointBudget> {
         match self {
-            CacheMode::Enabled { path, strict, overwrite_unusable, .. } => {
-                CacheMode::Enabled { path, strict, overwrite_unusable, claim_at_open }
-            }
-            disabled @ CacheMode::Disabled { .. } => disabled,
+            CacheMode::Enabled { checkpoint_budget, .. }
+            | CacheMode::Disabled { checkpoint_budget, .. } => *checkpoint_budget,
         }
     }
 
     /// Which identity signals this mode binds.
     pub fn strict_identity(&self) -> StrictIdentity {
         match self {
-            CacheMode::Enabled { strict, .. } | CacheMode::Disabled { strict } => *strict,
+            CacheMode::Enabled { strict, .. } | CacheMode::Disabled { strict, .. } => *strict,
         }
     }
 

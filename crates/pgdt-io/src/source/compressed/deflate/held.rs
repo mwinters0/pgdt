@@ -43,5 +43,5 @@ pub(crate) fn index_and_windows(
 /// through a provider holding them.
 pub fn indexed_in_memory(file: &[u8], spacing: u64) -> GzipIndex {
     let (index, windows) = index_and_windows(file, spacing);
-    GzipIndex { index, windows: Some(Arc::new(HeldWindows(windows))) }
+    GzipIndex { index, windows: Some(Arc::new(HeldWindows(windows))), spend: None }
 }

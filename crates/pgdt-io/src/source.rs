@@ -35,9 +35,9 @@ mod tests;
 #[cfg(feature = "serde")]
 pub use self::compressed::IndexTail;
 pub use self::compressed::{
-    CompressedFileSource, CompressionIndex, EntryCodec, FetchedCompressedSource, GzipIndex,
-    KeptWindow, Lz4Index, SeekTable, WindowFile, WindowKeeper, WindowPlace, WindowProvider,
-    WindowStore, ZstdIndex,
+    CheckpointBudget, CompressedFileSource, CompressionIndex, EntryCodec, FetchedCompressedSource,
+    GzipIndex, KeptWindow, Lz4Index, PlacedWindow, SeekTable, WindowFile, WindowKeeper,
+    WindowPlace, WindowProvider, WindowSpend, WindowStore, ZstdIndex,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_indexed_in_memory};

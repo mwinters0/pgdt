@@ -98,7 +98,7 @@ impl<'a> Walking<'a> {
         match self.walk.supply(offset, bytes) {
             Ok(pgdt_gzip_seek::WalkStep::Need(_)) => ControlFlow::Continue(()),
             Ok(pgdt_gzip_seek::WalkStep::Done(index)) => {
-                let index = GzipIndex { index, windows: None };
+                let index = GzipIndex { index, windows: None, spend: None };
                 tracing::info!(
                     source = %self.named,
                     codec = %GZIP,

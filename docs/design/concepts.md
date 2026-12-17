@@ -46,7 +46,8 @@ the compressed file pulled or fetched, the remote object
   the form it is stored in, zstd's whatever the codec and the one module
   outside zstd's adapter naming a zstd crate, and the store a first pass
   appends those it places to — a file with one owner of its end, which a
-  cache's windows are read back from too — and the first pass's codec-neutral shell, the source a
+  cache's windows are read back from too — the budget each checkpoint's window
+  is judged against, one rule for every codec (D319), and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
   over a trait each codec's pass implements, with the one download a fetched
   file's frontier and tasks read, and where it keeps its windows, the file

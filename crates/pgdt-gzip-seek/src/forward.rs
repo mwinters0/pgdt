@@ -98,6 +98,20 @@ impl Forward {
         &self.window[..self.window_len]
     }
 
+    /// **Take back the checkpoint the last step placed**, its caller keeping no
+    /// window of it: the unit before it runs on, and the next is owed at the
+    /// next multiple of the spacing, as though this one had been kept. So a
+    /// caller deciding by the checkpoints and their windows alone still builds
+    /// one index, whichever pass runs and wherever one resumes.
+    ///
+    /// # Panics
+    ///
+    /// Where the last checkpoint is a member's start, which needs no window, or
+    /// was not placed by the last step.
+    pub fn withdraw(&mut self) {
+        self.placement.withdraw();
+    }
+
     /// The index as far as the pass has got: its last checkpoint's unit open,
     /// so that [`Forward::resume`] over it begins there.
     pub fn index(&self) -> Index {
@@ -142,20 +156,20 @@ impl Forward {
             }
             Some(Event::Header { bgzf }) => self.placement.header(bgzf),
             Some(Event::Block { bit }) if self.placement.owes_block(plaintext) => {
-                self.placement.close(self.engine.cut());
+                self.placement.close(plaintext, self.engine.cut());
                 self.window_len = self.engine.dictionary(&mut self.window);
                 Some(Checkpoint::block(plaintext, bit, self.window_len))
             }
             // A static block resumes before any of its symbols, so the walk's
             // stop is a checkpoint wherever no block boundary came first.
             Some(Event::Symbol { bit, last }) if self.placement.owes_block(plaintext) => {
-                self.placement.close(self.engine.cut());
+                self.placement.close(plaintext, self.engine.cut());
                 self.window_len = self.engine.dictionary(&mut self.window);
                 Some(Checkpoint::symbol(plaintext, bit, self.window_len, last))
             }
             // A unit of whole BGZF members is checked by their trailers.
             Some(Event::MemberEnd) if self.placement.member_end_records_crc() => {
-                self.placement.close(self.engine.run());
+                self.placement.close(plaintext, self.engine.run());
                 None
             }
             _ => None,

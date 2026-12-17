@@ -4,8 +4,8 @@ use std::sync::mpsc;
 use super::*;
 use crate::Forward;
 use crate::test_support::{
-    Pass, bgzf, bgzf_member_of_empty_blocks, drive, forward, gzip, gzip_levels, gzip_members,
-    payload, spacing, zlib,
+    Keep, Pass, bgzf, bgzf_member_of_empty_blocks, drive, drive_keeping, forward, gzip,
+    gzip_levels, gzip_members, payload, slice, spacing, zlib,
 };
 
 /// A limit past every test file's plaintext, so none is reached: the pass
@@ -59,6 +59,20 @@ fn parallel(
 }
 
 fn drive_parallel(
+    pass: Parallel,
+    file: &[u8],
+    driver: Driver,
+    buffers: (usize, usize),
+    windows: Vec<Vec<u8>>,
+    tamper: Tamper,
+) -> Result<(Pass, u64)> {
+    drive_parallel_keeping(&|_| true, pass, file, driver, buffers, windows, tamper)
+}
+
+/// [`drive_parallel`], each checkpoint inside a member `keep` does not keep
+/// withdrawn as it is placed.
+fn drive_parallel_keeping(
+    keep: Keep<'_>,
     mut pass: Parallel,
     file: &[u8],
     driver: Driver,
@@ -143,7 +157,9 @@ fn drive_parallel(
                 Err(e) => break Err(e),
             };
             plaintext.extend_from_slice(&buf[..step.progress.produced]);
-            if step.checkpoint.is_some() {
+            if step.checkpoint.is_some_and(|c| c.start != Start::Member && !keep(&c)) {
+                pass.withdraw();
+            } else if step.checkpoint.is_some() {
                 windows.push(pass.window().to_vec());
             }
             if let Some(id) = step.wait {
@@ -224,6 +240,63 @@ fn the_index_is_the_serial_pass_s_at_every_worker_count() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// **A checkpoint withdrawn leaves the index as though none had been owed
+/// there**, the serial pass's and the parallel one's alike, at every worker
+/// count and resumed after any checkpoint kept: the unit before runs on, its
+/// checks the whole of it, and the next is the one the whole pass places.
+#[test]
+fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
+    const SPACING: u64 = 64 * 1024;
+    let keep: Keep = &|c| (c.plaintext / SPACING).is_multiple_of(3);
+    for (name, file) in files() {
+        let whole = forward(&file, SPACING, 1 << 16, 1 << 16).unwrap();
+        let begun = || Forward::new(Framing::Gzip, self::spacing(SPACING)).unwrap();
+        let kept = drive_keeping(keep, begun(), &file, 5000, 7000, Vec::new(), None).unwrap();
+        let expected: Vec<_> = whole
+            .index
+            .checkpoints()
+            .iter()
+            .filter(|c| c.start == Start::Member || keep(c))
+            .map(|c| (c.plaintext, c.bit, c.start))
+            .collect();
+        let placed: Vec<_> =
+            kept.index.checkpoints().iter().map(|c| (c.plaintext, c.bit, c.start)).collect();
+        assert_eq!(placed, expected, "{name}");
+        assert!(name == "bgzf" || placed.len() < whole.index.checkpoints().len(), "{name}");
+        for (unit, window) in kept.windows.iter().enumerate() {
+            let task = kept.index.unit(unit).unwrap();
+            let range = task.plaintext_range();
+            let mut decoded = vec![0u8; (range.end - range.start) as usize];
+            task.decode(window, slice(&file, task.compressed_range()), &mut decoded).unwrap();
+            assert!(decoded == slice(&kept.plaintext, range), "{name}, unit {unit}");
+        }
+        let chunk = NonZeroU64::new(40 * 1024).unwrap();
+        for driver in [Driver::Serial, Driver::Ahead, Driver::Lazily(3)] {
+            let pass =
+                Parallel::new(self::spacing(SPACING), chunk, NO_LIMIT, file.len() as u64).unwrap();
+            let sizes = (1 << 16, 1 << 16);
+            let (pass, _) =
+                drive_parallel_keeping(keep, pass, &file, driver, sizes, Vec::new(), &|_| {})
+                    .unwrap();
+            assert_eq!(pass.index, kept.index, "{name}, {driver:?}");
+            assert_eq!(pass.windows, kept.windows, "{name}, {driver:?}");
+        }
+        for stop in 1..kept.index.checkpoints().len() {
+            let first =
+                drive_keeping(keep, begun(), &file, 5000, 7000, Vec::new(), Some(stop)).unwrap();
+            let mut windows = first.windows.clone();
+            let window = windows.last().unwrap().clone();
+            if first.index.checkpoints().last().unwrap().start == Start::Member {
+                windows.pop();
+            }
+            let resumed = Forward::resume(&first.index, &window).unwrap();
+            let rest = drive_keeping(keep, resumed, &file, 3000, 9000, windows, None).unwrap();
+            assert_eq!(rest.index, kept.index, "{name}, stopped after checkpoint {stop}");
+            assert_eq!(rest.windows, kept.windows, "{name}, stopped after checkpoint {stop}");
         }
     }
 }

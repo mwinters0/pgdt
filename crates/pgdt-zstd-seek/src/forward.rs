@@ -9,7 +9,9 @@
 //! before it begin — or a block boundary inside one. So the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
-//! "D286"). Frames shorter than the spacing coalesce into one unit.
+//! "D286"), but for a checkpoint its caller withdraws
+//! ([`Forward::withdraw`]). Frames shorter than the spacing coalesce into one
+//! unit.
 //!
 //! A resume is refused only where the state at its boundary holds a repeat
 //! offset past the frame's window, which a frame matching past it leaves
@@ -57,6 +59,9 @@ pub struct Forward {
     spacing: NonZeroU64,
     /// The next multiple of the spacing a checkpoint is owed at.
     next_mark: u64,
+    /// Whether a checkpoint has been withdrawn since the last one kept: one is
+    /// owed still, at the first place carrying no window.
+    owed: bool,
     checkpoints: Vec<Checkpoint>,
     window: Vec<u8>,
     /// Whether the pass has read a frame's header, which a file must hold.
@@ -69,6 +74,9 @@ pub struct Forward {
     largest: Option<u64>,
     /// The largest of those before the last checkpoint: what its index says.
     largest_placed: Option<u64>,
+    /// `frames_placed` and `largest_placed` before the last checkpoint was
+    /// placed, until it is past withdrawing.
+    before_last: Option<(u64, Option<u64>)>,
 }
 
 impl Forward {
@@ -80,6 +88,7 @@ impl Forward {
             engine: Engine::between(0, 0, true),
             spacing,
             next_mark: spacing.get(),
+            owed: false,
             checkpoints: vec![Checkpoint::frame(0, 0)],
             window: Vec::new(),
             framed: false,
@@ -87,6 +96,7 @@ impl Forward {
             frames_placed: 0,
             largest: None,
             largest_placed: None,
+            before_last: None,
         }
     }
 
@@ -114,6 +124,7 @@ impl Forward {
             engine,
             spacing: index.spacing(),
             next_mark: mark_after(last.plaintext, index.spacing()),
+            owed: false,
             checkpoints,
             window: Vec::new(),
             framed: matches!(last.start, Start::Block { .. }),
@@ -121,6 +132,7 @@ impl Forward {
             frames_placed: index.frame_count(),
             largest: index.largest_window(),
             largest_placed: index.largest_window(),
+            before_last: None,
         })
     }
 
@@ -176,6 +188,27 @@ impl Forward {
         &self.window
     }
 
+    /// **Take back the checkpoint the last step placed**, its caller keeping no
+    /// window of it: the unit before it runs on, and the next is owed at the
+    /// next multiple of the spacing, as though this one had been kept, or at
+    /// the first place before it that carries no window. So a
+    /// caller deciding by the checkpoints and their windows alone still builds
+    /// one index, a resumed pass meeting this checkpoint again.
+    ///
+    /// # Panics
+    ///
+    /// Where the last call of [`Forward::read`] placed none, or it was already
+    /// taken back.
+    pub fn withdraw(&mut self) {
+        let before = self.before_last.take().expect("the last step placed a checkpoint");
+        (self.frames_placed, self.largest_placed) = before;
+        let withdrawn = self.checkpoints.pop().expect("a checkpoint was placed");
+        let open = self.checkpoints.last_mut().expect("the file's start is never withdrawn");
+        let crc = open.crc.take().expect("the unit before a placed checkpoint is closed");
+        self.owed = true;
+        self.engine.uncut(crc, withdrawn.plaintext - open.plaintext);
+    }
+
     /// The index as far as the pass has got: its last checkpoint's unit open,
     /// so that [`Forward::resume`] over it begins there.
     pub fn index(&self) -> Index {
@@ -196,6 +229,7 @@ impl Forward {
     /// pass's ceiling ([`Forward::limit_window`]), and a check the writer left
     /// that does not match.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<ForwardStep> {
+        self.before_last = None;
         let mut progress = Progress::default();
         loop {
             let stepped =
@@ -241,6 +275,7 @@ impl Forward {
             entropy: u16::try_from(entropy_len).expect("an encoding under 64 KiB"),
             history: u32::try_from(self.engine.history_len()).expect("a window under 4 GiB"),
         };
+        self.before_last = Some((self.frames_placed, self.largest_placed));
         self.frames_placed = self.frames;
         self.largest_placed = self.largest;
         let crc = self.engine.cut();
@@ -255,10 +290,11 @@ impl Forward {
         self.frames += 1;
         self.largest = Some(before.map_or(descriptor.window, |w| w.max(descriptor.window)));
         let plaintext = self.engine.plaintext();
-        if plaintext < self.next_mark {
+        if plaintext < self.next_mark && !self.owed {
             return None;
         }
         self.window.clear();
+        self.before_last = Some((self.frames_placed, self.largest_placed));
         self.frames_placed = self.frames - 1;
         self.largest_placed = before;
         let crc = self.engine.cut();
@@ -270,6 +306,7 @@ impl Forward {
         self.checkpoints.last_mut().expect("a checkpoint").crc = Some(crc);
         self.checkpoints.push(checkpoint);
         self.next_mark = mark_after(checkpoint.plaintext, self.spacing);
+        self.owed = false;
         checkpoint
     }
 

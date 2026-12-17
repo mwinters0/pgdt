@@ -173,7 +173,9 @@ impl Pass {
 
     /// `index` with its windows read through the pass's own provider.
     fn zstd_index(&self, index: pgdt_zstd_seek::Index) -> ZstdIndex {
-        ZstdIndex { index, windows: Some(Arc::clone(&self.windows) as Arc<dyn WindowProvider>) }
+        let spend = Some(self.windows.spend(index.is_complete()));
+        let windows = Some(Arc::clone(&self.windows) as Arc<dyn WindowProvider>);
+        ZstdIndex { index, windows, spend }
     }
 
     fn serve_frontier(
@@ -187,9 +189,11 @@ impl Pass {
             frontier, scratch, placed, ended, stopped, windows, named, said_set_aside, ..
         } = self;
         let decode = frontier.as_mut().expect("a frontier read has its decode");
-        let served = decode.fill(offset, out, filled, stored_size, scratch, |forward| {
-            windows.place(*placed, forward.window())?;
-            *placed += 1;
+        let served = decode.fill(offset, out, filled, stored_size, scratch, |forward, at| {
+            match windows.place(*placed, at, forward.window())? {
+                true => *placed += 1,
+                false => forward.withdraw(),
+            }
             Ok(())
         });
         if !*said_set_aside && let Some(cause) = decode.decode.set_aside() {
@@ -249,7 +253,7 @@ impl Pass {
                         &mut 0,
                         stored_size,
                         &mut self.scratch,
-                        |_| Ok(()),
+                        |_, _| Ok(()),
                     )? {
                         Filled::UnitEnded => {}
                         Filled::Needs(at) => return Ok(Served::Needs(at)),
@@ -274,7 +278,7 @@ impl Pass {
             }
             let Pass { behind, scratch, .. } = self;
             let decode = behind.as_mut().expect("a read behind has its decode");
-            match decode.fill(offset, out, filled, stored_size, scratch, |_| Ok(()))? {
+            match decode.fill(offset, out, filled, stored_size, scratch, |_, _| Ok(()))? {
                 Filled::Full => return Ok(Served::Full),
                 Filled::Needs(at) => return Ok(Served::Needs(at)),
                 Filled::Ended => return Ok(Served::Ended),
@@ -537,7 +541,7 @@ impl Decode for Behind {
             Behind::Closed(read) => {
                 let progress = read.read(input, out).map_err(zstd_error)?;
                 let moved = progress != pgdt_zstd_seek::Progress::default() || read.is_finished();
-                Ok(Step { produced: progress.produced, checkpoint: false, moved })
+                Ok(Step { produced: progress.produced, checkpoint: None, moved })
             }
             Behind::Open(forward) => Decode::step(forward, input, out),
         }

@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pgdt_core::{EntryName, Error, Result};
-use pgdt_io::{CompressionIndex, KeptWindow, WindowFile, WindowPlace, WindowProvider};
+use pgdt_io::{
+    CompressionIndex, KeptWindow, PlacedWindow, WindowFile, WindowPlace, WindowProvider,
+};
 
 use super::journal::{Encoding, Journal, Written, encode};
 use super::layout::{
@@ -156,7 +158,7 @@ impl CacheStore {
     }
 
     /// Append `window`.
-    pub(in crate::cache) fn keep(&mut self, window: &[u8]) -> Result<KeptWindow> {
+    pub(in crate::cache) fn keep(&mut self, window: &PlacedWindow<'_>) -> Result<KeptWindow> {
         self.open_end()?;
         let kept = self.windows.append(window)?;
         step(&self.path);

@@ -17,7 +17,7 @@ use super::identity::SourceWatch;
 use super::mode::CacheMode;
 use super::store::{head_of, is_finished};
 use pgdt_core::{Error, OtherWriter, Result};
-use pgdt_io::{ByteRangeSource, KeptWindow, WindowKeeper, WindowStore};
+use pgdt_io::{ByteRangeSource, KeptWindow, PlacedWindow, WindowKeeper, WindowStore};
 use pgdt_model::DumpIndex;
 
 /// What [`Error::File`] says was being done to a cache that could not be made.
@@ -306,7 +306,7 @@ impl Drop for CacheWriter {
 }
 
 impl WindowKeeper for Shared {
-    fn keep(&self, window: &[u8]) -> Result<Option<KeptWindow>> {
+    fn keep(&self, window: &PlacedWindow<'_>) -> Result<Option<KeptWindow>> {
         let mut state = self.state();
         if matches!(state.claim, Claim::Ended) || !self.may_write(&mut state)? {
             return Ok(None);

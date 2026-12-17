@@ -21,8 +21,9 @@ pub(super) enum Filled {
 /// One step of a decode, as [`Inflating::fill`] drives either kind.
 pub(super) struct Step {
     pub(super) progress: pgdt_gzip_seek::Progress,
-    /// Whether the step placed a checkpoint.
-    pub(super) checkpoint: bool,
+    /// The compressed offset of the checkpoint the step placed, if it did: the
+    /// byte its first bit lies in.
+    pub(super) checkpoint: Option<u64>,
     /// Whether the decode needs more input than it was given to go on: a step
     /// that did nothing else, or none at all.
     pub(super) needs_input: bool,
@@ -64,7 +65,7 @@ impl Decode for pgdt_gzip_seek::Forward {
         let step = self.read(input, out).map_err(gzip_error)?;
         let needs_input =
             step.progress == pgdt_gzip_seek::Progress::default() && step.checkpoint.is_none();
-        let checkpoint = step.checkpoint.is_some();
+        let checkpoint = step.checkpoint.map(|c| c.bit / 8);
         Ok(Step { progress: step.progress, checkpoint, needs_input, waits: false })
     }
 
@@ -91,7 +92,7 @@ impl Decode for Frontier {
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let (step, waits) = self.read(input, out)?;
         let needs_input = step.needs_input();
-        let checkpoint = step.checkpoint.is_some();
+        let checkpoint = step.checkpoint.map(|c| c.bit / 8);
         Ok(Step { progress: step.progress, checkpoint, needs_input, waits: waits.is_some() })
     }
 
@@ -153,7 +154,7 @@ impl<D> Inflating<D> {
 impl<D: Decode> Inflating<D> {
     /// Decode on into `out[filled..]`, skipping the plaintext before
     /// `offset` through `scratch`, `placed` told of each checkpoint a forward
-    /// pass places, and failing the read where it fails; a closed unit's
+    /// pass places and its compressed offset, and failing the read where it fails; a closed unit's
     /// decode stops at the unit's end, compared.
     pub(super) fn fill(
         &mut self,
@@ -162,7 +163,7 @@ impl<D: Decode> Inflating<D> {
         filled: &mut usize,
         stored_size: u64,
         scratch: &mut [u8],
-        mut placed: impl FnMut(&D) -> Result<()>,
+        mut placed: impl FnMut(&mut D, u64) -> Result<()>,
     ) -> Result<Filled> {
         loop {
             let position = self.decode.position();
@@ -198,8 +199,8 @@ impl<D: Decode> Inflating<D> {
             if !skipping {
                 *filled += step.progress.produced;
             }
-            if step.checkpoint {
-                placed(&self.decode)?;
+            if let Some(at) = step.checkpoint {
+                placed(&mut self.decode, at)?;
             }
             if step.waits {
                 return Ok(Filled::Waits);

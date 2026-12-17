@@ -5,8 +5,8 @@
 //! (`docs/design/decisions.md`, "D128", "D284"): a frame states nothing about
 //! where its blocks' plaintext lies, so the scan that maps the file is the
 //! decode that finds its checkpoints, placed by `pgdt_lz4_seek`'s rule at
-//! [`CHECKPOINT_SPACING`] — a function of the file alone, so a pass resumed
-//! from a saved index builds the one an uninterrupted pass builds.
+//! [`CHECKPOINT_SPACING`] — a function of the file and its budget ("D319")
+//! alone, so a pass resumed from a saved index builds the one an uninterrupted pass builds.
 //!
 //! **The frontier is serial**: one `pgdt_lz4_seek::Forward` stepped under the
 //! pass's lock, nothing run ahead of it, so its started line says it reads
@@ -97,7 +97,7 @@ impl FirstPass<Pass> {
         // The file's start, a pass's first checkpoint, is placed with no
         // window and never read through a provider, so the store holds those
         // after it.
-        let windows = PassWindows::after(None, 1, store, &SPILLING);
+        let windows = PassWindows::fresh(1, store, &SPILLING);
         let pass = Pass::new(frontier, 1, Arc::new(windows));
         FirstPass::over(named, feed, stored_size, pass, SIZING, Started::Fresh)
     }
@@ -120,7 +120,7 @@ impl FirstPass<Pass> {
         index: Lz4Index,
         store: &WindowStore,
     ) -> Result<Lz4FirstPass> {
-        let Lz4Index { index, windows } = index;
+        let Lz4Index { index, windows, spend } = index;
         let checkpoints = index.checkpoints();
         let last = *checkpoints.last().expect("an index holds its first checkpoint");
         if last.offset >= stored_size {
@@ -140,7 +140,7 @@ impl FirstPass<Pass> {
         }
         let forward = pgdt_lz4_seek::Forward::resume(&index, &window).map_err(lz4_error)?;
         let base = checkpoints.len();
-        let pass_windows = PassWindows::after(windows, base, store, &SPILLING);
+        let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let pass = Pass::new(Feeding::new(forward), base, Arc::new(pass_windows));
         Ok(FirstPass::over(named, feed, stored_size, pass, SIZING, started))

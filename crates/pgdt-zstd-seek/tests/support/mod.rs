@@ -9,7 +9,7 @@
 
 use std::num::NonZeroU64;
 
-use pgdt_zstd_seek::{Forward, Index, Progress};
+use pgdt_zstd_seek::{Checkpoint, Forward, Index, Progress};
 
 /// A deterministic stream of bytes from `seed`.
 pub struct Rng(u64);
@@ -138,6 +138,21 @@ pub fn pass(
 
 /// Drive `forward` over `file` from its position to the end.
 pub fn run(
+    forward: Forward,
+    file: &[u8],
+    windows: Vec<Vec<u8>>,
+    snapshots: Vec<Index>,
+    plaintext: Vec<u8>,
+    input: usize,
+    output: usize,
+) -> pgdt_zstd_seek::Result<Pass> {
+    run_keeping(&|_| true, forward, file, windows, snapshots, plaintext, input, output)
+}
+
+/// [`run`], each checkpoint `keep` does not keep withdrawn as it is placed.
+#[allow(clippy::too_many_arguments)]
+pub fn run_keeping(
+    keep: &dyn Fn(&Checkpoint) -> bool,
     mut forward: Forward,
     file: &[u8],
     mut windows: Vec<Vec<u8>>,
@@ -152,9 +167,17 @@ pub fn run(
         let fed = &file[at..file.len().min(at + input)];
         let step = forward.read(fed, &mut out)?;
         plaintext.extend_from_slice(&out[..step.progress.produced]);
-        if step.checkpoint.is_some() {
-            windows.push(forward.window().to_vec());
-            snapshots.push(forward.index());
+        if let Some(checkpoint) = step.checkpoint {
+            match keep(&checkpoint) {
+                true => {
+                    windows.push(forward.window().to_vec());
+                    snapshots.push(forward.index());
+                }
+                false => {
+                    forward.withdraw();
+                    assert_eq!(Some(&forward.index()), snapshots.last());
+                }
+            }
         }
         if step.progress == Progress::default() && step.checkpoint.is_none() {
             assert!(fed.is_empty(), "a pass fed bytes and room took neither");
@@ -196,6 +219,11 @@ pub fn check_units(file: &[u8], pass: &Pass, piece: usize) {
 /// caller persisting it hands it back — builds the same index and the
 /// plaintext after it.
 pub fn check_resumes(file: &[u8], pass: &Pass) {
+    check_resumes_keeping(&|_| true, file, pass);
+}
+
+/// [`check_resumes`] of a pass withdrawing each checkpoint `keep` does not keep.
+pub fn check_resumes_keeping(keep: &dyn Fn(&Checkpoint) -> bool, file: &[u8], pass: &Pass) {
     let checkpoints = pass.index.checkpoints();
     for at in 0..checkpoints.len() {
         let snapshot = &pass.snapshots[at];
@@ -206,7 +234,8 @@ pub fn check_resumes(file: &[u8], pass: &Pass) {
         let index = Index::from_parts(snapshot.spacing(), open, frames, largest, None).unwrap();
         let forward = Forward::resume(&index, &pass.windows[at]).unwrap();
         let before = checkpoints[at].plaintext as usize;
-        let resumed = run(
+        let resumed = run_keeping(
+            keep,
             forward,
             file,
             pass.windows[..=at].to_vec(),

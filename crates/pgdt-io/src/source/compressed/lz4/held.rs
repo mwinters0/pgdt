@@ -33,5 +33,5 @@ pub fn indexed_in_memory(file: &[u8], spacing: u64) -> Lz4Index {
         }
     }
     let index = pass.finish().expect("a whole lz4 file");
-    Lz4Index { index, windows: Some(Arc::new(HeldWindows(windows))) }
+    Lz4Index { index, windows: Some(Arc::new(HeldWindows(windows))), spend: None }
 }

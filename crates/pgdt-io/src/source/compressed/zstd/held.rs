@@ -34,5 +34,5 @@ pub fn indexed_in_memory(file: &[u8], spacing: u64) -> ZstdIndex {
         }
     }
     let index = pass.finish().expect("a whole zstd file");
-    ZstdIndex { index, windows: Some(Arc::new(HeldWindows(windows))) }
+    ZstdIndex { index, windows: Some(Arc::new(HeldWindows(windows))), spend: None }
 }

@@ -98,7 +98,7 @@ pub(super) fn read_table_spaced(
         Err(cause) => return broken(named, cause),
     };
     let windows = Arc::new(TableWindows { table, index: index.clone() });
-    let index = ZstdIndex { index, windows: Some(windows) };
+    let index = ZstdIndex { index, windows: Some(windows), spend: None };
     tracing::info!(
         source = %named,
         codec = %ZSTD,

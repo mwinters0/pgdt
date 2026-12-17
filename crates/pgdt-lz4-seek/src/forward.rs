@@ -9,9 +9,10 @@
 //! before it begin, so no unit but the last ends holding one — so the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
-//! "D284"). Frames shorter than the spacing coalesce into one unit, as BGZF
-//! members do. An end mark is no place a decode begins, a unit opening there
-//! holding nothing.
+//! "D284"), but for a checkpoint its caller withdraws
+//! ([`Forward::withdraw`]). Frames shorter than the spacing coalesce into one
+//! unit, as BGZF members do. An end mark is no place a decode begins, a unit
+//! opening there holding nothing.
 //!
 //! # What a step hands out
 //!
@@ -45,6 +46,9 @@ pub struct Forward {
     spacing: NonZeroU64,
     /// The next multiple of the spacing a checkpoint is owed at.
     next_mark: u64,
+    /// Whether a checkpoint has been withdrawn since the last one kept: one is
+    /// owed still, at the first place carrying no window.
+    owed: bool,
     checkpoints: Vec<Checkpoint>,
     window: Vec<u8>,
     /// Whether the pass has read inside a frame, which a file must hold one
@@ -59,6 +63,9 @@ pub struct Forward {
     largest: Option<Descriptor>,
     /// The largest of those before the last checkpoint: what its index says.
     largest_placed: Option<Descriptor>,
+    /// `frames_placed` and `largest_placed` before the last checkpoint was
+    /// placed, until it is past withdrawing.
+    before_last: Option<(u64, Option<Descriptor>)>,
 }
 
 impl Forward {
@@ -69,6 +76,7 @@ impl Forward {
             engine: Engine::between(0, 0),
             spacing,
             next_mark: spacing.get(),
+            owed: false,
             checkpoints: vec![Checkpoint::frame(0, 0)],
             window: Vec::new(),
             framed: false,
@@ -76,6 +84,7 @@ impl Forward {
             frames_placed: 0,
             largest: None,
             largest_placed: None,
+            before_last: None,
         }
     }
 
@@ -110,6 +119,7 @@ impl Forward {
             engine,
             spacing: index.spacing(),
             next_mark: mark_after(last.plaintext, index.spacing()),
+            owed: false,
             checkpoints,
             window: Vec::new(),
             framed: matches!(last.start, Start::Block { .. }),
@@ -117,6 +127,7 @@ impl Forward {
             frames_placed: index.frame_count(),
             largest: index.largest_descriptor(),
             largest_placed: index.largest_descriptor(),
+            before_last: None,
         })
     }
 
@@ -141,6 +152,27 @@ impl Forward {
         &self.window
     }
 
+    /// **Take back the checkpoint the last step placed**, its caller keeping no
+    /// window of it: the unit before it runs on, and the next is owed at the
+    /// next multiple of the spacing, as though this one had been kept, or at
+    /// the first place before it that carries no window. So a
+    /// caller deciding by the checkpoints and their windows alone still builds
+    /// one index, a resumed pass meeting this checkpoint again.
+    ///
+    /// # Panics
+    ///
+    /// Where the last call of [`Forward::read`] placed none, or it was already
+    /// taken back.
+    pub fn withdraw(&mut self) {
+        let before = self.before_last.take().expect("the last step placed a checkpoint");
+        (self.frames_placed, self.largest_placed) = before;
+        let withdrawn = self.checkpoints.pop().expect("a checkpoint was placed");
+        let open = self.checkpoints.last_mut().expect("the file's start is never withdrawn");
+        let crc = open.crc.take().expect("the unit before a placed checkpoint is closed");
+        self.owed = true;
+        self.engine.uncut(crc, withdrawn.plaintext - open.plaintext);
+    }
+
     /// The index as far as the pass has got: its last checkpoint's unit open,
     /// so that [`Forward::resume`] over it begins there.
     pub fn index(&self) -> Index {
@@ -159,6 +191,7 @@ impl Forward {
     /// The framing's and the block decoder's refusals, a frame naming a
     /// dictionary, and a check the writer left that does not match.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<ForwardStep> {
+        self.before_last = None;
         let mut progress = Progress::default();
         loop {
             let stepped =
@@ -185,9 +218,11 @@ impl Forward {
             let (descriptor, _) = self.engine.frame().expect("a frame's header was read");
             self.largest = Some(larger(self.largest, descriptor));
         }
-        if plaintext < self.next_mark {
+        let windowless = matches!(event, Event::Frame { .. }) || self.engine.window().is_empty();
+        if plaintext < self.next_mark && !(self.owed && windowless) {
             return None;
         }
+        self.before_last = Some((self.frames_placed, self.largest_placed));
         let checkpoint = match event {
             Event::Frame { since } => {
                 self.window.clear();
@@ -209,6 +244,7 @@ impl Forward {
         self.close();
         self.checkpoints.push(checkpoint);
         self.next_mark = mark_after(plaintext, self.spacing);
+        self.owed = false;
         Some(checkpoint)
     }
 

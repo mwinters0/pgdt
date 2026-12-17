@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use super::WindowProvider;
+use super::budget::WindowSpend;
 use super::deflate::{BGZF_HEADER_LEN, GZIP_MAGIC, GzipIndex};
 use super::lz4::{Lz4Index, is_lz4, skippable_len};
 use super::xz::{SeekTable, XZ_MAGIC};
@@ -50,8 +51,9 @@ impl CompressionIndex {
     /// (`docs/design/decisions.md`, "D19"): an `.xz` file more than one
     /// block, its blocks being its writer's; a gzip file no unit wider than
     /// twice its checkpoint spacing ([`GzipIndex::is_seekable`]); an lz4 file
-    /// always ([`Lz4Index::is_seekable`]); a zstd file no unit wider than
-    /// twice a gzip file's spacing ([`ZstdIndex::is_seekable`]). A file
+    /// the same, which only a budget leaves it short of
+    /// ([`Lz4Index::is_seekable`]); a zstd file no unit wider than twice a gzip
+    /// file's spacing ([`ZstdIndex::is_seekable`]). A file
     /// without it is read
     /// correctly, a read inside its widest unit decoding from that unit's
     /// start.
@@ -119,6 +121,18 @@ impl CompressionIndex {
             Self::Gzip(index) => Some(index.checkpoint_count()),
             Self::Lz4(index) => Some(index.checkpoint_count()),
             Self::Zstd(index) => Some(index.checkpoint_count()),
+        }
+    }
+
+    /// What the windows took of the budget a first pass placed the checkpoints
+    /// within, `None` where none did: an `.xz` table, a BGZF file's walk or a
+    /// zstd file's seek table (`docs/design/decisions.md`, "D319").
+    pub fn window_spend(&self) -> Option<WindowSpend> {
+        match self {
+            Self::Xz(_) => None,
+            Self::Gzip(index) => index.window_spend(),
+            Self::Lz4(index) => index.window_spend(),
+            Self::Zstd(index) => index.window_spend(),
         }
     }
 
@@ -228,9 +242,9 @@ impl IndexTail {
     pub fn of(index: &CompressionIndex, from: usize) -> IndexTail {
         IndexTail(match index {
             CompressionIndex::Xz(table) => Tail::Xz(table.clone()),
-            CompressionIndex::Gzip(index) => Tail::Gzip(deflate::Parts::of(&index.index, from)),
-            CompressionIndex::Lz4(index) => Tail::Lz4(lz4::Parts::of(&index.index, from)),
-            CompressionIndex::Zstd(index) => Tail::Zstd(zstd::Parts::of(&index.index, from)),
+            CompressionIndex::Gzip(index) => Tail::Gzip(deflate::Parts::of(index, from)),
+            CompressionIndex::Lz4(index) => Tail::Lz4(lz4::Parts::of(index, from)),
+            CompressionIndex::Zstd(index) => Tail::Zstd(zstd::Parts::of(index, from)),
         })
     }
 

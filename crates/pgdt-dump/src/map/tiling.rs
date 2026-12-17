@@ -215,9 +215,7 @@ pub fn non_seekable_compression_diagnostic(
         pgdt_io::CompressionIndex::Gzip(gzip) => {
             CompressedContainer::Gzip { spacing: gzip.spacing() }
         }
-        pgdt_io::CompressionIndex::Lz4(_) => {
-            unreachable!("an lz4 index is always seekable, every block a checkpoint's place")
-        }
+        pgdt_io::CompressionIndex::Lz4(lz4) => CompressedContainer::Lz4 { spacing: lz4.spacing() },
         pgdt_io::CompressionIndex::Zstd(zstd) => CompressedContainer::Zstd {
             spacing: zstd.spacing(),
             seek_table: zstd.is_from_seek_table(),
@@ -227,5 +225,6 @@ pub fn non_seekable_compression_diagnostic(
         container,
         index.unit_count(),
         index.largest_unit(),
+        index.window_spend().map_or(0, |spend| spend.passed_over),
     ))
 }

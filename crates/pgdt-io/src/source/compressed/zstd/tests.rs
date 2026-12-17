@@ -92,7 +92,7 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     assert!(refuses_index(&error), "{error}");
     assert!(error.to_string().starts_with("zstd error: "), "{error}");
 
-    let bare = ZstdIndex { index: layout.index.clone(), windows: None };
+    let bare = ZstdIndex { index: layout.index.clone(), windows: None, spend: None };
     let error = ZstdCodec::over(bare, stored_size).err().expect("no windows");
     assert!(!refuses_index(&error), "{error}");
 
@@ -100,7 +100,7 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     let mut pass = pgdt_zstd_seek::Forward::new(NonZeroU64::new(SPACING).unwrap());
     let mut out = vec![0u8; 4096];
     pass.read(&file, &mut out).unwrap();
-    let partial = ZstdIndex { index: pass.index(), windows: layout.windows.clone() };
+    let partial = ZstdIndex { index: pass.index(), windows: layout.windows.clone(), spend: None };
     assert!(!partial.is_complete());
     let error = ZstdCodec::over(partial, stored_size).err().expect("incomplete");
     assert!(!refuses_index(&error), "{error}");
@@ -387,7 +387,8 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_zstd_seek_would
             Some(pgdt_zstd_seek::End { plaintext: 10, compressed: 20 }),
         )
         .unwrap();
-        bincode::serde::encode_to_vec(ZstdIndex { index, windows: None }, config).unwrap()
+        bincode::serde::encode_to_vec(ZstdIndex { index, windows: None, spend: None }, config)
+            .unwrap()
     };
     // The frame count is the one byte two counts' encodings differ in.
     let (mut bytes, two) = (counting(1), counting(2));
@@ -421,7 +422,7 @@ fn a_seek_table_s_index_reads_back_as_its_checkpoints() {
         Some(pgdt_zstd_seek::End { plaintext: 500_000, compressed: 16_000 }),
     )
     .unwrap();
-    let persisted = CompressionIndex::Zstd(ZstdIndex { index, windows: None });
+    let persisted = CompressionIndex::Zstd(ZstdIndex { index, windows: None, spend: None });
     let bytes = bincode::serde::encode_to_vec(&persisted, config).unwrap();
     let (back, _): (CompressionIndex, _) =
         bincode::serde::decode_from_slice(&bytes, config).unwrap();
@@ -463,7 +464,11 @@ fn a_zstd_index_answers_its_window_section() {
         .collect();
     assert!(windows[0].is_empty() && windows[1..].iter().all(|w| !w.is_empty()));
     let provider = layout.windows.clone().unwrap();
-    let bare = CompressionIndex::Zstd(ZstdIndex { index: layout.index.clone(), windows: None });
+    let bare = CompressionIndex::Zstd(ZstdIndex {
+        index: layout.index.clone(),
+        windows: None,
+        spend: None,
+    });
     let attached = bare.with_windows(provider);
     for (c, window) in windows.iter().enumerate() {
         let mut read = vec![0u8; window.len()];

@@ -36,14 +36,14 @@ save of one file.
 
 ### D19 A budget decline is a `PlanNote`; a non-seekable file is warned, not refused
 A budget decline is a `PlanNote`, a property of the file *and this run's budget*; a `Diagnostic` is a finding about the
-file alone. A file with no seek structure opens and is warned (`NonSeekableCompressedSource`), only its user being able
-to judge decoding a unit from its start: an `.xz` file of one block, a gzip file with a unit wider than twice the
-spacing, which only a writer coding more than a spacing in one dynamic block leaves (D118), or a false BGZF header, and
-a zstd file with one wider than twice gzip's, from a first frame's window past a sixth of it, a run of RLE-holding
-blocks (D286) or a seek table's frame wider than one (D290), in its table's words. A gzip first pass is a note, the pass
-making the file seekable. A statistics skip is noted at zero wherever statistics were consulted, a narrowed span (D84)
-wherever the plan charged less than stated. Rejected: omitting a zero; counting only believed filtered columns; warning
-gzip by unit count, which says nothing of the writer. Reopens: a puzzling zero.
+file alone. A file with no seek structure opens and is warned (`NonSeekableCompressedSource`), only its user able to
+judge decoding a unit from its start: an `.xz` file of one block, a gzip file with a unit wider than twice the spacing,
+from a writer coding more in one dynamic block (D118) or a false BGZF header, a zstd file with one wider than twice
+gzip's, from a first frame's window past a sixth of it, a run of RLE-holding blocks (D286) or a seek table's frame wider
+than one (D290), in its table's words, and any a budget left so (D319). A gzip first pass is a note, the pass making the
+file seekable. A statistics skip is noted at zero wherever statistics were consulted, a narrowed span (D84) wherever the
+plan charged less than stated. Rejected: omitting a zero; counting only believed filtered columns; warning gzip by unit
+count, which says nothing of the writer. Reopens: a puzzling zero.
 
 ### D112 `pgdt-gzip-seek` inflates through zlib-rs, by `libz-rs-sys`'s zlib C API
 Of the engines exporting what an index needs through the zlib API, zlib-rs is the fastest at both of `pgdt-gzip-seek`'s
@@ -95,6 +95,17 @@ cache's would-be directory, beside a dump often on a read-only mount. Reopens: a
 cache's. Code: `WindowStore`, `CacheWriter::windows`. Evidence:
 `a_pass_keeps_itself_what_its_store_s_keeper_does_not`,
 `a_first_pass_s_own_file_is_made_beside_its_cache_or_in_the_temp_directory`.
+
+### D319 A stream's checkpoints are kept while their windows fit a share of its stored bytes, whatever the codec
+One the spacing owes is kept where the windows so far, as stored, with its own fit the share of the compressed bytes
+before it, else withdrawn and another judged at the next multiple, or before it at a place needing no window. The index
+records the share, the bytes taken and how many were left out, and a resumed pass goes on at it, so file and share have
+one index (D128). Why: what lies beside a dump is judged against the dump, a cache stopped short too; the default leaves
+`pg_dump --compress=zstd`'s windows room. Rejected: a share of the plaintext, unknown to the pass; judging each block
+past one left out, compressing a window at each, at places a parallel gzip pass cannot stop (D118); a window's length
+foretold; its stored form held whole, unbilled; a flag re-placing a begun index. Reopens: windows holding only what the
+next unit reads. Code: `CheckpointBudget`, `PassWindows::place`, each `withdraw`. Evidence: `cache-written`,
+`a_pass_places_its_checkpoints_within_its_budget`.
 
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not
@@ -204,12 +215,12 @@ whole, cuts its index by a chunk its thread count moves, runs a pool of its own 
 ### D128 A gzip index is one checkpoint list, the first full pass's by-product, each unit checked by its own CRC-32
 A checkpoint is a plaintext offset, a bit and a window, empty at a member start, so a single member, concatenated
 members and BGZF are one layout, a unit a checkpoint; only BGZF's is found otherwise, by its walk (D18). A single member
-states nothing of its interior, so the decode places them by a rule of the file alone, and a resumed pass or any
-`--jobs` builds one index. A member's CRC-32 covers it all, so the pass records each unit's and a unit decode compares
-it, but where whole BGZF members' trailers do. Rejected: a variant per shape, members wider than the spacing fitting
-none; an indexing pass, two cold decodes; checkpoints where reads land; trusting units after a checked pass, a flipped
-bit then wrong rows; a `.gzi` sidecar, a file no identity check covers. Code: `GzipIndex`, `pgdt_gzip_seek::placement`.
-Evidence: `determinism.rs`'s gzip tests.
+states nothing of its interior, so the decode places them by a rule of the file, and its budget (D319), alone, and a
+resumed pass or any `--jobs` builds one index. A member's CRC-32 covers it all, so the pass records each unit's and a
+unit decode compares it, but where whole BGZF members' trailers do. Rejected: a variant per shape, members wider than
+the spacing fitting none; an indexing pass, two cold decodes; checkpoints where reads land; trusting units after a
+checked pass, a flipped bit then wrong rows; a `.gzi` sidecar, a file no identity check covers. Code: `GzipIndex`,
+`pgdt_gzip_seek::placement`. Evidence: `determinism.rs`'s gzip tests.
 
 ### D283 A zstd checkpoint resumes through stock libzstd as a dictionary, a repeated RLE table restated
 A checkpoint's window, Huffman description, three sequence tables and repeat offsets become a zstd-format dictionary

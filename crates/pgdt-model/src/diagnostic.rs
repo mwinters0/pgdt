@@ -190,10 +190,15 @@ pub enum DiagnosticKind {
     /// complete index, by `pgdt_dump`'s `derived_diagnostics` wherever a whole
     /// map is finished or loaded, and by `pgdt_dump::preamble_only` for a
     /// preamble alone.
+    ///
+    /// `passed_over` is how many checkpoints a first pass left out for its
+    /// budget, whatever the container: where any were, the units are as wide as
+    /// the reader's budget makes them, not the writer.
     NonSeekableCompressedSource {
         container: CompressedContainer,
         block_count: usize,
         largest_unit: u64,
+        passed_over: u64,
     },
     /// A partition root's partitions' rows are written through it
     /// (`--load-via-partition-root`, or forced, I2), in the blocks — `COPY`
@@ -278,6 +283,9 @@ pub enum CompressedContainer {
     /// unit wider than twice the spacing is a writer that coded a whole
     /// spacing in one dynamic block.
     Gzip { spacing: u64 },
+    /// lz4, every block of which a checkpoint can be placed at, so a unit wider
+    /// than twice `spacing` is one a budget left checkpoints out of.
+    Lz4 { spacing: u64 },
     /// zstd, whose units are the spans between checkpoints a reader placed at
     /// `spacing` plaintext bytes — twelve of its first frame's declared
     /// windows where that is past gzip's spacing — each at the first place
@@ -288,6 +296,18 @@ pub enum CompressedContainer {
     /// table lists, coalesced to `spacing`, which no window widens: a frame
     /// near a spacing wide, which shorter frames divide.
     Zstd { spacing: u64, seek_table: bool },
+}
+
+impl CompressedContainer {
+    /// The format's name, as a message says it.
+    fn codec(self) -> &'static str {
+        match self {
+            CompressedContainer::Xz => "xz",
+            CompressedContainer::Gzip { .. } => "gzip",
+            CompressedContainer::Lz4 { .. } => "lz4",
+            CompressedContainer::Zstd { .. } => "zstd",
+        }
+    }
 }
 
 /// One thing worth telling the caller about a file, with no `Result` to carry
@@ -325,6 +345,30 @@ impl Finding for Diagnostic {
                 check it against — unverified, historical as of whenever the cache was last saved"
                 .to_string(),
             DiagnosticKind::NonSeekableCompressedSource {
+                container,
+                block_count,
+                largest_unit,
+                passed_over: passed_over @ 1..,
+            } => format!(
+                "this {} source's cache holds few places a read can start at: its first pass left \
+                 out {passed_over} for the budget it kept them within, so its largest unit holds \
+                 {largest_unit} byte(s) of plaintext ({block_count} unit(s)) and every read inside \
+                 a unit decodes it from its start; remove the cache and parse the source again \
+                 within a larger budget for random access",
+                container.codec()
+            ),
+            DiagnosticKind::NonSeekableCompressedSource {
+                container: CompressedContainer::Lz4 { spacing },
+                block_count,
+                largest_unit,
+                ..
+            } => format!(
+                "this lz4 source has no seek structure: its largest unit holds {largest_unit} \
+                 byte(s) of plaintext, more than twice the {spacing}-byte spacing its \
+                 checkpoints are placed at ({block_count} unit(s)) — every read inside that unit \
+                 decodes it from its start"
+            ),
+            DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Xz,
                 block_count,
                 ..
@@ -337,6 +381,7 @@ impl Finding for Diagnostic {
                 container: CompressedContainer::Gzip { spacing },
                 block_count,
                 largest_unit,
+                ..
             } => format!(
                 "this gzip source has no seek structure: its largest unit holds {largest_unit} \
                  byte(s) of plaintext, more than twice the {spacing}-byte spacing its \
@@ -348,6 +393,7 @@ impl Finding for Diagnostic {
                 container: CompressedContainer::Zstd { spacing, seek_table: true },
                 block_count,
                 largest_unit,
+                ..
             } => format!(
                 "this zstd source's seek table is too coarse to seek by: its largest unit holds \
                  {largest_unit} byte(s) of plaintext ({block_count} unit(s)), each of whole \
@@ -358,6 +404,7 @@ impl Finding for Diagnostic {
                 container: CompressedContainer::Zstd { spacing, seek_table: false },
                 block_count,
                 largest_unit,
+                ..
             } => format!(
                 "this zstd source has no seek structure: its largest unit holds {largest_unit} \
                  byte(s) of plaintext ({block_count} unit(s)), its checkpoints placed \
@@ -537,6 +584,7 @@ pub trait DiagnosticExt {
         container: CompressedContainer,
         block_count: usize,
         largest_unit: u64,
+        passed_over: u64,
     ) -> Self;
     fn cache_mtime_changed() -> Self;
     fn cache_entity_tag_changed() -> Self;
@@ -592,6 +640,7 @@ impl DiagnosticExt for Diagnostic {
         container: CompressedContainer,
         block_count: usize,
         largest_unit: u64,
+        passed_over: u64,
     ) -> Self {
         Self {
             severity: Severity::Warning,
@@ -599,6 +648,7 @@ impl DiagnosticExt for Diagnostic {
                 container,
                 block_count,
                 largest_unit,
+                passed_over,
             },
         }
     }

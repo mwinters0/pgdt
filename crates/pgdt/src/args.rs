@@ -10,7 +10,7 @@ use clap::builder::{PossibleValue, StringValueParser, TypedValueParser};
 use clap::{Arg, Args, Command};
 use pgdt_dump::cache::{CacheMode, StrictIdentity};
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::Origin;
+use pgdt_io::{CheckpointBudget, Origin};
 
 use crate::parallel::Resolved;
 
@@ -128,6 +128,25 @@ pub(crate) struct OverwriteArgs {
     /// (`--strict-identity`).
     #[arg(long)]
     pub(crate) overwrite_unusable_cache: bool,
+}
+
+/// What a scan of a compressed dump may keep beside it, shared by the two
+/// commands that scan (`docs/design/decisions.md`, "D319").
+#[derive(Args)]
+pub(crate) struct BudgetArgs {
+    /// How much of a gzip, lz4 or zstd dump's own size the places pgdt can
+    /// start reading it from may take in its cache: a percentage, `10%` or
+    /// `2.5%`, or `none`. Left unstated, 15%, which what `pg_dump --compress`
+    /// writes does not reach. A larger share never places them closer than 24
+    /// MiB of the dump's text, or twelve of a zstd file's windows where that is
+    /// more; a smaller one leaves some out, so a later `query` decodes
+    /// more before the rows it wants; `none` leaves out every one that takes
+    /// any. A cache begun under another share is read and gone on with at its
+    /// own, saying so: remove it to start again. It bears on a file compressed
+    /// whole, and not on one in zstd's seekable format or BGZF on this machine,
+    /// whose writer chose its places.
+    #[arg(long, value_name = "SHARE")]
+    pub(crate) checkpoint_budget: Option<CheckpointBudget>,
 }
 
 /// A `--strict-identity` selection, in the library's one grammar

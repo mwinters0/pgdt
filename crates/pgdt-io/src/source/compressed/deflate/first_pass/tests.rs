@@ -86,7 +86,7 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
             feed(feed_name, compressed.path()),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         assert_eq!(pass.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{feed_name}");
@@ -129,7 +129,7 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
             feed(feed_name, compressed.path()),
             stored,
             SPACING,
-            &WindowStore::nameless_in(dir.path()),
+            &WindowStore::nameless_in(dir.path()).unbudgeted(),
         )
         .unwrap();
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
@@ -152,7 +152,7 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
             feed(feed_name, small_compressed.path()),
             small_stored,
             SPACING,
-            &WindowStore::nameless_in(&missing),
+            &WindowStore::nameless_in(&missing).unbudgeted(),
         )
         .unwrap();
         assert_eq!(scanned(&pass, 0, 4096).await, small, "{feed_name}");
@@ -162,7 +162,7 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
             feed(feed_name, compressed.path()),
             stored,
             SPACING,
-            &WindowStore::nameless_in(&missing),
+            &WindowStore::nameless_in(&missing).unbudgeted(),
         )
         .unwrap();
         let refused = pass.read_range(0, payload.len() / 2).await.unwrap_err().to_string();
@@ -192,11 +192,12 @@ fn a_pass_s_failing_file_names_its_directory() {
     };
 
     let read_only = PassWindows::spilling_into(open(false), dir.path(), &SPILLING);
-    let error = read_only.place(0, &[7u8; 64]).expect_err("a read-only file refuses the write");
+    let error =
+        read_only.place(0, 1 << 20, &[7u8; 64]).expect_err("a read-only file refuses the write");
     named(&error, "write the file a gzip first pass holds its windows in, in");
 
     let write_only = PassWindows::spilling_into(open(true), dir.path(), &SPILLING);
-    write_only.place(0, &[7u8; 64]).unwrap();
+    assert!(write_only.place(0, 1 << 20, &[7u8; 64]).unwrap());
     let failed = write_only.read_window(0, &mut [0u8; 64]).expect_err("refused");
     named(&Error::from(failed), "read back the file a gzip first pass holds its windows in, in");
 }
@@ -216,7 +217,7 @@ async fn a_finished_pass_reads_as_the_indexed_source() {
             feed(feed_name, compressed.path()),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         pass.hint_parallelism(crate::Parallelism::workers(4, 1 << 30));
@@ -256,7 +257,7 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
             feed(feed_name, compressed.path()),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         let ahead = payload.len() * 2 / 3;
@@ -302,7 +303,7 @@ async fn a_read_from_behind_the_frontier_meeting_the_end_completes_the_index() {
             feed(feed_name, compressed.path()),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         let ahead = payload.len() / 2;
@@ -335,7 +336,7 @@ async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_non
         feed("pulled", compressed.path()),
         stored,
         SPACING,
-        &WindowStore::default(),
+        &WindowStore::default().unbudgeted(),
     )
     .unwrap();
     pass.read_range(0, payload.len() * 2 / 3).await.unwrap();
@@ -371,7 +372,7 @@ async fn a_kept_forward_decode_is_left_once_its_unit_closes() {
             feed(feed_name, compressed.path()),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         let ahead = payload.len() * 2 / 3;
@@ -464,7 +465,7 @@ async fn a_read_continuing_the_kept_decode_ignores_a_dropped_runs_leaving() {
             Feed::Fetched(Arc::clone(&raw) as Arc<dyn ByteRangeSource>),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         pass.read_range(0, payload.len() * 2 / 3).await.unwrap();
@@ -512,7 +513,7 @@ async fn a_read_behind_the_frontier_is_checked_against_its_units_crc() {
         Feed::file(compressed.path()).unwrap(),
         stored,
         SPACING,
-        &WindowStore::default(),
+        &WindowStore::default().unbudgeted(),
     )
     .unwrap();
     interrupted.read_range(0, payload.len() - 1000).await.unwrap();
@@ -534,7 +535,7 @@ async fn a_read_behind_the_frontier_is_checked_against_its_units_crc() {
                 feed(feed_name, compressed.path()),
                 stored,
                 saved.clone(),
-                &WindowStore::default(),
+                &WindowStore::default().unbudgeted(),
             )
             .unwrap()
         };
@@ -582,7 +583,7 @@ async fn a_resumed_pass_builds_the_uninterrupted_index() {
             Feed::file(compressed.path()).unwrap(),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         interrupted.read_range(0, stop).await.unwrap();
@@ -595,7 +596,7 @@ async fn a_resumed_pass_builds_the_uninterrupted_index() {
                     feed(feed_name, compressed.path()),
                     stored,
                     saved.clone(),
-                    &WindowStore::default(),
+                    &WindowStore::default().unbudgeted(),
                 )
                 .unwrap();
                 assert_eq!(gzip_index_of(&resumed), saved, "{feed_name} from {from}");
@@ -624,7 +625,7 @@ async fn a_saved_index_past_the_files_end_is_a_mismatch() {
         Feed::file(compressed.path()).unwrap(),
         stored,
         SPACING,
-        &WindowStore::default(),
+        &WindowStore::default().unbudgeted(),
     )
     .unwrap();
     pass.read_range(0, payload.len() - 1).await.unwrap();
@@ -637,7 +638,7 @@ async fn a_saved_index_past_the_files_end_is_a_mismatch() {
         Feed::file(shorter.path()).unwrap(),
         short_size,
         saved.clone(),
-        &WindowStore::default(),
+        &WindowStore::default().unbudgeted(),
     )
     .err()
     .expect("refused");
@@ -645,13 +646,13 @@ async fn a_saved_index_past_the_files_end_is_a_mismatch() {
     let known = KnownCompression::Compressed(CompressionIndex::Gzip(saved.clone()));
     let origin = Origin::local(shorter.path());
     assert!(matches!(
-        crate::open(&origin, known, &WindowStore::default()).await.unwrap(),
+        crate::open(&origin, known, &WindowStore::default().unbudgeted()).await.unwrap(),
         Recognized::Mismatch
     ));
 
     let known = KnownCompression::Compressed(CompressionIndex::Gzip(saved));
     let Recognized::Source(resumed) =
-        crate::open(&Origin::local(compressed.path()), known, &WindowStore::default())
+        crate::open(&Origin::local(compressed.path()), known, &WindowStore::default().unbudgeted())
             .await
             .unwrap()
     else {
@@ -681,7 +682,7 @@ async fn a_damaged_file_is_refused_where_the_pass_meets_it() {
             Feed::file(file.path()).unwrap(),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         let read = pass.read_at_most(0, payload.len() + 1).await;
@@ -733,7 +734,7 @@ async fn a_pass_inflates_ahead_on_either_feed_and_builds_the_serial_index() {
                 stored,
                 SPACING,
                 CHUNKING,
-                &WindowStore::default(),
+                &WindowStore::default().unbudgeted(),
             )
             .unwrap();
             let recommended = match feed_name {
@@ -808,7 +809,7 @@ async fn a_fetched_pass_downloads_the_object_once_with_tasks_ahead() {
             stored,
             SPACING,
             CHUNKING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         pass.hint_parallelism(lifted(jobs));
@@ -899,7 +900,7 @@ async fn a_lifted_frontier_takes_the_chunks_its_tasks_decoded() {
                     stored,
                     SPACING,
                     CHUNKING,
-                    &WindowStore::default(),
+                    &WindowStore::default().unbudgeted(),
                 )
                 .unwrap();
                 pass.hint_parallelism(lifted(jobs));
@@ -937,7 +938,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
                 stored,
                 SPACING,
                 CHUNKING,
-                &WindowStore::default(),
+                &WindowStore::default().unbudgeted(),
             )
             .unwrap();
             interrupted.hint_parallelism(lifted(4));
@@ -949,7 +950,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
                 stored,
                 saved,
                 CHUNKING,
-                &WindowStore::default(),
+                &WindowStore::default().unbudgeted(),
             )
             .unwrap();
             resumed.hint_parallelism(lifted(4));
@@ -979,7 +980,7 @@ async fn a_damaged_file_is_refused_with_tasks_ahead() {
             damaged.len() as u64,
             SPACING,
             CHUNKING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         pass.hint_parallelism(lifted(4));
@@ -1023,7 +1024,7 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
                 stored,
                 SPACING,
                 chunking,
-                &WindowStore::default(),
+                &WindowStore::default().unbudgeted(),
             )
             .unwrap();
             pass.hint_parallelism(lifted(4));
@@ -1090,7 +1091,7 @@ async fn a_fetched_bgzf_file_inflates_ahead_over_one_download() {
             stored,
             SPACING,
             BGZF_CHUNKING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         pass.hint_parallelism(Parallelism::workers(jobs, 64 * BGZF_CHUNKING.task_bytes()));
@@ -1154,7 +1155,7 @@ async fn a_local_pass_reads_on_the_calling_thread_until_it_hands_over() {
             stored,
             SPACING,
             CHUNKING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         pass.hint_parallelism(lifted(jobs));
@@ -1199,7 +1200,7 @@ async fn a_pass_shares_its_frontier_between_its_reads_and_a_fetched_one_declines
             feed(feed_name, compressed.path()),
             stored,
             SPACING,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         let mut got = pass.read_range(0, half).await.unwrap().to_vec();

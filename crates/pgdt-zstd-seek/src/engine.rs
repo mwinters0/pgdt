@@ -277,6 +277,12 @@ impl Engine {
         std::mem::take(&mut self.crc).finalize()
     }
 
+    /// Go on from the last cut as though it had not been made, nothing decoded
+    /// since: `crc` is what it answered, of `len` bytes.
+    pub(crate) fn uncut(&mut self, crc: u32, len: u64) {
+        self.crc = Crc::new_with_initial_len(crc, len);
+    }
+
     /// Take what the next piece needs from `input` and act on it, writing
     /// plaintext into `out`.
     pub(crate) fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Stepped> {

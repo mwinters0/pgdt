@@ -6,8 +6,8 @@
 //! (`docs/design/decisions.md`, "D128"): a single
 //! member states nothing about its own interior, so the scan that maps the
 //! file is the decode that finds its checkpoints, placed by `pgdt_gzip_seek`'s rule
-//! at [`CHECKPOINT_SPACING`] — a function of the file alone, so a pass
-//! resumed from a saved index builds the one an uninterrupted pass builds.
+//! at [`CHECKPOINT_SPACING`] — a function of the file and its budget ("D319")
+//! alone, so a pass resumed from a saved index builds the one an uninterrupted pass builds.
 //! A fetched BGZF file is read here too, the rule coalescing its members as
 //! the local arm's walk does (`docs/design/decisions.md`, "D116").
 //!
@@ -115,7 +115,7 @@ impl FirstPass<Pass> {
             pgdt_gzip_seek::Parallel::new(spacing, chunking.bytes, chunking.limit, stored_size)
                 .map_err(gzip_error)?;
         pass.set_lead(chunking.lead);
-        let windows = PassWindows::fresh(store, &SPILLING);
+        let windows = PassWindows::fresh(0, store, &SPILLING);
         let frontier = Inflating::new(Frontier::new(pass));
         let pass = Pass::new(frontier, 0, None, Arc::new(windows));
         let sizing = sizing(chunking, stored_size);
@@ -152,7 +152,7 @@ impl FirstPass<Pass> {
         chunking: Chunking,
         store: &WindowStore,
     ) -> Result<GzipFirstPass> {
-        let GzipIndex { index, windows } = index;
+        let GzipIndex { index, windows, spend } = index;
         let checkpoints = index.checkpoints();
         let last = *checkpoints.last().expect("an index holds its first checkpoint");
         if last.bit / 8 >= stored_size {
@@ -182,7 +182,7 @@ impl FirstPass<Pass> {
         // A pass resumed at a member start places that checkpoint again.
         let placed = checkpoints.len() - usize::from(last.start == pgdt_gzip_seek::Start::Member);
         let base = checkpoints.len();
-        let pass_windows = PassWindows::after(windows, base, store, &SPILLING);
+        let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let frontier = Inflating::new(Frontier::new(pass));
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let pass = Pass::new(frontier, placed, Some(index), Arc::new(pass_windows));

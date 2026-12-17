@@ -12,8 +12,9 @@ later slice's before, taken before any reader it reads moved, is `runs/measure-2
   multiple over the cache.
 - **What windows do not account for is 6 MB, one size under every codec**: the map and its
   statistics, which every save of that build copied too, and none copies since 54.7.
-- **54.8's default is likely not 10%.** The spec takes 10% where a default zstd dump's windows, each
-  compressed alone at level 1, are at or under about 8% of the dump, and this file's are past it
+- **The budget's default is likely not 10%**, and is open ([54.8's
+  notes](roadmap-P54.8-checkpoint-budget-notes.md)). The spec takes 10% where a default zstd dump's
+  windows, each compressed alone at level 1, are at or under about 8% of the dump, and this file's are past it
   ([54.4's notes](roadmap-P54.4-stored-windows-notes.md), "What it read"). Arithmetic says the same of
   any such dump: the windows are a twelfth of the plaintext (D286), 8.3%, so they come under that share
   of the dump only where 2 MiB alone at level 1 packs tighter than the whole does at level 3. The
@@ -31,10 +32,9 @@ later slice's before, taken before any reader it reads moved, is `runs/measure-2
   a block closes, so over `control`'s one block no save falls before the last row and the copies a
   save makes partway never show.
 - **The repeat query's cost is the units it decodes.** Eight rows about eight of a default zstd
-  frame's units apart, so 54.8's wider units show in it until several times as wide; a query of
-  the same cache whose statistics rule out every group is a small part of it
-  (`runs/p54.2-trial/query.log`). 54.8's shares want the parse's flag on
-  `shapes.CACHE_PARSE`, which the trace and the query's builder both run.
+  frame's units apart, so a binding budget's wider units show in it until several times as wide; a
+  query of the same cache whose statistics rule out every group is a small part of it
+  (`runs/p54.2-trial/query.log`).
 
 ## Negative results
 

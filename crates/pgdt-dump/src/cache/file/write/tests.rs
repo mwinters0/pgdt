@@ -200,7 +200,7 @@ async fn a_kill_at_any_step_leaves_a_cache_that_loads() {
             [None, None],
             Box::new(|store| {
                 *store = Some(CacheStore::begin(&made(&path), &path).unwrap());
-                store.as_mut().unwrap().keep(b"a window nothing names").unwrap();
+                store.as_mut().unwrap().keep(&b"a window nothing names"[..].into()).unwrap();
             }),
         ),
         ("saved", [None, Some(1)], Box::new(|store| save(store, 1))),
@@ -228,7 +228,7 @@ async fn a_kill_at_any_step_leaves_a_cache_that_loads() {
             [Some(15), Some(15)],
             Box::new(|store| {
                 over(store);
-                store.as_mut().unwrap().keep(b"another window nothing names").unwrap();
+                store.as_mut().unwrap().keep(&b"another window nothing names"[..].into()).unwrap();
             }),
         ),
         ("a finish with no save since", [Some(15), Some(16)], Box::new(|store| finish(store, 16))),

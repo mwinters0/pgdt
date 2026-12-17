@@ -23,7 +23,7 @@ enum FlagClass {
 /// flag taking a count under some fresh spelling (`MIB`, `COUNT`) fails
 /// [`every_numeric_flag_is_classified`] rather than slipping past the
 /// allowlist by not looking numeric.
-const NUMERIC_VALUE_NAMES: &[&str] = &["BYTES", "N", "ROWS"];
+const NUMERIC_VALUE_NAMES: &[&str] = &["BYTES", "N", "ROWS", "SHARE"];
 
 /// The value names that take something other than a number, listed for the
 /// same reason: the two lists together are what makes the numeric one
@@ -54,6 +54,8 @@ const FLAG_CLASSES: &[(&str, FlagClass)] = &[
     ("row-group-min-rows", FlagClass::Intent),
     ("row-group-max-rows", FlagClass::Intent),
     ("chunk-size", FlagClass::Expert),
+    // What a cache may take beside the dump, which no hardware answers.
+    ("checkpoint-budget", FlagClass::Intent),
 ];
 
 /// The subcommands the rule does not reach: `sql`'s flags are DataFusion's

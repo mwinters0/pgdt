@@ -6,6 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::super::WindowProvider;
+use super::super::budget::WindowSpend;
 
 /// Whether `leading` opens with an lz4 frame's magic or a legacy frame's.
 pub(crate) fn is_lz4(leading: &[u8]) -> bool {
@@ -53,6 +54,9 @@ fn magic(bytes: &[u8]) -> Option<pgdt_lz4_seek::Magic> {
 pub struct Lz4Index {
     pub(crate) index: pgdt_lz4_seek::Index,
     pub(crate) windows: Option<Arc<dyn WindowProvider>>,
+    /// What a first pass's windows took of the budget it placed its
+    /// checkpoints within; `None` where no pass placed them.
+    pub(crate) spend: Option<WindowSpend>,
 }
 
 impl Lz4Index {
@@ -74,10 +78,12 @@ impl Lz4Index {
     }
 
     /// Whether the file has seek structure (`docs/design/decisions.md`,
-    /// "D19"): always, every block's header being a place a decode begins, so
-    /// no unit is wider than the spacing and one block.
+    /// "D19"): no unit wider than twice the spacing, which only a budget's
+    /// leaving checkpoints out makes one ("D319"), every block's header being a
+    /// place a decode begins.
     pub fn is_seekable(&self) -> bool {
-        true
+        let passed_over = self.spend.is_some_and(|spend| spend.passed_over > 0);
+        !passed_over || self.largest_unit() <= self.spacing().saturating_mul(2)
     }
 
     /// How many units can be decoded: every checkpoint's, but the last's while
@@ -123,6 +129,12 @@ impl Lz4Index {
     /// a source's stored size must match for this index to describe it.
     pub fn compressed_size(&self) -> Option<u64> {
         self.index.end().map(|end| end.compressed)
+    }
+
+    /// What the windows took of the budget a first pass placed the checkpoints
+    /// within, `None` where none did.
+    pub fn window_spend(&self) -> Option<WindowSpend> {
+        self.spend
     }
 
     /// How many checkpoints the index holds: one a unit, and an incomplete
@@ -197,7 +209,7 @@ impl Lz4Index {
 
 impl PartialEq for Lz4Index {
     /// The checkpoints alone: a provider is where the windows are read from,
-    /// not what they are.
+    /// not what they are, and what they took follows from which were kept.
     fn eq(&self, other: &Self) -> bool {
         self.index == other.index
     }
@@ -210,6 +222,7 @@ impl std::fmt::Debug for Lz4Index {
         f.debug_struct("Lz4Index")
             .field("index", &self.index)
             .field("windows", &self.windows.as_ref().map(|_| "attached"))
+            .field("spend", &self.spend)
             .finish()
     }
 }
@@ -227,7 +240,7 @@ mod persisted {
 
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    use super::Lz4Index;
+    use super::{Lz4Index, WindowSpend};
 
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed) struct Parts {
@@ -236,6 +249,7 @@ mod persisted {
         pub(in crate::source::compressed::lz4) frames: u64,
         pub(in crate::source::compressed::lz4) largest: Option<Stated>,
         pub(in crate::source::compressed::lz4) end: Option<End>,
+        pub(in crate::source::compressed::lz4) spend: Option<WindowSpend>,
     }
 
     /// A checkpoint: `block`, at a data block's header, what its frame
@@ -304,7 +318,7 @@ mod persisted {
         /// `index`'s checkpoints from `from` on, and what it states beside
         /// them.
         pub(in crate::source::compressed) fn of(
-            index: &pgdt_lz4_seek::Index,
+            Lz4Index { index, spend, .. }: &Lz4Index,
             from: usize,
         ) -> Parts {
             let checkpoints = index
@@ -328,6 +342,7 @@ mod persisted {
                 frames: index.frame_count(),
                 largest: index.largest_descriptor().map(Stated::from),
                 end,
+                spend: *spend,
             }
         }
 
@@ -380,13 +395,13 @@ mod persisted {
                 end,
             )
             .map_err(|e| e.to_string())?;
-            Ok(Lz4Index { index, windows: None })
+            Ok(Lz4Index { index, windows: None, spend: self.spend })
         }
     }
 
     impl Serialize for Lz4Index {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            Parts::of(&self.index, 0).serialize(serializer)
+            Parts::of(self, 0).serialize(serializer)
         }
     }
 

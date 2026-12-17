@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 
 use pgdt_core::{Error, Result};
 
-use super::stored;
+use super::super::budget::CheckpointBudget;
+use super::stored::PlacedWindow;
 
 /// What [`Error::File`] says was being done to a caller's file a window was
 /// being appended to.
@@ -34,23 +35,44 @@ pub(crate) struct Spilling {
 /// [`open`](crate::open): the file of whoever will save the index, asked for
 /// at each window ([`WindowStore::kept_by`]), and where there is none, or it
 /// answers that there is none now, a file the pass makes in a directory with
-/// no name. [`WindowStore::default`] is the OS temp directory and no keeper.
+/// no name — and the budget it places them within
+/// ([`WindowStore::budgeted`]). [`WindowStore::default`] is the OS temp
+/// directory and no keeper, at the default budget.
 #[derive(Clone)]
 pub struct WindowStore {
     dir: PathBuf,
     keeper: Option<Arc<dyn WindowKeeper>>,
+    budget: CheckpointBudget,
 }
 
 impl WindowStore {
     /// Windows kept in a file with no name, made in `dir` at the first
     /// window holding any bytes.
     pub fn nameless_in(dir: impl Into<PathBuf>) -> WindowStore {
-        WindowStore { dir: dir.into(), keeper: None }
+        WindowStore { dir: dir.into(), keeper: None, budget: CheckpointBudget::DEFAULT }
     }
 
     /// Each window offered to `keeper` first.
     pub fn kept_by(self, keeper: Arc<dyn WindowKeeper>) -> WindowStore {
         WindowStore { keeper: Some(keeper), ..self }
+    }
+
+    /// A fresh pass's checkpoints placed within `budget`; one resumed goes on
+    /// within the one its index was placed within.
+    pub fn budgeted(self, budget: CheckpointBudget) -> WindowStore {
+        WindowStore { budget, ..self }
+    }
+
+    /// The store, its budget past any window's: a test's, whose spacing is a
+    /// few windows.
+    #[cfg(test)]
+    pub(crate) fn unbudgeted(self) -> WindowStore {
+        self.budgeted(CheckpointBudget::basis_points(u32::MAX))
+    }
+
+    /// The budget a fresh pass places its checkpoints within.
+    pub fn budget(&self) -> CheckpointBudget {
+        self.budget
     }
 
     /// The directory a file with no name is made in.
@@ -59,7 +81,7 @@ impl WindowStore {
     }
 
     /// `window` as the keeper kept it, or `None` where none did.
-    pub(crate) fn offer(&self, window: &[u8]) -> Result<Option<KeptWindow>> {
+    pub(crate) fn offer(&self, window: &PlacedWindow<'_>) -> Result<Option<KeptWindow>> {
         self.keeper.as_ref().map_or(Ok(None), |keeper| keeper.keep(window))
     }
 
@@ -82,7 +104,11 @@ impl Default for WindowStore {
 impl std::fmt::Debug for WindowStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let kept = self.keeper.is_some();
-        f.debug_struct("WindowStore").field("dir", &self.dir).field("kept", &kept).finish()
+        f.debug_struct("WindowStore")
+            .field("dir", &self.dir)
+            .field("kept", &kept)
+            .field("budget", &self.budget)
+            .finish()
     }
 }
 
@@ -93,7 +119,7 @@ pub trait WindowKeeper: Send + Sync {
     /// Append `window`, which is never empty, to this keeper's file
     /// ([`WindowFile::append`]), or `None` where it keeps none now, the pass
     /// then keeping it itself.
-    fn keep(&self, window: &[u8]) -> Result<Option<KeptWindow>>;
+    fn keep(&self, window: &PlacedWindow<'_>) -> Result<Option<KeptWindow>>;
 }
 
 /// Where a window's stored form sits in its file, and the CRC-32 of it: what a
@@ -157,14 +183,14 @@ impl WindowFile {
         *self.end.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Append `window`, compressed as it is written.
+    /// Append `window` in its stored form.
     ///
     /// # Errors
     ///
     /// The write's, a disk filling partway through a pass: [`Error::File`],
     /// naming the cache, or the directory of a file with no name.
-    pub fn append(self: &Arc<Self>, window: &[u8]) -> Result<KeptWindow> {
-        self.appending(|to| stored::write(window, to))
+    pub fn append(self: &Arc<Self>, window: &PlacedWindow<'_>) -> Result<KeptWindow> {
+        self.appending(|to| window.write_to(to))
     }
 
     /// Append a window already in its `stored` form, as it is.

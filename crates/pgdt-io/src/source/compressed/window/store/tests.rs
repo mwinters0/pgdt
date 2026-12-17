@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::*;
 use crate::WindowProvider;
 use crate::source::compressed::first_pass::PassWindows;
+use crate::source::compressed::window::stored;
 
 const SPILLING: Spilling = Spilling { make: "make", write: "write", read: "read" };
 
@@ -19,7 +20,7 @@ fn cache_file() -> (tempfile::TempDir, PathBuf, Arc<WindowFile>) {
 struct Keeper(Arc<WindowFile>, AtomicBool);
 
 impl WindowKeeper for Keeper {
-    fn keep(&self, window: &[u8]) -> Result<Option<KeptWindow>> {
+    fn keep(&self, window: &PlacedWindow<'_>) -> Result<Option<KeptWindow>> {
         self.1.load(Ordering::Relaxed).then(|| self.0.append(window)).transpose()
     }
 }
@@ -33,7 +34,7 @@ impl WindowKeeper for Keeper {
 fn a_window_reads_back_from_where_it_was_appended() {
     let (_dir, path, file) = cache_file();
     let window = b"a window's rows\n".repeat(64);
-    let first = file.append(&window).unwrap().place;
+    let first = file.append(&window[..].into()).unwrap().place;
     let held = stored::held(&window).unwrap();
     assert_eq!((first.offset, first.len as usize), (7, held.len()));
     let second = file.append_stored(&held).unwrap().place;
@@ -64,11 +65,11 @@ fn a_pass_keeps_itself_what_its_store_s_keeper_does_not() {
     let (dir, _, file) = cache_file();
     let keeper = Arc::new(Keeper(Arc::clone(&file), AtomicBool::new(true)));
     let store = WindowStore::nameless_in(dir.path()).kept_by(Arc::clone(&keeper) as _);
-    let windows = PassWindows::fresh(&store, &SPILLING);
-    windows.place(0, b"").unwrap();
-    windows.place(1, b"the first").unwrap();
+    let windows = PassWindows::fresh(0, &store, &SPILLING);
+    assert!(windows.place(0, 0, b"").unwrap());
+    assert!(windows.place(1, 10_000, b"the first").unwrap());
     keeper.1.store(false, Ordering::Relaxed);
-    windows.place(2, b"the second").unwrap();
+    assert!(windows.place(2, 20_000, b"the second").unwrap());
 
     let in_cache = |at: usize| windows.kept_window(at).map(|kept| Arc::ptr_eq(&kept.file, &file));
     assert_eq!([0, 1, 2].map(in_cache), [None, Some(true), Some(false)]);

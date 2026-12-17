@@ -7,7 +7,8 @@ use std::sync::{Arc, RwLock};
 use pgdt_core::Result;
 
 use super::super::WindowProvider;
-use super::super::window::{KeptWindow, Spilling, WindowFile, WindowStore};
+use super::super::budget::WindowSpend;
+use super::super::window::{KeptWindow, PlacedWindow, Spilling, WindowFile, WindowStore};
 
 /// Every window a pass has placed from checkpoint `base` on, kept in its
 /// store's file for as long as an index carrying it lives — the one the pass
@@ -34,36 +35,48 @@ pub(crate) struct PassWindows {
 }
 
 /// The windows the pass placed.
-#[derive(Default)]
 struct Placed {
     /// The pass's own file, made at the first window its store's keeper did
     /// not keep.
     own: Option<Arc<WindowFile>>,
     /// Each placed checkpoint's window, `None` for an empty one.
     at: Vec<Option<KeptWindow>>,
+    /// What every window through the last checkpoint placed took, the resumed
+    /// index's included.
+    spend: WindowSpend,
+    /// How many checkpoints have been passed over since the last placed.
+    passed_over: u64,
 }
 
 impl PassWindows {
     /// The windows of a pass from the file's start, kept in `store`, a
-    /// failure of its own file saying it was `doing`: none yet.
-    pub(crate) fn fresh(store: &WindowStore, doing: &'static Spilling) -> PassWindows {
-        Self::after(None, 0, store, doing)
+    /// failure of its own file saying it was `doing`: none yet, the first
+    /// `base` checkpoints needing none.
+    pub(crate) fn fresh(base: usize, store: &WindowStore, doing: &'static Spilling) -> PassWindows {
+        Self::after(None, base, None, store, doing)
     }
 
     /// The windows of a pass resumed over an index of `base` checkpoints,
-    /// whose own are read through `earlier`, kept in `store`.
+    /// whose own are read through `earlier` and took `spend`, kept in `store`:
+    /// the pass goes on within the budget the index was placed within, or
+    /// `store`'s where it states none.
     pub(crate) fn after(
         earlier: Option<Arc<dyn WindowProvider>>,
         base: usize,
+        spend: Option<WindowSpend>,
         store: &WindowStore,
         doing: &'static Spilling,
     ) -> PassWindows {
-        PassWindows { earlier, base, store: store.clone(), doing, placed: RwLock::default() }
+        let spend = spend.unwrap_or_else(|| WindowSpend::none_of(store.budget()));
+        let placed = Placed { own: None, at: Vec::new(), spend, passed_over: 0 };
+        PassWindows { earlier, base, store: store.clone(), doing, placed: RwLock::new(placed) }
     }
 
-    /// Checkpoint `checkpoint` was placed with `window`: appended to the
-    /// store's file, unless it lies before `base` — one the resumed index
-    /// already held, placed again.
+    /// Checkpoint `checkpoint` was placed with `window`, `passed` compressed
+    /// bytes into the stream: appended to the store's file where the budget
+    /// affords it, or `false` where it does not, its pass then withdrawing the
+    /// checkpoint. One before `base`, which the resumed index already held, is
+    /// placed again and kept, and an empty window costs nothing.
     ///
     /// **The append is made with no lock of this pass's held**, a keeper
     /// holding its own over a save that reads these windows; one pass places
@@ -74,16 +87,21 @@ impl PassWindows {
     /// The keeper's; a file with no name that cannot be made — never answered
     /// by holding the window in memory instead — or a write to either that
     /// fails.
-    pub(crate) fn place(&self, checkpoint: usize, window: &[u8]) -> Result<()> {
+    pub(crate) fn place(&self, checkpoint: usize, passed: u64, window: &[u8]) -> Result<bool> {
         if checkpoint < self.base {
-            return Ok(());
+            return Ok(true);
         }
-        let kept = match window.is_empty() {
-            true => None,
-            false => Some(match self.store.offer(window)? {
+        let room = self.placed.read().unwrap_or_else(|e| e.into_inner()).spend.room(passed);
+        let kept = if window.is_empty() {
+            None
+        } else if let Some(window) = PlacedWindow::within(window, room)? {
+            Some(match self.store.offer(&window)? {
                 Some(kept) => kept,
-                None => self.own()?.append(window)?,
-            }),
+                None => self.own()?.append(&window)?,
+            })
+        } else {
+            self.placed.write().unwrap_or_else(|e| e.into_inner()).passed_over += 1;
+            return Ok(false);
         };
         let mut placed = self.placed.write().unwrap_or_else(|e| e.into_inner());
         debug_assert_eq!(
@@ -91,8 +109,18 @@ impl PassWindows {
             self.base + placed.at.len(),
             "checkpoints are placed in order"
         );
+        placed.spend.stored += kept.as_ref().map_or(0, |kept| u64::from(kept.place.len));
+        placed.spend.passed_over += std::mem::take(&mut placed.passed_over);
         placed.at.push(kept);
-        Ok(())
+        Ok(true)
+    }
+
+    /// What the pass's windows took as far as its last checkpoint, or the
+    /// file's end where its index is `complete`.
+    pub(crate) fn spend(&self, complete: bool) -> WindowSpend {
+        let placed = self.placed.read().unwrap_or_else(|e| e.into_inner());
+        let since = if complete { placed.passed_over } else { 0 };
+        WindowSpend { passed_over: placed.spend.passed_over + since, ..placed.spend }
     }
 
     /// The pass's own file, made where it has none.
@@ -120,7 +148,7 @@ impl PassWindows {
         dir: &std::path::Path,
         doing: &'static Spilling,
     ) -> PassWindows {
-        let windows = Self::fresh(&WindowStore::nameless_in(dir), doing);
+        let windows = Self::fresh(0, &WindowStore::nameless_in(dir), doing);
         windows.placed.write().unwrap().own = Some(WindowFile::nameless(file, dir, doing));
         windows
     }

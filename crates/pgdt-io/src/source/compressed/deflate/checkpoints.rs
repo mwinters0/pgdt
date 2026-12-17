@@ -9,6 +9,7 @@ use std::sync::Arc;
 pub(crate) use pgdt_gzip_seek::{BGZF_HEADER_LEN, GZIP_MAGIC};
 
 use super::super::WindowProvider;
+use super::super::budget::WindowSpend;
 
 /// Where a gzip file's units sit — its checkpoints, each a place a decode can
 /// begin, the span from one to the next a unit — and where each checkpoint's
@@ -33,6 +34,9 @@ use super::super::WindowProvider;
 pub struct GzipIndex {
     pub(crate) index: pgdt_gzip_seek::Index,
     pub(crate) windows: Option<Arc<dyn WindowProvider>>,
+    /// What a first pass's windows took of the budget it placed its
+    /// checkpoints within; `None` where no pass placed them.
+    pub(crate) spend: Option<WindowSpend>,
 }
 
 impl GzipIndex {
@@ -55,8 +59,8 @@ impl GzipIndex {
 
     /// Whether the file has seek structure: no unit wider than twice the
     /// spacing (`docs/design/decisions.md`, "D19"). Only a writer that coded
-    /// more than a spacing in one dynamic block, or a member falsely headed as
-    /// BGZF's, leaves a wider one, a static block being checkpointed inside,
+    /// more than a spacing in one dynamic block, a member falsely headed as
+    /// BGZF's, or a budget leaving checkpoints out ("D319") leaves a wider one, a static block being checkpointed inside,
     /// so a file under the spacing — one unit by the reader's choice — has it.
     /// A
     /// unit is read correctly either way, by decoding from its start.
@@ -106,6 +110,12 @@ impl GzipIndex {
     /// a source's stored size must match for this index to describe it.
     pub fn compressed_size(&self) -> Option<u64> {
         self.index.end().map(|end| end.compressed)
+    }
+
+    /// What the windows took of the budget a first pass placed the checkpoints
+    /// within, `None` where none did.
+    pub fn window_spend(&self) -> Option<WindowSpend> {
+        self.spend
     }
 
     /// How many checkpoints the index holds: one a unit, and an incomplete
@@ -179,7 +189,7 @@ impl GzipIndex {
 
 impl PartialEq for GzipIndex {
     /// The checkpoints alone: a provider is where the windows are read from,
-    /// not what they are.
+    /// not what they are, and what they took follows from which were kept.
     fn eq(&self, other: &Self) -> bool {
         self.index == other.index
     }
@@ -192,6 +202,7 @@ impl std::fmt::Debug for GzipIndex {
         f.debug_struct("GzipIndex")
             .field("index", &self.index)
             .field("windows", &self.windows.as_ref().map(|_| "attached"))
+            .field("spend", &self.spend)
             .finish()
     }
 }
@@ -212,7 +223,7 @@ mod persisted {
 
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    use super::GzipIndex;
+    use super::{GzipIndex, WindowSpend};
 
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed) struct Parts {
@@ -220,6 +231,7 @@ mod persisted {
         pub(in crate::source::compressed::deflate) checkpoints: Vec<Point>,
         pub(in crate::source::compressed::deflate) members: u64,
         pub(in crate::source::compressed::deflate) end: Option<End>,
+        pub(in crate::source::compressed::deflate) spend: Option<WindowSpend>,
     }
 
     /// A checkpoint: `window` is its length inside a member, `None` at a
@@ -245,7 +257,7 @@ mod persisted {
         /// `index`'s checkpoints from `from` on, and what it states beside
         /// them.
         pub(in crate::source::compressed) fn of(
-            index: &pgdt_gzip_seek::Index,
+            GzipIndex { index, spend, .. }: &GzipIndex,
             from: usize,
         ) -> Parts {
             let checkpoints = index
@@ -265,7 +277,13 @@ mod persisted {
                 })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
-            Parts { spacing: index.spacing(), checkpoints, members: index.member_count(), end }
+            Parts {
+                spacing: index.spacing(),
+                checkpoints,
+                members: index.member_count(),
+                end,
+                spend: *spend,
+            }
         }
 
         /// `later`, parts of the same index once it had grown, whose first
@@ -320,13 +338,13 @@ mod persisted {
                 end,
             )
             .map_err(|e| e.to_string())?;
-            Ok(GzipIndex { index, windows: None })
+            Ok(GzipIndex { index, windows: None, spend: self.spend })
         }
     }
 
     impl Serialize for GzipIndex {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            Parts::of(&self.index, 0).serialize(serializer)
+            Parts::of(self, 0).serialize(serializer)
         }
     }
 

@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
 use crate::args::{
-    IdentityArgs, ModeParser, OverwriteArgs, ReadFlags, cache_mode, parse_chunk_size,
+    BudgetArgs, IdentityArgs, ModeParser, OverwriteArgs, ReadFlags, cache_mode, parse_chunk_size,
 };
 use crate::parallel::{Carve, ParallelArgs, Resolved};
 use crate::refusal::{about_the_source, refusal};
@@ -214,6 +214,8 @@ pub(crate) struct QueryArgs {
     #[command(flatten)]
     overwrite: OverwriteArgs,
     #[command(flatten)]
+    budget: BudgetArgs,
+    #[command(flatten)]
     parallel: ParallelArgs,
 }
 
@@ -237,13 +239,15 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
         statistics,
         identity,
         overwrite,
+        budget,
         parallel,
     } = args;
     let read = ReadFlags { chunk_size };
     let origin = Origin::resolve(&file)?;
     let mode = cache_mode(&origin, cache.as_deref())
         .with_strict_identity(identity.resolve())
-        .with_overwrite_unusable(overwrite.overwrite_unusable_cache);
+        .with_overwrite_unusable(overwrite.overwrite_unusable_cache)
+        .with_checkpoint_budget(budget.checkpoint_budget);
     // Every term is parsed before the file is opened, so a
     // malformed one is reported without a scan; the library then
     // resolves each against the block's own schema.

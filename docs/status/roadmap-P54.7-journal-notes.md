@@ -36,7 +36,6 @@ What the next slices inherit. The decisions are [`../design/decisions.md`](../de
   `a_cut_archive_is_parsed_as_far_as_it_is_whole` fails where one part of `Mark` is not compared.
 - **An archive's entries are one frame**, written whole at each save that placed one: a tar's, and a custom archive's
   that states no places. Small beside its blocks in koji's; P52, saving an entry as it closes, is where it could show.
-- **54.8's share is the stream's**, so it belongs in the index a `Stream` frame carries, or the frame itself.
 - **A begun cache syncs its file once**, before its first save, which no figure prices. A power cut in a scan's first
   moments can so leave a cache's file without its journal, refused as a pair that does not match; syncing the journal
   and the directory too closes that, and slowed the suite's tests where its temp directory is on a disk.

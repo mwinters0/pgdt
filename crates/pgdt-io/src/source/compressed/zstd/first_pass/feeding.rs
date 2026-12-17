@@ -20,8 +20,8 @@ pub(super) enum Filled {
 pub(super) struct Step {
     /// Plaintext bytes written.
     pub(super) produced: usize,
-    /// Whether the step placed a checkpoint.
-    pub(super) checkpoint: bool,
+    /// The compressed offset of the checkpoint the step placed, if it did.
+    pub(super) checkpoint: Option<u64>,
     /// Whether the step moved the decode at all; one that did not needs more
     /// input than it was given.
     pub(super) moved: bool,
@@ -53,8 +53,8 @@ impl Decode for pgdt_zstd_seek::Forward {
 
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let step = self.read(input, out).map_err(zstd_error)?;
-        let checkpoint = step.checkpoint.is_some();
-        let moved = checkpoint || step.progress != pgdt_zstd_seek::Progress::default();
+        let checkpoint = step.checkpoint.map(|c| c.offset);
+        let moved = checkpoint.is_some() || step.progress != pgdt_zstd_seek::Progress::default();
         Ok(Step { produced: step.progress.produced, checkpoint, moved })
     }
 
@@ -110,7 +110,7 @@ impl<D> Feeding<D> {
 impl<D: Decode> Feeding<D> {
     /// Decode on into `out[filled..]`, skipping the plaintext before
     /// `offset` through `scratch`, `placed` told of each checkpoint a forward
-    /// pass places, and failing the read where it fails; a closed unit's
+    /// pass places and its compressed offset, and failing the read where it fails; a closed unit's
     /// decode stops at the unit's end, compared.
     ///
     /// **A decode is fed nothing only where its bytes are all taken**: a zstd
@@ -124,7 +124,7 @@ impl<D: Decode> Feeding<D> {
         filled: &mut usize,
         stored_size: u64,
         scratch: &mut [u8],
-        mut placed: impl FnMut(&D) -> Result<()>,
+        mut placed: impl FnMut(&mut D, u64) -> Result<()>,
     ) -> Result<Filled> {
         loop {
             let position = self.decode.position();
@@ -161,8 +161,8 @@ impl<D: Decode> Feeding<D> {
             if !skipping {
                 *filled += step.produced;
             }
-            if step.checkpoint {
-                placed(&self.decode)?;
+            if let Some(at) = step.checkpoint {
+                placed(&mut self.decode, at)?;
             }
             if !step.moved {
                 if self.decode.unit_ended() {

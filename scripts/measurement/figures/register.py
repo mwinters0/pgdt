@@ -190,8 +190,10 @@ _RESERVE_BASELINE = runspec.RunSpec("pgdt", "control", "parse-rss", "warm", "pla
 
 #: The first pass every codec's serial or speculating pass runs through: the
 #: shell drawn out of `deflate/`, which a gzip, zstd or lz4 first pass reads
-#: by, and the window store it compresses each window into.
+#: by, the budget its checkpoints are placed within, and the window store it
+#: compresses each window into.
 FIRST_PASS_SHELL = (
+    "crates/pgdt-io/src/source/compressed/budget.rs",
     "crates/pgdt-io/src/source/compressed/first_pass.rs",
     "crates/pgdt-io/src/source/compressed/first_pass/",
     "crates/pgdt-io/src/source/compressed/window.rs",
@@ -1367,8 +1369,8 @@ FIGURES: list[declaration.Figure] = [
         leg_memory=(shapes.ZRSS_LONG_MEMORY,),
     ),
     # A finished cache's size over a dump in each codec whose cache holds
-    # windows, the bytes a parse writes to make it, and a repeat query over
-    # the zstd one. `depends` is the parse that makes the cache and the query
+    # windows, the bytes a parse writes to make it, and over the zstd one the
+    # same within more than one checkpoint budget, and a repeat query over each. `depends` is the parse that makes the cache and the query
     # reading it: each codec's read path, the save's throttle in `SCAN`, the
     # cache's and the model's persisted shapes whole, every one of which is
     # bytes in the file, and the pruned query's decode.

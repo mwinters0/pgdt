@@ -35,7 +35,7 @@ fn named(path: &Path) -> String {
 fn spaced(feed_name: &str, path: &Path) -> Lz4FirstPass {
     let stored = std::fs::metadata(path).unwrap().len();
     let feed = feed(feed_name, path);
-    Lz4FirstPass::spaced(named(path), feed, stored, SPACING, &WindowStore::default())
+    Lz4FirstPass::spaced(named(path), feed, stored, SPACING, &WindowStore::default().unbudgeted())
 }
 
 /// `source` read forward from `from` to its end in `chunk`-byte reads, as a
@@ -209,7 +209,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
             feed(feed_name, compressed.path()),
             stored,
             saved.clone(),
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         assert_eq!(
@@ -234,14 +234,14 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
         feed,
         short,
         saved.clone(),
-        &WindowStore::nameless_in(""),
+        &WindowStore::nameless_in("").unbudgeted(),
     )
     .err()
     .expect("refused");
     assert!(index_refused(&error), "{error}");
     let known = KnownCompression::Compressed(CompressionIndex::Lz4(saved));
     let origin = Origin::local(shorter.path());
-    let opened = crate::open(&origin, known, &WindowStore::default()).await.unwrap();
+    let opened = crate::open(&origin, known, &WindowStore::default().unbudgeted()).await.unwrap();
     assert!(matches!(opened, Recognized::Mismatch));
 }
 
@@ -263,7 +263,7 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
             feed,
             stored,
             SPACING,
-            &WindowStore::nameless_in(dir.path()),
+            &WindowStore::nameless_in(dir.path()).unbudgeted(),
         );
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         let partial = lz4_index_of(&pass);

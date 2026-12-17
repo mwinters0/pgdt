@@ -38,7 +38,15 @@ fn named(path: &Path) -> String {
 fn spaced(feed_name: &str, path: &Path) -> ZstdFirstPass {
     let stored = std::fs::metadata(path).unwrap().len();
     let feed = feed(feed_name, path);
-    ZstdFirstPass::spaced(named(path), feed, stored, SPACING, WINDOW, None, &WindowStore::default())
+    ZstdFirstPass::spaced(
+        named(path),
+        feed,
+        stored,
+        SPACING,
+        WINDOW,
+        None,
+        &WindowStore::default().unbudgeted(),
+    )
 }
 
 /// `source` read forward from `from` to its end in `chunk`-byte reads, as a
@@ -220,7 +228,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
             saved.clone(),
             head(&bytes),
             None,
-            &WindowStore::default(),
+            &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         assert_eq!(
@@ -248,14 +256,14 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
         saved.clone(),
         head(&bytes),
         None,
-        &WindowStore::nameless_in(""),
+        &WindowStore::nameless_in("").unbudgeted(),
     )
     .err()
     .expect("refused");
     assert!(index_refused(&error), "{error}");
     let known = KnownCompression::Compressed(CompressionIndex::Zstd(saved));
     let origin = Origin::local(shorter.path());
-    let opened = crate::open(&origin, known, &WindowStore::default()).await.unwrap();
+    let opened = crate::open(&origin, known, &WindowStore::default().unbudgeted()).await.unwrap();
     assert!(matches!(opened, Recognized::Mismatch));
 }
 
@@ -279,7 +287,7 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
             SPACING,
             WINDOW,
             None,
-            &WindowStore::nameless_in(dir.path()),
+            &WindowStore::nameless_in(dir.path()).unbudgeted(),
         );
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         let partial = zstd_index_of(&pass);
@@ -352,7 +360,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
             stored,
             head(&bytes),
             None,
-            &WindowStore::nameless_in(""),
+            &WindowStore::nameless_in("").unbudgeted(),
         )
         .unwrap();
         let charged = fresh.partitions(0..payload.len() as u64).partition_bytes();
@@ -368,7 +376,11 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
     let small = zstd_frame(&payload);
     let file = written(&small);
     // An index a pass interrupted before its second checkpoint saved.
-    let saved = ZstdIndex { index: pgdt_zstd_seek::Forward::new(SPACING).index(), windows: None };
+    let saved = ZstdIndex {
+        index: pgdt_zstd_seek::Forward::new(SPACING).index(),
+        windows: None,
+        spend: None,
+    };
     let feed = Feed::file(file.path()).unwrap();
     let stored = small.len() as u64;
     let resumed = ZstdFirstPass::resumed(
@@ -378,7 +390,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         saved,
         head(&small),
         None,
-        &WindowStore::nameless_in(""),
+        &WindowStore::nameless_in("").unbudgeted(),
     )
     .unwrap();
     let charged = resumed.partitions(0..payload.len() as u64).partition_bytes();
@@ -414,7 +426,7 @@ fn a_long_windows_pass_is_refused_under_an_allowance_below_its_decode() {
             stored,
             head(&bytes),
             None,
-            &WindowStore::nameless_in(""),
+            &WindowStore::nameless_in("").unbudgeted(),
         )
         .unwrap();
         let request = ArrangementRequest::of(&pass, None);
@@ -472,7 +484,7 @@ async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
                 stored,
                 head(&bytes),
                 None,
-                &WindowStore::nameless_in(""),
+                &WindowStore::nameless_in("").unbudgeted(),
             )
             .unwrap()
         };
@@ -563,7 +575,7 @@ async fn held_pass(feed_name: &str, bytes: &[u8]) -> (tempfile::NamedTempFile, Z
         SPACING,
         WINDOW,
         Some(&table),
-        &WindowStore::default(),
+        &WindowStore::default().unbudgeted(),
     );
     (file, pass)
 }
@@ -627,7 +639,7 @@ async fn a_resumed_pass_held_to_its_seek_table_checks_the_frames_after_it() {
         saved,
         head(&damaged),
         Some(&table),
-        &WindowStore::default(),
+        &WindowStore::default().unbudgeted(),
     )
     .unwrap();
     let last = ((frames - 1) * FRAME) as u64;

@@ -9,6 +9,7 @@ pub(crate) mod stored;
 
 pub(crate) use self::store::Spilling;
 pub use self::store::{KeptWindow, WindowFile, WindowKeeper, WindowPlace, WindowStore};
+pub use self::stored::PlacedWindow;
 
 /// Where a unit decode reads its checkpoint's window from: the plaintext
 /// before the checkpoint that a decode resuming there leans on — a gzip

@@ -12,6 +12,7 @@ use std::ops::Range;
 use pgdt_core::{Error, Result};
 
 pub(crate) mod blocks;
+mod budget;
 mod codec;
 mod deflate;
 mod fetched;
@@ -25,6 +26,7 @@ pub(crate) mod window;
 mod xz;
 mod zstd;
 
+pub use self::budget::{CheckpointBudget, WindowSpend};
 pub use self::deflate::GzipIndex;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::deflate::held::indexed_in_memory as gzip_indexed_in_memory;
@@ -38,7 +40,7 @@ pub use self::lz4::Lz4Index;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::lz4::held::indexed_in_memory as lz4_indexed_in_memory;
 pub use self::window::{
-    KeptWindow, WindowFile, WindowKeeper, WindowPlace, WindowProvider, WindowStore,
+    KeptWindow, PlacedWindow, WindowFile, WindowKeeper, WindowPlace, WindowProvider, WindowStore,
 };
 pub use self::xz::SeekTable;
 pub use self::zstd::ZstdIndex;

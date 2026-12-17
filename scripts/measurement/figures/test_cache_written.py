@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 import unittest
@@ -105,7 +106,11 @@ class Trace(unittest.TestCase):
         script = argv[-1]
         parse = shapes.CACHE_PARSE.removeprefix("/pgdt ").replace("/dump.sql", "/d/split.zst")
         self.assertIn(f"/b/pgdt {parse} ", script)
-        self.assertIn(shapes.CACHE_PARSE, shapes._script(shapes.REPEAT_QUERY))
+        self.assertIn(f"/b/pgdt info --cache {cw.CACHE} --json --detail >/o/{cw.INFO_FILE}", script)
+        for shape, share in shapes.REPEAT_SHARES.items():
+            self.assertIn(f"{shapes.cache_parse(share)} >", shapes._script(shape))
+            stated = "" if share is None else f" --checkpoint-budget {share}"
+            self.assertEqual(shapes.cache_parse(share), shapes.CACHE_PARSE + stated)
         self.assertIn(f"--cache {cw.CACHE} ", shapes.CACHE_PARSE)
         # One file a thread, so no call is split across two lines.
         self.assertIn("strace -ff -y ", script)
@@ -168,13 +173,28 @@ class CacheWritten(unittest.TestCase):
         # table half its bytes.
         self.assertLess(ids[-1], 814_362 // 2)
 
+    def test_a_cache_s_places_are_read_off_its_index(self):
+        def doc(spend):
+            return json.dumps({"compression": {"blocks": 5}, "compression_index": {"Zstd": {"spend": spend}}})
+
+        got = cw.parse_info(doc({"budget": 1500, "stored": 900, "passed_over": 2}))
+        self.assertEqual(got, cw.Placed(budget=1500, units=5, stored=900, passed_over=2))
+        with self.assertRaisesRegex(RuntimeError, "no first pass"):
+            cw.parse_info(doc(None))
+
     # -- the renderer ------------------------------------------------------
 
-    def _raw(self, report=None, saves=(6, 6, 5)):
-        reported = {cw.QUERY.key(cw.FIGURE): report or {"rows_returned": "8", "groups": "10", "skipped_groups": "2"}}
-        for name, _ in inputs.SPLIT_INPUTS:
+    def _raw(self, report=None, saves=(6, 6, 5), passed_over=0):
+        pruned = {"rows_returned": "8", "groups": "10", "skipped_groups": "2"}
+        reported = {query.key(cw.FIGURE): pruned for query in cw.QUERIES.values()}
+        reported[cw.QUERY.key(cw.FIGURE)] = report or pruned
+        names = [name for name, _ in inputs.SPLIT_INPUTS]
+        for name in names + [f"{cw.SHARED}@{share}" for share in cw.QUERIES if share]:
             for n in range(cw.TRACES):
                 reported[f"{cw.FIGURE}/writes/{name}/{n}"] = {
+                    "budget": "1000" if name.endswith("10%") else "500" if name.endswith("5%") else "1500",
+                    "units": "65" if name.endswith("@5%") else "129",
+                    "passed_over": "64" if name.endswith("@5%") else str(passed_over),
                     "size": str(100 << 20),
                     "windows": str(90 << 20),
                     "kept": str(100 << 20),
@@ -182,7 +202,7 @@ class CacheWritten(unittest.TestCase):
                     "saves": str(saves[n]),
                 }
         return {
-            "readings": {cw.QUERY.key(cw.FIGURE): [0.7] * self.N},
+            "readings": {query.key(cw.FIGURE): [0.7] * self.N for query in cw.QUERIES.values()},
             "reported": reported,
             "input_sizes": {name: 1000 << 20 for name, _ in inputs.SPLIT_INPUTS},
             "runs": [],
@@ -202,7 +222,9 @@ class CacheWritten(unittest.TestCase):
             # five; 400 written over 100.
             self.assertIn("| 100.0 MiB | 10.0% | 90.0 MiB | 6 (5–6) |", row)
             self.assertIn("| 400.0 MiB (350.0 MiB–400.0 MiB) | **4.0×** |", row)
-        self.assertIn("**0.700 s**", body)
+        self.assertIn("| 15%, the default | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 0 | **0.700 s**", body)
+        self.assertIn("| 10% | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 0 |", body)
+        self.assertIn("| 5% | 100.0 MiB | 90.0 MiB | 9.00% | 65 | 64 |", body)
         self.assertIn("skipping 2 of 10 row groups", body)
 
     def test_a_query_that_returned_other_rows_or_pruned_nothing_is_refused(self):
@@ -212,6 +234,16 @@ class CacheWritten(unittest.TestCase):
         ):
             with self.subTest(why=why), self.assertRaisesRegex(RuntimeError, why):
                 self._render(self._raw(report))
+
+    def test_a_default_leaving_a_place_out_is_refused(self):
+        with self.assertRaisesRegex(RuntimeError, "passes over 3 place"):
+            self._render(self._raw(passed_over=3))
+
+    def test_traces_placing_different_checkpoints_are_refused(self):
+        raw = self._raw()
+        raw["reported"][f"{cw.FIGURE}/writes/{cw.SHARED}@5%/1"]["units"] = "66"
+        with self.assertRaisesRegex(RuntimeError, "different checkpoints"):
+            self._render(raw)
 
     def test_a_render_traces_nothing(self):
         raw = self._raw()

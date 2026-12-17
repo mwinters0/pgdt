@@ -18,7 +18,8 @@ use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
 use crate::args::{
-    IdentityArgs, ModeParser, OverwriteArgs, ReadFlags, cache_mode, parse_chunk_size, scan_options,
+    BudgetArgs, IdentityArgs, ModeParser, OverwriteArgs, ReadFlags, cache_mode, parse_chunk_size,
+    scan_options,
 };
 use crate::info::{print_diagnostics, print_index, print_metadata};
 use crate::interrupt::install_interrupt_guard;
@@ -174,6 +175,8 @@ pub(crate) struct ParseArgs {
     #[command(flatten)]
     overwrite: OverwriteArgs,
     #[command(flatten)]
+    budget: BudgetArgs,
+    #[command(flatten)]
     parallel: ParallelArgs,
 }
 
@@ -191,6 +194,7 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
         postgres_invalid_values,
         identity,
         overwrite,
+        budget,
         parallel,
     } = args;
     let read = ReadFlags { chunk_size };
@@ -207,6 +211,7 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     let mode = cache_mode(&origin, cache.as_deref())
         .with_strict_identity(identity.resolve())
         .with_overwrite_unusable(overwrite.overwrite_unusable_cache)
+        .with_checkpoint_budget(budget.checkpoint_budget)
         .with_claim_at_open(true);
     let path = mode
         .require_enabled("parse")

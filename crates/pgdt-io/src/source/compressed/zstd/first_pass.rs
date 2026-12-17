@@ -6,8 +6,8 @@
 //! where its blocks' plaintext lies, so the scan that maps the file is the
 //! decode that finds its checkpoints, placed by `pgdt_zstd_seek`'s rule at
 //! [`CHECKPOINT_SPACING`] or twelve of the first frame's declared windows,
-//! the larger — a function of the file alone, so a pass resumed from a saved
-//! index, which persists its spacing, builds the one an uninterrupted pass
+//! the larger — a function of the file and its budget ("D319") alone, so a
+//! pass resumed from a saved index, which persists both, builds the one an uninterrupted pass
 //! builds. Concatenated frames, skippable frames between them, are read by
 //! the one pass, a frame's start a checkpoint with no window. A fetched
 //! seekable-format file's pass is held to its seek table where the table
@@ -109,7 +109,7 @@ impl FirstPass<Pass> {
         // The file's start, a pass's first checkpoint, is placed with no
         // window and never read through a provider, so the store holds those
         // after it.
-        let windows = PassWindows::after(None, 1, store, &SPILLING);
+        let windows = PassWindows::fresh(1, store, &SPILLING);
         let pass = Pass::new(&named, frontier, 1, Arc::new(windows), window);
         FirstPass::over(named, feed, stored_size, pass, sizing(window), Started::Fresh)
     }
@@ -137,7 +137,7 @@ impl FirstPass<Pass> {
         store: &WindowStore,
     ) -> Result<ZstdFirstPass> {
         let first = head.descriptor()?;
-        let ZstdIndex { index, windows } = index;
+        let ZstdIndex { index, windows, spend } = index;
         let checkpoints = index.checkpoints();
         let last = *checkpoints.last().expect("an index holds its first checkpoint");
         if last.offset >= stored_size {
@@ -158,7 +158,7 @@ impl FirstPass<Pass> {
         let forward = pgdt_zstd_seek::Forward::resume(&index, &window).map_err(zstd_error)?;
         let forward = held(forward, table);
         let base = checkpoints.len();
-        let pass_windows = PassWindows::after(windows, base, store, &SPILLING);
+        let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let window = index.largest_window().map_or(first.window, |w| w.max(first.window));
         let pass = Pass::new(&named, Feeding::new(forward), base, Arc::new(pass_windows), window);

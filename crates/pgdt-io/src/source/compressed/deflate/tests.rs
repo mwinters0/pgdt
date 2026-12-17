@@ -120,7 +120,7 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     assert!(refuses_index(&error), "{error}");
     assert!(error.to_string().starts_with("gzip error: "), "{error}");
 
-    let bare = GzipIndex { index: layout.index.clone(), windows: None };
+    let bare = GzipIndex { index: layout.index.clone(), windows: None, spend: None };
     let error = DeflateCodec::over(bare, stored_size).err().expect("no windows");
     assert!(!refuses_index(&error), "{error}");
 
@@ -132,7 +132,7 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     .unwrap();
     let mut out = vec![0u8; 4096];
     pass.read(&file, &mut out).unwrap();
-    let partial = GzipIndex { index: pass.index(), windows: layout.windows.clone() };
+    let partial = GzipIndex { index: pass.index(), windows: layout.windows.clone(), spend: None };
     assert!(!partial.is_complete());
     let error = DeflateCodec::over(partial, stored_size).err().expect("incomplete");
     assert!(!refuses_index(&error), "{error}");
@@ -362,6 +362,7 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_gzip_seek_would
         }],
         members: 1,
         end: Some(checkpoints::End { plaintext: 10, compressed: 20 }),
+        spend: None,
     };
     let refusal = pgdt_gzip_seek::Index::from_parts(
         pgdt_gzip_seek::Framing::Gzip,

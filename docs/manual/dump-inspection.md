@@ -436,6 +436,29 @@ once; what of it has not reached the disk when the final table is read, a
 file's history is at most 64 KiB a place, none where its blocks are
 independent, as the `lz4` tool writes them by default.
 
+**`--checkpoint-budget` bounds what that history may take**, on `parse` and
+on a `query` that runs the first pass: a share of the compressed dump's own
+size, `--checkpoint-budget 10%`, or `none`. Left unstated it is 15%. A place
+whose history would pass the share of the dump read so far is left out, and the
+unit before it runs on to the next, 24 MiB further, or twelve windows: the cache
+is smaller, and a later `query` decodes more before the rows it wants and cuts
+the dump into fewer pieces. A larger share never places them closer than that
+spacing. `none` leaves out every place that needs any history, so a dump
+compressed as one stream is one unit. It bounds a gzip and an lz4 file's
+history alike, whose own is far under it, and bears on no `.xz` file, nor on a
+local BGZF file or zstd file in the seekable format, whose places are their
+writers'. Where it leaves units wider than 48 MiB, `info` and every run over the
+cache say so:
+
+```
+diagnostics:
+    [warning] this zstd source's cache holds few places a read can start at: its first pass left out 2 for the budget it kept them within, so its largest unit holds 63062226 byte(s) of plaintext (1 unit(s)) and every read inside a unit decodes it from its start; remove the cache and parse the source again within a larger budget for random access
+```
+
+A cache keeps the share it was begun under. A run stating another over it reads
+it, and goes on with an unfinished one, as it is, and says so on stderr; remove
+the cache to place them again.
+
 **`pg_dump --compress=zstd:long` is slow to seek into, and pgdt says so.** Its
 window is 128 MiB, so its places are 1.5 GiB apart, and every read inside a
 unit decodes it from its start:
@@ -2124,7 +2147,10 @@ with the dump's data are left out, their keys absent rather than `null`:
 
 - `compression_index`, holding under `Xz` an `.xz` dump's every stream and block
   with their offsets and sizes, under `Gzip`, `Zstd` or `Lz4` that codec's
-  checkpoints, or `null` for a plain dump;
+  checkpoints and `spend`, or `null` for a plain dump — `spend` what the
+  checkpoints' history took: the `--checkpoint-budget` they were placed within,
+  in hundredths of a percent, the bytes `stored`, and how many were
+  `passed_over` for it, or `null` where no first pass placed them;
 - each block's `statistics`, every row group's (below);
 - each block's `checkpoints`, the places in an `INSERT` run a read can start at,
   empty for a `COPY` block.

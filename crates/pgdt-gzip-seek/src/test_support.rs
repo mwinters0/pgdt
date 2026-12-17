@@ -8,7 +8,7 @@ use crate::engine::{Engine, Event as EngineEvent};
 use crate::member::Trailer;
 use crate::speculate::{Event, Point};
 use crate::zlib::WINDOW_SIZE;
-use crate::{Forward, Framing, Index, Result};
+use crate::{Checkpoint, Forward, Framing, Index, Result, Start};
 
 pub(crate) fn spacing(n: u64) -> NonZeroU64 {
     NonZeroU64::new(n).expect("a nonzero spacing")
@@ -134,6 +134,23 @@ pub(crate) fn forward(file: &[u8], spacing: u64, input: usize, out: usize) -> Re
 /// checkpoints it already has, stopping early — with the pass's partial
 /// index — once `stop_after` more checkpoints have been placed.
 pub(crate) fn drive(
+    pass: Forward,
+    file: &[u8],
+    input: usize,
+    out: usize,
+    windows: Vec<Vec<u8>>,
+    stop_after: Option<usize>,
+) -> Result<Pass> {
+    drive_keeping(&|_| true, pass, file, input, out, windows, stop_after)
+}
+
+/// Whether a test keeps a checkpoint its pass places, or withdraws it.
+pub(crate) type Keep<'a> = &'a dyn Fn(&Checkpoint) -> bool;
+
+/// [`drive`], each checkpoint inside a member `keep` does not keep withdrawn
+/// as it is placed.
+pub(crate) fn drive_keeping(
+    keep: Keep<'_>,
     mut pass: Forward,
     file: &[u8],
     input: usize,
@@ -149,7 +166,9 @@ pub(crate) fn drive(
         let supply = &file[at.min(file.len())..(at + input).min(file.len())];
         let step = pass.read(supply, &mut buf)?;
         plaintext.extend_from_slice(&buf[..step.progress.produced]);
-        if step.checkpoint.is_some() {
+        if step.checkpoint.is_some_and(|c| c.start != Start::Member && !keep(&c)) {
+            pass.withdraw();
+        } else if step.checkpoint.is_some() {
             windows.push(pass.window().to_vec());
             placed += 1;
             if stop_after == Some(placed) {

@@ -1063,8 +1063,9 @@ fn a_gzip_unit_wider_than_twice_its_spacing_is_warned_in_gzip_words() {
     );
     assert!(!index.is_seekable());
     let warned = non_seekable_compression_diagnostic(Some(&index)).expect("warned");
-    let DiagnosticKind::NonSeekableCompressedSource { container, block_count, largest_unit } =
-        warned.kind()
+    let DiagnosticKind::NonSeekableCompressedSource {
+        container, block_count, largest_unit, ..
+    } = warned.kind()
     else {
         panic!("{warned:?}");
     };

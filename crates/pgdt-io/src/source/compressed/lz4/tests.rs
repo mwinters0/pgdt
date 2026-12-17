@@ -92,7 +92,7 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     assert!(refuses_index(&error), "{error}");
     assert!(error.to_string().starts_with("lz4 error: "), "{error}");
 
-    let bare = Lz4Index { index: layout.index.clone(), windows: None };
+    let bare = Lz4Index { index: layout.index.clone(), windows: None, spend: None };
     let error = Lz4Codec::over(bare, stored_size).err().expect("no windows");
     assert!(!refuses_index(&error), "{error}");
 
@@ -100,7 +100,7 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     let mut pass = pgdt_lz4_seek::Forward::new(NonZeroU64::new(SPACING).unwrap());
     let mut out = vec![0u8; 4096];
     pass.read(&file, &mut out).unwrap();
-    let partial = Lz4Index { index: pass.index(), windows: layout.windows.clone() };
+    let partial = Lz4Index { index: pass.index(), windows: layout.windows.clone(), spend: None };
     assert!(!partial.is_complete());
     let error = Lz4Codec::over(partial, stored_size).err().expect("incomplete");
     assert!(!refuses_index(&error), "{error}");
@@ -331,7 +331,8 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_lz4_seek_would(
             Some(pgdt_lz4_seek::End { plaintext: 10, compressed: 20 }),
         )
         .unwrap();
-        bincode::serde::encode_to_vec(Lz4Index { index, windows: None }, config).unwrap()
+        bincode::serde::encode_to_vec(Lz4Index { index, windows: None, spend: None }, config)
+            .unwrap()
     };
     // The frame count is the one byte two counts' encodings differ in.
     let (mut bytes, two) = (counting(1), counting(2));
@@ -386,7 +387,8 @@ fn an_lz4_index_answers_its_window_section() {
         .collect();
     assert!(windows[1..].iter().all(|w| w.len() == pgdt_lz4_seek::WINDOW_SIZE));
     let provider = layout.windows.clone().unwrap();
-    let bare = CompressionIndex::Lz4(Lz4Index { index: layout.index.clone(), windows: None });
+    let bare =
+        CompressionIndex::Lz4(Lz4Index { index: layout.index.clone(), windows: None, spend: None });
     let attached = bare.with_windows(provider);
     for (c, window) in windows.iter().enumerate() {
         let mut read = vec![0u8; window.len()];

@@ -76,3 +76,28 @@ fn a_chunk_size_takes_a_binary_unit_and_never_zero() {
         assert!(parse_chunk_size(refused).is_err(), "{refused}");
     }
 }
+
+/// `--checkpoint-budget` takes a percentage or `none`, and its help names the
+/// default the library places checkpoints within.
+#[test]
+fn the_checkpoint_budget_is_a_share_and_its_help_names_the_default() {
+    use clap::CommandFactory;
+    #[derive(clap::Parser)]
+    struct Budgeted {
+        #[command(flatten)]
+        budget: BudgetArgs,
+    }
+    let stated = |args: &[&str]| {
+        let args = std::iter::once("pgdt").chain(args.iter().copied());
+        <Budgeted as clap::Parser>::try_parse_from(args).map(|b| b.budget.checkpoint_budget)
+    };
+    assert_eq!(stated(&[]).unwrap(), None);
+    assert_eq!(
+        stated(&["--checkpoint-budget", "2.5%"]).unwrap(),
+        Some(CheckpointBudget::basis_points(250))
+    );
+    assert_eq!(stated(&["--checkpoint-budget", "none"]).unwrap(), Some(CheckpointBudget::NONE));
+    assert!(stated(&["--checkpoint-budget", "10"]).is_err(), "bytes or a share, unsaid");
+    let help = Budgeted::command().render_long_help().to_string();
+    assert!(help.contains(&format!("Left unstated, {},", CheckpointBudget::DEFAULT)), "{help}");
+}

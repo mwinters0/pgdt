@@ -184,7 +184,7 @@ def gzip_first_pass(spec: RunSpec, digest: bytes) -> StandIn:
 def cache_written(spec: RunSpec, digest: bytes) -> StandIn:
     """The repeat query's own count and notes: its table refuses a query that
     returned other than the rows asked for or pruned nothing."""
-    if spec.command != shapes.REPEAT_QUERY:
+    if spec.command not in shapes.REPEAT_SHARES:
         return NOTHING
     asked = str(len(shapes.REPEAT_IDS))
     return StandIn({"rows_returned": asked, "groups": "1536", "skipped_groups": "1528"})

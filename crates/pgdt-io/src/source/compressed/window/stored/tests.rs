@@ -67,3 +67,29 @@ fn a_stored_window_s_frame_declares_a_bounded_one() {
     };
     assert_eq!((declared(2 << 20), declared(9 << 20)), (512 << 10, 512 << 10));
 }
+
+/// **A window is placed where its stored form is within the room, to the
+/// byte**, whichever way that is learnt: from a room no length is past, from a
+/// form held, and from one too long to hold, which is compressed again and
+/// written the same.
+#[test]
+fn a_window_is_placed_where_its_stored_form_fits() {
+    for window in [text(64 << 10), noise(64 << 10), noise(HELD + 5000)] {
+        let stored = held(&window).unwrap();
+        let len = stored.len() as u64;
+        for room in [len, len + 1, u64::MAX] {
+            let placed = PlacedWindow::within(&window, room).unwrap().expect("it fits");
+            assert_eq!(
+                matches!(placed.0, Form::Stored(_)),
+                room < u64::MAX && stored.len() <= HELD,
+                "{len} bytes in {room}"
+            );
+            let mut written = Vec::new();
+            placed.write_to(&mut written).unwrap();
+            assert!(written == stored, "{len} bytes in {room}");
+        }
+        for room in [0, 1, len - 1] {
+            assert!(PlacedWindow::within(&window, room).unwrap().is_none(), "{len} in {room}");
+        }
+    }
+}
