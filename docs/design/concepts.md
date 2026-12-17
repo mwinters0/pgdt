@@ -445,10 +445,11 @@ root; the file around it is pgdt-dump's.
   source's identity, the compression index in it pgdt-io's; the loader re-derives the map's diagnostics with
   the map's own functions, so the cache sits beside the parsers (D68); its part is opening a source through its cache too, which
   needs the source and the persisted map, both at or below it, and the two files a cache is while
-  no parse has finished it and the one it is after: their layout, the reading
-  of the pair, the store a run writes through, and each compressed stream's
+  no parse has finished it and the one it is after: their layout, the journal
+  an unfinished one's map is, a frame of which holds the model's spans or a
+  tail of io's index, the reading of the pair, the store a run writes through, and each compressed stream's
   index beside where its windows are, read and kept through the traits io
-  defines, so io names nothing of the cache (D114, D115). Who may write them is settled here too,
+  defines, so io names nothing of the cache (D114, D115, D318). Who may write them is settled here too,
   beside what opens and saves them, by the kernel's lock on one (D317).
 - **pgdt-query** — `dump.rs`, `dump/descendants.rs`: the complete dump an
   embedder reads tables through, the tables it lists, a table named by a

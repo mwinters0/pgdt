@@ -11,8 +11,7 @@ later slice's before, taken before any reader it reads moved, is `runs/measure-2
   and 54.6's gain is read off the per-trace lines, the saves' bytes over their count, not off the
   multiple over the cache.
 - **What windows do not account for is 6 MB, one size under every codec**: the map and its
-  statistics, which every save copies too. 54.4 and 54.6 leave that copying as it is and 54.7 ends
-  it, so over gzip, whose windows are the smaller part, most of the copying stands until then.
+  statistics, which every save of that build copied too, and none copies since 54.7.
 - **54.8's default is likely not 10%.** The spec takes 10% where a default zstd dump's windows, each
   compressed alone at level 1, are at or under about 8% of the dump, and this file's are past it
   ([54.4's notes](roadmap-P54.4-stored-windows-notes.md), "What it read"). Arithmetic says the same of
@@ -24,11 +23,10 @@ later slice's before, taken before any reader it reads moved, is `runs/measure-2
 
 - **The bytes are a trace's, not a counter's**: one parse under `strace`, every write to a file
   in the cache's directory summed, the cache's own apart from what saves write beside it. Untimed, three times a file,
-  since a save falls due by the clock, so what the saves copy moves between runs.
+  since a save falls due by the clock, so how many there are moves between runs.
 - **The trace refuses what it cannot account for** (`parse_trace`): a write beside the cache to a
-  file no save renamed, a `copy_file_range`, `sendfile` or `splice` that moved a byte, and a cache
-  a byte of which was written twice. So **54.7 must teach it the journal**, a file no save renames; it
-  fails until then rather than publish a sum short of one.
+  file that is not its journal, a `copy_file_range`, `sendfile` or `splice` that moved a byte, and a cache
+  a byte of which was written twice.
 - **The inputs are `split`, `control`'s rows in 32 tables**, the first holding half. A parse saves as
   a block closes, so over `control`'s one block no save falls before the last row and the copies a
   save makes partway never show.

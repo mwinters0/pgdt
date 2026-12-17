@@ -196,13 +196,15 @@ impl std::fmt::Debug for GzipIndex {
     }
 }
 
+#[cfg(feature = "serde")]
+pub(in crate::source::compressed) use persisted::Parts;
 /// The persisted form: the parts `pgdt_gzip_seek::Index::from_parts` takes back,
 /// which validates their structure, so a cache damaged there is refused as
 /// undecodable rather than handed out as an index; a damaged CRC-32 is
 /// refused by its unit's decode. A gzip file's alone: it states no framing.
 /// The parts the cache persists, which the tests build damaged ones from.
 #[cfg(all(test, feature = "serde"))]
-pub(super) use persisted::{End, Parts, Point};
+pub(super) use persisted::{End, Point};
 
 #[cfg(feature = "serde")]
 mod persisted {
@@ -213,7 +215,7 @@ mod persisted {
     use super::GzipIndex;
 
     #[derive(Serialize, Deserialize)]
-    pub(in crate::source::compressed::deflate) struct Parts {
+    pub(in crate::source::compressed) struct Parts {
         pub(in crate::source::compressed::deflate) spacing: NonZeroU64,
         pub(in crate::source::compressed::deflate) checkpoints: Vec<Point>,
         pub(in crate::source::compressed::deflate) members: u64,
@@ -239,12 +241,17 @@ mod persisted {
         pub(in crate::source::compressed::deflate) compressed: u64,
     }
 
-    impl Serialize for GzipIndex {
-        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            let index = &self.index;
+    impl Parts {
+        /// `index`'s checkpoints from `from` on, and what it states beside
+        /// them.
+        pub(in crate::source::compressed) fn of(
+            index: &pgdt_gzip_seek::Index,
+            from: usize,
+        ) -> Parts {
             let checkpoints = index
                 .checkpoints()
                 .iter()
+                .skip(from)
                 .map(|c| {
                     let (window, symbol) = match c.start {
                         pgdt_gzip_seek::Start::Member => (None, None),
@@ -259,14 +266,26 @@ mod persisted {
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
             Parts { spacing: index.spacing(), checkpoints, members: index.member_count(), end }
-                .serialize(serializer)
         }
-    }
 
-    impl<'de> Deserialize<'de> for GzipIndex {
-        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            let parts = Parts::deserialize(deserializer)?;
-            let checkpoints = parts
+        /// `later`, parts of the same index once it had grown, whose first
+        /// checkpoint is this one's at `from`: each from there on is `later`'s,
+        /// and so is what it states beside them. `false` where `from` is past
+        /// these.
+        pub(in crate::source::compressed) fn extend(&mut self, from: usize, later: Parts) -> bool {
+            if from > self.checkpoints.len() {
+                return false;
+            }
+            let mut checkpoints = std::mem::take(&mut self.checkpoints);
+            checkpoints.truncate(from);
+            checkpoints.extend(later.checkpoints);
+            *self = Parts { checkpoints, ..later };
+            true
+        }
+
+        /// The index these are every part of, or why they are none's.
+        pub(in crate::source::compressed) fn index(self) -> Result<GzipIndex, String> {
+            let checkpoints = self
                 .checkpoints
                 .into_iter()
                 .map(|p| {
@@ -277,7 +296,7 @@ mod persisted {
                             pgdt_gzip_seek::Start::Symbol { window, last }
                         }
                         (None, Some(_)) => {
-                            return Err(serde::de::Error::custom(
+                            return Err(String::from(
                                 "a gzip checkpoint at a member's start inside a static block",
                             ));
                         }
@@ -289,19 +308,31 @@ mod persisted {
                         check: p.crc.map(|crc| pgdt_gzip_seek::Check { crc, adler: None }),
                     })
                 })
-                .collect::<Result<_, D::Error>>()?;
-            let end = parts
+                .collect::<Result<_, String>>()?;
+            let end = self
                 .end
                 .map(|e| pgdt_gzip_seek::End { plaintext: e.plaintext, compressed: e.compressed });
             let index = pgdt_gzip_seek::Index::from_parts(
                 pgdt_gzip_seek::Framing::Gzip,
-                parts.spacing,
+                self.spacing,
                 checkpoints,
-                parts.members,
+                self.members,
                 end,
             )
-            .map_err(serde::de::Error::custom)?;
+            .map_err(|e| e.to_string())?;
             Ok(GzipIndex { index, windows: None })
+        }
+    }
+
+    impl Serialize for GzipIndex {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            Parts::of(&self.index, 0).serialize(serializer)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for GzipIndex {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            Parts::deserialize(deserializer)?.index().map_err(serde::de::Error::custom)
         }
     }
 }

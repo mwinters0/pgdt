@@ -120,15 +120,17 @@ pub(super) async fn settled_by(
 }
 
 /// Drop each block's statistics — the `Arc` sharing them included — inside a
-/// statistics scope, as their decode was attributed. `index`'s own
+/// statistics scope, as their decode was attributed, its record copied ahead of
+/// the scope where another holds it. `index`'s own
 /// allocations are *not* freed in the scope: it is a parameter, so it outlives
 /// the guard and is released once this returns, which is right, their decode
 /// having been attributed to nobody.
 pub(super) fn drop_attributed(mut index: DumpIndex) {
-    let _attributed = StatisticsScope::enter();
     for span in &mut index.spans {
         if let SpanBody::Data(DataBlock::Rows(block)) = &mut span.body {
-            Arc::make_mut(&mut block.record).statistics = None;
+            let record = Arc::make_mut(&mut block.record);
+            let _attributed = StatisticsScope::enter();
+            record.statistics = None;
         }
     }
 }

@@ -508,19 +508,8 @@ FIGURES: list[declaration.Figure] = [
         id="preamble-prepass",
         section="The preamble prepass is bounded by the schema, not by the dump",
         stage="warm",
-        #: Its second row is `per-block-quadratic`'s 4000-block `parse` reading,
-        #: borrowed rather than re-measured (`requires`, below) -- so this
-        #: figure inherits that one's staleness edges as well as its own, or a
-        #: change to the map moves a row here that reads green.
         depends=(*declaration.PREAMBLE, *declaration.MAP_BUILD, *declaration.READ, *declaration.CACHE, *declaration.GEN_BLOCKS),
         warm_inputs=("blocks4000",),
-        shares=(
-            runspec.Shared(
-                "per-block-quadratic",
-                "the full-`parse` row, which is the quadratic table's 4000-block `parse` cell",
-                (runspec.RunSpec("pgdt", "blocks4000", "parse-cache-out", "warm", ""),),
-            ),
-        ),
     ),
     declaration.Figure(
         id="nested-decode-micro",

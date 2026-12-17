@@ -251,16 +251,18 @@ impl std::fmt::Debug for ZstdIndex {
 /// only by a unit's CRC-32 where the decode reads the damage, and not by a pass
 /// resumed there, which records its CRC-32s from what it decodes.
 #[cfg(feature = "serde")]
+pub(in crate::source::compressed) use persisted::Parts;
+
+#[cfg(feature = "serde")]
 mod persisted {
     use std::num::NonZeroU64;
 
-    use serde::de::Error as _;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     use super::ZstdIndex;
 
     #[derive(Serialize, Deserialize)]
-    struct Parts {
+    pub(in crate::source::compressed) struct Parts {
         spacing: NonZeroU64,
         checkpoints: Vec<Point>,
         frames: u64,
@@ -329,12 +331,17 @@ mod persisted {
         compressed: u64,
     }
 
-    impl Serialize for ZstdIndex {
-        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            let index = &self.index;
+    impl Parts {
+        /// `index`'s checkpoints from `from` on, and what it states beside
+        /// them.
+        pub(in crate::source::compressed) fn of(
+            index: &pgdt_zstd_seek::Index,
+            from: usize,
+        ) -> Parts {
             let checkpoints = index
                 .checkpoints()
                 .iter()
+                .skip(from)
                 .map(|c| {
                     let listed = match c.start {
                         pgdt_zstd_seek::Start::Seekable { entries, checksums } => {
@@ -369,14 +376,26 @@ mod persisted {
                 largest: index.largest_window(),
                 end,
             }
-            .serialize(serializer)
         }
-    }
 
-    impl<'de> Deserialize<'de> for ZstdIndex {
-        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            let parts = Parts::deserialize(deserializer)?;
-            let checkpoints = parts
+        /// `later`, parts of the same index once it had grown, whose first
+        /// checkpoint is this one's at `from`: each from there on is `later`'s,
+        /// and so is what it states beside them. `false` where `from` is past
+        /// these.
+        pub(in crate::source::compressed) fn extend(&mut self, from: usize, later: Parts) -> bool {
+            if from > self.checkpoints.len() {
+                return false;
+            }
+            let mut checkpoints = std::mem::take(&mut self.checkpoints);
+            checkpoints.truncate(from);
+            checkpoints.extend(later.checkpoints);
+            *self = Parts { checkpoints, ..later };
+            true
+        }
+
+        /// The index these are every part of, or why they are none's.
+        pub(in crate::source::compressed) fn index(self) -> Result<ZstdIndex, String> {
+            let checkpoints = self
                 .checkpoints
                 .into_iter()
                 .map(|p| {
@@ -387,7 +406,7 @@ mod persisted {
                             checksums: l.checksums,
                         },
                         (Some(_), Some(_)) => {
-                            return Err(D::Error::custom(
+                            return Err(String::from(
                                 "a zstd checkpoint both inside a frame and a seek table's",
                             ));
                         }
@@ -405,19 +424,31 @@ mod persisted {
                         crc: p.crc,
                     })
                 })
-                .collect::<Result<_, D::Error>>()?;
-            let end = parts
+                .collect::<Result<_, String>>()?;
+            let end = self
                 .end
                 .map(|e| pgdt_zstd_seek::End { plaintext: e.plaintext, compressed: e.compressed });
             let index = pgdt_zstd_seek::Index::from_parts(
-                parts.spacing,
+                self.spacing,
                 checkpoints,
-                parts.frames,
-                parts.largest,
+                self.frames,
+                self.largest,
                 end,
             )
-            .map_err(serde::de::Error::custom)?;
+            .map_err(|e| e.to_string())?;
             Ok(ZstdIndex { index, windows: None })
+        }
+    }
+
+    impl Serialize for ZstdIndex {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            Parts::of(&self.index, 0).serialize(serializer)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for ZstdIndex {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            Parts::deserialize(deserializer)?.index().map_err(serde::de::Error::custom)
         }
     }
 }

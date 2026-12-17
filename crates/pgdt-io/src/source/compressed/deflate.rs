@@ -27,6 +27,8 @@ mod stream;
 mod walk;
 
 pub use self::checkpoints::GzipIndex;
+#[cfg(feature = "serde")]
+pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub(crate) use self::checkpoints::{BGZF_HEADER_LEN, GZIP_MAGIC};
 pub(crate) use self::first_pass::GzipFirstPass;
 pub(crate) use self::stream::{STREAM_BYTES, entry_stream};

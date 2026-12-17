@@ -19,6 +19,8 @@ pub(crate) mod held;
 mod seekable;
 mod stream;
 
+#[cfg(feature = "serde")]
+pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub use self::checkpoints::ZstdIndex;
 pub(crate) use self::checkpoints::{FrameHead, ZSTD_HEADER_MAX, is_zstd};
 pub(crate) use self::first_pass::ZstdFirstPass;

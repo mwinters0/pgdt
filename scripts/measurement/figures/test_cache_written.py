@@ -23,25 +23,26 @@ from measurement.figures import register
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 #: One parse's trace as `strace` 6.13 writes it: the cache begun and a first
-#: save beside it ahead of any window, two windows, a save after them, and the
-#: last save, inside.
+#: save in its journal ahead of any window, two windows, a save after them, and
+#: the last save, inside.
 TRACE = """\
 write(2<pipe:[305]>, ""..., 181)   = 181
 ftruncate(9</tmp/x.pgdt>, 0)       = 0
+pwrite64(10</tmp/x.pgdt.head>, ""..., 28, 0) = 28
+statx(10</tmp/x.pgdt.head>, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_BASIC_STATS, {...}) = 0
 pwrite64(9</tmp/x.pgdt>, ""..., 21, 0) = 21
-write(10</tmp/x.pgdt.head.11-0.tmp>, ""..., 40) = 40
-rename("/tmp/x.pgdt.head.11-0.tmp", "/tmp/x.pgdt.head") = 0
-pwrite64(9</tmp/x.pgdt>, ""..., 1, 20) = 1
+statx(AT_FDCWD</tmp>, "/tmp/x.pgdt.head", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {...}) = 0
+pwrite64(10</tmp/x.pgdt.head>, ""..., 40, 28) = 40
 +++ exited with 0 +++
 write(4<anon_inode:[eventfd]>, ""..., 8) = 8
 pwrite64(10</tmp/x.pgdt>, ""..., 1000, 21) = 1000
 pwrite64(10</tmp/x.pgdt>, ""..., 1000, 1021) = 500
 pwrite64(10</tmp/x.pgdt>, ""..., 500, 1521) = -1 EINTR (Interrupted system call)
 pwrite64(10</tmp/x.pgdt>, ""..., 500, 1521) = 500
-write(11</tmp/x.pgdt.head.11-1.tmp>, ""..., 60) = 60
-writev(11</tmp/x.pgdt.head.11-1.tmp>, [...], 2) = 20
-renameat2(AT_FDCWD</tmp>, "/tmp/x.pgdt.head.11-1.tmp", AT_FDCWD</tmp>, "/tmp/x.pgdt.head", 0) = 0
-pwrite64(9</tmp/x.pgdt>, ""..., 1, 20) = 1
+statx(AT_FDCWD, "/tmp/x.pgdt", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {...}) = 0
+statx(AT_FDCWD, "/tmp/x.pgdt.head", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {...}) = 0
+pwrite64(11</tmp/x.pgdt.head>, ""..., 44, 68) = 44
+pwrite64(11</tmp/x.pgdt.head>, ""..., 8, 69) = 8
 ftruncate(9</tmp/x.pgdt>, 2021)    = 0
 pwrite64(9</tmp/x.pgdt>, ""..., 90, 2021) = 90
 pwrite64(9</tmp/x.pgdt>, ""..., 1, 20) = 1
@@ -55,8 +56,8 @@ class Trace(unittest.TestCase):
 
     def test_the_cache_and_what_is_written_beside_it_are_counted_apart(self):
         got = cw.parse_trace(TRACE, 2111)
-        self.assertEqual(got, cw.CacheWrites(size=2111, windows=2000, kept=2114, beside=120, saves=2))
-        self.assertEqual(got.written, 2234)
+        self.assertEqual(got, cw.CacheWrites(size=2111, windows=2000, kept=2112, beside=120, saves=2))
+        self.assertEqual(got.written, 2232)
 
     def test_the_header_is_as_long_as_the_cache_s(self):
         layout = Path(__file__).resolve().parents[3] / "crates/pgdt-dump/src/cache/file/layout.rs"
@@ -75,14 +76,19 @@ class Trace(unittest.TestCase):
             cw.parse_trace(TRACE + spilled, 2111)
 
     def test_a_write_to_any_other_file_beside_the_cache_is_refused(self):
-        with self.assertRaisesRegex(RuntimeError, "no save renamed: /tmp/x.pgdt.journal"):
+        with self.assertRaisesRegex(RuntimeError, "no cache's: /tmp/x.pgdt.journal"):
             cw.parse_trace(TRACE + 'write(12</tmp/x.pgdt.journal>, ""..., 5) = 5\n', 2111)
 
     def test_a_copy_is_refused_and_one_moving_nothing_is_not(self):
-        copy = "copy_file_range(10</tmp/#9>(deleted), NULL, 11</tmp/x.pgdt.head.11-1.tmp>, NULL, 9, 0) = "
+        copy = "copy_file_range(10</tmp/#9>(deleted), NULL, 11</tmp/x.pgdt.head>, NULL, 9, 0) = "
         cw.parse_trace(TRACE + copy + "0\n", 2111)
         with self.assertRaisesRegex(RuntimeError, "does not count"):
             cw.parse_trace(TRACE + copy + "9\n", 2111)
+
+    def test_a_journal_no_save_is_seen_to_write_is_refused(self):
+        unasked = "\n".join(line for line in TRACE.splitlines() if "AT_FDCWD" not in line)
+        with self.assertRaisesRegex(RuntimeError, "no call this reads"):
+            cw.parse_trace(unasked, 2111)
 
     def test_a_parse_that_finished_no_cache_is_refused(self):
         with self.assertRaisesRegex(RuntimeError, "finished no cache"):

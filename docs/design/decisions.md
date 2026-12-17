@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D317 -->
+<!-- decision-watermark: D318 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -52,6 +52,7 @@ are `docs/process.md`, "The decision register".
 - **D112** `pgdt-gzip-seek` inflates through zlib-rs, by `libz-rs-sys`'s zlib C API
 - **D113** gzip's checkpoint spacing is the block `xz -T0` writes by default
 - **D114** The cache's file is the store of its windows, each written once, and its map beside it until a parse finishes
+- **D318** An unfinished cache's map is a journal of frames, read as far as its last whole save
 - **D115** A first pass keeps its windows in the cache's file, or in one with no name where it has none
 - **D116** A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 - **D117** A parallel first pass speculates with a decoder of `pgdt-gzip-seek`'s own, and hands out only the engine's plaintext

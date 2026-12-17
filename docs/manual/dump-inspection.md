@@ -112,18 +112,17 @@ crash; sent by hand, it is ignored.
 A clean stop loses only the block it was reading. A **second** Ctrl-C exits
 immediately without waiting for the write, and so does `kill -9` or a crash —
 they fall back to the last banking, losing any block that finished since. A
-power cut usually does too for a plain dump; for a compressed one it can leave
-the unfinished cache missing part of what was banked, which the next command
-refuses as `cut short or damaged`, and the scan starts over once you remove both
-its files. `parse` banks often enough that the skipped work stays a small
-fraction of the scan, and it spaces the bankings by what one costs rather than
-by a fixed interval, because a scan that banked after every block would spend
-more time banking than scanning. On a large dump, where blocks are minutes
-apart, every block is banked as it finishes. Nothing is ever left *corrupt*,
-wherever a kill lands: the previous banking is in place until the next is whole.
-One in the middle of a banking can leave a file named after the cache and ending
-`.tmp` beside it, which is safe to delete, and one before the first banking a
-cache file that every command reads as no cache at all. `pgdt info` states how
+power cut does too, or to a banking shortly before it, where the latest had not
+reached the disk: the next command then says that the last of what the
+unfinished cache held was lost, and the scan goes on from there. One in the
+scan's first moments can leave the cache without its `.head`, which is refused
+as below. `parse` banks often enough that the skipped work stays a small
+fraction of the scan, each banking writing only what the scan has learned since
+the last, and it spaces them by what one costs rather than by a fixed interval.
+On a large dump, where blocks are minutes apart, every block is banked as it
+finishes. Nothing is ever left *corrupt*, wherever a kill lands: every banking
+before it stands. One before the first banking can leave the cache's files
+behind, which every command reads as no cache at all. `pgdt info` states how
 far the cache goes.
 
 **Until a `parse` finishes, a cache is two files**: `mydump.sql.pgdt` and

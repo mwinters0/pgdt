@@ -61,7 +61,7 @@ def run_per_block_quadratic(session: Session) -> str:
         else f"runs {min(save_counts)}–{max(save_counts)}"
     )
     note = (
-        "\n\nSave counts are `strace -f -e trace=open,openat` in a container, untimed. Across a "
+        "\n\nSave counts are `strace -f -e trace=statx` in a container, untimed, each save asking once after the journal it appends to. Across a "
         f"block count multiplying by {counts[-1] // counts[0]:,}× from the control, "
         f"the save count {span} — the throttle is a ratio against elapsed time, not a count of "
         "watermarks.\n"

@@ -1,8 +1,9 @@
 //! The cache's files — what they encode ([`CacheFile`]), the bytes they are
-//! laid out in ([`layout`]), the reading of them every load goes through
-//! ([`read`]), the store every save goes through ([`write`]) and a gzip, lz4
-//! or zstd cache's windows as a load hands them out ([`windows`]) — and what a
-//! read of them finds ([`CacheStatus`], [`LoadedCache`]), with the shape of the
+//! laid out in ([`layout`]), the journal an unfinished one's map is appended
+//! to ([`journal`]), the reading of them every load goes through ([`read`]),
+//! the store every save goes through ([`write`]) and a gzip, lz4 or zstd
+//! cache's windows as a load hands them out ([`windows`]) — and what a read of
+//! them finds ([`CacheStatus`], [`LoadedCache`]), with the shape of the
 //! container under its offsets ([`CompressionShape`]) and the rest it persists
 //! ([`CacheEnvelope`]). Those are the cache's API; the format is not, reached
 //! through `internal` for the tests that write a cache by hand.
@@ -17,18 +18,20 @@ use pgdt_core::{EntryName, Unusable};
 use pgdt_io::{CompressionIndex, Extent, WindowPlace};
 use pgdt_model::{ArchiveFormat, DumpIndex};
 
+mod journal;
 mod layout;
 mod read;
 mod windows;
 mod write;
 
+pub(super) use self::journal::Written;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::layout::CACHE_MAGIC;
 pub use self::read::read_cache_file;
-pub(super) use self::read::{ReadCache, Sight, read_cache, read_cache_at, sight};
-pub(super) use self::write::CacheStore;
+pub(super) use self::read::{Kept, ReadCache, Sight, read_cache, read_cache_at, sight};
+pub(super) use self::write::{CacheStore, names};
 #[cfg(any(test, feature = "test-support"))]
-pub use self::write::write_cache_file;
+pub use self::write::{check_saves, write_cache_file};
 
 /// What [`Error::File`](pgdt_core::Error::File) says was being done to a cache
 /// that failed to open.
@@ -71,8 +74,9 @@ impl ContainerKind {
     }
 }
 
-/// What a cache's head holds. [`CacheFileRef`] is what a save encodes, the
-/// same fields in this order, so the two change together.
+/// What a cache holds. [`CacheFileRef`] is what a finished one's head encodes,
+/// the same fields in this order, so the two change together; an unfinished
+/// one's journal writes them apart (`docs/design/decisions.md`, "D318").
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CacheFile {
     pub container_kind: ContainerKind,
@@ -275,9 +279,9 @@ impl LoadedCache {
     }
 }
 
-/// What a save encodes: [`CacheFile`]'s fields in [`CacheFile`]'s order, the
-/// index borrowed rather than cloned, so the bytes are the ones an owned
-/// `CacheFile` encodes to and [`read_cache_file`] decodes.
+/// What a save is handed: [`CacheFile`]'s fields in [`CacheFile`]'s order, the
+/// index borrowed rather than cloned, so the bytes of a head are the ones an
+/// owned `CacheFile` encodes to and [`read_cache_file`] decodes.
 #[derive(Serialize)]
 pub struct CacheFileRef<'a> {
     pub container_kind: ContainerKind,

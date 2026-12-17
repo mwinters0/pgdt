@@ -70,6 +70,10 @@ pub mod internal {
     pub use crate::memory::{MEMORY_MARGIN_PERCENT, MEMORY_RESERVE, MEMORY_UNPOOLED_BOUND};
     pub use crate::parallelism::{memory_budget_display, worker_count};
     pub use crate::partition::cut;
+    /// A compression index a tail at a time, as a cache appends one a first
+    /// pass is still adding to.
+    #[cfg(feature = "serde")]
+    pub use crate::source::IndexTail;
     /// A gzip file's complete index, built by a forward pass over the file
     /// held in memory at a spacing the test states, its windows held beside
     /// it: what a test above this crate builds an index through.

@@ -415,20 +415,24 @@ def ensure_instrument_binary(cfg: Config, log: Callable[[str], None]) -> Path:
     return out
 
 
+def count_asks(trace: str, cache: Path) -> int:
+    """How many calls of `trace` ask after the journal beside `cache` by its path."""
+    return len(re.findall(rf'statx\(AT_FDCWD, "{re.escape(str(cache))}\.head", ', trace))
+
+
 def count_saves(
     cfg: Config, binary: Path, dump: Path, log: Callable[[str], None]
 ) -> tuple[int, int]:
-    """Cache writes during one `parse`, from `strace`.
+    """Saves during one `parse`, from `strace`.
 
     Traced untimed, so strace's overhead reaches no figure, in a container
     under the sweep's limit, as every run of a built binary is
     (`contained.py`).
-    **Both** `open` and `openat`: glibc uses one and musl the other, and
-    tracing a single call silently reports zero saves against the other libc.
-    A save opens once the file it writes beside the cache and renames, whose path
-    begins with the cache's and ends `.tmp`, so the filter below counts it; a
-    parse's last, written inside the cache's file, opens none and is not
-    counted.
+    **Each save asks once whether the journal it appends to is still at its
+    path** (`CacheStore::journal`, `crates/pgdt-dump/src/cache/file/write.rs`),
+    and nothing else a `parse` does asks that of it, so those calls are what is
+    counted: how many writes a save makes depends on what it holds. A parse's
+    last, written inside the cache's file, asks nothing and is not counted.
 
     Untimed, but the save count it returns is published, and `-f` follows every
     thread — so it states its worker count like everything else here."""
@@ -439,7 +443,7 @@ def count_saves(
     proc = subprocess.run(
         contained.argv(
             [
-                "strace", "-f", "-e", "trace=open,openat",
+                "strace", "-f", "-e", "trace=statx",
                 str(binary), "parse", "--source", str(dump), "--cache", str(cache),
                 "--jobs", str(shapes.SWEEP_JOBS), *shapes.NO_STATISTICS.split(),
             ],
@@ -452,7 +456,7 @@ def count_saves(
     )
     if proc.returncode != 0:
         raise RuntimeError(f"strace parse failed:\n{proc.stderr[-2000:]}")
-    saves = len(re.findall(rf'"{re.escape(str(cache))}[^"]*\.tmp"', proc.stderr))
+    saves = count_asks(proc.stderr, cache)
     size = cache.stat().st_size if cache.exists() else 0
     cache.unlink(missing_ok=True)
     log(f"  {binary.name}: {saves} saves beside the cache, final cache {size} bytes")

@@ -18,6 +18,8 @@ pub(crate) mod held;
 mod stream;
 
 pub use self::checkpoints::Lz4Index;
+#[cfg(feature = "serde")]
+pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub(crate) use self::checkpoints::{is_lz4, skippable_len};
 pub(crate) use self::first_pass::Lz4FirstPass;
 pub(crate) use self::stream::{STREAM_BYTES, entry_stream};

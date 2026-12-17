@@ -32,6 +32,8 @@ mod tar;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "serde")]
+pub use self::compressed::IndexTail;
 pub use self::compressed::{
     CompressedFileSource, CompressionIndex, EntryCodec, FetchedCompressedSource, GzipIndex,
     KeptWindow, Lz4Index, SeekTable, WindowFile, WindowKeeper, WindowPlace, WindowProvider,

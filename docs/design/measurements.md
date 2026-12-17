@@ -454,8 +454,8 @@ only job is to skip the borrow closure, `Figure.requires` is derived from
 for each of them `--figure <id>` and `--figure <id> --alone` resolve to
 the same selection and run the same sitting. The flag's whole behavioural
 footprint is on the entangled figures, which are exactly the ones a sitting of
-their own may not publish; four of those — `scan-throughput-warm`,
-`nested-end-to-end`, `per-block-quadratic`, `peak-rss` — are entangled while
+their own may not publish; three of those — `scan-throughput-warm`,
+`nested-end-to-end`, `peak-rss` — are entangled while
 borrowing nothing, so there it decides only whether the sitting is refused
 outright or taken and marked. It is a diagnostic switch and not a mode.
 
@@ -6868,14 +6868,12 @@ the time, 1.8× and then 1.9×. Rebuilt, it took five times and then nearly seve
 times as long a doubling: 0.490 s, 2.43 s and 16.34 s over the same block counts
 at `3a34f062`.
 
-Save counts come from `strace -f -e trace=open,openat` filtered to the files a
-save writes beside the cache and renames, one a save, each named for the cache
-and ending `.tmp`; a parse's last save is inside the cache's own file and opens
-none.
-**Trace both calls**, not `openat` alone: glibc uses `openat` and musl uses
-`open`, so tracing one of them silently reports zero saves against the other
-libc. The counting stage is untimed, so `strace`'s overhead reaches no figure,
-and runs in a container as every run of a built binary does.
+Save counts come from `strace -f -e trace=statx`: each save asks once, by its
+path, after the journal it appends to beside the cache, and nothing else a
+`parse` does asks that, where how many writes a save makes depends on what it
+holds. A parse's last save is inside the cache's own file and asks nothing. The
+counting stage is untimed, so `strace`'s overhead reaches no figure, and runs
+in a container as every run of a built binary does.
 
 ## Decoder and whole-file benchmarks
 

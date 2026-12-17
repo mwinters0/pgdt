@@ -1,9 +1,13 @@
 use std::cell::RefCell;
+use std::sync::atomic::Ordering;
 
 use pgdt_io::{Extent, LocalFileSource};
 use pgdt_model::{DumpIndex, calendar_end};
 
-use super::super::{CacheStatus, ContainerKind, StreamIndex, read_cache_file};
+use super::super::layout::PREFIX_LEN;
+use super::super::{
+    CacheFile, CacheStatus, ContainerKind, StreamIndex, read_cache, read_cache_file,
+};
 use super::*;
 use crate::cache::identity::SourceIdentity;
 use crate::cache::{CacheMode, Unpaired, Unusable};
@@ -12,6 +16,7 @@ use crate::cache::{CacheMode, Unpaired, Unusable};
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Left {
     file: Option<Vec<u8>>,
+    /// The journal.
     head: Option<Vec<u8>>,
 }
 
@@ -44,21 +49,27 @@ pub(super) fn step(cache: &Path) {
     });
 }
 
-/// What each step of `run` left, and between two where the cache's file only
+/// What each step of `run` left, and between two where one of the files only
 /// grew, that file cut halfway through what was written: a kill inside a write,
-/// but the header's, one call of a few bytes.
+/// but the header's or a journal's prefix, one call of a few bytes.
 fn steps_of(path: &Path, run: impl FnOnce()) -> Vec<Left> {
     STEPS.set(Some(vec![Left::at(path)]));
     run();
     let steps = STEPS.take().unwrap();
+    let cut = |before: &Option<Vec<u8>>, after: &Option<Vec<u8>>, opening: u64| {
+        let (before, after) = (before.as_ref()?, after.as_ref()?);
+        (after.len() > before.len().max(opening as usize))
+            .then(|| after[..before.len().midpoint(after.len())].to_vec())
+    };
     let mut left = Vec::new();
     for pair in steps.windows(2) {
-        left.push(pair[0].clone());
-        if let [Left { file: Some(before), .. }, Left { file: Some(after), head }] = pair
-            && after.len() > before.len().max(HEADER_LEN as usize)
-        {
-            let cut = after[..before.len().midpoint(after.len())].to_vec();
-            left.push(Left { file: Some(cut), head: head.clone() });
+        let [before, after] = pair else { unreachable!() };
+        left.push(before.clone());
+        if let Some(file) = cut(&before.file, &after.file, HEADER_LEN) {
+            left.push(Left { file: Some(file), head: after.head.clone() });
+        }
+        if let Some(head) = cut(&before.head, &after.head, PREFIX_LEN) {
+            left.push(Left { file: before.file.clone(), head: Some(head) });
         }
     }
     left.extend(steps.last().cloned());
@@ -114,6 +125,15 @@ fn made(path: &Path) -> File {
     OpenOptions::new().read(true).write(true).create_new(true).open(path).unwrap()
 }
 
+/// The cache at `path` written on from where it is read to, as a later run
+/// writes it, and what that read.
+fn later_run(path: &Path) -> (CacheStore, CacheFile) {
+    let file = OpenOptions::new().read(true).write(true).open(path).unwrap();
+    let (cache, kept) = read_cache(&file, path).unwrap().cache.unwrap();
+    let written = Written::all_of(&cache);
+    (CacheStore::over(&file, path, kept, written).unwrap(), cache)
+}
+
 /// What the cache at `path` has scanned through, and its windows' stored forms
 /// where it is compressed; `None` where there is none yet.
 fn held(path: &Path) -> Option<(u64, Vec<Vec<u8>>)> {
@@ -140,9 +160,9 @@ fn listing(dir: &Path) -> Vec<String> {
 /// **A kill at any step leaves a cache that loads, as one save or the next left
 /// it**: no test races a signal (`docs/design/decisions.md`, "D73"), so what the
 /// files hold is read at each step between two writes, and halfway through each
-/// write to the cache's file — over a cache begun, saved twice, finished, saved
-/// again by a later run, given a window, finished again and finished once more
-/// by a run that saved nothing before. Before the first
+/// write to either — over a cache begun, saved twice, saved again by a later
+/// run, finished, saved again by one more, given a window, finished again and
+/// finished once more by a run that saved nothing before. Before the first
 /// save there is none yet, and not one a run would refuse, whatever windows it
 /// placed. What a run then does over each is go on from it: a finish leaves one
 /// file.
@@ -152,7 +172,7 @@ async fn a_kill_at_any_step_leaves_a_cache_that_loads() {
     let path = dir.path().join("dump.sql.gz.pgdt");
     let identity = identity(dir.path()).await;
     let (index, windows) = gzip_index();
-    let maps: Vec<DumpIndex> = (0..8).map(scanned_through).collect();
+    let maps: Vec<DumpIndex> = (0..18).map(scanned_through).collect();
     let mut store = None;
     // What a run saves: the first run's windows are its own to put in the file,
     // and a later one's are read through the cache it loaded.
@@ -162,13 +182,9 @@ async fn a_kill_at_any_step_leaves_a_cache_that_loads() {
     type Stage<'a> = Box<dyn FnOnce(&mut Option<CacheStore>) + 'a>;
     let over = |store: &mut Option<CacheStore>| {
         // A later run's, over what this one left.
-        let file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
-        let read = super::super::read_cache(&file, &path).unwrap();
-        let super::super::Sight::Cache(version) = read.sight else { panic!("{:?}", read.sight) };
-        let (loaded, kept) = read.cache.unwrap();
+        let (later, loaded) = later_run(&path);
         index.replace(loaded.compression().unwrap().clone());
-        *store = CacheStore::over(&file, &path, version, kept).unwrap();
-        assert!(store.is_some());
+        *store = Some(later);
     };
     let save = |store: &mut Option<CacheStore>, map: usize| {
         let mut cache = head(&identity, Some(index.borrow().clone()), &maps[map]);
@@ -189,31 +205,39 @@ async fn a_kill_at_any_step_leaves_a_cache_that_loads() {
         ),
         ("saved", [None, Some(1)], Box::new(|store| save(store, 1))),
         ("saved again", [Some(1), Some(2)], Box::new(|store| save(store, 2))),
-        ("finished", [Some(2), Some(3)], Box::new(|store| finish(store, 3))),
         (
-            "a later run's save",
-            [Some(3), Some(4)],
+            "a later run's save over an unfinished cache",
+            [Some(2), Some(8)],
             Box::new(|store| {
                 over(store);
-                save(store, 4);
+                save(store, 8);
             }),
         ),
-        ("its finish", [Some(4), Some(5)], Box::new(|store| finish(store, 5))),
+        ("finished", [Some(8), Some(9)], Box::new(|store| finish(store, 9))),
+        (
+            "a later run's save",
+            [Some(9), Some(14)],
+            Box::new(|store| {
+                over(store);
+                save(store, 14);
+            }),
+        ),
+        ("its finish", [Some(14), Some(15)], Box::new(|store| finish(store, 15))),
         (
             "a window over a finished cache",
-            [Some(5), Some(5)],
+            [Some(15), Some(15)],
             Box::new(|store| {
                 over(store);
                 store.as_mut().unwrap().keep(b"another window nothing names").unwrap();
             }),
         ),
-        ("a finish with no save since", [Some(5), Some(6)], Box::new(|store| finish(store, 6))),
+        ("a finish with no save since", [Some(15), Some(16)], Box::new(|store| finish(store, 16))),
         (
             "a finish over a finished cache",
-            [Some(6), Some(7)],
+            [Some(16), Some(17)],
             Box::new(|store| {
                 over(store);
-                finish(store, 7);
+                finish(store, 17);
             }),
         ),
     ];
@@ -265,10 +289,7 @@ async fn a_window_is_written_once() {
     drop(store);
 
     for _ in 0..2 {
-        let read = super::super::read_cache(&file, &path).unwrap();
-        let super::super::Sight::Cache(version) = read.sight else { panic!("{:?}", read.sight) };
-        let (cache, kept) = read.cache.unwrap();
-        let mut store = CacheStore::over(&file, &path, version, kept).unwrap().unwrap();
+        let (mut store, cache) = later_run(&path);
         let loaded = cache.compression().cloned();
         store.finish(&mut head(&identity, loaded, &second)).unwrap();
         let again = std::fs::read(&path).unwrap();
@@ -331,8 +352,17 @@ async fn a_pair_that_does_not_match_is_refused() {
     let mut older = one.clone();
     older.head.as_mut().unwrap()[8] ^= 1;
     let cut = Left { file: None, head: Some(one.head.as_ref().unwrap()[..20].to_vec()) };
-    let mut unsaved = one.clone();
-    unsaved.file.as_mut().unwrap()[HEADER_LEN as usize - 1] = HeadAt::Nowhere as u8;
+    let begun = {
+        remove_head(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        CacheStore::begin(&made(&path), &path).unwrap();
+        Left::at(&path)
+    };
+    // What a run killed before its first save leaves is no pair, and no cache.
+    for left in [begun.clone(), Left { file: None, ..begun.clone() }] {
+        left.lay(&path);
+        assert_eq!(read_cache_file(&path).unwrap().unwrap_err(), CacheStatus::Missing, "{left:?}");
+    }
     let (file, beside) = (path.display().to_string(), head_path(&path).display().to_string());
     let (file, beside) = (format!("remove {file},"), format!("remove {beside}"));
     let (only_beside, both) = (format!("{beside},"), "remove both,".to_string());
@@ -358,7 +388,7 @@ async fn a_pair_that_does_not_match_is_refused() {
             Unpaired::NoCache,
             &only_beside,
         ),
-        ("no save in the file", pair(&unsaved, &other), Unpaired::NoCache, &only_beside),
+        ("no save in its own, another's map", pair(&begun, &other), Unpaired::AnothersMap, &both),
         ("another's head", pair(&one, &other), Unpaired::AnothersMap, &both),
         ("another build's head", older.clone(), Unpaired::AnothersMap, &both),
         ("a head cut short", pair(&one, &cut), Unpaired::AnothersMap, &both),
@@ -462,18 +492,34 @@ async fn a_cache_read_while_it_is_written_is_one_of_its_saves() {
     });
 }
 
-/// **A save that fails leaves the last one, and nothing beside it**: its head's
-/// own file cannot be renamed over a directory.
+/// **A journal removed from under the run writing it is made again whole by the
+/// next save**, over a head inside the file or none; where it cannot be, the
+/// save says so and the cache's file is left as it was.
 #[tokio::test]
-async fn a_failed_save_leaves_no_file_of_its_own() {
+async fn a_journal_removed_while_it_is_written_is_made_again() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c.pgdt");
     let identity = identity(dir.path()).await;
-    let index = scanned_through(1);
+    let maps: Vec<DumpIndex> = (0..7).map(scanned_through).collect();
     let mut store = CacheStore::begin(&made(&path), &path).unwrap();
+    for finished in [false, true] {
+        if finished {
+            store.finish(&mut head(&identity, None, &maps[3])).unwrap();
+        }
+        for map in [1, 2].map(|map| map + 3 * usize::from(finished)) {
+            store.save(&mut head(&identity, None, &maps[map])).unwrap();
+            std::fs::remove_file(head_path(&path)).unwrap();
+            store.save(&mut head(&identity, None, &maps[map])).unwrap();
+            assert_eq!(held(&path).unwrap().0, map as u64);
+        }
+    }
+
+    let left = std::fs::read(&path).unwrap();
+    std::fs::remove_file(head_path(&path)).unwrap();
     std::fs::create_dir(head_path(&path)).unwrap();
-    let failed = store.save(&mut head(&identity, None, &index)).expect_err("a directory there");
+    let failed = store.save(&mut head(&identity, None, &maps[6])).expect_err("a directory there");
     let Error::File { doing, path: named, .. } = &failed else { panic!("{failed:?}") };
-    assert_eq!((*doing, named), (WRITE_HEAD, &head_path(&path)));
+    assert_eq!((*doing, named), (REMOVE_HEAD, &head_path(&path)));
+    assert_eq!(std::fs::read(&path).unwrap(), left);
     assert_eq!(listing(dir.path()), ["c.pgdt", "c.pgdt.head", "dump.sql"]);
 }

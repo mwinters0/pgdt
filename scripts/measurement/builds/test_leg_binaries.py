@@ -749,5 +749,19 @@ class PurgeDelay(unittest.TestCase):
         self.assertIn("no rep was read", purge_delay.purge_delay_allowance_line(None, [], 1))
 
 
+class SaveCount(unittest.TestCase):
+    """A save is counted by its one question after the journal's path."""
+
+    def test_each_question_after_the_journal_s_path_is_one_save(self):
+        trace = """\
+[pid 12] statx(AT_FDCWD, "/s/savecount.pgdt", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {...}) = 0
+[pid 12] statx(9, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_BASIC_STATS, {...}) = 0
+[pid 12] statx(AT_FDCWD, "/s/savecount.pgdt.head", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {...}) = 0
+statx(AT_FDCWD, "/s/savecount.pgdt.head", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {...}) = 0
+statx(AT_FDCWD, "/s/other.pgdt.head", AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, {...}) = 0
+"""
+        self.assertEqual(leg_binaries.count_asks(trace, Path("/s/savecount.pgdt")), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

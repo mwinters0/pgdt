@@ -65,14 +65,25 @@ Code: `CHECKPOINT_SPACING`. Evidence: `gzseek-spacing`, `gzip-resident`, `reserv
 
 ### D114 The cache's file is the store of its windows, each written once, and its map beside it until a parse finishes
 Each gzip, lz4 or zstd window is one zstd frame at level 1, appended as its pass places it and read back whole before
-its decode, its CRC-32 checked. A save moves none: it writes the head, the map and each stream's index naming where its
-windows are, whole into `<cache>.head`, renamed; a parse's last writes it inside the file, synced, and removes the other.
-The later is the map, the one inside cut off only once another is beside and synced, so a kill at any step leaves a
-save; an id pairs the files, an unmatched pair being unusable (D20) and a file no save finished into no cache yet.
+its decode, its CRC-32 checked. No save moves one: the map and each stream's index, naming where its windows are, are in
+a journal beside the file (D318) until a parse's last save writes them inside it, synced, and removes the journal. The
+later of the two is the map, the one inside cut off only once the journal holds the map without it and is synced, so a
+kill at any step leaves a save; an id pairs the files, an unmatched pair being unusable (D20).
 It slows a zstd first pass past small, accepted. Rejected: compressing on another thread, a second core at `--jobs 1`; a
 faster level, no quicker on rows; windows raw, or in the head, resident at open, or copied at each save or the end; one
 checksum, all read at open. Reopens: a finish's sync being waited on. Code: `CacheStore`, `window/stored.rs`. Evidence:
 `a_kill_at_any_step_leaves_a_cache_that_loads`, `a_window_is_written_once`.
+
+### D318 An unfinished cache's map is a journal of frames, read as far as its last whole save
+A save appends what changed since the last, each frame keyed by its place in the map and chained by CRC-32, its small
+state ending it: so a save costs what closed, not the map, a kill leaves every save before it, and frames come in any
+order. A replay stops at the first frame not whole, or naming a window the cache's file lacks, a window's sync being
+ordered by nothing; none whole, the cache is refused as damaged (D20), or is none yet where only cut short. What changed
+is told from the map (`Mark`, a `Weak` on each record), no pass saying. Over a finished cache the frames go over its
+head. Rejected: the head rewritten at each save; spans keyed by offset, an archive's unplaced sharing one; passes
+marking changes, one forgotten a block lost; windows synced at each save. Reopens: an archive's entries, rewritten whole
+as one is placed, costing a save. Code: `Journal`, `Written`, `Found`. Evidence:
+`a_parse_stopped_over_and_over_saves_the_map_it_holds`, `the_frames_of_a_save_may_come_in_any_order`.
 
 ### D115 A first pass keeps its windows in the cache's file, or in one with no name where it has none
 Each window is offered to the run's cache, which takes it where this run holds its lock (D317), asked for at the

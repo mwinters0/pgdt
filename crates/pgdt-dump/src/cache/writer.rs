@@ -6,19 +6,18 @@
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::ErrorKind;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::file::{
-    CacheFile, CacheStatus, CacheStore, OPEN_CACHE, ReadCache, Sight, WRITE_CACHE, read_cache,
-    read_cache_at, sight,
+    CacheFile, CacheStatus, CacheStore, Kept, OPEN_CACHE, ReadCache, Sight, WRITE_CACHE, Written,
+    names, read_cache, read_cache_at, sight,
 };
 use super::identity::SourceWatch;
 use super::mode::CacheMode;
 use super::store::{head_of, is_finished};
 use pgdt_core::{Error, OtherWriter, Result};
-use pgdt_io::{ByteRangeSource, KeptWindow, WindowFile, WindowKeeper, WindowStore};
+use pgdt_io::{ByteRangeSource, KeptWindow, WindowKeeper, WindowStore};
 use pgdt_model::DumpIndex;
 
 /// What [`Error::File`] says was being done to a cache that could not be made.
@@ -56,9 +55,9 @@ struct State {
     claim: Claim,
     /// What was at the path when the open read it.
     seen: Sight,
-    /// The file the map this run builds forward from was read out of, its
-    /// windows with it, or `None` where it builds from no cache's.
-    base: Option<Arc<WindowFile>>,
+    /// Where the map this run builds forward from was read to, and what that
+    /// is, or `None` where it builds from no cache's.
+    base: Option<(Kept, Written)>,
 }
 
 /// Where a writer stands with the cache's lock.
@@ -107,14 +106,14 @@ struct Hold {
     /// goes with the lock.
     made: bool,
     /// The cache in it, from this run's first write.
-    store: Option<CacheStore>,
+    store: Option<Box<CacheStore>>,
 }
 
 impl Hold {
     /// Whether the path still names this file, rather than nothing or another
     /// put there since.
     fn is_named(&self) -> Result<bool> {
-        names(&self.path, &self.file)
+        names(&self.path, &self.file).map_err(|e| Error::file(OPEN_CACHE, &self.path, e))
     }
 }
 
@@ -125,7 +124,8 @@ impl Drop for Hold {
         }
         if self.made && self.is_named().unwrap_or(false) {
             // Under the lock still, so no other writer has put a cache here.
-            // Best-effort: a file no save finished into is read as no cache.
+            // Best-effort: files no save finished into are read as no cache.
+            let _ = self.store.as_ref().map(|store| store.remove_own_head());
             let _ = std::fs::remove_file(&self.path);
         }
         // Stated rather than left to the file's closing: a source reading the
@@ -187,8 +187,8 @@ impl CacheWriter {
             _ => read_cache_at(&shared.path)?,
         };
         state.seen = sight;
-        Ok(cache.map(|(cache, windows)| {
-            state.base = Some(windows);
+        Ok(cache.map(|(cache, kept)| {
+            state.base = Some((kept, Written::all_of(&cache)));
             cache
         }))
     }
@@ -224,7 +224,8 @@ impl CacheWriter {
         other.map_or(Ok(()), |other| Err(written_elsewhere(&shared.path, other)))
     }
 
-    /// Persist `index` as a run goes: beside the cache's file, whatever it maps.
+    /// Persist `index` as a run goes: what of it is not written yet, in the
+    /// journal beside the cache's file, whatever it maps.
     /// A disabled cache is a no-op — nothing is written, by
     /// design — and a caller whose operation exists to populate the cache
     /// rejects a disabled mode up front with [`CacheMode::require_enabled`]
@@ -367,8 +368,12 @@ impl Shared {
                 // The file was read before it was locked, so another run may
                 // have written it between.
                 let now = sight(&hold.file, &self.path)?;
-                if now != Sight::Nothing && now != state.seen {
-                    return Ok(Some(OtherWriter::Wrote));
+                if now != state.seen {
+                    if now != Sight::Nothing {
+                        return Ok(Some(OtherWriter::Wrote));
+                    }
+                    // Removed since, the file made in its place holding none.
+                    state.base = None;
                 }
                 state.claim = held(hold, refused);
                 Ok(None)
@@ -385,15 +390,12 @@ impl State {
         let Claim::Held(hold) = &mut self.claim else { unreachable!("a write holds the cache") };
         let store = match hold.store.take() {
             Some(store) => store,
-            None => {
-                let over = match (self.base.take(), &self.seen) {
-                    (Some(windows), Sight::Cache(version)) => {
-                        CacheStore::over(&hold.file, &hold.path, *version, windows)?
-                    }
-                    _ => None,
-                };
-                over.map_or_else(|| CacheStore::begin(&hold.file, &hold.path), Ok)?
-            }
+            None => match self.base.take() {
+                Some((kept, written)) => {
+                    Box::new(CacheStore::over(&hold.file, &hold.path, kept, written)?)
+                }
+                None => Box::new(CacheStore::begin(&hold.file, &hold.path)?),
+            },
         };
         Ok(hold.store.insert(store))
     }
@@ -454,27 +456,16 @@ fn ask(
                 _ => Some(cause),
             },
         };
-        if !names(path, &file)? {
+        let opening = |cause| Error::file(OPEN_CACHE, path, cause);
+        if !names(path, &file).map_err(opening)? {
             continue;
         }
         if let Some(cause) = unwritable {
             return Err(Error::file(WRITE_CACHE, path, cause));
         }
-        let opening = |cause| Error::file(OPEN_CACHE, path, cause);
         let made = made && file.metadata().map_err(opening)?.len() == 0;
         let (path, locked) = (path.to_path_buf(), refused.is_none());
         return Ok(Asked::Held(Hold { path, file, locked, made, store: None }, refused));
-    }
-}
-
-/// Whether `path` names `file`.
-fn names(path: &Path, file: &File) -> Result<bool> {
-    let opening = |cause| Error::file(OPEN_CACHE, path, cause);
-    let held = file.metadata().map_err(opening)?;
-    match std::fs::metadata(path) {
-        Ok(named) => Ok((named.dev(), named.ino()) == (held.dev(), held.ino())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(opening(e)),
     }
 }
 

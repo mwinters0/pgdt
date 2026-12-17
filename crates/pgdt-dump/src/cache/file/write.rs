@@ -1,52 +1,57 @@
 //! A cache's file as the store of its windows ([`CacheStore`]): each appended
-//! once, the head written beside the file while no parse has finished and
-//! inside it once one has (`docs/design/decisions.md`, "D114").
+//! once, the map kept in the journal beside the file while no parse has
+//! finished and written inside it once one has (`docs/design/decisions.md`,
+//! "D114", "D318").
 
-use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
+#[cfg(any(test, feature = "test-support"))]
+use std::fs::OpenOptions;
 use std::hash::{BuildHasher, RandomState};
-use std::io::{BufWriter, ErrorKind, Write};
-use std::os::unix::fs::FileExt;
+use std::io::{BufWriter, ErrorKind, Read as _, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use bincode::error::EncodeError;
 
 use pgdt_core::{EntryName, Error, Result};
 use pgdt_io::{CompressionIndex, KeptWindow, WindowFile, WindowPlace, WindowProvider};
 
-use super::layout::{HEADER_LEN, HeadAt, Header, Trailer, Version, head_path, prefix, read_prefix};
-use super::read::{Heads, find};
+use super::journal::{Encoding, Journal, Written, encode};
+use super::layout::{
+    CRC_LEN, HEADER_LEN, HeadAt, Header, Trailer, Upon, Version, head_path, read_prefix,
+};
+use super::read::Kept;
 use super::{CacheFileRef, Checksummed, OPEN_CACHE, READ_CACHE, WRITE_CACHE};
 
-/// What [`Error::File`] says was being done to the head beside a cache.
+/// What [`Error::File`] says was being done to the journal beside a cache.
 const WRITE_HEAD: &str = "write the unfinished cache's map at";
-/// What it says where that head was to be removed.
+/// What it says where that journal was to be removed.
 const REMOVE_HEAD: &str = "remove the unfinished cache's map at";
 
 /// **A cache being written**, by the one run that may, and the one owner of its
-/// file's end: every window is appended through it and every head written by
-/// it, each call having it alone.
+/// file's end and its journal's: every window and every save is appended
+/// through it, each call having it alone.
 ///
 /// **A window is written once and never moved**, and is whole in the file
-/// before a head names it. What the file holds past the last window a head
+/// before a save names it. What the file holds past the last window a save
 /// names is nothing's, and the next append writes over it.
 ///
-/// **At every step a kill leaves the last save whole**: a head beside the file
-/// is renamed into place, and the one inside is written over only once a later
-/// one is beside and has reached the disk ([`CacheStore::open_end`]). Of two,
-/// the later is the map.
+/// **At every step a kill leaves the last save whole**: one in the journal
+/// stands whatever part of another follows it, and the head inside the file is
+/// cut off only once the journal comes to the map without it and has reached
+/// the disk ([`CacheStore::open_end`]). Of the two, the later is the map.
 pub(in crate::cache) struct CacheStore {
     file: File,
     path: PathBuf,
-    /// The last head's version.
+    /// The last save's version.
     version: Version,
     windows: Arc<WindowFile>,
-    /// Whether the file ends with a head and its trailer.
-    inside: bool,
-    /// Whether a head is beside it.
-    beside: bool,
+    /// The save of the head the file ends with, where it ends with one.
+    inside: Option<u64>,
+    /// The journal beside it: from the cache's start, or over a head inside
+    /// from the first save since.
+    journal: Option<Journal>,
+    /// What of the map they hold.
+    written: Written,
     /// Where each stream's windows that no file of a window store held were
     /// put, and what they were read through.
     copied: Vec<Copied>,
@@ -66,40 +71,48 @@ impl std::fmt::Debug for CacheStore {
             .field("path", &self.path)
             .field("version", &self.version)
             .field("inside", &self.inside)
-            .field("beside", &self.beside)
+            .field("journal", &self.journal.is_some())
             .finish_non_exhaustive()
     }
 }
 
 impl CacheStore {
-    /// The cache at `path`, in `file`, whose map `version` is and whose windows
-    /// `windows` holds, written on from there; `None` where it is not there any
-    /// longer.
+    /// The cache at `path`, in `file`, written on from where it was read to,
+    /// `kept`, which holds what is `written`.
     pub(in crate::cache) fn over(
         file: &File,
         path: &Path,
-        version: Version,
-        windows: Arc<WindowFile>,
-    ) -> Result<Option<CacheStore>> {
-        let Ok(Some(heads)) = find(file, path)? else { return Ok(None) };
-        if heads.version() != version {
-            return Ok(None);
-        }
-        let Heads { inside, beside } = heads;
-        Ok(Some(CacheStore {
+        kept: Kept,
+        written: Written,
+    ) -> Result<CacheStore> {
+        let Kept { windows, version, inside, journal } = kept;
+        let at = head_path(path);
+        let journal = match journal.map(|kept| Journal::over(&at, kept.base, kept.end)).transpose()
+        {
+            // Gone since: the next save makes another.
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            journal => journal.map_err(|e| Error::file(WRITE_HEAD, &at, e))?,
+        };
+        Ok(CacheStore {
             file: file.try_clone().map_err(|e| Error::file(OPEN_CACHE, path, e))?,
             path: path.to_path_buf(),
             version,
             windows,
-            inside: inside.is_some(),
-            beside: beside.is_some(),
+            inside,
+            journal,
+            written,
             copied: Vec::new(),
-        }))
+        })
     }
 
     /// A cache begun in `file`, at `path`, over whatever is there: an id of its
-    /// own, no window and no head. **A head beside goes first**, so no kill
-    /// leaves it beside a file it does not name.
+    /// own, no window, and a journal holding no save. **The journal is made ahead
+    /// of the header**, so no kill leaves a file without it: an empty file, and
+    /// one beside a journal no save finished into, are each read as no cache yet.
+    /// **The header is on the disk before the first save**, so no power cut
+    /// leaves a journal without its cache; one in the first moments may leave the
+    /// file without its journal, a pair refused, which a sync of that too would
+    /// have every cold run pay for.
     pub(in crate::cache) fn begin(file: &File, path: &Path) -> Result<CacheStore> {
         remove_head(path)?;
         let write = |cause| Error::file(WRITE_CACHE, path, cause);
@@ -108,31 +121,35 @@ impl CacheStore {
         step(path);
         file.set_len(0).map_err(write)?;
         step(path);
-        Header { id, head: HeadAt::Nowhere }.write(file).map_err(write)?;
-        step(path);
         let kept = file.try_clone().map_err(|e| Error::file(OPEN_CACHE, path, e))?;
-        Ok(CacheStore {
+        let mut store = CacheStore {
             windows: WindowFile::of_cache(kept, path.to_path_buf(), HEADER_LEN),
             file: file.try_clone().map_err(|e| Error::file(OPEN_CACHE, path, e))?,
             path: path.to_path_buf(),
             version: Version { id, save: 0 },
-            inside: false,
-            beside: false,
+            inside: None,
+            journal: None,
+            written: Written::default(),
             copied: Vec::new(),
-        })
+        };
+        store.journal()?;
+        Header { id, head: HeadAt::Beside }.write(file).map_err(write)?;
+        synced(file).map_err(write)?;
+        step(path);
+        Ok(store)
     }
 
-    /// Remove the head beside where it is this cache's, whose file is no longer
-    /// at its path: one put there with another's file is that one's.
+    /// Remove the journal where it is this cache's, whose file is no longer at
+    /// its path: one put there with another's file is that one's.
     pub(in crate::cache) fn remove_own_head(&self) -> Result<()> {
         let at = head_path(&self.path);
         let read = |cause| Error::file(READ_CACHE, &at, cause);
-        let head = match File::open(&at) {
-            Ok(head) => head,
+        let journal = match File::open(&at) {
+            Ok(journal) => journal,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(read(e)),
         };
-        match read_prefix(&head).map_err(read)? {
+        match read_prefix(&journal).map_err(read)? {
             Ok(Some(version)) if version.id == self.version.id => remove_head(&self.path),
             _ => Ok(()),
         }
@@ -146,33 +163,26 @@ impl CacheStore {
         Ok(kept)
     }
 
-    /// **Save `cache` beside the file**, each window its indexes name put in the
-    /// file first where it is not there. The file is left as it is but for
-    /// them, so the map is written in one rename.
+    /// **Save `cache` in the journal**, what of it is not written there or in
+    /// the head its frames go over, each window its indexes name put in the
+    /// file first where it is not there.
     pub(in crate::cache) fn save(&mut self, cache: &mut CacheFileRef<'_>) -> Result<()> {
         self.place(cache)?;
-        let version = self.next();
-        self.write_beside(version, |to| encode_head(to, version, cache))?;
-        // Where a head is still inside, it says so until that one goes.
-        if !self.inside {
-            Header::moved(&self.file, HeadAt::Beside).map_err(|e| self.failed(e))?;
-        }
-        step(&self.path);
-        Ok(())
+        self.append(cache)
     }
 
     /// **Save `cache` inside the file, a finished parse's one file**, its head
-    /// and trailer ending it, which reaches the disk before the head beside is
-    /// removed: a power cut may cost an unfinished cache its latest save, and a
+    /// and trailer ending it, which reaches the disk before the journal is
+    /// removed: a power cut may cost an unfinished cache its latest saves, and a
     /// finished one nothing.
     ///
-    /// Over a file already holding a head, the new one is written beside first,
-    /// there being no other whole head while the file's is written over.
+    /// Over a file already holding a head, the journal takes the save and that
+    /// head first, there being no other whole map while the file's is written
+    /// over.
     pub(in crate::cache) fn finish(&mut self, cache: &mut CacheFileRef<'_>) -> Result<()> {
         self.place(cache)?;
-        if self.inside {
-            let version = self.next();
-            self.write_beside(version, |to| encode_head(to, version, cache))?;
+        if self.inside.is_some() {
+            self.append(cache)?;
             self.open_end()?;
         }
         let (version, at) = (self.next(), self.windows.end());
@@ -182,85 +192,123 @@ impl CacheStore {
         step(&self.path);
         let mut to = BufWriter::new(Upon { file: &self.file, at });
         let len =
-            encode_head(&mut to, version, cache).map_err(|e| e.named(WRITE_CACHE, &self.path))?;
+            encode_head(&mut to, version, cache).map_err(|e| named(e, WRITE_CACHE, &self.path))?;
         to.write_all(&Trailer::bytes(version, len)).map_err(write)?;
         to.into_inner().map_err(|e| write(e.into_error()))?;
         step(&self.path);
         synced(&self.file).map_err(write)?;
         Header::moved(&self.file, HeadAt::Inside).map_err(write)?;
         step(&self.path);
-        (self.version, self.inside) = (version, true);
-        if self.beside {
-            remove_head(&self.path)?;
-            self.beside = false;
-            step(&self.path);
+        (self.version, self.inside, self.journal) = (version, Some(version.save), None);
+        self.written = Written::whole(cache);
+        remove_head(&self.path)?;
+        step(&self.path);
+        Ok(())
+    }
+
+    /// Append what of `cache` is not written to the journal, as its next save.
+    fn append(&mut self, cache: &CacheFileRef<'_>) -> Result<()> {
+        let version = self.next();
+        let mut changes = None;
+        let (journal, written) = self.journal()?;
+        let appended = journal.save(|to| {
+            changes = Some(written.rest(cache, version.save, to)?);
+            Ok(())
+        });
+        appended.map_err(|e| self.unsaved(e))?;
+        self.written.take(changes.expect("a save was written"), cache.index);
+        self.version = version;
+        step(&self.path);
+        #[cfg(any(test, feature = "test-support"))]
+        self.checked(cache);
+        Ok(())
+    }
+
+    /// Read the save just appended back, where a test asks it of every one
+    /// ([`check_saves`]): **a run's last save writes its map whole**, so nothing
+    /// a run leaves behind it shows a change a save between missed.
+    #[cfg(any(test, feature = "test-support"))]
+    fn checked(&self, cache: &CacheFileRef<'_>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if !CHECKING.load(Relaxed) {
+            return;
         }
+        let read = super::read_cache_file(&self.path).unwrap().expect("the cache just saved");
+        let saved = pgdt_model::DumpIndex { diagnostics: Vec::new(), ..cache.index.clone() };
+        assert!(read.index == saved, "{}: a save is not its map", self.path.display());
+        CHECKED.fetch_add(1, Relaxed);
+    }
+
+    /// The journal, and what of the map it and any head its frames go over
+    /// hold: made where there is none at its path, over the head inside the
+    /// file. **Where that is not the last save, the one before it having gone
+    /// from under the run, the next writes the whole map.**
+    fn journal(&mut self) -> Result<(&mut Journal, &Written)> {
+        let at = head_path(&self.path);
+        let write = |cause| Error::file(WRITE_HEAD, &at, cause);
+        let held = match self.journal.take() {
+            Some(journal) if names(&at, journal.file()).map_err(write)? => Some(journal),
+            _ => None,
+        };
+        let journal = match held {
+            Some(journal) => journal,
+            None => {
+                let base = self.inside.unwrap_or(0);
+                if self.version.save != base {
+                    self.written = Written::default();
+                }
+                remove_head(&self.path)?;
+                let journal = Journal::made(&at, self.version.id, base).map_err(write)?;
+                step(&self.path);
+                journal
+            }
+        };
+        Ok((self.journal.insert(journal), &self.written))
+    }
+
+    /// The journal on the disk, and its name as far as the filesystem syncs
+    /// one: some refuse a directory.
+    fn sync_journal(&mut self) -> Result<()> {
+        let at = head_path(&self.path);
+        let (journal, _) = self.journal()?;
+        synced(journal.file()).map_err(|e| Error::file(WRITE_HEAD, &at, e))?;
+        let dir = at.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let _ = File::open(dir).and_then(|dir| dir.sync_all());
         Ok(())
     }
 
     /// **Make the file's end the last window's again**, which a head inside it
-    /// takes: the head beside is then the map, the one inside copied there
-    /// where there is none, and has reached the disk before that one is cut
-    /// off.
+    /// takes: the journal then holds the map without it, that head copied
+    /// there where its frames go over it, and has reached the disk before it is
+    /// cut off.
     fn open_end(&mut self) -> Result<()> {
-        if !self.inside {
+        if self.inside.is_none() {
             return Ok(());
         }
-        if !self.beside {
-            self.copy_beside()?;
+        let (journal, _) = self.journal()?;
+        if journal.base != 0 && !journal.holds_base {
+            self.take_base()?;
         }
-        let at = head_path(&self.path);
-        File::open(&at)
-            .and_then(|head| synced(&head))
-            .map_err(|e| Error::file(WRITE_HEAD, &at, e))?;
-        // The rename that named it, as far as the filesystem syncs one: some
-        // refuse a directory.
-        let dir = at.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let _ = File::open(dir).and_then(|dir| dir.sync_all());
+        self.sync_journal()?;
         Header::moved(&self.file, HeadAt::Beside).map_err(|e| self.failed(e))?;
         step(&self.path);
         self.file.set_len(self.windows.end()).map_err(|e| self.failed(e))?;
         step(&self.path);
-        self.inside = false;
+        self.inside = None;
         Ok(())
     }
 
-    /// The head inside the file, copied beside it, its version its own.
-    fn copy_beside(&mut self) -> Result<()> {
+    /// The head inside the file copied into the journal, its frames going over
+    /// it there.
+    fn take_base(&mut self) -> Result<()> {
         let read = |cause| Error::file(READ_CACHE, &self.path, cause);
         let len = self.file.metadata().map_err(read)?.len();
         let trailer = Trailer::read(&self.file, len).map_err(read)?;
         let trailer = trailer.ok_or_else(|| read(ErrorKind::UnexpectedEof.into()))?;
-        let file = self.file.try_clone().map_err(read)?;
-        let mut left = Upon { file: &file, at: trailer.at }.upto(trailer.at + trailer.len);
-        self.write_beside(trailer.version, |to| std::io::copy(&mut left, to).map_err(Encoding::Io))
-    }
-
-    /// Write the head `encode` writes, `version`'s, beside the file: into a file
-    /// of its own renamed over the last one's, so either is whole.
-    fn write_beside(
-        &mut self,
-        version: Version,
-        encode: impl FnOnce(&mut BufWriter<File>) -> std::result::Result<u64, Encoding>,
-    ) -> Result<()> {
-        let at = head_path(&self.path);
-        let new = beside(&at);
-        let write = |cause| Error::file(WRITE_HEAD, &at, cause);
-        let file = OpenOptions::new().write(true).create_new(true).open(&new).map_err(write)?;
-        let written = (|| {
-            let mut to = BufWriter::new(file);
-            to.write_all(&prefix(version)).map_err(write)?;
-            encode(&mut to).map_err(|e| e.named(WRITE_HEAD, &at))?;
-            to.into_inner().map_err(|e| write(e.into_error()))?;
-            step(&self.path);
-            std::fs::rename(&new, &at).map_err(write)
-        })();
-        if written.is_err() {
-            // Best-effort: the error being returned is the one worth reporting.
-            let _ = std::fs::remove_file(&new);
-            return written;
-        }
-        (self.version, self.beside) = (version, true);
+        let mut head = Upon { file: &self.file, at: trailer.at }.take(trailer.len);
+        let journal = self.journal.as_mut().expect("a journal to copy it into");
+        let taken = journal.take_base(&mut head);
+        taken.map_err(|e| self.unsaved(e))?;
         step(&self.path);
         Ok(())
     }
@@ -321,7 +369,7 @@ impl CacheStore {
         Ok(places)
     }
 
-    /// The next head's version.
+    /// The next save's version.
     fn next(&self) -> Version {
         Version { save: self.version.save + 1, ..self.version }
     }
@@ -329,11 +377,16 @@ impl CacheStore {
     fn failed(&self, cause: std::io::Error) -> Error {
         Error::file(WRITE_CACHE, &self.path, cause)
     }
+
+    /// The failure of an append to the journal.
+    fn unsaved(&self, failed: Encoding) -> Error {
+        named(failed, WRITE_HEAD, &head_path(&self.path))
+    }
 }
 
 /// Write `cache` to a file of its own at `path`, in place of any there: as a
-/// finished parse leaves it, or with its head beside it. A test's, which holds
-/// no lock.
+/// finished parse leaves it, or with its journal beside it. A test's, which
+/// holds no lock.
 #[cfg(any(test, feature = "test-support"))]
 pub fn write_cache_file(path: &Path, cache: &mut CacheFileRef<'_>, finished: bool) -> Result<()> {
     // A new file rather than the old one begun again, whose windows `cache`
@@ -353,7 +406,30 @@ pub fn write_cache_file(path: &Path, cache: &mut CacheFileRef<'_>, finished: boo
     }
 }
 
-/// Remove the head beside the cache at `path`, if there is one.
+/// Have every save into a journal from here on, in this process, read back and
+/// held to the map it saved, answering how many have been: a test's.
+#[cfg(any(test, feature = "test-support"))]
+pub fn check_saves() -> &'static std::sync::atomic::AtomicUsize {
+    CHECKING.store(true, std::sync::atomic::Ordering::Relaxed);
+    &CHECKED
+}
+
+#[cfg(any(test, feature = "test-support"))]
+static CHECKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(any(test, feature = "test-support"))]
+static CHECKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether `path` names `file`, rather than nothing or another put there since.
+pub(in crate::cache) fn names(path: &Path, file: &File) -> std::io::Result<bool> {
+    let held = file.metadata()?;
+    match std::fs::metadata(path) {
+        Ok(named) => Ok((named.dev(), named.ino()) == (held.dev(), held.ino())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Remove the journal beside the cache at `path`, if there is one.
 fn remove_head(path: &Path) -> Result<()> {
     let at = head_path(path);
     match std::fs::remove_file(&at) {
@@ -377,19 +453,11 @@ fn step(_cache: &Path) {}
 #[cfg(test)]
 use self::tests::step;
 
-/// Why a head was not written whole.
-enum Encoding {
-    Io(std::io::Error),
-    Encoder(EncodeError),
-}
-
-impl Encoding {
-    /// As the failure of what was being `doing` to the file at `path`.
-    fn named(self, doing: &'static str, path: &Path) -> Error {
-        match self {
-            Self::Io(cause) => Error::file(doing, path, cause),
-            Self::Encoder(cause) => Error::cache_encode(cause),
-        }
+/// `failed` as the failure of what was being `doing` to the file at `path`.
+fn named(failed: Encoding, doing: &'static str, path: &Path) -> Error {
+    match failed {
+        Encoding::Io(cause) => Error::file(doing, path, cause),
+        Encoding::Encoder(cause) => Error::cache_encode(cause),
     }
 }
 
@@ -401,60 +469,10 @@ fn encode_head(
     cache: &CacheFileRef<'_>,
 ) -> std::result::Result<u64, Encoding> {
     let mut hashed = Checksummed::new(&mut *to, &version.bytes());
-    bincode::serde::encode_into_std_write(cache, &mut hashed, bincode::config::standard())
-        .map_err(|e| match e {
-            EncodeError::Io { inner, .. } => Encoding::Io(inner),
-            other => Encoding::Encoder(other),
-        })?;
+    encode(&mut hashed, cache)?;
     let (encoded, crc) = hashed.finish();
-    to.write_all(&crc.to_le_bytes()).map_err(Encoding::Io)?;
-    Ok(encoded + 4)
-}
-
-/// `file` from `at` on, written and read in order, its cursor left alone.
-struct Upon<'a> {
-    file: &'a File,
-    at: u64,
-}
-
-impl<'a> Upon<'a> {
-    /// What it reads, ending at `end`.
-    fn upto(self, end: u64) -> std::io::Take<Self> {
-        let len = end - self.at;
-        std::io::Read::take(self, len)
-    }
-}
-
-impl Write for Upon<'_> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let written = self.file.write_at(buf, self.at)?;
-        self.at += written as u64;
-        Ok(written)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl std::io::Read for Upon<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let read = self.file.read_at(buf, self.at)?;
-        self.at += read as u64;
-        Ok(read)
-    }
-}
-
-/// The file a head is written into before it is renamed over `path`: in
-/// `path`'s own directory, so the rename never crosses a filesystem, and named
-/// `<head's file name>.<pid>-<n>.tmp`, unique to this process and this save,
-/// so two saves of one cache, where its filesystem takes no lock, never write
-/// into one file.
-fn beside(path: &Path) -> PathBuf {
-    static SAVES: AtomicU64 = AtomicU64::new(0);
-    let mut name: OsString = path.file_name().map(ToOwned::to_owned).unwrap_or_default();
-    name.push(format!(".{}-{}.tmp", std::process::id(), SAVES.fetch_add(1, Ordering::Relaxed)));
-    path.with_file_name(name)
+    to.write_all(&crc.to_le_bytes())?;
+    Ok(encoded + CRC_LEN)
 }
 
 #[cfg(test)]

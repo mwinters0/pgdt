@@ -1,7 +1,8 @@
 //! The compression index: what a compressed source answers
 //! ([`ByteRangeSource::compression_index`]), what a caller hands back to skip
 //! rebuilding it ([`KnownCompression::Compressed`]), and what a cache persists
-//! between the two (`docs/design/decisions.md`, "D18") — one vocabulary, a
+//! between the two (`docs/design/decisions.md`, "D18"), whole or a tail at a
+//! time (`IndexTail`) — one vocabulary, a
 //! variant per codec layout; and the formats recognition tells apart by their
 //! first bytes.
 //!
@@ -15,6 +16,8 @@ use super::deflate::{BGZF_HEADER_LEN, GZIP_MAGIC, GzipIndex};
 use super::lz4::{Lz4Index, is_lz4, skippable_len};
 use super::xz::{SeekTable, XZ_MAGIC};
 use super::zstd::{ZSTD_HEADER_MAX, ZstdIndex, is_zstd};
+#[cfg(feature = "serde")]
+use super::{deflate, lz4, zstd};
 
 /// Where a compressed file's units sit, in its codec's own layout.
 ///
@@ -200,6 +203,87 @@ impl CompressionIndex {
     }
 }
 
+/// **An index's checkpoints from one on** ([`IndexTail::of`]): what a cache
+/// appends of an index a first pass is still adding to, and puts together again
+/// on a load (`docs/design/decisions.md`, "D318").
+///
+/// Opaque, its form the persisted one of each codec's index.
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct IndexTail(Tail);
+
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+enum Tail {
+    Xz(SeekTable),
+    Gzip(deflate::Parts),
+    Lz4(lz4::Parts),
+    Zstd(zstd::Parts),
+}
+
+#[cfg(feature = "serde")]
+impl IndexTail {
+    /// `index`'s checkpoints from `from` on, with what it states beside them; an
+    /// `.xz` table whole, whatever `from`.
+    pub fn of(index: &CompressionIndex, from: usize) -> IndexTail {
+        IndexTail(match index {
+            CompressionIndex::Xz(table) => Tail::Xz(table.clone()),
+            CompressionIndex::Gzip(index) => Tail::Gzip(deflate::Parts::of(&index.index, from)),
+            CompressionIndex::Lz4(index) => Tail::Lz4(lz4::Parts::of(&index.index, from)),
+            CompressionIndex::Zstd(index) => Tail::Zstd(zstd::Parts::of(&index.index, from)),
+        })
+    }
+
+    /// How many leading checkpoints `one` and `later`, the same index once it
+    /// had grown, state alike: every one `one` held but its last, whose unit had
+    /// not closed. None of an `.xz` table's, which never grows.
+    pub fn shared(one: &CompressionIndex, later: &CompressionIndex) -> usize {
+        fn alike<T: PartialEq>(one: &[T], later: &[T]) -> usize {
+            one.iter().zip(later).take_while(|(one, later)| one == later).count()
+        }
+        match (one, later) {
+            (CompressionIndex::Gzip(one), CompressionIndex::Gzip(later)) => {
+                alike(one.index.checkpoints(), later.index.checkpoints())
+            }
+            (CompressionIndex::Lz4(one), CompressionIndex::Lz4(later)) => {
+                alike(one.index.checkpoints(), later.index.checkpoints())
+            }
+            (CompressionIndex::Zstd(one), CompressionIndex::Zstd(later)) => {
+                alike(one.index.checkpoints(), later.index.checkpoints())
+            }
+            _ => 0,
+        }
+    }
+
+    /// Put `later`, whose first checkpoint is this one's at `from`, over this:
+    /// each checkpoint from there on, and what the index states beside them,
+    /// `later`'s. `false` where the two are not one index's, or `from` is past
+    /// what this holds.
+    pub fn extend(&mut self, from: usize, later: IndexTail) -> bool {
+        match (&mut self.0, later.0) {
+            (Tail::Xz(table), Tail::Xz(later)) => {
+                *table = later;
+                true
+            }
+            (Tail::Gzip(held), Tail::Gzip(later)) => held.extend(from, later),
+            (Tail::Lz4(held), Tail::Lz4(later)) => held.extend(from, later),
+            (Tail::Zstd(held), Tail::Zstd(later)) => held.extend(from, later),
+            _ => false,
+        }
+    }
+
+    /// The index this is every checkpoint of, with no window provider, or `None`
+    /// where it is no index's: damaged, or a tail with nothing ahead of it.
+    pub fn into_index(self) -> Option<CompressionIndex> {
+        Some(match self.0 {
+            Tail::Xz(table) => CompressionIndex::Xz(table),
+            Tail::Gzip(parts) => CompressionIndex::Gzip(parts.index().ok()?),
+            Tail::Lz4(parts) => CompressionIndex::Lz4(parts.index().ok()?),
+            Tail::Zstd(parts) => CompressionIndex::Zstd(parts.index().ok()?),
+        })
+    }
+}
+
 /// A window asked of an `.xz` table.
 fn no_window() -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, "an `.xz` table's units need no window")
@@ -328,3 +412,6 @@ pub(crate) const RECOGNITION_BYTES: usize = {
     let magic = if XZ_MAGIC.len() > GZIP_MAGIC.len() { XZ_MAGIC.len() } else { GZIP_MAGIC.len() };
     if BGZF_HEADER_LEN > magic { BGZF_HEADER_LEN } else { magic }
 };
+
+#[cfg(all(test, feature = "serde"))]
+mod tests;

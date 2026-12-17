@@ -343,10 +343,7 @@ DECODE = (
 
 CACHE = (
     "crates/pgdt-dump/src/cache.rs",
-    "crates/pgdt-dump/src/cache/file.rs",
-    "crates/pgdt-dump/src/cache/identity.rs",
-    "crates/pgdt-dump/src/cache/mode.rs",
-    "crates/pgdt-dump/src/cache/store.rs",
+    "crates/pgdt-dump/src/cache/",
 )
 
 #: The type register, the comparison register its built-in table answers

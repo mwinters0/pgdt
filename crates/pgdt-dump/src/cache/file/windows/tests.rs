@@ -125,7 +125,7 @@ async fn a_gzip_cache_holds_each_window_ahead_of_its_head() {
         );
     }
 
-    // Beside an unfinished file, the head still reads where its windows do not.
+    // Beside an unfinished file, the journal still reads where its windows do not.
     let mut unfinished = CacheFileRef {
         container_kind: file.container_kind,
         streams: StreamIndex::of_file(Some(CompressionIndex::Gzip(index))),

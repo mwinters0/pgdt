@@ -1,15 +1,16 @@
 //! The bytes a cache's two files are laid out in: the header the cache's file
 //! opens with, the trailer it ends with once its head is inside it, and the
-//! prefix of the head's own file beside it while no parse has finished
-//! (`docs/design/decisions.md`, "D114").
+//! prefix of the journal beside it while no parse has finished
+//! (`docs/design/decisions.md`, "D114", "D318").
 //!
 //! - **The cache's file**: the header ([`HEADER_LEN`] bytes), each checkpoint's
 //!   window in its stored form, in the order they were placed, and once
 //!   finished the head and its trailer, which end the file.
-//! - **The head**, wherever it is: the encoded [`CacheFile`](super::CacheFile)
-//!   and a CRC-32 taken over its [`Version`] and it.
-//! - **The head's file**, [`head_path`]: [`HEAD_MAGIC`], the format's version,
-//!   the head's [`Version`], then the head.
+//! - **The head**: the encoded [`CacheFile`](super::CacheFile) and a CRC-32
+//!   taken over its [`Version`] and it.
+//! - **The journal**, at [`head_path`]: [`HEAD_MAGIC`], the format's version,
+//!   the [`Version`] its frames go over, then they
+//!   ([`journal`](super::journal)).
 //!
 //! Every number is little-endian.
 
@@ -29,32 +30,33 @@ use pgdt_model::CACHE_FORMAT_VERSION;
 /// may overwrite and one `--overwrite-unusable-cache` may
 /// ([`CacheMode::with_overwrite_unusable`](crate::cache::CacheMode::with_overwrite_unusable)).
 pub const CACHE_MAGIC: [u8; 8] = *b"pgdtcach";
-/// The bytes a head's own file opens with, then the version as a cache has it.
+/// The bytes a journal opens with, then the version as a cache has it.
 const HEAD_MAGIC: [u8; 8] = *b"pgdthead";
 /// The bytes a finished cache's file ends with.
 const TRAILER_MAGIC: [u8; 8] = *b"pgdtdone";
 
-/// The magic, the format's version, the cache's id and where its head is.
+/// The magic, the format's version, the cache's id and where its map is.
 pub(super) const HEADER_LEN: u64 = 8 + 4 + 8 + 1;
 /// Where in the header its last byte, [`HeadAt`], is.
 const HEAD_AT: u64 = HEADER_LEN - 1;
-/// The magic, the format's version and the head's [`Version`].
+/// The magic, the format's version, and the [`Version`] its frames go over.
 pub(super) const PREFIX_LEN: u64 = 8 + 4 + Version::LEN as u64;
 /// The head's [`Version`], its length, the CRC-32 of both, and the magic.
 pub(super) const TRAILER_LEN: u64 = Version::LEN as u64 + 8 + 4 + 8;
 /// The bytes of the CRC-32 a head ends with.
 pub(super) const CRC_LEN: u64 = 4;
 
-/// The file a cache's head is in while no parse has finished it: the cache's
-/// own name and `.head`.
+/// The file a cache's map is in while no parse has finished it, its journal:
+/// the cache's own name and `.head`.
 pub(in crate::cache) fn head_path(cache: &Path) -> PathBuf {
     let mut name: OsString = cache.file_name().map(ToOwned::to_owned).unwrap_or_default();
     name.push(".head");
     cache.with_file_name(name)
 }
 
-/// Which head of which cache: the id its file was begun with, and how many
-/// saves it had had. Of two heads naming one cache the later is its map.
+/// Which map of which cache: the id its file was begun with, and how many
+/// saves it had had. Of a head inside and a journal beside, the later is the
+/// cache's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::cache) struct Version {
     pub id: u64,
@@ -76,15 +78,13 @@ impl Version {
     }
 }
 
-/// Where the last save put the head: **what tells, of a cache's file with no
-/// head to be found, one no save ever finished into from one that has lost
-/// it**. Written after each move, so it is behind the files where a run was
-/// killed between, and read only where neither holds one.
+/// Where a cache's map was last put: **what tells, of a cache's file with no
+/// map to be found, a finished one cut short from one whose journal is gone**.
+/// Written after each move, so it is behind the files where a run was killed
+/// between, and read only where neither holds one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(super) enum HeadAt {
-    /// No save has finished: the file is no cache yet.
-    Nowhere = 0,
     Beside = 1,
     Inside = 2,
 }
@@ -106,7 +106,6 @@ impl Header {
         }
         let head = match bytes[HEAD_AT as usize] {
             _ if read < bytes.len() => return Ok(Err(Unusable::Unreadable)),
-            0 => HeadAt::Nowhere,
             1 => HeadAt::Beside,
             2 => HeadAt::Inside,
             _ => return Ok(Err(Unusable::Unreadable)),
@@ -123,7 +122,7 @@ impl Header {
         file.write_all_at(&bytes, 0)
     }
 
-    /// Say in `file`'s header that its head is now `at`.
+    /// Say in `file`'s header that its map is now `at`.
     pub(super) fn moved(file: &File, at: HeadAt) -> std::io::Result<()> {
         file.write_all_at(&[at as u8], HEAD_AT)
     }
@@ -173,7 +172,8 @@ impl Trailer {
     }
 }
 
-/// What a head's own file opens with.
+/// What a journal opens with, its frames going over the map `version`, or over
+/// none, its save 0.
 pub(super) fn prefix(version: Version) -> [u8; PREFIX_LEN as usize] {
     let mut bytes = [0; PREFIX_LEN as usize];
     bytes[..12].copy_from_slice(&magic_and_version(HEAD_MAGIC));
@@ -181,7 +181,7 @@ pub(super) fn prefix(version: Version) -> [u8; PREFIX_LEN as usize] {
     bytes
 }
 
-/// The version of the head `file` holds, its own file: `Ok(None)` where it
+/// The version the journal `file`'s frames go over: `Ok(None)` where it
 /// names no cache of this build's, being another build's or cut short, and
 /// [`Unusable::NotAHead`] where pgdt did not write it.
 pub(super) fn read_prefix(file: &File) -> std::io::Result<Result<Option<Version>, Unusable>> {
@@ -229,4 +229,31 @@ fn read_up_to(file: &File, buf: &mut [u8], at: u64) -> std::io::Result<usize> {
         }
     }
     Ok(read)
+}
+
+/// `file` from `at` on, written and read in order, its cursor left alone: the
+/// descriptor is shared with whatever else holds the file open.
+pub(super) struct Upon<'a> {
+    pub file: &'a File,
+    pub at: u64,
+}
+
+impl std::io::Write for Upon<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let written = self.file.write_at(buf, self.at)?;
+        self.at += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl std::io::Read for Upon<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.file.read_at(buf, self.at)?;
+        self.at += read as u64;
+        Ok(read)
+    }
 }

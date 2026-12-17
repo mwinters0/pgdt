@@ -219,6 +219,9 @@ impl std::fmt::Debug for Lz4Index {
 /// as undecodable rather than handed out as an index; a damaged CRC-32 is
 /// refused by its unit's decode.
 #[cfg(feature = "serde")]
+pub(in crate::source::compressed) use persisted::Parts;
+
+#[cfg(feature = "serde")]
 mod persisted {
     use std::num::NonZeroU64;
 
@@ -227,7 +230,7 @@ mod persisted {
     use super::Lz4Index;
 
     #[derive(Serialize, Deserialize)]
-    pub(in crate::source::compressed::lz4) struct Parts {
+    pub(in crate::source::compressed) struct Parts {
         pub(in crate::source::compressed::lz4) spacing: NonZeroU64,
         pub(in crate::source::compressed::lz4) checkpoints: Vec<Point>,
         pub(in crate::source::compressed::lz4) frames: u64,
@@ -297,12 +300,17 @@ mod persisted {
         compressed: u64,
     }
 
-    impl Serialize for Lz4Index {
-        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            let index = &self.index;
+    impl Parts {
+        /// `index`'s checkpoints from `from` on, and what it states beside
+        /// them.
+        pub(in crate::source::compressed) fn of(
+            index: &pgdt_lz4_seek::Index,
+            from: usize,
+        ) -> Parts {
             let checkpoints = index
                 .checkpoints()
                 .iter()
+                .skip(from)
                 .map(|c| {
                     let block = match c.start {
                         pgdt_lz4_seek::Start::Frame => None,
@@ -321,14 +329,26 @@ mod persisted {
                 largest: index.largest_descriptor().map(Stated::from),
                 end,
             }
-            .serialize(serializer)
         }
-    }
 
-    impl<'de> Deserialize<'de> for Lz4Index {
-        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-            let parts = Parts::deserialize(deserializer)?;
-            let checkpoints = parts
+        /// `later`, parts of the same index once it had grown, whose first
+        /// checkpoint is this one's at `from`: each from there on is `later`'s,
+        /// and so is what it states beside them. `false` where `from` is past
+        /// these.
+        pub(in crate::source::compressed) fn extend(&mut self, from: usize, later: Parts) -> bool {
+            if from > self.checkpoints.len() {
+                return false;
+            }
+            let mut checkpoints = std::mem::take(&mut self.checkpoints);
+            checkpoints.truncate(from);
+            checkpoints.extend(later.checkpoints);
+            *self = Parts { checkpoints, ..later };
+            true
+        }
+
+        /// The index these are every part of, or why they are none's.
+        pub(in crate::source::compressed) fn index(self) -> Result<Lz4Index, String> {
+            let checkpoints = self
                 .checkpoints
                 .into_iter()
                 .map(|p| {
@@ -348,19 +368,31 @@ mod persisted {
                     }
                 })
                 .collect();
-            let end = parts
+            let end = self
                 .end
                 .map(|e| pgdt_lz4_seek::End { plaintext: e.plaintext, compressed: e.compressed });
-            let largest = parts.largest.map(pgdt_lz4_seek::Descriptor::from);
+            let largest = self.largest.map(pgdt_lz4_seek::Descriptor::from);
             let index = pgdt_lz4_seek::Index::from_parts(
-                parts.spacing,
+                self.spacing,
                 checkpoints,
-                parts.frames,
+                self.frames,
                 largest,
                 end,
             )
-            .map_err(serde::de::Error::custom)?;
+            .map_err(|e| e.to_string())?;
             Ok(Lz4Index { index, windows: None })
+        }
+    }
+
+    impl Serialize for Lz4Index {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            Parts::of(&self.index, 0).serialize(serializer)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for Lz4Index {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            Parts::deserialize(deserializer)?.index().map_err(serde::de::Error::custom)
         }
     }
 }
