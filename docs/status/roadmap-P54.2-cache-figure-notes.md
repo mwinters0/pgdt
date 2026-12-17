@@ -2,8 +2,8 @@
 
 What the next slices inherit. The figure is `cache-written`
 ([`../design/measurements.md`](../design/measurements.md), "What a cache holds, and what a parse
-writes to make it"), taken before any reader it reads moved, and every later slice's before: a
-sitting of minutes, borrowing nothing (`runs/measure-20261216T091055/`).
+writes to make it"), a sitting of minutes, borrowing nothing. The table there is 54.4's re-take; every
+later slice's before, taken before any reader it reads moved, is `runs/measure-20261216T091055/`.
 
 ## What it says to the slices after
 
@@ -14,12 +14,11 @@ sitting of minutes, borrowing nothing (`runs/measure-20261216T091055/`).
   statistics, which every save copies too. 54.4 and 54.6 leave that copying as it is and 54.7 ends
   it, so over gzip, whose windows are the smaller part, most of the copying stands until then.
 - **54.8's default is likely not 10%.** The spec takes 10% where a default zstd dump's windows, each
-  compressed alone at level 1, are at or under about 8% of the dump, and this file's come to 8.6% by
-  hand (`runs/p54.2-window-sizes/`, the 2 MiB ahead of every 24 MiB of its plaintext, `zstd -1`; no
-  figure, 54.4's windows not existing yet). Arithmetic says the same of any such dump: the windows
-  are a twelfth of the plaintext (D286), 8.3%, so they come under that share of the dump only where
-  2 MiB alone at level 1 packs tighter than the whole does at level 3. The reading after 54.4 settles
-  it, and the maintainer the number.
+  compressed alone at level 1, are at or under about 8% of the dump, and this file's are past it
+  ([54.4's notes](roadmap-P54.4-stored-windows-notes.md), "What it read"). Arithmetic says the same of
+  any such dump: the windows are a twelfth of the plaintext (D286), 8.3%, so they come under that share
+  of the dump only where 2 MiB alone at level 1 packs tighter than the whole does at level 3. The
+  maintainer settles the number.
 
 ## What is there to build on
 

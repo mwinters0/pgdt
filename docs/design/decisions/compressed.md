@@ -123,7 +123,7 @@ running another queued decode while it waits. Reopens: the second decode removed
 
 ### D121 A parallel first pass cuts its file at rapidgzip's chunk, four input chunks
 `Chunking::SHIPPED`'s chunk is four of the input chunks a local gzip decode pulls, rapidgzip's length: at the default
-count the input chunk beats it on no file and is beaten on a level-6 writer's. Every task is charged it twice, as its
+count the input chunk beats it on no file and is beaten on two level-6 writers'. Every task is charged it twice, as its
 chunk and its feed, which the figure, affording every count its memory, does not price. Rejected: the input chunk
 (`gzip-1mib-chunks`), the limit held, which a local task reads in one positioned read. Reopens: a re-take at the default
 count on which the input chunk beats the shipped one on two of the three level-6 writers' files and is beaten on none.

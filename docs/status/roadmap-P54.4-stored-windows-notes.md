@@ -3,18 +3,26 @@
 What the next slices inherit. The decisions are [`../design/decisions.md`](../design/decisions.md), "D114"
 and "D115".
 
-## What remains
+## What it read
 
-**What it costs is read and accepted**: a zstd first pass slower past small, lz4 level, no gzip cell separating
-([2026-12-16](history/2026-12-16.md), "54.4's readings reviewed: the price accepted, `zstd-resident`'s leg repaired").
+The five figures it moved are taken again and in [`../design/measurements.md`](../design/measurements.md):
+`gzip-first-pass`, `frame-first-pass`, `cache-written`, `gzip-resident` and `zstd-resident`.
 
-- **`zstd-resident`**: `cd scripts && uv run measure.py --figure zstd-resident`, the compression's
-  context being billed no term.
-- **Then the five figures folded into the document**, the other four already taken, in the directories that entry
-  names. `cache-written`'s prose says a zstd cache's windows are stored as they are and are 98% of it, which is true
-  of the table it holds until then.
-- **The maintainer's number for 54.8 waits on `cache-written`**: the windows' share of a default zstd dump, 8.6% by
-  hand ([54.2's notes](roadmap-P54.2-cache-figure-notes.md)).
+- **Its price is read between two builds and accepted**: a zstd first pass slower past small, lz4, gzip and a repeat
+  query not ("D114"; [2026-12-16](history/2026-12-16.md), "54.4's readings reviewed: the price accepted,
+  `zstd-resident`'s leg repaired"). The published tables price none of it: each one's last sitting is many commits
+  back.
+- **54.8's number: a default zstd dump's windows are 8.6% of it** (`cache-written`'s per-trace line, 72,273,826 stored
+  bytes), the same as by hand before. That is past the "about 8%" at which P54's spec takes 10%, so the rule gives the
+  next round share above, which the maintainer confirms at 54.8.
+- **A save writes less, and more saves fall due**: over the saves' count, the bytes a trace's saves wrote are about 30%
+  of what they were over the zstd file, 60% over the lz4 one and 70% over gzip's, whose map and statistics, copied as
+  before, are most of them (`runs/measure-20261216T194139/` against `runs/measure-20261216T091055/`).
+- **The compression's context, billed no term, shows in no resident**: every first pass, fresh or resumed, is inside
+  `MEMORY_UNPOOLED_BOUND`, and no leg was killed.
+- **Moves in the resident tables that nothing here attributes**, commits besides this slice's lying between each pair
+  of sittings. The `long` frame's block path holds about a window less at one reader on the shipped build and the same
+  on `system`. gzip's one-job cells hold 3 to 6 MiB more, the BGZF file's, which keeps no window, the most.
 
 ## What is there to build on
 

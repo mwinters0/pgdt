@@ -11,8 +11,7 @@ What the next slices inherit. The decision is [`../design/decisions.md`](../desi
 - **No other reading is owed by this slice.** Two tables price the old rebuild and are red for it, the
   cached one of `per-block-quadratic`, which `preamble-prepass` borrows from, and the `--cache none`
   legs of `rss-attribution`, which borrows from `peak-rss`; so neither may be published alone, and
-  they wait for a sweep. `cache-written` is red too, its reader's files having moved; its sizes are
-  of a cache whose form this slice leaves alone.
+  they wait for a sweep.
 
 ## What is there to build on
 
