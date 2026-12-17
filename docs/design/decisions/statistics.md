@@ -40,8 +40,8 @@ ambiguous there). Code: `statistics::StatisticsRequest`.
 ### D78 Statistics share the cache file, its identity and its `CACHE_FORMAT_VERSION`
 None is believed from a cache sized unlike the live source (D20); the mtime stays advisory (D21), so a same-size rewrite
 prunes against its predecessor's, knowingly. Bounds, order and dictionary are believed only under the declared type and
-`COLLATE` recorded with them, and changing how a kind orders or equates bumps the version. A save streams into its own
-file renamed over the cache, so no encoded copy is held. Rejected: a separable statistics file; its own semantics
+`COLLATE` recorded with them, and changing how a kind orders or equates bumps the version. A save streams its
+encoding to the file, so no encoded copy is held. Rejected: a separable statistics file; its own semantics
 version; the copy charged. Code: `stored::believed_under`, `CacheWriter::save`. Evidence:
 `golden_order_is_pinned_to_the_format_version`.
 

@@ -45,11 +45,12 @@ the compressed file pulled or fetched, the remote object
   beside the adapters the provider a checkpoint's window is read through,
   the form it is stored in, zstd's whatever the codec and the one module
   outside zstd's adapter naming a zstd crate, and the store a first pass
-  appends those it places to, and the first pass's codec-neutral shell, the source a
+  appends those it places to — a file with one owner of its end, which a
+  cache's windows are read back from too — and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
   over a trait each codec's pass implements, with the one download a fetched
-  file's frontier and tasks read, and its stored windows, in a file in the
-  directory `open`'s caller names, read back beside a resumed index's.
+  file's frontier and tasks read, and where it keeps its windows, the file
+  `open`'s caller offers or one of its own, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
   behind them. Beside them are a directory archive's source, finding its files
   and the files its listings of large objects name, and reading `toc.dat`
@@ -443,9 +444,12 @@ root; the file around it is pgdt-dump's.
 - **pgdt-dump** — `cache/`: the file's envelope, its checksums and the
   source's identity, the compression index in it pgdt-io's; the loader re-derives the map's diagnostics with
   the map's own functions, so the cache sits beside the parsers (D68); its part is opening a source through its cache too, which
-  needs the source and the persisted map, both at or below it, and a gzip, lz4 or zstd cache's window section, read through the
-  provider trait io defines, so io names nothing of the cache (D114). Who may write the file is settled here too,
-  beside what opens and saves it, by the kernel's lock on it (D317).
+  needs the source and the persisted map, both at or below it, and the two files a cache is while
+  no parse has finished it and the one it is after: their layout, the reading
+  of the pair, the store a run writes through, and each compressed stream's
+  index beside where its windows are, read and kept through the traits io
+  defines, so io names nothing of the cache (D114, D115). Who may write them is settled here too,
+  beside what opens and saves them, by the kernel's lock on one (D317).
 - **pgdt-query** — `dump.rs`, `dump/descendants.rs`: the complete dump an
   embedder reads tables through, the tables it lists, a table named by a
   selector, the blocks a read of it reads — its descendants' included, or

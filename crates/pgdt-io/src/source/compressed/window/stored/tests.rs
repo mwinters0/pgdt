@@ -21,13 +21,12 @@ fn noise(len: usize) -> Vec<u8> {
 /// **A window reads back from its stored form whole, whatever its bytes**: a
 /// deflate member's, an lz4 frame's and a level-3 zstd frame's length, of
 /// text, stored in a fraction of it, and of bytes that do not compress, in
-/// little more than its own; the length answered is the bytes written.
+/// little more than its own.
 #[test]
 fn a_window_reads_back_from_its_stored_form() {
     for len in [1, 32 << 10, 64 << 10, (2 << 20) + 3000] {
         for (what, window) in [("text", text(len)), ("noise", noise(len))] {
             let stored = held(&window).unwrap();
-            assert_eq!(write(&window, std::io::sink()).unwrap(), stored.len() as u64);
             let mut back = vec![0u8; len];
             read(&stored, &mut back).unwrap();
             assert!(back == window, "{what}, {len} bytes");

@@ -22,8 +22,8 @@ use pgdt_core::{Error, Result};
 use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_dump::{ReadOptions, ScanOptions, preamble_only};
 use pgdt_fixtures::{
-    EntryMethod, OpenUntilEnd, archive_fixture, arranged, recompressed_archive, tar_fixture,
-    unplaced_archive,
+    EntryMethod, OpenUntilEnd, archive_fixture, arranged, recompressed_archive, remove_cache,
+    tar_fixture, unplaced_archive,
 };
 use pgdt_io::{ByteRangeSource, Extent, LocalFileSource, Origin};
 use pgdt_mapping::map_file;
@@ -259,7 +259,7 @@ async fn an_archive_over_an_open_extent_parses_as_the_plain_file_does() {
         let expected_cache = loaded(&dump).await;
         refused += usize::from(expected.is_err());
         for jobs in [1, 4] {
-            std::fs::remove_file(cache::colocated_path(&dump)).unwrap();
+            remove_cache(&cache::colocated_path(&dump));
             let label = format!("{} at {jobs} job(s)", dump.display());
             let read = parsed(&dump, OpenUntilEnd::over(&dump), jobs, ReadOptions::default()).await;
             assert_eq!(refusal(&read), refusal(&expected), "{label}");

@@ -10,7 +10,8 @@ use pgdt_core::{ArchiveRefusal, Error, Unusable};
 use pgdt_dump::cache::{CacheMode, Held, Opened, StrictIdentity, colocated_path};
 use pgdt_dump::check_tiling;
 use pgdt_fixtures::{
-    archive_fixture, directory_fixture, extracted_tar, fixtures_root, sandboxed_directory,
+    archive_fixture, directory_fixture, extracted_tar, fixtures_root, remove_cache,
+    sandboxed_directory,
 };
 use pgdt_io::{EntryCodec, Origin};
 use pgdt_model::{ArchiveEntry, ArchiveMethod, DiagnosticKind, DumpIndex, EntryData};
@@ -45,7 +46,7 @@ async fn refused(path: &Path) -> ArchiveRefusal {
 async fn saved(path: &Path) -> DumpIndex {
     let opened = opened(path).await.unwrap();
     let index = opened.contents.unwrap().index;
-    opened.writer.save(&opened.watch, opened.source.as_ref(), &index).await.unwrap();
+    opened.writer.finish(&opened.watch, opened.source.as_ref(), &index).await.unwrap();
     index
 }
 
@@ -383,7 +384,7 @@ async fn a_file_and_a_directory_are_not_each_other() {
     std::fs::rename(&path, &away).unwrap();
     std::fs::copy(archive_fixture(16, "edge_cases", "custom").0, &path).unwrap();
     assert!(matches!(opened(&path).await, Err(Error::CacheUnusable { .. })));
-    std::fs::remove_file(colocated_path(&path)).unwrap();
+    remove_cache(&colocated_path(&path));
     saved(&path).await;
     std::fs::remove_file(&path).unwrap();
     std::fs::rename(&away, &path).unwrap();

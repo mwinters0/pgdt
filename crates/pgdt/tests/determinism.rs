@@ -2,8 +2,8 @@
 //! keeps.**
 //! `--jobs` decides how a dump is read and never what the scan records, so a
 //! partitioned `pgdt parse` and a serial one write the same `.pgdt` — byte
-//! for byte, over every fixture in the tree
-//! (`docs/design/decisions.md`, "D52").
+//! for byte but for which cache and which save it is ([`held`]), over every
+//! fixture in the tree (`docs/design/decisions.md`, "D52").
 //!
 //! **Bytes, not a decoded index.** `crates/pgdt-query/tests/map_file.rs` already
 //! compares the in-memory `DumpIndex` a parallel mapping pass builds against an
@@ -83,8 +83,20 @@ use common::{
     zstd_seekable,
 };
 
-/// `pgdt parse` under `extra`, writing its cache to `out`, and the bytes it
-/// wrote.
+/// A finished cache's `bytes` but for what no two runs share: the id its header
+/// begins it with, the CRC-32 its head ends with, taken over that id too, and
+/// its trailer, which counts its saves
+/// (`crates/pgdt-dump/src/cache/file/layout.rs`). What is left is the header,
+/// every window, and the head's encoding, where each window is among it.
+fn held(mut bytes: Vec<u8>) -> Vec<u8> {
+    assert!(bytes.ends_with(b"pgdtdone"), "a finished cache");
+    bytes.truncate(bytes.len() - 36 - 4);
+    bytes.drain(12..20);
+    bytes
+}
+
+/// `pgdt parse` under `extra`, writing its cache to `out`, and what it
+/// holds ([`held`]).
 ///
 /// The dump is read where it lies rather than copied: the cache records the
 /// source's stored size and mtime, so every leg of a comparison has to be
@@ -136,7 +148,7 @@ fn parse_said(dump: &Path, out: &Path, statistics: &[&str], extra: &[&str]) -> (
     );
     let bytes = std::fs::read(out).expect("parse writes a cache at the path it was given");
     assert!(!bytes.is_empty(), "{}: {extra:?} wrote an empty cache", dump.display());
-    (bytes, stderr_of(&output))
+    (held(bytes), stderr_of(&output))
 }
 
 /// [`cache_of`] over a zstd or lz4 frame, its first pass held serial: the
@@ -352,16 +364,18 @@ const STARVED_BUDGET: u64 = 1 << 20;
 /// **`dump` mapped by the library at eight readers on [`STARVED_BUDGET`]**,
 /// below what one reader of its blocks holds, so each block is read in pieces
 /// through one live decode, writing its cache to `out` at the metadata level,
-/// and the bytes it wrote. Through the library, at a budget stated outright:
+/// and what it holds ([`held`]). Through the library, at a budget stated outright:
 /// in `pgdt` the allowances that decline blocks this small without refusing
 /// their decode are a sliver past the refusal (`docs/design/decisions.md`,
 /// "D288").
 async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
-    let Recognized::Source(source) =
-        pgdt_io::open(&Origin::local(dump), KnownCompression::Unknown, &std::env::temp_dir())
-            .await
-            .unwrap()
-    else {
+    let Recognized::Source(source) = pgdt_io::open(
+        &Origin::local(dump),
+        KnownCompression::Unknown,
+        &pgdt_io::WindowStore::default(),
+    )
+    .await
+    .unwrap() else {
         unreachable!("claiming nothing is never a mismatch");
     };
     source.hint_read_size(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
@@ -378,7 +392,7 @@ async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
     .await
     .unwrap();
     assert!(run.interrupted.is_none(), "{}: the starved pass ran to the end", dump.display());
-    std::fs::read(out).expect("map_file saves its cache at the path it was given")
+    held(std::fs::read(out).expect("map_file saves its cache at the path it was given"))
 }
 
 /// **A compressed dump writes one cache at every stated parallelism**, byte
@@ -535,7 +549,9 @@ impl ByteRangeSource for StopAfter {
 async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionIndex {
     let origin = Origin::local(dump);
     let Recognized::Source(source) =
-        pgdt_io::open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await.unwrap()
+        pgdt_io::open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default())
+            .await
+            .unwrap()
     else {
         unreachable!("claiming nothing is never a mismatch");
     };

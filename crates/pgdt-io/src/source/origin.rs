@@ -14,7 +14,7 @@ use pgdt_core::{Error, Result};
 use super::ByteRangeSource;
 use super::compressed::{
     CompressedFileSource, CompressionIndex, Feed, Format, FrameHead, GzipFirstPass, Lz4FirstPass,
-    RECOGNITION_BYTES, Skippable, ZstdFirstPass, index_refused, is_bgzf,
+    RECOGNITION_BYTES, Skippable, WindowStore, ZstdFirstPass, index_refused, is_bgzf,
 };
 use super::directory::DirectorySource;
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
@@ -388,17 +388,21 @@ pub enum Recognized {
 /// it has. Every argument and every answer is the same whichever it dispatches
 /// to, both acting on one verdict over the probe's first bytes.
 ///
-/// **`spill` is the directory a gzip, lz4 or zstd file's first pass writes the
-/// windows it places to**, in a file of its own with no name, made at the first window
-/// holding any bytes and refused naming `spill` where it cannot be: the caller's to choose,
-/// since this crate names no cache — `pgdt_dump`'s open names the enabled
-/// cache's directory, or else the OS temp directory
+/// **`store` is where a gzip, lz4 or zstd file's first pass keeps the windows
+/// it places** ([`WindowStore`]), asked at the first window holding any bytes:
+/// the caller's to choose, since this crate names no cache — `pgdt_dump`'s
+/// open hands over the enabled cache's own file, and a file with no name in
+/// its directory, or else in the OS temp directory, where that takes none
 /// (`docs/design/decisions.md`, "D115"). Nothing else reads it.
-pub async fn open(origin: &Origin, known: KnownCompression, spill: &Path) -> Result<Recognized> {
+pub async fn open(
+    origin: &Origin,
+    known: KnownCompression,
+    store: &WindowStore,
+) -> Result<Recognized> {
     match &origin.location {
-        Location::LocalFile(_) => open_local(origin, known, spill).await,
+        Location::LocalFile(_) => open_local(origin, known, store).await,
         #[cfg(feature = "http")]
-        Location::Remote(_) => open_remote(origin, known, spill).await,
+        Location::Remote(_) => open_remote(origin, known, store).await,
     }
 }
 
@@ -438,7 +442,7 @@ pub async fn open(origin: &Origin, known: KnownCompression, spill: &Path) -> Res
 pub(crate) async fn open_local(
     origin: &Origin,
     known: KnownCompression,
-    spill: &Path,
+    store: &WindowStore,
 ) -> Result<Recognized> {
     // The kind is settled before the probe, so an origin this cannot open is
     // refused without a round trip being spent on it. The match has a second
@@ -474,7 +478,7 @@ pub(crate) async fn open_local(
                 Feed::file(path)?,
                 probe.stored_size(),
                 index,
-                spill,
+                store,
             ))
         }
         Verdict::Known(CompressionIndex::Lz4(index)) if !index.is_complete() => {
@@ -483,7 +487,7 @@ pub(crate) async fn open_local(
                 Feed::file(path)?,
                 probe.stored_size(),
                 index,
-                spill,
+                store,
             ))
         }
         Verdict::Known(CompressionIndex::Zstd(index)) if !index.is_complete() => {
@@ -494,7 +498,7 @@ pub(crate) async fn open_local(
                 index,
                 probe.frame_head(),
                 None,
-                spill,
+                store,
             ))
         }
         // The saving: an index from a previous build over this file, validated
@@ -515,7 +519,7 @@ pub(crate) async fn open_local(
                 origin.to_string(),
                 Feed::file(path)?,
                 probe.stored_size(),
-                spill,
+                store,
             )?)))
         }
         Verdict::Unknown(Format::Xz) => {
@@ -527,7 +531,7 @@ pub(crate) async fn open_local(
             origin.to_string(),
             Feed::file(path)?,
             probe.stored_size(),
-            spill,
+            store,
         )))),
         // A seekable-format zstd file's index is read off its seek table, as
         // BGZF's is walked; any other's — one whose table does not hold
@@ -544,7 +548,7 @@ pub(crate) async fn open_local(
                 probe.stored_size(),
                 probe.frame_head(),
                 None,
-                spill,
+                store,
             )?)))
         }
         Verdict::Mismatch => Ok(Recognized::Mismatch),

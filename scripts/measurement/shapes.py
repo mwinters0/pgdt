@@ -701,19 +701,25 @@ def builder(command: str) -> str:
     return f"{command}{BUILDER_END}"
 
 
-#: The wait for a builder backgrounded as `$p` to place a first pass's window:
-#: until a file in the cache's directory with no name, open in it, holds
-#: bytes — the spill file a first pass makes at its first window holding any
-#: (`window/store.rs`, `WindowStore`), which only a checkpoint past a frame's
-#: start carries; a resumed pass's holds its own windows alone, those it
-#: resumed over staying the cache's. It ends too where the builder has exited, `kill -0`
-#: answering a zombie, so its state is read instead.
-SPILLED = (
+#: How many bytes the cache a stopped builder writes held before it began, `$b`,
+#: or its header's 21 where it held fewer: an unfinished cache's file is its
+#: header and its windows, its map being beside it
+#: (`crates/pgdt-dump/src/cache/file/layout.rs`), and the header may be written
+#: by a save ahead of any window.
+BEFORE = (
+    "b=$(stat -c %s /tmp/x.pgdt 2>/dev/null || echo 0); [ $b -gt 21 ] || b=21; "
+)
+
+#: The wait for a builder backgrounded as `$p` to place a first pass's window,
+#: one only a checkpoint past a frame's start carries: until the cache's file
+#: holds more than it did (`BEFORE`), a pass appending each there as it places
+#: it and a resumed one's going past those it resumed over. It ends too where
+#: the builder has exited, `kill -0` answering a zombie, so its state is read
+#: instead.
+PLACED = (
     "alive() { local s; read -r _ _ s _ < /proc/$p/stat 2>/dev/null && [ \"$s\" != Z ]; }; "
-    "spilled() { local f; for f in /proc/$p/fd/*; do "
-    "case \"$(readlink \"$f\" 2>/dev/null)\" in '/tmp/'*' (deleted)') [ -s \"$f\" ] && return 0;; esac; "
-    "done; return 1; }; "
-    "while alive && ! spilled; do sleep 0.05; done; "
+    "placed() { [ $(stat -c %s /tmp/x.pgdt 2>/dev/null || echo 0) -gt $b ]; }; "
+    "while alive && ! placed; do sleep 0.05; done; "
 )
 
 #: What ends a stopped builder's group, and so is its status: the builder sent
@@ -730,9 +736,10 @@ STOPPED_GATE = (
 
 def stopped_builder(command: str) -> str:
     """`command` as an untimed builder stopped once its first pass has placed
-    a window (`SPILLED`, `STOPPED_GATE`): one `{ …; }` group, whose status is
-    the gate's, ended as `builder` ends one."""
-    return builder(f"{{ {command} >/dev/null & p=$!; {SPILLED}{STOPPED_GATE}; }}")
+    a window (`PLACED`, `STOPPED_GATE`): one `{ …; }` group, whose status is
+    the gate's, ended as `builder` ends one. `command` writes
+    `/tmp/x.pgdt`."""
+    return builder(f"{{ {BEFORE}{command} >/dev/null & p=$!; {PLACED}{STOPPED_GATE}; }}")
 
 
 def split_builder(script: str) -> tuple[str, str]:

@@ -3721,7 +3721,7 @@ Per-rep readings (s):
 
 Apparatus over every run in this table: CPU stall ≤0.19%, I/O stall ≤4.56%, machine ≤6% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤71°C.
 
-**Only the window section moves with the spacing, among gzip's own costs.** It
+**Only its windows move with the spacing, among gzip's own costs.** It
 is 32 KiB a checkpoint, so it halves with each doubling — 12.72% of the `.gz`
 at 1 MiB, 0.39% at 32 MiB — and between two rows it is arithmetic, not a
 reading.
@@ -3754,7 +3754,7 @@ both ends would name.
 results appears — the first pass does not move by more than its spread; no
 row resolves a resume's fixed cost, so none shows it varying; and its bound
 times the unit count is small beside the unit decodes even at 1 MiB. Within
-xz's block sizes a spacing costs gzip its window section and its index's
+xz's block sizes a spacing costs gzip its windows and its index's
 entries, and what sets the shipped one is what a unit's size shares with xz
 ([`decisions.md`](decisions.md), "D113").
 
@@ -6868,9 +6868,10 @@ the time, 1.8× and then 1.9×. Rebuilt, it took five times and then nearly seve
 times as long a doubling: 0.490 s, 2.43 s and 16.34 s over the same block counts
 at `3a34f062`.
 
-Save counts come from `strace -f -e trace=open,openat` filtered to the cache
-path (a save opens once, the file it writes beside the cache and renames over
-it, whose path begins with the cache's; the first open is the load's miss).
+Save counts come from `strace -f -e trace=open,openat` filtered to the files a
+save writes beside the cache and renames, one a save, each named for the cache
+and ending `.tmp`; a parse's last save is inside the cache's own file and opens
+none.
 **Trace both calls**, not `openat` alone: glibc uses `openat` and musl uses
 `open`, so tracing one of them silently reports zero saves against the other
 libc. The counting stage is untimed, so `strace`'s overhead reaches no figure,

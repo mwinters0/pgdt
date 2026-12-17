@@ -8,18 +8,18 @@ use std::io::Write;
 /// the pass placing a window waiting for it.
 const LEVEL: i32 = 1;
 
-/// Write `window`'s stored form to `to`, answering how many bytes it came to.
+/// Write `window`'s stored form to `to`.
 ///
 /// **Compressed as it is written**, so what this holds beside `window` is
 /// libzstd's context at [`LEVEL`], whose own window is 512 KiB at most however
 /// long `window` is (`a_stored_window_s_frame_declares_a_bounded_one`), and
 /// never a second buffer of the window's: a first pass places a window with its
 /// decodes live, and nothing bills this.
-pub(super) fn write(window: &[u8], to: impl Write) -> std::io::Result<u64> {
-    let mut encoder = zstd::stream::write::Encoder::new(Counted { to, written: 0 }, LEVEL)?;
+pub(super) fn write(window: &[u8], to: impl Write) -> std::io::Result<()> {
+    let mut encoder = zstd::stream::write::Encoder::new(to, LEVEL)?;
     encoder.set_pledged_src_size(Some(window.len() as u64))?;
     encoder.write_all(window)?;
-    Ok(encoder.finish()?.written)
+    encoder.finish().map(drop)
 }
 
 /// `window`'s stored form, held: a window its provider keeps in memory.
@@ -43,24 +43,6 @@ pub(super) fn read(stored: &[u8], out: &mut [u8]) -> std::io::Result<()> {
         )));
     }
     Ok(())
-}
-
-/// A writer counting the bytes `to` took.
-struct Counted<W> {
-    to: W,
-    written: u64,
-}
-
-impl<W: Write> Write for Counted<W> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let written = self.to.write(buf)?;
-        self.written += written as u64;
-        Ok(written)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.to.flush()
-    }
 }
 
 #[cfg(test)]

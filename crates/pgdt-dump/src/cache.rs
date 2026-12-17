@@ -15,6 +15,11 @@
 //! silently degrading every future run of the same command back to a full
 //! scan.
 //!
+//! **A cache is two files until a parse finishes, and one after**: the file at
+//! its path, which holds each checkpoint's window, written once, and beside it
+//! the head, the map and the rest, until a run's last save writes that inside
+//! ([`CacheWriter::finish`]; `docs/design/decisions.md`, "D114").
+//!
 //! **One run writes a cache at a time**, by the kernel's lock on its file
 //! ([`CacheWriter`]; `docs/design/decisions.md`, "D317"): another is refused,
 //! or goes on and saves nothing.

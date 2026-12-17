@@ -891,6 +891,10 @@ pub enum Unusable {
     /// The cache header's magic, over a rest this build cannot read as a
     /// cache whole — a file cut short or damaged.
     Unreadable,
+    /// The cache's file and the file beside it holding its map, `<cache>.head`,
+    /// which it has while no parse has finished it, are not one cache's: either
+    /// is gone, or the one beside was written with another.
+    Unpaired,
     /// Another build's cache: `found` is the format version its header
     /// states, where this build reads `pgdt_model::CACHE_FORMAT_VERSION`; nothing
     /// migrates (`docs/design/roadmap.md`, "Pre-1.0").
@@ -987,6 +991,14 @@ fn cache_unusable(path: &Path, unusable: &Unusable) -> String {
             );
         }
         Unusable::Unreadable => format!("the cache at {path} is cut short or damaged"),
+        // Its own ways out: removing one of the two leaves the other refused.
+        Unusable::Unpaired => {
+            return format!(
+                "the cache at {path} is one of two files until a parse finishes it, its map being \
+                 at {path}.head, and one of the two is missing or was written with another cache — \
+                 remove both, name a different cache path, or have a scan replace them"
+            );
+        }
         Unusable::UnsupportedVersion { found } => {
             format!(
                 "the cache at {path} was written by a different pgdt build (cache format {found})"

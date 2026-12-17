@@ -2,7 +2,7 @@
 
 What the next slices inherit. The figure is `cache-written`
 ([`../design/measurements.md`](../design/measurements.md), "What a cache holds, and what a parse
-writes to make it"), a sitting of minutes, borrowing nothing. The table there is 54.4's re-take; every
+writes to make it"), a sitting of minutes, borrowing nothing. The table there is 54.4's re-take, its columns and prose that layout's; every
 later slice's before, taken before any reader it reads moved, is `runs/measure-20261216T091055/`.
 
 ## What it says to the slices after
@@ -23,13 +23,12 @@ later slice's before, taken before any reader it reads moved, is `runs/measure-2
 ## What is there to build on
 
 - **The bytes are a trace's, not a counter's**: one parse under `strace`, every write to a file
-  in the cache's directory summed, the spill apart from the saves. Untimed, three times a file,
+  in the cache's directory summed, the cache's own apart from what saves write beside it. Untimed, three times a file,
   since a save falls due by the clock, so what the saves copy moves between runs.
 - **The trace refuses what it cannot account for** (`parse_trace`): a write beside the cache to a
   file no save renamed, a `copy_file_range`, `sendfile` or `splice` that moved a byte, and a cache
-  whose size no save wrote. So **54.4 needs nothing of it, its cache still written whole, and 54.6
-  and 54.7 must teach it the store and the journal**, each a file no save renames; it fails until
-  they do rather than publish a sum short of one.
+  a byte of which was written twice. So **54.7 must teach it the journal**, a file no save renames; it
+  fails until then rather than publish a sum short of one.
 - **The inputs are `split`, `control`'s rows in 32 tables**, the first holding half. A parse saves as
   a block closes, so over `control`'s one block no save falls before the last row and the copies a
   save makes partway never show.

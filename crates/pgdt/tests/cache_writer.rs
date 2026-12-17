@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use common::oracle::Oracle;
 use common::{
-    fixture, pgdt, run, run_in, run_ok, run_ok_in, sandboxed_edge_cases, stderr_of, stdout_of,
+    archive_fixture, fixture, pgdt, remove_cache, run, run_in, run_ok, run_ok_in,
+    sandboxed_edge_cases, stderr_of, stdout_of,
 };
 
 /// What every run going on without its saves says, whichever way the cache is
@@ -103,13 +104,15 @@ fn a_held_cache_is_read_by_all_and_written_by_none() {
     };
 
     run_ok(&preamble);
-    let partial = std::fs::read(&cache).unwrap();
+    let head = dir.path().join("edge_cases.sql.pgdt.head");
+    let partial = || (std::fs::read(&cache).unwrap(), std::fs::read(&head).unwrap());
+    let before = partial();
     let lock = held(&cache);
     let mapped = reading(&query, 1);
-    assert_eq!(std::fs::read(&cache).unwrap(), partial, "the query saved nothing");
+    assert_eq!(partial(), before, "the query saved nothing");
     drop(lock);
     assert_eq!(reading(&query, 0), mapped);
-    assert_ne!(std::fs::read(&cache).unwrap(), partial, "and saves once it may");
+    assert_ne!(partial(), before, "and saves once it may");
 
     run_ok(&parse);
     let whole = std::fs::read(&cache).unwrap();
@@ -126,4 +129,51 @@ fn a_held_cache_is_read_by_all_and_written_by_none() {
         assert!(said.contains(cache.to_str().unwrap()), "{args:?}: {said}");
     }
     assert_eq!(std::fs::read(&cache).unwrap(), whole);
+}
+
+/// **A cache is two files until a `parse` finishes, and one from then on**: a
+/// header block alone, and a cold `query` stopping at its table, each leave the
+/// map beside the cache's file, and a `parse` over what they left takes it in,
+/// as one that finds more to gather over a finished cache does again. So is an
+/// archive only queried, its map whole from its open. One of the two alone is
+/// refused, naming both, and left as it is.
+#[test]
+fn a_cache_is_two_files_until_a_parse_finishes() {
+    let (dir, dump) = sandboxed_edge_cases();
+    let archive = dir.path().join("archive.dump");
+    std::fs::copy(archive_fixture(16, "edge_cases", "custom").0, &archive).unwrap();
+    for dump in [&dump, &archive] {
+        let beside = |suffix: &str| {
+            let name = dump.file_name().unwrap().to_str().unwrap();
+            dir.path().join(format!("{name}{suffix}"))
+        };
+        let (cache, head) = (beside(".pgdt"), beside(".pgdt.head"));
+        let files = || (cache.exists(), head.exists());
+        let dump = dump.to_str().unwrap();
+        let parse = ["parse", "--source", dump, "--statistics-level", "metadata"];
+        for (args, left) in [
+            (&["parse", "--source", dump, "--preamble-only"][..], (true, true)),
+            (&["query", "--source", dump, "--table", "public.widgets"], (true, true)),
+            (&parse, (true, false)),
+            (&["parse", "--source", dump], (true, false)),
+        ] {
+            run_ok(args);
+            assert_eq!(files(), left, "{args:?}");
+            run_ok(&["info", "--cache", cache.to_str().unwrap()]);
+        }
+
+        remove_cache(&cache);
+        run_ok(&["query", "--source", dump, "--table", "public.widgets"]);
+        assert_eq!(files(), (true, true), "a query alone");
+        std::fs::remove_file(&cache).unwrap();
+        for args in [&parse[..3], &["info", "--source", dump]] {
+            let refused = run(args);
+            let said = stderr_of(&refused);
+            assert!(!refused.status.success(), "{args:?}: {said}");
+            assert!(said.contains(head.to_str().unwrap()), "{args:?}: {said}");
+            assert_eq!(files(), (false, true), "{args:?}: left as it is");
+        }
+        run_ok(&["parse", "--source", dump, "--overwrite-unusable-cache"]);
+        assert_eq!(files(), (true, false));
+    }
 }

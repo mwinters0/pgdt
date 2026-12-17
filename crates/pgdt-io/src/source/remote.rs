@@ -6,7 +6,6 @@
 //! Everything here is behind the `http` feature.
 
 use std::future::Future;
-use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,7 +20,7 @@ use pgdt_core::{Error, Result};
 
 use super::compressed::{
     CompressionIndex, Feed, FetchedCompressedSource, Format, GzipFirstPass, Lz4FirstPass,
-    Skippable, ZstdFirstPass, fetch_zstd_table, walk_seek_table,
+    Skippable, WindowStore, ZstdFirstPass, fetch_zstd_table, walk_seek_table,
 };
 use super::origin::{
     KnownCompression, Location, ORIGIN_LEADING_BYTES, Origin, OriginProbe, Recognized, Verdict,
@@ -508,7 +507,7 @@ impl ByteRangeSource for RemoteSource {
 pub(crate) async fn open_remote(
     origin: &Origin,
     known: KnownCompression,
-    spill: &Path,
+    store: &WindowStore,
 ) -> Result<Recognized> {
     let Location::Remote(object) = &origin.location else {
         return Err(Error::SourceNotReadable {
@@ -528,7 +527,7 @@ pub(crate) async fn open_remote(
                 Feed::Fetched(fetched()),
                 probe.stored_size(),
                 index,
-                spill,
+                store,
             ))
         }
         Verdict::Known(CompressionIndex::Lz4(index)) if !index.is_complete() => {
@@ -537,7 +536,7 @@ pub(crate) async fn open_remote(
                 Feed::Fetched(fetched()),
                 probe.stored_size(),
                 index,
-                spill,
+                store,
             ))
         }
         // A zstd pass is held to the object's seek table where one lists
@@ -553,7 +552,7 @@ pub(crate) async fn open_remote(
                 index,
                 probe.frame_head(),
                 table.as_ref(),
-                spill,
+                store,
             ))
         }
         // The saving, and the reason the cold walk below is worth announcing
@@ -589,7 +588,7 @@ pub(crate) async fn open_remote(
             origin.to_string(),
             Feed::Fetched(fetched()),
             probe.stored_size(),
-            spill,
+            store,
         )?))),
         // An lz4 file's index is its first full pass's by-product too, read
         // serially off one download of the object.
@@ -597,7 +596,7 @@ pub(crate) async fn open_remote(
             origin.to_string(),
             Feed::Fetched(fetched()),
             probe.stored_size(),
-            spill,
+            store,
         )))),
         // And a zstd file's, spaced and charged by the first frame's header
         // the probe read, and held to its seek table where one lists
@@ -614,7 +613,7 @@ pub(crate) async fn open_remote(
                 probe.stored_size(),
                 probe.frame_head(),
                 table.as_ref(),
-                spill,
+                store,
             )?)))
         }
         Verdict::Mismatch => Ok(Recognized::Mismatch),

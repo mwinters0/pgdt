@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 import unittest.mock
@@ -21,21 +22,29 @@ from measurement.figures import declaration
 from measurement.figures import register
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
-#: One parse's trace as `strace` 6.13 writes it: a first save ahead of any
-#: window, two windows spilled, then a save of both.
+#: One parse's trace as `strace` 6.13 writes it: the cache begun and a first
+#: save beside it ahead of any window, two windows, a save after them, and the
+#: last save, inside.
 TRACE = """\
 write(2<pipe:[305]>, ""..., 181)   = 181
-write(10</tmp/x.pgdt.11-0.tmp>, ""..., 40) = 40
-rename("/tmp/x.pgdt.11-0.tmp", "/tmp/x.pgdt") = 0
+ftruncate(9</tmp/x.pgdt>, 0)       = 0
+pwrite64(9</tmp/x.pgdt>, ""..., 21, 0) = 21
+write(10</tmp/x.pgdt.head.11-0.tmp>, ""..., 40) = 40
+rename("/tmp/x.pgdt.head.11-0.tmp", "/tmp/x.pgdt.head") = 0
+pwrite64(9</tmp/x.pgdt>, ""..., 1, 20) = 1
 +++ exited with 0 +++
 write(4<anon_inode:[eventfd]>, ""..., 8) = 8
-pwrite64(10</tmp/#90856872>(deleted), ""..., 1000, 0) = 1000
-pwrite64(10</tmp/#90856872>(deleted), ""..., 1000, 1000) = 500
-pwrite64(10</tmp/#90856872>(deleted), ""..., 500, 1500) = -1 EINTR (Interrupted system call)
-pwrite64(10</tmp/#90856872>(deleted), ""..., 500, 1500) = 500
-write(11</tmp/x.pgdt.11-1.tmp>, ""..., 60) = 60
-writev(11</tmp/x.pgdt.11-1.tmp>, [...], 2) = 2000
-renameat2(AT_FDCWD</tmp>, "/tmp/x.pgdt.11-1.tmp", AT_FDCWD</tmp>, "/tmp/x.pgdt", 0) = 0
+pwrite64(10</tmp/x.pgdt>, ""..., 1000, 21) = 1000
+pwrite64(10</tmp/x.pgdt>, ""..., 1000, 1021) = 500
+pwrite64(10</tmp/x.pgdt>, ""..., 500, 1521) = -1 EINTR (Interrupted system call)
+pwrite64(10</tmp/x.pgdt>, ""..., 500, 1521) = 500
+write(11</tmp/x.pgdt.head.11-1.tmp>, ""..., 60) = 60
+writev(11</tmp/x.pgdt.head.11-1.tmp>, [...], 2) = 20
+renameat2(AT_FDCWD</tmp>, "/tmp/x.pgdt.head.11-1.tmp", AT_FDCWD</tmp>, "/tmp/x.pgdt.head", 0) = 0
+pwrite64(9</tmp/x.pgdt>, ""..., 1, 20) = 1
+ftruncate(9</tmp/x.pgdt>, 2021)    = 0
+pwrite64(9</tmp/x.pgdt>, ""..., 90, 2021) = 90
+pwrite64(9</tmp/x.pgdt>, ""..., 1, 20) = 1
 +++ exited with 0 +++
 """
 
@@ -44,27 +53,39 @@ class Trace(unittest.TestCase):
     """Every byte written in the cache's directory, and the refusals that keep
     the sum whole."""
 
-    def test_windows_and_saves_are_counted_apart(self):
-        got = cw.parse_trace(TRACE, 2060)
-        self.assertEqual(got, cw.CacheWrites(size=2060, spilled=2000, saved=2100, saves=2))
-        self.assertEqual(got.written, 4100)
+    def test_the_cache_and_what_is_written_beside_it_are_counted_apart(self):
+        got = cw.parse_trace(TRACE, 2111)
+        self.assertEqual(got, cw.CacheWrites(size=2111, windows=2000, kept=2114, beside=120, saves=2))
+        self.assertEqual(got.written, 2234)
 
-    def test_a_cache_no_save_accounts_for_is_refused(self):
-        with self.assertRaisesRegex(RuntimeError, "no save wrote that many"):
-            cw.parse_trace(TRACE, 2061)
+    def test_the_header_is_as_long_as_the_cache_s(self):
+        layout = Path(__file__).resolve().parents[3] / "crates/pgdt-dump/src/cache/file/layout.rs"
+        (stated,) = re.findall(r"const HEADER_LEN: u64 = ([\d +]+);", layout.read_text())
+        self.assertEqual(sum(int(part) for part in stated.split("+")), cw.HEADER_LEN)
+
+    def test_a_cache_a_byte_of_which_was_written_twice_is_refused(self):
+        again = 'pwrite64(9</tmp/x.pgdt>, ""..., 500, 21) = 500\n'
+        for trace, size in ((TRACE, 2112), (TRACE + again, 2111)):
+            with self.subTest(size=size), self.assertRaisesRegex(RuntimeError, "written twice"):
+                cw.parse_trace(trace, size)
+
+    def test_a_window_kept_outside_the_cache_is_refused(self):
+        spilled = 'pwrite64(10</tmp/#90856872>(deleted), ""..., 1000, 0) = 1000\n'
+        with self.assertRaisesRegex(RuntimeError, "outside its cache"):
+            cw.parse_trace(TRACE + spilled, 2111)
 
     def test_a_write_to_any_other_file_beside_the_cache_is_refused(self):
         with self.assertRaisesRegex(RuntimeError, "no save renamed: /tmp/x.pgdt.journal"):
-            cw.parse_trace(TRACE + 'write(12</tmp/x.pgdt.journal>, ""..., 5) = 5\n', 2060)
+            cw.parse_trace(TRACE + 'write(12</tmp/x.pgdt.journal>, ""..., 5) = 5\n', 2111)
 
     def test_a_copy_is_refused_and_one_moving_nothing_is_not(self):
-        copy = "copy_file_range(10</tmp/#9>(deleted), NULL, 11</tmp/x.pgdt.11-1.tmp>, NULL, 9, 0) = "
-        cw.parse_trace(TRACE + copy + "0\n", 2060)
+        copy = "copy_file_range(10</tmp/#9>(deleted), NULL, 11</tmp/x.pgdt.head.11-1.tmp>, NULL, 9, 0) = "
+        cw.parse_trace(TRACE + copy + "0\n", 2111)
         with self.assertRaisesRegex(RuntimeError, "does not count"):
-            cw.parse_trace(TRACE + copy + "9\n", 2060)
+            cw.parse_trace(TRACE + copy + "9\n", 2111)
 
-    def test_a_parse_that_saved_nothing_is_refused(self):
-        with self.assertRaisesRegex(RuntimeError, "saved no cache"):
+    def test_a_parse_that_finished_no_cache_is_refused(self):
+        with self.assertRaisesRegex(RuntimeError, "finished no cache"):
             cw.parse_trace("+++ exited with 0 +++\n", 0)
 
     def test_the_traced_parse_is_the_query_s_builder_in_the_register_s_container(self):
@@ -149,8 +170,9 @@ class CacheWritten(unittest.TestCase):
             for n in range(cw.TRACES):
                 reported[f"{cw.FIGURE}/writes/{name}/{n}"] = {
                     "size": str(100 << 20),
-                    "spilled": str(90 << 20),
-                    "saved": str(saves[n] * (50 << 20)),
+                    "windows": str(90 << 20),
+                    "kept": str(100 << 20),
+                    "beside": str(saves[n] * (50 << 20)),
                     "saves": str(saves[n]),
                 }
         return {
@@ -170,10 +192,10 @@ class CacheWritten(unittest.TestCase):
         body = self._render(self._raw())
         for _, label in inputs.SPLIT_INPUTS:
             (row,) = [line for line in body.splitlines() if line.startswith(f"| {label} |")]
-            # 100 MiB of 1000; 90 spilled; six saves of 50 and one trace of
-            # five; 390 written over 100.
+            # 100 MiB of 1000; 90 of windows; six saves of 50 and one trace of
+            # five; 400 written over 100.
             self.assertIn("| 100.0 MiB | 10.0% | 90.0 MiB | 6 (5–6) |", row)
-            self.assertIn("| 390.0 MiB (340.0 MiB–390.0 MiB) | **3.9×** |", row)
+            self.assertIn("| 400.0 MiB (350.0 MiB–400.0 MiB) | **4.0×** |", row)
         self.assertIn("**0.700 s**", body)
         self.assertIn("skipping 2 of 10 row groups", body)
 

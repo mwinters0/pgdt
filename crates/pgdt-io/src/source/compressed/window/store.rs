@@ -1,157 +1,236 @@
-//! The window store: where a first pass keeps the windows it places, each
-//! appended in its stored form (`stored.rs`) as it is placed and read back
-//! positionally, as a loaded cache's window section is — a file of its own with
-//! no name, made in the directory [`open`](crate::open)'s caller names
-//! (`docs/design/decisions.md`, "D115").
+//! The window store: where a first pass keeps the windows it places
+//! ([`WindowStore`]), each appended once in its stored form (`stored.rs`) to a
+//! file its windows are read back from positionally ([`WindowFile`]) — the
+//! caller's, through its [`WindowKeeper`], or else one of the pass's own with
+//! no name (`docs/design/decisions.md`, "D115").
 
 use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Arc, Mutex};
 
 use pgdt_core::{Error, Result};
 
 use super::stored;
 
-/// What a failure of the spill file was doing, each naming the codec whose
+/// What [`Error::File`] says was being done to a caller's file a window was
+/// being appended to.
+const WRITE_WINDOW: &str = "write a first pass's window to the cache at";
+/// What it says where one was being read back.
+const READ_WINDOW: &str = "read the cache at";
+
+/// What a failure of a pass's own file was doing, each naming the codec whose
 /// pass made it and then the directory it was made in: the file has no name
-/// of its own, and the directory is the one a user can act on — the cache's,
-/// or the temp directory.
+/// of its own, and the directory is the one a user can act on.
+#[derive(Debug)]
 pub(crate) struct Spilling {
     pub(crate) make: &'static str,
     pub(crate) write: &'static str,
     pub(crate) read: &'static str,
 }
 
-/// Every window a pass has placed from checkpoint `base` on, stored in its
-/// spill file for as long as an index carrying it lives — the one the pass hands
-/// over included. A codec's provider reads those before `base` through the
-/// index it resumed over.
-///
-/// **Only where each window sits is resident**, one entry a checkpoint, the
-/// index's own term, which no charge bills (`KD26`). The file is made at
-/// the first window holding any bytes, so a pass that places none — a file
-/// under the spacing, or one resumed into its last unit — makes none, and
-/// never at open: `info` and the DataFusion provider open a pass before
-/// refusing to scan, and an unwritable directory would refuse them too.
-pub(crate) struct WindowStore {
-    /// The first checkpoint whose window is held here.
-    base: usize,
-    /// The directory the spill file is made in.
+/// **Where a first pass keeps the windows it places**, handed to
+/// [`open`](crate::open): the file of whoever will save the index, asked for
+/// at each window ([`WindowStore::kept_by`]), and where there is none, or it
+/// answers that there is none now, a file the pass makes in a directory with
+/// no name. [`WindowStore::default`] is the OS temp directory and no keeper.
+#[derive(Clone)]
+pub struct WindowStore {
     dir: PathBuf,
-    /// What a failure says it was doing.
-    doing: &'static Spilling,
-    placed: RwLock<Placed>,
-}
-
-/// The spill file and where each window the pass placed sits in it.
-#[derive(Default)]
-struct Placed {
-    /// Made at the first window with any bytes.
-    file: Option<File>,
-    /// Each placed checkpoint's window: its offset in `file` and its stored
-    /// length, zero for an empty one.
-    at: Vec<(u64, u32)>,
-    /// Where the next window is written.
-    end: u64,
+    keeper: Option<Arc<dyn WindowKeeper>>,
 }
 
 impl WindowStore {
-    /// The windows a pass places from checkpoint `base` on, spilled into
-    /// `dir`, a failure saying it was `doing`: none yet.
-    pub(crate) fn after(base: usize, dir: &Path, doing: &'static Spilling) -> WindowStore {
-        WindowStore { base, dir: dir.to_path_buf(), doing, placed: RwLock::default() }
+    /// Windows kept in a file with no name, made in `dir` at the first
+    /// window holding any bytes.
+    pub fn nameless_in(dir: impl Into<PathBuf>) -> WindowStore {
+        WindowStore { dir: dir.into(), keeper: None }
     }
 
-    /// The first checkpoint whose window is held here.
-    pub(crate) fn base(&self) -> usize {
-        self.base
+    /// Each window offered to `keeper` first.
+    pub fn kept_by(self, keeper: Arc<dyn WindowKeeper>) -> WindowStore {
+        WindowStore { keeper: Some(keeper), ..self }
     }
 
-    /// Checkpoint `checkpoint` was placed with `window`: compressed to the
-    /// store's end, unless it lies before `base` — one the resumed index
-    /// already held, placed again.
-    ///
-    /// # Errors
-    ///
-    /// A spill file that cannot be made — never answered by holding the
-    /// window in memory instead — or a write to it that fails, a disk filling
-    /// partway through a pass: [`Error::File`], naming its directory.
-    pub(crate) fn place(&self, checkpoint: usize, window: &[u8]) -> Result<()> {
-        if checkpoint < self.base {
-            return Ok(());
-        }
-        let mut guard = self.placed.write().unwrap_or_else(|e| e.into_inner());
-        let placed = &mut *guard;
-        debug_assert_eq!(
-            checkpoint,
-            self.base + placed.at.len(),
-            "checkpoints are placed in order"
-        );
-        let offset = placed.end;
-        let mut len = 0;
-        if !window.is_empty() {
-            let file = match &mut placed.file {
-                Some(file) => file,
-                none => none.insert(self.make()?),
-            };
-            len = stored::write(window, Appending { file, at: offset })
-                .map_err(|e| Error::file(self.doing.write, &self.dir, e))?;
-        }
-        placed.at.push((offset, u32::try_from(len).expect("a stored window is under 4 GiB")));
-        placed.end += len;
-        Ok(())
+    /// The directory a file with no name is made in.
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
-    /// The spill file, made in `dir` with no name, so nothing outlives the
-    /// descriptors on it (`docs/design/runtime-invariants.md`, "RT24").
-    fn make(&self) -> Result<File> {
-        tempfile::tempfile_in(&self.dir).map_err(|e| Error::file(self.doing.make, &self.dir, e))
+    /// `window` as the keeper kept it, or `None` where none did.
+    pub(crate) fn offer(&self, window: &[u8]) -> Result<Option<KeptWindow>> {
+        self.keeper.as_ref().map_or(Ok(None), |keeper| keeper.keep(window))
     }
 
-    /// The stored form of checkpoint `checkpoint`'s window, at or past
-    /// `base`: nothing for an empty one.
-    ///
-    /// A failed read back names the spill file's directory inside its
-    /// `io::Error`, an [`Error::File`] as the payload ([`Error::into_io`]), so
-    /// a codec's window provider stays `io::Result`, as a cache's windows do.
-    pub(crate) fn stored(&self, checkpoint: usize) -> std::io::Result<Vec<u8>> {
-        let placed = self.placed.read().unwrap_or_else(|e| e.into_inner());
-        let &(offset, len) = checkpoint
-            .checked_sub(self.base)
-            .and_then(|at| placed.at.get(at))
-            .ok_or_else(|| std::io::Error::other("a checkpoint the pass has not placed"))?;
-        let mut stored = vec![0u8; len as usize];
-        if let Some(file) = placed.file.as_ref().filter(|_| len > 0) {
-            file.read_exact_at(&mut stored, offset)
-                .map_err(|e| Error::file(self.doing.read, &self.dir, e).into_io())?;
-        }
-        Ok(stored)
-    }
-
-    /// The windows of a pass from the file's start, spilled into `file` as
-    /// though it had been made in `dir`: a spill file whose writes or reads
-    /// fail, on any filesystem.
-    #[cfg(test)]
-    pub(crate) fn spilling_into(file: File, dir: &Path, doing: &'static Spilling) -> WindowStore {
-        let store = Self::after(0, dir, doing);
-        store.placed.write().unwrap().file = Some(file);
-        store
+    /// The file with no name, made in this store's directory, so nothing
+    /// outlives the descriptors on it (`docs/design/runtime-invariants.md`,
+    /// "RT24"), a failure saying it was `doing`.
+    pub(crate) fn make(&self, doing: &'static Spilling) -> Result<Arc<WindowFile>> {
+        let file =
+            tempfile::tempfile_in(&self.dir).map_err(|e| Error::file(doing.make, &self.dir, e))?;
+        Ok(WindowFile::nameless(file, &self.dir, doing))
     }
 }
 
-/// The store's file past `at`, where the next window goes: a write failing
-/// partway leaves bytes no window is named in, which the next one's write over.
+impl Default for WindowStore {
+    fn default() -> Self {
+        Self::nameless_in(std::env::temp_dir())
+    }
+}
+
+impl std::fmt::Debug for WindowStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kept = self.keeper.is_some();
+        f.debug_struct("WindowStore").field("dir", &self.dir).field("kept", &kept).finish()
+    }
+}
+
+/// Whoever saves an index and keeps its windows in a file of its own: a
+/// cache. **Called with no lock of the pass's held**, so an implementor may
+/// hold its own over a save that reads the pass's windows.
+pub trait WindowKeeper: Send + Sync {
+    /// Append `window`, which is never empty, to this keeper's file
+    /// ([`WindowFile::append`]), or `None` where it keeps none now, the pass
+    /// then keeping it itself.
+    fn keep(&self, window: &[u8]) -> Result<Option<KeptWindow>>;
+}
+
+/// Where a window's stored form sits in its file, and the CRC-32 of it: what a
+/// cache persists of one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct WindowPlace {
+    pub offset: u64,
+    /// Zero for an empty window, which is stored as nothing.
+    pub len: u32,
+    pub crc: u32,
+}
+
+impl WindowPlace {
+    /// Where the stored form ends.
+    pub fn end(&self) -> u64 {
+        self.offset.saturating_add(u64::from(self.len))
+    }
+}
+
+/// A window, the file it is in and where.
+#[derive(Debug, Clone)]
+pub struct KeptWindow {
+    pub file: Arc<WindowFile>,
+    pub place: WindowPlace,
+}
+
+/// **A file windows are appended to**, each once and none rewritten, with one
+/// owner of its end: an append holds it from the write's start, and one that
+/// fails leaves it where it was, so the next is written over the part.
+#[derive(Debug)]
+pub struct WindowFile {
+    file: File,
+    home: Home,
+    end: Mutex<u64>,
+}
+
+/// Whose file it is, which says what a failure of it names.
+#[derive(Debug)]
+enum Home {
+    /// The cache at this path.
+    Cache(PathBuf),
+    /// A pass's own, with no name, made in this directory.
+    Nameless(PathBuf, &'static Spilling),
+}
+
+impl WindowFile {
+    /// `file`, the cache's at `path`, whose windows end at `end`.
+    pub fn of_cache(file: File, path: PathBuf, end: u64) -> Arc<WindowFile> {
+        Arc::new(WindowFile { file, home: Home::Cache(path), end: Mutex::new(end) })
+    }
+
+    /// `file`, which has no name and was made in `dir`, holding none.
+    pub(crate) fn nameless(file: File, dir: &Path, doing: &'static Spilling) -> Arc<WindowFile> {
+        let home = Home::Nameless(dir.to_path_buf(), doing);
+        Arc::new(WindowFile { file, home, end: Mutex::new(0) })
+    }
+
+    /// Where the last window appended ends, and the next one begins.
+    pub fn end(&self) -> u64 {
+        *self.end.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Append `window`, compressed as it is written.
+    ///
+    /// # Errors
+    ///
+    /// The write's, a disk filling partway through a pass: [`Error::File`],
+    /// naming the cache, or the directory of a file with no name.
+    pub fn append(self: &Arc<Self>, window: &[u8]) -> Result<KeptWindow> {
+        self.appending(|to| stored::write(window, to))
+    }
+
+    /// Append a window already in its `stored` form, as it is.
+    pub fn append_stored(self: &Arc<Self>, stored: &[u8]) -> Result<KeptWindow> {
+        self.appending(|to| to.write_all(stored))
+    }
+
+    /// Append what `write` writes.
+    fn appending(
+        self: &Arc<Self>,
+        write: impl FnOnce(&mut Appending<'_>) -> std::io::Result<()>,
+    ) -> Result<KeptWindow> {
+        let mut end = self.end.lock().unwrap_or_else(|e| e.into_inner());
+        let mut to = Appending { file: &self.file, at: *end, crc: crc32fast::Hasher::new() };
+        write(&mut to).map_err(|e| match &self.home {
+            Home::Cache(path) => Error::file(WRITE_WINDOW, path, e),
+            Home::Nameless(dir, doing) => Error::file(doing.write, dir, e),
+        })?;
+        let len = u32::try_from(to.at - *end).expect("a stored window is under 4 GiB");
+        let place = WindowPlace { offset: *end, len, crc: to.crc.finalize() };
+        *end = place.end();
+        Ok(KeptWindow { file: Arc::clone(self), place })
+    }
+
+    /// The stored form at `place`, its CRC-32 checked.
+    ///
+    /// **A failing read names the cache, or the directory of a file with no
+    /// name, inside its `io::Error`**, an [`Error::File`] as the payload
+    /// ([`Error::into_io`]), so a [`WindowProvider`](super::WindowProvider)
+    /// stays `io::Result` and the decode's `?` hands it back. **Bytes whose
+    /// CRC-32 disagrees are the cache's damage**, handed back the same way as
+    /// [`Error::CacheWindowDamaged`], never decompressed
+    /// (`docs/design/decisions.md`, "D20").
+    pub fn read(&self, place: WindowPlace) -> std::io::Result<Vec<u8>> {
+        let failed = |e| match &self.home {
+            Home::Cache(path) => Error::file(READ_WINDOW, path, e).into_io(),
+            Home::Nameless(dir, doing) => Error::file(doing.read, dir, e).into_io(),
+        };
+        let mut stored = vec![0u8; place.len as usize];
+        self.file.read_exact_at(&mut stored, place.offset).map_err(failed)?;
+        if crc32fast::hash(&stored) == place.crc {
+            return Ok(stored);
+        }
+        Err(match &self.home {
+            Home::Cache(path) => Error::CacheWindowDamaged { path: path.clone() }.into_io(),
+            Home::Nameless(..) => failed(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "a window read back is not the one written",
+            )),
+        })
+    }
+}
+
+/// The file past `at`, where the next window goes, and the CRC-32 of what has
+/// been written there.
 struct Appending<'a> {
     file: &'a File,
     at: u64,
+    crc: crc32fast::Hasher,
 }
 
 impl Write for Appending<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let written = self.file.write_at(buf, self.at)?;
         self.at += written as u64;
+        self.crc.update(&buf[..written]);
         Ok(written)
     }
 
@@ -159,3 +238,6 @@ impl Write for Appending<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

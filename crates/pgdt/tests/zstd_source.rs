@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 mod common;
 use common::{
-    COMPRESS_METHOD_VERSIONS, least_allowance, run, run_ok, stderr_of, zstd_fixture, zstd_frame,
-    zstd_plaintext, zstd_seekable, zstd_seekable_frames,
+    COMPRESS_METHOD_VERSIONS, least_allowance, remove_cache, run, run_ok, stderr_of, zstd_fixture,
+    zstd_frame, zstd_plaintext, zstd_seekable, zstd_seekable_frames,
 };
 
 /// The flag sets `pg_dump` writes a zstd dump under: the default level, and
@@ -49,7 +49,7 @@ fn a_zstd_dump_reads_as_its_plaintext() {
                 assert!(cache.exists(), "{at}: a cold query saves the map it built");
                 let info = run_ok(&["info", "--source", zstd_arg]);
                 assert!(!info.contains("does not tile"), "{at}: {table}: {info}");
-                std::fs::remove_file(&cache).unwrap();
+                remove_cache(&cache);
                 run_ok(&["parse", "--source", zstd_arg]);
                 let warm = run_ok(&["query", "--source", zstd_arg, "--table", table]);
                 assert_eq!(warm, expected, "{at}: {table}, through the cache");
@@ -248,7 +248,7 @@ fn a_later_long_frame_past_the_runs_floor_is_refused_where_the_pass_reaches_it()
     let first = least_allowance(&planned);
     let mut later = None;
     for cold in [false, true] {
-        let _ = std::fs::remove_file(&cache);
+        remove_cache(&cache);
         let output = if cold { query(&first) } else { parse(&first) };
         let stderr = stderr_of(&output);
         assert!(!output.status.success(), "{first}: {stderr}");
@@ -257,12 +257,12 @@ fn a_later_long_frame_past_the_runs_floor_is_refused_where_the_pass_reaches_it()
         later = Some(least_allowance(&stderr));
     }
     let later = later.unwrap();
-    let _ = std::fs::remove_file(&cache);
+    remove_cache(&cache);
     let read = query(&later);
     assert!(read.status.success(), "{later}: {}", stderr_of(&read));
     let expected = run_ok(&["query", "--source", plain_arg, "--table", table]);
     assert_eq!(String::from_utf8(read.stdout).unwrap(), expected, "{later}");
-    let _ = std::fs::remove_file(&cache);
+    remove_cache(&cache);
     assert!(parse(&later).status.success(), "{later}");
 }
 

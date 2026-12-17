@@ -161,7 +161,7 @@ pub(crate) async fn backfill_statistics(
             unreachable!("the positions were read off blocks of this span list");
         };
         if !reader.fill(metadata.as_ref(), database.as_deref(), block, backfill).await? {
-            ctx.save(index).await?;
+            ctx.finish(index).await?;
             run.interrupted = true;
             return Ok(run);
         }
@@ -170,7 +170,7 @@ pub(crate) async fn backfill_statistics(
         // Both of `map_forward`'s check points, a block's close being the
         // second (`docs/design/decisions.md`, "D63").
         if ctx.cancel().is_cancelled() && done + 1 < blocks {
-            ctx.save(index).await?;
+            ctx.finish(index).await?;
             run.interrupted = true;
             return Ok(run);
         }

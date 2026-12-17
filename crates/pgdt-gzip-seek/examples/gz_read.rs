@@ -39,7 +39,7 @@
 //! harness holds to the file it is a compression of, so a short read cannot
 //! read as a fast one — the first pass's in `starts`, whose last stage
 //! produces a byte a unit; `units=`, the index's unit count; `windows=`, the
-//! bytes of every checkpoint's window, which a cache's window section
+//! bytes of every checkpoint's window, which a cache's windows
 //! holds each of compressed; and in `starts`, `started=`, the units begun and
 //! brought to their first plaintext, which the harness holds to `units=`.
 //! `--engine`

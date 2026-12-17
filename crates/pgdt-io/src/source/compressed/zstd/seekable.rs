@@ -248,7 +248,7 @@ fn too_long() -> Error {
 
 /// A seekable file's windows, read from its table: each unit's entries, as
 /// the file holds them, compressed as one is asked for, being a few bytes a
-/// frame. Held until a save writes them into the cache's section, beside an index nothing bills either (`KD26`).
+/// frame. Held until a save puts them in the cache's file, beside an index nothing bills either (`KD26`).
 struct TableWindows {
     table: pgdt_zstd_seek::SeekTable,
     index: pgdt_zstd_seek::Index,

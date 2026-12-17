@@ -55,7 +55,7 @@ re-take, at a bump of any engine's pin. Code: `crates/pgdt-gzip-seek/Cargo.toml`
 `gzseek-backend`; RT23.
 
 ### D113 gzip's checkpoint spacing is the block `xz -T0` writes by default
-A shipped constant, never derived from the file. Across xz's block sizes a spacing moves only gzip's window section and
+A shipped constant, never derived from the file. Across xz's block sizes a spacing moves only gzip's windows and
 index size (`gzseek-spacing`), so it is chosen by what a unit shares with xz: a gzip unit is an ordinary `.xz` block to
 D3's default-budget line and to the resident bounds read at that block, its inflater billed no term above xz's decoder.
 Rejected: finer, more windows and index for nothing; coarser, past the block sizes the bounds were read at, toward the
@@ -63,26 +63,27 @@ one whose legs overran `MEMORY_RESERVE`; a power of two for its own sake, a unit
 boundary. Reopens: a resume's fixed cost not small at it; a gzip resident reading overrunning `MEMORY_UNPOOLED_BOUND`.
 Code: `CHECKPOINT_SPACING`. Evidence: `gzseek-spacing`, `gzip-resident`, `reserve`.
 
-### D114 A checkpoint's window is compressed alone as it is placed, and every save copies it into the cache
-Each gzip, lz4 or zstd window is one zstd frame at level 1 from when its pass places it, read back whole before its
-decode. The frames follow the encoded `CacheFile`, a table of their lengths and checksums last, so a load holds none and
-D20's, D21's and D78's rules cover them; each is checked as it is read, its damage the cache's. Every save copies them,
-compressing none, under D62's ratio. It slows a zstd first pass past small, accepted: paid once, for a smaller cache.
-Rejected: compressing on another thread, a second core and window at `--jobs 1`; a faster level, no quicker on rows;
-zstd's windows raw; windows inside the envelope, resident at open; a file beside the cache (D78); appending in place, a
-killed save leaving none whole; one checksum over the file, every window read at open. Reopens: a save's copy of them
-setting its duration. Code: `window/stored.rs`, `pgdt_dump::cache::file::windows`. Evidence:
-`a_cache_saved_over_itself_keeps_its_windows_and_reads_its_file`, `a_damaged_window_refuses_the_cache`.
+### D114 The cache's file is the store of its windows, each written once, and its map beside it until a parse finishes
+Each gzip, lz4 or zstd window is one zstd frame at level 1, appended as its pass places it and read back whole before
+its decode, its CRC-32 checked. A save moves none: it writes the head, the map and each stream's index naming where its
+windows are, whole into `<cache>.head`, renamed; a parse's last writes it inside the file, synced, and removes the other.
+The later is the map, the one inside cut off only once another is beside and synced, so a kill at any step leaves a
+save; an id pairs the files, an unmatched pair being unusable (D20) and a file no save finished into no cache yet.
+It slows a zstd first pass past small, accepted. Rejected: compressing on another thread, a second core at `--jobs 1`; a
+faster level, no quicker on rows; windows raw, or in the head, resident at open, or copied at each save or the end; one
+checksum, all read at open. Reopens: a finish's sync being waited on. Code: `CacheStore`, `window/stored.rs`. Evidence:
+`a_kill_at_any_step_leaves_a_cache_that_loads`, `a_window_is_written_once`.
 
-### D115 A first pass spills its windows to a file with no name, beside the cache or in the temp directory
-Each window is compressed as it is placed (D114) into a file with no name (RT24), each save copying the section out of
-it: none is resident in any cache mode, nothing outlives the run, and no name exists for D20's and D21's checks to
-cover. It is made in the enabled cache's directory, else the OS temp directory, `open`'s caller naming it so `pgdt-io`
-names no cache. Rejected: the windows in memory, unbilled, or billed by a `WorkerMemory` term that bounds nothing;
-re-basing onto each saved cache, covering no disabled cache; the temp directory always, a tmpfs charged to the run's
-cgroup; a disabled cache's would-be directory, beside a dump often on a read-only mount. Reopens: a spill directory named
-apart from the cache's. Code: `CacheMode::spill_dir`, `WindowStore`. Evidence:
-`a_first_pass_spills_beside_its_cache_or_in_the_temp_directory`.
+### D115 A first pass keeps its windows in the cache's file, or in one with no name where it has none
+Each window is offered to the run's cache, which takes it where this run holds its lock (D317), asked for at the
+first; with no cache, or one another run writes, it goes to a file with no name (RT24) in the cache's directory, else
+the OS temp directory. None is resident in any cache mode, and no name exists that a check does not cover. `open`'s
+caller hands over the store, so `pgdt-io` names no cache. Rejected: the windows in memory, unbilled, or billed by a
+`WorkerMemory` term that bounds nothing; the temp directory always, a tmpfs charged to the run's cgroup; a disabled
+cache's would-be directory, beside a dump often on a read-only mount. Reopens: a directory for them named apart from the
+cache's. Code: `WindowStore`, `CacheWriter::windows`. Evidence:
+`a_pass_keeps_itself_what_its_store_s_keeper_does_not`,
+`a_first_pass_s_own_file_is_made_beside_its_cache_or_in_the_temp_directory`.
 
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not
@@ -402,10 +403,10 @@ beside the directory, a path ending in no name resolved first. Rejected: the siz
 Evidence: `a_cache_is_refused_by_the_file_that_changed`.
 
 ### D317 One run writes a cache at a time, by the kernel's lock on its file, and a run it stops saves nothing
-Held by `flock` (RT37) from a writer's claim to its end: a save's new file is locked before its rename, so the path
-never names an unlocked one. A `parse` claims at its open, before it reads the cache, and is refused; any other run asks
-at its first save, so one saving nothing never asks, and goes on unsaved, warned once. It asks on the file it read: one
-another run has since replaced is the later map, kept. A cache not yet written is claimed by an empty file, read as no
+Held by `flock` (RT37) on the cache's file from a writer's claim to its end. A `parse` claims at its open, before it
+reads the cache, and is refused; any other run asks at its first write, so one writing nothing never asks, and goes on
+unsaved, warned once. It asks on the file it read: a map saved there since, told by its count of saves, is the later,
+kept. A cache not yet written is claimed by an empty file, read as no
 cache and gone with a run that saved nothing. A filesystem refusing locks is written without, warned. No row rests on
 the lock. Rejected: `fcntl`'s POSIX lock, the process's, so a second open passes it and either's close drops it; a lock
 in memory, unseen by another process; a lock file, a second file left; waiting, a `parse` hung on another; a query

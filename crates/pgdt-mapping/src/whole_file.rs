@@ -486,7 +486,7 @@ async fn map_file_watched(
         // saved. An interrupted run
         // leaves the block it stopped inside for the resume to re-read.
         watch.finish(source).await?;
-        ctx.save(&index).await?;
+        ctx.finish(&index).await?;
         report_density_shortfall(statistics, &index);
         declined_statistics = report_statistics_declines(statistics, allowance, &index);
     }

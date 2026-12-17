@@ -264,15 +264,15 @@ async fn preamble_only_watched(
             // run never re-reads bytes that failed their own check
             // (`crate::cache::SourceWatch::finish`).
             watch.finish(source).await?;
-            cache.save(watch, source, &base_index).await?;
+            cache.finish(watch, source, &base_index).await?;
         }
         // The archive the scan met, whole as one an open reads is, and saved
         // as that is.
         Some(Prepass::Archive(index)) => {
             base_index = index;
-            cache.save(watch, source, &base_index).await?;
+            cache.finish(watch, source, &base_index).await?;
         }
-        None if unsaved => cache.save(watch, source, &base_index).await?,
+        None if unsaved => cache.finish(watch, source, &base_index).await?,
         None => {}
     }
     // A preamble-only run over a complete cache saves nothing, so this is

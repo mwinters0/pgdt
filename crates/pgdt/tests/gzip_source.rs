@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::Path;
 
 mod common;
-use common::{VERSIONS, gzip_fixture, run, run_ok, stderr_of};
+use common::{VERSIONS, gzip_fixture, remove_cache, run, run_ok, stderr_of};
 
 /// `gz` decompressed beside itself as `<name>.sql`, by an encoder not ours.
 fn plaintext_beside(gz: &Path) -> std::path::PathBuf {
@@ -39,7 +39,7 @@ fn a_gzip_dump_reads_as_its_plaintext() {
             // reads: the map it saved tiles the file to the extent it saved.
             let info = run_ok(&["info", "--source", gz_arg]);
             assert!(!info.contains("does not tile"), "{version}: {table}: {info}");
-            std::fs::remove_file(&cache).unwrap();
+            remove_cache(&cache);
             run_ok(&["parse", "--source", gz_arg]);
             let warm = run_ok(&["query", "--source", gz_arg, "--table", table]);
             assert_eq!(warm, expected, "{version}: {table}, through the cache");

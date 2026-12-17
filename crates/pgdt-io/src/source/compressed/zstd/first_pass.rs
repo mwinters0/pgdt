@@ -1,5 +1,5 @@
 //! zstd's first pass, run by the codec-neutral shell ([`FirstPass`]): its
-//! decodes, and what its spill file's failures say.
+//! decodes, and what its own window file's failures say.
 //!
 //! **The index is the first full pass's by-product**, as a gzip member's is
 //! (`docs/design/decisions.md`, "D128", "D286"): a frame states nothing about
@@ -20,7 +20,6 @@
 //! (`docs/design/decisions.md`, "D295").
 
 use std::num::NonZeroU64;
-use std::path::Path;
 use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
@@ -30,7 +29,7 @@ use super::super::CHECKPOINT_SPACING;
 #[cfg(any(feature = "http", test))]
 use super::super::INPUT_CHUNK;
 use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
-use super::super::window::Spilling;
+use super::super::window::{Spilling, WindowStore};
 use super::{FrameHead, ZstdIndex, zstd_error};
 
 mod feeding;
@@ -39,7 +38,7 @@ mod pass;
 use self::feeding::Feeding;
 use self::pass::{Pass, SKIP_SCRATCH, decode_bytes};
 
-/// What a failure of a zstd pass's spill file says it was doing.
+/// What a failure of a zstd pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {
     make: "make the file a zstd first pass holds its windows in, in",
     write: "write the file a zstd first pass holds its windows in, in",
@@ -73,7 +72,7 @@ impl FirstPass<Pass> {
     /// A pass from the file's first byte, whose first frame's header `head`
     /// holds, placing checkpoints at [`CHECKPOINT_SPACING`] or twelve of that
     /// frame's windows, the larger, held to `table` where one is given, and
-    /// spilling their windows into `spill`, its status lines naming the file
+    /// keeping their windows in `store`, its status lines naming the file
     /// `named`.
     ///
     /// # Errors
@@ -86,16 +85,16 @@ impl FirstPass<Pass> {
         stored_size: u64,
         head: FrameHead<'_>,
         table: Option<&SeekTable>,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Result<ZstdFirstPass> {
         let first = head.descriptor()?;
         let spacing = pgdt_zstd_seek::spacing(CHECKPOINT_SPACING, first.window);
-        Ok(Self::spaced(named, feed, stored_size, spacing, first.window, table, spill))
+        Ok(Self::spaced(named, feed, stored_size, spacing, first.window, table, store))
     }
 
     /// A pass named `named` from the file's first byte, placing checkpoints
     /// at `spacing`, charged frames declaring `window`, held to `table` where
-    /// one is given, and spilling their windows into `spill`, its first read
+    /// one is given, and keeping their windows in `store`, its first read
     /// saying it has started.
     pub(crate) fn spaced(
         named: String,
@@ -104,13 +103,13 @@ impl FirstPass<Pass> {
         spacing: NonZeroU64,
         window: u64,
         table: Option<&SeekTable>,
-        spill: &Path,
+        store: &WindowStore,
     ) -> ZstdFirstPass {
         let frontier = Feeding::new(held(pgdt_zstd_seek::Forward::new(spacing), table));
         // The file's start, a pass's first checkpoint, is placed with no
-        // window and never read through a provider, so the spill holds those
+        // window and never read through a provider, so the store holds those
         // after it.
-        let windows = PassWindows::after(None, 1, spill, &SPILLING);
+        let windows = PassWindows::after(None, 1, store, &SPILLING);
         let pass = Pass::new(&named, frontier, 1, Arc::new(windows), window);
         FirstPass::over(named, feed, stored_size, pass, sizing(window), Started::Fresh)
     }
@@ -119,7 +118,7 @@ impl FirstPass<Pass> {
     /// incomplete index a previous pass over the *same* file saved, whose
     /// first frame's header `head` holds, held to `table` where one is given
     /// from the first frame it begins, its windows read through the provider
-    /// riding on it and those it places spilled into `spill`, its first read
+    /// riding on it and those it places kept in `store`, its first read
     /// saying it has started and from which checkpoint.
     ///
     /// **Checked against the file, reading no bytes of it**: an index whose
@@ -135,7 +134,7 @@ impl FirstPass<Pass> {
         index: ZstdIndex,
         head: FrameHead<'_>,
         table: Option<&SeekTable>,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Result<ZstdFirstPass> {
         let first = head.descriptor()?;
         let ZstdIndex { index, windows } = index;
@@ -159,7 +158,7 @@ impl FirstPass<Pass> {
         let forward = pgdt_zstd_seek::Forward::resume(&index, &window).map_err(zstd_error)?;
         let forward = held(forward, table);
         let base = checkpoints.len();
-        let pass_windows = PassWindows::after(windows, base, spill, &SPILLING);
+        let pass_windows = PassWindows::after(windows, base, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let window = index.largest_window().map_or(first.window, |w| w.max(first.window));
         let pass = Pass::new(&named, Feeding::new(forward), base, Arc::new(pass_windows), window);

@@ -2,12 +2,13 @@
 //! codec: the trait a cache, a first pass or a test implements, so a codec's
 //! index carries its windows beside it without holding them; the form a
 //! window is stored in (`stored.rs`); and the store a first pass keeps those
-//! it places in (`store.rs`).
+//! it places in, its caller's file or one of its own (`store.rs`).
 
 mod store;
 pub(crate) mod stored;
 
-pub(crate) use self::store::{Spilling, WindowStore};
+pub(crate) use self::store::Spilling;
+pub use self::store::{KeptWindow, WindowFile, WindowKeeper, WindowPlace, WindowStore};
 
 /// Where a unit decode reads its checkpoint's window from: the plaintext
 /// before the checkpoint that a decode resuming there leans on — a gzip
@@ -15,13 +16,11 @@ pub(crate) use self::store::{Spilling, WindowStore};
 /// pass that placed the checkpoint handed out as it did.
 ///
 /// **Implemented by whoever keeps the windows** — a cache, which holds them in
-/// a section of its own read positionally; a first pass, which writes those it
-/// places to a file of its own and reads them as the section is; or a test's
-/// memory.
+/// its file; a first pass, which appends those it places to its store's
+/// ([`WindowStore`]); or a test's memory.
 ///
 /// **What each keeps is the stored form**, compressed once, as the pass
-/// placing the window wrote it, so a cache saving an index copies it and
-/// compresses nothing (`docs/design/decisions.md`, "D114").
+/// placing the window wrote it (`docs/design/decisions.md`, "D114").
 pub trait WindowProvider: Send + Sync {
     /// The stored form of checkpoint `checkpoint`'s window — the one unit
     /// `checkpoint` begins at, or an incomplete index's last, which begins
@@ -30,6 +29,13 @@ pub trait WindowProvider: Send + Sync {
     ///
     /// [`CompressionIndex::stored_window`]: crate::CompressionIndex::stored_window
     fn stored_window(&self, checkpoint: usize) -> std::io::Result<Vec<u8>>;
+
+    /// Which file checkpoint `checkpoint`'s window is in and where, or `None`
+    /// where it is in no [`WindowFile`]: a cache saving an index names a window
+    /// already in its own file there, and copies any other.
+    fn kept_window(&self, _checkpoint: usize) -> Option<KeptWindow> {
+        None
+    }
 
     /// Fill `out` with the window of checkpoint `checkpoint`: exactly the
     /// length its index states, which `out` is long, and refused where the
@@ -44,7 +50,7 @@ pub trait WindowProvider: Send + Sync {
 }
 
 /// Each checkpoint's window, held in memory: a test's provider, standing in
-/// for the cache's window section.
+/// for the cache's.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) struct HeldWindows(pub(crate) Vec<Vec<u8>>);
 

@@ -58,7 +58,7 @@ pub async fn dump_over(
 ) -> pgdt_core::Result<Dump> {
     let mode = CacheMode::enabled(dir.join("held.pgdt"));
     let opened = mode.open_source(Arc::clone(&source)).await?;
-    opened.writer.save(&opened.watch, source.as_ref(), index).await?;
+    opened.writer.finish(&opened.watch, source.as_ref(), index).await?;
     drop(opened);
     Dump::opened(mode.open_source(source).await?).await
 }

@@ -22,7 +22,7 @@ use futures::StreamExt;
 use pgdt_dump::cache::{CacheMode, CacheStatus};
 use pgdt_dump::internal::load;
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_fixtures::build_index;
+use pgdt_fixtures::{build_index, remove_cache};
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_model::{BlockCensus, DumpIndex};
 use pgdt_query::{QueryOptions, ScanExtent};
@@ -128,7 +128,7 @@ async fn a_cold_querys_census_holds_only_the_fields_it_decodes() {
         let want = census(&reference, "public.t");
         for jobs in [1usize, 4] {
             let cache = dir.path().join(format!("{jobs}.pgdt"));
-            let _ = std::fs::remove_file(&cache);
+            remove_cache(&cache);
             let (rows, resident, got) = cold_query(&path, jobs, &cache).await;
             let context = format!("{b_type} at {jobs} jobs");
             assert_eq!(rows, 2, "{context}");

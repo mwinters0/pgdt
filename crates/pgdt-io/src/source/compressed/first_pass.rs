@@ -24,9 +24,9 @@
 //! — so a cold `query`'s replay planned once the pass has ended reads units,
 //! one planned before with one reader (`docs/design/decisions.md`, "D19").
 //!
-//! **No window is resident**: each is compressed as it is placed into a file the
-//! run alone holds, in the directory `open`'s caller names
-//! (`docs/design/decisions.md`, "D115").
+//! **No window is resident**: each is compressed as it is placed into the file of
+//! whoever will save the index, or one the run alone holds, as `open`'s caller
+//! says (`docs/design/decisions.md`, "D115").
 //!
 //! **Announced where its first read begins and where it completes**, on the
 //! status channel as the `.xz` walk is: the source says why its scan is one
@@ -940,8 +940,8 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// The index as far as the pass has got — its last unit open until the
     /// end — which a save persists and a later pass resumes from.
     ///
-    /// Deficiency register: `deficiency: KD156` — a pass stopped by its spill
-    /// file refusing a window's write answers the index holding that window's
+    /// Deficiency register: `deficiency: KD156` — a pass stopped by its
+    /// window store refusing a window's write answers the index holding that window's
     /// checkpoint, which the pass placed before handing it out (each codec's
     /// `Pass::serve_frontier`'s `stopped`) — but a gzip pass resumed and
     /// placing none since, which answers the index it resumed over — so a save of it

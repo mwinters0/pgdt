@@ -81,11 +81,11 @@ async fn write_truncated_cache(
     (path, index)
 }
 
-/// `index` written to the cache at `path` as a run saves it, for `dump`.
+/// `index` written to the cache at `path` as a run leaves it, for `dump`.
 async fn saved(path: &Path, dump: &Path, index: &DumpIndex) {
     let mode = cache::CacheMode::enabled(path);
     let opened = mode.open(&pgdt_io::Origin::local(dump)).await.unwrap();
-    opened.writer.save(&opened.watch, opened.source.as_ref(), index).await.unwrap();
+    opened.writer.finish(&opened.watch, opened.source.as_ref(), index).await.unwrap();
 }
 
 /// The `end_offset` of the `n`-th `COPY` block, as a truncation point that is

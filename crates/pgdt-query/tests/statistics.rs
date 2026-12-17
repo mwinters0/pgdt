@@ -36,7 +36,7 @@ use pgdt_model::{
 
 mod common;
 use common::{VERSIONS, dump_over, sandboxed, statistics_fixture, types_fixture};
-use pgdt_fixtures::arranged;
+use pgdt_fixtures::{arranged, remove_cache};
 use tokio_util::sync::CancellationToken;
 
 /// A group size several `ordered` rows long and well under its block, so
@@ -2450,7 +2450,7 @@ async fn a_strict_parse_resuming_checks_what_the_cache_holds_first() {
     for first_bad in [true, false] {
         let text = format!("{ddl}{}{}SELECT 1;\n", table("t1", first_bad), table("t2", true));
         std::fs::write(&dump, &text).unwrap();
-        let _ = std::fs::remove_file(cache::colocated_path(&dump));
+        remove_cache(&cache::colocated_path(&dump));
         let cancel = CancellationToken::new();
         let trip = text.find("COPY public.t2").unwrap() as u64;
         let tripping = CancelsPast {

@@ -1,7 +1,8 @@
 use crate::source::compressed::CompressedFileSource;
 use crate::test_support::*;
 use crate::{
-    ByteRangeSource, CompressionIndex, Extent, KnownCompression, Origin, Recognized, Recommendation,
+    ByteRangeSource, CompressionIndex, Extent, KnownCompression, Origin, Recognized,
+    Recommendation, WindowStore,
 };
 
 use super::*;
@@ -124,11 +125,13 @@ fn every_head_read_is_its_own_frame_s() {
 async fn open_reads_a_seekable_file_s_table() {
     let payload = zstd_test_payload();
     let file = written(&zstd_seekable(&payload, FRAME, true));
-    let Recognized::Source(source) =
-        crate::open(&Origin::local(file.path()), KnownCompression::Unknown, &std::env::temp_dir())
-            .await
-            .unwrap()
-    else {
+    let Recognized::Source(source) = crate::open(
+        &Origin::local(file.path()),
+        KnownCompression::Unknown,
+        &WindowStore::default(),
+    )
+    .await
+    .unwrap() else {
         panic!("claiming nothing is never a mismatch");
     };
     let Some(CompressionIndex::Zstd(index)) = source.compression_index() else {
@@ -164,7 +167,7 @@ async fn a_table_that_does_not_hold_is_left_to_a_first_pass() {
         let Recognized::Source(source) = crate::open(
             &Origin::local(file.path()),
             KnownCompression::Unknown,
-            &std::env::temp_dir(),
+            &WindowStore::default(),
         )
         .await
         .unwrap() else {

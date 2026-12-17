@@ -111,8 +111,8 @@ def _existing(path: Path) -> Path | None:
         if candidate.is_dir():
             return None if _unmountable(candidate) else candidate
         if candidate.exists():
-            # A file is carried by its directory: a cache is saved by a rename
-            # over it, which a file's own bind refuses.
+            # A file is carried by its directory: a cache's map is saved beside
+            # it, by a rename, which a file's own bind leaves out.
             continue
     return None
 

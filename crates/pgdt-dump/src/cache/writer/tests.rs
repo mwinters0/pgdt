@@ -1,4 +1,4 @@
-use std::io::{Error as IoError, Write as _};
+use std::io::Error as IoError;
 
 use super::*;
 use crate::cache::file::read_cache_file;
@@ -24,7 +24,7 @@ fn scanned_through(scanned_through: u64) -> DumpIndex {
 }
 
 /// What the cache at `path` says it has scanned through.
-fn held(path: &Path) -> u64 {
+fn saved(path: &Path) -> u64 {
     read_cache_file(path).unwrap().expect("a cache is there").index.scanned_through
 }
 
@@ -39,8 +39,7 @@ fn refused<T>(result: Result<T>) -> Option<OtherWriter> {
 
 /// **A second open claiming a held cache is refused at its open, and one that
 /// claims nothing goes on and saves nothing**, before the holder's first save
-/// and after it, the file at the path being another by then; the lock goes
-/// with its holder.
+/// and after it; the lock goes with its holder.
 #[tokio::test]
 async fn a_held_cache_refuses_a_claim_and_takes_no_other_save() {
     let (_dir, origin, path) = sandbox();
@@ -58,19 +57,19 @@ async fn a_held_cache_refuses_a_claim_and_takes_no_other_save() {
 
     for save in [2, 3] {
         save_through(&holder, &scanned_through(save)).await;
-        assert_eq!(held(&path), save);
+        assert_eq!(saved(&path), save);
         assert_eq!(refused(claiming.open(&origin).await), Some(OtherWriter::Writing));
         let late = mode.open(&origin).await.unwrap();
         save_through(&late, &scanned_through(1)).await;
-        assert_eq!(held(&path), save, "the holder's save stands");
+        assert_eq!(saved(&path), save, "the holder's save stands");
     }
 
     drop(holder);
     // A run that has forgone its saves takes none back.
     save_through(&early, &scanned_through(1)).await;
-    assert_eq!(held(&path), 3);
+    assert_eq!(saved(&path), 3);
     save_through(&claiming.open(&origin).await.unwrap(), &scanned_through(4)).await;
-    assert_eq!(held(&path), 4);
+    assert_eq!(saved(&path), 4);
 }
 
 /// **A cache another run wrote, and finished, since this one read it is not
@@ -86,12 +85,13 @@ async fn a_cache_written_since_it_was_read_is_kept() {
         save_through(&mode.open(&origin).await.unwrap(), &scanned_through(2)).await;
         assert_eq!(refused(stale.writer.require()), Some(OtherWriter::Wrote));
         save_through(&stale, &scanned_through(1)).await;
-        assert_eq!(held(&path), 2, "{before:?}");
+        assert_eq!(saved(&path), 2, "{before:?}");
     }
     let removed = mode.open(&origin).await.unwrap();
     std::fs::remove_file(&path).unwrap();
+    std::fs::remove_file(path.with_file_name("dump.sql.pgdt.head")).unwrap();
     save_through(&removed, &scanned_through(1)).await;
-    assert_eq!(held(&path), 1);
+    assert_eq!(saved(&path), 1);
 }
 
 /// **A run that saved nothing leaves nothing**: the empty file it made to
@@ -113,7 +113,7 @@ async fn a_run_that_saves_nothing_leaves_nothing() {
     let opened = claiming.open(&origin).await.unwrap();
     save_through(&opened, &scanned_through(1)).await;
     drop(opened);
-    assert_eq!(held(&path), 1);
+    assert_eq!(saved(&path), 1);
 }
 
 /// **Nothing but a regular file is an empty cache**: a device reads as empty
@@ -127,10 +127,10 @@ fn a_device_is_no_empty_cache() {
 }
 
 /// **A lock granted on a file the path no longer names is asked for again**:
-/// the holder replaced it by a save, or removed the one it made, between this
-/// run's opening it and its lock.
+/// the holder removed the one it made, or the user put another there, between
+/// this run's opening it and its lock.
 #[test]
-fn a_lock_on_a_replaced_file_is_asked_for_again() {
+fn a_lock_on_a_file_since_replaced_is_asked_for_again() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dump.sql.pgdt");
     for replaced in [true, false] {
@@ -146,10 +146,10 @@ fn a_lock_on_a_replaced_file_is_asked_for_again() {
             }
             file.try_lock()
         });
-        let Asked::Locked(lock, as_found) = asked.unwrap() else { panic!("nothing holds it") };
-        assert_eq!((asks.get(), as_found), (2, false));
-        assert_eq!(lock.file.metadata().unwrap().len(), if replaced { 14 } else { 0 });
-        assert_eq!(lock.made, !replaced);
+        let Asked::Held(hold, None) = asked.unwrap() else { panic!("nothing holds it") };
+        assert_eq!(asks.get(), 2);
+        assert_eq!(hold.file.metadata().unwrap().len(), if replaced { 14 } else { 0 });
+        assert_eq!(hold.made, !replaced);
     }
 }
 
@@ -168,52 +168,42 @@ async fn a_filesystem_that_takes_no_lock_is_written_without_one() {
             _ => IoError::from(ErrorKind::Unsupported),
         }))
     });
-    let Ok(Asked::Refused(cause)) = asked else { panic!("not refused: {asked:?}") };
-    assert_eq!((asks.get(), cause.kind()), (2, ErrorKind::Unsupported));
+    let Ok(Asked::Held(hold, Some(cause))) = asked else { panic!("not refused: {asked:?}") };
+    assert_eq!((asks.get(), cause.kind(), hold.locked), (2, ErrorKind::Unsupported, false));
     let denied = |_: &File| Err(TryLockError::Error(IoError::from(ErrorKind::PermissionDenied)));
     assert!(matches!(ask(&path, None, denied), Ok(Asked::Taken)));
 
+    // Each of two writers there saves, and what is left is one's whole save or a
+    // pair refused, never one's map read with the other's file.
     let source = pgdt_io::LocalFileSource::open(origin.local_path().unwrap()).unwrap();
     let watch = SourceWatch::open(&source, StrictIdentity::ADVISORY).await.unwrap();
-    let writer = || CacheWriter {
-        path: Some(path.clone()),
-        claim: Mutex::new(unlocked(&path, &IoError::from(ErrorKind::Unsupported))),
+    let writer = || {
+        let Ok(Asked::Held(hold, _)) =
+            ask(&path, None, |_| Err(TryLockError::Error(IoError::from(ErrorKind::Unsupported))))
+        else {
+            panic!("a file is there to write")
+        };
+        let state = State { claim: Claim::Held(hold), seen: Sight::Nothing, base: None };
+        CacheWriter { shared: Some(Arc::new(Shared { path: path.clone(), state: state.into() })) }
     };
     let (one, other) = (writer(), writer());
     for (n, writer) in [(1, &one), (2, &other), (3, &one)] {
         writer.require().unwrap();
         writer.save(&watch, &source, &scanned_through(n)).await.unwrap();
-        assert_eq!(held(&path), n);
+        match read_cache_file(&path).unwrap() {
+            Ok(cache) => assert_eq!(cache.index.scanned_through, n),
+            Err(status) => {
+                assert_eq!((n, status), (3, CacheStatus::Unusable(pgdt_core::Unusable::Unpaired)));
+            }
+        }
     }
 }
 
-/// **A save whose new file takes no lock leaves the run going on without
-/// one**, rather than believing it still holds the one that went with the
-/// file it replaced.
-#[test]
-fn a_save_that_loses_the_lock_goes_on_without_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("dump.sql.pgdt");
-    let writer = CacheWriter::opening(&CacheMode::enabled(&path).with_claim_at_open(true)).unwrap();
-    let mut file = File::create(dir.path().join("saved")).unwrap();
-    file.write_all(b"a cache").unwrap();
-    std::fs::rename(dir.path().join("saved"), &path).unwrap();
-    let locked = Err(IoError::from(ErrorKind::Unsupported));
-    writer.keep(&path, Saved { file, locked });
-    assert!(matches!(*writer.claim.lock().unwrap(), Claim::Unlocked));
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        b"a cache",
-        "the replaced file's lock removed nothing"
-    );
-}
-
-/// **A cache this run may not write is locked through a descriptor that only
-/// reads**, a save replacing it, and one where none can be made is the read's
-/// or the source's failure to name: the open refuses nothing for it, and the
-/// pass that would write it does.
+/// **A cache this run may not write, or cannot make, is the read's or the
+/// source's failure to name**: the open refuses nothing for it, and the pass
+/// that would write it does, saying which.
 #[tokio::test]
-async fn a_cache_that_cannot_be_opened_is_said_by_what_needs_it() {
+async fn a_cache_that_cannot_be_written_is_said_by_what_needs_it() {
     let (dir, _, _) = sandbox();
     let nowhere =
         CacheMode::enabled(dir.path().join("gone/dump.sql.pgdt")).with_claim_at_open(true);
@@ -226,23 +216,67 @@ async fn a_cache_that_cannot_be_opened_is_said_by_what_needs_it() {
     let mut permissions = std::fs::metadata(&path).unwrap().permissions();
     permissions.set_readonly(true);
     std::fs::set_permissions(&path, permissions).unwrap();
-    let claiming = CacheMode::enabled(&path).with_claim_at_open(true);
-    let writer = CacheWriter::opening(&claiming).unwrap();
-    assert!(matches!(*writer.claim.lock().unwrap(), Claim::Held(_)));
+    if OpenOptions::new().write(true).open(&path).is_ok() {
+        // Nothing is kept from being written to whom permissions do not bind.
+        return;
+    }
+    for claims in [true, false] {
+        let mode = CacheMode::enabled(&path).with_claim_at_open(claims);
+        let writer = CacheWriter::opening(&mode).unwrap();
+        let refused = writer.require().unwrap_err();
+        assert!(refused.to_string().starts_with("cannot write the cache at "), "{refused}");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), b"a cache");
 }
 
-/// **The cache is read through the file the lock is asked for on**: one put
-/// at the path after the writer found its file is not the one read, so this
-/// run saves nothing over it.
+/// **A cache the user removes while a run writes it is begun again by the next
+/// save**, rather than written on where nothing names it; another put there
+/// meanwhile is kept, and the run goes on without.
+#[tokio::test]
+async fn a_cache_removed_while_it_is_written_is_begun_again() {
+    let (dir, origin, path) = sandbox();
+    let claiming = CacheMode::enabled(&path).with_claim_at_open(true);
+    let opened = claiming.open(&origin).await.unwrap();
+    save_through(&opened, &scanned_through(1)).await;
+    std::fs::remove_file(&path).unwrap();
+    save_through(&opened, &scanned_through(2)).await;
+    assert_eq!(saved(&path), 2);
+    assert_eq!(refused(claiming.open(&origin).await), Some(OtherWriter::Writing), "locked too");
+
+    let other = dir.path().join("other.pgdt");
+    let another = CacheMode::enabled(&other).open(&origin).await.unwrap();
+    let map = scanned_through(10);
+    another.writer.finish(&another.watch, another.source.as_ref(), &map).await.unwrap();
+    std::fs::rename(&other, &path).unwrap();
+    save_through(&opened, &scanned_through(3)).await;
+    assert_eq!(saved(&path), 10, "the one put there");
+    drop(opened);
+
+    // One put there with its own map beside it keeps both.
+    std::fs::remove_file(&path).unwrap();
+    let opened = claiming.open(&origin).await.unwrap();
+    save_through(&opened, &scanned_through(4)).await;
+    save_through(&CacheMode::enabled(&other).open(&origin).await.unwrap(), &scanned_through(5))
+        .await;
+    std::fs::rename(&other, &path).unwrap();
+    std::fs::rename(dir.path().join("other.pgdt.head"), dir.path().join("dump.sql.pgdt.head"))
+        .unwrap();
+    save_through(&opened, &scanned_through(6)).await;
+    assert_eq!(saved(&path), 5, "the pair put there");
+}
+
+/// **The cache is read through the file the lock is asked for on, and one
+/// saved since is kept**: a save after the read is another map than this run
+/// builds forward from.
 #[tokio::test]
 async fn a_cache_is_read_through_the_file_to_be_locked() {
     let (_dir, origin, path) = sandbox();
     let mode = CacheMode::enabled(&path);
     save_through(&mode.open(&origin).await.unwrap(), &scanned_through(1)).await;
     let writer = CacheWriter::opening(&mode).unwrap();
-    save_through(&mode.open(&origin).await.unwrap(), &scanned_through(2)).await;
-    let read = writer.read(&path).unwrap().expect("a cache is there");
+    let read = writer.read().unwrap().expect("a cache is there");
     assert_eq!(read.index.scanned_through, 1);
+    save_through(&mode.open(&origin).await.unwrap(), &scanned_through(2)).await;
     assert_eq!(refused(writer.require()), Some(OtherWriter::Wrote));
 }
 
@@ -256,8 +290,8 @@ fn a_lock_ends_with_its_writer() {
     std::fs::write(&path, b"a cache").unwrap();
     let claiming = CacheMode::enabled(&path).with_claim_at_open(true);
     let writer = CacheWriter::opening(&claiming).unwrap();
-    let reading = match &*writer.claim.lock().unwrap() {
-        Claim::Held(lock) => lock.file.try_clone().unwrap(),
+    let reading = match &writer.shared.as_ref().unwrap().state().claim {
+        Claim::Held(hold) => hold.file.try_clone().unwrap(),
         other => panic!("nothing else holds it: {other:?}"),
     };
     assert_eq!(refused(CacheWriter::opening(&claiming)), Some(OtherWriter::Writing));

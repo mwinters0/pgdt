@@ -1,5 +1,5 @@
 //! lz4's first pass, run by the codec-neutral shell ([`FirstPass`]): its
-//! decodes, and what its spill file's failures say.
+//! decodes, and what its own window file's failures say.
 //!
 //! **The index is the first full pass's by-product**, as a gzip member's is
 //! (`docs/design/decisions.md`, "D128", "D284"): a frame states nothing about
@@ -14,13 +14,12 @@
 //! (`docs/design/decisions.md`, "D295").
 
 use std::num::NonZeroU64;
-use std::path::Path;
 use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
 use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
-use super::super::window::Spilling;
+use super::super::window::{Spilling, WindowStore};
 use super::super::{CHECKPOINT_SPACING, INPUT_CHUNK};
 use super::{Lz4Index, lz4_error};
 
@@ -30,7 +29,7 @@ mod pass;
 use self::feeding::Feeding;
 use self::pass::{Pass, SKIP_SCRATCH};
 
-/// What a failure of an lz4 pass's spill file says it was doing.
+/// What a failure of an lz4 pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {
     make: "make the file an lz4 first pass holds its windows in, in",
     write: "write the file an lz4 first pass holds its windows in, in",
@@ -73,27 +72,32 @@ pub(crate) type Lz4FirstPass = FirstPass<Pass>;
 
 impl FirstPass<Pass> {
     /// A pass from the file's first byte, placing checkpoints at
-    /// [`CHECKPOINT_SPACING`] and spilling their windows into `spill`, its
+    /// [`CHECKPOINT_SPACING`] and keeping their windows in `store`, its
     /// status lines naming the file `named`.
-    pub(crate) fn fresh(named: String, feed: Feed, stored_size: u64, spill: &Path) -> Lz4FirstPass {
-        Self::spaced(named, feed, stored_size, CHECKPOINT_SPACING, spill)
+    pub(crate) fn fresh(
+        named: String,
+        feed: Feed,
+        stored_size: u64,
+        store: &WindowStore,
+    ) -> Lz4FirstPass {
+        Self::spaced(named, feed, stored_size, CHECKPOINT_SPACING, store)
     }
 
     /// A pass named `named` from the file's first byte, placing checkpoints
-    /// at `spacing` and spilling their windows into `spill`, its first read
+    /// at `spacing` and keeping their windows in `store`, its first read
     /// saying it has started.
     pub(crate) fn spaced(
         named: String,
         feed: Feed,
         stored_size: u64,
         spacing: NonZeroU64,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Lz4FirstPass {
         let frontier = Feeding::new(pgdt_lz4_seek::Forward::new(spacing));
         // The file's start, a pass's first checkpoint, is placed with no
-        // window and never read through a provider, so the spill holds those
+        // window and never read through a provider, so the store holds those
         // after it.
-        let windows = PassWindows::after(None, 1, spill, &SPILLING);
+        let windows = PassWindows::after(None, 1, store, &SPILLING);
         let pass = Pass::new(frontier, 1, Arc::new(windows));
         FirstPass::over(named, feed, stored_size, pass, SIZING, Started::Fresh)
     }
@@ -101,7 +105,7 @@ impl FirstPass<Pass> {
     /// A pass named `named` resumed at the last checkpoint of `index`, an
     /// incomplete index a previous pass over the *same* file saved, its
     /// windows read through the provider riding on it and those it places
-    /// spilled into `spill`, its first read saying it has started and from
+    /// kept in `store`, its first read saying it has started and from
     /// which checkpoint.
     ///
     /// **Checked against the file, reading no bytes of it**: an index whose
@@ -114,7 +118,7 @@ impl FirstPass<Pass> {
         feed: Feed,
         stored_size: u64,
         index: Lz4Index,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Result<Lz4FirstPass> {
         let Lz4Index { index, windows } = index;
         let checkpoints = index.checkpoints();
@@ -136,7 +140,7 @@ impl FirstPass<Pass> {
         }
         let forward = pgdt_lz4_seek::Forward::resume(&index, &window).map_err(lz4_error)?;
         let base = checkpoints.len();
-        let pass_windows = PassWindows::after(windows, base, spill, &SPILLING);
+        let pass_windows = PassWindows::after(windows, base, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let pass = Pass::new(Feeding::new(forward), base, Arc::new(pass_windows));
         Ok(FirstPass::over(named, feed, stored_size, pass, SIZING, started))

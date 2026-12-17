@@ -249,7 +249,7 @@ impl ColdPass<'_> {
             (read, saves) = (table_read(&index, name), true);
         }
         if saves {
-            ctx.cache.save(watch, source, &index).await?;
+            ctx.cache.finish(watch, source, &index).await?;
         }
         if schema_mode == SchemaMode::Typed && read.refused.reads_either() {
             let database = name.database.as_deref();

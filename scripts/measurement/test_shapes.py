@@ -68,7 +68,7 @@ class Scripts(unittest.TestCase):
         loose = [
             one
             for one in built.split(shapes.BUILDER_END)
-            if not (one.startswith("{ /pgdt ") and one.endswith(f"{shapes.STOPPED_GATE}; }}"))
+            if not (one.startswith(f"{{ {shapes.BEFORE}/pgdt ") and one.endswith(f"{shapes.STOPPED_GATE}; }}"))
         ]
         return any("; " in one for one in loose) or not rest.startswith("time ")
 

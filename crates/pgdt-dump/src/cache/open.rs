@@ -15,7 +15,7 @@ use super::writer::CacheWriter;
 use crate::archive;
 use crate::block_source::announce_entry_decode;
 use pgdt_core::{ArchiveRefusal, Error, Result, Unusable};
-use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized};
+use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized, WindowStore};
 use pgdt_model::DumpIndex;
 
 /// A source opened through its cache: the source, the watch its run keeps on
@@ -144,9 +144,10 @@ impl CacheMode {
     /// opens the source claiming nothing and answers [`Held::Replacing`]
     /// instead (`docs/design/decisions.md`, "D20").
     ///
-    /// **A first pass the open builds writes its windows** to a file
-    /// with no name in the enabled cache's directory, or else the OS temp
-    /// directory (`docs/design/decisions.md`, "D115").
+    /// **A first pass the open builds keeps its windows** in the enabled
+    /// cache's own file, or where this run may not write that, in one with no
+    /// name in its directory, or else the OS temp directory
+    /// (`docs/design/decisions.md`, "D115").
     ///
     /// **A directory archive's files are its source's once something names
     /// them**: the cache's map ahead of the watch, or with no cache its table of
@@ -169,26 +170,26 @@ impl CacheMode {
     /// lies in.
     async fn open_origin(&self, origin: &Origin) -> Result<Opened> {
         let writer = CacheWriter::opening(self)?;
-        let spill = self.spill_dir();
+        let windows = writer.windows(self.windows_dir());
         let claimed = match self.path() {
             None => Claimed::Nothing(Held::Disabled),
-            Some(path) => match writer.read(path)? {
+            Some(_) => match writer.read()? {
                 Ok(file) => match settled_by(&file, origin).await {
                     Ok(known) => Claimed::File(file, known),
                     Err(why) => {
                         drop_attributed(file.index);
-                        Claimed::Nothing(self.replacing(why)?)
+                        Claimed::Nothing(self.replacing(why, &writer)?)
                     }
                 },
-                Err(CacheStatus::Unusable(why)) => Claimed::Nothing(self.replacing(why)?),
+                Err(CacheStatus::Unusable(why)) => Claimed::Nothing(self.replacing(why, &writer)?),
                 Err(_) => Claimed::Nothing(Held::Missing),
             },
         };
         let (source, cache) = match claimed {
             Claimed::File(file, known) => {
-                let why = match pgdt_io::open(origin, known, &spill).await {
+                let why = match pgdt_io::open(origin, known, &windows).await {
                     Ok(Recognized::Source(source)) => {
-                        return self.settle(origin, &spill, source, file, writer).await;
+                        return self.settle(origin, &windows, source, file, writer).await;
                     }
                     Ok(Recognized::Mismatch) => Unusable::CompressionContradicted,
                     // Read as the open resumes a first pass on it, so the
@@ -197,10 +198,10 @@ impl CacheMode {
                     Err(e) => return Err(e),
                 };
                 drop_attributed(file.index);
-                let held = self.replacing(why)?;
-                (open_claiming_nothing(origin, &spill).await?, held)
+                let held = self.replacing(why, &writer)?;
+                (open_claiming_nothing(origin, &windows).await?, held)
             }
-            Claimed::Nothing(held) => (open_claiming_nothing(origin, &spill).await?, held),
+            Claimed::Nothing(held) => (open_claiming_nothing(origin, &windows).await?, held),
         };
         let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         self.opened(source, watch, cache, writer).await
@@ -208,11 +209,12 @@ impl CacheMode {
 
     /// Steps 3 and 4 of [`CacheMode::open`]: the watch over `source`, built on
     /// the layer `file` settled, then `file` judged against it, `origin` opened
-    /// again claiming nothing, spilling to `spill`, where it is unusable.
+    /// again claiming nothing, a first pass keeping its windows in `windows`, where
+    /// it is unusable.
     async fn settle(
         &self,
         origin: &Origin,
-        spill: &Path,
+        windows: &WindowStore,
         source: Arc<dyn ByteRangeSource>,
         file: CacheFile,
         writer: CacheWriter,
@@ -228,8 +230,8 @@ impl CacheMode {
             // and it was built on none, the cache being another file's:
             // opened again on none.
             CacheStatus::Unusable(why) => {
-                let cache = self.replacing(why)?;
-                let source = open_claiming_nothing(origin, spill).await?;
+                let cache = self.replacing(why, &writer)?;
+                let source = open_claiming_nothing(origin, windows).await?;
                 let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
                 self.opened(source, watch, cache, writer).await
             }
@@ -255,28 +257,28 @@ impl CacheMode {
         let mut watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         let cache = match self.path() {
             None => Held::Disabled,
-            Some(path) => match writer.read(path)? {
+            Some(_) => match writer.read()? {
                 Ok(file) => {
                     lay_files(source.as_ref(), &file.index);
                     watch.widen(source.as_ref()).await?;
                     match against_source(file, source.as_ref()).await? {
                         CacheStatus::Loaded(loaded) => Held::Loaded(self.judged(loaded)?),
-                        CacheStatus::Unusable(why) => self.replacing(why)?,
+                        CacheStatus::Unusable(why) => self.replacing(why, &writer)?,
                         CacheStatus::Missing => unreachable!("a decoded file is never missing"),
                     }
                 }
-                Err(CacheStatus::Unusable(why)) => self.replacing(why)?,
+                Err(CacheStatus::Unusable(why)) => self.replacing(why, &writer)?,
                 Err(_) => Held::Missing,
             },
         };
         self.opened(source, watch, cache, writer).await
     }
 
-    /// Where a file's first pass, opened under this mode, writes the
-    /// windows it places: the enabled cache's directory, which a save renames
-    /// into, or the OS temp directory where the cache is disabled
+    /// Where a file's first pass, opened under this mode, makes a file of its
+    /// own for windows the cache's takes none of: the enabled cache's
+    /// directory, or the OS temp directory where the cache is disabled
     /// (`docs/design/decisions.md`, "D115").
-    fn spill_dir(&self) -> PathBuf {
+    fn windows_dir(&self) -> PathBuf {
         match self.path().map(Path::parent) {
             Some(Some(dir)) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
             Some(_) => PathBuf::from("."),
@@ -319,11 +321,14 @@ impl CacheMode {
     }
 
     /// `why`'s refusal, or [`Held::Replacing`] where this mode may replace
-    /// the cache.
-    fn replacing(&self, why: Unusable) -> Result<Held> {
+    /// the cache, `writer` then beginning another over it.
+    fn replacing(&self, why: Unusable, writer: &CacheWriter) -> Result<Held> {
         match self.refusal(&why) {
             Some(refusal) => Err(refusal),
-            None => Ok(Held::Replacing(why)),
+            None => {
+                writer.start_cold();
+                Ok(Held::Replacing(why))
+            }
         }
     }
 }
@@ -345,10 +350,13 @@ enum Claimed {
 }
 
 /// Open `origin` with nothing claimed about its compression layer, which
-/// recognition then cannot be contradicted on, a first pass spilling into
-/// `spill`.
-async fn open_claiming_nothing(origin: &Origin, spill: &Path) -> Result<Arc<dyn ByteRangeSource>> {
-    match pgdt_io::open(origin, KnownCompression::Unknown, spill).await? {
+/// recognition then cannot be contradicted on, a first pass keeping its windows in
+/// `windows`.
+async fn open_claiming_nothing(
+    origin: &Origin,
+    windows: &WindowStore,
+) -> Result<Arc<dyn ByteRangeSource>> {
+    match pgdt_io::open(origin, KnownCompression::Unknown, windows).await? {
         Recognized::Source(source) => Ok(source),
         Recognized::Mismatch => unreachable!("`Unknown` claims nothing to contradict"),
     }

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import shlex
 import subprocess
+import tempfile
 import time
 import unittest
 import unittest.mock
+from pathlib import Path
 
 import contained
 import generate_frame_input
@@ -306,7 +308,9 @@ class ZstdResident(unittest.TestCase):
         # Each builder is the timed pass unwrapped, backgrounded, waited on
         # past its first window, sent `SIGTERM`, and admitted only by the
         # status a run the signal stopped exits with.
-        stopped = f"{{ {parse} >/dev/null & p=$!; {shapes.SPILLED}{shapes.STOPPED_GATE}; }}"
+        stopped = (
+            f"{{ {shapes.BEFORE}{parse} >/dev/null & p=$!; {shapes.PLACED}{shapes.STOPPED_GATE}; }}"
+        )
         self.assertEqual(built.split(shapes.BUILDER_END), [stopped] * shapes.ZRSS_STOPPED)
         self.assertIn("kill -TERM $p", shapes.STOPPED_GATE)
         self.assertIn("[ $s -eq 143 ] || {", shapes.STOPPED_GATE)
@@ -322,36 +326,45 @@ class ZstdResident(unittest.TestCase):
         # The timed pass still has a window of its own to place.
         self.assertLess(shapes.ZRSS_STOPPED, inputs.ZSTD_LONG_UNITS)
 
-    def _spill_wait(self, writer: str) -> tuple[str, float]:
+    def _window_wait(self, writer: str, held: bytes | None = None) -> tuple[str, float]:
         """What the stopped builder's wait and gate say of `writer`, a Python
-        program run as the builder, and how long they waited."""
-        script = (
-            f"python3 -c {shlex.quote(writer)} & p=$!; {shapes.SPILLED}{shapes.STOPPED_GATE} "
-            "&& echo stopped"
-        )
-        start = time.monotonic()
-        out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
-        return out.stdout.strip(), time.monotonic() - start
+        program run as the builder over a cache holding `held`, its path
+        `cache`, and how long they waited."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "x.pgdt"
+            if held is not None:
+                cache.write_bytes(held)
+            writer = f"import time\ncache = {str(cache)!r}\n{writer}"
+            script = (
+                f"{shapes.BEFORE}python3 -c {shlex.quote(writer)} & p=$!; "
+                f"{shapes.PLACED}{shapes.STOPPED_GATE} && echo stopped"
+            ).replace("/tmp/x.pgdt", shlex.quote(str(cache)))
+            start = time.monotonic()
+            out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+            return out.stdout.strip(), time.monotonic() - start
 
-    def test_the_builder_is_stopped_once_its_spill_file_holds_bytes(self):
-        # A file with no name in `/tmp`, empty at first and written after a
-        # pause: the wait outlasts the pause, then stops the builder.
+    def test_the_builder_is_stopped_once_its_cache_holds_a_window_more(self):
+        # A cache's header, or the one a builder before left, and a window
+        # appended after a pause: the wait outlasts the pause, then stops the
+        # builder.
         writer = (
-            "import tempfile, time\n"
-            "f = tempfile.TemporaryFile(dir='/tmp')\n"
+            "f = open(cache, 'ab', 0)\n"
+            "f.write(b'h' * max(0, 21 - f.tell()))\n"
             "time.sleep(0.5)\n"
-            "f.write(b'window'); f.flush()\n"
+            "f.write(b'window')\n"
             "time.sleep(60)\n"
         )
-        status, waited = self._spill_wait(writer)
-        self.assertEqual(status, "stopped")
-        self.assertGreaterEqual(waited, 0.5)
-        self.assertLess(waited, 30)
+        for held in (None, b"h" * 21 + b"an earlier window"):
+            with self.subTest(held=held):
+                status, waited = self._window_wait(writer, held)
+                self.assertEqual(status, "stopped")
+                self.assertGreaterEqual(waited, 0.5)
+                self.assertLess(waited, 30)
 
     def test_a_builder_that_ends_first_ends_the_wait_with_its_own_status(self):
         # Its exit leaves a zombie `kill -0` would still answer; the wait
         # reads its state instead, and the gate refuses the builder's status.
-        status, _ = self._spill_wait("import time; time.sleep(0.2)")
+        status, _ = self._window_wait("time.sleep(0.2)")
         self.assertEqual(status, "")
 
     def test_a_block_cell_is_a_strict_parse_over_its_builders_cache(self):

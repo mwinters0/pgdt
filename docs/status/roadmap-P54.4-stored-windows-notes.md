@@ -27,22 +27,10 @@ The five figures it moved are taken again and in [`../design/measurements.md`](.
 ## What is there to build on
 
 - **A provider answers a window's stored form, and one place decompresses it**
-  (`WindowProvider::stored_window`, `read_window` over it). So 54.6's store and a cache's section are read by
-  one path, and a save copies bytes it never decodes.
-- **The store knows each window's place and stored length, and no CRC-32**: a save takes one over the bytes
-  it copies, for the section's table. A journal's frame names a CRC-32, so 54.7, or 54.6 in making the store
-  the cache's file, takes it as the window is appended (`stored::write`).
-- **A write failing partway through a window leaves the store's end where it was**, so the next window is
-  written over the part: what a killed run leaves past its last frame is to 54.6 the same case.
-- **The section's table follows the windows**, its length the index's checkpoint count, because a save learns
-  a seek table's windows' stored lengths only by compressing them. 54.6 writes the head after the windows,
-  so the table can then go into it, one per stream.
-- **A seekable zstd file's windows are compressed at each save**, the one kind no pass places: they are its
+  (`WindowProvider::stored_window`, `read_window` over it), so a window put in a cache's file from elsewhere is bytes
+  never decoded.
+- **A seekable zstd file's windows are the one kind no pass places**: they are its
   seek table's entries, read at open and held.
-- **`zstd-resident`'s two builders are each stopped by its spill** (`scripts/measurement/shapes.py`, `SPILLED`): each
-  waits for a file with no name in the cache's directory to hold bytes. 54.6 makes the cache's own file the store, so
-  that wait then never ends but by the builder finishing, and 54.6 must teach it the new file, which holds the first
-  builder's windows as the second begins: the wait is then for a window past those.
 
 ## Negative results
 

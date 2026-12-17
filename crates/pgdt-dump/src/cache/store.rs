@@ -1,13 +1,13 @@
-//! A cache read against its source and written beside it: where one sits by
+//! A cache read against its source and written from it: where one sits by
 //! default ([`colocated_path`]), what a decoded cache settles before any
 //! source exists ([`settled_by`]), a decoded cache checked against a
 //! live source ([`against_source`]), a load with no source ([`load_offline`]),
-//! and the writer ([`save`]) — see the parent module's docs for what each
-//! refuses and why. `load` and [`save`] are no entry point of their own: a
-//! caller opens through [`CacheMode::open`](super::CacheMode::open) and saves
-//! through its watched [`save`](super::CacheWriter::save), and tests that write
-//! a cache by hand or read back what a run saved reach them through
-//! `internal`.
+//! and what a save writes of one ([`head_of`], [`is_finished`]) — see the
+//! parent module's docs for what each refuses and why. `load` and `save` are no
+//! entry point of their own: a caller opens through
+//! [`CacheMode::open`](super::CacheMode::open) and saves through its watched
+//! [`save`](super::CacheWriter::save), and tests that write a cache by hand or
+//! read back what a run saved reach them through `internal`.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use super::file::{
     CacheEnvelope, CacheFile, CacheFileRef, CacheStatus, CompressionShape, ContainerKind,
-    LoadedCache, Saved, read_cache_file, write_cache_file,
+    LoadedCache, StreamIndex, read_cache_file,
 };
 use super::identity::{OriginMatch, SourceIdentity, WeakIdentity};
 use crate::map::derived_diagnostics;
@@ -83,7 +83,7 @@ pub(super) async fn against_source(
             live_stored_size,
         }));
     }
-    if file.compression != source.compression_index() {
+    if file.compression() != source.compression_index().as_ref() {
         return Ok(CacheStatus::Unusable(Unusable::CompressionContradicted));
     }
     let weak = file.identity.weak_against(&live);
@@ -113,7 +113,7 @@ pub(super) async fn settled_by(
             live_stored_size: live.stored_size(),
         });
     }
-    Ok(match &file.compression {
+    Ok(match file.compression() {
         Some(index) => KnownCompression::Compressed(index.clone()),
         None => KnownCompression::Plain,
     })
@@ -165,10 +165,11 @@ fn loaded_from_file(file: CacheFile, weak: WeakIdentity, origin: OriginMatch) ->
     // persisted"). A map of a source whose end was not known tiles up to its
     // watermark and no further.
     let tiled_to = extent.exact().unwrap_or(index.scanned_through);
-    index.diagnostics = derived_diagnostics(&index, tiled_to, file.compression.as_ref());
+    let own = file.streams.into_iter().find(|stream| stream.entry.is_none());
+    let compression_index = own.map(|stream| stream.index);
+    index.diagnostics = derived_diagnostics(&index, tiled_to, compression_index.as_ref());
     // Derived for the same reason the diagnostics above are: a projection of
     // the index beside it.
-    let compression_index = file.compression;
     let compression = compression_index.as_ref().map(CompressionShape::of);
     let envelope = CacheEnvelope {
         // Only a file whose header states this build's version is decoded.
@@ -188,7 +189,7 @@ pub(super) async fn as_loaded(
 ) -> Result<LoadedCache> {
     let file = CacheFile {
         container_kind: ContainerKind::of(&index),
-        compression: source.compression_index(),
+        streams: StreamIndex::of_file(source.compression_index()),
         identity: SourceIdentity::observe(source).await?,
         extent: source.extent().await?,
         calendar_end: calendar_end(),
@@ -197,40 +198,42 @@ pub(super) async fn as_loaded(
     Ok(loaded_from_file(file, WeakIdentity::Agrees, OriginMatch::Agrees))
 }
 
-/// Write `index` to `path` (colocated or explicit — whichever the caller
-/// resolved), replacing any existing cache there, and record `source`'s
-/// current stored size/mtime plus its addressable length for the next open
-/// to check. Propagates I/O failures as `Error::File`, naming the file, rather
-/// than swallowing them — see the module docs.
+/// What a save of `index` writes: the map, and `source`'s current stored
+/// size and modification signal, its addressable length and its compression
+/// index for the next open to check.
 ///
-/// **This is the writer, not the run's save**: the in-flight identity check a
+/// **This is the writing, not the run's save**: the in-flight identity check a
 /// scan makes, and the cache's lock, ride
 /// [`CacheWriter::save`](super::CacheWriter::save), which is
-/// what every scan entry point calls ([`SourceWatch`](super::SourceWatch)),
-/// and this function is reached only from there and from tests: `store` is
-/// private, and `internal` re-exports it under `test-support` alone.
-///
-/// **The index is encoded straight into a file beside `path`, which is then
-/// renamed over it** (`docs/design/decisions.md`, "D78"), so no encoded copy
-/// of the cache is held in memory, and at every moment `path` holds either
-/// the previous save or this one, whole
-/// (`a_save_leaves_the_previous_cache_whole_until_it_renames`). A save that
-/// fails removes its file;
-/// one the process is killed during leaves it, named for the cache and ending
-/// `.tmp`, and the previous cache untouched. The replacement is a new file: a
-/// cache path that was a symbolic link becomes a regular file, and the file
-/// takes default permissions rather than the old one's. Nothing is synced, so
-/// the guarantee is against a killed process, not a lost machine.
-pub async fn save(path: &Path, source: &dyn ByteRangeSource, index: &DumpIndex) -> Result<Saved> {
-    let identity = SourceIdentity::observe(source).await?;
-    let extent = source.extent().await?;
-    let file = CacheFileRef {
+/// what every scan entry point calls ([`SourceWatch`](super::SourceWatch)).
+/// The index is encoded straight into its file (`docs/design/decisions.md`,
+/// "D78"), so no encoded copy of the cache is held in memory.
+pub(super) async fn head_of<'a>(
+    source: &dyn ByteRangeSource,
+    index: &'a DumpIndex,
+) -> Result<CacheFileRef<'a>> {
+    Ok(CacheFileRef {
         container_kind: ContainerKind::of(index),
-        compression: source.compression_index(),
-        identity,
-        extent,
+        identity: SourceIdentity::observe(source).await?,
+        extent: source.extent().await?,
+        streams: StreamIndex::of_file(source.compression_index()),
         calendar_end: calendar_end(),
         index,
-    };
-    write_cache_file(path, &file)
+    })
+}
+
+/// Whether `cache`'s map is a finished parse's: it lists every block of its
+/// file, and each has been read — so an archive's, whose listing is whole from
+/// its open, only once every entry has.
+pub(super) fn is_finished(cache: &CacheFileRef<'_>) -> bool {
+    cache.index.is_whole(cache.extent.exact()) && cache.index.unread().next().is_none()
+}
+
+/// Write a cache of `index` at `path`, in place of any there, as a run over
+/// `source` would leave it: with no lock and no watch, so a test's alone.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn save(path: &Path, source: &dyn ByteRangeSource, index: &DumpIndex) -> Result<()> {
+    let mut cache = head_of(source, index).await?;
+    let finished = is_finished(&cache);
+    super::file::write_cache_file(path, &mut cache, finished)
 }

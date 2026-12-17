@@ -34,7 +34,8 @@ mod tests;
 
 pub use self::compressed::{
     CompressedFileSource, CompressionIndex, EntryCodec, FetchedCompressedSource, GzipIndex,
-    Lz4Index, SeekTable, WindowProvider, ZstdIndex,
+    KeptWindow, Lz4Index, SeekTable, WindowFile, WindowKeeper, WindowPlace, WindowProvider,
+    WindowStore, ZstdIndex,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_indexed_in_memory};

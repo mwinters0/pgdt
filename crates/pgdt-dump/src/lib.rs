@@ -32,7 +32,8 @@ pub mod internal {
     };
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::file::{
-        CACHE_MAGIC, CacheFile, CacheFileRef, ContainerKind, read_cache_file, write_cache_file,
+        CACHE_MAGIC, CacheFile, CacheFileRef, ContainerKind, StreamIndex, read_cache_file,
+        write_cache_file,
     };
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::identity::{SourceIdentity, advisory_identity_diagnostics};

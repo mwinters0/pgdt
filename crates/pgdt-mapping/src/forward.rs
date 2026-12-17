@@ -621,7 +621,12 @@ pub(crate) async fn forward(
     // ([`SourceWatch::finish`]) — the file's last unit, which the scan's last
     // read stopped inside, above all.
     ctx.watch.finish(source).await?;
-    ctx.save(index).await?;
+    // A parse has the whole file's finishing still to do and saves again; a
+    // query's cold pass ends here.
+    match mapping {
+        Pass::Parse(_) => ctx.save(index).await?,
+        Pass::Query => ctx.finish(index).await?,
+    }
     // The true end of the file, as opposed to the early
     // `Ok(MapStop::Reached)`s above: two before the scan, for a map already
     // there or a target it already settles, and three stopping a query at

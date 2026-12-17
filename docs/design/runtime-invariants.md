@@ -1234,9 +1234,9 @@ with `O_TMPFILE`, falling back on `EOPNOTSUPP`, `EISDIR` or `ENOENT` to
 `create_unix`, whose `create_unlinked` opens `O_CREAT | O_EXCL` at mode
 `0600` and removes the path; `open(2)`'s `O_TMPFILE` and `unlink(2)` state
 the reclamation. Rust 1.98.0, `library/std/src/sys/paths/unix.rs`'s
-`temp_dir`. Observed by `a_first_pass_spills_its_windows_where_it_is_told`
+`temp_dir`. Observed by `a_first_pass_keeps_its_windows_where_it_is_told`
 (`crates/pgdt-io/src/source/compressed/deflate/first_pass/tests.rs`), which
-finds its spill directory empty while the pass reads its windows back.
+finds the directory empty while the pass reads its windows back.
 
 **Scope limit.** The fallback leaves a name between its create and its
 unlink, so a kill inside that window can leave a `.tmp` file behind on a
@@ -1247,9 +1247,9 @@ returned still named — an NFS client renaming an open unlinked file to
 
 **Verified against:** tempfile 3.27.0, Rust 1.98.0, Linux 7.2.
 
-**Relied on by:** [`decisions.md`](decisions.md), "D115" — a first pass's
-spill file, which orphans nothing and has no name for the cache's
-identity checks to cover.
+**Relied on by:** [`decisions.md`](decisions.md), "D115" — the file a
+first pass keeps its windows in where no cache takes them, which orphans
+nothing and has no name for the cache's identity checks to cover.
 
 **Re-verify:**
 
@@ -1258,7 +1258,7 @@ cargo nextest run -p pgdt-io --features http,test-support first_pass
 rg -n "O_TMPFILE|TMPFILE|fn create_unlinked" "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "tempfile") | .manifest_path' | xargs dirname)/src/file/imp/unix.rs"
 ```
 
-The test passes only while the pass's spill directory stays empty; the
+The test passes only while the pass's directory stays empty; the
 search shows `create` still opening `O_TMPFILE` first and unlinking in its
 fallback.
 
@@ -1826,7 +1826,7 @@ grep -n 'define WILDCOPY_OVERLENGTH' "$z/common/zstd_internal.h"
 lock without waiting. The lock is the open file's, not the process's: a second
 open of the file is refused it, in the same process as in another, until every
 descriptor duplicated from the first is closed, a kill included, or one unlocks
-it. It is on the inode, so a file renamed over a locked one is not locked by
+it. It is on the inode, so a file put at a locked one's path is not locked by
 that. On a local filesystem it is advisory, stopping no read, write or rename.
 
 **Proof.** Rust 1.98.0, `library/std/src/sys/fs/unix.rs`, `try_lock`:
@@ -1851,7 +1851,7 @@ is false"). `std` says the call under `try_lock` "may change in the future".
 
 **Relied on by:** [`decisions.md`](decisions.md), "D317" — one run writing a
 cache at a time, a killed one leaving no lock. `crates/pgdt-dump/src/cache/writer.rs`
-reads the cache through the file it locks, opens it for writing where it may,
+reads the cache, and a first pass its windows in it, through the file it locks, opens it for writing where it may,
 and takes `EACCES` for another's lock, for what SMB and NFS ask.
 
 **Re-verify:**
@@ -1863,4 +1863,4 @@ grep -n "LOCK_EX | libc::LOCK_NB" "$(rustc --print sysroot)/lib/rustlib/src/rust
 ```
 
 The first must print `held refused: Resource temporarily unavailable`, then
-`held`; the tests hold the second open, the kill and the rename.
+`held`; the tests hold the second open, the kill and the file since replaced.

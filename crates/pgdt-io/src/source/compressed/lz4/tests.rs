@@ -7,7 +7,7 @@ use crate::source::compressed::{CHECKPOINT_SPACING, DumpFile};
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressedFileSource, Extent, FetchedCompressedSource, KnownCompression,
-    LocalFileSource, Origin, Parallelism, Recognized,
+    LocalFileSource, Origin, Parallelism, Recognized, WindowStore,
 };
 
 use super::*;
@@ -239,7 +239,7 @@ async fn recognition_reads_lz4_through_its_first_pass_behind_skippable_frames() 
         let (_dir, path) = file_of(&bytes);
         let origin = Origin::local(&path);
         let Recognized::Source(first) =
-            crate::open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await.unwrap()
+            crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: claiming nothing is never a mismatch");
         };
@@ -254,13 +254,13 @@ async fn recognition_reads_lz4_through_its_first_pass_behind_skippable_frames() 
 
         let known = KnownCompression::Compressed(CompressionIndex::Lz4(built));
         let Recognized::Source(cached) =
-            crate::open(&origin, known, &std::env::temp_dir()).await.unwrap()
+            crate::open(&origin, known, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: an lz4 file opens over its own index");
         };
         assert_eq!(&cached.read_range(1000, 64).await.unwrap()[..], &payload[1000..1064]);
         assert!(matches!(
-            crate::open(&origin, KnownCompression::Plain, &std::env::temp_dir()).await.unwrap(),
+            crate::open(&origin, KnownCompression::Plain, &WindowStore::default()).await.unwrap(),
             Recognized::Mismatch
         ));
         let refused = CompressedFileSource::open(&path).err().expect("refused");
@@ -283,7 +283,7 @@ async fn recognition_reads_lz4_through_its_first_pass_behind_skippable_frames() 
         let probe = origin.probe().await.unwrap();
         assert!(!is_lz4(probe.behind_skippable()), "{name}");
         let Recognized::Source(plain) =
-            crate::open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await.unwrap()
+            crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: claiming nothing is never a mismatch");
         };

@@ -1116,9 +1116,11 @@ async fn an_unusable_cache_is_refused_unless_it_may_be_replaced() {
     std::fs::write(&other, b"-- a dump of another size\n").unwrap();
     let other_source = LocalFileSource::open(&other).unwrap();
     let other_path = dir.path().join("other.pgdt");
-    pgdt_dump::internal::save(&other_path, &other_source, &pgdt_model::DumpIndex::default())
-        .await
-        .unwrap();
+    let whole = pgdt_model::DumpIndex {
+        scanned_through: std::fs::metadata(&other).unwrap().len(),
+        ..pgdt_model::DumpIndex::default()
+    };
+    pgdt_dump::internal::save(&other_path, &other_source, &whole).await.unwrap();
 
     let mut other_build = good.clone();
     other_build[8..12].copy_from_slice(&(CACHE_FORMAT_VERSION + 1).to_le_bytes());
@@ -1248,9 +1250,11 @@ async fn an_open_refuses_an_unusable_cache_unless_it_may_be_replaced() {
     std::fs::write(&other, b"-- a dump of another size\n").unwrap();
     let other_path = dir.path().join("other.pgdt");
     let other_source = LocalFileSource::open(&other).unwrap();
-    pgdt_dump::internal::save(&other_path, &other_source, &pgdt_model::DumpIndex::default())
-        .await
-        .unwrap();
+    let whole = pgdt_model::DumpIndex {
+        scanned_through: std::fs::metadata(&other).unwrap().len(),
+        ..pgdt_model::DumpIndex::default()
+    };
+    pgdt_dump::internal::save(&other_path, &other_source, &whole).await.unwrap();
 
     let mut other_build = good.clone();
     other_build[8..12].copy_from_slice(&(CACHE_FORMAT_VERSION + 1).to_le_bytes());
@@ -1398,7 +1402,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
 /// The persisted format version and the digest of every fixture's persisted
 /// index it was pinned beside, re-pinned together
 /// (`persisted_index_is_pinned_to_the_format_version`).
-const PERSISTED_INDEX: (u32, u64) = (129, 15_238_644_864_860_982_097);
+const PERSISTED_INDEX: (u32, u64) = (130, 15_238_644_864_860_982_097);
 
 /// **Every fixture's persisted [`DumpIndex`](pgdt_model::DumpIndex)
 /// digests to the value pinned beside `CACHE_FORMAT_VERSION`.** A cache saved
@@ -1485,8 +1489,8 @@ mod encoding {
     use pgdt_dump::ReadOptions;
     use pgdt_dump::cache::{CacheMode, CacheStatus, Held, Unusable};
     use pgdt_dump::internal::{
-        CACHE_MAGIC, CacheFile, CacheFileRef, ContainerKind, SourceIdentity, read_cache_file,
-        write_cache_file,
+        CACHE_MAGIC, CacheFile, CacheFileRef, ContainerKind, SourceIdentity, StreamIndex,
+        read_cache_file, write_cache_file,
     };
     use pgdt_dump::internal::{load, save};
     use pgdt_fixtures::arranged;
@@ -1504,9 +1508,9 @@ mod encoding {
         pgdt_fixtures::statistics_fixture(16, "default")
     }
 
-    /// Streaming changed where the bytes go, not what they are: a save writes
-    /// exactly what the owned [`CacheFile`] encodes to in one buffer, and its
-    /// CRC-32, for a
+    /// Streaming changed where the bytes go, not what they are: a save of a
+    /// whole map writes, behind the cache's header, exactly what the owned
+    /// [`CacheFile`] encodes to in one buffer, for a
     /// plain source and for a compressed one carrying its seek table, with
     /// statistics gathered — and reads back through the reader as the index it
     /// wrote. The same file cut short reads as [`Unusable::Unreadable`] —
@@ -1557,30 +1561,28 @@ mod encoding {
             save(&path, source.as_ref(), &run.index).await.unwrap();
             let whole = CacheFile {
                 container_kind: ContainerKind::Plain,
-                compression: source.compression_index(),
+                streams: StreamIndex::of_file(source.compression_index()),
                 identity: SourceIdentity::observe(source.as_ref()).await.unwrap(),
                 extent: source.extent().await.unwrap(),
                 calendar_end: calendar_end(),
                 index: run.index.clone(),
             };
             let bytes = std::fs::read(&path).unwrap();
-            let header = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
-            let checksummed = |file: &CacheFile| {
-                let encoded = bincode::serde::encode_to_vec(file, bincode::config::standard());
-                let encoded = encoded.unwrap();
-                [&encoded[..], &crc32fast::hash(&encoded).to_le_bytes()[..]].concat()
+            let opening = [&CACHE_MAGIC[..], &CACHE_FORMAT_VERSION.to_le_bytes()].concat();
+            assert!(bytes.starts_with(&opening), "{name}");
+            // The magic, the version, the cache's id and where its head is.
+            let header = 8 + 4 + 8 + 1;
+            let encoded = |file: &CacheFile| {
+                bincode::serde::encode_to_vec(file, bincode::config::standard()).unwrap()
             };
-            assert_eq!(
-                bytes,
-                [header.clone(), checksummed(&whole)].concat(),
-                "{name}: the streamed save's bytes"
-            );
+            let written = &bytes[header..header + encoded(&whole).len()];
+            assert!(written == encoded(&whole), "{name}: the streamed save's bytes");
             let Ok(Ok(read)) = read_cache_file(&path) else {
                 panic!("{name}: the streamed save must read back");
             };
             // Diagnostics are not persisted, so the index is compared by its
             // encoding: what reads back encodes to what was written.
-            assert_eq!([header, checksummed(&read)].concat(), bytes, "{name}: the file read back");
+            assert!(encoded(&read) == written, "{name}: the file read back");
 
             std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
             assert!(
@@ -1605,7 +1607,7 @@ mod encoding {
     /// reads every unit with them**: a metadata-level map over an index built
     /// in memory saves the windows beside the index; an open through the
     /// cache, its index settled before the source exists, re-reads each data
-    /// block at the data level through the cache's own window section and
+    /// block at the data level through the cache's own windows and
     /// saves over it, and the file read whole through the next open is the
     /// plaintext (`docs/design/decisions.md`, "D114").
     #[tokio::test]
@@ -1712,15 +1714,15 @@ mod encoding {
                 [("data", &data.index, true), ("metadata", &metadata.index, false)]
             {
                 let path = dir.path().join(format!("{name}.pgdt"));
-                let file = CacheFileRef {
+                let mut file = CacheFileRef {
                     container_kind: ContainerKind::Plain,
-                    compression: None,
+                    streams: Vec::new(),
                     identity: SourceIdentity::observe(source.as_ref()).await.unwrap(),
                     extent: source.extent().await.unwrap(),
                     calendar_end: other,
                     index,
                 };
-                write_cache_file(&path, &file).unwrap();
+                write_cache_file(&path, &mut file, true).unwrap();
                 let status = load(&path, source.as_ref()).await.unwrap();
                 if refused {
                     let why =

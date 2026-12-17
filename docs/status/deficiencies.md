@@ -443,7 +443,7 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by such a file met, or a decode's events checked
   against its bound. Detail: `crates/pgdt-gzip-seek/src/chunk.rs`.
 
-- **KD156** — a gzip, lz4 or zstd first pass stopped by its spill file refusing a write
+- **KD156** — a gzip, lz4 or zstd first pass stopped by its window store refusing a write
   answers an index holding the checkpoint whose window it could not keep,
   but a gzip pass where it resumed and has placed none since, so a library
   caller saving or resuming from it is refused there. **(c)

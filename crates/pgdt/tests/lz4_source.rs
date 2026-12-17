@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 mod common;
 use common::{
-    COMPRESS_METHOD_VERSIONS, lz4_fixture, lz4_frame, lz4_plaintext, run, run_ok, stderr_of,
+    COMPRESS_METHOD_VERSIONS, lz4_fixture, lz4_frame, lz4_plaintext, remove_cache, run, run_ok,
+    stderr_of,
 };
 
 /// `lz4` decompressed beside itself as `<name>.sql`, by a reader not ours.
@@ -38,7 +39,7 @@ fn an_lz4_dump_reads_as_its_plaintext() {
             assert!(cache.exists(), "{version}: a cold query saves the map it built");
             let info = run_ok(&["info", "--source", lz4_arg]);
             assert!(!info.contains("does not tile"), "{version}: {table}: {info}");
-            std::fs::remove_file(&cache).unwrap();
+            remove_cache(&cache);
             run_ok(&["parse", "--source", lz4_arg]);
             let warm = run_ok(&["query", "--source", lz4_arg, "--table", table]);
             assert_eq!(warm, expected, "{version}: {table}, through the cache");

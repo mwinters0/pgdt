@@ -3,8 +3,9 @@ use crate::source::compressed::lz4::held::indexed_in_memory;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource, Origin,
-    Recognized, Recommendation,
+    Recognized, Recommendation, WindowStore,
 };
+use std::path::Path;
 
 use super::*;
 
@@ -30,11 +31,11 @@ fn named(path: &Path) -> String {
 }
 
 /// A pass over `path` from its start on the feed `feed_name` names, at the
-/// tests' spacing, spilling into the temp directory.
+/// tests' spacing, keeping windows in the temp directory.
 fn spaced(feed_name: &str, path: &Path) -> Lz4FirstPass {
     let stored = std::fs::metadata(path).unwrap().len();
     let feed = feed(feed_name, path);
-    Lz4FirstPass::spaced(named(path), feed, stored, SPACING, &std::env::temp_dir())
+    Lz4FirstPass::spaced(named(path), feed, stored, SPACING, &WindowStore::default())
 }
 
 /// `source` read forward from `from` to its end in `chunk`-byte reads, as a
@@ -208,7 +209,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
             feed(feed_name, compressed.path()),
             stored,
             saved.clone(),
-            &std::env::temp_dir(),
+            &WindowStore::default(),
         )
         .unwrap();
         assert_eq!(
@@ -228,23 +229,28 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
     let (shorter, _) = lz4_indexed(&payload[..payload.len() / 4], SPACING.get());
     let short = std::fs::metadata(shorter.path()).unwrap().len();
     let feed = Feed::file(shorter.path()).unwrap();
-    let error =
-        Lz4FirstPass::resumed(named(shorter.path()), feed, short, saved.clone(), Path::new(""))
-            .err()
-            .expect("refused");
+    let error = Lz4FirstPass::resumed(
+        named(shorter.path()),
+        feed,
+        short,
+        saved.clone(),
+        &WindowStore::nameless_in(""),
+    )
+    .err()
+    .expect("refused");
     assert!(index_refused(&error), "{error}");
     let known = KnownCompression::Compressed(CompressionIndex::Lz4(saved));
     let origin = Origin::local(shorter.path());
-    let opened = crate::open(&origin, known, &std::env::temp_dir()).await.unwrap();
+    let opened = crate::open(&origin, known, &WindowStore::default()).await.unwrap();
     assert!(matches!(opened, Recognized::Mismatch));
 }
 
 /// **The pass holds its windows in a file with no name, made where it is
-/// told**: a pass spilling into a directory of its own leaves nothing there,
+/// told**: a pass keeping them in a directory of its own leaves nothing there,
 /// halfway or at its end, while every window reads back as `pgdt_lz4_seek`'s
 /// own pass placed it.
 #[tokio::test]
-async fn a_first_pass_spills_its_windows_where_it_is_told() {
+async fn a_first_pass_keeps_its_windows_where_it_is_told() {
     let payload = lz4_test_payload();
     let (compressed, expected) = lz4_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
@@ -252,13 +258,18 @@ async fn a_first_pass_spills_its_windows_where_it_is_told() {
     let left_in = |dir: &Path| std::fs::read_dir(dir).unwrap().count();
     for feed_name in FEEDS {
         let feed = feed(feed_name, compressed.path());
-        let pass =
-            Lz4FirstPass::spaced(named(compressed.path()), feed, stored, SPACING, dir.path());
+        let pass = Lz4FirstPass::spaced(
+            named(compressed.path()),
+            feed,
+            stored,
+            SPACING,
+            &WindowStore::nameless_in(dir.path()),
+        );
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         let partial = lz4_index_of(&pass);
         assert!(partial.checkpoint_count() > 1, "{feed_name}: windows were placed");
         assert_eq!(windows_of(&partial), windows_of(&expected)[..partial.checkpoint_count()]);
-        assert_eq!(left_in(dir.path()), 0, "{feed_name}: the spill file has no name");
+        assert_eq!(left_in(dir.path()), 0, "{feed_name}: the file has no name");
         scanned(&pass, half.len() as u64, 1 << 20).await;
         assert_eq!(windows_of(&lz4_index_of(&pass)), windows_of(&expected), "{feed_name}");
         assert_eq!(left_in(dir.path()), 0, "{feed_name}");

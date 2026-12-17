@@ -36,6 +36,9 @@ test-support = []
 
 [dependencies]
 bytes = { workspace = true }
+# The CRC-32 a window takes as it is stored, the cache's own
+# (`docs/design/decisions.md`, "D20").
+crc32fast = "1.5.1"
 futures = { workspace = true }
 # The gzip codec's crate, named by `source/compressed/deflate.rs` and its
 # layout alone: a leaf of this workspace, linked with its default engine,
@@ -59,7 +62,7 @@ object_store = { version = "0.14.2", optional = true, default-features = false, 
 ] }
 pgdt-core = { path = "../pgdt-core" }
 serde = { workspace = true, optional = true, features = ["derive"] }
-# The file a gzip first pass writes its windows to, made with no name
+# The file a first pass keeps its windows in where no cache does, made with no name
 # (`O_TMPFILE`, or created and unlinked) so nothing outlives the run
 # (`docs/design/decisions.md`, "D115"; RT24). Already in the shipped closure,
 # through DataFusion's spill files.

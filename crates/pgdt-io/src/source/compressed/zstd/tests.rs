@@ -7,7 +7,7 @@ use crate::source::compressed::{CHECKPOINT_SPACING, DumpFile};
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressedFileSource, Extent, FetchedCompressedSource, KnownCompression,
-    LocalFileSource, Origin, Parallelism, Recognized,
+    LocalFileSource, Origin, Parallelism, Recognized, WindowStore,
 };
 
 use super::*;
@@ -241,7 +241,7 @@ async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames()
         let (_dir, path) = file_of(&bytes);
         let origin = Origin::local(&path);
         let Recognized::Source(first) =
-            crate::open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await.unwrap()
+            crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: claiming nothing is never a mismatch");
         };
@@ -257,13 +257,13 @@ async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames()
 
         let known = KnownCompression::Compressed(CompressionIndex::Zstd(built));
         let Recognized::Source(cached) =
-            crate::open(&origin, known, &std::env::temp_dir()).await.unwrap()
+            crate::open(&origin, known, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: a zstd file opens over its own index");
         };
         assert_eq!(&cached.read_range(1000, 64).await.unwrap()[..], &payload[1000..1064]);
         assert!(matches!(
-            crate::open(&origin, KnownCompression::Plain, &std::env::temp_dir()).await.unwrap(),
+            crate::open(&origin, KnownCompression::Plain, &WindowStore::default()).await.unwrap(),
             Recognized::Mismatch
         ));
         let refused = CompressedFileSource::open(&path).err().expect("refused");
@@ -282,7 +282,7 @@ async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames()
     named.extend([1, 0, 0]);
     let (_dir, path) = file_of(&named);
     let origin = Origin::local(&path);
-    let opened = crate::open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await;
+    let opened = crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await;
     let error = opened.err().expect("a frame naming a dictionary is refused at open");
     assert_eq!(
         error.codec_cause::<pgdt_zstd_seek::Error>(),
@@ -309,7 +309,7 @@ async fn a_first_frame_declaring_a_window_past_the_largest_is_refused_at_open() 
         file.extend([1, 0, 0]);
         let (_dir, path) = file_of(&file);
         let opened =
-            crate::open(&Origin::local(&path), KnownCompression::Unknown, &std::env::temp_dir())
+            crate::open(&Origin::local(&path), KnownCompression::Unknown, &WindowStore::default())
                 .await;
         let error = opened.err().expect("a window past the largest is refused at open");
         assert_eq!(
@@ -338,7 +338,7 @@ async fn concatenated_frames_are_read_by_one_pass() {
     file.extend(wide.finish().unwrap());
     let (_dir, path) = file_of(&file);
     let Recognized::Source(first) =
-        crate::open(&Origin::local(&path), KnownCompression::Unknown, &std::env::temp_dir())
+        crate::open(&Origin::local(&path), KnownCompression::Unknown, &WindowStore::default())
             .await
             .unwrap()
     else {

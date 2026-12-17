@@ -1,21 +1,24 @@
 //! One writer to a cache at a time ([`CacheWriter`]): the kernel's lock on the
 //! cache's file, asked for before the cache is read by a run that exists to
-//! write it and at its first save by any other, kept from save to save, and
+//! write it and at its first write by any other, held to the run's end, and
 //! what a run does where another's holds it (`docs/design/decisions.md`,
 //! "D317").
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{ErrorKind, Seek};
+use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::file::{CacheFile, CacheStatus, OPEN_CACHE, Saved, read_cache, read_cache_file};
+use super::file::{
+    CacheFile, CacheStatus, CacheStore, OPEN_CACHE, ReadCache, Sight, WRITE_CACHE, read_cache,
+    read_cache_at, sight,
+};
 use super::identity::SourceWatch;
 use super::mode::CacheMode;
-use super::store::save;
+use super::store::{head_of, is_finished};
 use pgdt_core::{Error, OtherWriter, Result};
-use pgdt_io::ByteRangeSource;
+use pgdt_io::{ByteRangeSource, KeptWindow, WindowFile, WindowKeeper, WindowStore};
 use pgdt_model::DumpIndex;
 
 /// What [`Error::File`] says was being done to a cache that could not be made.
@@ -23,7 +26,8 @@ const CREATE_CACHE: &str = "create the cache at";
 
 /// **What a run saves its map through**, handed back by the open that read the
 /// cache ([`Opened::writer`](super::Opened::writer)), and the one place a cache
-/// is written from.
+/// is written from: its maps by this, and by a first pass reading the dump
+/// meanwhile the windows it places (`CacheWriter::windows`).
 ///
 /// **One writes at a time** (`docs/design/decisions.md`, "D317"): the kernel's
 /// lock on the cache's file, held from when this writer is let write until it
@@ -31,13 +35,30 @@ const CREATE_CACHE: &str = "create the cache at";
 /// is met as another process's is. A mode asking for it at its open
 /// ([`CacheMode::with_claim_at_open`]) is refused there; a pass that exists to
 /// write the cache asks by [`CacheWriter::require`] before it reads; and any
-/// other run asks at its first [`save`](CacheWriter::save), one that saves
-/// nothing never asking.
+/// other run asks at its first window or [`save`](CacheWriter::save), one that
+/// writes neither never asking.
 #[derive(Debug)]
 pub struct CacheWriter {
     /// `None` where the cache is disabled.
-    path: Option<PathBuf>,
-    claim: Mutex<Claim>,
+    shared: Option<Arc<Shared>>,
+}
+
+/// What a writer and the first pass keeping its windows in the cache hold
+/// together, each having it alone while it writes.
+#[derive(Debug)]
+struct Shared {
+    path: PathBuf,
+    state: Mutex<State>,
+}
+
+#[derive(Debug)]
+struct State {
+    claim: Claim,
+    /// What was at the path when the open read it.
+    seen: Sight,
+    /// The file the map this run builds forward from was read out of, its
+    /// windows with it, or `None` where it builds from no cache's.
+    base: Option<Arc<WindowFile>>,
 }
 
 /// Where a writer stands with the cache's lock.
@@ -45,22 +66,31 @@ pub struct CacheWriter {
 enum Claim {
     /// Not asked for yet: the file the open found at the path, if any, which
     /// it read.
-    Unasked(Option<File>),
-    /// This writer's.
-    Held(Lock),
-    /// The filesystem takes none, so the cache is written without one.
-    Unlocked,
-    /// Another run's when this one first saved, so this one saves nothing.
+    Unasked(Option<Found>),
+    /// This writer's, or the filesystem takes none.
+    Held(Hold),
+    /// Another run's when this one first wrote, so this one saves nothing.
     Forgone(OtherWriter),
+    /// The writer is gone, whatever still reads the dump.
+    Ended,
 }
 
-/// A lock on the file `path` names, released as it drops.
+/// A cache's file, open.
 #[derive(Debug)]
-struct Lock {
+struct Found {
+    file: File,
+    /// Why it is open for reading alone, where it is.
+    unwritable: Option<std::io::Error>,
+}
+
+/// The cache's file, this run's to write, and the lock on it, released as this
+/// drops.
+#[derive(Debug)]
+struct Hold {
     path: PathBuf,
-    /// **What the lock is on is what the open read** ([`CacheWriter::read`]):
-    /// SMB keeps every other open file from reading a locked one (RT37), this
-    /// run's own included.
+    /// **What the lock is on is what the open read** ([`CacheWriter::read`])
+    /// and what windows are read back from: SMB keeps every other open file
+    /// from reading a locked one (RT37), this run's own included.
     ///
     /// deficiency: KD248 — another run's is kept from it too, so on a share
     /// not mounted `nobrl` a cache being written opens in no other command:
@@ -71,16 +101,31 @@ struct Lock {
     /// leaves a second (`docs/design/decisions.md`, "D317"). **(c) unowned**;
     /// promoted by a user keeping caches on such a share.
     file: File,
-    /// The file is empty and was made to be locked, so it goes with the lock
-    /// unless a save has replaced it.
+    /// Whether the filesystem took a lock.
+    locked: bool,
+    /// The file was made to be locked and no save has finished into it, so it
+    /// goes with the lock.
     made: bool,
+    /// The cache in it, from this run's first write.
+    store: Option<CacheStore>,
 }
 
-impl Drop for Lock {
+impl Hold {
+    /// Whether the path still names this file, rather than nothing or another
+    /// put there since.
+    fn is_named(&self) -> Result<bool> {
+        names(&self.path, &self.file)
+    }
+}
+
+impl Drop for Hold {
     fn drop(&mut self) {
-        if self.made {
+        if !self.locked {
+            return;
+        }
+        if self.made && self.is_named().unwrap_or(false) {
             // Under the lock still, so no other writer has put a cache here.
-            // Best-effort: an empty file left is read as no cache.
+            // Best-effort: a file no save finished into is read as no cache.
             let _ = std::fs::remove_file(&self.path);
         }
         // Stated rather than left to the file's closing: a source reading the
@@ -93,11 +138,10 @@ impl Drop for Lock {
 /// What asking for a cache's lock found.
 #[derive(Debug)]
 enum Asked {
-    /// The lock, and whether it is on the file this run read.
-    Locked(Lock, bool),
+    /// The file is this run's to write: locked, or on a filesystem that takes
+    /// no lock, which answered this.
+    Held(Hold, Option<std::io::Error>),
     Taken,
-    /// The filesystem takes no lock, and what it answered.
-    Refused(std::io::Error),
 }
 
 impl CacheWriter {
@@ -110,35 +154,63 @@ impl CacheWriter {
     /// anything is written.
     pub(super) fn opening(mode: &CacheMode) -> Result<CacheWriter> {
         let CacheMode::Enabled { path, claim_at_open, .. } = mode else {
-            return Ok(CacheWriter { path: None, claim: Mutex::new(Claim::Unasked(None)) });
+            return Ok(CacheWriter { shared: None });
         };
         let claim = match claim_at_open.then(|| ask(path, None, File::try_lock)) {
             None => Claim::Unasked(existing(path).ok()),
             Some(Err(_)) => Claim::Unasked(None),
-            Some(Ok(Asked::Locked(lock, _))) => Claim::Held(lock),
+            Some(Ok(Asked::Held(hold, refused))) => held(hold, refused),
             Some(Ok(Asked::Taken)) => return Err(written_elsewhere(path, OtherWriter::Writing)),
-            Some(Ok(Asked::Refused(cause))) => unlocked(path, &cause),
         };
-        Ok(CacheWriter { path: Some(path.clone()), claim: Mutex::new(claim) })
+        let state = State { claim, seen: Sight::Nothing, base: None };
+        let shared = Shared { path: path.clone(), state: Mutex::new(state) };
+        Ok(CacheWriter { shared: Some(Arc::new(shared)) })
     }
 
     /// The path this writer saves to, or `None` where the cache is disabled.
     pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
+        self.shared.as_deref().map(|shared| &*shared.path)
     }
 
-    /// What the cache at `path`, this writer's, holds
-    /// ([`read_cache_file`]): read through the file the lock is on, or will be
-    /// asked for on, so a cache is never saved over by a run that read another.
-    pub(super) fn read(&self, path: &Path) -> Result<std::result::Result<CacheFile, CacheStatus>> {
-        let opening = |cause| Error::file(OPEN_CACHE, path, cause);
-        let claim = self.claim.lock().expect("no holder panics");
-        let (Claim::Unasked(Some(file)) | Claim::Held(Lock { file, .. })) = &*claim else {
-            return read_cache_file(path);
+    /// What the cache this writer saves to holds: read through the file the
+    /// lock is on, or will be asked for on, so a cache is never saved over by a
+    /// run that read another. **The map this run builds forward from**, until
+    /// it is told otherwise ([`CacheWriter::start_cold`]). A disabled one holds
+    /// none.
+    pub(super) fn read(&self) -> Result<std::result::Result<CacheFile, CacheStatus>> {
+        let Some(shared) = &self.shared else { return Ok(Err(CacheStatus::Missing)) };
+        let mut state = shared.state();
+        let ReadCache { sight, cache } = match &state.claim {
+            Claim::Unasked(Some(Found { file, .. })) | Claim::Held(Hold { file, .. }) => {
+                read_cache(file, &shared.path)?
+            }
+            _ => read_cache_at(&shared.path)?,
         };
-        let mut file = file.try_clone().map_err(opening)?;
-        file.rewind().map_err(opening)?;
-        read_cache(file, path)
+        state.seen = sight;
+        Ok(cache.map(|(cache, windows)| {
+            state.base = Some(windows);
+            cache
+        }))
+    }
+
+    /// The cache this writer's open read is not the one its run builds forward
+    /// from: its first write begins another over it.
+    pub(super) fn start_cold(&self) {
+        if let Some(shared) = &self.shared {
+            shared.state().base = None;
+        }
+    }
+
+    /// Where a first pass reading this run's dump keeps its windows: the cache
+    /// this writes, from the first of them, for as long as this run may write
+    /// it, or a file with no name in `dir` (`docs/design/decisions.md`,
+    /// "D115").
+    pub(super) fn windows(&self, dir: PathBuf) -> WindowStore {
+        let store = WindowStore::nameless_in(dir);
+        match &self.shared {
+            Some(shared) => store.kept_by(Arc::clone(shared) as Arc<dyn WindowKeeper>),
+            None => store,
+        }
     }
 
     /// **Hold the cache, or refuse** ([`Error::CacheWrittenElsewhere`]): what a
@@ -147,11 +219,13 @@ impl CacheWriter {
     /// would build forward from being older than what it would replace. Nothing
     /// is asked where the cache is disabled, or the lock already held.
     pub fn require(&self) -> Result<()> {
-        let Some(path) = self.path() else { return Ok(()) };
-        self.ask_once(path)?.map_or(Ok(()), |other| Err(written_elsewhere(path, other)))
+        let Some(shared) = &self.shared else { return Ok(()) };
+        let other = shared.ask_once(&mut shared.state())?;
+        other.map_or(Ok(()), |other| Err(written_elsewhere(&shared.path, other)))
     }
 
-    /// Persist `index`. A disabled cache is a no-op — nothing is written, by
+    /// Persist `index` as a run goes: beside the cache's file, whatever it maps.
+    /// A disabled cache is a no-op — nothing is written, by
     /// design — and a caller whose operation exists to populate the cache
     /// rejects a disabled mode up front with [`CacheMode::require_enabled`]
     /// instead of relying on this. `watch` is what an enabled save checks
@@ -166,53 +240,94 @@ impl CacheWriter {
         source: &dyn ByteRangeSource,
         index: &DumpIndex,
     ) -> Result<()> {
+        self.put(watch, source, index, false).await
+    }
+
+    /// [`CacheWriter::save`], **a run's last**: where `index` is a finished
+    /// parse's map, every block of the file listed and read, it goes inside the
+    /// cache's file, which is then the cache's one file and has reached the
+    /// disk. A map short of that is saved as any other, and so is what a run
+    /// saves after this.
+    pub async fn finish(
+        &self,
+        watch: &SourceWatch,
+        source: &dyn ByteRangeSource,
+        index: &DumpIndex,
+    ) -> Result<()> {
+        self.put(watch, source, index, true).await
+    }
+
+    async fn put(
+        &self,
+        watch: &SourceWatch,
+        source: &dyn ByteRangeSource,
+        index: &DumpIndex,
+        last: bool,
+    ) -> Result<()> {
         // **No check where the cache is disabled**: nothing is written, so
         // there is no save for one to ride, and this run's checks are the ones
         // its readers make as they end ([`SourceWatch`]).
-        let Some(path) = self.path() else { return Ok(()) };
+        let Some(shared) = &self.shared else { return Ok(()) };
         // **The check precedes the write**, so a run whose source moved
         // underneath it (`docs/design/decisions.md`, "D21") writes no partial
-        // map and no statistics, and leaves whatever is already at `path`
+        // map and no statistics, and leaves the map already at the path
         // exactly as it is (`docs/design/decisions.md`, "D20").
         watch.check(source).await?;
-        if let Some(other) = self.ask_once(path)? {
-            self.forgo(path, other);
+        if !shared.may_write(&mut shared.state())? {
             return Ok(());
         }
-        let saved = save(path, source, index).await?;
-        self.keep(path, saved);
+        let mut cache = head_of(source, index).await?;
+        let finished = last && is_finished(&cache);
+        let mut state = shared.state();
+        if !shared.may_write(&mut state)? {
+            return Ok(());
+        }
+        let store = state.store()?;
+        match finished {
+            true => store.finish(&mut cache)?,
+            false => store.save(&mut cache)?,
+        }
+        if let Claim::Held(hold) = &mut state.claim {
+            hold.made = false;
+        }
         Ok(())
     }
+}
 
-    /// Ask for the lock unless it has been asked for, and answer the other
-    /// writer in this one's way, if any.
-    fn ask_once(&self, path: &Path) -> Result<Option<OtherWriter>> {
-        let mut claim = self.claim.lock().expect("no holder panics");
-        let found = match &mut *claim {
-            Claim::Unasked(found) => found.take(),
-            Claim::Held(_) | Claim::Unlocked => return Ok(None),
-            Claim::Forgone(other) => return Ok(Some(*other)),
-        };
-        match ask(path, found, File::try_lock)? {
-            // An empty file is nobody's map, whoever made it.
-            Asked::Locked(lock, false) if !is_empty(&lock.file) => {
-                return Ok(Some(OtherWriter::Wrote));
-            }
-            Asked::Locked(lock, _) => *claim = Claim::Held(lock),
-            Asked::Taken => return Ok(Some(OtherWriter::Writing)),
-            Asked::Refused(cause) => *claim = unlocked(path, &cause),
+impl Drop for CacheWriter {
+    fn drop(&mut self) {
+        // Stated: a source reading the dump holds the rest for as long as it
+        // lives, and places windows the cache takes none of from here on.
+        if let Some(shared) = &self.shared {
+            shared.state().claim = Claim::Ended;
         }
-        Ok(None)
+    }
+}
+
+impl WindowKeeper for Shared {
+    fn keep(&self, window: &[u8]) -> Result<Option<KeptWindow>> {
+        let mut state = self.state();
+        if matches!(state.claim, Claim::Ended) || !self.may_write(&mut state)? {
+            return Ok(None);
+        }
+        state.store()?.keep(window).map(Some)
+    }
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Save nothing from here on, `other` being in the way, saying so once.
-    fn forgo(&self, path: &Path, other: OtherWriter) {
-        let mut claim = self.claim.lock().expect("no holder panics");
-        if matches!(&*claim, Claim::Forgone(_)) {
-            return;
+    /// Whether this run may write the cache, the lock asked for where it has not
+    /// been: where it may not, it saves nothing from here on and says so once.
+    fn may_write(&self, state: &mut State) -> Result<bool> {
+        let Some(other) = self.ask_once(state)? else { return Ok(true) };
+        if matches!(&state.claim, Claim::Forgone(_)) {
+            return Ok(false);
         }
-        *claim = Claim::Forgone(other);
-        let cache = path.display();
+        state.claim = Claim::Forgone(other);
+        let cache = self.path.display();
         match other {
             OtherWriter::Writing => tracing::warn!(
                 %cache,
@@ -223,19 +338,64 @@ impl CacheWriter {
                 "another run wrote the cache after this one read it, so this one saves nothing to it",
             ),
         }
+        Ok(false)
     }
 
-    /// Keep the lock over a save, which put a new file at `path`: the new
-    /// one's, taken before it was put there, the old one's going with the old
-    /// file only now, so no other writer finds `path` unlocked between.
-    fn keep(&self, path: &Path, saved: Saved) {
-        let mut claim = self.claim.lock().expect("no holder panics");
-        let Claim::Held(replaced) = &mut *claim else { return };
-        replaced.made = false;
-        *claim = match saved.locked {
-            Ok(()) => Claim::Held(Lock { path: path.to_path_buf(), file: saved.file, made: false }),
-            Err(cause) => unlocked(path, &cause),
+    /// Ask for the lock unless it is held, and answer the other writer in this
+    /// one's way, if any.
+    ///
+    /// **One held on a file the path no longer names is asked for again**, the
+    /// user having removed the cache or put another there: the file it was on
+    /// is written by nobody's next run.
+    fn ask_once(&self, state: &mut State) -> Result<Option<OtherWriter>> {
+        let found = match &mut state.claim {
+            Claim::Unasked(found) => found.take(),
+            Claim::Held(hold) if hold.is_named()? => return Ok(None),
+            Claim::Held(hold) => {
+                if let Some(store) = &hold.store {
+                    store.remove_own_head()?;
+                }
+                state.claim = Claim::Unasked(None);
+                state.base = None;
+                None
+            }
+            Claim::Forgone(other) => return Ok(Some(*other)),
+            Claim::Ended => unreachable!("no write outlives its writer"),
         };
+        match ask(&self.path, found, File::try_lock)? {
+            Asked::Held(hold, refused) => {
+                // The file was read before it was locked, so another run may
+                // have written it between.
+                let now = sight(&hold.file, &self.path)?;
+                if now != Sight::Nothing && now != state.seen {
+                    return Ok(Some(OtherWriter::Wrote));
+                }
+                state.claim = held(hold, refused);
+                Ok(None)
+            }
+            Asked::Taken => Ok(Some(OtherWriter::Writing)),
+        }
+    }
+}
+
+impl State {
+    /// The cache this run writes, its claim held: the one its open read, written
+    /// on from there, or one begun over whatever is at the path.
+    fn store(&mut self) -> Result<&mut CacheStore> {
+        let Claim::Held(hold) = &mut self.claim else { unreachable!("a write holds the cache") };
+        let store = match hold.store.take() {
+            Some(store) => store,
+            None => {
+                let over = match (self.base.take(), &self.seen) {
+                    (Some(windows), Sight::Cache(version)) => {
+                        CacheStore::over(&hold.file, &hold.path, *version, windows)?
+                    }
+                    _ => None,
+                };
+                over.map_or_else(|| CacheStore::begin(&hold.file, &hold.path), Ok)?
+            }
+        };
+        Ok(hold.store.insert(store))
     }
 }
 
@@ -244,96 +404,107 @@ fn written_elsewhere(path: &Path, other: OtherWriter) -> Error {
     Error::CacheWrittenElsewhere { path: path.to_path_buf(), other }
 }
 
-/// Go on without a lock over the cache at `path`, saying so, its filesystem
-/// having answered `cause` to one: refusing would end every `parse` there.
-fn unlocked(path: &Path, cause: &std::io::Error) -> Claim {
-    tracing::warn!(
-        cache = %path.display(),
-        error = %cause,
-        "the cache's filesystem takes no lock on it, so nothing stops two runs writing it at once: \
-         run one at a time",
-    );
-    Claim::Unlocked
+/// The claim of a run let write the cache, saying so where its filesystem
+/// `refused` the lock: refusing the run would end every `parse` there.
+fn held(hold: Hold, refused: Option<std::io::Error>) -> Claim {
+    if let Some(cause) = refused {
+        tracing::warn!(
+            cache = %hold.path.display(),
+            error = %cause,
+            "the cache's filesystem takes no lock on it, so nothing stops two runs writing it at \
+             once: run one at a time",
+        );
+    }
+    Claim::Held(hold)
 }
 
 /// Ask for the lock on the file at `path` by `lock`, never waiting for it:
 /// `found` where that is the file this run read, and an empty file made there
 /// where there is none. A lock is a file's, so a cache not yet written is
-/// claimed by one, which a read takes for no cache ([`read_cache_file`]).
+/// claimed by one, which a read takes for no cache
+/// ([`read_cache_file`](super::file::read_cache_file)).
 ///
-/// **The lock is on the file the path names**: a writer's save puts a new file
-/// there, so a lock granted on one replaced, or removed, since it was opened
-/// is nobody's, and is asked for again.
+/// **The lock is on the file the path names**: one granted on a file removed,
+/// or replaced, since it was opened is nobody's, and is asked for again.
+///
+/// # Errors
+///
+/// [`Error::File`] for a file that cannot be opened, made or, its lock granted,
+/// written.
 fn ask(
     path: &Path,
-    mut found: Option<File>,
+    mut found: Option<Found>,
     lock: impl Fn(&File) -> std::result::Result<(), TryLockError>,
 ) -> Result<Asked> {
-    let opening = |cause| Error::file(OPEN_CACHE, path, cause);
     loop {
-        let (as_found, (file, missing)) = match found.take() {
-            Some(file) => (true, (file, false)),
-            None => (false, opened(path)?),
+        let (Found { file, unwritable }, made) = match found.take() {
+            Some(found) => (found, false),
+            None => opened(path)?,
         };
-        match lock(&file) {
-            Ok(()) => {}
+        let refused = match lock(&file) {
+            Ok(()) => None,
             Err(TryLockError::WouldBlock) => return Ok(Asked::Taken),
             Err(TryLockError::Error(cause)) => match cause.kind() {
                 ErrorKind::Interrupted => {
-                    found = as_found.then_some(file);
+                    found = Some(Found { file, unwritable });
                     continue;
                 }
                 // What SMB answers of a lock another holds (RT37).
                 ErrorKind::PermissionDenied => return Ok(Asked::Taken),
-                _ => return Ok(Asked::Refused(cause)),
+                _ => Some(cause),
             },
+        };
+        if !names(path, &file)? {
+            continue;
         }
-        let locked = file.metadata().map_err(opening)?;
-        match std::fs::metadata(path) {
-            Ok(named) if (named.dev(), named.ino()) == (locked.dev(), locked.ino()) => {
-                let made = missing && locked.len() == 0;
-                let lock = Lock { path: path.to_path_buf(), file, made };
-                return Ok(Asked::Locked(lock, as_found));
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(opening(e)),
+        if let Some(cause) = unwritable {
+            return Err(Error::file(WRITE_CACHE, path, cause));
         }
+        let opening = |cause| Error::file(OPEN_CACHE, path, cause);
+        let made = made && file.metadata().map_err(opening)?.len() == 0;
+        let (path, locked) = (path.to_path_buf(), refused.is_none());
+        return Ok(Asked::Held(Hold { path, file, locked, made, store: None }, refused));
+    }
+}
+
+/// Whether `path` names `file`.
+fn names(path: &Path, file: &File) -> Result<bool> {
+    let opening = |cause| Error::file(OPEN_CACHE, path, cause);
+    let held = file.metadata().map_err(opening)?;
+    match std::fs::metadata(path) {
+        Ok(named) => Ok((named.dev(), named.ino()) == (held.dev(), held.ino())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(opening(e)),
     }
 }
 
 /// The file at `path` open to be locked, and whether there was none, one being
 /// made.
-fn opened(path: &Path) -> Result<(File, bool)> {
+fn opened(path: &Path) -> Result<(Found, bool)> {
     match existing(path) {
-        Ok(file) => Ok((file, false)),
+        Ok(found) => Ok((found, false)),
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let mut making = OpenOptions::new();
             let made = making.read(true).write(true).create(true).truncate(false).open(path);
-            made.map(|file| (file, true)).map_err(|cause| Error::file(CREATE_CACHE, path, cause))
+            made.map(|file| (Found { file, unwritable: None }, true))
+                .map_err(|cause| Error::file(CREATE_CACHE, path, cause))
         }
         Err(cause) => Err(Error::file(OPEN_CACHE, path, cause)),
     }
 }
 
-/// The file at `path` open to be read and locked: for writing where it may be,
-/// which NFS asks of an exclusive lock (RT37), though nothing is written
-/// through it, and otherwise for reading alone, a save replacing a file it may
-/// not write.
-fn existing(path: &Path) -> std::io::Result<File> {
+/// The file at `path` open to be read and, where it may be, written, or else
+/// for reading alone, which a run that writes nothing asks no more of.
+fn existing(path: &Path) -> std::io::Result<Found> {
     match OpenOptions::new().read(true).write(true).open(path) {
+        Ok(file) => Ok(Found { file, unwritable: None }),
         Err(e)
             if matches!(e.kind(), ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem) =>
         {
-            File::open(path)
+            Ok(Found { file: File::open(path)?, unwritable: Some(e) })
         }
-        file => file,
+        Err(e) => Err(e),
     }
-}
-
-/// Whether `file` holds nothing, as one made to be locked does.
-fn is_empty(file: &File) -> bool {
-    file.metadata().is_ok_and(|file| file.len() == 0)
 }
 
 #[cfg(test)]

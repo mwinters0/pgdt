@@ -298,6 +298,19 @@ pub use refused::{REFUSED_FIELDS, RefusedField, refused_field};
 #[cfg(feature = "mapping")]
 pub use refused::{past_refused, sweep_request};
 
+/// Remove the cache at `cache`, the map beside it while no parse has finished
+/// among it, where there is either: one left alone is refused.
+pub fn remove_cache(cache: &Path) {
+    let mut head = cache.as_os_str().to_owned();
+    head.push(".head");
+    for file in [cache, Path::new(&head)] {
+        match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("{}: {e}", file.display()),
+            _ => {}
+        }
+    }
+}
+
 /// A private copy of `source` in a fresh tempdir, named `name`, so a test can
 /// freely read and write a colocated `.pgdt` cache beside it without touching
 /// the checked-in fixture. The `TempDir` is returned because dropping it

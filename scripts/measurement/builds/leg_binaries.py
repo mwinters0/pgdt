@@ -425,9 +425,10 @@ def count_saves(
     (`contained.py`).
     **Both** `open` and `openat`: glibc uses one and musl the other, and
     tracing a single call silently reports zero saves against the other libc.
-    A save opens once, the file it writes beside the cache and renames over it,
-    whose path begins with the cache's, so the filter below counts it; the first
-    open is the load's miss.
+    A save opens once the file it writes beside the cache and renames, whose path
+    begins with the cache's and ends `.tmp`, so the filter below counts it; a
+    parse's last, written inside the cache's file, opens none and is not
+    counted.
 
     Untimed, but the save count it returns is published, and `-f` follows every
     thread — so it states its worker count like everything else here."""
@@ -451,11 +452,11 @@ def count_saves(
     )
     if proc.returncode != 0:
         raise RuntimeError(f"strace parse failed:\n{proc.stderr[-2000:]}")
-    opens = sum(1 for line in proc.stderr.splitlines() if str(cache) in line)
+    saves = len(re.findall(rf'"{re.escape(str(cache))}[^"]*\.tmp"', proc.stderr))
     size = cache.stat().st_size if cache.exists() else 0
     cache.unlink(missing_ok=True)
-    log(f"  {binary.name}: {opens} opens of the cache path, final cache {size} bytes")
-    return (opens, size)
+    log(f"  {binary.name}: {saves} saves beside the cache, final cache {size} bytes")
+    return (saves, size)
 
 # -- mimalloc's purge delay ---------------------------------------------------
 

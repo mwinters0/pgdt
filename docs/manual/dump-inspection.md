@@ -49,7 +49,7 @@ resumed a previous scan at byte 612000104448 of 784019857152
 ```
 
 Resuming is the default, and there is no flag for the opposite: **delete the
-cache file** if you want a scan from byte 0. Running `parse` against a file
+cache** if you want a scan from byte 0, both its files where it has two (below). Running `parse` against a file
 that is already fully cached costs nothing and says so — unless it asks for
 statistics the cache does not hold, or is `--postgres-invalid-values strict`
 over tables no `strict` parse checked, when it re-reads only those tables
@@ -116,12 +116,24 @@ since. `parse` banks often enough that the skipped work stays a small fraction
 of the scan, and it spaces the bankings by what one costs rather than by a
 fixed interval, because a scan that banked after every block would spend more
 time banking than scanning. On a large dump, where blocks are minutes apart,
-every block is banked as it finishes. Nothing is ever left *corrupt*: a write
-is made beside the cache and swapped in whole once finished, so a kill in the
-middle of one leaves the previous banking in place, and a file named after the
-cache and ending `.tmp` beside it, which is safe to delete. Killed before its
-first banking, a run can leave an empty cache file, which every command reads
-as no cache at all. `pgdt info` states how far the cache goes.
+every block is banked as it finishes. Nothing is ever left *corrupt*, wherever
+a kill lands: the previous banking is in place until the next is whole. One in
+the middle of a banking can leave a file named after the cache and ending `.tmp`
+beside it, which is safe to delete, and one before the first banking a cache
+file that every command reads as no cache at all. `pgdt info` states how far the
+cache goes.
+
+**Until a `parse` finishes, a cache is two files**: `mydump.sql.pgdt` and
+`mydump.sql.pgdt.head`, which holds what the scan has learned so far. Keep the
+two together, moving or deleting both. The `parse` that finishes the scan leaves
+one, `mydump.sql.pgdt`, having waited for it to reach the disk, so a power cut
+after that costs nothing. A cache only `query` or `--preamble-only` ever wrote
+usually stays two, and works as well. A cache missing one of its two, or paired
+with another's, is refused, and left as it is:
+
+```
+Error: mydump.sql: the cache at mydump.sql.pgdt is one of two files until a parse finishes it, its map being at mydump.sql.pgdt.head, and one of the two is missing or was written with another cache — remove both, name a different cache path, or have a scan replace them (`--cache <path>`; `--overwrite-unusable-cache`)
+```
 
 **One command writes a cache at a time.** While a `parse` runs, or a `query`
 that is still reading through the dump to find its table, a second `parse` over
@@ -314,14 +326,14 @@ least …`, an interrupted `parse` says `interrupted at byte … of at least …
 and `info` says `the total is not known until a scan reaches the end`.
 
 **The history a read needs is written to disk as the pass goes, not held in
-memory**: to a file with no name, so it is gone with the process whatever
-ends it, made in the cache's directory — beside the dump, or wherever
-`--cache` puts it — or, where the cache is turned off, the system's temp
-directory (`TMPDIR`). It grows by up to 32 KiB for each 24 MiB of the dump,
-about a 768th of it — some 1 GB for a 784 GB dump — and the cache a `parse`
-saves holds the same. A run that cannot make that file stops at the first
+memory**: to the cache's own file, once — or, where the cache is turned off or
+another command is writing it, to a file with no name, gone with the process
+whatever ends it, in the system's temp directory (`TMPDIR`) or the cache's. It
+grows by up to 32 KiB for each 24 MiB of the dump,
+about a 768th of it — some 1 GB for a 784 GB dump. A run that cannot make its
+file stops at the first
 place it records history, 24 MiB in (a smaller dump never does), and one that cannot write to it — a disk filling partway
-through the pass — or read it back stops there; each names the directory:
+through the pass — or read it back stops there; each names the cache, or the directory:
 
 ```
 Error: cannot make the file a gzip first pass holds its windows in, in /tmp: Read-only file system (os error 30)
@@ -409,11 +421,10 @@ further. What `pg_dump --compress=zstd` writes declares a 2 MiB window, so its
 units are 24 MiB, as gzip's are; but the history it saves for each is the
 whole window, about a twelfth of the dump over all of them. Each is compressed
 as it is saved, which takes rows of text to between a quarter and a tenth, so
-the cache, and the file the pass writes them to as it goes, grow by some 7 GB
-for a 784 GB dump whose rows compress as well as that last. Every save of the
-cache writes all of it again, the last one after the final table, so a `parse`
-of a dump that size goes on writing for a while after it has read everything,
-with nothing on stderr meanwhile. An lz4
+the cache grows as the pass goes, by some 7 GB
+for a 784 GB dump whose rows compress as well as that last. Each is written
+once; what of it has not reached the disk when the final table is read, a
+`parse` waits for before it ends, with nothing on stderr meanwhile. An lz4
 file's history is at most 64 KiB a place, none where its blocks are
 independent, as the `lz4` tool writes them by default.
 
@@ -1962,13 +1973,14 @@ group's own values are shown here; `--json --detail` carries every one of them.
 
 `info` exits non-zero rather than scanning. Beside an archive it does not read
 ("Archives: `--format=custom`, `directory` and `tar`", above) and a `--strict-identity` that does not hold,
-eight things can go wrong, each with a message of its own:
+nine things can go wrong, each with a message of its own:
 
 | Message | What happened |
 |---|---|
 | `no cache at …` | You have not parsed this file yet. An archive needs none, unless it is compressed whole or at a URL. |
 | `… is not a pgdt cache` | Something else is at that path. Check `--cache`. |
 | `… is cut short or damaged` | A pgdt cache, but not all of it is there, or not as it was saved. |
+| `… is one of two files until a parse finishes it` | One of the two is missing or another cache's ("`parse`: reading the dump", above). The ways out are those below, but that both files are to be removed. |
 | `… was written by a different pgdt build` | The cache's format version is not this build's. Pre-1.0 this happens after an upgrade; nothing is migrated. |
 | `… was written for a source of …` | The dump file's size no longer matches. Every offset in the cache could be wrong. |
 | `… was written for a source that is not this one now: …` | Of a directory archive, the file it names has another size or name, is gone, or is new; or one of the two was a directory and the other is not. |

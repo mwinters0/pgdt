@@ -35,7 +35,9 @@ pub(crate) use self::index::{Format, RECOGNITION_BYTES, Skippable};
 pub use self::lz4::Lz4Index;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::lz4::held::indexed_in_memory as lz4_indexed_in_memory;
-pub use self::window::WindowProvider;
+pub use self::window::{
+    KeptWindow, WindowFile, WindowKeeper, WindowPlace, WindowProvider, WindowStore,
+};
 pub use self::xz::SeekTable;
 pub use self::zstd::ZstdIndex;
 #[cfg(any(test, feature = "test-support"))]

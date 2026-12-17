@@ -105,10 +105,17 @@ def koji_recipe(
             f"  {cfg.image} /pgdt info --cache /out/{name}-wrap.pgdt --detail \\",
             "  | grep -c 'not declared\\|metadata not scanned'",
             "",
-            "# leg 2 — resume the identical command, then compare to a full run's cache",
+            "# leg 2 — resume the identical command, then compare what it holds to a full run's",
             f"{runtime} rm -f {name}-wrap1",
             leg(f"{name}-wrap2", f"{name}-wrap.pgdt", f"{name}-wrap-scan.log"),
-            f"cmp runs/{name}-wrap.pgdt runs/<a previous full run>.pgdt",
+            # Each cache's file opens with an id of its own, so what is compared
+            # is what each holds.
+            *(
+                f"{runtime} run --rm -m {cfg.memory} --memory-swap {cfg.memory} \\\n{mounts}"
+                f"  {cfg.image} /pgdt info --cache '/out/{cache}.pgdt' --json --detail > runs/{side}.json"
+                for side, cache in (("wrap", f"{name}-wrap"), ("full", "<a previous full run>"))
+            ),
+            "cmp runs/wrap.json runs/full.json",
         ]
     return "\n".join(out)
 

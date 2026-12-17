@@ -165,6 +165,17 @@ impl CompressionIndex {
         }
     }
 
+    /// What the index's windows are read through, where its units need any
+    /// and it carries one.
+    pub fn window_provider(&self) -> Option<&Arc<dyn WindowProvider>> {
+        match self {
+            Self::Xz(_) => None,
+            Self::Gzip(index) => index.windows.as_ref(),
+            Self::Lz4(index) => index.windows.as_ref(),
+            Self::Zstd(index) => index.windows.as_ref(),
+        }
+    }
+
     /// The same index, its windows read through `windows` where its units
     /// need any: what a caller holding them attaches before handing a
     /// persisted index back.

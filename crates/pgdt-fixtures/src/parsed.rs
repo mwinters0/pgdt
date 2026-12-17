@@ -115,5 +115,5 @@ async fn rewritten(dump: &Path, rewrite: impl Fn(Block) -> Option<DataBlock>) {
             span.body = SpanBody::Data(replaced);
         }
     }
-    opened.writer.save(&opened.watch, source.as_ref(), &index).await.unwrap();
+    opened.writer.finish(&opened.watch, source.as_ref(), &index).await.unwrap();
 }

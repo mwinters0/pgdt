@@ -7,7 +7,7 @@ use crate::source::compressed::blocks::BlockCache;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressedFileSource, Extent, FetchedCompressedSource, KnownCompression,
-    LocalFileSource, Origin, Parallelism, Recognized,
+    LocalFileSource, Origin, Parallelism, Recognized, WindowStore,
 };
 
 use super::*;
@@ -291,7 +291,7 @@ async fn recognition_reads_gzip_through_an_index_or_its_first_pass() {
 
     let known = KnownCompression::Compressed(CompressionIndex::Gzip(layout));
     let Recognized::Source(source) =
-        crate::open(&origin, known, &std::env::temp_dir()).await.unwrap()
+        crate::open(&origin, known, &WindowStore::default()).await.unwrap()
     else {
         panic!("a gzip file opens over its own index");
     };
@@ -301,16 +301,16 @@ async fn recognition_reads_gzip_through_an_index_or_its_first_pass() {
     drop(other);
     let foreign = KnownCompression::Compressed(CompressionIndex::Gzip(other_layout));
     assert!(matches!(
-        crate::open(&origin, foreign, &std::env::temp_dir()).await.unwrap(),
+        crate::open(&origin, foreign, &WindowStore::default()).await.unwrap(),
         Recognized::Mismatch
     ));
     assert!(matches!(
-        crate::open(&origin, KnownCompression::Plain, &std::env::temp_dir()).await.unwrap(),
+        crate::open(&origin, KnownCompression::Plain, &WindowStore::default()).await.unwrap(),
         Recognized::Mismatch
     ));
 
     let Recognized::Source(first) =
-        crate::open(&origin, KnownCompression::Unknown, &std::env::temp_dir()).await.unwrap()
+        crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await.unwrap()
     else {
         panic!("claiming nothing is never a mismatch");
     };

@@ -1,5 +1,5 @@
 //! gzip's first pass, run by the codec-neutral shell ([`FirstPass`]): its
-//! decodes, the tasks it runs ahead of its frontier, and what its spill file's
+//! decodes, the tasks it runs ahead of its frontier, and what its own window file's
 //! failures say.
 //!
 //! **The index is the first full pass's by-product**
@@ -17,13 +17,12 @@
 //! file's tasks and frontier reading the shell's one download of it.
 
 use std::num::NonZeroU64;
-use std::path::Path;
 use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
 use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
-use super::super::window::Spilling;
+use super::super::window::{Spilling, WindowStore};
 use super::{CHECKPOINT_SPACING, GzipIndex, INPUT_CHUNK, gzip_error};
 
 mod ahead;
@@ -34,7 +33,7 @@ use self::ahead::{Chunking, Frontier};
 use self::inflating::Inflating;
 use self::pass::{Pass, SKIP_SCRATCH};
 
-/// What a failure of a gzip pass's spill file says it was doing.
+/// What a failure of a gzip pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {
     make: "make the file a gzip first pass holds its windows in, in",
     write: "write the file a gzip first pass holds its windows in, in",
@@ -78,28 +77,28 @@ pub(crate) type GzipFirstPass = FirstPass<Pass>;
 
 impl FirstPass<Pass> {
     /// A pass from the file's first byte, placing checkpoints at
-    /// [`CHECKPOINT_SPACING`] and spilling their windows into `spill`, its
+    /// [`CHECKPOINT_SPACING`] and keeping their windows in `store`, its
     /// status lines naming the file `named`.
     pub(crate) fn fresh(
         named: String,
         feed: Feed,
         stored_size: u64,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Result<GzipFirstPass> {
-        Self::spaced(named, feed, stored_size, CHECKPOINT_SPACING, spill)
+        Self::spaced(named, feed, stored_size, CHECKPOINT_SPACING, store)
     }
 
     /// A pass named `named` from the file's first byte, placing checkpoints
-    /// at `spacing` and spilling their windows into `spill`, its first read
+    /// at `spacing` and keeping their windows in `store`, its first read
     /// saying it has started.
     pub(crate) fn spaced(
         named: String,
         feed: Feed,
         stored_size: u64,
         spacing: NonZeroU64,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Result<GzipFirstPass> {
-        Self::chunked(named, feed, stored_size, spacing, Chunking::SHIPPED, spill)
+        Self::chunked(named, feed, stored_size, spacing, Chunking::SHIPPED, store)
     }
 
     /// [`FirstPass::spaced`], cutting the file as `chunking` says for the
@@ -110,13 +109,13 @@ impl FirstPass<Pass> {
         stored_size: u64,
         spacing: NonZeroU64,
         chunking: Chunking,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Result<GzipFirstPass> {
         let mut pass =
             pgdt_gzip_seek::Parallel::new(spacing, chunking.bytes, chunking.limit, stored_size)
                 .map_err(gzip_error)?;
         pass.set_lead(chunking.lead);
-        let windows = PassWindows::fresh(spill, &SPILLING);
+        let windows = PassWindows::fresh(store, &SPILLING);
         let frontier = Inflating::new(Frontier::new(pass));
         let pass = Pass::new(frontier, 0, None, Arc::new(windows));
         let sizing = sizing(chunking, stored_size);
@@ -126,7 +125,7 @@ impl FirstPass<Pass> {
     /// A pass named `named` resumed at the last checkpoint of `index`, an
     /// incomplete index a previous pass over the *same* file saved, its
     /// windows read through the provider riding on it and those it places
-    /// spilled into `spill`, its first read saying it has started and from
+    /// kept in `store`, its first read saying it has started and from
     /// which checkpoint.
     ///
     /// **Checked against the file, reading no bytes of it**: an index whose
@@ -139,9 +138,9 @@ impl FirstPass<Pass> {
         feed: Feed,
         stored_size: u64,
         index: GzipIndex,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Result<GzipFirstPass> {
-        Self::resumed_chunked(named, feed, stored_size, index, Chunking::SHIPPED, spill)
+        Self::resumed_chunked(named, feed, stored_size, index, Chunking::SHIPPED, store)
     }
 
     /// [`FirstPass::resumed`], cutting the file as `chunking` says.
@@ -151,7 +150,7 @@ impl FirstPass<Pass> {
         stored_size: u64,
         index: GzipIndex,
         chunking: Chunking,
-        spill: &Path,
+        store: &WindowStore,
     ) -> Result<GzipFirstPass> {
         let GzipIndex { index, windows } = index;
         let checkpoints = index.checkpoints();
@@ -183,7 +182,7 @@ impl FirstPass<Pass> {
         // A pass resumed at a member start places that checkpoint again.
         let placed = checkpoints.len() - usize::from(last.start == pgdt_gzip_seek::Start::Member);
         let base = checkpoints.len();
-        let pass_windows = PassWindows::after(windows, base, spill, &SPILLING);
+        let pass_windows = PassWindows::after(windows, base, store, &SPILLING);
         let frontier = Inflating::new(Frontier::new(pass));
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let pass = Pass::new(frontier, placed, Some(index), Arc::new(pass_windows));

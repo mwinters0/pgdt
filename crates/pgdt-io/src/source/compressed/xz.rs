@@ -48,8 +48,7 @@ pub(super) fn refuses_table(error: &Error) -> bool {
 /// resets only where its writer asked. `liblzma`'s raw decoder takes the first
 /// (`preset_dict`) and nothing public takes the second, so it wants a decoder
 /// changed or our own. The cache then holds a dictionary a checkpoint, a third
-/// of the plaintext at gzip's spacing ("D113") before each is compressed, and
-/// each save copies them all ("D114"), which such a file would reopen.
+/// of the plaintext at gzip's spacing ("D113") before each is compressed.
 ///
 /// **So they are budgeted, the maintainer's rule: 5% of the `.xz` file's own
 /// size**, what a person sees beside the cache, and never of the plaintext's, of

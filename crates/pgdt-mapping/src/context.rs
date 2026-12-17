@@ -128,6 +128,12 @@ impl<'a> PassContext<'a> {
     pub(crate) async fn save(&self, index: &DumpIndex) -> Result<()> {
         self.cache.save(self.watch, self.source(), index).await
     }
+
+    /// [`PassContext::save`], the run's last: a finished parse's map goes inside
+    /// the cache's file ([`CacheWriter::finish`]).
+    pub(crate) async fn finish(&self, index: &DumpIndex) -> Result<()> {
+        self.cache.finish(self.watch, self.source(), index).await
+    }
 }
 
 /// What a parse's observers gather under: the levels its request gives each

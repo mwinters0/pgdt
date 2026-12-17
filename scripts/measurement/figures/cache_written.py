@@ -35,18 +35,28 @@ TRACES = 3
 #: windows.
 QUERY = runspec.RunSpec("pgdt", "split_zst", shapes.REPEAT_QUERY, "warm", "repeat query, zstd")
 
-#: Where the traced parse writes its cache, and the directory its windows spill
-#: in: the container's own layer, as the query's builder does
-#: (`shapes.CACHE_PARSE`). Not tmpfs, whose pages are the container's memory.
+#: Where the traced parse writes its cache, and its directory: the container's
+#: own layer, as the query's builder does (`shapes.CACHE_PARSE`). Not tmpfs,
+#: whose pages are the container's memory.
 CACHE = "/tmp/x.pgdt"
 
 CACHE_DIR = "/tmp/"
 
-#: The calls a file is written by, and what renames a save over the cache. The
-#: last three name their destination second and no save makes one today, so
-#: one that moved any byte is refused rather than misread.
+#: The file the map is saved in, beside the cache, until the parse finishes.
+HEAD = f"{CACHE}.head"
+
+#: How long the cache's file's header is
+#: (`crates/pgdt-dump/src/cache/file/layout.rs`, `HEADER_LEN`), where the
+#: windows begin.
+HEADER_LEN = 21
+
+#: The calls a file is written by, what renames a save over the last one, and
+#: what cuts the cache's file at its windows' end before its map is written
+#: there. The last three name their destination second and no save makes one
+#: today, so one that moved any byte is refused rather than misread.
 WRITES = ("write", "writev", "pwrite64", "pwritev", "pwritev2")
 RENAMES = ("rename", "renameat", "renameat2")
+CUTS = ("ftruncate",)
 COPIES = ("copy_file_range", "sendfile", "splice")
 
 #: The file the traced parse's container leaves the cache's size in, beside
@@ -55,10 +65,12 @@ SIZE_FILE = "cache-size"
 
 #: One write under `strace -y`: its call, the path of the file written, a mark
 #: where that file has no name left, and what it wrote. A failed call answers
-#: `-1` and wrote nothing, so it matches none.
-_WRITE = re.compile(rf"^({'|'.join(WRITES)})\(\d+<(.*?)>(\(deleted\))?, .*\) = (\d+)$")
-_RENAME = re.compile(rf"^(?:{'|'.join(RENAMES)})\(.*?\"([^\"]+)\", .*?\"([^\"]+)\".*\) = 0$")
-_COPY = re.compile(rf"^(?:{'|'.join(COPIES)})\(.*\) = [1-9]\d*$")
+#: `-1` and wrote nothing, so it matches none. `strace` pads a short call to a
+#: column before its answer.
+_WRITE = re.compile(rf"^({'|'.join(WRITES)})\(\d+<(.*?)>(\(deleted\))?, .*\)\s+= (\d+)$")
+_RENAME = re.compile(rf"^(?:{'|'.join(RENAMES)})\(.*?\"([^\"]+)\", .*?\"([^\"]+)\".*\)\s+= 0$")
+_CUT = re.compile(rf"^(?:{'|'.join(CUTS)})\(\d+<(.*?)>, (\d+)\)\s+= 0$")
+_COPY = re.compile(rf"^(?:{'|'.join(COPIES)})\(.*\)\s+= [1-9]\d*$")
 
 
 @dataclass(frozen=True)
@@ -67,17 +79,19 @@ class CacheWrites:
 
     #: The finished cache's size.
     size: int
-    #: Bytes written to the file with no name a first pass spills its windows
-    #: to, so every window once.
-    spilled: int
-    #: Bytes written to every file a save renamed over the cache.
-    saved: int
-    #: How many such files there were.
+    #: The bytes of it that are windows.
+    windows: int
+    #: Bytes written to the cache's own file: each window as its first pass
+    #: placed it, and the map once.
+    kept: int
+    #: Bytes written beside it, to every file a save renamed over the map there.
+    beside: int
+    #: How many such files there were, the last save, inside the cache, not one.
     saves: int
 
     @property
     def written(self) -> int:
-        return self.spilled + self.saved
+        return self.kept + self.beside
 
 
 def parse_trace(text: str, size: int) -> CacheWrites:
@@ -86,37 +100,41 @@ def parse_trace(text: str, size: int) -> CacheWrites:
     lines).
 
     **Refused where the trace does not account for the cache**: a byte written
-    in its directory to a file that is neither a save nor the spill, a call
-    this reads no destination of, or a last save that wrote another count than
-    the cache holds. Each would publish a sum some write is missing from."""
+    in its directory to a file that is neither the cache nor a save's, a window
+    kept in a file with no name, a call this reads no destination of, or a cache
+    whose file took another count than it holds and one byte a save, the mark in
+    its header of where its map is. Each would publish a sum some write is
+    missing from, or a cache some byte of which was written twice."""
     by_path: dict[str, int] = {}
-    spilled, renamed = 0, set()
+    cuts, renamed = [], set()
     for line in text.splitlines():
         if match := _WRITE.match(line):
             _, path, unnamed, count = match.groups()
             if not path.startswith(CACHE_DIR):
                 continue
             if unnamed:
-                spilled += int(count)
-            else:
-                by_path[path] = by_path.get(path, 0) + int(count)
+                raise RuntimeError(f"the traced parse kept a window outside its cache: {line}")
+            by_path[path] = by_path.get(path, 0) + int(count)
         elif match := _RENAME.match(line):
-            if match.group(2) == CACHE:
+            if match.group(2) == HEAD:
                 renamed.add(match.group(1))
+        elif match := _CUT.match(line):
+            if match.group(1) == CACHE:
+                cuts.append(int(match.group(2)))
         elif _COPY.match(line):
             raise RuntimeError(f"the trace holds a copy whose bytes this does not count: {line}")
+    kept = by_path.pop(CACHE, 0)
     if strays := sorted(set(by_path) - renamed):
         raise RuntimeError(f"the traced parse wrote files no save renamed: {', '.join(strays)}")
-    if not renamed:
-        raise RuntimeError("the traced parse saved no cache")
-    # The finished cache is one of the saves, whichever thread's trace the
-    # last of them is in.
-    if size not in (by_path.get(path, 0) for path in renamed):
+    if not kept or not cuts:
+        raise RuntimeError("the traced parse finished no cache")
+    if kept != size + len(renamed) + 1:
         raise RuntimeError(
-            f"the cache holds {size} bytes and no save wrote that many: "
-            f"{sorted(by_path.get(path, 0) for path in renamed)}"
+            f"the cache holds {size} bytes and its file took {kept} over {len(renamed)} saves beside "
+            "it: some byte of it was written twice, or by no write this reads"
         )
-    return CacheWrites(size, spilled, sum(by_path.values()), len(renamed))
+    # Cut to nothing as it was begun, and at its windows' end for its map.
+    return CacheWrites(size, max(cuts) - HEADER_LEN, kept, sum(by_path.values()), len(renamed))
 
 
 def trace_argv(cfg: Config, binary: Path, dump: Path, out: Path) -> list[str]:
@@ -128,7 +146,7 @@ def trace_argv(cfg: Config, binary: Path, dump: Path, out: Path) -> list[str]:
     parse = shapes.CACHE_PARSE.replace("/pgdt ", f"{shlex.quote(str(binary))} ", 1).replace(
         "--source /dump.sql", f"--source {shlex.quote(str(dump))}", 1
     )
-    calls = ",".join((*WRITES, *RENAMES, *COPIES))
+    calls = ",".join((*WRITES, *RENAMES, *CUTS, *COPIES))
     script = (
         f"set -e; strace -ff -y -s 0 -e trace={calls} -o {shlex.quote(str(out))}/t {parse} >/dev/null; "
         f"stat -c %s {CACHE} >{shlex.quote(str(out))}/{SIZE_FILE}"
@@ -140,7 +158,13 @@ def trace_writes(cfg: Config, binary: Path, dump: Path, log: Callable[[str], Non
     """One parse's writes, as `Session.recorded` keeps them. Traced, so never
     timed."""
     if cfg.dry_run:
-        return {"size": "300000000", "spilled": "290000000", "saved": "1200000000", "saves": "6"}
+        return {
+            "size": "300000000",
+            "windows": "290000000",
+            "kept": "300000007",
+            "beside": "50000000",
+            "saves": "6",
+        }
     with tempfile.TemporaryDirectory(dir=cfg.warm_dir) as tmp:
         out = Path(tmp)
         proc = subprocess.run(
@@ -150,8 +174,11 @@ def trace_writes(cfg: Config, binary: Path, dump: Path, log: Callable[[str], Non
             raise RuntimeError(f"the traced parse of {dump} failed:\n{proc.stderr[-2000:]}")
         text = "".join(path.read_text() for path in sorted(out.glob("t.*")))
         got = parse_trace(text, int((out / SIZE_FILE).read_text()))
-    log(f"  {dump.name}: a {got.size}-byte cache, {got.spilled} spilled, {got.saved} by {got.saves} saves")
-    return {name: str(getattr(got, name)) for name in ("size", "spilled", "saved", "saves")}
+    log(
+        f"  {dump.name}: a {got.size}-byte cache, {got.windows} of it windows, "
+        f"{got.beside} beside it by {got.saves} saves"
+    )
+    return {name: str(getattr(got, name)) for name in ("size", "windows", "kept", "beside", "saves")}
 
 
 def writes(session: Session, name: str) -> list[CacheWrites]:
@@ -190,8 +217,8 @@ def _median_range(values: Sequence[int], fmt: Callable[[int], str]) -> str:
 def run_cache_written(session: Session) -> str:
     """Over a dump of several tables in each codec whose cache holds windows:
     the finished cache's size beside the dump's, and every byte one parse wrote
-    to make it, the windows as a first pass spills them and each save's whole
-    copy apart, read off a trace; and the wall clock of a repeat query over the
+    to make it, the cache's own file and the map each save wrote beside it
+    apart, read off a trace; and the wall clock of a repeat query over the
     zstd file's cache, whose rows lie units apart."""
     session.sweep(FIGURE, [QUERY], session.cfg.reps(6))
     report = session.reported.get(QUERY.key(FIGURE), {})
@@ -202,7 +229,7 @@ def run_cache_written(session: Session) -> str:
     for name, label in inputs.SPLIT_INPUTS:
         dump, got = session.input_size(name, "warm"), writes(session, name)
         size = int(formatting.median([one.size for one in got]))
-        spilled = int(formatting.median([one.spilled for one in got]))
+        windows = int(formatting.median([one.windows for one in got]))
         total = formatting.median([one.written for one in got])
         rows.append(
             [
@@ -210,16 +237,16 @@ def run_cache_written(session: Session) -> str:
                 formatting._fmt_bytes(dump),
                 formatting._fmt_bytes(size),
                 f"{size / dump:.1%}",
-                formatting._fmt_bytes(spilled),
+                formatting._fmt_bytes(windows),
                 _median_range([one.saves for one in got], str),
-                _median_range([one.saved for one in got], formatting._fmt_bytes),
+                _median_range([one.beside for one in got], formatting._fmt_bytes),
                 _median_range([one.written for one in got], formatting._fmt_bytes),
                 f"**{total / size:.1f}×**",
             ]
         )
         traces.append(
             f"- {label}: "
-            + "; ".join(f"{one.size:,} / {one.spilled:,} / {one.saved:,} / {one.saves}" for one in got)
+            + "; ".join(f"{one.size:,} / {one.windows:,} / {one.beside:,} / {one.saves}" for one in got)
         )
     table = formatting.md_table(
         [
@@ -227,9 +254,9 @@ def run_cache_written(session: Session) -> str:
             "Dump",
             "Finished cache",
             "Of the dump",
-            "Windows spilled",
-            "Saves",
-            "Written by saves",
+            "Its windows",
+            "Saves beside it",
+            "Written by them",
             "Written in all",
             "Over the cache",
         ],
@@ -239,8 +266,8 @@ def run_cache_written(session: Session) -> str:
     return (
         table
         + f"\n\nEach file is `control`'s rows dealt in order into {inputs.SPLIT_TABLES} tables, the first "
-        "holding half of them, compressed as `pg_dump --compress` writes it: a parse saves as a block "
-        f"closes, and `control` holds one. Every parse states `--jobs {shapes.SWEEP_JOBS}` and "
+        "holding half of them, compressed as `pg_dump --compress` writes it: a parse saves its map beside "
+        f"the cache as a block closes, and inside it once finished, and `control` holds one block. Every parse states `--jobs {shapes.SWEEP_JOBS}` and "
         f"`{shapes.GATHER_STATISTICS}`, in {prose.container(session)}. The bytes are its `write` calls' "
         f"by `strace`, untimed, the middle of {TRACES} parses, and their range where they differ: a save "
         "falls due by the clock, so what the saves copy moves.\n\n"
@@ -249,7 +276,7 @@ def run_cache_written(session: Session) -> str:
         f"apart, its statistics skipping {int(report['skipped_groups']):,} of "
         f"{int(report['groups']):,} row groups. One such parse wrote the cache in the same container, "
         "outside the timer.\n\n"
-        "Per-trace readings (bytes: the cache / windows spilled / written by saves / saves):\n"
+        "Per-trace readings (bytes: the cache / its windows / written by saves beside it / those saves):\n"
         + "\n".join(traces)
         + "\n\n"
         + prose._per_rep(FIGURE, session, [QUERY])

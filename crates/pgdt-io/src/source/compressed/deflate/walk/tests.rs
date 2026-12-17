@@ -8,7 +8,7 @@ use crate::source::compressed::deflate::GzipFirstPass;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource, Origin,
-    Recognized,
+    Recognized, WindowStore,
 };
 
 use super::*;
@@ -84,23 +84,23 @@ async fn a_first_pass_over_a_bgzf_file_builds_the_walk_s_index() {
         other => panic!("a gzip first pass answers a gzip index, not {other:?}"),
     };
     let named = Origin::local(file.path()).to_string();
-    let spill = std::env::temp_dir();
+    let store = WindowStore::default();
     for (first, then) in [("pulled", "fetched"), ("fetched", "pulled")] {
         let pass =
-            GzipFirstPass::spaced(named.clone(), feed(first), stored, SPACING, &spill).unwrap();
+            GzipFirstPass::spaced(named.clone(), feed(first), stored, SPACING, &store).unwrap();
         let whole = pass.read_at_most(0, payload.len() + 1).await.unwrap();
         assert!(whole[..] == payload[..], "{first}");
         assert_eq!(pass.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
         assert_eq!(index_of(&pass), walk, "{first}: the walk's index");
 
         let pass =
-            GzipFirstPass::spaced(named.clone(), feed(first), stored, SPACING, &spill).unwrap();
+            GzipFirstPass::spaced(named.clone(), feed(first), stored, SPACING, &store).unwrap();
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         let partial = index_of(&pass);
         assert!(!partial.is_complete() && partial.unit_count() >= 1, "{first}");
         assert!(partial.member_count() > partial.checkpoint_count(), "{first}: members counted");
         let resumed =
-            GzipFirstPass::resumed(named.clone(), feed(then), stored, partial, &spill).unwrap();
+            GzipFirstPass::resumed(named.clone(), feed(then), stored, partial, &store).unwrap();
         let from = half.len() as u64;
         let rest = resumed.read_at_most(from, payload.len()).await.unwrap();
         assert!(rest[..] == payload[half.len()..], "{first} then {then}");
@@ -160,11 +160,13 @@ async fn a_broken_chain_is_left_to_a_first_pass() {
     assert!(walked(mixed.path(), SPACING).is_none(), "a mixed file");
     assert!(walked(cut.path(), SPACING).is_none(), "a file cut short");
 
-    let Recognized::Source(source) =
-        crate::open(&Origin::local(mixed.path()), KnownCompression::Unknown, &std::env::temp_dir())
-            .await
-            .unwrap()
-    else {
+    let Recognized::Source(source) = crate::open(
+        &Origin::local(mixed.path()),
+        KnownCompression::Unknown,
+        &WindowStore::default(),
+    )
+    .await
+    .unwrap() else {
         panic!("claiming nothing is never a mismatch");
     };
     assert!(source.extent().await.unwrap().exact().is_none(), "a first pass, its end open");
@@ -205,11 +207,13 @@ fn a_broken_chain_is_refused_by_name() {
 async fn open_walks_a_bgzf_file() {
     let payload = payload();
     let file = bgzf_compress(&payload);
-    let Recognized::Source(source) =
-        crate::open(&Origin::local(file.path()), KnownCompression::Unknown, &std::env::temp_dir())
-            .await
-            .unwrap()
-    else {
+    let Recognized::Source(source) = crate::open(
+        &Origin::local(file.path()),
+        KnownCompression::Unknown,
+        &WindowStore::default(),
+    )
+    .await
+    .unwrap() else {
         panic!("claiming nothing is never a mismatch");
     };
     let Some(CompressionIndex::Gzip(index)) = source.compression_index() else {

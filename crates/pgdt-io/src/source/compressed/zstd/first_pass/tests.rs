@@ -3,8 +3,9 @@ use crate::source::compressed::zstd::held::indexed_in_memory;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource, Origin,
-    Recognized, Recommendation,
+    Recognized, Recommendation, WindowStore,
 };
+use std::path::Path;
 
 use super::*;
 
@@ -33,11 +34,11 @@ fn named(path: &Path) -> String {
 }
 
 /// A pass over `path` from its start on the feed `feed_name` names, at the
-/// tests' spacing, spilling into the temp directory.
+/// tests' spacing, keeping windows in the temp directory.
 fn spaced(feed_name: &str, path: &Path) -> ZstdFirstPass {
     let stored = std::fs::metadata(path).unwrap().len();
     let feed = feed(feed_name, path);
-    ZstdFirstPass::spaced(named(path), feed, stored, SPACING, WINDOW, None, &std::env::temp_dir())
+    ZstdFirstPass::spaced(named(path), feed, stored, SPACING, WINDOW, None, &WindowStore::default())
 }
 
 /// `source` read forward from `from` to its end in `chunk`-byte reads, as a
@@ -219,7 +220,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
             saved.clone(),
             head(&bytes),
             None,
-            &std::env::temp_dir(),
+            &WindowStore::default(),
         )
         .unwrap();
         assert_eq!(
@@ -247,23 +248,23 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
         saved.clone(),
         head(&bytes),
         None,
-        Path::new(""),
+        &WindowStore::nameless_in(""),
     )
     .err()
     .expect("refused");
     assert!(index_refused(&error), "{error}");
     let known = KnownCompression::Compressed(CompressionIndex::Zstd(saved));
     let origin = Origin::local(shorter.path());
-    let opened = crate::open(&origin, known, &std::env::temp_dir()).await.unwrap();
+    let opened = crate::open(&origin, known, &WindowStore::default()).await.unwrap();
     assert!(matches!(opened, Recognized::Mismatch));
 }
 
 /// **The pass holds its windows in a file with no name, made where it is
-/// told**: a pass spilling into a directory of its own leaves nothing there,
+/// told**: a pass keeping them in a directory of its own leaves nothing there,
 /// halfway or at its end, while every window reads back as `pgdt_zstd_seek`'s
 /// own pass placed it.
 #[tokio::test]
-async fn a_first_pass_spills_its_windows_where_it_is_told() {
+async fn a_first_pass_keeps_its_windows_where_it_is_told() {
     let payload = zstd_test_payload();
     let (compressed, expected) = zstd_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
@@ -278,13 +279,13 @@ async fn a_first_pass_spills_its_windows_where_it_is_told() {
             SPACING,
             WINDOW,
             None,
-            dir.path(),
+            &WindowStore::nameless_in(dir.path()),
         );
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         let partial = zstd_index_of(&pass);
         assert!(partial.checkpoint_count() > 1, "{feed_name}: windows were placed");
         assert_eq!(windows_of(&partial), windows_of(&expected)[..partial.checkpoint_count()]);
-        assert_eq!(left_in(dir.path()), 0, "{feed_name}: the spill file has no name");
+        assert_eq!(left_in(dir.path()), 0, "{feed_name}: the file has no name");
         scanned(&pass, half.len() as u64, 1 << 20).await;
         assert_eq!(windows_of(&zstd_index_of(&pass)), windows_of(&expected), "{feed_name}");
         assert_eq!(left_in(dir.path()), 0, "{feed_name}");
@@ -351,7 +352,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
             stored,
             head(&bytes),
             None,
-            Path::new(""),
+            &WindowStore::nameless_in(""),
         )
         .unwrap();
         let charged = fresh.partitions(0..payload.len() as u64).partition_bytes();
@@ -377,7 +378,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         saved,
         head(&small),
         None,
-        Path::new(""),
+        &WindowStore::nameless_in(""),
     )
     .unwrap();
     let charged = resumed.partitions(0..payload.len() as u64).partition_bytes();
@@ -413,7 +414,7 @@ fn a_long_windows_pass_is_refused_under_an_allowance_below_its_decode() {
             stored,
             head(&bytes),
             None,
-            Path::new(""),
+            &WindowStore::nameless_in(""),
         )
         .unwrap();
         let request = ArrangementRequest::of(&pass, None);
@@ -471,7 +472,7 @@ async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
                 stored,
                 head(&bytes),
                 None,
-                Path::new(""),
+                &WindowStore::nameless_in(""),
             )
             .unwrap()
         };
@@ -562,7 +563,7 @@ async fn held_pass(feed_name: &str, bytes: &[u8]) -> (tempfile::NamedTempFile, Z
         SPACING,
         WINDOW,
         Some(&table),
-        &std::env::temp_dir(),
+        &WindowStore::default(),
     );
     (file, pass)
 }
@@ -626,7 +627,7 @@ async fn a_resumed_pass_held_to_its_seek_table_checks_the_frames_after_it() {
         saved,
         head(&damaged),
         Some(&table),
-        &std::env::temp_dir(),
+        &WindowStore::default(),
     )
     .unwrap();
     let last = ((frames - 1) * FRAME) as u64;
