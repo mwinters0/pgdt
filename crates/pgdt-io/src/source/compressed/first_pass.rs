@@ -232,7 +232,7 @@ impl<P: CodecPass> FirstPass<P> {
     /// Deficiency register: `deficiency: KD138` — run with no tasks, so on a
     /// fetched gzip pass its lift sets the download's room to two pieces, whatever
     /// a read's lift last set, at every `complete_reads`, which a pass's or a
-    /// replay's finish calls, until the next read: a task handed out under the wider room is refused
+    /// replay's finish calls, and a preamble-only read's, until the next read: a task handed out under the wider room is refused
     /// the pieces past two and hands back nothing, the frontier decoding those
     /// bytes itself. **(c) unowned**; promoted by a reading of a fetched pass
     /// at a stated `--jobs` falling short of a local one's.
@@ -541,6 +541,15 @@ impl<P: CodecPass> Shared<P> {
     /// which every read, partitioning and index answer is from now on — the
     /// identity answers staying the feed's — with what callers announced
     /// replayed on it, saying what the index holds.
+    ///
+    /// Deficiency register: `deficiency: KD250` — a local file is opened again
+    /// here by its path, where the watch goes on asking the pass's descriptor
+    /// (`pgdt_dump::cache::SourceWatch`). So one replaced by rename during the
+    /// pass is read from here on as the new file through the old one's index:
+    /// refused as damaged where a check or a length disagrees, and never as a
+    /// source that changed. Handing over the pass's own open file closes it.
+    /// **(c) unowned**; promoted by the next change to this hand-over, or a user
+    /// replacing a dump under a running query.
     fn hand_over(&self, pass: &P) -> Result<()> {
         self.kept.retire();
         #[cfg(any(feature = "http", test))]

@@ -50,12 +50,12 @@ pub(in crate::cache) struct CacheStore {
     /// The save of the head the file ends with, where it ends with one.
     inside: Option<u64>,
     /// The journal beside it: from the cache's start, or over a head inside
-    /// from the first save since.
+    /// from the first window or save since.
     journal: Option<Journal>,
     /// What of the map they hold.
     written: Written,
-    /// Where each stream's windows that no file of a window store held were
-    /// put, and what they were read through.
+    /// Where each stream's windows that were not in this file were put, and
+    /// what they were read through.
     copied: Vec<Copied>,
 }
 
@@ -109,8 +109,16 @@ impl CacheStore {
 
     /// A cache begun in `file`, at `path`, over whatever is there: an id of its
     /// own, no window, and a journal holding no save. **The journal is made ahead
-    /// of the header**, so no kill leaves a file without it: an empty file, and
-    /// one beside a journal no save finished into, are each read as no cache yet.
+    /// of the header**, so no kill after leaves this header without it: an empty
+    /// file, and one beside a journal no save finished into, are each read as no
+    /// cache yet.
+    ///
+    /// deficiency: KD249 — a journal already there is removed before the file
+    /// under it is emptied, so a kill between the two, over a cache no save had
+    /// finished into, leaves a header with no journal, refused as missing its
+    /// map where it was read as no cache; and `Hold`'s drop removes the two in
+    /// that order too. Emptying or removing the file first closes both.
+    /// **(c) unowned**; promoted by the next change to either.
     /// **The header is on the disk before the first save**, so no power cut
     /// leaves a journal without its cache; one in the first moments may leave the
     /// file without its journal, a pair refused, which a sync of that too would

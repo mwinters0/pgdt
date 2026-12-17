@@ -755,7 +755,7 @@ item; see below.
 
 Specified: [`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md).
 
-**Every byte of a cache is written once**: a checkpoint's window compressed and appended as it is placed, what a pass
+**A cache is written once**: a checkpoint's window compressed and appended as it is placed, what a pass
 learns appended in frames beside it, and a finished `parse` leaving one file. Split from P50 at its grilling and ahead
 of it: a cache holding an index for each entry is this one, and every compressed dump's parse gains by it alone.
 

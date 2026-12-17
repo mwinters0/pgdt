@@ -11,17 +11,18 @@ pub(crate) use self::store::Spilling;
 pub use self::store::{KeptWindow, WindowFile, WindowKeeper, WindowPlace, WindowStore};
 pub use self::stored::PlacedWindow;
 
-/// Where a unit decode reads its checkpoint's window from: the plaintext
-/// before the checkpoint that a decode resuming there leans on — a gzip
-/// member's last 32 KiB, a linked lz4 frame's last 64 KiB — which the forward
-/// pass that placed the checkpoint handed out as it did.
+/// Where a unit decode reads its checkpoint's window from: what a decode
+/// resuming there leans on — a gzip member's last 32 KiB of plaintext, a linked
+/// lz4 frame's last 64 KiB, a zstd frame's window and entropy — which the
+/// forward pass that placed the checkpoint handed out as it did, or a seekable
+/// zstd file's seek-table entries for the unit.
 ///
 /// **Implemented by whoever keeps the windows** — a cache, which holds them in
 /// its file; a first pass, which appends those it places to its store's
-/// ([`WindowStore`]); or a test's memory.
+/// ([`WindowStore`]); a seek table read at open; or a test's memory.
 ///
-/// **What each keeps is the stored form**, compressed once, as the pass
-/// placing the window wrote it (`docs/design/decisions.md`, "D114").
+/// **What each answers is the stored form**, a pass's compressed once, as it
+/// places the window (`docs/design/decisions.md`, "D114").
 pub trait WindowProvider: Send + Sync {
     /// The stored form of checkpoint `checkpoint`'s window — the one unit
     /// `checkpoint` begins at, or an incomplete index's last, which begins
@@ -32,7 +33,8 @@ pub trait WindowProvider: Send + Sync {
     fn stored_window(&self, checkpoint: usize) -> std::io::Result<Vec<u8>>;
 
     /// Which file checkpoint `checkpoint`'s window is in and where, or `None`
-    /// where it is in no [`WindowFile`]: a cache saving an index names a window
+    /// where it is in no [`WindowFile`], an empty one aside, which is in none and
+    /// may be answered as a place of no length: a cache saving an index names a window
     /// already in its own file there, and copies any other.
     fn kept_window(&self, _checkpoint: usize) -> Option<KeptWindow> {
         None

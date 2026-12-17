@@ -113,8 +113,8 @@ A clean stop loses only the block it was reading. A **second** Ctrl-C exits
 immediately without waiting for the write, and so does `kill -9` or a crash —
 they fall back to the last banking, losing any block that finished since. A
 power cut does too, or to a banking shortly before it, where the latest had not
-reached the disk: the next command then says that the last of what the
-unfinished cache held was lost, and the scan goes on from there. One in the
+reached the disk: the scan goes on from there, the next command saying so where
+what it finds is damaged rather than cut short. One in the
 scan's first moments can leave the cache without its `.head`, which is refused
 as below. `parse` banks often enough that the skipped work stays a small
 fraction of the scan, each banking writing only what the scan has learned since
@@ -122,7 +122,8 @@ the last, and it spaces them by what one costs rather than by a fixed interval.
 On a large dump, where blocks are minutes apart, every block is banked as it
 finishes. Nothing is ever left *corrupt*, wherever a kill lands: every banking
 before it stands. One before the first banking can leave the cache's files
-behind, which every command reads as no cache at all. `pgdt info` states how
+behind, which every command reads as no cache at all, unless it fell as they were
+being replaced or removed, when the next names the file to remove. `pgdt info` states how
 far the cache goes.
 
 **Until a `parse` finishes, a cache is two files**: `mydump.sql.pgdt` and
@@ -144,8 +145,8 @@ from the start. A file named `mydump.sql.pgdt.head` that pgdt did not write is
 refused too, and nothing replaces it: move it, or name another cache path.
 
 **One command writes a cache at a time.** While a `parse` runs, or a `query`
-that is still reading through the dump to find its table, a second `parse` over
-the same cache is refused at its start:
+reading through the dump to find its table once it has begun saving what it
+learns, a second `parse` over the same cache is refused at its start:
 
 ```
 Error: koji.dump: another run is writing the cache at koji.dump.pgdt — wait for it to finish, or name a different cache path (`--cache <path>`)
@@ -357,9 +358,10 @@ note: this gzip source has no complete index yet, so it is read with one reader,
 
 **One kind of gzip file stays slow to seek into, and pgdt says so.** A place
 a read can begin falls where the writer ended a deflate block — or, inside a
-block coded with deflate's fixed codes, between any two of its symbols — so
-only a writer that coded more than the 24 MiB spacing in one block of codes it
-chose itself can leave a unit wider than twice that, which every read inside
+block coded with deflate's fixed codes, between any two of its symbols — so,
+a `--checkpoint-budget` aside (below), only a writer that coded more than the 24
+MiB spacing in one block of codes it chose itself can leave a unit wider than
+twice that, which every read inside
 it decodes from its start — that, or a member whose header claims to be
 BGZF's while holding more than BGZF's 64 KiB. No zlib-family writer does, at any
 level; an encoder that does is named by the warning, from the first pass's
@@ -440,15 +442,16 @@ independent, as the `lz4` tool writes them by default.
 on a `query` that runs the first pass: a share of the compressed dump's own
 size, `--checkpoint-budget 10%`, or `none`. Left unstated it is 15%. A place
 whose history would pass the share of the dump read so far is left out, and the
-unit before it runs on to the next, 24 MiB further, or twelve windows: the cache
+unit before it runs on to the next, 24 MiB further, or twelve windows, or sooner
+to a place needing no history: the cache
 is smaller, and a later `query` decodes more before the rows it wants and cuts
 the dump into fewer pieces. A larger share never places them closer than that
 spacing. `none` leaves out every place that needs any history, so a dump
-compressed as one stream is one unit. It bounds a gzip and an lz4 file's
+compressed as one stream is one unit, but an lz4 one of independent blocks. It bounds a gzip and an lz4 file's
 history alike, whose own is far under it, and bears on no `.xz` file, nor on a
 local BGZF file or zstd file in the seekable format, whose places are their
-writers'. Where it leaves units wider than 48 MiB, `info` and every run over the
-cache say so:
+writers'. Where it leaves units wider than 48 MiB, `info` and `parse` say so once the
+whole file is indexed:
 
 ```
 diagnostics:
@@ -845,7 +848,8 @@ was noticed, never when it happened, so what the run read since its last save is
 suspect and is not written down; the cache on disk, which this run may itself
 have saved before the change was noticed, is left exactly as it is. Re-run once
 the file has settled, or pass
-`--strict-identity=none` to get a warning instead of a stop.
+`--strict-identity=none` to read on, warned of a change to a file on this
+machine and not of one to a dump at a URL, which nothing then checks.
 
 **Rows already printed are not taken back.** `pgdt query` writes rows as it
 reads them, so a query that stops this way may have printed some rows read
@@ -1181,7 +1185,8 @@ carved up in exactly the same way, so the two are one setting reached two ways:
 - **The statistics a cache already holds are counted before the workers**: a
   `parse` over a cache with statistics in it pays for them out of the same
   share, so a large cache means fewer workers — and where the count
-  cannot fall, a plain dump or a single worker, a smaller read-buffer budget.
+  cannot fall, one you stated, a single worker or a plain dump at a URL, a
+  smaller read-buffer budget.
   A `query` pays for all of them only while it maps what the cache does not
   yet reach: the rows it then reads are sized around the statistics of the
   table it reads alone.
@@ -1224,7 +1229,8 @@ one per worker where you allow more. The decompressor's own working memory goes 
 them — mostly the dictionary size the file's own header declares, which is
 about 9 MB all told for an ordinarily compressed file. A file whose blocks do
 not leave room for all of that is read
-through the streaming decoder instead. That is still correct and still complete; what
+through the streaming decoder instead, or refused where the allowance does not
+hold even that (below). That is still correct and still complete; what
 it costs is that reading *backwards* means decoding forward from the start of
 the block again, which `query` does routinely and `parse` does twice, after the
 opening schema and at the end of a scan, to collect the schema text it saves. A run that stops partway into a
@@ -1243,7 +1249,7 @@ came from, the stated allowance included, since the budget is never the number
 you typed:
 
 ```
-warning: this .xz source has 5700 block(s) to seek by, but its largest is 134217728 byte(s) and a memory budget of 67108864 byte(s) leaves no room for one reader of it — so it is read through the streaming decoder and every backward read decodes forward from its block's start; raise the memory budget to 547391264 byte(s) or more to read it a block at a time — the budget in force is 67108864 (discovered: /sys/fs/cgroup/memory.max states a limit of 838860800 byte(s))
+warning: this .xz source has 5700 block(s) to seek by, but its largest is 134217728 byte(s) and a memory budget of 255013664 byte(s) leaves no room for one reader of it — so it is read through the streaming decoder and every backward read decodes forward from its block's start; raise the memory budget to 547391264 byte(s) or more to read it a block at a time — the budget in force is 255013664 (discovered: /sys/fs/cgroup/memory.max states a limit of 1073741824 byte(s))
 ```
 
 If you have the memory, `--memory 1610612736` buys the block path back:
@@ -1251,7 +1257,8 @@ If you have the memory, `--memory 1610612736` buys the block path back:
 which clears the 547391264 the message asks for. That is the whole of it: the allowance is a separate number from `--jobs`,
 so raising it works at any worker count and you do not have to ask for a second
 worker to make it count. If you do not have the memory, nothing is wrong —
-the file reads fine, just with more decoding on backward reads.
+the file reads fine, just with more decoding on backward reads, down to the
+allowance that cannot hold one reader's decoding, which is refused (below).
 
 **Where the default comes from, when you state nothing.** pgdt reads the
 cgroup limit a container or a systemd unit sets, taking the smallest that
@@ -1290,7 +1297,7 @@ left after the reserve would buy. **The fifth is the tighter of the two at
 every allowance**, the allocator's 320 MiB beside it taking it below what the
 384 MiB off the top leaves, and it is what stops a wider machine reading the
 same allocation with more readers and less room. It never costs you the last reader: one worker runs at any allowance,
-however small, and the budget reported is never more than that many workers
+however small, short of the one compressed input is refused at (below), and the budget reported is never more than that many workers
 would hold — though where the ceiling cannot hold even one block-decoding
 reader, the file is read through the streaming decoder and holds far less than
 the budget reported. If you would rather have the readers than the headroom,
@@ -1306,7 +1313,7 @@ that file holds and what would lift it, so a slow run inside a tight container i
 why it is slow. Compressed input it refuses there instead, naming the allowance
 that reads it: its decompressor's working memory is what one reader cannot do
 without, and nothing is left for it until the allowance clears what is set
-aside for the allocator too (above). And **where no limit is set at all**, pgdt does not size itself
+aside for the allocator too (above), and more the larger the file's blocks. And **where no limit is set at all**, pgdt does not size itself
 from the machine's RAM: it takes what the file asks for exactly as above, held
 under half of what the machine reports as available — half rather than all
 because that figure is an estimate two processes reading at once would each see
@@ -1598,9 +1605,9 @@ asked for one, and it names its own origin the same way:
   leaves for read buffers, with the number you typed beside it, the two never
   being the same.
 - `(discovered: <file> states a limit of N byte(s))` — what this *dump* asks
-  for, inside a cgroup limit less the 384 MiB reserve and the fifth of the
-  limit a flagless run is held to leave free; it is the smallest of the three and not the
-  ceiling itself. The cgroup file is named because a
+  for, inside a cgroup limit less the 384 MiB reserve, and inside four fifths of it
+  less the 256 MiB and 320 MiB set aside (above); it is the smallest of the
+  three and not the ceiling itself. The cgroup file is named because a
   `memory.high` throttle and a `memory.max` kill are different things and either
   can be set on a parent cgroup you did not create.
 - `(no limit found: what this source asks for)` — the number above: what
@@ -1626,15 +1633,15 @@ host that states no limit and whose available memory cannot be read it reads
 
 **This number bounds the whole scan, not each block in turn**, and what a
 finished block gathered is held until the scan ends. So on a dump long enough
-to reach it, the blocks before that point keep their statistics and **every
-block after it declines** — a later query then prunes over the early part of
+to reach it, the blocks before that point keep their statistics and **nearly every
+block after it declines**, all but one small enough for what is left — a later query then prunes over the early part of
 the file and reads the rest whole. A run that does this says so once per
 declined block. Raising `--memory` moves the point where it happens, and is
 what re-reads the blocks that declined.
 
 `scan started` below repeats the two resolved numbers without the provenance
-clauses — it keeps the bare `(default)` marker where no budget was stated or
-discovered — so a log line naming a scan says what produced everything that
+clauses — it keeps the bare `(default)` marker where one worker runs over a source that
+asks for no budget of its own, with no limit found — so a log line naming a scan says what produced everything that
 follows it.
 
 **`scan arrangement` is what says how many readers really ran.** `scan
@@ -2026,7 +2033,8 @@ changed, and a cache that does not describe this file is a valid index for
 *some* file. So all but the two that are not pgdt's files name three ways out —
 **remove it, name a different cache path, or have a scan replace it**, the last
 two spelled `--cache <path>` and `--overwrite-unusable-cache` after the sentence
-— and `parse` builds a fresh one once you have taken any of them. One check comes
+— and `parse` builds a fresh one once you have taken any of them, but where the
+file removed was another's `.head`, which leaves a whole cache. One check comes
 later: the windows a gzip, lz4 or zstd dump's cache keeps are each checked as
 a read needs one, so a damaged window can stop a `parse` or `query` partway,
 with `… is damaged: a window it holds failed its check partway through this

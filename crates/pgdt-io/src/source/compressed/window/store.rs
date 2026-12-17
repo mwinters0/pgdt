@@ -47,7 +47,7 @@ pub struct WindowStore {
 
 impl WindowStore {
     /// Windows kept in a file with no name, made in `dir` at the first
-    /// window holding any bytes.
+    /// window holding any bytes that its budget affords.
     pub fn nameless_in(dir: impl Into<PathBuf>) -> WindowStore {
         WindowStore { dir: dir.into(), keeper: None, budget: CheckpointBudget::DEFAULT }
     }

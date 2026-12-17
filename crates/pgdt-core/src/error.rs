@@ -199,7 +199,8 @@ pub enum Error {
     /// point — `pgdt_mapping::map_file`, `pgdt_query::Table::settle` and
     /// `pgdt_dump::preamble_only` — reads, before any byte of the dump is
     /// read past its magic wherever the origin's probe answered (one that
-    /// failed and then answered the open has an `.xz` walked first), through
+    /// failed and then answered the open has an `.xz` walked first, and a fetched
+    /// zstd file's seek table is read ahead of its index), through
     /// `pgdt_dump::cache::CacheMode::refusal`, which answers none where the
     /// mode may overwrite the cache instead; and by
     /// `pgdt_dump::cache::CacheMode::open_source`, over the source its caller
@@ -942,8 +943,8 @@ impl Unusable {
 /// ([`Unusable::Unpaired`]), each shape having its own file to remove.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unpaired {
-    /// A map beside no cache: no file at the cache's path, or one no save
-    /// finished into. The map's goes.
+    /// A map beside no cache: no file at the cache's path, or an empty one. The
+    /// map's goes.
     NoCache,
     /// An unfinished cache whose map is gone. The cache's file goes.
     NoMap,
@@ -992,7 +993,8 @@ fn calendar_day(days: i32) -> String {
 }
 
 /// What a user can do about a cache that is recognisably ours and cannot be
-/// used, in the words every such refusal ends with — [`Error::CacheUnusable`],
+/// used, in the words every such refusal but [`Unusable::Unpaired`]'s ends
+/// with, which names the file to remove — [`Error::CacheUnusable`],
 /// which `pgdt info` prints too (`docs/design/decisions.md`, "D20").
 pub const OVERWRITE_WAYS_OUT: &str =
     " — remove it, name a different cache path, or have a scan replace it";

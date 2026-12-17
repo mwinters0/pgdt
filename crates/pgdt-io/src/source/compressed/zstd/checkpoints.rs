@@ -257,10 +257,8 @@ impl std::fmt::Debug for ZstdIndex {
 /// The persisted form: the parts `pgdt_zstd_seek::Index::from_parts` takes
 /// back, which validates their structure, so a cache damaged there is refused
 /// as undecodable rather than handed out as an index; a damaged CRC-32 is
-/// refused by its unit's decode, and a window's damaged entropy by its
-/// resume where it no longer decodes; entropy that still does, and history,
-/// only by a unit's CRC-32 where the decode reads the damage, and not by a pass
-/// resumed there, which records its CRC-32s from what it decodes.
+/// refused by its unit's decode, and a damaged window as it is read, its stored
+/// form held to a CRC-32 of its own (`docs/design/decisions.md`, "D114").
 #[cfg(feature = "serde")]
 pub(in crate::source::compressed) use persisted::Parts;
 

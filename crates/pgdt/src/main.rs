@@ -63,8 +63,8 @@ enum Command {
     /// goes — including on Ctrl-C, which saves what has been scanned and
     /// then ends the process by that signal, or with status 128+n as a
     /// container's init — so an interrupted scan is not
-    /// wasted work. Remove the
-    /// cache file to force a scan from byte 0.
+    /// wasted work. Remove the cache, and the `.head` beside it where no
+    /// `parse` has finished it, to force a scan from byte 0.
     Parse(parse::ParseArgs),
     // Kept out of the help below: `docs/design/decisions.md`, "D61".
     /// Report what a dump's cache holds. **`info` never scans** — it reads the

@@ -165,10 +165,9 @@ INPUTS["control_xz"] = InputSpec(
 #: 128 MiB is the size the locally recompressed koji copy has and what
 #: `xz --block-size=128MiB` writes (`CLAUDE.local.md`), so it is a shape a user
 #: reaches with one flag rather than a number chosen to make a point. It is also
-#: the size the shipped 64 MiB budget declines outright: at `--jobs 1` this leg
-#: reads through the streaming fallback, and every row above it block-decodes —
-#: which is a discontinuity between the first two rows and is what the table
-#: says about them.
+#: a size the library's 64 MiB default budget declines, streaming it, where
+#: every row of `parallel-peak-rss` states a budget that block-decodes it, the
+#: serial one included.
 #:
 #: It derives from `control` exactly as `control_xz` does, so both compressed
 #: legs are compressions of the same bytes and a change to the perf generator
@@ -198,8 +197,8 @@ INPUTS["control_gz"] = InputSpec(
     scales=False,
     suffix=".gz",
     derives_from="control",
-    # gzip at level 6 packs text a shade under half as tightly as xz at
-    # preset 6; a generous nominal, for `control_xz`'s reason.
+    # gzip at level 6 packs these rows about three quarters as tightly as xz
+    # at preset 6; a generous nominal, for `control_xz`'s reason.
     nominal_bytes=1024 * config.MIB,
 )
 
@@ -359,8 +358,8 @@ INPUTS["control_long"] = InputSpec(
 #: as the one frame `pg_dump --compress=zstd:long` writes, its 128 MiB window
 #: giving 1.5 GiB units, and `control` as the `lz4` CLI's default frame, 4 MiB
 #: independent blocks, where a decode's doubling buffers are past a peak's
-#: resolution. Nominals a little over what each packs to: level 3 a third of
-#: the text, as `control_zst`'s, and 4 MiB blocks a half.
+#: resolution. Nominals a little over what each packs to: level 3 a quarter
+#: of the text, as `control_zst`'s, and 4 MiB blocks under a half.
 RESIDENT_FRAME_INPUTS: tuple[tuple[str, str, str], ...] = (
     ("control_zst_long", "zstd-long", "control_long"),
     ("control_lz4_cli", "lz4-cli", "control"),

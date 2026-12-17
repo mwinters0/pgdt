@@ -49,8 +49,8 @@ async fn an_encoding_its_checksum_was_not_taken_over_is_unreadable() {
     assert_eq!(bytes[8..12], CACHE_FORMAT_VERSION.to_le_bytes());
 
     let mut versioned = bytes.clone();
-    // The save's number, in the trailer.
-    versioned[bytes.len() - 20] ^= 2;
+    // The save's number, which the trailer holds past the cache's id.
+    versioned[bytes.len() - TRAILER_LEN as usize + 8] ^= 2;
     for (what, damaged) in [
         (
             "another encoding",

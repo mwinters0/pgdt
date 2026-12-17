@@ -64,7 +64,7 @@ impl EntryRead {
     }
 
     /// The byte of the archive's file just past its data, once a read has met
-    /// its end, where that is a place in the file ([`EntrySource::data_end`],
+    /// its end, or a tar's member its header, where that is a place in the file ([`EntrySource::data_end`],
     /// [`MemberSource::data_end`]).
     pub fn data_end(&self) -> Option<u64> {
         match self {

@@ -85,7 +85,8 @@ pub(crate) struct IdentityArgs {
     /// **A source that changes while it is being read is an error whatever
     /// this says**, because bytes moving underneath a read that has already
     /// returned some of them cannot produce a right answer; `none` is the only
-    /// way to turn that into a warning, and it turns off everything else too.
+    /// way to read on, warned where the change is seen, as a URL's is not, and
+    /// it turns off everything else too.
     /// So a source nothing can check while it is read — a server stating
     /// neither a strong entity tag nor a `Last-Modified` — is refused where a
     /// read of it begins unless this says `none`; `info` reads none of it.

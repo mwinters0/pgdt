@@ -5,7 +5,7 @@ first holding half of them.
 
 **What it is for is a parse that saves its cache more than once.** A mapping
 pass saves as a block closes (`docs/design/decisions.md`, "D62"), so over
-`control`, one `COPY` block, no save falls before its end, and what one partway
+`control`, one `COPY` block, none falls between its preamble and its end, and what one partway
 through a dump writes never shows. A real dump holds many tables, so
 `cache-written`'s inputs do.
 

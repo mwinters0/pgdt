@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::*;
 
-/// The spacing the tests place checkpoints at: dozens of units over the
+/// The spacing the tests place checkpoints at: a dozen units over the
 /// payload, each a few of its 64 KiB blocks.
 const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
 

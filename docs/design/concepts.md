@@ -450,7 +450,7 @@ root; the file around it is pgdt-dump's.
   an unfinished one's map is, a frame of which holds the model's spans or a
   tail of io's index, the reading of the pair, the store a run writes through, and each compressed stream's
   index beside where its windows are, read and kept through the traits io
-  defines, so io names nothing of the cache (D114, D115, D318). Who may write them is settled here too,
+  defines, so io names no type of the cache's (D114, D115, D318). Who may write them is settled here too,
   beside what opens and saves them, by the kernel's lock on one (D317).
 - **pgdt-query** — `dump.rs`, `dump/descendants.rs`: the complete dump an
   embedder reads tables through, the tables it lists, a table named by a

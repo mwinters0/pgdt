@@ -121,7 +121,8 @@ pub enum TilingIssue {
     /// addressable size, which a partial map's trailing `Unscanned` span
     /// reaches too, or the map's watermark where that size is not known yet.
     DoesNotReachEnd { last_end: u64, expected_end: u64 },
-    /// A span's own `start >= end`, but an archive's block with no place yet.
+    /// A span's own `start > end`, or an empty one that is not an archive's block
+    /// with no place yet, large objects or the unscanned tail, which may be.
     Empty { index: usize },
 }
 
@@ -132,8 +133,8 @@ pub enum DiagnosticKind {
     /// bug in
     /// `pgdt_dump::map` (`KD106` names one a hand-written input reaches),
     /// never a property of the input; `every_fixture_tiles_exactly`
-    /// (`pgdt-mapping`'s `tests/map.rs`) checks a parse's map over the
-    /// fixtures, and nothing checks other input
+    /// (`pgdt-mapping`'s `tests/map.rs`) checks an eagerly built map
+    /// over the fixtures, and tests beside it a few hand-written inputs
     /// (`docs/design/decisions.md`, "D30").
     TilingBroken { issues: Vec<TilingIssue> },
     /// A loaded cache recorded a different modification *time* than the source
@@ -181,12 +182,12 @@ pub enum DiagnosticKind {
     /// forward scan, and again for each read behind where it stands. Never a
     /// reason to refuse the file (`docs/design/decisions.md`, "D19"). What
     /// counts as none is the container's rule ([`CompressedContainer`]): one
-    /// `.xz` block, a gzip unit wider than twice its checkpoint spacing, or a
-    /// zstd unit wider than twice a gzip file's.
+    /// `.xz` block, a gzip or lz4 unit wider than twice its checkpoint spacing,
+    /// or a zstd unit wider than twice a gzip file's.
     ///
     /// `block_count` is `CompressionIndex::unit_count()` and `largest_unit`
-    /// `CompressionIndex::largest_unit()`, plaintext bytes — the number a gzip
-    /// or zstd warning is raised on, and an `.xz` file's one block. Pushed once per
+    /// `CompressionIndex::largest_unit()`, plaintext bytes — the number a gzip,
+    /// lz4 or zstd warning is raised on, and an `.xz` file's one block. Pushed once per
     /// complete index, by `pgdt_dump`'s `derived_diagnostics` wherever a whole
     /// map is finished or loaded, and by `pgdt_dump::preamble_only` for a
     /// preamble alone.
@@ -280,8 +281,8 @@ pub enum CompressedContainer {
     /// gzip, whose units are the spans between checkpoints a reader placed at
     /// `spacing` plaintext bytes, each at the first place past it a decode
     /// resumes at — a deflate block boundary, or a static block's symbol: a
-    /// unit wider than twice the spacing is a writer that coded a whole
-    /// spacing in one dynamic block.
+    /// unit wider than twice the spacing, where no budget left a checkpoint out,
+    /// is a writer that coded a whole spacing in one dynamic block.
     Gzip { spacing: u64 },
     /// lz4, every block of which a checkpoint can be placed at, so a unit wider
     /// than twice `spacing` is one a budget left checkpoints out of.
@@ -289,8 +290,8 @@ pub enum CompressedContainer {
     /// zstd, whose units are the spans between checkpoints a reader placed at
     /// `spacing` plaintext bytes — twelve of its first frame's declared
     /// windows where that is past gzip's spacing — each at the first place
-    /// past it a decode resumes at: a unit wider than twice gzip's spacing is
-    /// a writer's large window, or a run of blocks holding an RLE table that
+    /// past it a decode resumes at: a unit wider than twice gzip's spacing,
+    /// where no budget left a checkpoint out, is a writer's large window, or a run of blocks holding an RLE table that
     /// no resume enters, and a rewrite into the seekable format seeks at
     /// every frame. `seek_table` where the units are whole frames a seek
     /// table lists, coalesced to `spacing`, which no window widens: a frame

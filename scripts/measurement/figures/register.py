@@ -70,8 +70,8 @@ _QUADRATIC_ROWS: tuple[tuple[str, str], ...] = (
 #: **Three readings, two controlled comparisons, one pivot.** `one_block` is
 #: the pivot; `control` is the *same generator, same seed, same shape* at 1536x
 #: the bytes, so the first two rows differ in bytes and nothing else; and the
-#: block-count rows hold the byte count near the pivot's while multiplying the
-#: block count by 500 and 4000. That is what lets one table answer both halves
+#: block-count rows multiply the block count by 500 and 4000 in no more bytes
+#: than the pivot's. That is what lets one table answer both halves
 #: of the claim it carries -- nothing accumulates per byte, nothing accumulates
 #: per block -- which is precisely what koji, at 74 blocks over 784 GB, cannot:
 #: a cost that scales with block count cannot express itself in it at all.
@@ -101,9 +101,9 @@ _ATTRIBUTION_INPUTS: tuple[str, str] = ("blocks500", "blocks4000")
 #: back -- is the `allocator` figure's apparatus rule, so this figure calls
 #: `ensure_allocator_binary` rather than carrying a second recipe for the same
 #: builds, which is how two recipes for one binary come to differ. What is
-#: genuinely this figure's own is the two shapes no other figure runs -- the
-#: preamble prepass and `info` over a finished cache -- which are what separate
-#: a cost paid per *table* from one paid per `COPY` block.
+#: genuinely this figure's own is its shapes, the preamble prepass and `info`
+#: over a finished cache among them, which are what separate a cost paid per
+#: *table* from one paid per `COPY` block.
 _ATTRIBUTION_LEGS: tuple[tuple[str, str, str], ...] = (
     ("`parse` — the `peak-rss` row", "pgdt", "parse-rss"),
     ("`parse`, system", "alloc:system", "parse-rss"),
@@ -447,7 +447,7 @@ FIGURES: list[declaration.Figure] = [
         depends=(*declaration.MAP_BUILD, *declaration.READ, *declaration.CACHE, *declaration.GEN_BLOCKS, *declaration.GEN_PERF),
         warm_inputs=tuple(name for name, _ in _QUADRATIC_ROWS),
         #: The prose reads each block count's `parse` against the one-block
-        #: control of the same bytes.
+        #: control, of the widest row's bytes.
         subtracts=tuple(
             runspec.Subtraction(
                 "per-block-quadratic",
@@ -537,8 +537,7 @@ FIGURES: list[declaration.Figure] = [
             "crates/pgdt-codec/benches/resumable/push.rs",
         ),
     ),
-    # `depends` carries the scan path as well as the decode one, which no other
-    # query figure does: the zero-column row is an absolute reading of replay
+    # `depends` carries the scan path as well as the decode one: the zero-column row is an absolute reading of replay
     # with nothing decoded, so a change in what replay costs moves it directly
     # rather than cancelling out of a difference.
     declaration.Figure(
@@ -548,9 +547,8 @@ FIGURES: list[declaration.Figure] = [
         depends=declaration._declare(*declaration.SCAN, *declaration.NESTED, *declaration.DECODE, *declaration.READ, *declaration.QUERY_CLI, *declaration.GEN_PERF, *declaration.CACHED_QUERY),
         warm_inputs=("arrays",),
     ),
-    # The only figure in the register that passes a filter, and therefore the
-    # only one a change to `predicate.rs` or `predicate/` can move. `depends` carries the scan
-    # path for the same reason `projection-widths` does — every row is an
+    # The figure whose subject is a filter's own cost, the others passing one to
+    # price what it prunes or holds. `depends` carries the scan path for the same reason `projection-widths` does — every row is an
     # absolute reading of replay with nothing decoded — and `QUERY_CLI`
     # because `--where` is parsed there. `batch.rs` is deliberately absent:
     # no row survives any of these predicates, so `push_row` never runs.
@@ -786,8 +784,7 @@ FIGURES: list[declaration.Figure] = [
             # Its plain `parse` legs' windows are the probe's event, read
             # through the status output's filter (`crates/pgdt/src/`).
             "crates/pgdt-mapping/src/interior/width.rs",
-            # Its unstated rows read the count a source recommends, a
-            # compressed one's by its physical cores.
+            # Its unstated rows read the count a source recommends.
             "crates/pgdt-io/src/cores.rs",
             # Its provider legs read a data-level cache (`CACHED_QUERY`), and
             # prune by its statistics under their filter.
@@ -864,7 +861,7 @@ FIGURES: list[declaration.Figure] = [
         # own legs reach: the preamble prepass, which is where the per-*table*
         # structure is paid, and the CLI's `query` path, which the four
         # no-match legs run. The CLI manifest is here for the reason the
-        # `allocator` figure carries it — three of the nine legs are its legs,
+        # `allocator` figure carries it — four of the nine legs run its builds,
         # and that file is where they are declared.
         depends=(
             *declaration.RSS_INSTRUMENT,
@@ -920,8 +917,8 @@ FIGURES: list[declaration.Figure] = [
         # `peak-rss` takes and is gated as that figure gates it.
         stage="warm+warm-parallel",
         # What `parallel-peak-rss` declares, which is where a resident set
-        # under a stated budget is decided, plus the map and the cache — a
-        # per-block cost accumulates in those and would read here as reserve.
+        # under a stated budget is decided, plus the cache — a per-block cost
+        # accumulates in it and would read here as reserve.
         depends=(
             *declaration.RSS_INSTRUMENT,
             *declaration.SCAN,

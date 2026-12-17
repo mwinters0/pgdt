@@ -146,11 +146,11 @@ impl StreamIndex {
 /// zstd file's frames and the units between its checkpoints.
 ///
 /// Three numbers, each answering a question the user is otherwise sent to
-/// `xz --list` for. `max_block_uncompressed` is the largest term of what a
-/// memory budget is compared against — four times over, one reader's block
+/// `xz --list` for. `max_block_uncompressed` is what a
+/// memory budget is compared against four times over, one reader's block
 /// beside the further blocks the pool keeps, plus the chunk buffer and the
-/// decoder's own working memory — so it is most of the read-buffer budget
-/// `--memory` has to leave when a query says the block path was declined, and
+/// decoder's own working memory — so of any but small blocks it is most of the
+/// read-buffer budget `--memory` has to leave when a query says the block path was declined, and
 /// that query's own note states the whole of it
 /// (`pgdt_query::PlanNoteKind::CompressedBlockPathDeclined`); `blocks` is how much
 /// seeking the file offers at all; `streams` is what explains a slow first
@@ -225,7 +225,7 @@ pub struct CacheEnvelope {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CacheStatus {
-    /// Nothing at this path.
+    /// Nothing at this path, or what no save has finished into.
     Missing,
     /// Something is at this path that cannot be used, and why.
     Unusable(Unusable),

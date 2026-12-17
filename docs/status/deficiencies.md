@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD248 -->
+rather than being deleted. <!-- deficiency-watermark: KD250 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -835,3 +835,17 @@ than reading as a phase nobody has sliced.
   and `query` read it: by the kernel's source, unobserved. **(c) unowned**;
   promoted by a user keeping caches on such a share.
   Detail: `crates/pgdt-dump/src/cache/writer.rs`.
+
+- **KD249** — a kill in the instant a run begins over, or removes, a cache no
+  save had finished into leaves the cache's file without its journal, which the
+  next command refuses, naming the file to remove, where it was read as no
+  cache. Nothing scanned is lost. **(c) unowned**; promoted by the next change
+  to either step. Detail: `crates/pgdt-dump/src/cache/file/write.rs`.
+
+- **KD250** — a local gzip, lz4 or zstd file replaced by rename while a first
+  pass reads it is opened again by its path as the pass ends, so what is read
+  after is the new file through the old one's index: refused as damaged where a
+  check or a length disagrees, and never said to have changed. **(c) unowned**;
+  promoted by the next change to that hand-over, or a user replacing a dump
+  under a running query. Detail:
+  `crates/pgdt-io/src/source/compressed/first_pass.rs`.

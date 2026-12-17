@@ -10,7 +10,7 @@
 /// A checkpoint the spacing owes is kept where the windows stored so far with
 /// its own are within this share of the compressed bytes before it, and passed
 /// over where they are not, the unit before it running on to the next the
-/// spacing owes. So the rule is the file's and the share's alone, a pass stopped
+/// spacing owes, or to a place before it that needs no window. So the rule is the file's and the share's alone, a pass stopped
 /// short is inside the share too, and a wider share places checkpoints closer,
 /// up to the spacing and no closer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -99,7 +99,7 @@ pub struct WindowSpend {
     pub stored: u64,
     /// How many checkpoints the spacing owed before the last, or before the
     /// file's end where the index is complete, were passed over, each leaving a
-    /// unit wider by about a spacing.
+    /// unit wider by up to about a spacing.
     pub passed_over: u64,
 }
 

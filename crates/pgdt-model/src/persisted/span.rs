@@ -481,8 +481,8 @@ pub struct DumpIndex {
     /// How much of the file the scan covered. Equal to the file size after an
     /// eager scan.
     pub scanned_through: u64,
-    /// What the file states of itself where it is a `--format=custom` archive,
-    /// and its entries: `None` for a plain dump. Its map is whole from its
+    /// What the file states of itself where it is an archive, custom, directory
+    /// or tar, and its entries: `None` for a plain dump. Its map is whole from its
     /// open, its table of contents listing every block, so `scanned_through`
     /// is where its map ends: the file's size where that is known, and
     /// otherwise as far as the archive or a read has shown the file runs
@@ -521,8 +521,8 @@ pub struct DumpIndex {
     /// Things worth telling the caller that have no `Result` to travel in —
     /// a tiling failure, a cache mtime mismatch. **Not persisted**
     /// (`#[serde(skip)]`, `docs/design/decisions.md`, "D34"): recomputed
-    /// wherever a whole index is mapped or loaded; an interrupted mapping
-    /// run's carries none. A preamble-only run maps
+    /// wherever a whole index is mapped or loaded; a mapping run's
+    /// interrupted before its map was whole carries none. A preamble-only run maps
     /// only the preamble, so it returns a loaded cache's figures as they were, or none
     /// but its source's. See [`crate::Diagnostic`].
     #[serde(skip)]

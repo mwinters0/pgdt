@@ -9,7 +9,8 @@
 //! before it begin — or a block boundary inside one. So the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
-//! "D286"), but for a checkpoint its caller withdraws
+//! "D286"), but for a checkpoint its caller withdraws, after which the next
+//! frame's start is taken though short of the next multiple
 //! ([`Forward::withdraw`]). Frames shorter than the spacing coalesce into one
 //! unit.
 //!

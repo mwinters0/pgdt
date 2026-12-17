@@ -572,8 +572,9 @@ impl Parallel {
     ///
     /// # Panics
     ///
-    /// Where the last checkpoint is a member's start, which needs no window, or
-    /// was not placed by the last step.
+    /// Where the last checkpoint is a member's start, which needs no window. One
+    /// not placed by the last step is withdrawn all the same, which is the
+    /// caller's to avoid.
     pub fn withdraw(&mut self) {
         self.placement.withdraw();
     }

@@ -229,7 +229,7 @@ GZRSS_FAMILY = "parse-gzrss-jobs-"
 #: The `zstd-resident` figure's command families, under the peak-resident
 #: wrapper: `ZRSS_PASS`, a frame's first pass at one worker, what a frame's
 #: `parse` is with no cache; `ZRSS_BLOCK`, `<family><jobs>`, a strict parse
-#: over the cache an untimed default parse wrote ahead of it, the block path
+#: over the cache an untimed metadata-level parse wrote ahead of it, the block path
 #: (`backfill-reread`'s shape), at `ZRSS_BLOCK_JOBS` under `GZPASS_BUDGET`;
 #: and `ZRSS_LONG`, the same at `ZRSS_LONG_JOBS` under `ZRSS_LONG_BUDGET`, a
 #: `long` frame's units being 1.5 GiB. Each its own prefix, the last two
@@ -253,7 +253,8 @@ ZRSS_STOPPED = 2
 #: table with no cache before it, at `SWEEP_JOBS`, under `GZPASS_BUDGET`, its
 #: plan reading one narrow field (`projection_flags(1)`). The settle stops at
 #: the table's end with a table still ahead, so the replay reads the table's
-#: units behind the pass's frontier, the one leg moving between units there.
+#: units behind the pass's frontier, moving between units there as the resumed
+#: pass alone does besides.
 #: **One field read**, so its
 #: reader holds a batch's lines against the span it is billed
 #: (`docs/design/decisions.md`, "D84"), which a plan reading none never holds;
@@ -302,11 +303,10 @@ LONG_LINE_PLANNED: tuple[str, ...] = ("query", "filter")
 #: twenty-four is the guard"), as the phase's spec names them.
 LONG_LINE_JOBS: tuple[int, ...] = (1, 4)
 
-#: The figure's container. **Headroom, not a contract**: no held line is
-#: charged on today's code, so nothing here is held to the allowance it states;
-#: what will be is a held line's draw on the ledger
-#: (`docs/design/decisions.md`, "D157"), and a re-take under it is where a
-#: gate twin belongs. **Held under
+#: The figure's container. **Headroom, not a contract**: a held
+#: line draws on the ledger (`docs/design/decisions.md`, "D157"), whose room
+#: `long_line_allowance` states wide enough that none waits, and no leg is held
+#: to that allowance or has a gate twin. **Held under
 #: `contained.MAX_FRACTION` of the machine** (`memory_preflight`), the one
 #: ceiling every leg's resident set must fit.
 LONG_LINE_MEMORY = "15g"
@@ -364,10 +364,9 @@ def long_line_allowance(factors: Mapping[str, Fraction]) -> int:
     alone, a query's at one plus its factor ("D187"). So **it is sized from
     the largest factor, read rather than restated**.
 
-    **Sized off the cluster so that it never binds on the lines.** Inert on
-    today's code, which charges no held line. Once the ledger charges one, an
+    **Sized off the cluster so that it never binds on the lines.** An
     allowance with nothing for the lines — `PARALLEL_BUDGET`'s alone — leaves
-    four 512 MiB lines past what its carve leaves, and the re-take would price
+    four 512 MiB lines past what its carve leaves, and the figure would price
     waiting and parking, which the floor's tests and the acceptance's hand run
     own, rather than the charge factors. **One allowance for every leg, stated
     on both takes**, so the two differ by the code alone where the factors do
@@ -399,7 +398,7 @@ GZPASS_PHYSICAL = 12
 #: optimization baseline; twenty-four is the guard"), the physical count, the
 #: logical count less one and the logical count. **The upper two are the
 #: challengers the default, the physical count, is read against**
-#: (`gzpass_outcome`), and the third the falsifier naming the cost they add
+#: (`gzpass_outcome`), and the lower of them the falsifier naming the cost they add
 #: (`docs/design/decisions.md`, "D2"): `--jobs` counts the
 #: frontier and not the scan's thread, so at the logical count less one the
 #: process runs no more threads than there are CPUs.
@@ -521,7 +520,7 @@ PARALLEL_SCAN_PREBUILT = "dfcli-query-typed-prebuilt"
 #: dictionary), and the readers together the block pool's retention list,
 #: `(POOL_DEPTH.max(workers) − 1)` units (`WorkerMemory`) — so 24 workers over
 #: 24 MiB blocks want `24 x 34.03 + 23 x 24 MiB` = 1.34 GiB, and 24 over 128 MiB
-#: blocks want more than any budget this machine would state; the 128 MiB leg
+#: blocks want 6.1 GiB, past this; the 128 MiB leg
 #: is bound by its own block size and says so, which is the whole point of
 #: taking `parallel-peak-rss` at two of them. Below this the widest rows would be silently clamped by
 #: `worker_count`, and a clamped row is a lower count wearing a higher label.
@@ -621,7 +620,8 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: `reserve`**, whose stated legs hold `RESERVE_JOBS` and whose flagless legs
 #: state nothing, **and `long-line-resident`'s** legs at `LONG_LINE_JOBS`,
 #: **and `zstd-resident`'s block cells** at `ZRSS_BLOCK_JOBS` and
-#: `ZRSS_LONG_JOBS`.
+#: `ZRSS_LONG_JOBS`, **and the legs stating none** of `backfill-reread` and
+#: `held-unit-join`, **and the purge-delay pair's**, which run other figures'.
 #:
 #: **The exemption is by axis, and it is what `JOBS_AXIS` names.** A figure
 #: measuring what the second worker buys cannot state one count for every row —
@@ -918,8 +918,8 @@ def cache_parse(share: str | None) -> str:
 REPEAT_QUERY = "query-repeat"
 
 #: It over a cache placed within each share of the dump's bytes the figure reads,
-#: by shape: the default's; the share P54's spec takes as the default where a
-#: default zstd dump's windows leave it room; and one they are well past, whose
+#: by shape: the default's; the next round share under it,
+#: which a default zstd dump's windows fit with little room; and one they are well past, whose
 #: units are wider.
 REPEAT_SHARES: dict[str, str | None] = {
     REPEAT_QUERY: None,
@@ -1231,8 +1231,7 @@ def long_line_filter(jobs: int, allowance: str | None = ALLOWANCE_SLOT) -> str:
 
 #: The stated budgets `reserve` reads a resident set across: its one axis.
 #:
-#: **Four, spanning an order of magnitude either side of the library's own
-#: `DEFAULT_MEMORY_BUDGET`**, because the quantity this axis publishes is a
+#: **Four, doubling from the library's own `DEFAULT_MEMORY_BUDGET`**, because the quantity this axis publishes is a
 #: *difference* from the number stated and one reading of it cannot say whether
 #: the difference is a constant or a fraction
 #: (`docs/design/decisions.md`, "I/O, memory and parallelism").
@@ -2338,10 +2337,10 @@ GZIP_RSS_JOBS: tuple[int, ...] = (1, 4, 24)
 #: plaintext or zlib differs from the other's.
 #:
 #: **The third is the first pass's falsifier**: a member whose chunks reach
-#: the speculation limit (`repeated_gz`), the only file filling the plaintext
-#: terms most of a task's charge is (`gzip_task_bytes`) on every chunk, so the
-#: only one on which each added worker can hold more than it was charged
-#: (`docs/design/decisions.md`, "D124"). The same zlib, level
+#: the speculation limit (`repeated_gz`) with room, so each fills the plaintext
+#: terms most of a task's charge is (`gzip_task_bytes`), where `control_gz`'s
+#: only about do: the one on which an added worker holding more than it was
+#: charged would show (`docs/design/decisions.md`, "D124"). The same zlib, level
 #: and length of plaintext as `control_gz`, packed tighter.
 GZIP_RSS_LEGS: tuple[tuple[str, str, str], ...] = (
     ("control_gz", "single member, first pass", "pass"),

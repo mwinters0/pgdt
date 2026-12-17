@@ -17,7 +17,7 @@ use pgdt_model::internal::DiagnosticExt;
 /// which identity signals bind while it does. [`CacheMode::resolve`],
 /// [`CacheMode::enabled`] and [`CacheMode::DISABLED`] each leave
 /// [`StrictIdentity::ADVISORY`], an enabled one refusing an unusable cache and
-/// asking for the cache's lock when it first saves, and a first pass placing
+/// asking for the cache's lock when it first writes, and a first pass placing
 /// its checkpoints within the default budget;
 /// [`CacheMode::with_strict_identity`],
 /// [`CacheMode::with_overwrite_unusable`],
@@ -208,7 +208,7 @@ impl CacheMode {
 
     /// What a scan entry point does about a cache it cannot use: the refusal,
     /// or `None` where this mode may start cold and replace it at its first
-    /// save (`docs/design/decisions.md`, "D20"). The one decision every open
+    /// write (`docs/design/decisions.md`, "D20"). The one decision every open
     /// makes ([`CacheMode::open`], [`CacheMode::open_source`]), whichever
     /// step finds the cache unusable — the claim, recognition refusing it, or
     /// the live source — so a refusal is word for word the same wherever it

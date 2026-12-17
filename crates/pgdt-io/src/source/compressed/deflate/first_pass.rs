@@ -42,7 +42,8 @@ const SPILLING: Spilling = Spilling {
 
 /// What one forward decode of the pass holds besides the plaintext it hands
 /// out: the inflater and its window, the window copy a checkpoint is read out
-/// of, and the compressed input chunk.
+/// of, and the compressed input chunk. The parallel frontier keeps 32 KiB of
+/// history beside those, which leaves its inflater's few KiB of state unbilled.
 ///
 /// Deficiency register: `deficiency: KD152` — a fetched frontier's input is
 /// the rest of the download's piece it stands in (`Download::read_frontier`),

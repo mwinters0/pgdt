@@ -466,9 +466,9 @@ fn parse_command(command: &str) -> Result<String, String> {
 }
 
 // pgdump: upstream's `ByteUnit` and `parse_size_string` give way to `pgdt`'s
-// pgdump: byte amounts (`pgdt_core::parse_bytes`), which read each string they
-// pgdump: did at the same value, so every byte amount typed to `pgdt` reads in
-// pgdump: one grammar, these lines re-applied at each DataFusion major.
+// pgdump: byte amounts (`pgdt_core::parse_bytes`), which read each ASCII string
+// pgdump: they did at the same value, so a memory or disk amount typed to `pgdt` reads
+// pgdump: in one grammar, these lines re-applied at each DataFusion major.
 
 pub fn extract_memory_pool_size(size: &str) -> Result<usize, String> {
     // pgdump: `pgdt`'s byte amounts.

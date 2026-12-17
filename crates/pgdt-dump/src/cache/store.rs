@@ -97,7 +97,7 @@ pub(super) async fn against_source(
 /// same rule the live comparison applies ([`against_source`]). An origin that
 /// cannot be probed settles [`KnownCompression::Unknown`], that failure being
 /// left to the open that follows, which is where it has a sentence to say. A
-/// directory is never probed, so another's cache is refused once its `toc.dat`
+/// directory's probe fails, so another's cache is refused once its `toc.dat`
 /// is open, decoded whole where it is compressed.
 pub(super) async fn settled_by(
     file: &CacheFile,

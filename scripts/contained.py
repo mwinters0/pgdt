@@ -6,8 +6,9 @@ under a memory limit** (`docs/design/measurements.md`, "The apparatus"): a
 figure, a profile, a heaptrack recording, a traced save count, a hand probe.
 This machine-protecting limit is not a figure's budget; a figure's container
 states its own, under the same ceiling (`MAX_FRACTION`). `measure.py` runs its
-figures in containers of their own and everything else it starts through `argv`
-here, and its printed recipes and any hand-run reading run this script.
+figures in containers of their own, asks a binary or an image what it is
+without this script, and starts everything else through `argv` here; its
+printed recipes and any hand-run reading run this script.
 
 It runs the command in the release image (`release.ensure_image`), whose glibc
 binaries built there are held to and which carries `perf`, `heaptrack`,
@@ -54,8 +55,9 @@ from memory_limits import machine_bytes, size_bytes
 
 REPO = Path(__file__).resolve().parent.parent
 
-#: The limit a run is given unless it states one: above any reading's resident
-#: set the register has taken, far below the machine.
+#: The limit a run is given unless it states one: above most readings' resident
+#: sets, though not a decode of a file whose window is 128 MiB, and far below
+#: the machine.
 DEFAULT_MEMORY = "4g"
 
 #: The largest limit a run may state, as a fraction of the machine's memory: a

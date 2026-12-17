@@ -69,25 +69,26 @@ pub enum Held {
     /// ([`LoadedCache::is_complete`]), carrying the advisory diagnostics its
     /// weak signals earned.
     Loaded(LoadedCache),
-    /// Nothing at the path, which every scan starts cold on unasked.
+    /// Nothing at the path, or what no save has finished into, which every scan
+    /// starts cold on unasked.
     Missing,
     /// The mode is disabled: no path was consulted, and whatever sits where
     /// the cache would otherwise be is untouched. A statement about the
     /// caller (`docs/design/decisions.md`, "D22").
     Disabled,
     /// A cache this mode cannot use and may replace, and why: a scan starts
-    /// cold over it and writes over it at its first save. Nothing the cache
-    /// recorded reaches the source: [`CacheMode::open`] opens it claiming
-    /// nothing, and [`CacheMode::open_source`]'s was built before the cache
-    /// was read.
+    /// cold over it and writes over it at its first window or save. Nothing the
+    /// cache recorded reaches the source but the files of a directory archive it
+    /// maps, named to [`CacheMode::open_source`]'s before the cache is judged:
+    /// [`CacheMode::open`] opens it claiming nothing.
     Replacing(Unusable),
 }
 
 impl Held {
     /// **The map a pass over what was opened builds forward from**: the
     /// cache's, or the one the source's `contents` state, or none — over a
-    /// cache the mode may replace as over a missing one, the first save
-    /// writing over it (`docs/design/decisions.md`, "D20").
+    /// cache the mode may replace as over a missing one, the first write
+    /// going over it (`docs/design/decisions.md`, "D20").
     pub fn into_map(self, contents: Option<LoadedCache>) -> DumpIndex {
         match self {
             Self::Loaded(loaded) => loaded.index,
@@ -250,7 +251,8 @@ impl CacheMode {
     /// against the source — its stored size and compression layer, which
     /// refuse, then the weak signals — each refusal word for word
     /// [`CacheMode::open`]'s. **Nothing the cache records reaches `source`**,
-    /// which was built before it was read: a caller holding an `.xz` file
+    /// which was built before it was read, but a directory archive's files, which
+    /// its map names: a caller holding an `.xz` file
     /// whose seek table a cache holds opens it from its [`Origin`] instead,
     /// so the stream footers are not walked again
     /// (`docs/design/decisions.md`, "D18").

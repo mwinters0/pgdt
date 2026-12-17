@@ -430,8 +430,8 @@ def run_zstd_resident(session: Session) -> str:
     """Peak resident set of `pgdt parse` over a zstd or lz4 file, each cell's
     worst rep read against the charge the budget rule billed it: each file's
     first pass at one worker, the `long` frame's resumed inside it besides,
-    and its block path, a strict parse over the cache an untimed default
-    parse wrote, at each count its file is read at.
+    and its block path, a strict parse over the cache an untimed
+    metadata-level parse wrote, at each count its file is read at.
 
     **What is under test is `MEMORY_UNPOOLED_BOUND`, read off `.xz` alone**
     (`docs/design/decisions.md`, "D3"), and each decoder's charge: libzstd's
@@ -581,7 +581,7 @@ def run_zstd_resident(session: Session) -> str:
         f"**`MEMORY_RESERVE`** ({formatting._fmt_budget_bytes(memory_model.LIBRARY_MEMORY_RESERVE)}), above which "
         "the **rule** is. **A first pass** is a `parse` with no cache before it, at one worker, "
         "billed the pass with no pool; **a block cell** is a strict `parse` over the complete "
-        "cache an untimed default `parse` wrote in the same container, every block re-read "
+        "cache an untimed metadata-level `parse` wrote in the same container, every block re-read "
         "through the block cache, billed a reader its unit, the scan's chunk and its decode, and "
         "the readers together the pool's retention list. **The resumed pass** is the `long` frame's "
         f"first pass again, over the cache {shapes.ZRSS_STOPPED} untimed builders of it left, each "

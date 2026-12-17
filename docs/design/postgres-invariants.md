@@ -6407,7 +6407,7 @@ read from `pset.cur_cmd_source`, the `\.` line's included (v15 on: inside `if
 not one `pg_dump` writes; nothing here models either.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.7, v19.0 (source);
-every fixture's blocks, frontier and the prepass's stop held to a naive count of LFs
+every plain fixture's blocks, frontier and the prepass's stop held to a naive count of LFs
 (`crates/pgdt-mapping/tests/lines.rs`).
 
 **Relied on by:** `decisions.md` ("D180"): `BlockAddress::line`, `DumpIndex::line`

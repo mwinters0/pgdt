@@ -326,7 +326,7 @@ impl std::fmt::Display for StrictIdentity {
 /// `fstat` on the descriptor it opened: that detects the dangerous case — the
 /// file modified in place, truncated or rewritten — and ignores the harmless
 /// one, a file replaced by rename, where the descriptor goes on reading the
-/// intact inode. A directory archive's files are each a `stat` by name, so one
+/// intact inode, until a local file's first pass ends (`KD250`). A directory archive's files are each a `stat` by name, so one
 /// `pg_dump` is still writing is met as one changing. It is deliberately *not*
 /// [`pgdt_io::Origin`]'s probe, which is taken before the run and re-opens the
 /// path.

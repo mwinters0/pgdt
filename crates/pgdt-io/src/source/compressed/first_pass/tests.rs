@@ -27,7 +27,7 @@ struct Passes {
     file: tempfile::NamedTempFile,
 }
 
-/// The spacing the budget's tests place checkpoints at: a dozen units or more
+/// The spacing the budget's tests place checkpoints at: a dozen units or so
 /// over the payload, whose windows outweigh any share of it.
 const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
 
@@ -109,7 +109,8 @@ async fn read_out(pass: &dyn ByteRangeSource, from: usize, payload: &[u8], what:
 /// **A pass places its checkpoints within its budget, whatever the codec**: each
 /// the spacing owes is kept where its window fits the share of the bytes before
 /// it and passed over where it does not, so the index is inside the share at
-/// every checkpoint, holds only places the unbudgeted index holds, and says what
+/// every checkpoint, holds only places the unbudgeted index holds where no place
+/// but the start needs no window, as here, and says what
 /// it took and how many it passed over; each unit, wider, reads back.
 ///
 /// **A pass stopped anywhere and resumed builds the index one pass builds**, its
@@ -166,7 +167,8 @@ async fn a_pass_places_its_checkpoints_within_its_budget() {
 }
 
 /// **No budget keeps only the checkpoints needing no window**: a file of one
-/// member or frame is one unit, every place in it passed over, and reads back;
+/// member or frame whose places all need one is one unit, each passed over, and
+/// reads back;
 /// one of several is cut at each member's or frame's start.
 #[tokio::test]
 async fn no_budget_keeps_only_the_checkpoints_needing_no_window() {

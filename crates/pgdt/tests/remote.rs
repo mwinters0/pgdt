@@ -417,7 +417,7 @@ fn ms(n: u64) -> Duration {
 // ---------------------------------------------------------------------------
 
 /// A cache path in a fresh tempdir. A remote source has nothing to sit beside,
-/// so every command below is given one.
+/// so a command not testing the default is given one.
 fn cache_in(dir: &tempfile::TempDir) -> String {
     dir.path().join("remote.pgdt").to_str().unwrap().to_string()
 }

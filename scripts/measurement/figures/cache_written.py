@@ -64,7 +64,7 @@ HEADER_LEN = 21
 #: The calls a file is written by, what a save asks of the journal's path
 #: before it appends, once each (`CacheStore::journal`), and what cuts the
 #: cache's file at its windows' end before its map is written there. The last
-#: three name their destination second and no save makes one today, so one that
+#: three move bytes between two files and no save makes one today, so one that
 #: moved any byte is refused rather than misread.
 WRITES = ("write", "writev", "pwrite64", "pwritev", "pwritev2")
 ASKS = ("statx",)

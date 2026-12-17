@@ -9,7 +9,8 @@
 //! before it begin, so no unit but the last ends holding one — so the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
-//! "D284"), but for a checkpoint its caller withdraws
+//! "D284"), but for a checkpoint its caller withdraws, after which the next
+//! place needing no window is taken though short of the next multiple
 //! ([`Forward::withdraw`]). Frames shorter than the spacing coalesce into one
 //! unit, as BGZF members do. An end mark is no place a decode begins, a unit
 //! opening there holding nothing.

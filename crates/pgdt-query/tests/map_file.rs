@@ -727,9 +727,9 @@ async fn a_resumed_pass_lexes_under_the_strings_the_file_stated() {
 }
 
 /// A full scan recovers **every** database's DDL, not just the first's. A
-/// query only ever captures the first (`scan_preamble`'s bounded prepass), and
-/// that is all it may honestly claim while the map is short of EOF; `map_file`
-/// reaches the other boundary `dump_metadata_from_spans` may be called at, so
+/// query's captures the first (`scan_preamble`'s bounded prepass) and each later
+/// one whose first block it passes, and no more while the map is short of EOF;
+/// `map_file` reaches the other boundary `dump_metadata_from_spans` may be called at, so
 /// `pgdt parse` leaves every database `preamble_complete`.
 #[tokio::test]
 async fn a_full_scan_recovers_every_databases_ddl() {

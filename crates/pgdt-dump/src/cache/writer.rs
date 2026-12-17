@@ -124,7 +124,8 @@ impl Drop for Hold {
         }
         if self.made && self.is_named().unwrap_or(false) {
             // Under the lock still, so no other writer has put a cache here.
-            // Best-effort: files no save finished into are read as no cache.
+            // Best-effort: files no save finished into are read as no cache,
+            // both of them or the journal alone (`KD249`).
             let _ = self.store.as_ref().map(|store| store.remove_own_head());
             let _ = std::fs::remove_file(&self.path);
         }

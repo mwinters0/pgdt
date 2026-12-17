@@ -47,7 +47,7 @@ fn colocated_path_appends_the_cache_suffix() {
 
 /// The unusable outcomes are told apart, not collapsed: each is a different
 /// sentence `pgdt info` has to print (`docs/design/decisions.md`, "D22"), and
-/// only one of them is never overwritten. `SourceChanged` and
+/// two of them, the files pgdt did not write, are never overwritten. `SourceChanged` and
 /// `CompressionContradicted` have their own tests below, since producing
 /// either needs a second file.
 #[tokio::test]
@@ -210,8 +210,7 @@ async fn save_overwrites_an_existing_cache() {
 
 /// A write failure (here: parent directory doesn't exist) must propagate as
 /// a hard error, never a silent fallback to running without a cache — naming
-/// the file the save writes beside the cache, its OS message displayed once
-/// and not chained.
+/// the cache's file, its OS message displayed once and not chained.
 #[tokio::test]
 async fn save_propagates_write_failures() {
     let source = LocalFileSource::open(edge_cases()).unwrap();
@@ -221,7 +220,7 @@ async fn save_propagates_write_failures() {
     let path = dir.path().join("no-such-subdir").join("edge_cases.sql.pgdt");
     let err = pgdt_dump::internal::save(&path, &source, &index).await.unwrap_err();
     let Error::File { path: named, cause, .. } = &err else { panic!("{err:?}") };
-    assert_eq!(named.parent(), path.parent(), "the file beside the cache: {err}");
+    assert_eq!(named, &path, "the cache's file: {err}");
     assert_eq!(cause.kind(), std::io::ErrorKind::NotFound, "{err}");
     let message = err.to_string();
     assert!(message.contains(&named.display().to_string()), "{message}");

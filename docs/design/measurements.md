@@ -4981,12 +4981,13 @@ difference no pair removes. The figure affords every count its memory, so it
 never prices what the longer chunk adds to every task's charge;
 `gzip-resident` reads that.
 
-**The level-1 file gains nothing in parallel and loses nothing at any
-count.** Speculation looks for a dynamic block's header, and this writer ends
+**The level-1 file gains nothing in parallel.** Speculation looks for a dynamic block's header, and this writer ends
 no block before its last, so every speculation finds nothing; the first to
 land pauses the rest (D125), and the
-frontier inflates alone, on one blocking thread (D126). Every count is level
-with serial, and the upper counts with the default. Its serial pass is about
+frontier inflates alone, on one blocking thread (D126). Four, twelve and
+twenty-three are level with serial, twenty-four 3.1% slower in the median of
+its pairs, just past the 3% called level, and the upper counts are level with
+the default. Its serial pass is about
 two and a half times the level-6 files' over the same plaintext: a static
 block's checkpoint, which covers this member whole, is placed by walking its
 codes beside the engine (D118). The walk's share of the pass is unread: the
@@ -5211,7 +5212,7 @@ tmpfs, against the column's 5% and 25%; D295's `Reopens` is not met
 | lz4 CLI, 4 MiB blocks, block path, 24j | **1290.08 MiB** (1277.07–1296.12) | 1371.0 MiB | 552.0 MiB | 1296.12 MiB | -74.9 MiB | **over-bill** |
 | zstd, level 3 `long`, a table behind, cold query | **943.34 MiB** (942.43–954.35) | 1091.8 MiB | — | 954.35 MiB | -137.5 MiB | **over-bill** |
 
-Each cell is the leg's peak resident set and its worst rep against the charge its run billed, read against `reserve`'s three lines: the unnamed remainder must be **non-negative** — a negative one is an over-bill — and is read against **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), above which the **bound** is wrong for these decoders, and **`MEMORY_RESERVE`** (384.0 MiB), above which the **rule** is. **A first pass** is a `parse` with no cache before it, at one worker, billed the pass with no pool; **a block cell** is a strict `parse` over the complete cache an untimed default `parse` wrote in the same container, every block re-read through the block cache, billed a reader its unit, the scan's chunk and its decode, and the readers together the pool's retention list. **The resumed pass** is the `long` frame's first pass again, over the cache 2 untimed builders of it left, each resuming the one before and sent `SIGTERM` once it had placed a window of its own, resuming at checkpoint 2, billed as a first pass is. An untimed run of it on the introspection build counted 1 (of 2 begun) unit end(s) crossed behind its frontier, no decode begun while the one it left was held, of at least the 1 its scan crosses from the map's watermark in unit 0 into unit 1, a read behind the frontier stopping where the frontier stands. **The cold query** is a `query` of the first table of a `long` frame with a table behind it, with no cache before it and its plan reading one narrow field, `v_smallint`, so its reader holds a batch's lines: its settle is the frame's first pass, stopping at the table's end with the pass still open, and its replay reads the table again behind the pass's frontier, crossing 2 unit end(s) there, billed one reader through the pass and the span its batch pins. An untimed run of it on the introspection build counted 2 (of 4 begun) unit end(s) crossed behind the frontier, no decode begun while the one it left was held, of at least the 2 its table's geometry crosses. Every leg states `--memory 4697620480` in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows, but the `long` frame's block cells, which state `--memory 15435038720` in a 15g container of their own. Each bill is the one its run states, and every count is one the allowance affords.
+Each cell is the leg's peak resident set and its worst rep against the charge its run billed, read against `reserve`'s three lines: the unnamed remainder must be **non-negative** — a negative one is an over-bill — and is read against **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), above which the **bound** is wrong for these decoders, and **`MEMORY_RESERVE`** (384.0 MiB), above which the **rule** is. **A first pass** is a `parse` with no cache before it, at one worker, billed the pass with no pool; **a block cell** is a strict `parse` over the complete cache an untimed metadata-level `parse` wrote in the same container, every block re-read through the block cache, billed a reader its unit, the scan's chunk and its decode, and the readers together the pool's retention list. **The resumed pass** is the `long` frame's first pass again, over the cache 2 untimed builders of it left, each resuming the one before and sent `SIGTERM` once it had placed a window of its own, resuming at checkpoint 2, billed as a first pass is. An untimed run of it on the introspection build counted 1 (of 2 begun) unit end(s) crossed behind its frontier, no decode begun while the one it left was held, of at least the 1 its scan crosses from the map's watermark in unit 0 into unit 1, a read behind the frontier stopping where the frontier stands. **The cold query** is a `query` of the first table of a `long` frame with a table behind it, with no cache before it and its plan reading one narrow field, `v_smallint`, so its reader holds a batch's lines: its settle is the frame's first pass, stopping at the table's end with the pass still open, and its replay reads the table again behind the pass's frontier, crossing 2 unit end(s) there, billed one reader through the pass and the span its batch pins. An untimed run of it on the introspection build counted 2 (of 4 begun) unit end(s) crossed behind the frontier, no decode begun while the one it left was held, of at least the 2 its table's geometry crosses. Every leg states `--memory 4697620480` in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows, but the `long` frame's block cells, which state `--memory 15435038720` in a 15g container of their own. Each bill is the one its run states, and every count is one the allowance affords.
 
 - zstd, level 3: `control_zst`, 801.1 MiB compressed
 - zstd, level 3 `long`: `control_zst_long`, 2.42 GiB compressed
@@ -6506,8 +6507,8 @@ documented below, not a real regression. Command and container recipe are in
 `CLAUDE.md`.
 
 **Per-block cache persistence costs ~1.5%, and the throttle leaves it
-untouched.** `pgdt parse` serializes the whole cache at a `CopyEnd` watermark,
-so a koji scan writes it 74 times where the build before it wrote it once. The
+untouched.** The build timed serialized the whole cache at a `CopyEnd` watermark,
+so a koji scan wrote it 74 times where the build before it wrote it once. The
 self-tuning throttle below never fires on this shape — koji's blocks are ~45 s
 apart and its saves cost well under a second, so the "20x the last save's own
 cost" bar is cleared every time. Container
@@ -6761,8 +6762,8 @@ are 92% of its cache, and **8.6% of the dump**: a twelfth of the plaintext,
 compressed a window at a time, beside a dump compressed whole.
 
 **What a parse writes twice is the map, once.** Every byte of the cache's own
-file is written once, its windows among them ("D114"), the figure refused where
-the trace says otherwise; what the last column holds past 1.0× is the journal,
+file is written once, its windows among them ("D114"), but its header's last,
+which says where the map is, the figure refused where the trace says otherwise; what the last column holds past 1.0× is the journal,
 which all the saves together grow to one map's size ("D318"), as the parse's
 last save writes it again inside the cache. So the excess is 6.0 MB over every
 file, large only beside a small cache, and the count of saves does not move it:
@@ -6831,10 +6832,10 @@ Per-rep readings (s):
 
 Apparatus over every run in this table: CPU stall ≤0.34%, I/O stall ≤8.07%, machine ≤6% busy, steal ≤0.00%, busiest core ≥3.87 GHz, ≤50°C.
 
-**The control is the table's first row** — the same byte count in **one**
+**The control is the table's first row** — the last row's byte count in **one**
 `COPY` block — and it is what makes the rest readable as a series rather than a
-curve: it holds the bytes fixed so the only variable left is the block count,
-which is what lets the 4000-block `parse` be read as some forty times the same
+curve: between the two the bytes are fixed and the only variable left is the
+block count, which is what lets the 4000-block `parse` be read as some forty times the same
 bytes in one block rather than merely as large.
 
 **The harness takes that row rather than a reader running it by hand**, because

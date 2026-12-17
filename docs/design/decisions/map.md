@@ -355,8 +355,8 @@ constant across the run. Code: `scan/run.rs` (`RunStart::strings`), `Scanner::re
 ### D180 The map records the line psql numbers each block's header and its frontier on, which every pass counts from
 `BlockAddress::line` is psql's number for the line a block's header begins (I102), and `DumpIndex::line` the line
 `scanned_through` stands on (D176), 1 in an archive. The scanner counts each LF from the line it started on, which every
-resume states: one inside a `COPY` block's rows, bounded by its block's end, states `FileLine::FIRST` and reads no
-number, as it states `On` (D179), a cut in a run landing on a checkpoint; a region's leader counts rows, each a line. A
+resume states: one inside a `COPY` block's rows, to its end at most, states `FileLine::FIRST` and reads no number, as it
+states `On` (D179), a replay's cut in a run being a checkpoint; a region's leader counts rows, each a line. A
 run's record names a line by the LFs its pass counted from its data (D177, D181, D183), `line_at` reading one back. Why:
 a refusal inside a run names the line a restore's log names. Rejected: a sparse line index only refusals read; the
 builder counting a pending comment's lines for the prepass's stop, blind to a last line no LF ends; a number on each
