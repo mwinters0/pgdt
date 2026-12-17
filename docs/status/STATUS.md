@@ -85,24 +85,15 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
-## P54 progress
-
-A cache each byte of which is written once
-([`../design/roadmap-P54-cache-written-once.md`](../design/roadmap-P54-cache-written-once.md)). Its second slice is
-evidence, and 54.3 reworks tested code and reads nothing new.
-
-- [x] **54.1** `KD244`: a compressed tar's member cut at its own offsets, held by a tar of several units and read over koji's tar through its cache, before the format moves ([notes](roadmap-P54.1-tar-member-cuts-notes.md))
-- [x] **54.2** The cache's figure, no reader changed: a finished cache's size over a `.gz`, a `.zst` and an `.lz4` dump, the bytes a parse writes to make it, and a repeat query over the `.zst` one, taken as the tree stands: `cache-written` ([notes](roadmap-P54.2-cache-figure-notes.md))
-- [x] **54.3** The map's frontier appended to, a closed span joining it with no rebuild; `per-block-quadratic` taken again with no cache, `map-only` ([notes](roadmap-P54.3-map-frontier-notes.md))
-- [x] **54.4** A window stored compressed, with its own length: the window store in place of the spill, a cache's windows found through a table, the cache still written whole; what it costs a first pass and a resumed read, read, and a zstd first pass's price accepted ("D114") ([notes](roadmap-P54.4-stored-windows-notes.md))
-- [x] **54.5** One process writes a cache at a time: the file's lock, a second `parse` refused, a second query saving nothing, a filesystem refusing locks, and its invariant ([notes](roadmap-P54.5-cache-lock-notes.md))
-- [x] **54.6** The cache's file is the store: a window written once, the head beside it while a parse is unfinished and inside it once finished, one file; the table of indexes by stream; a pair that does not match refused; the last save's sync ([notes](roadmap-P54.6-cache-store-notes.md))
-- [x] **54.7** The journal: the head beside a cache appended in frames as spans close, in any order; its replay, and what a power cut leaves; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache ([notes](roadmap-P54.7-journal-notes.md))
-- [x] **54.8** The budget: a stream's windows a share of its stored bytes, `--checkpoint-budget`, the share an index records; its default set from 54.2's figure taken again at more than one share ([notes](roadmap-P54.8-checkpoint-budget-notes.md))
-- [x] **54.9** koji's tar parsed again by hand: its cache's size, no save a person waits on, one file at its end ([notes](roadmap-P54.9-koji-tar-notes.md))
-
 ## Not started
 
+- **No phase is current**: P54 is complete
+  ([`roadmap-P54-cache-written-once-notes.md`](roadmap-P54-cache-written-once-notes.md)), and P50 is
+  next in the roadmap table's order, its grilling finished before it is specified.
+- **Four figures are owed a re-take, and none is launched before the maintainer says so**:
+  `gzip-first-pass`, `frame-first-pass`, `gzip-resident` and `zstd-resident`, each taken before the cache's
+  lock, store, journal and budget landed. What they leave unread, and the two-build sitting beside them, is
+  [`roadmap-P54-cache-written-once-notes.md`](roadmap-P54-cache-written-once-notes.md), "What is owed".
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.

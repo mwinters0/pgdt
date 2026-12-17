@@ -147,7 +147,7 @@ grilling left when P54 was split from it: what is left of its tree, the probes b
 output beside it (first parses by level and codec, koji's custom archive, a text crossing cache domains, windows
 compressed), and the code facts read for it, each to be read against the code again.
 
-**Why P50 cares.** Its grilling goes on from that file once P54 wraps, and deletes it when it ends.
+**Why P50 cares.** Its grilling goes on from that file, and deletes it when it ends.
 
 **Origin.** P50's grilling, 2026-12-16. *Contingent on* the file being there: without it, the spec and this inbox are
 the record.

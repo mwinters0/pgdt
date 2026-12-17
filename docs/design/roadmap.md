@@ -16,8 +16,8 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P54 — a cache written once | **Current** | [roadmap-P54-cache-written-once.md](roadmap-P54-cache-written-once.md); [`STATUS.md`](../status/STATUS.md), "P54 progress" |
-| P50 — an archive's large entries read again by index | Sketched; grilled in part, the rest after P54 | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
+| P54 — a cache written once | Complete | [spec](roadmap-P54-cache-written-once.md), [notes](../status/roadmap-P54-cache-written-once-notes.md) — four figures owed a re-take |
+| P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
 | P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
@@ -753,7 +753,8 @@ item; see below.
 
 ## P54 — A cache written once
 
-Specified: [`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md).
+Specified in [`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), and complete, its notes
+[`../status/roadmap-P54-cache-written-once-notes.md`](../status/roadmap-P54-cache-written-once-notes.md).
 
 **A cache is written once**: a checkpoint's window compressed and appended as it is placed, what a pass
 learns appended in frames beside it, and a finished `parse` leaving one file. Split from P50 at its grilling and ahead
@@ -761,11 +762,11 @@ of it: a cache holding an index for each entry is this one, and every compressed
 
 ## P50 — An archive's large entries read again by index
 
-Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest once P54 wraps.
+Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), and P54 being complete, the rest is next.
 **Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — drained as it is grilled.
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four
-phases, each shipping alone, on the cache P54 redraws: P50 a read of an entry already read, P51 the first read of one
+phases, each shipping alone, on the cache P54 redrew: P50 a read of an entry already read, P51 the first read of one
 stream, P52 a run over many entries, P53 an archive over HTTP or compressed twice.
 
 ## P51 — A first parse shared among readers

@@ -1,6 +1,6 @@
 # P50 — An archive's large entries read again by index
 
-**Grilled in part**, the rest once P54 wraps; what is here is settled with the maintainer, and what is open is
+**Grilled in part**, the rest next, P54 being complete; what is here is settled with the maintainer, and what is open is
 listed last.
 
 ## What it does, and why first
@@ -14,8 +14,8 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
 
 ## Settled
 
-- **It lands on the cache P54 redraws** ([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md),
-  "Settled"), split from this phase at its grilling: windows compressed and written once, what a pass learns appended
+- **It lands on the cache P54 redrew** ([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md),
+  "Settled"; what of it P50 builds on, [its notes](../status/roadmap-P54-cache-written-once-notes.md)), split from this phase at its grilling: windows compressed and written once, what a pass learns appended
   in frames, one file once a `parse` finishes, and a table of indexes by stream, in which each indexed entry is a row.
   An entry with no index has none, and an entry's index is not on the model's `ArchiveEntry`: `CompressionIndex` is
   `pgdt-io`'s, which the model is below ("D68").
@@ -54,5 +54,5 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
 
 ## Open
 
-- Its grilling goes on once P54 wraps: where the new parts live; what is checked and timed; the slices; and its inbox,
+- What its grilling goes on to: where the new parts live; what is checked and timed; the slices; and its inbox,
   drained then.
