@@ -1,7 +1,7 @@
 # P50 — An archive's large entries read again by index
 
-**Grilled in part**, the rest next, P54 being complete; what is here is settled with the maintainer, and what is open is
-listed last.
+**Grilled in part**, the rest once P55 wraps; what is here is settled with the maintainer, and what is open is listed
+last.
 
 ## What it does, and why first
 
@@ -56,3 +56,7 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
 
 - What its grilling goes on to: where the new parts live; what is checked and timed; the slices; and its inbox,
   drained then.
+- **P55 comes ahead of it** ([`roadmap-P55-blocks-in-units.md`](roadmap-P55-blocks-in-units.md)), split from this
+  phase as its grilling resumed: what a reader holds decoded becomes a block, where it was a unit. The lines above
+  resting on a unit being what is held, "a decoded unit is keyed by its stream and unit" and "an indexed one its
+  units" among them, are read again once it wraps.

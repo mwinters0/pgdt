@@ -1,0 +1,164 @@
+# P55 — A unit read a block at a time
+
+Settled with the maintainer at its grilling. It opens with no sitting: its resident line compares two legs of one
+sitting, its charge is held as arithmetic, and `cache-written`'s table as it began is the reading before.
+
+## What it does, and why first
+
+One spacing sets two things: where a decode of a compressed stream may begin, and how much of it a reader holds
+decoded. A checkpoint ends a unit, a reader decodes a unit whole into a slot as long as the file's widest, and the
+budget ([`decisions.md`](decisions.md), "D319") leaving one checkpoint out widens every slot. So a smaller cache is
+bought with resident memory, and zstd, whose windows are large, makes a large cache at a spacing chosen for what a
+reader holds. P55 sets the two apart: **the number of checkpoints can be reduced, through the budget's settings,
+without what a run holds resident having to rise**, the maintainer's goal for it. It was split from P50 at that
+phase's grilling and comes ahead of it, as P54 did: P50's settled lines rest on a unit being what is held, and every
+zstd dump gains by this alone.
+
+## Settled
+
+- **A unit is a run of blocks.** A place the spacing owes whose window the budget does not afford stays in the index
+  without its window: its plaintext and compressed offsets and the CRC-32 of the block before it. A block is what a
+  slot holds, what a reader is charged, and what is checked before a row of it is served; a unit is where a decode
+  may begin. Where the budget leaves nothing out a block is a unit, as today, so for every codec but zstd the two are
+  expected to stay one value, by no rule naming a codec.
+- **A reader inside a unit of several blocks keeps its decoder from one block to the next**, and a read landing
+  inside a unit, no decoder standing there, decodes from the unit's start: the budget's trade, a smaller cache for
+  more decoded before a row.
+- **Readers are cut apart at checkpoints carrying a window**, so wider units give a file fewer pieces.
+- **The cache's format moves**, so koji's tar is parsed again before its cache is read
+  ([`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md), "Both koji archives are kept").
+- *Rejected*: blocks cut anywhere with no check of their own, the unit's one check compared as a reader leaves it,
+  rows already out, which D128 refused as a flipped bit giving wrong rows; no block at all, every reader of every
+  codec a decoder and a chunk, which moves every codec's tested path and figure and loses the retained block that
+  answers a read behind.
+- **zstd has two lengths, the other codecs one.** A block ends at every multiple of the shipped spacing, in every
+  codec; a zstd checkpoint is owed, and judged against the budget, at every twelve of its first frame's windows where
+  that is wider ("D286"), the budget thinning from there. So a dump of large windows holds blocks no longer than
+  another codec's at the default share, its cache unchanged, and the twelve windows still bound what a first pass
+  spends judging: a place judged and not afforded has had its window compressed as far as the room left
+  (`PassWindows::place`). *Rejected*: the budget alone thinning from the shipped spacing, a `long` frame's pass judging
+  about thirty-six places for each it keeps and compressing several times its text, by arithmetic; zstd's spacing left
+  whole, a `long` frame's slot staying twelve of its windows.
+- **`--checkpoint-budget` is the one setting of a cache's size, and `--memory` of what is held**; no flag states a
+  spacing. **Its default is set by 55.7**, from 55.6's figures, `cache-written` taken again at more shares with its
+  repeat query among them, the maintainer confirming the number. **10% is the target**: it was the maintainer's before this, and
+  15% was chosen because one checkpoint left out widened every slot, which this phase removes. What a lower share
+  still costs is the seek, a repeat query near twice the default's at a share leaving out half a zstd dump's places
+  (`cache-written`), which a unit read a block at a time should lower for a row in a unit's first blocks, unread.
+- **It reaches gzip, zstd and lz4**, the codecs a first pass places checkpoints in, **on the local arm and the fetched
+  one**, a fetched read taking a block's compressed extent where it took a unit's. **It leaves four things as they
+  are**:
+  - `.xz`, whose blocks are its writer's and in which no pass places anything (`KD242`, unowned).
+  - A unit its writer made wide, a gzip writer's long dynamic block or a zstd run with no place to stop: one wide
+    block, warned as today ("D19"), a block ending only where a checkpoint could have been.
+  - The piecewise arm: a budget too small for one block is still read by one reader (`KD35`, unowned). The decoder a
+    reader keeps here is what would close it, and a figure over the count is what it still owes.
+  - Windows holding only what the next unit refers to ("D319", "Reopens"): the other way to a smaller zstd cache, at
+    no cost to a seek, and what to look at next if the default share still makes too large a cache.
+- **A reader keeps one decoder at most**, charged as the decode a reader is charged today, so no charge rises, and
+  dropped as its reader parks or finishes. How a read finds it, by where it stands or through the reader's own
+  `BlockingRead`, is its slice's.
+- **A cache is made at its share**, as today ("D319"): a pass resumed goes on at the share its index records and says
+  so, and lowering the flag shrinks no cache, a smaller one being another parse. A command making a finished cache
+  smaller is filed and not this phase's ([`roadmap.md`](roadmap.md), "Future — wanted, unscheduled").
+- **It is a phase of its own, ahead of P50**, grilled to its end and sliced before P50's grilling goes on, which waits
+  for its wrap as it waited for P54's.
+- **P54's four stale figures are not taken first**, by the maintainer's word: a reading of this phase that concerns
+  is read against a build of an earlier commit
+  ([`../status/roadmap-P54-cache-written-once-notes.md`](../status/roadmap-P54-cache-written-once-notes.md), "What
+  is unread").
+
+## Where the new parts live
+
+No concept is added and nothing new crosses a crate: "The byte sources" widens by a unit's blocks
+([`concepts.md`](concepts.md)), each part beside its other half, "D68" untouched.
+
+- **A place kept without its window, a block's end and its check, and a unit's decode stopping at a block's end and
+  going on**: each codec's leaf crate, `pgdt-gzip-seek`, `pgdt-zstd-seek` and `pgdt-lz4-seek`, where its index, its
+  forward pass and its unit decode are. A leaf hears whether a place's window was kept, as it does today, and learns
+  of no budget.
+- **Their persisted form; the block as what the codec trait answers; the block cache keyed by block, and its charge;
+  a reader's kept decoder; both arms**: `pgdt-io`'s `source/compressed/`.
+- **zstd's two lengths**: `pgdt-zstd-seek`'s spacing rule, beside `pgdt-io`'s shipped spacing.
+- **The format's version**: `pgdt-model`'s root. `pgdt-dump`'s cache holds a place without a window already, a gzip
+  member's start being one.
+- **What `info` and the manual say of a unit and a block**: `pgdt` and `docs/manual/`, the read buffers clearing the
+  largest block where they cleared the largest unit.
+
+## What must pass
+
+Held by tests, for each of the three codecs, on the local arm and the fetched one:
+
+- A unit of several blocks gives the rows the same file gives with every checkpoint kept, at any count of readers.
+- A damaged block is refused before a row of it is served.
+- A read landing inside a unit, a read behind, and two readers inside one unit each answer.
+- **A file's charge is the same at any share**: the goal, held as arithmetic over the charge.
+- A zstd dump of large windows is charged blocks of the shipped spacing.
+- One index a file and a share, at any count of readers and from a resumed pass ("D128"), its blocks' ends in it.
+
+Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing rules"):
+
+- `zstd-resident` gains a leg at a share that binds, holding resident inside the bounds the default share's leg
+  holds, and its `long` leg's block path falls from units to blocks. Each is judged against its bill, so neither
+  waits on a reading from before.
+- `cache-written` taken again at more shares, its table as this phase began being the reading before: at the default
+  share a repeat query no slower past small, and at 5% under the 1.9 times it reads today, or reading by block bought
+  a seek nothing.
+- A first pass no slower past small, and an `.xz` scan, which is left alone and reads through the same block cache:
+  one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against this
+  phase's parent commit, taken once, at the phase's end, and never after it.
+- By hand, no figure: koji's tar parsed again at the default the phase sets, for its cache's size and its peak
+  resident beside 54.9's (`runs/p54.9-koji-tar-20261217-1555/`), the cache P50 then reads.
+
+**The default becomes 10%** where `zstd-resident`'s binding leg holds, the maintainer confirming the number.
+
+## What the code and the record say today
+
+Read 2026-12-17, each to be read against the code again.
+
+- **A slot is as long as the file's widest unit, and every reader's charge is in those**: `n` readers are charged
+  `n` units, chunks and decodes and `max(4, n) - 1` units retained (`BlockCache::worker_memory`,
+  `WorkerMemory::at`), so one checkpoint left out anywhere doubles every slot, or declines the block path for one
+  reader (`KD35`).
+- **A checkpoint the budget leaves out leaves nothing** (`Forward::withdraw`): no offset, no check. Its place was one a
+  decode could stop at, and its compressed offset and the CRC-32 of the text before it were in hand.
+- **zstd's spacing is the larger of the shipped one and twelve of its first frame's windows**
+  (`pgdt_zstd_seek::spacing`, "D286"), so a `long` frame's unit, and slot, is twelve of its windows.
+- **The default share is 15%** (`CheckpointBudget::DEFAULT`); koji's tar keeps every one of its 31,155 checkpoints
+  inside it, windows of 2 MiB each, its cache 9.4% of the dump.
+- **No read names its reader**, an offset and a length alone (`ByteRangeSource`); a local reader does keep one
+  `BlockingRead` of its own (`ReaderThread`), which the compressed source answers with its one shared decode.
+- **No decode runs from one unit into the next**; each begins at a checkpoint, reading its stored window, a zstd one
+  loaded as a dictionary. A worker's first read of a piece is a unit whole, a slice; each after it a chunk, its last
+  landing in the next unit, which its neighbour decodes once for both.
+- **Reads go behind where a reader stood** for a parked reader's chunk, a held line read back, an `INSERT` run's
+  statement head and a back-fill, each answered by a retained unit on the block path and, piecewise, by reading the
+  unit out to its check and beginning it again.
+- **A fetched read takes a unit's whole compressed extent**, charged at the file's widest
+  (`FetchedCompressedSource`), so a wider unit raises a fetched reader's charge too.
+- **What the record has read of it**: a share leaving out near half a zstd dump's checkpoints nearly doubles a repeat
+  query over it, each row's unit twice as wide and decoded whole (`cache-written`); a `long` frame's block path holds
+  four of its units at one reader (`zstd-resident`); no figure times the piecewise arm, `reserve` reading its resident
+  alone; and `--checkpoint-budget` is classed as intent, not hardware (`every_numeric_flag_is_classified`), which
+  holds only while it moves no reader's memory.
+
+## Slices
+
+| Slice | What it delivers |
+|---|---|
+| 55.1 | The index holds a unit's blocks: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying blocks and units. A unit still decoded whole, each block's check compared inside it |
+| 55.2 | zstd's two lengths: a block's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed |
+| 55.3 | A unit's decode stops at a block's end and goes on, in each leaf crate, held there against the unit decoded whole |
+| 55.4 | The local arm reads by block: the block cache keyed by block, the slot the largest block, a reader's kept decoder, the charge by block; the tests of rows, a damaged block, a read inside a unit, a read behind, two readers in one unit, and a file's charge the same at any share |
+| 55.5 | The fetched arm reads by block, a block's compressed extent fetched and charged |
+| 55.6 | The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent |
+| 55.7 | The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual |
+| 55.8 | koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's |
+
+Each makes the next one's mistakes visible. 55.1 and 55.2 change what an index holds and nothing that reads one, so
+`info` shows a file's blocks before a reader depends on them. 55.3 is new and whole inside the leaf crates, each with
+its own oracle; 55.4 reworks the tested path every compressed read takes, and the two are two reviews. 55.5 is 55.4's
+shape on the other arm, once the first is held. 55.6 reads what 55.7 decides, and 55.7 waits on the maintainer, so a
+run with nobody in the room stops before it. The format's version moves at 55.1 and 55.2, and at 55.7 if a default
+moved is a change of what a cache holds. A slice changing what a person meets corrects the manual in the same change.
+If 55.1 swells, its seam is by codec.

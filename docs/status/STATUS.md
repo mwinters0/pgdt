@@ -85,15 +85,23 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P55 progress
+
+A checkpoint's spacing set apart from the block a reader holds decoded
+([`../design/roadmap-P55-blocks-in-units.md`](../design/roadmap-P55-blocks-in-units.md)). It opens with no sitting,
+55.4 is the first to rework the path every compressed read takes, and 55.7 waits on the maintainer.
+
+- [ ] **55.1** The index holds a unit's blocks: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying blocks and units. A unit still decoded whole, each block's check compared inside it
+- [ ] **55.2** zstd's two lengths: a block's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed
+- [ ] **55.3** A unit's decode stops at a block's end and goes on, in each leaf crate, held there against the unit decoded whole
+- [ ] **55.4** The local arm reads by block: the block cache keyed by block, the slot the largest block, a reader's kept decoder, the charge by block; the tests of rows, a damaged block, a read inside a unit, a read behind, two readers in one unit, and a file's charge the same at any share
+- [ ] **55.5** The fetched arm reads by block, a block's compressed extent fetched and charged
+- [ ] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent
+- [ ] **55.7** The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual
+- [ ] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's
+
 ## Not started
 
-- **No phase is current**: P54 is complete
-  ([`roadmap-P54-cache-written-once-notes.md`](roadmap-P54-cache-written-once-notes.md)), and P50 is
-  next in the roadmap table's order, its grilling finished before it is specified.
-- **Four figures are owed a re-take, and none is launched before the maintainer says so**:
-  `gzip-first-pass`, `frame-first-pass`, `gzip-resident` and `zstd-resident`, each taken before the cache's
-  lock, store, journal and budget landed. What they leave unread, and the two-build sitting beside them, is
-  [`roadmap-P54-cache-written-once-notes.md`](roadmap-P54-cache-written-once-notes.md), "What is owed".
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
