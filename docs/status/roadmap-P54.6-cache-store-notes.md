@@ -22,6 +22,10 @@ What the next slices inherit. The decisions are [`../design/decisions.md`](../de
 - **A read takes no lock, so it looks again** until two looks at the files agree (`read_cache`); it looks for the head
   beside before the one inside, the order a finish moves it in. A journal appended under a reader is one more thing to
   look again for.
+- **A power cut can lose an unfinished compressed cache whole**: a save renames the head with the windows it names
+  synced by nothing, and a load refuses one naming bytes past the file's end (`windows::fits`). 54.7's replay stops
+  there instead ([P54's spec](../design/roadmap-P54-cache-written-once.md), "Settled"), and puts the header on the disk
+  before its first frame; the manual's sentence on a power cut goes back then to the last banking for every dump.
 - **`a_kill_at_any_step_leaves_a_cache_that_loads` reads the files at every `step`** between two writes and halfway
   through each write to the cache's file: a new write owes a `step`.
 - **The table of indexes is `CacheFile::streams`**, a stream keyed by its entry's name, the file's own by none. A load

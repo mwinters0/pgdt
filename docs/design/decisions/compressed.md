@@ -355,15 +355,15 @@ acts on that the manual does not tell them. Reopens: a user needing a file's che
 `pgdt_zstd_seek::Forward`, `pgdt_lz4_seek::Forward`. Evidence: each leaf's `tests/refusals.rs`.
 
 ### D20 The library never replaces cache data automatically
-A cache not ours, damaged (its encoding's CRC-32), another build's or another file's (stored size, or a compression
-layer the source contradicts) is almost always a wrong path or a changed file, so every open refuses it
-(`CacheMode::refusal`), before the dump is read past its magic wherever the origin's probe answers; a damaged window is
-refused as a decode reads it (D114), no flag named, as a re-run accepts the cache unless it resumes there.
-`--overwrite-unusable-cache` (`with_overwrite_unusable`) starts cold over one recognisably ours, for a file replaced
-under a stable name; foreign bytes never. Rejected: the flag starting cold mid-run (a query may have streamed rows); a
-cold start (a silent re-scan after a typo or an upgrade); the guard in the save (policy an embedder cannot
-override); keeping a damaged one of ours from the flag (nothing readable lost); `load` checking size alone (a claimless
-open gets another file's map); damage as only what fails to decode (a window's resumes a pass into wrong rows).
+A cache not ours, damaged (its CRC-32), another build's or another file's (stored size, or a compression layer the
+source contradicts) is mostly a wrong path or changed file, so every open refuses it (`CacheMode::refusal`), before
+the dump is read past its magic wherever the origin's probe answers; a damaged window is refused as a decode reads it
+(D114), no flag named, as a re-run accepts the cache unless it resumes there. `--overwrite-unusable-cache`
+(`with_overwrite_unusable`) starts cold over one recognisably ours, for a file replaced under a stable name; foreign
+bytes never. Rejected: the flag starting cold mid-run (a query may have streamed rows); a cold start (a silent re-scan
+after a typo or upgrade, or a map parted from its file lost); the guard in the save (an embedder cannot override it);
+keeping a damaged one of ours from the flag (nothing readable lost); `load` checking size alone (a claimless open gets
+another file's map); damage as only what fails to decode (a window's resumes a pass into wrong rows).
 
 ### D21 Identity is `stored_size()` plus weak signals, in an opaque enum
 `stored_size()` keeps the staleness check a `stat` where `extent()` needs a decompressing source opened first.

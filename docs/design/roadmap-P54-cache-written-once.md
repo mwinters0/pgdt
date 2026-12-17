@@ -65,7 +65,9 @@ and both land on this format, while every compressed dump's parse gains by it al
   P52's readers append through them and never to a file of their own accord. A window is whole in the store before the
   frame naming it is appended.
 - **A pair that does not match is refused, never replaced** ("D20"): a cache's file with no head inside and no journal
-  beside it, or a journal naming another id, is an unusable cache, which `--overwrite-unusable-cache` starts cold over.
+  beside it, a journal with no cache's file, or a journal naming another id, is an unusable cache, which
+  `--overwrite-unusable-cache` starts cold over. The refusal names the file to remove, and a file beside a cache that
+  pgdt did not write is never replaced, whatever the flag.
 - **The cache holds an index for each stream, in one table** in `pgdt-dump`'s `CacheFile`, where it held one: the
   file's own where it is compressed whole, and room for each indexed entry's, which P50 fills
   ([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"), so P50 moves no format. A window
@@ -99,7 +101,11 @@ and both land on this format, while every compressed dump's parse gains by it al
   neither. Windows holding only what is referred to would likely put zstd under 5% as it is spaced, which nothing
   has read; the default is this phase's meanwhile.
 - **Syncing.** Nothing syncs a cache today and no frame is synced; the last save syncs the cache's file once before it
-  removes the journal, so a loss of power may cost the latest frames and never a finished cache.
+  removes the journal, so a loss of power may cost the latest frames and never a finished cache. Nothing orders a
+  window's reaching the disk before its frame's, so **a replay stops at the first frame naming a window the cache's
+  file does not hold**, what came before it being the cache; and the cache's file has its header on the disk before
+  the first frame is written, so the journal is never left without its pair. *Rejected*: the windows synced before
+  every save, each then waiting on the disk; the whole unfinished cache refused, hours of a parse lost.
 - **A filesystem that refuses every lock is written without one**, the run warning once, where refusing would end
   every `parse` there.
 
@@ -131,6 +137,7 @@ Held by tests:
 - A second `parse` is refused and a second `query` saves nothing, the first writer another process or another open in
   this one; a killed writer leaves no lock.
 - A pair that does not match, and a damaged window, are each refused.
+- A journal whose latest frames name windows the cache's file was cut short of loads as the frames before them.
 - A later run changing a finished cache leaves one file holding one head.
 - `KD244`: a compressed tar of several units is cut at its member's offsets.
 
@@ -158,7 +165,7 @@ Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing ru
 | 54.4 | A window stored compressed, with its own length: the window store in place of the spill, a cache's windows found through a table, the cache still written whole; what it costs a first pass and a resumed read, read |
 | 54.5 | One process writes a cache at a time: the file's lock, a second `parse` refused, a second query saving nothing, a filesystem refusing locks, and its invariant |
 | 54.6 | The cache's file is the store: a window written once, the head beside it while a parse is unfinished and inside it once finished, one file; the table of indexes by stream; a pair that does not match refused; the last save's sync |
-| 54.7 | The journal: the head beside a cache appended in frames as spans close, in any order; its replay; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache |
+| 54.7 | The journal: the head beside a cache appended in frames as spans close, in any order; its replay, and what a power cut leaves; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache |
 | 54.8 | The budget: a stream's windows a share of its stored bytes, `--checkpoint-budget`, the share an index records; its default set from 54.2's figure taken again at more than one share |
 | 54.9 | koji's tar parsed again by hand: its cache's size, no save a person waits on, one file at its end |
 

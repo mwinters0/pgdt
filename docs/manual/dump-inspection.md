@@ -110,18 +110,21 @@ them. A crash's signal — `SIGSEGV`, `SIGBUS` and the like — still ends it as
 crash; sent by hand, it is ignored.
 
 A clean stop loses only the block it was reading. A **second** Ctrl-C exits
-immediately without waiting for the write, and so does `kill -9`, a power cut
-or a crash — they fall back to the last banking, losing any block that finished
-since. `parse` banks often enough that the skipped work stays a small fraction
-of the scan, and it spaces the bankings by what one costs rather than by a
-fixed interval, because a scan that banked after every block would spend more
-time banking than scanning. On a large dump, where blocks are minutes apart,
-every block is banked as it finishes. Nothing is ever left *corrupt*, wherever
-a kill lands: the previous banking is in place until the next is whole. One in
-the middle of a banking can leave a file named after the cache and ending `.tmp`
-beside it, which is safe to delete, and one before the first banking a cache
-file that every command reads as no cache at all. `pgdt info` states how far the
-cache goes.
+immediately without waiting for the write, and so does `kill -9` or a crash —
+they fall back to the last banking, losing any block that finished since. A
+power cut usually does too for a plain dump; for a compressed one it can leave
+the unfinished cache missing part of what was banked, which the next command
+refuses as `cut short or damaged`, and the scan starts over once you remove both
+its files. `parse` banks often enough that the skipped work stays a small
+fraction of the scan, and it spaces the bankings by what one costs rather than
+by a fixed interval, because a scan that banked after every block would spend
+more time banking than scanning. On a large dump, where blocks are minutes
+apart, every block is banked as it finishes. Nothing is ever left *corrupt*,
+wherever a kill lands: the previous banking is in place until the next is whole.
+One in the middle of a banking can leave a file named after the cache and ending
+`.tmp` beside it, which is safe to delete, and one before the first banking a
+cache file that every command reads as no cache at all. `pgdt info` states how
+far the cache goes.
 
 **Until a `parse` finishes, a cache is two files**: `mydump.sql.pgdt` and
 `mydump.sql.pgdt.head`, which holds what the scan has learned so far. Keep the

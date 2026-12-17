@@ -97,7 +97,7 @@ evidence, and 54.3 reworks tested code and reads nothing new.
 - [x] **54.4** A window stored compressed, with its own length: the window store in place of the spill, a cache's windows found through a table, the cache still written whole; what it costs a first pass and a resumed read, read, and a zstd first pass's price accepted ("D114") ([notes](roadmap-P54.4-stored-windows-notes.md))
 - [x] **54.5** One process writes a cache at a time: the file's lock, a second `parse` refused, a second query saving nothing, a filesystem refusing locks, and its invariant ([notes](roadmap-P54.5-cache-lock-notes.md))
 - [x] **54.6** The cache's file is the store: a window written once, the head beside it while a parse is unfinished and inside it once finished, one file; the table of indexes by stream; a pair that does not match refused; the last save's sync ([notes](roadmap-P54.6-cache-store-notes.md))
-- [ ] **54.7** The journal: the head beside a cache appended in frames as spans close, in any order; its replay; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache
+- [ ] **54.7** The journal: the head beside a cache appended in frames as spans close, in any order; its replay, and what a power cut leaves; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache
 - [ ] **54.8** The budget: a stream's windows a share of its stored bytes, `--checkpoint-budget`, the share an index records; its default set from 54.2's figure taken again at more than one share
 - [ ] **54.9** koji's tar parsed again by hand: its cache's size, no save a person waits on, one file at its end
 
@@ -130,12 +130,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A map left alone, its cache's file gone, is refused rather than started over** (54.6). Until a `parse` finishes, a
-  cache is `dump.pgdt` and `dump.pgdt.head`, so whoever deletes only the first to scan from byte 0, the manual's own
-  way until now, has the next `parse` or `query` refuse, naming both files, until the second goes too or
-  `--overwrite-unusable-cache` is given. Made so because P54's spec refuses a pair that does not match and D20 replaces
-  no cache data unasked, and a plain dump's map alone is everything its parse learned; the spec's own list names a file
-  without its head and a head of another cache, not this case. Reconsidered, a head with no file beside it would be read
-  as no cache and written over by the first save, which costs a partial parse to whoever moved the two apart: one arm of
-  `read_cache_at` and one of `find` (`crates/pgdt-dump/src/cache/file/read.rs`), and the manual's paragraph.
