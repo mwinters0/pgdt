@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **20 of the 42 figures below come from that sitting.** The other 22 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`8595b329`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`d361a236`), `preamble-prepass` (`d361a236`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`eb68c45c`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **20 of the 42 figures below come from that sitting.** The other 22 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`9acfbf43`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`d361a236`), `preamble-prepass` (`d361a236`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`eb68c45c`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -6720,27 +6720,37 @@ flight ([`decisions.md`](decisions.md), "D26").
 
 ## What a cache holds, and what a parse writes to make it
 
-<!-- figure: cache-written — taken at `8595b329` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure cache-written` -->
+<!-- figure: cache-written — taken at `9acfbf43` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure cache-written` -->
 
-| File | Dump | Finished cache | Of the dump | Windows spilled | Saves | Written by saves | Written in all | Over the cache |
+| File | Dump | Finished cache | Of the dump | Its windows | Saves beside it | Written by them | Written in all | Over the cache |
 |---|---|---|---|---|---|---|---|---|
-| gzip, level 6 | 754.7 MiB | 6.9 MiB | 0.9% | 1.2 MiB | 12 | 58.0 MiB (57.9 MiB–58.5 MiB) | 59.1 MiB (59.0 MiB–59.7 MiB) | **8.6×** |
-| zstd, level 3 | 801.2 MiB | 74.6 MiB | 9.3% | 68.9 MiB | 9 | 460.9 MiB (458.5 MiB–464.9 MiB) | 529.8 MiB (527.5 MiB–533.8 MiB) | **7.1×** |
-| lz4, 64 KiB blocks | 1.33 GiB | 8.0 MiB | 0.6% | 2.3 MiB | 11 (10–11) | 61.8 MiB (55.3 MiB–62.0 MiB) | 64.1 MiB (57.5 MiB–64.3 MiB) | **8.0×** |
+| gzip, level 6 | 754.7 MiB | 6.9 MiB | 0.9% | 1.2 MiB | 34 (33–34) | 5.7 MiB | 12.6 MiB | **1.8×** |
+| zstd, level 3 | 801.2 MiB | 74.6 MiB | 9.3% | 68.9 MiB | 34 | 5.7 MiB | 80.4 MiB | **1.1×** |
+| lz4, 64 KiB blocks | 1.33 GiB | 8.0 MiB | 0.6% | 2.3 MiB | 33 | 5.7 MiB | 13.7 MiB | **1.7×** |
 
-Each file is `control`'s rows dealt in order into 32 tables, the first holding half of them, compressed as `pg_dump --compress` writes it: a parse saves as a block closes, and `control` holds one. Every parse states `--jobs 1` and `--statistics-level data --row-group-size 1048576`, in a 2g container, the register's. The bytes are its `write` calls' by `strace`, untimed, the middle of 3 parses, and their range where they differ: a save falls due by the clock, so what the saves copy moves.
+Each file is `control`'s rows dealt in order into 32 tables, the first holding half of them, compressed as `pg_dump --compress` writes it: a parse saves what it learned beside the cache as a block closes, and its map inside it once finished, and `control` holds one block. Every parse states `--jobs 1` and `--statistics-level data --row-group-size 1048576`, in a 2g container, the register's, at the default budget, 15%, which leaves out no place in any of the three. The bytes are its `write` calls' by `strace`, untimed, the middle of 3 parses, and their range where they differ: a save falls due by the clock, so how many there are moves.
 
-A repeat query over the zstd file's cache: **0.703 s** (0.679–0.710), `pgdt query` asking for 8 rows of the first table by `id`, 50,000 rows apart, its statistics skipping 1,528 of 1,536 row groups. One such parse wrote the cache in the same container, outside the timer.
+The zstd file again, each cache placed within the budget stated (`--checkpoint-budget`), and a repeat query over it:
 
-Per-trace readings (bytes: the cache / windows spilled / written by saves / saves):
-- gzip, level 6: 7,215,932 / 1,217,769 / 61,357,746 / 12; 7,215,932 / 1,217,769 / 60,775,970 / 12; 7,215,932 / 1,217,769 / 60,660,154 / 12
-- zstd, level 3: 78,273,268 / 72,273,826 / 487,499,143 / 9; 78,273,268 / 72,273,826 / 480,807,477 / 9; 78,273,268 / 72,273,826 / 483,257,297 / 9
-- lz4, 64 KiB blocks: 8,398,249 / 2,398,675 / 64,982,060 / 11; 8,398,249 / 2,398,675 / 57,944,776 / 10; 8,398,249 / 2,398,675 / 64,847,688 / 11
+| Budget | Finished cache | Its windows | Of the dump | Units | Places left out | Repeat query |
+|---|---|---|---|---|---|---|
+| 15%, the default | 74.6 MiB | 68.9 MiB | 8.60% | 129 | 0 | **0.676 s** (0.643–0.711) |
+| 10% | 74.6 MiB | 68.9 MiB | 8.60% | 129 | 0 | **0.692 s** (0.655–0.702) |
+| 5% | 45.6 MiB | 39.8 MiB | 4.97% | 75 | 54 | **1.257 s** (1.237–1.351) |
+
+The query is `pgdt query` asking for 8 rows of the first table by `id`, 50,000 rows apart, its statistics skipping 1,528 of 1,536 row groups. One such parse wrote the cache in the same container, outside the timer.
+
+Per-trace readings (bytes: the cache / its windows / written by saves beside it / those saves):
+- gzip, level 6: 7,216,599 / 1,217,769 / 6,004,198 / 34; 7,216,599 / 1,217,769 / 6,004,198 / 34; 7,216,599 / 1,217,769 / 6,004,069 / 33
+- zstd, level 3: 78,274,208 / 72,273,826 / 6,006,264 / 34; 78,274,208 / 72,273,826 / 6,006,264 / 34; 78,274,208 / 72,273,826 / 6,006,264 / 34
+- lz4, 64 KiB blocks: 8,398,927 / 2,398,675 / 6,006,105 / 33; 8,398,927 / 2,398,675 / 6,006,105 / 33; 8,398,927 / 2,398,675 / 6,006,105 / 33
 
 Per-rep readings (s):
-- repeat query, zstd: 0.703, 0.710, 0.703, 0.679, 0.710, 0.698
+- repeat query, zstd, the default: 0.647, 0.701, 0.701, 0.651, 0.643, 0.711
+- repeat query, zstd, 10%: 0.700, 0.655, 0.702, 0.655, 0.702, 0.684
+- repeat query, zstd, 5%: 1.262, 1.252, 1.237, 1.347, 1.351, 1.246
 
-Apparatus over every run in this table: CPU stall ≤0.12%, I/O stall ≤0.54%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤66°C.
+Apparatus over every run in this table: CPU stall ≤0.14%, I/O stall ≤0.82%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.51 GHz, ≤70°C.
 
 **Past its windows each cache is one size**, 6.00 MB whatever the codec, the
 map and its statistics being the same: so what a codec adds is its windows, one
@@ -6750,21 +6760,29 @@ zstd, each stored compressed alone ("D114"), under a third of its size. Zstd's
 are 92% of its cache, and **8.6% of the dump**: a twelfth of the plaintext,
 compressed a window at a time, beside a dump compressed whole.
 
-**Most of what a parse writes is copies.** A cache each byte of which was
-written once would read 1.0× in the last column; past that are the spill and
-every save but the last, each the cache as it stood, map and windows alike. The
-map and its statistics are 83% of gzip's cache and 71% of lz4's, so over those
-two the copies are mostly theirs; over zstd's they are mostly the windows'.
-**The column follows the count of saves, which the clock decides**: the lz4
-trace that saved ten times wrote about four fifths of a cache less than the two
-that saved eleven.
+**What a parse writes twice is the map, once.** Every byte of the cache's own
+file is written once, its windows among them ("D114"), the figure refused where
+the trace says otherwise; what the last column holds past 1.0× is the journal,
+which all the saves together grow to one map's size ("D318"), as the parse's
+last save writes it again inside the cache. So the excess is 6.0 MB over every
+file, large only beside a small cache, and the count of saves does not move it:
+the gzip trace that saved once less wrote 129 bytes less.
+
+**The default budget leaves nothing out and a tenth would not either**, so the
+two rows hold one cache's windows and their queries are one reading taken
+twice. **At 5% the same query costs 1.9 times the default's**, and
+the units it decodes are the cause: that budget leaves out 54 places, no two
+together, and each of the eight rows lies in a unit two spacings wide where the
+default's is one (`runs/p54.8-units/out.txt`), a unit being decoded whole
+("D15"), so the plaintext decoded doubles. That is the most this budget costs a
+selective query, 84% of the plaintext lying in such units.
 
 **The repeat query is CPU**, user and system summing to within 1% of its wall
-clock, and little of it is the cache's load, which reads no window: by hand,
-over a like file whose windows its cache held uncompressed, a query whose
-statistics ruled out every row group took 0.018 s (`runs/p54.2-trial/query.log`).
-The rest is the units its rows lie in, decoded, each from its window
-decompressed.
+clock at every budget, and little of it is the cache's load, which reads no
+window: by hand, over a like file whose windows its cache held uncompressed, a
+query whose statistics ruled out every row group took 0.018 s
+(`runs/p54.2-trial/query.log`). The rest is the units its rows lie in, decoded,
+each from its window decompressed.
 
 ## Per-block cache saving goes as the block count
 

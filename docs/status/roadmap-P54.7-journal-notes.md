@@ -16,12 +16,9 @@ What the next slices inherit. The decisions are [`../design/decisions.md`](../de
 
 ## What later slices owe
 
-- **54.8 takes `cache-written` again**, whose trace counts the journal's bytes and its saves. Read by hand over the
-  shipped build, no figure (`runs/p54.7-trial/out.txt`): over `split_zst` and `split_gz` every block's close is now a
-  save, and all of them together write one map beside the cache, where 54.6's fewer each wrote it whole. A plain
-  dump's parse, which journals now, has no reading of its own: the plain legs of `gzip-first-pass` are the spec's "nor
-  a plain dump's", and P54's wrap owes it and `frame-first-pass`, `gzip-resident` and `zstd-resident` a re-take ("What
-  must pass").
+- **A plain dump's parse, which journals now, has no reading of its own**: the plain legs of `gzip-first-pass` are the
+  spec's "nor a plain dump's", and P54's wrap owes it and `frame-first-pass`, `gzip-resident` and `zstd-resident` a
+  re-take ("What must pass").
 
 ## What is there to build on
 

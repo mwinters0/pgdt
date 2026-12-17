@@ -2,21 +2,18 @@
 
 What the next slices inherit. The decision is [`../design/decisions.md`](../design/decisions.md), "D319".
 
-## What remains
+## What it read
 
-- **The readings**, from the commit that lands the instrument: `cd scripts && uv run measure.py --figure cache-written`,
-  minutes long, whose tables then replace 54.4's in [`../design/measurements.md`](../design/measurements.md), "What a
-  cache holds, and what a parse writes to make it", prose included: it speaks of a spill and of saves that copy. The
-  figure refuses to be taken where the default leaves a place out of any of its three files.
+`cache-written` ([`../design/measurements.md`](../design/measurements.md), "What a cache holds, and what a parse writes
+to make it"; `runs/measure-20261217T153931/`).
 
-## What the instrument read by hand
-
-No figure: one trace a share over the shipped build (`runs/p54.8-trial/out.txt`, `trial.py` beside it).
-
-- **The default zstd file passes nothing over down to 9%**, so at 10% it has its shipped spacing, with little room: at 8%
-  it passes over 9 places of 129, and at 5% 54, its units then one or two spacings wide. gzip's and lz4's pass none
-  over at the default.
-- **At a share leaving nothing out, the cache's windows are 54.4's to the byte.**
+- **The default leaves out no place of the three files**, as the spec asks of it, and the zstd one's windows are the
+  bytes 54.4 read.
+- **A tenth leaves none out either, with little room**: by hand over the shipped build, no figure
+  (`runs/p54.8-trial/out.txt`), the zstd file passes nothing over down to 9% and 9 places of 129 at 8%.
+- **What a budget that binds costs a selective query is the width of the units its rows lie in**: at 5%, where most of
+  the plaintext lies in units two spacings wide, nearly twice the wall clock. No leg reads what it costs a scan cut
+  into pieces, every one stating `--jobs 1`.
 
 ## What is there to build on
 

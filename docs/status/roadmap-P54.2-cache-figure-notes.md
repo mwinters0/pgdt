@@ -2,23 +2,19 @@
 
 What the next slices inherit. The figure is `cache-written`
 ([`../design/measurements.md`](../design/measurements.md), "What a cache holds, and what a parse
-writes to make it"), a sitting of minutes, borrowing nothing. The table there is 54.4's re-take, its columns and prose that layout's; every
-later slice's before, taken before any reader it reads moved, is `runs/measure-20261216T091055/`.
+writes to make it"), a sitting of minutes, borrowing nothing, its table 54.8's. Every later slice's before, taken
+before any reader it reads moved, is `runs/measure-20261216T091055/`.
 
 ## What it says to the slices after
 
-- **A total follows how many saves fell due**, which differs between traces of one build, so 54.4's
-  and 54.6's gain is read off the per-trace lines, the saves' bytes over their count, not off the
+- **Up to 54.6 a total follows how many saves fell due**, which differs between traces of one build, so
+  54.4's gain is read off the per-trace lines, the saves' bytes over their count, not off the
   multiple over the cache.
 - **What windows do not account for is 6 MB, one size under every codec**: the map and its
   statistics, which every save of that build copied too, and none copies since 54.7.
-- **The budget's default is likely not 10%**, and is open ([54.8's
-  notes](roadmap-P54.8-checkpoint-budget-notes.md)). The spec takes 10% where a default zstd dump's
-  windows, each compressed alone at level 1, are at or under about 8% of the dump, and this file's are past it
-  ([54.4's notes](roadmap-P54.4-stored-windows-notes.md), "What it read"). Arithmetic says the same of
-  any such dump: the windows are a twelfth of the plaintext (D286), 8.3%, so they come under that share
-  of the dump only where 2 MiB alone at level 1 packs tighter than the whole does at level 3. The
-  maintainer settles the number.
+- **No default zstd dump's windows come under about 8% of it**, where the spec would take 10% as the
+  budget's default ("D319"), but one packed tighter 2 MiB alone at level 1 than whole at level 3: the
+  windows are a twelfth of the plaintext (D286), 8.3%.
 
 ## What is there to build on
 

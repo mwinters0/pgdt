@@ -30,5 +30,5 @@ What the next slices inherit. The decisions are [`../design/decisions.md`](../de
 ## What it costs, unread
 
 - **A parse's end waits for the cache to reach the disk**, a cold zstd cache's windows being most of it, inside every
-  timed `parse` that writes a cache. No figure prices it: 54.8 and 54.9 meet it first, and a re-take of a first pass's
+  timed `parse` that writes a cache. No figure prices it: 54.9 meets it first, and a re-take of a first pass's
   figure set beside an earlier one holds it.

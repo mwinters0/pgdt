@@ -12,9 +12,6 @@ The five figures it moved are taken again and in [`../design/measurements.md`](.
   query not ("D114"; [2026-12-16](history/2026-12-16.md), "54.4's readings reviewed: the price accepted,
   `zstd-resident`'s leg repaired"). The published tables price none of it: each one's last sitting is many commits
   back.
-- **54.8's number: a default zstd dump's windows are 8.6% of it** (`cache-written`'s per-trace line, 72,273,826 stored
-  bytes), the same as by hand before. That is past the "about 8%" at which P54's spec takes 10%, so the rule gives the
-  next round share above, which the maintainer confirms at 54.8.
 - **A save writes less, and more saves fall due**: over the saves' count, the bytes a trace's saves wrote are about 30%
   of what they were over the zstd file, 60% over the lz4 one and 70% over gzip's, whose map and statistics, copied as
   before, are most of them (`runs/measure-20261216T194139/` against `runs/measure-20261216T091055/`).
