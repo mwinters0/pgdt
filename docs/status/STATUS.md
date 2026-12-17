@@ -98,7 +98,7 @@ evidence, and 54.3 reworks tested code and reads nothing new.
 - [x] **54.5** One process writes a cache at a time: the file's lock, a second `parse` refused, a second query saving nothing, a filesystem refusing locks, and its invariant ([notes](roadmap-P54.5-cache-lock-notes.md))
 - [x] **54.6** The cache's file is the store: a window written once, the head beside it while a parse is unfinished and inside it once finished, one file; the table of indexes by stream; a pair that does not match refused; the last save's sync ([notes](roadmap-P54.6-cache-store-notes.md))
 - [x] **54.7** The journal: the head beside a cache appended in frames as spans close, in any order; its replay, and what a power cut leaves; a kill at any step; a later run over a finished cache; `per-block-quadratic` taken again with a cache ([notes](roadmap-P54.7-journal-notes.md))
-- [ ] **54.8** The budget: a stream's windows a share of its stored bytes, `--checkpoint-budget`, the share an index records; its default set from 54.2's figure taken again at more than one share — landed but for the figure's readings and the default's confirmation, 15% standing meanwhile ([notes](roadmap-P54.8-checkpoint-budget-notes.md))
+- [ ] **54.8** The budget: a stream's windows a share of its stored bytes, `--checkpoint-budget`, the share an index records; its default set from 54.2's figure taken again at more than one share — landed but for the figure's readings ([notes](roadmap-P54.8-checkpoint-budget-notes.md))
 - [ ] **54.9** koji's tar parsed again by hand: its cache's size, no save a person waits on, one file at its end
 
 ## Not started
@@ -130,25 +130,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`--checkpoint-budget`'s default is 15%, pending your word** (P54.8,
-  `CheckpointBudget::DEFAULT`). P54's spec sets it at 10% where a default zstd
-  dump's windows take at or under about 8% of it, and otherwise at the next round
-  share above, confirmed by you before it ships; `cache-written` reads them past
-  that line, so 10% is out by the rule, and 15% is what I took "the next round
-  share" to be, 12% and 20% being as arguable. By hand, its file passes nothing
-  over at 10% or at 9% (`runs/p54.8-trial/out.txt`), so 10% would serve that file
-  with little room; koji's tar, near a tenth by the spec's probe, is what it
-  could bind on now and then, the case the spec calls the worst of both.
-  Reconsidering changes one constant and the places the notes name, and no
-  format: a cache keeps the share it was begun under.
-- **A place the budget cannot afford is left out whole, the next judged one
-  spacing on** (D319). The spec has it placed "at the first place after" where the
-  budget affords it, which reads as either the next place the spacing owes or the
-  next block; I took the first, since the second compresses a window at every
-  block until one fits and lands inside static deflate blocks, where the parallel
-  gzip pass cannot stop. The cost is a budget falling just short: it leaves units
-  of one spacing and of two, where the other reading would leave them all a
-  little over one. Reconsidering changes the placement rule in three leaf crates
-  and which places an index holds, so it is cheapest before 54.9 parses koji's
-  tar again.

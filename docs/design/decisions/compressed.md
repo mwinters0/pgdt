@@ -101,11 +101,11 @@ One the spacing owes is kept where the windows so far, as stored, with its own f
 before it, else withdrawn and another judged at the next multiple, or before it at a place needing no window. The index
 records the share, the bytes taken and how many were left out, and a resumed pass goes on at it, so file and share have
 one index (D128). Why: what lies beside a dump is judged against the dump, a cache stopped short too; the default leaves
-`pg_dump --compress=zstd`'s windows room. Rejected: a share of the plaintext, unknown to the pass; judging each block
-past one left out, compressing a window at each, at places a parallel gzip pass cannot stop (D118); a window's length
-foretold; its stored form held whole, unbilled; a flag re-placing a begun index. Reopens: windows holding only what the
-next unit reads. Code: `CheckpointBudget`, `PassWindows::place`, each `withdraw`. Evidence: `cache-written`,
-`a_pass_places_its_checkpoints_within_its_budget`.
+`pg_dump --compress=zstd`'s windows room. Rejected: a tenth as default, little room; a share of the plaintext, unknown
+to the pass; judging each block past one left out, compressing a window at each, at places a parallel gzip pass cannot
+stop (D118); a window's length foretold; its stored form held whole, unbilled; a flag re-placing a begun index. Reopens:
+windows holding only what the next unit reads. Code: `CheckpointBudget`, `PassWindows::place`, each `withdraw`.
+Evidence: `cache-written`, `a_pass_places_its_checkpoints_within_its_budget`.
 
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not

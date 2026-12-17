@@ -108,6 +108,36 @@ is, never committed. "Resident stays inside the charge" needs the charge whole f
 
 ---
 
+## A unit is both where a decode may begin and what a reader holds decoded
+
+**Fact.** One spacing sets both. A checkpoint ends a unit, and the block path decodes a unit whole into a slot as long
+as the file's widest and retains it (`crates/pgdt-io/src/source/compressed/blocks.rs`, "D15"), so the spacing
+("D113", "D286") trades seek time against a cache's size and a reader's memory at once, and a checkpoint the budget
+leaves out ("D319") widens every slot. The piecewise arm already separates them, decoding a unit a chunk at a time,
+but through one live decoder a source, so by one reader (`KD35`); its marker says a `UnitRead` allows one each. A
+reader would then hold its decoder and a small block in place of a unit: for zstd about three declared windows
+("D287"), for gzip and lz4 far less than either.
+
+What separating them leaves, or costs:
+
+- The spacing still trades seek time against the cache's size: a block is reached by decoding its unit up to it.
+- A unit has one check. The block path compares it before any of the unit is served, the piecewise arm as it leaves
+  the unit, rows already out; a check a block is a change of the cache's format.
+- A read behind the decoder begins the unit again, where a retained unit answers it.
+- Cuts stay at checkpoints, so a wider spacing gives a small file fewer pieces.
+- Nothing has read many readers' piecewise decode against the block path's.
+
+**Why P50 cares.** It settles who owns the block cache and that a reader decodes the unit it scans
+([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"), and both rest on a unit being what
+is held. The question is whether a block is smaller than a checkpoint's spacing, and, if so, what the spacing and
+`--checkpoint-budget`'s default then are, memory no longer weighing on either. P54 ships both without it, the
+maintainer deferring the trade to here.
+
+**Origin.** The maintainer's question over P54.8's budget, 2026-12-17. *Contingent on* `blocks.rs`, and on `KD35`
+being open.
+
+---
+
 ## The grilling's own notes are on the maintainer's machine
 
 **Fact.** `runs/p50-grill-probe/CHECKPOINT.md`, ignored by git and on that machine alone, holds what this phase's

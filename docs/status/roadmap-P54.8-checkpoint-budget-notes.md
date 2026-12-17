@@ -8,10 +8,6 @@ What the next slices inherit. The decision is [`../design/decisions.md`](../desi
   minutes long, whose tables then replace 54.4's in [`../design/measurements.md`](../design/measurements.md), "What a
   cache holds, and what a parse writes to make it", prose included: it speaks of a spill and of saves that copy. The
   figure refuses to be taken where the default leaves a place out of any of its three files.
-- **The default, which the maintainer confirms** (`CheckpointBudget::DEFAULT`), open under
-  [`STATUS.md`](STATUS.md)'s "Decisions worth another look". A test holds `pgdt`'s help to it
-  (`the_checkpoint_budget_is_a_share_and_its_help_names_the_default`); the manual, the figure's test and
-  `a_cache_keeps_the_checkpoint_budget_it_was_begun_under` state it too.
 
 ## What the instrument read by hand
 
@@ -24,6 +20,10 @@ No figure: one trace a share over the shipped build (`runs/p54.8-trial/out.txt`,
 
 ## What is there to build on
 
+- **The default is 15%, confirmed by the maintainer** (`CheckpointBudget::DEFAULT`). A test holds `pgdt`'s help to it
+  (`the_checkpoint_budget_is_a_share_and_its_help_names_the_default`); the manual, the figure's test and
+  `a_cache_keeps_the_checkpoint_budget_it_was_begun_under` state it too. P50's inbox holds what may move it and the
+  spacing both.
 - **The budget rides on the window store** (`WindowStore::budgeted`), so whoever opens a pass states it once; P50's
   entries, each a stream of its own, want one `PassWindows` each, its `passed` counted from the entry's start.
 - **`Forward::withdraw` takes a placed checkpoint back**, in each codec's leaf and gzip's parallel pass: the pass that

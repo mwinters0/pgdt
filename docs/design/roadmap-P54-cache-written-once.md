@@ -81,7 +81,7 @@ and both land on this format, while every compressed dump's parse gains by it al
 - **A stream's windows are budgeted as a share of its stored bytes**, one rule for every codec, the maintainer's for an
   `.xz` block's checkpoints (`KD242`) made the shared one: what a person sees beside the cache is a share of the dump's
   own size, never of its plaintext's. A checkpoint is placed at the shipped spacing where the budget affords its
-  window and at the first place after where it does not, judged as the pass goes, the windows stored with the new one
+  window, else the next the spacing owes is judged, as the pass goes, the windows stored with the new one
   against the share of the compressed bytes passed, a first pass not knowing its plaintext's length; so a cache
   stopped short is inside it too, and an archive's entries, each budgeted by its own bytes, are inside it together.
   Where it binds units are fewer and wider: fewer pieces to split, more decoded before a selective query's rows, and
