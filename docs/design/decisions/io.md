@@ -174,8 +174,8 @@ at the run's start, its earliest line all run long. Code: `draw_absorbed`, `Scan
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source sizes its pools for the readers still
-reading (`Seats`): a compressed source's block-pool depth and a plain source's chunk-pool depth are theirs (but
-`KD203`), retained blocks drained to one below it at the park, and any pool's free buffers over a lowered limit dropped
+reading (`Seats`): a compressed source's parcel-pool depth and a plain source's chunk-pool depth are theirs (but
+`KD203`), retained parcels drained to one below it at the park, and any pool's free buffers over a lowered limit dropped
 then. Why: a ledger lending a parked reader's term needs its bytes gone now, not at the next decode. Rejected:
 re-announcing a smaller `Parallelism`, which moves the budget `parcel_path` and the cut read mid-run; a compressed
 source's chunk pool shrinking per reader, its depth flat in the count, its readers seated by the parcel pool (`KD24`); a

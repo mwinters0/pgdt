@@ -1,4 +1,4 @@
-"""gzip's charge terms: what a first pass, a speculative decode, a task and a block-decoding reader
+"""gzip's charge terms: what a first pass, a speculative decode, a task and a parcel-decoding reader
 hold resident, from the decoder's and the library's constants, and what a `gzip-resident` leg is
 billed under them."""
 
@@ -11,16 +11,16 @@ from measurement import memory_model
 
 # -- what a gzip scan holds against its charge ------------------------------
 
-#: `pgdt_io`'s `CHECKPOINT_SPACING`, mirrored: the plaintext a checkpoint
-#: unit holds at least, and so what a BGZF file's members are coalesced to
-#: (`bgzf_unit`).
+#: `pgdt_io`'s `CHECKPOINT_SPACING`, mirrored: the plaintext a pallet holds
+#: at least, and so what a BGZF file's members are coalesced to
+#: (`bgzf_pallet`).
 LIBRARY_GZIP_SPACING = 24 << 20
 
 #: `pgdt_gzip_seek::DECODER_BYTES`, mirrored: the inflater's own state, which a gzip
 #: decode is charged whichever engine it runs on.
 GZIP_DECODER_BYTES = 64 * 1024
 
-#: `pgdt_gzip_seek::WINDOW_SIZE`, mirrored: deflate's 32 KiB history, read as a unit's
+#: `pgdt_gzip_seek::WINDOW_SIZE`, mirrored: deflate's 32 KiB history, read as a pallet's
 #: decode begins and copied out at each checkpoint a first pass places.
 GZIP_WINDOW_BYTES = 32 * 1024
 
@@ -148,7 +148,7 @@ def gzip_first_pass_charge(jobs: int, stored_size: int) -> int:
     pass over a `stored_size`-byte file: each the larger of the pass's own
     charge and a task's, on a file of more than one chunk, where a task can
     run at all, and the pass's alone otherwise. **No pool**: a first pass
-    retains no block, its index being the by-product.
+    retains no parcel, its index being the by-product.
 
     `FirstPass::default_worker_memory`, mirrored — a local file, so no
     download is added. Charged at one worker too, though a serial pass runs no
@@ -158,32 +158,34 @@ def gzip_first_pass_charge(jobs: int, stored_size: int) -> int:
     return jobs * per_worker
 
 
-def gzip_block_reader_bytes(unit: int) -> int:
-    """What one block-decoding reader of a local gzip file with `unit`-sized
-    units holds: its block slot, the scan's chunk, and the decode's pulling
-    footprint — the inflater, the window read as the unit begins, and the
-    input chunk, every registered unit compressing past `GZIP_INPUT_CHUNK` so
+def gzip_parcel_reader_bytes(parcel: int) -> int:
+    """What one parcel-decoding reader of a local gzip file with
+    `parcel`-sized parcels holds: its parcel slot, the scan's chunk, and the
+    decode's pulling footprint — the inflater, the window read as the pallet
+    begins, and the input chunk, every registered parcel compressing past
+    `GZIP_INPUT_CHUNK` so
     the chunk saturates its cap, as `XZ_DECODE_FOOTPRINT`'s does.
 
     `ParcelCache::reader_bytes` over `DeflateCodec::pulling_footprint`,
     mirrored — `reader_bytes` with gzip's decoder in place of liblzma's."""
-    return unit + memory_model.LIBRARY_CHUNK_BYTES + GZIP_DECODER_BYTES + GZIP_WINDOW_BYTES + GZIP_INPUT_CHUNK
+    return parcel + memory_model.LIBRARY_CHUNK_BYTES + GZIP_DECODER_BYTES + GZIP_WINDOW_BYTES + GZIP_INPUT_CHUNK
 
 
-def gzip_block_charge(unit: int, jobs: int) -> int:
-    """What the budget rule charges `jobs` block-decoding readers of a gzip
-    file with `unit`-sized units: the per-reader term times the count, plus
+def gzip_parcel_charge(parcel: int, jobs: int) -> int:
+    """What the budget rule charges `jobs` parcel-decoding readers of a gzip
+    file with `parcel`-sized parcels: the per-reader term times the count, plus
     the retention list they share (`pool_bytes`), as `charge_bytes` is for
     `.xz`."""
-    return jobs * gzip_block_reader_bytes(unit) + memory_model.pool_bytes(unit, jobs)
+    return jobs * gzip_parcel_reader_bytes(parcel) + memory_model.pool_bytes(parcel, jobs)
 
 
-def bgzf_unit() -> int:
-    """The plaintext a unit of a BGZF file holds where every member is a full
-    `BGZF_BLOCK`: members join a unit until it holds the spacing, so a unit is
-    the fewest members reaching it (`pgdt_gzip_seek::Walk`, `placement.rs`). Every
-    unit of `control_bgzf` but its last is this size, the plaintext holding
-    many units, and the last is smaller, so it is the file's largest unit."""
+def bgzf_pallet() -> int:
+    """The plaintext a pallet of a BGZF file holds where every member is a full
+    `BGZF_BLOCK`: members join a pallet until it holds the spacing, so a pallet
+    is the fewest members reaching it (`pgdt_gzip_seek::Walk`, `placement.rs`),
+    and is one parcel. Every pallet of `control_bgzf` but its last is this size,
+    the plaintext holding many pallets, and the last is smaller, so it is the
+    file's largest pallet and largest parcel."""
     members = -(-LIBRARY_GZIP_SPACING // BGZF_BLOCK)
     return members * BGZF_BLOCK
 
@@ -194,7 +196,8 @@ def gzip_leg_charge(kind: str, jobs: int, stored_size: int) -> tuple[int, int]:
     leg's charge, and the part of it a retention list holds."""
     if kind == "pass":
         return gzip_first_pass_charge(jobs, stored_size), 0
+    # M404: the kind "block" here is the parcel path, kept until `gzip-resident`'s next sitting renames it.
     if kind == "block":
-        unit = bgzf_unit()
-        return gzip_block_charge(unit, jobs), memory_model.pool_bytes(unit, jobs)
+        parcel = bgzf_pallet()
+        return gzip_parcel_charge(parcel, jobs), memory_model.pool_bytes(parcel, jobs)
     raise ValueError(f"no gzip charge named {kind!r}")

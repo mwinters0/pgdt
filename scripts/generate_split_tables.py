@@ -10,7 +10,7 @@ through a dump writes never shows. A real dump holds many tables, so
 `cache-written`'s inputs do.
 
 **The first table keeps the source's name and half its rows**, its repeat
-query's table: long enough that the ids the query asks for lie units apart,
+query's table: long enough that the ids the query asks for lie pallets apart,
 which its cost follows. **The rest are equal**, each a save's chance.
 
 **No row is changed, and none is moved**, so every file compressed from this

@@ -206,7 +206,7 @@ def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution and its bill: the resident table refuses a leg whose run
     resolved another count or billed other than the mirror charges
     (`gzip_charge.gzip_leg_charge`), a first-pass leg that opened no first
-    pass, and a block-path leg that did. Billed over the leg's nominal size,
+    pass, and a parcel-path leg that did. Billed over the leg's nominal size,
     which a first pass's charge reads only for whether it is past one chunk."""
     if not spec.command.startswith(shapes.GZRSS_FAMILY):
         return NOTHING
@@ -228,19 +228,19 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution and its bill: the resident table refuses a first pass
     whose run resolved another count, billed other than the mirror's pass or
     opened no serial pass, a resumed pass resuming at no checkpoint or the
-    frame's start, and a block cell whose run resolved another count,
+    frame's start, and a parcel cell whose run resolved another count,
     opened a pass, checked no block or billed a charge its file's counts
-    solve to different units for; and a cold query whose settle or replay
+    solve to different parcels for; and a cold query whose settle or replay
     billed other than the mirror's; and a cold query or resumed pass whose
     introspection run began a decode behind its frontier holding the one it
-    left, or crossed fewer unit ends than its leg names. A resumed pass
+    left, or crossed fewer pallet ends than its leg names. A resumed pass
     resumes at the first checkpoint past the start and crosses its one of two
-    decodes begun; a block cell bills the mirror's charge over a unit at its
-    file's spacing, one block checked; the cold query crosses the two unit
+    decodes begun; a parcel cell bills the mirror's charge over a parcel at its
+    file's spacing, one block checked; the cold query crosses the two pallet
     ends of `control` at the register's default size of the four decodes it
     begins (`runs/p18.12-probe/`), none holding another."""
     if not spec.command.startswith(
-        (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED, shapes.ZRSS_COLD, shapes.ZRSS_BLOCK, shapes.ZRSS_LONG)
+        (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED, shapes.ZRSS_COLD, shapes.ZRSS_PARCEL, shapes.ZRSS_LONG)
     ):
         return NOTHING
     args = inputs.INPUTS[spec.input].args
@@ -281,7 +281,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
             ),
         )
     jobs = int(spec.command.rpartition("-")[2])
-    billed = frame_charge.frame_block_charge(terms.spacing, terms.unit_decode, jobs)
+    billed = frame_charge.frame_parcel_charge(terms.spacing, terms.pallet_decode, jobs)
     return StandIn(
         {"cli_resolved_jobs": str(jobs), "cli_resolved_budget": str(billed), "checked_blocks": "1"}
     )
@@ -313,18 +313,20 @@ def long_line(spec: RunSpec, digest: bytes) -> StandIn:
 
 
 def gzip_spacing(spec: RunSpec, digest: bytes) -> StandIn:
-    """An index: the spacing table divides by the unit count, and refuses
-    stages that disagree on it or a `starts` leg that began fewer units than
+    """An index: the spacing table divides by the pallet count, and refuses
+    stages that disagree on it or a `starts` leg that began fewer pallets than
     it holds."""
     if not spec.command.startswith(shapes.GZSPACING_FAMILY):
         return NOTHING
     stage, _, mib = spec.command.removeprefix(shapes.GZSPACING_FAMILY).partition("-")
-    units = -(-3 * config.GIB // (int(mib) * config.MIB))
+    pallets = -(-3 * config.GIB // (int(mib) * config.MIB))
+    # M404: `gz_read`'s printed key "units" is its pallet count, kept until `gzseek-spacing`'s
+    # next sitting renames it.
     return StandIn(
         {
-            "units": str(units),
-            "windows": str((units - 1) * 32 * 1024),
-            **({"started": str(units)} if stage == "starts" else {}),
+            "units": str(pallets),
+            "windows": str((pallets - 1) * 32 * 1024),
+            **({"started": str(pallets)} if stage == "starts" else {}),
         }
     )
 

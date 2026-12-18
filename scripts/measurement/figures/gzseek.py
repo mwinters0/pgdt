@@ -33,6 +33,8 @@ def _gzseek_specs() -> list[runspec.RunSpec]:
         runspec.RunSpec("gzinflate", "control_gz", f"{shapes.INFLATE_FAMILY}{b}", "warm", f"Serial inflate, `{b}`")
         for b in GZSEEK_REFERENCES
     ]
+    # M404: the `units` stage and its label say "unit" for a pallet, kept until `gzseek-backend`'s
+    # next sitting renames them with the readings keyed by them and the rendered notes below.
     labels = {"forward": "First pass", "units": "First pass, then every unit"}
     legs = [
         runspec.RunSpec(
@@ -49,14 +51,14 @@ def _gzseek_specs() -> list[runspec.RunSpec]:
 
 
 def run_gzseek_backend(session: Session) -> str:
-    """`pgdt-gzip-seek`'s first pass and its resumed unit decodes on each engine it
+    """`pgdt-gzip-seek`'s first pass and its resumed pallet decodes on each engine it
     builds over, against a serial inflate of the same member.
 
     What it decides (`docs/design/decisions.md`, "D112"): which engine
     `pgdt-gzip-seek` ships, the fastest winning and the lighter build within noise. **Two costs an engine sets**, read off one
     build of the `gz_read` example an engine (`ensure_gzseek_binary`): the
     first pass, which stops at every block's end and copies each
-    checkpoint's window; and every unit decoded alone from its checkpoint,
+    checkpoint's window; and every pallet decoded alone from its checkpoint,
     which is the `units` shape's time less the `forward` shape's, both of one
     binary in one sweep. A first pass is set against zlib-ng's serial inflate,
     the floor it is held to, taken beside it by the inflate instrument.
@@ -72,7 +74,7 @@ def run_gzseek_backend(session: Session) -> str:
     session.sweep(figure, specs, session.cfg.reps(5))
 
     plaintext = session.input_size("control", "warm")
-    units: set[str] = set()
+    pallets: set[str] = set()
     for spec in specs:
         reported = session.reported.get(spec.key(figure), {})
         delivered = reported.get("delivered")
@@ -87,10 +89,10 @@ def run_gzseek_backend(session: Session) -> str:
             if problem is not None and not session.cfg.dry_run:
                 raise RuntimeError(f"{spec.label}: {problem}")
             if "units" in reported:
-                units.add(reported["units"])
-    if len(units) > 1:
+                pallets.add(reported["units"])
+    if len(pallets) > 1:
         raise RuntimeError(
-            f"the engines built indexes of {sorted(units)} units over one file and spacing: "
+            f"the engines built indexes of {sorted(pallets)} pallets over one file and spacing: "
             "a checkpoint's place is the file's alone, so one engine stops where another does not"
         )
 
@@ -115,7 +117,7 @@ def run_gzseek_backend(session: Session) -> str:
     table = formatting.md_table(["Row", "Warm, tmpfs"], rows)
 
     compressed = session.input_size("control_gz", "warm")
-    count = next(iter(units), "?")
+    count = next(iter(pallets), "?")
     notes = (
         "\n\nEach cell is wall clock and the rate it implies, per plaintext byte, and a first "
         "pass's time as a multiple of `zlib-ng`'s serial inflate of the same member, the floor "
@@ -139,6 +141,8 @@ def _gzspacing_specs() -> list[runspec.RunSpec]:
         runspec.RunSpec("gzinflate", "control_gz", f"{shapes.INFLATE_FAMILY}{b}", "warm", f"Serial inflate, `{b}`")
         for b in GZSEEK_REFERENCES
     ]
+    # M404: the `units` stage, its labels, the `Units` columns and the notes below say "unit" for
+    # a pallet, kept until `gzseek-spacing`'s next sitting renames them with the readings keyed by them.
     labels = {
         "forward": "First pass",
         "starts": "First pass, then every unit begun",
@@ -166,26 +170,26 @@ def run_gzseek_spacing(session: Session) -> str:
     spacing sets that xz does not share — **the first pass**, which stops at every block's end whatever the spacing
     and copies one window a checkpoint, set against zlib-ng's serial inflate,
     the floor it is held to; **a resume's fixed cost**, the `starts` shape's
-    time less the `forward` shape's over the unit count, both of one binary in
+    time less the `forward` shape's over the pallet count, both of one binary in
     one sweep, an upper bound because it holds the first block's header a
-    whole unit decode reads anyway; and **the window section**, every
+    whole pallet decode reads anyway; and **the window section**, every
     checkpoint's window as the instrument counts it (`windows=`), before a
-    cache compresses each. Every unit
+    cache compresses each. Every pallet
     decoded whole, the `units` shape less `forward`, is the whole of a read at
-    each spacing. What a unit's size moves that xz shares — residency, the
-    block pool, the partition grain — is read off xz's figures, not here.
+    each spacing. What a pallet's size moves that xz shares — residency, the
+    parcel cache's pool, the partition grain — is read off xz's figures, not here.
 
     **What would falsify the premise that a spacing within xz's block sizes
     costs gzip only its window section**: a first pass moving with the spacing
-    by more than its spread, or a resumed unit's fixed cost that is no one
-    constant across the rows whose unit count resolves it, or that, times the
-    unit count, is not small beside the unit decodes at the smallest spacing.
+    by more than its spread, or a resumed pallet's fixed cost that is no one
+    constant across the rows whose pallet count resolves it, or that, times the
+    pallet count, is not small beside the pallet decodes at the smallest spacing.
 
     **Warm alone and five reps**, as `gzseek-backend`: inflate is the CPU's in
     every regime (`inflate-throughput`). Each run's `delivered=` is held to
     `control`'s size, each leg's `engine=` to the shipped engine, the three
-    stages at one spacing to one index, the unit count to fall as the spacing
-    grows, and a `starts` run to have begun every unit."""
+    stages at one spacing to one index, the pallet count to fall as the spacing
+    grows, and a `starts` run to have begun every pallet."""
     figure = "gzseek-spacing"
     specs = _gzspacing_specs()
     session.sweep(figure, specs, session.cfg.reps(5))
@@ -206,20 +210,20 @@ def run_gzseek_spacing(session: Session) -> str:
         if problem is not None and not session.cfg.dry_run:
             raise RuntimeError(f"{spec.label}: {problem}")
         stage, _, mib = spec.command.removeprefix(shapes.GZSPACING_FAMILY).partition("-")
-        units, windows = int(reported["units"]), int(reported["windows"])
-        if index.setdefault(int(mib), (units, windows)) != (units, windows):
+        pallets, windows = int(reported["units"]), int(reported["windows"])
+        if index.setdefault(int(mib), (pallets, windows)) != (pallets, windows):
             raise RuntimeError(
-                f"{spec.label} built an index of {units} units and {windows} window bytes, "
+                f"{spec.label} built an index of {pallets} pallets and {windows} window bytes, "
                 f"another stage at {mib} MiB one of {index[int(mib)]}: a checkpoint's place "
                 "is the file's alone"
             )
-        if stage == "starts" and int(reported.get("started", -1)) != units:
+        if stage == "starts" and int(reported.get("started", -1)) != pallets:
             raise RuntimeError(
-                f"{spec.label} began {reported.get('started')} of its {units} units"
+                f"{spec.label} began {reported.get('started')} of its {pallets} pallets"
             )
     counts = [index[mib][0] for mib in shapes.GZSPACING_MIB]
     if any(a < b for a, b in zip(counts, counts[1:])):
-        raise RuntimeError(f"unit counts {counts} rise with the spacing {shapes.GZSPACING_MIB} MiB")
+        raise RuntimeError(f"pallet counts {counts} rise with the spacing {shapes.GZSPACING_MIB} MiB")
 
     def got(command: str) -> float:
         return formatting.median(session.get(figure, next(s for s in specs if s.command == command)))
@@ -228,7 +232,7 @@ def run_gzseek_spacing(session: Session) -> str:
     compressed = session.input_size("control_gz", "warm")
     rows = []
     for mib in shapes.GZSPACING_MIB:
-        units, windows = index[mib]
+        pallets, windows = index[mib]
         forward_spec = next(s for s in specs if s.command == f"{shapes.GZSPACING_FAMILY}forward-{mib}")
         values = session.get(figure, forward_spec)
         forward = formatting.median(values)
@@ -236,10 +240,10 @@ def run_gzseek_spacing(session: Session) -> str:
         resumed = got(f"{shapes.GZSPACING_FAMILY}units-{mib}") - forward
         rows.append([
             f"{mib} MiB",
-            str(units),
+            str(pallets),
             f"{formatting._fmt_bytes(windows)} · {windows / compressed:.2%} of the `.gz`",
             f"{formatting.fmt_median_spread(values)} · {forward / floor:.2f}× `zlib-ng`'s serial inflate",
-            f"{begun / units * 1e6:+.1f} µs",
+            f"{begun / pallets * 1e6:+.1f} µs",
             f"**{formatting.fmt_s(resumed)} s** · {formatting.fmt_rate(plaintext, resumed)}",
         ])
     table = formatting.md_table(

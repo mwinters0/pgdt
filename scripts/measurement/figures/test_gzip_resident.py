@@ -26,7 +26,7 @@ from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -
 
 class GzipResident(unittest.TestCase):
     """gzip's resident against its charge: two single members' first passes,
-    one whose chunks reach the speculation limit, and a BGZF file's block
+    one whose chunks reach the speculation limit, and a BGZF file's parcel
     path, each at three worker counts."""
 
     FIGURE = "gzip-resident"
@@ -34,7 +34,7 @@ class GzipResident(unittest.TestCase):
     #: What each leg's run said it billed, read off `scan started` by hand from
     #: trial runs of `pgdt parse` under `GZPASS_BUDGET`'s allowance: the
     #: first-pass legs on 2026-10-29, at the 4 MiB chunk
-    #: (`runs/p15.20/trial-bills.sh`), the BGZF leg's block path on
+    #: (`runs/p15.20/trial-bills.sh`), the BGZF leg's parcel path on
     #: 2026-10-27 (`runs/p15.18/trial-bills.sh`), which that charge does not
     #: move. The mirror is held to these, the bills a run states, as well as
     #: to the source. Every run resolved its row's count, and each first pass
@@ -148,7 +148,7 @@ class GzipResident(unittest.TestCase):
         self.assertEqual(list(jobs), sorted(set(jobs)))
         self.assertTrue(set(jobs) <= set(shapes.PARALLEL_JOBS))
         # The serial path, a count below the pool's depth and one above it:
-        # the block leg's pool is constant on one side and grows on the other.
+        # the parcel leg's pool is constant on one side and grows on the other.
         self.assertEqual(jobs[0], shapes.PARALLEL_BASELINE)
         self.assertLessEqual(jobs[1], memory_model.LIBRARY_POOL_DEPTH)
         self.assertGreater(jobs[-1], memory_model.LIBRARY_POOL_DEPTH)
@@ -297,12 +297,12 @@ class GzipResident(unittest.TestCase):
             with self.subTest(leg=leg, jobs=jobs):
                 billed, pool = gzip_charge.gzip_leg_charge(kinds[leg], jobs, sizes[leg])
                 self.assertEqual(billed, stated)
-                # A first pass retains no block, so it bills no pool; the BGZF
-                # leg's pool is `pool_bytes` over its unit, at every count.
+                # A first pass retains no parcel, so it bills no pool; the BGZF
+                # leg's pool is `pool_bytes` over its pallet, one parcel, at every count.
                 if kinds[leg] == "pass":
                     self.assertEqual(pool, 0)
                 else:
-                    self.assertEqual(pool, memory_model.pool_bytes(gzip_charge.bgzf_unit(), jobs))
+                    self.assertEqual(pool, memory_model.pool_bytes(gzip_charge.bgzf_pallet(), jobs))
 
     def test_a_first_pass_of_one_chunk_bills_the_pass_alone(self):
         # No task can run on a file of one chunk, so none is charged.
@@ -312,11 +312,11 @@ class GzipResident(unittest.TestCase):
         )
         self.assertLess(gzip_charge.gzip_pass_bytes(), gzip_charge.gzip_task_bytes())
 
-    def test_a_bgzf_unit_is_the_fewest_members_reaching_the_spacing(self):
-        unit = gzip_charge.bgzf_unit()
-        self.assertEqual(unit % generate_gzip_input.BGZF_BLOCK, 0)
-        self.assertGreaterEqual(unit, gzip_charge.LIBRARY_GZIP_SPACING)
-        self.assertLess(unit - generate_gzip_input.BGZF_BLOCK, gzip_charge.LIBRARY_GZIP_SPACING)
+    def test_a_bgzf_pallet_is_the_fewest_members_reaching_the_spacing(self):
+        pallet = gzip_charge.bgzf_pallet()
+        self.assertEqual(pallet % generate_gzip_input.BGZF_BLOCK, 0)
+        self.assertGreaterEqual(pallet, gzip_charge.LIBRARY_GZIP_SPACING)
+        self.assertLess(pallet - generate_gzip_input.BGZF_BLOCK, gzip_charge.LIBRARY_GZIP_SPACING)
 
     def test_an_unknown_charge_is_an_error(self):
         with self.assertRaises(ValueError):
@@ -325,12 +325,12 @@ class GzipResident(unittest.TestCase):
     def test_the_bands_are_the_xz_checks_own(self):
         # One set of lines for every source: `charge_model_problem` is
         # `charge_fault` over `.xz`'s bill.
-        unit = 24 << 20
+        parcel = 24 << 20
         for held in (1.0, 400 * config.MIB, 900 * config.MIB, 2000 * config.MIB):
             with self.subTest(held=held):
-                billed, pool, _ = memory_model.charge_model(unit, 4, held)
+                billed, pool, _ = memory_model.charge_model(parcel, 4, held)
                 self.assertEqual(
-                    memory_model.charge_model_problem(unit, 4, held),
+                    memory_model.charge_model_problem(parcel, 4, held),
                     memory_model.charge_fault(billed, pool, 4, held),
                 )
 
@@ -389,7 +389,7 @@ class GzipResident(unittest.TestCase):
         # The first pass says how many workers it ran; the BGZF leg pools.
         self.assertIn("| 24 · 24 ran |", body)
         self.assertIn(
-            formatting._fmt_budget_bytes(memory_model.pool_bytes(gzip_charge.bgzf_unit(), 24)), body
+            formatting._fmt_budget_bytes(memory_model.pool_bytes(gzip_charge.bgzf_pallet(), 24)), body
         )
 
     def test_a_cell_past_the_bound_is_a_finding_and_re_derives_it(self):

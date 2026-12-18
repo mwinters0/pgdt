@@ -467,7 +467,7 @@ class CensoredCells(unittest.TestCase):
             reported[key] = {
                 "resolved_jobs": str(2 + i % 5),
                 # Above `charge_bytes(128 MiB, 1)` — 522.0 MiB — so every
-                # flagless leg of this fixture takes the block path and the fit
+                # flagless leg of this fixture takes the parcel path and the fit
                 # below it has legs to cover. That line carries one reader's
                 # share of the pool's retention list (`parcel_path_afforded`).
                 "resolved_budget": str(memory_model.charge_bytes(128 << 20, 1) + (1 << 20)),
@@ -552,6 +552,7 @@ class CensoredCells(unittest.TestCase):
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
             body = reserve.run_reserve(session)
+        # M404: the rendered "block path" is the parcel path, kept until `reserve`'s next sitting renames it.
         table = body.split("What each mechanism moves")[1].split("What the block path costs")[0]
         return [
             [c.strip() for c in ln.strip("|").split("|")]
@@ -646,11 +647,13 @@ class CensoredCells(unittest.TestCase):
 
     def test_every_published_term_names_the_pool_it_excludes(self):
         # Both terms of every line here are the **remainder** — what a
-        # leg held outside the block pool's retention list, which is subtracted
+        # leg held outside the parcel pool's retention list, which is subtracted
         # before the fit because it is known in advance and bends the line at
         # `POOL_DEPTH`. A reader who takes them for the whole of what a leg held
         # is out by that term: 72 MiB at one reader of 24 MiB blocks, 384 at
-        # 128, and a unit a reader more above four.
+        # 128, and a parcel a reader more above four.
+        # M404: the rendered "× unit" and "block pool" are a parcel and the parcel pool, kept
+        # until `reserve`'s next sitting renames them.
         body, _ = self._render()
         section = body.split("Resident against the reader count")[1].split(
             "What the killed legs still prove"
@@ -816,7 +819,7 @@ class CensoredCells(unittest.TestCase):
         line = next(ln for ln in body.splitlines() if ln.startswith("**What the program itself"))
         self.assertIn("Against the charge", line)
         self.assertIn(
-            formatting._fmt_budget_bytes(memory_model.reader_bytes(shapes.RESERVE_MECHANISM_UNIT)),
+            formatting._fmt_budget_bytes(memory_model.reader_bytes(shapes.RESERVE_MECHANISM_PARCEL)),
             line,
         )
 
@@ -941,19 +944,19 @@ class CensoredCells(unittest.TestCase):
         # The attribution of what the shipped build holds above its charge at
         # the failing block size: one row a diagnostic leg, its own run's bill
         # beside every heap's reading, checked against its shipped leg — and
-        # none of it in the counter's line, which is a fit at another unit.
+        # none of it in the counter's line, which is a fit at another parcel.
         body, session = self._render()
         section = body.split("What the shipped build holds above its charge at")[1]
         rows = [ln for ln in section.splitlines() if ln.startswith("| instrument, 128 MiB")]
         legs = reserve._reserve_diagnostic_specs()
         self.assertEqual(len(rows), len(legs))
-        unit = dict((name, unit) for name, _, unit in shapes.RESERVE_FLAGLESS_INPUTS)[
+        parcel = dict((name, parcel) for name, _, parcel in shapes.RESERVE_FLAGLESS_INPUTS)[
             reserve.RESERVE_DIAGNOSTIC_INPUT
         ]
         for row, spec in zip(rows, legs):
             with self.subTest(leg=spec.label):
                 jobs = int(session.reported[spec.key(self.FIGURE)]["resolved_jobs"])
-                billed = formatting._fmt_budget_bytes(memory_model.charge_bytes(unit, jobs))
+                billed = formatting._fmt_budget_bytes(memory_model.charge_bytes(parcel, jobs))
                 self.assertEqual([c.strip() for c in row.strip("|").split("|")][2], billed)
         checks = [ln for ln in section.splitlines() if ln.startswith("- 128 MiB blocks, `-m ")]
         self.assertEqual(len(checks), len(legs))
@@ -1104,7 +1107,7 @@ class ChargeModelSection(unittest.TestCase):
     #:
     #: **The budget a cell renders under is its own arrangement's charge, not
     #: its container's allowance** (`_seeded_body`), so a cell here takes the
-    #: block path whatever `-m` it carries — which is why `control_xz128` at
+    #: parcel path whatever `-m` it carries — which is why `control_xz128` at
     #: `512m` bills 660 MiB inside 512. The fixture is exercising the renderer's
     #: arithmetic over a reader count; which limits afford which count is
     #: `reserve_axis_problems`' question and is checked there.
@@ -1131,7 +1134,7 @@ class ChargeModelSection(unittest.TestCase):
         chosen band of the criterion without inventing a second fixture."""
         raw = self._raw()
         raw["killed"] = {}
-        units = {name: unit for name, _, unit in shapes.RESERVE_FLAGLESS_INPUTS}
+        parcels = {name: parcel for name, _, parcel in shapes.RESERVE_FLAGLESS_INPUTS}
         for spec in reserve._reserve_flagless_specs():
             jobs, worst = self.SEEDED[(spec.input, spec.memory)]
             worst += (bumps or {}).get((spec.input, spec.memory), 0.0)
@@ -1139,7 +1142,7 @@ class ChargeModelSection(unittest.TestCase):
             raw["rss"][key] = [worst * 1024 - 20, worst * 1024 - 10, worst * 1024]
             raw["reported"][key] = {
                 "resolved_jobs": str(jobs),
-                "resolved_budget": str(memory_model.charge_bytes(units[spec.input], jobs)),
+                "resolved_budget": str(memory_model.charge_bytes(parcels[spec.input], jobs)),
             }
         with tempfile.TemporaryDirectory() as tmp:
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
@@ -1148,9 +1151,9 @@ class ChargeModelSection(unittest.TestCase):
 
     def _unnamed_at(self, cell):
         """What the model leaves unnamed at one seeded cell, in bytes."""
-        units = {name: unit for name, _, unit in shapes.RESERVE_FLAGLESS_INPUTS}
+        parcels = {name: parcel for name, _, parcel in shapes.RESERVE_FLAGLESS_INPUTS}
         jobs, worst = self.SEEDED[cell]
-        return worst * config.MIB - memory_model.charge_bytes(units[cell[0]], jobs)
+        return worst * config.MIB - memory_model.charge_bytes(parcels[cell[0]], jobs)
 
     def _bump_to(self, cell, unnamed):
         """MiB to add to one seeded cell's worst rep so that its unnamed
@@ -1196,7 +1199,7 @@ class ChargeModelSection(unittest.TestCase):
         body = self._seeded_body()
         self.assertIn("The model holds at every cell above", body)
         rows = self._model_rows(body)
-        # Every seeded flagless leg and one row besides, each leg taking the block path at the
+        # Every seeded flagless leg and one row besides, each leg taking the parcel path at the
         # budget its own reported arrangement carries.
         self.assertEqual(len(rows), len(self.SEEDED) + 1)
         pooled = next(r for r in rows if "128 MiB blocks, `-m 512m`" in r)
@@ -1210,7 +1213,7 @@ class ChargeModelSection(unittest.TestCase):
         # larger half. The term never clamps off, so every row of every block
         # size carries it.
         rows = self._model_rows(self._seeded_body())
-        for _name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS:
+        for _name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
             with self.subTest(block_size=label):
                 mine = [r for r in rows if r.startswith(f"| {label}, ")]
                 self.assertTrue(mine, f"{label} has no cell at all")
@@ -1218,7 +1221,7 @@ class ChargeModelSection(unittest.TestCase):
                     readers = int(row.split("|")[2].strip().rstrip("r"))
                     self.assertIn(
                         formatting._fmt_budget_bytes(
-                            (max(memory_model.LIBRARY_POOL_DEPTH, readers) - 1) * unit
+                            (max(memory_model.LIBRARY_POOL_DEPTH, readers) - 1) * parcel
                         ),
                         row,
                     )
@@ -1312,10 +1315,10 @@ class ChargeModelSection(unittest.TestCase):
             jobs, worst = self.SEEDED[(other.input, other.memory)]
             key = other.key(self.FIGURE)
             raw["rss"][key] = [worst * 1024]
-            units = {n: u for n, _, u in shapes.RESERVE_FLAGLESS_INPUTS}
+            parcels = {n: p for n, _, p in shapes.RESERVE_FLAGLESS_INPUTS}
             raw["reported"][key] = {
                 "resolved_jobs": str(jobs),
-                "resolved_budget": str(memory_model.charge_bytes(units[other.input], jobs)),
+                "resolved_budget": str(memory_model.charge_bytes(parcels[other.input], jobs)),
             }
         raw["reported"][spec.key(self.FIGURE)] = {
             "resolved_jobs": "1",
@@ -1363,10 +1366,12 @@ class ChargeModelSection(unittest.TestCase):
         return [ln for ln in section.splitlines() if ln.startswith("| `-m ")]
 
     def test_every_flagless_cell_names_the_path_it_ran(self):
-        # The block path and the streaming fallback hold different
+        # The parcel path and the streaming fallback hold different
         # things, so a column mixing them is two series printed as one — and an
         # unmarked cell cannot be told from a cell nobody checked. Every cell
-        # says which, including the ones that took the block path.
+        # says which, including the ones that took the parcel path.
+        # M404: the cell says "*block path*" for the parcel path, kept until `reserve`'s
+        # next sitting renames it.
         body = self._seeded_body()
         rows = self._flagless_rows(body)
         self.assertEqual(len(rows), len(shapes.RESERVE_LIMITS))
@@ -1378,22 +1383,22 @@ class ChargeModelSection(unittest.TestCase):
                         f"cell names no path: {cell}",
                     )
 
-    def test_a_declined_cell_says_streaming_where_a_block_cell_does_not(self):
+    def test_a_declined_cell_says_streaming_where_a_parcel_cell_does_not(self):
         # The seeded fixture's budgets are what each leg's own reported
-        # arrangement carries, so every cell takes the block path; dropping one
+        # arrangement carries, so every cell takes the parcel path; dropping one
         # leg's budget a byte below the line is the only difference.
         raw = self._raw()
         raw["killed"] = {}
-        units = {n: u for n, _, u in shapes.RESERVE_FLAGLESS_INPUTS}
+        parcels = {n: p for n, _, p in shapes.RESERVE_FLAGLESS_INPUTS}
         target = ("control_xz128", "512m")
         for spec in reserve._reserve_flagless_specs():
             jobs, worst = self.SEEDED[(spec.input, spec.memory)]
             key = spec.key(self.FIGURE)
             raw["rss"][key] = [worst * 1024]
             budget = (
-                memory_model.charge_bytes(units[spec.input], 1) - 1
+                memory_model.charge_bytes(parcels[spec.input], 1) - 1
                 if (spec.input, spec.memory) == target
-                else memory_model.charge_bytes(units[spec.input], jobs)
+                else memory_model.charge_bytes(parcels[spec.input], jobs)
             )
             raw["reported"][key] = {"resolved_jobs": str(jobs), "resolved_budget": str(budget)}
         with tempfile.TemporaryDirectory() as tmp:

@@ -94,6 +94,8 @@ class Placed:
 
     #: The share of the dump they were placed within, in hundredths of a percent.
     budget: int
+    #: How many pallets it holds. M404: the field, and the key `PLACES` records it by, say
+    #: "units", kept until `cache-written`'s next sitting renames them with its `Units` column.
     units: int
     #: The bytes their windows take, as the index counts them.
     stored: int
@@ -231,7 +233,7 @@ def trace_writes(
         raise RuntimeError(f"the index counts {placed.stored} bytes of windows and the cache holds {got.windows}")
     log(
         f"  {dump.name}, {share or 'the default budget'}: a {got.size}-byte cache, {got.windows} of it "
-        f"windows, {got.beside} beside it by {got.saves} saves; {placed.units} units, "
+        f"windows, {got.beside} beside it by {got.saves} saves; {placed.units} pallets, "
         f"{placed.passed_over} places passed over"
     )
     return {
@@ -303,7 +305,7 @@ def run_cache_written(session: Session) -> str:
     to make it, the cache's own file and the journal its saves append to beside
     it apart, read off a trace. Over the zstd one, the same within more than one
     checkpoint budget, and the wall clock of a repeat query over each cache,
-    whose rows lie units apart."""
+    whose rows lie pallets apart."""
     session.sweep(FIGURE, list(QUERIES.values()), session.cfg.reps(6))
     reports = {share: session.reported.get(query.key(FIGURE), {}) for share, query in QUERIES.items()}
     for share, report in reports.items():
@@ -367,6 +369,7 @@ def run_cache_written(session: Session) -> str:
                 formatting.fmt_median_spread(session.get(FIGURE, query)),
             ]
         )
+    # M404: the rendered `Units` column is the pallets, kept until `cache-written`'s next sitting.
     shares = formatting.md_table(
         ["Budget", "Finished cache", "Its windows", "Of the dump", "Units", "Places left out", "Repeat query"],
         shared,

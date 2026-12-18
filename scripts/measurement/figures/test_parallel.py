@@ -100,26 +100,26 @@ class ParallelFigures(unittest.TestCase):
                     self.assertIn(stated, shapes._script(f"{family}{jobs}"))
 
     def test_the_budget_admits_the_widest_row_on_the_coarser_leg(self):
-        # A block-decoding source charges each reader its block, the chunk
+        # A parcel-decoding source charges each reader its parcel, the chunk
         # buffer and the decoder's own retention, and the readers together the
-        # block pool's retention list — `WorkerMemory::at`, which
+        # parcel pool's retention list — `WorkerMemory::at`, which
         # `worker_count` solves the stated bytes against. A budget below that
         # at the widest row clamps the top rows silently, which 1 GiB would.
-        block = 24 * config.MIB
+        parcel = 24 * config.MIB
         # `pgdt_xz_seek::Reader::decode_footprint` on this shape: an 8 MiB LZMA2
         # dictionary, the 1 MiB input chunk, and `liblzma`'s 34,592 B of state.
         decoder = 8 * config.MIB + throughput.CHUNK_DEFAULT + 34_592
         jobs = shapes.PARALLEL_JOBS[-1]
-        want = jobs * (block + throughput.CHUNK_DEFAULT + decoder) + (
+        want = jobs * (parcel + throughput.CHUNK_DEFAULT + decoder) + (
             max(memory_model.LIBRARY_POOL_DEPTH, jobs) - 1
-        ) * block
+        ) * parcel
         self.assertGreaterEqual(shapes.PARALLEL_BUDGET, want)
         self.assertLess(1 << 30, want, "1 GiB would clamp the widest row")
 
     def test_the_container_is_the_budget_plus_a_fixed_headroom(self):
         # `container > budget` holds against a literal `3g` whatever the budget
         # does: raising the budget 1 GiB -> 2 GiB under it halved the headroom
-        # and still passed. Block-pool retention is a function of the budget,
+        # and still passed. Parcel-pool retention is a function of the budget,
         # so the widest `control_xz128` row went from 2110 MiB to 3067 MiB
         # against a 3072 MiB limit. Pin the rule, not the inequality.
         self.assertTrue(shapes.PARALLEL_MEMORY.endswith("g"))
@@ -320,9 +320,9 @@ class SubstreamAnnotation(unittest.TestCase):
 
     def test_no_leg_carries_a_cap_at_this_budget(self):
         # `plan_partitions` charges the held batch's span only where the source
-        # retains by the read chunk, and a block-decoding `CompressedFileSource` retains by
+        # retains by the read chunk, and a parcel-decoding `CompressedFileSource` retains by
         # the partition — so the `.xz` leg is charged what one reader holds,
-        # `34.03 MiB`, plus a 24 MiB unit of the pool's retention list for each
+        # `34.03 MiB`, plus a 24 MiB parcel of the pool's retention list for each
         # reader past four, and affords twenty-nine against the margin ceiling,
         # past the top of the axis. The plain leg recommends nothing, so it is
         # handed `DEFAULT_MEMORY_BUDGET` whatever `--memory` states (`D83`):

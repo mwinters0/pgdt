@@ -1,5 +1,5 @@
 """`zstd-resident`: a zstd or lz4 parse's peak resident set, its first pass at one worker and its
-block path by reader count, and a cold query reading behind a `long` frame's first pass, each
+parcel path by reader count, and a cold query reading behind a `long` frame's first pass, each
 against the charge the budget rule billed it."""
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ FIGURE = "zstd-resident"
 #: The regime every leg reads in: a resident reading is no device's.
 REGIME = "warm-parallel"
 
-#: The `long` frame's input, whose block cells run in their own container
+#: The `long` frame's input, whose parcel cells run in their own container
 #: and whose first pass alone is also read resumed.
 LONG_INPUT = "control_zst_long"
 
@@ -40,13 +40,13 @@ COLD_INPUT = "control_zst_long_tail"
 #: What the table calls the cold query.
 COLD_LABEL = "zstd, level 3 `long`, a table behind, cold query"
 
-#: How many whole units the cold query's table holds at least: one, so its
-#: replay crosses at least one closed unit's end behind the frontier
-#: (`cold_units_problem`), each crossing one `behind_problem` counts.
-COLD_UNITS = 1
+#: How many whole pallets the cold query's table holds at least: one, so its
+#: replay crosses at least one closed pallet's end behind the frontier
+#: (`cold_pallets_problem`), each crossing one `behind_problem` counts.
+COLD_PALLETS = 1
 
-#: How many unit ends the resumed pass's scan crosses behind its frontier at
-#: least: unit 0's, where it restarts at the map's watermark, into unit 1,
+#: How many pallet ends the resumed pass's scan crosses behind its frontier at
+#: least: pallet 0's, where it restarts at the map's watermark, into pallet 1,
 #: closed. **A read behind the frontier stops where the frontier stands**, at
 #: the checkpoint the pass resumed from, so one resumed at checkpoint `k`
 #: crosses `k` − 1 ends and one at checkpoint 1 none: what
@@ -59,7 +59,7 @@ PASS_LEGS = (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED)
 
 #: The counts `pgdt`'s introspection build reports of decodes a first pass
 #: began behind its frontier, of those begun while still holding the one it
-#: left, a third decode its charge leaves out, and of the unit ends a read
+#: left, a third decode its charge leaves out, and of the pallet ends a read
 #: behind its frontier crossed (`pgdt_core::internal::behind_begun`,
 #: `behind_crossed`). **The floor is on the crossings**: the decodes begun
 #: count whatever the scan's restart and a read landing elsewhere begin, so a
@@ -85,12 +85,12 @@ def codec_of(name: str) -> str:
     return "zstd" if frame_of(name).startswith("zstd") else "lz4"
 
 
-def block_cells(name: str) -> tuple[str, tuple[int, ...], str | None]:
-    """Input `name`'s block-path family, its counts, and the container its
+def parcel_cells(name: str) -> tuple[str, tuple[int, ...], str | None]:
+    """Input `name`'s parcel-path family, its counts, and the container its
     cells state (`RunSpec.memory`), `None` being the figure's own."""
     if name == LONG_INPUT:
         return shapes.ZRSS_LONG, shapes.ZRSS_LONG_JOBS, shapes.ZRSS_LONG_MEMORY
-    return shapes.ZRSS_BLOCK, shapes.ZRSS_BLOCK_JOBS, None
+    return shapes.ZRSS_PARCEL, shapes.ZRSS_PARCEL_JOBS, None
 
 
 def cold_spec() -> runspec.RunSpec:
@@ -126,13 +126,15 @@ def resumed_instrument_spec() -> runspec.RunSpec:
 
 def zstd_rss_specs() -> list[runspec.RunSpec]:
     """Every timed leg, file by file: its first pass, the `long` frame's
-    resumed too, then its block path at each count; and the cold query."""
+    resumed too, then its parcel path at each count; and the cold query."""
     specs = []
     for name, label in shapes.ZRSS_FILES:
         specs.append(runspec.RunSpec("pgdt", name, shapes.ZRSS_PASS, REGIME, f"{label}, first pass"))
         if name == LONG_INPUT:
             specs.append(resumed_spec())
-        family, counts, memory = block_cells(name)
+        family, counts, memory = parcel_cells(name)
+        # M404: "block path" in the label is the parcel path, kept until `zstd-resident`'s next
+        # sitting renames it with the leg kind and family (`shapes.ZRSS_PARCEL`).
         specs.extend(
             runspec.RunSpec(
                 "pgdt", name, f"{family}{jobs}", REGIME, f"{label}, block path, {jobs}j", memory=memory
@@ -145,49 +147,49 @@ def zstd_rss_specs() -> list[runspec.RunSpec]:
 
 def jobs_of(spec: runspec.RunSpec) -> int:
     """The count a leg states: one for a first pass, resumed or not, and for
-    the cold query; its family's suffix for a block cell."""
+    the cold query; its family's suffix for a parcel cell."""
     if spec.command in (*PASS_LEGS, shapes.ZRSS_COLD):
         return shapes.SWEEP_JOBS
     return int(spec.command.rpartition("-")[2])
 
 
-def long_units_problem(plaintext: int) -> str | None:
-    """Why the `long` input, of `plaintext` bytes, does not hold a whole unit
-    for every unit its widest cell's pool is billed, or `None`: its whole
-    units, at the spacing its frame's declared window gives, must be at least
-    `ZRSS_LONG_JOBS`' widest count plus `POOL_DEPTH` − 1, so no billed unit
+def long_pallets_problem(plaintext: int) -> str | None:
+    """Why the `long` input, of `plaintext` bytes, does not hold a whole pallet
+    for every parcel its widest cell's pool is billed, or `None`: its whole
+    pallets, at the spacing its frame's declared window gives, must be at least
+    `ZRSS_LONG_JOBS`' widest count plus `POOL_DEPTH` − 1, so no billed parcel
     goes unheld and reads as an over-bill."""
     spacing = frame_charge.frame_terms(frame_of(LONG_INPUT)).spacing
     need = max(shapes.ZRSS_LONG_JOBS) + memory_model.LIBRARY_POOL_DEPTH - 1
     whole = plaintext // spacing
     if whole < need:
         return (
-            f"`{inputs.INPUTS[LONG_INPUT].derives_from}` holds {whole} whole unit(s) of "
+            f"`{inputs.INPUTS[LONG_INPUT].derives_from}` holds {whole} whole pallet(s) of "
             f"{spacing} bytes, where `--jobs {max(shapes.ZRSS_LONG_JOBS)}`'s pool bills {need}: "
-            "move `inputs.ZSTD_LONG_UNITS`"
+            "move `inputs.ZSTD_LONG_PALLETS`"
         )
     return None
 
 
 def cold_crossings(plaintext: int) -> int:
-    """The unit ends the cold query's replay crosses behind the frontier,
-    its table being `control`'s `plaintext` bytes: its whole units at its
-    `long` frame's spacing, the table running from the first unit's preamble
-    to past the last whole unit's end (`runs/p18.7.6-probe/`, two)."""
+    """The pallet ends the cold query's replay crosses behind the frontier,
+    its table being `control`'s `plaintext` bytes: its whole pallets at its
+    `long` frame's spacing, the table running from the first pallet's preamble
+    to past the last whole pallet's end (`runs/p18.7.6-probe/`, two)."""
     return plaintext // frame_charge.frame_terms(frame_of(COLD_INPUT)).spacing
 
 
-def cold_units_problem(plaintext: int) -> str | None:
+def cold_pallets_problem(plaintext: int) -> str | None:
     """Why the cold query's table, `control`'s `plaintext` bytes, does not
-    hold `COLD_UNITS` whole units at its `long` frame's spacing, or `None`:
-    short of them, its replay crosses no closed unit's end behind the
+    hold `COLD_PALLETS` whole pallets at its `long` frame's spacing, or `None`:
+    short of them, its replay crosses no closed pallet's end behind the
     frontier, and `behind_problem` has no crossing to hold it to."""
     spacing = frame_charge.frame_terms(frame_of(COLD_INPUT)).spacing
     whole = cold_crossings(plaintext)
-    if whole < COLD_UNITS:
+    if whole < COLD_PALLETS:
         return (
-            f"`{inputs.INPUTS[COLD_INPUT].derives_from}` holds {whole} whole unit(s) of {spacing} "
-            f"bytes, where the cold query's replay must cross {COLD_UNITS}: state a larger "
+            f"`{inputs.INPUTS[COLD_INPUT].derives_from}` holds {whole} whole pallet(s) of {spacing} "
+            f"bytes, where the cold query's replay must cross {COLD_PALLETS}: state a larger "
             "register size"
         )
     return None
@@ -199,8 +201,8 @@ def cold_problems(spec: runspec.RunSpec, report: Mapping[str, str]) -> list[str]
     mirror's pass at one worker; its replay must resolve one reader billed
     the mirror's charge through that pass still open
     (`frame_charge.frame_cold_query_charge`). **A pass completing inside the
-    settle is refused by the second**: its replay is the block path, billed a
-    unit, or refused below it, the trial's `control_zst_long` shape
+    settle is refused by the second**: its replay is the parcel path, billed a
+    parcel, or refused below it, the trial's `control_zst_long` shape
     (`runs/p18.7.6-probe/trial-control_long3.txt`)."""
     terms = frame_charge.frame_terms(frame_of(spec.input))
     problems = []
@@ -225,9 +227,9 @@ def cold_problems(spec: runspec.RunSpec, report: Mapping[str, str]) -> list[str]
 
 
 def behind_problem(reports: list[Mapping[str, str]], leg: str, need: int, why: str) -> str | None:
-    """Why `leg`'s introspection runs do not show it reading between units
+    """Why `leg`'s introspection runs do not show it reading between pallets
     behind a first pass's frontier inside the pass's charge, or `None`:
-    every report must count at least `need` unit ends crossed there
+    every report must count at least `need` pallet ends crossed there
     (`CROSSED_KEY`), `why` being what it crosses, **and no decode begun while
     the one it left was held** (`HOLDING_KEY`), a third decode beside the
     frontier's and the one behind it, which a pass drops first (`pgdt-io`'s
@@ -247,22 +249,22 @@ def behind_problem(reports: list[Mapping[str, str]], leg: str, need: int, why: s
     crossed = [report[CROSSED_KEY] for report in reports]
     if any(int(count) < need for count in crossed):
         return (
-            f"{leg}'s introspection build counted {', '.join(crossed)} unit end(s) crossed behind "
-            f"its frontier, where {why} {need}: it read between fewer units there than the leg "
+            f"{leg}'s introspection build counted {', '.join(crossed)} pallet end(s) crossed behind "
+            f"its frontier, where {why} {need}: it read between fewer pallets there than the leg "
             "names"
         )
     return None
 
 
 def cold_count_problem(reports: list[Mapping[str, str]], crossings: int) -> str | None:
-    """`behind_problem` for the cold query: the `crossings` unit ends its
+    """`behind_problem` for the cold query: the `crossings` pallet ends its
     table crosses (`cold_crossings`), the third decode's guard being the zero
     count beside them."""
     return behind_problem(reports, "the cold query", crossings, "its table's geometry crosses")
 
 
 def resumed_count_problem(reports: list[Mapping[str, str]]) -> str | None:
-    """`behind_problem` for the resumed pass: unit 0's end, into unit 1
+    """`behind_problem` for the resumed pass: pallet 0's end, into pallet 1
     (`RESUMED_CROSSED`), so the leg reads a decode begun inside the frame
     behind a resumed frontier, the reading `decoder_bytes`' property rests on
     (`pgdt_zstd_seek`'s `frame.rs`)."""
@@ -270,12 +272,12 @@ def resumed_count_problem(reports: list[Mapping[str, str]]) -> str | None:
         reports,
         "the resumed pass",
         RESUMED_CROSSED,
-        "its scan from unit 0 into unit 1 crosses",
+        "its scan from pallet 0 into pallet 1 crosses",
     )
 
 
 def counts_text(reports: list[Mapping[str, str]]) -> str:
-    """What `reports` counted behind the frontier, run by run: the unit ends
+    """What `reports` counted behind the frontier, run by run: the pallet ends
     crossed, with the decodes begun beside them."""
     return ", ".join(f"{report[CROSSED_KEY]} (of {report[BEGUN_KEY]} begun)" for report in reports)
 
@@ -283,7 +285,7 @@ def counts_text(reports: list[Mapping[str, str]]) -> str:
 def long_allowance_problem() -> str | None:
     """Why the `long` cells' allowance cannot hold their widest count, or
     their container their allowance, or `None`: the mirror's charge at
-    `ZRSS_LONG_JOBS`' widest count over a unit at its most must fit the
+    `ZRSS_LONG_JOBS`' widest count over a parcel at its most must fit the
     margin's ceiling (`margin_allowance`) and the cap route, and
     `ZRSS_LONG_MEMORY` must hold the allowance. The container's own ceiling
     is `memory_preflight`'s, a declared `leg_memory`.
@@ -293,9 +295,9 @@ def long_allowance_problem() -> str | None:
     sitting's own bill and `scan arrangement` line are what refuse a count
     that resolved lower (`cell_problems`)."""
     terms = frame_charge.frame_terms(frame_of(LONG_INPUT))
-    unit = terms.spacing + frame_charge.UNIT_PAST_SPACING["zstd"]
+    parcel = terms.spacing + frame_charge.PARCEL_PAST_SPACING["zstd"]
     jobs = max(shapes.ZRSS_LONG_JOBS)
-    charge = frame_charge.frame_block_charge(unit, terms.unit_decode, jobs)
+    charge = frame_charge.frame_parcel_charge(parcel, terms.pallet_decode, jobs)
     allowance = memory_model.stated_allowance(shapes.ZRSS_LONG_BUDGET)
     margin = (
         allowance // 100 * (100 - memory_model.LIBRARY_MEMORY_MARGIN_PERCENT)
@@ -303,7 +305,7 @@ def long_allowance_problem() -> str | None:
     )
     if charge > min(margin, shapes.ZRSS_LONG_BUDGET):
         return (
-            f"`--jobs {jobs}` over a `long` unit is charged {charge} bytes, past the "
+            f"`--jobs {jobs}` over a `long` frame's parcels is charged {charge} bytes, past the "
             f"{min(margin, shapes.ZRSS_LONG_BUDGET)} its allowance of {allowance} leaves: move "
             "`shapes.ZRSS_LONG_BUDGET`"
         )
@@ -324,10 +326,10 @@ def cell_problems(
     A first pass must resolve one worker and bill the mirror's pass, and say
     it opened a serial pass; a resumed one must also say it resumed, and
     at checkpoint `shapes.ZRSS_STOPPED` or later, short of which its scan
-    crosses no unit end behind the frontier (`RESUMED_CROSSED`). A block cell must state its count, open no first
+    crosses no pallet end behind the frontier (`RESUMED_CROSSED`). A parcel cell must state its count, open no first
     pass, check at least one block, run every reader it was billed
-    (`scan arrangement`'s silence), and bill a charge whose unit each count
-    of its file solves to alike (`frame_charge.unit_problem`).
+    (`scan arrangement`'s silence), and bill a charge whose parcel each count
+    of its file solves to alike (`frame_charge.parcel_problem`).
 
     **A count the allowance lowers is refused by the last two, not the
     first**: the CLI's line names the stated count beside the lowered count's
@@ -389,24 +391,24 @@ def cell_problems(
             )
         if "cli_resolved_budget" in report:
             budget = int(report["cli_resolved_budget"])
-            solved.setdefault(spec.input, {})[jobs] = frame_charge.solved_unit(
-                budget, jobs, terms.unit_decode
+            solved.setdefault(spec.input, {})[jobs] = frame_charge.solved_parcel(
+                budget, jobs, terms.pallet_decode
             )
         else:
             problems.append(f"{spec.label}: the run stated no budget")
     for name, by_jobs in solved.items():
-        problem = frame_charge.unit_problem(
+        problem = frame_charge.parcel_problem(
             by_jobs, frame_charge.frame_terms(frame_of(name)).spacing, codec_of(name)
         )
         if problem:
-            problems.append(f"`{name}`'s block path: {problem}")
+            problems.append(f"`{name}`'s parcel path: {problem}")
     return problems
 
 
 def leg_bill(spec: runspec.RunSpec, report: Mapping[str, str]) -> tuple[int, int]:
     """`(billed, pool)` for one checked leg: a first pass's mirrored bill and
     no pool, the cold query's replay's, the larger of its two, and no pool,
-    or a block cell's stated bill and the pool over the unit it solves to."""
+    or a parcel cell's stated bill and the pool over the parcel it solves to."""
     jobs = jobs_of(spec)
     terms = frame_charge.frame_terms(frame_of(spec.input))
     if spec.command == shapes.ZRSS_COLD:
@@ -414,8 +416,8 @@ def leg_bill(spec: runspec.RunSpec, report: Mapping[str, str]) -> tuple[int, int
     if spec.command in PASS_LEGS:
         return frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), 0
     billed = int(report["cli_resolved_budget"])
-    unit = int(frame_charge.solved_unit(billed, jobs, terms.unit_decode))
-    return billed, memory_model.pool_bytes(unit, jobs)
+    parcel = int(frame_charge.solved_parcel(billed, jobs, terms.pallet_decode))
+    return billed, memory_model.pool_bytes(parcel, jobs)
 
 
 def gate_limit(spec: runspec.RunSpec) -> int:
@@ -430,7 +432,7 @@ def run_zstd_resident(session: Session) -> str:
     """Peak resident set of `pgdt parse` over a zstd or lz4 file, each cell's
     worst rep read against the charge the budget rule billed it: each file's
     first pass at one worker, the `long` frame's resumed inside it besides,
-    and its block path, a strict parse over the cache an untimed
+    and its parcel path, a strict parse over the cache an untimed
     metadata-level parse wrote, at each count its file is read at.
 
     **What is under test is `MEMORY_UNPOOLED_BOUND`, read off `.xz` alone**
@@ -451,29 +453,29 @@ def run_zstd_resident(session: Session) -> str:
 
     **The bill is held to the run's own.** A first pass's `scan started`
     states the budget its count spends, the mirror's pass a worker, and a
-    block cell's `resolved the arrangement` its charge, whose one unstated
-    term, the largest unit, every count of one file must solve to alike
-    (`frame_charge.unit_problem`), so a drifted mirror refuses the figure
+    parcel cell's `resolved the arrangement` its charge, whose one unstated
+    term, the largest parcel, every count of one file must solve to alike
+    (`frame_charge.parcel_problem`), so a drifted mirror refuses the figure
     rather than reading a remainder off a stale bill. The `long` input is
-    refused before any leg is read unless it holds a whole unit for every one
-    its widest pool is billed (`long_units_problem`), and a `--jobs 3` that
+    refused before any leg is read unless it holds a whole pallet for every
+    parcel its widest pool is billed (`long_pallets_problem`), and a `--jobs 3` that
     resolves lower refuses it at the sitting (`cell_problems`), as does a
     resumed pass whose started line names a checkpoint before
     `shapes.ZRSS_STOPPED`, a builder stopped before it placed a window. A `--dry-run` writes no such
-    line, so its stand-in reports the mirror's bill over a unit at the
+    line, so its stand-in reports the mirror's bill over a parcel at the
     spacing (`stand_ins.zstd_resident`).
 
-    **The cold query** is the one leg whose read moves between units behind
+    **The cold query** is the one leg whose read moves between pallets behind
     a fresh first pass's frontier, and **the resumed pass** one whose scan
-    crosses from unit 0 into unit 1 there, that unit's decode begun inside
+    crosses from pallet 0 into pallet 1 there, that pallet's decode begun inside
     the frame: an untimed run of each on the introspection build, one rep
     unless the sitting overrides its reps,
-    counts the decodes begun behind the frontier and the unit ends crossed
+    counts the decodes begun behind the frontier and the pallet ends crossed
     there, and the figure refuses where either begins one while holding the
     one it left, a third decode its pass is not charged, or crosses fewer
     ends than its leg names (`behind_problem`): the cold query's table's
     (`cold_crossings`), and `RESUMED_CROSSED`. The cold query's table
-    must hold `COLD_UNITS` whole units (`cold_units_problem`), and its
+    must hold `COLD_PALLETS` whole pallets (`cold_pallets_problem`), and its
     replay's bill is held to one reader through the open pass, so a pass
     completing inside the settle refuses it (`cold_problems`).
 
@@ -484,9 +486,9 @@ def run_zstd_resident(session: Session) -> str:
     plaintext = session.generated_size(inputs.INPUTS[LONG_INPUT].derives_from)
     cold_plaintext = session.generated_size(inputs.INPUTS[COLD_INPUT].derives_from)
     for problem in (
-        long_units_problem(plaintext),
+        long_pallets_problem(plaintext),
         long_allowance_problem(),
-        cold_units_problem(cold_plaintext),
+        cold_pallets_problem(cold_plaintext),
     ):
         if problem:
             raise RuntimeError(f"{FIGURE} cannot read its `long` cells: {problem}")
@@ -571,6 +573,8 @@ def run_zstd_resident(session: Session) -> str:
     resumed_at = next(
         reported[spec]["first_pass_checkpoint"] for spec in specs if spec.command == shapes.ZRSS_RESUMED
     )
+    # M404: the rendered "block cell", "block cache", "unit" and "unit end(s)" below are the
+    # parcel path, its parcels and pallets, kept until `zstd-resident`'s next sitting renames them.
     return (
         table
         + "\n\nEach cell is the leg's peak resident set and its worst rep against the charge "
@@ -612,7 +616,7 @@ def run_zstd_resident(session: Session) -> str:
         + f"\n- {COLD_LABEL}: `{COLD_INPUT}`, "
         f"{formatting._fmt_bytes(session.input_size(COLD_INPUT, REGIME))} compressed"
         + f"\n\nThe `long` frame's plaintext is `{long_name}`, "
-        f"{formatting._fmt_bytes(plaintext)}, at least {inputs.ZSTD_LONG_UNITS} whole units, so "
+        f"{formatting._fmt_bytes(plaintext)}, at least {inputs.ZSTD_LONG_PALLETS} whole units, so "
         "every unit its widest cell's pool is billed is held.\n\n"
         + verdict
         + "\n\n**What each added reader held, against what it was charged**, the secant between "

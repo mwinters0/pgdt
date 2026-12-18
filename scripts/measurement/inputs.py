@@ -158,7 +158,7 @@ INPUTS["control_xz"] = InputSpec(
 #:
 #: **Two block sizes because a resident set at one of them is a number about the
 #: file, not about the library.** A compressed reader's per-worker footprint is
-#: one decoded block, so the same stated budget admits a different number of
+#: one decoded parcel, so the same stated budget admits a different number of
 #: concurrent readers at each size, and a figure taken at one would publish that
 #: file's shape as the library's bound.
 #:
@@ -166,7 +166,7 @@ INPUTS["control_xz"] = InputSpec(
 #: `xz --block-size=128MiB` writes (`CLAUDE.local.md`), so it is a shape a user
 #: reaches with one flag rather than a number chosen to make a point. It is also
 #: a size the library's 64 MiB default budget declines, streaming it, where
-#: every row of `parallel-peak-rss` states a budget that block-decodes it, the
+#: every row of `parallel-peak-rss` states a budget that parcel-decodes it, the
 #: serial one included.
 #:
 #: It derives from `control` exactly as `control_xz` does, so both compressed
@@ -202,12 +202,12 @@ INPUTS["control_gz"] = InputSpec(
     nominal_bytes=1024 * config.MIB,
 )
 
-#: `gzip-resident`'s block-path leg: `control` written as BGZF
+#: `gzip-resident`'s parcel-path leg: `control` written as BGZF
 #: (`generate_gzip_input.py --bgzf`), a member a `BGZF_BLOCK` of plaintext.
 #:
-#: **The gzip file a `parse` block-decodes from its first byte.** A local BGZF
+#: **The gzip file a `parse` parcel-decodes from its first byte.** A local BGZF
 #: file is walked at open, so its index is complete before the scan and every
-#: reader decodes whole units through the block cache, as `control_xz`'s do;
+#: reader decodes whole pallets through the parcel cache, as `control_xz`'s do;
 #: a single member's first `parse` is its first pass instead. A compression of
 #: `control`, so the plaintext is the other legs' exactly.
 INPUTS["control_bgzf"] = InputSpec(
@@ -329,22 +329,22 @@ for _name, _codec, _suffix, _mib in (
         nominal_bytes=_mib * config.MIB,
     )
 
-#: How many whole units of a `long` frame `zstd-resident`'s `long` input holds
-#: at least: its widest cell's readers and `POOL_DEPTH` − 1, so every unit
-#: the pool is billed is held, which `zstd_resident.long_units_problem`
+#: How many whole pallets of a `long` frame `zstd-resident`'s `long` input holds
+#: at least: its widest cell's readers and `POOL_DEPTH` − 1, so every parcel
+#: the pool is billed is held, which `zstd_resident.long_pallets_problem`
 #: asserts of the generated file.
-ZSTD_LONG_UNITS = 6
+ZSTD_LONG_PALLETS = 6
 
-#: A `long` frame's units, `pgdt_zstd_seek::WINDOWS_A_PALLET` of its 128 MiB
+#: A `long` frame's pallets, `pgdt_zstd_seek::WINDOWS_A_PALLET` of its 128 MiB
 #: windows, in MiB: what `control_long`'s length is counted in.
-ZSTD_LONG_UNIT_MIB = 12 * 128
+ZSTD_LONG_PALLET_MIB = 12 * 128
 
-#: `zstd-resident`'s `long` plaintext: `control`'s rows at `ZSTD_LONG_UNITS`
-#: units and a sixth of one past them, so a generator a little short of its
-#: length still holds every whole unit. **Not scaled**: its length is the
-#: unit count the figure's widest cell needs, whatever the register's size,
+#: `zstd-resident`'s `long` plaintext: `control`'s rows at `ZSTD_LONG_PALLETS`
+#: pallets and a sixth of one past them, so a generator a little short of its
+#: length still holds every whole pallet. **Not scaled**: its length is the
+#: pallet count the figure's widest cell needs, whatever the register's size,
 #: and its nominal that length, which a dry run's count reads.
-ZSTD_LONG_MIB = ZSTD_LONG_UNITS * ZSTD_LONG_UNIT_MIB + ZSTD_LONG_UNIT_MIB // 6
+ZSTD_LONG_MIB = ZSTD_LONG_PALLETS * ZSTD_LONG_PALLET_MIB + ZSTD_LONG_PALLET_MIB // 6
 
 INPUTS["control_long"] = InputSpec(
     "control_long",
@@ -356,7 +356,7 @@ INPUTS["control_long"] = InputSpec(
 
 #: `zstd-resident`'s other frames (`generate_frame_input.py`): `control_long`
 #: as the one frame `pg_dump --compress=zstd:long` writes, its 128 MiB window
-#: giving 1.5 GiB units, and `control` as the `lz4` CLI's default frame, 4 MiB
+#: giving 1.5 GiB pallets, and `control` as the `lz4` CLI's default frame, 4 MiB
 #: independent blocks, where a decode's doubling buffers are past a peak's
 #: resolution. Nominals a little over what each packs to: level 3 a quarter
 #: of the text, as `control_zst`'s, and 4 MiB blocks under a half.
@@ -388,12 +388,12 @@ COLD_TRAILING_MIB = 64
 #: settles that table at the file's end, its first pass completing inside the
 #: settle, so its replay reads through the complete index and never behind a
 #: frontier (`runs/p18.7.6-probe/`). **Nor a table behind `control_long`**:
-#: the block cells' input answers to their unit count (`long_units_problem`)
+#: the parcel cells' input answers to their pallet count (`long_pallets_problem`)
 #: and this one to a crossing behind an open frontier, so one file would be
 #: regenerated for either leg's needs, and its six crossings repeat the one
 #: event this reads. A table with rows behind it is every dump's shape; one
-#: ending the file is the corner the trial's block path refused. Two whole
-#: `long` units and a part, so the replay crosses a unit's end twice. Its
+#: ending the file is the corner the trial's parcel path refused. Two whole
+#: `long` pallets and a part, so the replay crosses a pallet's end twice. Its
 #: nominal is `control_zst`'s.
 INPUTS["control_zst_long_tail"] = InputSpec(
     "control_zst_long_tail",

@@ -41,7 +41,7 @@ open with, which a test reads back off each.
 the same frame: its first `COPY` block's table again under another name
 (`TRAILING_TABLE`), holding that block's leading rows to at least `MIB` MiB. A
 cold `pgdt query` of the source's table then settles it with plaintext still
-ahead of the first pass, so its replay reads that table's units behind the
+ahead of the first pass, so its replay reads that table's pallets behind the
 pass's frontier, which no file ending at that table's end gives
 (`zstd-resident`'s cold query).
 

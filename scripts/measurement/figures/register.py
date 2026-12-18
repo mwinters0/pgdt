@@ -212,8 +212,8 @@ GZIP_READ = (
 )
 
 #: The read path a zstd or lz4 `parse` adds to `READ`, the shell aside: each
-#: adapter and its pass, the spacing they size units by, and the crates
-#: beneath them.
+#: adapter and its pass, the spacings they size pallets and parcels by, and
+#: the crates beneath them.
 FRAME_READ = (
     *(
         f"crates/pgdt-io/src/source/compressed/{name}"
@@ -671,7 +671,7 @@ FIGURES: list[declaration.Figure] = [
             ),
         ),
     ),
-    # `pgdt-gzip-seek`'s first pass and resumed unit decodes on each engine it builds
+    # `pgdt-gzip-seek`'s first pass and resumed pallet decodes on each engine it builds
     # over. What can move it is the crate and its example, the engines its
     # manifest pins, the inflate instrument behind the reference rows, and the
     # generators behind the file.
@@ -1060,7 +1060,7 @@ FIGURES: list[declaration.Figure] = [
     ),
     # gzip's resident against its charge, at three worker counts over two
     # single members' first passes, one whose chunks reach the speculation
-    # limit, and a BGZF file's block path. `depends` is
+    # limit, and a BGZF file's parcel path. `depends` is
     # `parallel-peak-rss`'s read path with gzip's in place of xz's, plus the
     # map and the cache, where a per-block cost would read as remainder.
     declaration.Figure(
@@ -1328,10 +1328,10 @@ FIGURES: list[declaration.Figure] = [
         memory=shapes.GZPASS_MEMORY,
     ),
     # zstd's and lz4's resident against its charge: each file's first pass at
-    # one worker, and its block path, a strict parse over its builder's cache,
+    # one worker, and its parcel path, a strict parse over its builder's cache,
     # at each count its file is read at. `depends` is `gzip-resident`'s with
     # zstd's and lz4's read path in gzip's place, plus `backfill-reread`'s
-    # strict check, which the block cells' reads are.
+    # strict check, which the parcel cells' reads are.
     declaration.Figure(
         id="zstd-resident",
         stand_in=stand_ins.zstd_resident,

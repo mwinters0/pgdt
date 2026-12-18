@@ -1,4 +1,4 @@
-"""zstd's and lz4's charge terms: what a frame's decode, its first pass and a block-decoding reader
+"""zstd's and lz4's charge terms: what a frame's decode, its first pass and a parcel-decoding reader
 hold resident, from the decoders' constants, and what a `zstd-resident` leg is billed under them."""
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ ZSTD_WILDCOPY_OVERLENGTH = 32
 
 #: `pgdt_zstd_seek::WINDOWS_A_PALLET`, mirrored: how many declared windows a
 #: pass's spacing is at least (`docs/design/decisions.md`, "D286").
-ZSTD_WINDOWS_A_UNIT = 12
+ZSTD_WINDOWS_A_PALLET = 12
 
 #: The zstd and lz4 passes' `SKIP_SCRATCH` (each `first_pass/pass.rs`),
 #: mirrored: gzip's (`gzip_charge.GZIP_SKIP_SCRATCH`), held equal by a test.
@@ -63,29 +63,29 @@ def zstd_window_bytes(window: int) -> int:
     return window + ZSTD_ENTROPY_MAX
 
 
-def zstd_unit_decode_bytes(window: int) -> int:
-    """What a unit decode of a frame declaring `window` is charged beside its
+def zstd_pallet_decode_bytes(window: int) -> int:
+    """What a pallet decode of a frame declaring `window` is charged beside its
     output: the adapter's `decoder_bytes` (`zstd.rs`), the decode and the
-    window read as it begins — a block-decoding reader's lending footprint."""
+    window read as it begins — a parcel-decoding reader's lending footprint."""
     return zstd_decoder_bytes(window) + zstd_window_bytes(window)
 
 
 def zstd_pass_bytes(window: int) -> int:
     """What a zstd first pass over frames declaring `window` holds: two
-    forward decodes, the frontier and one behind it, each a unit decode and
+    forward decodes, the frontier and one behind it, each a pallet decode and
     the compressed input chunk, and the skip scratch.
 
     `sizing`'s `pass_bytes` over `decode_bytes` (`zstd/first_pass.rs`,
     `zstd/first_pass/pass.rs`), mirrored."""
-    decode = zstd_unit_decode_bytes(window) + gzip_charge.GZIP_INPUT_CHUNK
+    decode = zstd_pallet_decode_bytes(window) + gzip_charge.GZIP_INPUT_CHUNK
     return 2 * decode + FRAME_SKIP_SCRATCH
 
 
 def zstd_spacing(window: int) -> int:
     """The plaintext a pass over frames declaring `window` places a checkpoint
-    at least every: D113's spacing, or `ZSTD_WINDOWS_A_UNIT` windows where
+    at least every: D113's spacing, or `ZSTD_WINDOWS_A_PALLET` windows where
     that is wider (`pgdt_zstd_seek::spacing`)."""
-    return max(gzip_charge.LIBRARY_GZIP_SPACING, ZSTD_WINDOWS_A_UNIT * window)
+    return max(gzip_charge.LIBRARY_GZIP_SPACING, ZSTD_WINDOWS_A_PALLET * window)
 
 
 def zstd_header_window(header: bytes) -> int:
@@ -126,11 +126,11 @@ def lz4_descriptor_bytes(block_max: int) -> int:
 LZ4_DECODER_BYTES_MAX = LZ4_LEGACY_BOUND + 4 + LZ4_LEGACY_BLOCK + LZ4_WINDOW
 
 
-def lz4_unit_decode_bytes(block_max: int) -> int:
-    """What a unit decode of a file whose largest frame has `block_max`-byte
+def lz4_pallet_decode_bytes(block_max: int) -> int:
+    """What a pallet decode of a file whose largest frame has `block_max`-byte
     blocks is charged beside its output: the adapter's `decoder_bytes`
     (`lz4.rs`), the descriptor's and the window read as it begins — a
-    block-decoding reader's lending footprint."""
+    parcel-decoding reader's lending footprint."""
     return lz4_descriptor_bytes(block_max) + LZ4_WINDOW
 
 
@@ -163,10 +163,10 @@ def lz4_header_block_max(header: bytes) -> int:
 class FrameTerms:
     """What a file of one frame shape is charged, read off the header its
     generator holds it to (`generate_frame_input.HEADERS`): its first pass a
-    worker, a unit decode, and the spacing its units are at least."""
+    worker, a pallet decode, and the spacing its pallets are at least."""
 
     pass_bytes: int
-    unit_decode: int
+    pallet_decode: int
     spacing: int
 
 
@@ -180,12 +180,12 @@ def frame_terms(frame: str) -> FrameTerms:
     if frame.startswith("zstd"):
         window = zstd_header_window(header)
         return FrameTerms(
-            zstd_pass_bytes(window), zstd_unit_decode_bytes(window), zstd_spacing(window)
+            zstd_pass_bytes(window), zstd_pallet_decode_bytes(window), zstd_spacing(window)
         )
     if frame.startswith("lz4"):
         return FrameTerms(
             lz4_pass_bytes(),
-            lz4_unit_decode_bytes(lz4_header_block_max(header)),
+            lz4_pallet_decode_bytes(lz4_header_block_max(header)),
             gzip_charge.LIBRARY_GZIP_SPACING,
         )
     raise ValueError(f"no frame named {frame!r}")
@@ -198,7 +198,7 @@ def frame_first_pass_charge(jobs: int, pass_bytes: int) -> int:
     """What the budget rule charges `jobs` workers of a frame's first pass
     holding `pass_bytes`: the pass a worker, a frame's pass being one chunk,
     so no task's larger charge applies (`KD235`). **No pool**: a first pass
-    retains no block.
+    retains no parcel.
 
     `FirstPass::default_worker_memory`, mirrored, over a local file."""
     return jobs * pass_bytes
@@ -220,35 +220,35 @@ def frame_cold_query_charge(pass_bytes: int) -> int:
     return frame_first_pass_charge(1, pass_bytes) + QUERY_SOURCE_SPAN
 
 
-def frame_block_reader_bytes(unit: int, decode: int) -> int:
-    """What one block-decoding reader of a local zstd or lz4 file holds: its
-    `unit`-sized slot, the scan's chunk, and the decode's pulling footprint —
+def frame_parcel_reader_bytes(parcel: int, decode: int) -> int:
+    """What one parcel-decoding reader of a local zstd or lz4 file holds: its
+    `parcel`-sized slot, the scan's chunk, and the decode's pulling footprint —
     the codec's `decode`, its lending footprint, and the input chunk, every
-    registered unit compressing past `INPUT_CHUNK`.
+    registered parcel compressing past `INPUT_CHUNK`.
 
     `ParcelCache::reader_bytes` over `pulling_footprint` (`zstd.rs`,
-    `lz4.rs`), mirrored, as `gzip_charge.gzip_block_reader_bytes` is."""
-    return unit + memory_model.LIBRARY_CHUNK_BYTES + decode + gzip_charge.GZIP_INPUT_CHUNK
+    `lz4.rs`), mirrored, as `gzip_charge.gzip_parcel_reader_bytes` is."""
+    return parcel + memory_model.LIBRARY_CHUNK_BYTES + decode + gzip_charge.GZIP_INPUT_CHUNK
 
 
-def frame_block_charge(unit: int, decode: int, jobs: int) -> int:
-    """What the budget rule charges `jobs` block-decoding readers of a file of
-    `unit`-sized units whose decode is charged `decode`: the per-reader term
+def frame_parcel_charge(parcel: int, decode: int, jobs: int) -> int:
+    """What the budget rule charges `jobs` parcel-decoding readers of a file of
+    `parcel`-sized parcels whose decode is charged `decode`: the per-reader term
     times the count, and the retention list they share (`pool_bytes`)."""
-    return jobs * frame_block_reader_bytes(unit, decode) + memory_model.pool_bytes(unit, jobs)
+    return jobs * frame_parcel_reader_bytes(parcel, decode) + memory_model.pool_bytes(parcel, jobs)
 
 
-def solved_unit(budget: int, jobs: int, decode: int) -> float:
-    """The unit `frame_block_charge` names where it bills `budget` at `jobs`
+def solved_parcel(budget: int, jobs: int, decode: int) -> float:
+    """The parcel `frame_parcel_charge` names where it bills `budget` at `jobs`
     readers of a decode charged `decode`: the bill's one term no constant
-    states, a unit's plaintext being where its checkpoint landed.
+    states, a parcel's plaintext being where its start landed.
 
     **Read off the run rather than predicted**, since a checkpoint lands at
     the first block boundary past each multiple of the spacing and a held RLE
     table can carry it further (`pgdt_zstd_seek`'s `forward.rs`), so no
-    arithmetic over the frame's constants states the largest unit. What holds
-    the mirror is that every count of one file solves to one integral unit,
-    within a few blocks of the spacing (`unit_problem`): a term drifted by `δ`
+    arithmetic over the frame's constants states the largest parcel. What holds
+    the mirror is that every count of one file solves to one integral parcel,
+    within a few blocks of the spacing (`parcel_problem`): a term drifted by `δ`
     moves the solution by `jobs·δ` over `jobs + POOL_DEPTH.max(jobs) − 1`,
     which differs between any two counts the figure reads."""
     shares = jobs + max(memory_model.LIBRARY_POOL_DEPTH, jobs) - 1
@@ -256,36 +256,36 @@ def solved_unit(budget: int, jobs: int, decode: int) -> float:
     return (budget - fixed) / shares
 
 
-#: How far past its spacing a unit may run before `unit_problem` reads its
+#: How far past its spacing a parcel may run before `parcel_problem` reads its
 #: solution as a drifted mirror rather than a checkpoint's landing: sixteen
 #: of zstd's largest blocks, the boundary and held RLE tables a checkpoint
 #: waits for, and four of the lz4 CLI's 4 MiB blocks in lz4's place.
-UNIT_PAST_SPACING = {"zstd": 16 * ZSTD_BLOCK_SIZE_MAX, "lz4": 4 * (4 << 20)}
+PARCEL_PAST_SPACING = {"zstd": 16 * ZSTD_BLOCK_SIZE_MAX, "lz4": 4 * (4 << 20)}
 
 
-def unit_problem(solved: dict[int, float], spacing: int, codec: str) -> str | None:
-    """Why one file's block cells, `solved` the unit each count's bill solves
-    to (`solved_unit`), do not bill one unit of that file, or `None`: every
+def parcel_problem(solved: dict[int, float], spacing: int, codec: str) -> str | None:
+    """Why one file's parcel cells, `solved` the parcel each count's bill solves
+    to (`solved_parcel`), do not bill one parcel of that file, or `None`: every
     solution integral, all equal, and at least `spacing` and at most
-    `UNIT_PAST_SPACING` past it."""
-    units = set(solved.values())
-    if any(u != int(u) for u in units):
+    `PARCEL_PAST_SPACING` past it."""
+    parcels = set(solved.values())
+    if any(u != int(u) for u in parcels):
         return (
-            "a bill solves to a fractional unit ("
+            "a bill solves to a fractional parcel ("
             + ", ".join(f"{u:.2f} at `--jobs {j}`" for j, u in solved.items())
             + "), so the mirror's per-reader terms are not the library's"
         )
-    if len(units) != 1:
+    if len(parcels) != 1:
         return (
-            "the counts' bills solve to different units ("
+            "the counts' bills solve to different parcels ("
             + ", ".join(f"{int(u)} at `--jobs {j}`" for j, u in solved.items())
             + "), so the mirror's per-reader terms are not the library's"
         )
-    unit = int(units.pop())
-    if not spacing <= unit <= spacing + UNIT_PAST_SPACING[codec]:
+    parcel = int(parcels.pop())
+    if not spacing <= parcel <= spacing + PARCEL_PAST_SPACING[codec]:
         return (
-            f"the bills solve to a unit of {unit} bytes, outside the {spacing}-byte spacing and "
-            f"{UNIT_PAST_SPACING[codec]} past it, so either the mirror or the spacing is not the "
+            f"the bills solve to a parcel of {parcel} bytes, outside the {spacing}-byte spacing and "
+            f"{PARCEL_PAST_SPACING[codec]} past it, so either the mirror or the spacing is not the "
             "library's"
         )
     return None

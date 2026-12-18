@@ -148,7 +148,8 @@ GZSEEK_FAMILY = "gzseek-"
 GZSEEK_ENGINES: tuple[str, ...] = ("zlib-rs", "zlib-ng", "zlib")
 
 #: The instrument's `--shape`s: the checkpointing first pass alone, and that
-#: pass followed by every unit decoded alone from its checkpoint.
+#: pass followed by every pallet decoded alone from its checkpoint.
+# M404: the shape "units" here is a pallet's, kept until `gzseek-backend`'s next sitting renames it.
 GZSEEK_STAGES: tuple[str, ...] = ("forward", "units")
 
 #: Every `pgdt-gzip-seek` shape, `GZSEEK_FAMILY`, a stage and an engine.
@@ -159,7 +160,7 @@ GZSEEK_SHAPES: tuple[str, ...] = tuple(
 #: The checkpoint spacing the backend figure reads every engine at. **Not the
 #: spacing that ships**, which `gzseek-spacing` set on the engine this one
 #: picked (`docs/design/decisions.md`, "D113"): one within xz's block sizes,
-#: so each engine's per-unit fixed cost is in its unit rows at a count the
+#: so each engine's per-pallet fixed cost is in its `units` rows at a count the
 #: shipped spacing could give, and the decoder stops at every block's end
 #: whatever the spacing (`crates/pgdt-gzip-seek/src/forward.rs`).
 GZSEEK_SPACING = 32 * config.MIB
@@ -168,18 +169,19 @@ GZSEEK_SPACING = 32 * config.MIB
 #: example on the engine that ships, a shape a stage and a spacing in MiB.
 GZSPACING_FAMILY = "gzspacing-"
 
-#: Its `--shape`s: the first pass alone; that pass and every unit begun and
+#: Its `--shape`s: the first pass alone; that pass and every pallet begun and
 #: brought to its first plaintext byte, whose excess over the first is a
-#: resume's fixed cost times the unit count; and that pass and every unit
+#: resume's fixed cost times the pallet count; and that pass and every pallet
 #: decoded whole.
+# M404: the shape "units" here is a pallet's, kept until `gzseek-spacing`'s next sitting renames it.
 GZSPACING_STAGES: tuple[str, ...] = ("forward", "starts", "units")
 
 #: The candidate spacings, in MiB of plaintext, and the table's row order:
 #: powers of two across xz's block sizes — from the 1 MiB floor of `xz -T`'s
 #: default block (three times the dictionary, at least 1 MiB: `xz(1)`,
 #: `--block-size`) through the 24 and 128 MiB blocks the xz figures read —
-#: since a unit is also the decode unit, the block-cache unit and the
-#: partition grain (`docs/design/decisions.md`, "D113"). The smallest is
+#: since the spacing also sets the pallet a decode begins at, the parcel a
+#: slot holds and the partition grain (`docs/design/decisions.md`, "D113"). The smallest is
 #: where a resume's fixed cost is multiplied most, so it is the row that
 #: resolves it.
 GZSPACING_MIB: tuple[int, ...] = (1, 2, 4, 8, 16, 32, 64, 128)
@@ -228,18 +230,18 @@ GZRSS_FAMILY = "parse-gzrss-jobs-"
 
 #: The `zstd-resident` figure's command families, under the peak-resident
 #: wrapper: `ZRSS_PASS`, a frame's first pass at one worker, what a frame's
-#: `parse` is with no cache; `ZRSS_BLOCK`, `<family><jobs>`, a strict parse
-#: over the cache an untimed metadata-level parse wrote ahead of it, the block path
-#: (`backfill-reread`'s shape), at `ZRSS_BLOCK_JOBS` under `GZPASS_BUDGET`;
+#: `parse` is with no cache; `ZRSS_PARCEL`, `<family><jobs>`, a strict parse
+#: over the cache an untimed metadata-level parse wrote ahead of it, the parcel path
+#: (`backfill-reread`'s shape), at `ZRSS_PARCEL_JOBS` under `GZPASS_BUDGET`;
 #: and `ZRSS_LONG`, the same at `ZRSS_LONG_JOBS` under `ZRSS_LONG_BUDGET`, a
-#: `long` frame's units being 1.5 GiB. Each its own prefix, the last two
+#: `long` frame's pallets being 1.5 GiB. Each its own prefix, the last two
 #: exempted from `SWEEP_JOBS` as `GZRSS_FAMILY` is.
 ZRSS_PASS = "parse-zrss-pass"
 
 #: `zstd-resident`'s resumed pass: `ZRSS_PASS` timed over the cache
 #: `ZRSS_STOPPED` untimed builders of the same `parse` left, each stopped past
 #: the first window it placed itself (`stopped_builder`) and the next resuming
-#: it, so the timed run resumes a first pass inside the frame, a closed unit
+#: it, so the timed run resumes a first pass inside the frame, a closed pallet
 #: at least between the one its scan restarts in and its frontier.
 ZRSS_RESUMED = "parse-zrss-resumed"
 
@@ -253,7 +255,7 @@ ZRSS_STOPPED = 2
 #: table with no cache before it, at `SWEEP_JOBS`, under `GZPASS_BUDGET`, its
 #: plan reading one narrow field (`projection_flags(1)`). The settle stops at
 #: the table's end with a table still ahead, so the replay reads the table's
-#: units behind the pass's frontier, moving between units there as the resumed
+#: pallets behind the pass's frontier, moving between pallets there as the resumed
 #: pass alone does besides.
 #: **One field read**, so its
 #: reader holds a batch's lines against the span it is billed
@@ -261,7 +263,8 @@ ZRSS_STOPPED = 2
 #: every row fits its chunk, so no line is billed past it ("D160").
 ZRSS_COLD = "query-zrss-cold"
 
-ZRSS_BLOCK = "parse-zrss-block-"
+# M404: "block" here is the parcel path, kept until `zstd-resident`'s next sitting renames it.
+ZRSS_PARCEL = "parse-zrss-block-"
 
 ZRSS_LONG = "parse-zrss-long-"
 
@@ -514,11 +517,11 @@ PARALLEL_SCAN_PREBUILT = "dfcli-query-typed-prebuilt"
 #: table's ratios would be over two variables at once.
 #:
 #: **2 GiB, because it must admit the widest row's partitions on the coarsest
-#: input.** A block-decoding `CompressedFileSource` charges each reader its block unit, the
+#: input.** A parcel-decoding `CompressedFileSource` charges each reader its parcel, the
 #: chunk buffer and the decoder's own retention
 #: (`pgdt_xz_seek::Reader::decode_footprint`, 9,471,776 B on this shape's 8 MiB
-#: dictionary), and the readers together the block pool's retention list,
-#: `(POOL_DEPTH.max(workers) − 1)` units (`WorkerMemory`) — so 24 workers over
+#: dictionary), and the readers together the parcel pool's retention list,
+#: `(POOL_DEPTH.max(workers) − 1)` parcels (`WorkerMemory`) — so 24 workers over
 #: 24 MiB blocks want `24 x 34.03 + 23 x 24 MiB` = 1.34 GiB, and 24 over 128 MiB
 #: blocks want 6.1 GiB, past this; the 128 MiB leg
 #: is bound by its own block size and says so, which is the whole point of
@@ -526,7 +529,7 @@ PARALLEL_SCAN_PREBUILT = "dfcli-query-typed-prebuilt"
 #: `worker_count`, and a clamped row is a lower count wearing a higher label.
 #:
 #: **`--jobs 1` states it too**: `Parallelism::workers(1, _)` is `Serial`
-#: carrying the budget, so the baseline row runs one block-decoding reader at
+#: carrying the budget, so the baseline row runs one parcel-decoding reader at
 #: this budget rather than the streaming fallback, and a speedup is a speedup
 #: over that. Each table says so.
 #:
@@ -598,10 +601,10 @@ PARALLEL_HEADROOM = 2 << 30
 #: **Never a literal.** A literal `3g` is this rule against a 1 GiB budget —
 #: budget plus 2 GiB — and nothing recomputes it when the budget moves: raising
 #: the budget to 2 GiB under it halved the headroom instead of moving the
-#: container. The block pool's slot ceiling is
-#: `clamp((budget - chunk_held) / unit, 1, POOL_DEPTH.max(jobs))`, a function of
+#: container. The parcel pool's slot ceiling is
+#: `clamp((budget - chunk_held) / parcel, 1, POOL_DEPTH.max(jobs))`, a function of
 #: the *budget* and the announced count rather than of the readers delivered
-#: (`KD21`), so at `control_xz128`'s 128 MiB unit it went from seven slots to
+#: (`KD21`), so at `control_xz128`'s 128 MiB parcel it went from seven slots to
 #: fifteen: `parallel-peak-rss`'s widest row measured 2110 MiB at 1 GiB and
 #: **3067 MiB at 2 GiB**, five megabytes under a 3072 MiB limit ([`../../docs/status/history/2026-09-10.md`](../../docs/status/history/2026-09-10.md),
 #: "The container was sized off a number that moved"). The 24 MiB leg rose
@@ -619,7 +622,7 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: `gzip-first-pass`, `xz-decode-scaling`) **and
 #: `reserve`**, whose stated legs hold `RESERVE_JOBS` and whose flagless legs
 #: state nothing, **and `long-line-resident`'s** legs at `LONG_LINE_JOBS`,
-#: **and `zstd-resident`'s block cells** at `ZRSS_BLOCK_JOBS` and
+#: **and `zstd-resident`'s parcel cells** at `ZRSS_PARCEL_JOBS` and
 #: `ZRSS_LONG_JOBS`, **and the legs stating none** of `backfill-reread` and
 #: `held-unit-join`, **and the purge-delay pair's**, which run other figures'.
 #:
@@ -650,7 +653,7 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: not because serial is preferred: every published shape outside the declared
 #: exemptions — the `JOBS_AXIS` families, the decode instrument's `decode-`
 #: shapes, the reserve's two stated families at `RESERVE_JOBS` and its flagless
-#: legs, the gzip figures' families, `zstd-resident`'s block families,
+#: legs, the gzip figures' families, `zstd-resident`'s parcel families,
 #: `LONG_LINE_JOBS`'s and the unstated rows
 #: (`_UNSTATED_JOBS`) — states `--jobs 1`, so a re-take at this value reproduces that
 #: apparatus rather than replacing it. Raising it is an apparatus change
@@ -913,26 +916,26 @@ def cache_parse(share: str | None) -> str:
 
 #: `cache-written`'s repeat query: rows far apart in the dump's large table
 #: asked for by `id` over a cache that parse wrote, pruned to a row group
-#: each, so what it costs is decoding the units those groups lie in, each from
+#: each, so what it costs is decoding the pallets those groups lie in, each from
 #: its checkpoint's window.
 REPEAT_QUERY = "query-repeat"
 
 #: It over a cache placed within each share of the dump's bytes the figure reads,
 #: by shape: the default's; the next round share under it,
 #: which a default zstd dump's windows fit with little room; and one they are well past, whose
-#: units are wider.
+#: pallets are wider.
 REPEAT_SHARES: dict[str, str | None] = {
     REPEAT_QUERY: None,
     f"{REPEAT_QUERY}-10": "10%",
     f"{REPEAT_QUERY}-5": "5%",
 }
 
-#: The ids it asks for. **Far apart, and off the round thousands a unit's
+#: The ids it asks for. **Far apart, and off the round thousands a pallet's
 #: start could follow**: eight evenly spaced over the 407,000 rows the
 #: register's 3.00 GiB leaves the table (`generate_split_tables.py`), about
-#: eight units of a default zstd frame between two, so each stays a unit of
-#: its own until units are several times as wide, and the query's cost
-#: follows a unit's width.
+#: eight pallets of a default zstd frame between two, so each stays a pallet of
+#: its own until pallets are several times as wide, and the query's cost
+#: follows a pallet's width.
 REPEAT_IDS: tuple[int, ...] = tuple(25_013 + 50_000 * n for n in range(8))
 
 #: DataFusion's CLI, as the binary the figures time carries it: `pgdt`'s
@@ -1237,7 +1240,7 @@ def long_line_filter(jobs: int, allowance: str | None = ALLOWANCE_SLOT) -> str:
 #: (`docs/design/decisions.md`, "I/O, memory and parallelism").
 #:
 #: **What the axis shows needs all four.** A plain source reads flat across
-#: them, the budget binding almost nothing there; a block-decoding `.xz` rises
+#: them, the budget binding almost nothing there; a parcel-decoding `.xz` rises
 #: with the reader count each budget affords at `RESERVE_JOBS`, since what a
 #: stated budget buys there is readers. One reading could have said neither.
 RESERVE_BUDGETS: tuple[int, ...] = (64 << 20, 128 << 20, 256 << 20, 512 << 20)
@@ -1280,7 +1283,7 @@ RESERVE_ARENAS: tuple[tuple[str, str, str], ...] = (
 #: The two sources each leg is read over, and what the table calls each.
 #:
 #: **Both, because the rule states one reserve for every source.** The budget
-#: binds the pools on a block-decoding `.xz` and barely binds anything on a
+#: binds the pools on a parcel-decoding `.xz` and barely binds anything on a
 #: plain source, so that one number has to be read against the shape where it
 #: is loosest as well as the one where it is tightest.
 RESERVE_INPUTS: tuple[tuple[str, str], ...] = (
@@ -1318,7 +1321,7 @@ RESERVE_FAMILY = "parse-rss-reserve-"
 RESERVE_FLAGLESS = "parse-rss-discover-"
 
 #: The command-shape prefix of the **path step**: the same `parse` at a stated
-#: budget either side of what one block-decoding reader costs, so that block
+#: budget either side of what one parcel-decoding reader costs, so that parcel
 #: decode is afforded on one leg and declined on the other
 #: (`ParcelCache::affordable`).
 #:
@@ -1331,14 +1334,14 @@ RESERVE_STEP_FAMILY = "parse-rss-step-"
 #: The two compressed inputs the flagless axis is read over: the registered
 #: input, what the table calls it, and its block size.
 #:
-#: **Both block sizes, because the charge is a multiple of the unit.** A
-#: unit-shaped error in that charge is multiplied by the reader count, and a
-#: fit taken at one block size cannot tell a term that scales with the unit
-#: from one that does not.
+#: **Both block sizes, because the charge is a multiple of the parcel**, an
+#: `.xz` block being one. A parcel-shaped error in that charge is multiplied by
+#: the reader count, and a fit taken at one block size cannot tell a term that
+#: scales with the parcel from one that does not.
 #:
 #: The block size is declared here rather than read off the file because it is
 #: what `reader_bytes` and `pool_bytes` are functions of, and the renderer
-#: needs it to say which legs took the block path at all — `parse` emits no
+#: needs it to say which legs took the parcel path at all — `parse` emits no
 #: decline note, that being a `PlanNote` on a query's `TableStream`, so
 #: `parcel_path_afforded` over the run's own reported budget is what answers it.
 RESERVE_FLAGLESS_INPUTS: tuple[tuple[str, str, int], ...] = (
@@ -1357,7 +1360,7 @@ RESERVE_FLAGLESS_INPUTS: tuple[tuple[str, str, int], ...] = (
 #:
 #: **512 MiB is the bottom of the range**, where the rule's own worst headroom
 #: is. The 128 MiB leg reads the streaming fallback there — 128 MiB granted
-#: against a 522.03 MiB line — and the 24 MiB leg takes the block path at one
+#: against a 522.03 MiB line — and the 24 MiB leg takes the parcel path at one
 #: reader, which each cell says for itself (`parcel_path_afforded`). A fallback
 #: leg is still a leg the allocation has to hold. 1 GiB and 1.5 GiB put the
 #: middle of the curve in the fit rather than only its worst end; and 2 GiB is
@@ -1367,7 +1370,7 @@ RESERVE_FLAGLESS_INPUTS: tuple[tuple[str, str, int], ...] = (
 #:
 #: **544 MiB and 1088 MiB are there for the side of the charge below
 #: `POOL_DEPTH`**, where the retention list is a constant `(POOL_DEPTH − 1)`
-#: units rather than growing with the count. `544m` resolves two readers of
+#: parcels rather than growing with the count. `544m` resolves two readers of
 #: 24 MiB blocks, a below-depth count no other limit gives that family.
 #: `1088m` resolves one reader of 128 MiB blocks — the count `1g` resolves too,
 #: so it adds a second cell of that arrangement rather than a count — and
@@ -1385,7 +1388,7 @@ RESERVE_FLAGLESS_INPUTS: tuple[tuple[str, str, int], ...] = (
 #: **A leg may be OOM-killed, and that is a reading rather than an apparatus
 #: failure** — see `KILL_TOLERANT`, which is where that licence is granted and
 #: bounded. The rule aims resident at the limit by construction, so every
-#: flagless leg that takes the block path sits close to its own ceiling.
+#: flagless leg that takes the parcel path sits close to its own ceiling.
 RESERVE_LIMITS: tuple[tuple[str, int], ...] = (
     ("512m", 512 << 20),
     ("544m", 544 << 20),
@@ -1398,22 +1401,22 @@ RESERVE_LIMITS: tuple[tuple[str, int], ...] = (
 RESERVE_MECHANISM_INPUT = "control_xz"
 
 #: The block size of the input the mechanism legs run over, read out of
-#: `RESERVE_FLAGLESS_INPUTS` rather than written again, so the unit the step's
-#: budgets are computed from and the unit the flagless table prints cannot
+#: `RESERVE_FLAGLESS_INPUTS` rather than written again, so the parcel the step's
+#: budgets are computed from and the parcel the flagless table prints cannot
 #: disagree.
-RESERVE_MECHANISM_UNIT = next(
-    unit for name, _, unit in RESERVE_FLAGLESS_INPUTS if name == RESERVE_MECHANISM_INPUT
+RESERVE_MECHANISM_PARCEL = next(
+    parcel for name, _, parcel in RESERVE_FLAGLESS_INPUTS if name == RESERVE_MECHANISM_INPUT
 )
 
-#: The path step's two stated budgets: exactly what one block-decoding reader of
+#: The path step's two stated budgets: exactly what one parcel-decoding reader of
 #: that file costs the budget rule, and **one byte less**.
 #:
 #: `parcel_path_afforded` is the comparison, so the pair straddles it and nothing
 #: else differs between the two runs — which is what makes the difference
-#: between them the whole block path against the streaming fallback rather than
+#: between them the whole parcel path against the streaming fallback rather than
 #: a budget change with a path change inside it.
 #:
-#: **It is `charge_bytes(unit, 1)` and not `reader_bytes(unit)`**:
+#: **It is `charge_bytes(parcel, 1)` and not `reader_bytes(parcel)`**:
 #: `ParcelCache::affordable` charges that one reader's share of the retention
 #: list, so a pair straddling the per-reader term alone would run the streaming
 #: decoder on *both* legs and publish their difference as the cost of a path
@@ -1423,8 +1426,8 @@ RESERVE_MECHANISM_UNIT = next(
 #: needs in order to decide whether `--memory` is worth setting, and no
 #: figure states it.
 RESERVE_STEP_BUDGETS: tuple[int, ...] = (
-    memory_model.charge_bytes(RESERVE_MECHANISM_UNIT, 1),
-    memory_model.charge_bytes(RESERVE_MECHANISM_UNIT, 1) - 1,
+    memory_model.charge_bytes(RESERVE_MECHANISM_PARCEL, 1),
+    memory_model.charge_bytes(RESERVE_MECHANISM_PARCEL, 1) - 1,
 )
 
 #: How many distinct reader counts a two-term fit must cover before its
@@ -1727,11 +1730,11 @@ def _script(command: str) -> str:
             f"--source /dump.sql --cache /tmp/x.pgdt {ns} >/dev/null"
         )
     if command.startswith(RESERVE_STEP_FAMILY):
-        # The path step: a stated budget either side of `charge_bytes(unit, 1)`
+        # The path step: a stated budget either side of `charge_bytes(parcel, 1)`
         # — what `ParcelCache::affordable` charges one reader, pool list
         # included, and not `reader_bytes` alone — one byte
         # apart, so the two runs differ by whether `ParcelCache::affordable`
-        # admits a block-decoding reader and by nothing else.
+        # admits a parcel-decoding reader and by nothing else.
         budget = command.removeprefix(RESERVE_STEP_FAMILY)
         if not budget.isdigit() or int(budget) not in RESERVE_STEP_BUDGETS:
             raise ValueError(f"{command!r} names a budget the figure does not carry")
@@ -1799,14 +1802,14 @@ def _script(command: str) -> str:
             f"--table public.perf {j} --memory {memory_model.stated_allowance(GZPASS_BUDGET)} "
             f"{projection_flags(1)} >/dev/null"
         )
-    if command.startswith((ZRSS_BLOCK, ZRSS_LONG)):
-        # `zstd-resident`'s block path: the strict parse over its builder's
+    if command.startswith((ZRSS_PARCEL, ZRSS_LONG)):
+        # `zstd-resident`'s parcel path: the strict parse over its builder's
         # cache at the leg's count, the builder at the apparatus's, both under
         # the family's allowance. A complete index opens the file indexed, so
-        # the strict parse re-reads every block through the block cache.
+        # the strict parse re-reads every block through the parcel cache.
         family, counts, budget = (
-            (ZRSS_BLOCK, ZRSS_BLOCK_JOBS, GZPASS_BUDGET)
-            if command.startswith(ZRSS_BLOCK)
+            (ZRSS_PARCEL, ZRSS_PARCEL_JOBS, GZPASS_BUDGET)
+            if command.startswith(ZRSS_PARCEL)
             else (ZRSS_LONG, ZRSS_LONG_JOBS, ZRSS_LONG_BUDGET)
         )
         jobs = command.removeprefix(family)
@@ -2024,7 +2027,7 @@ def command_shapes() -> tuple[str, ...]:
         ZRSS_PASS,
         ZRSS_RESUMED,
         ZRSS_COLD,
-        *(f"{ZRSS_BLOCK}{n}" for n in ZRSS_BLOCK_JOBS),
+        *(f"{ZRSS_PARCEL}{n}" for n in ZRSS_PARCEL_JOBS),
         *(f"{ZRSS_LONG}{n}" for n in ZRSS_LONG_JOBS),
         *(f"{LONG_RSS_FAMILY}{name}-{n}" for name, _ in LONG_LINE_PASSES for n in LONG_LINE_JOBS),
         *(f"{LONG_FACTOR_FAMILY}{name}" for name in LONG_LINE_PLANNED),
@@ -2291,16 +2294,16 @@ def pinned_count_problems() -> list[str]:
 
     The decode instrument states `--workers`, not `--jobs`, and its counts are
     its own figure's axis; it is exempt for the same reason, by prefix, and so
-    are `gzip-first-pass`'s, `gzip-resident`'s, `zstd-resident`'s block
+    are `gzip-first-pass`'s, `gzip-resident`'s, `zstd-resident`'s parcel
     paths' and `long-line-resident`'s families (`GZPASS_FAMILY`,
-    `GZRSS_FAMILY`, `ZRSS_BLOCK`, `ZRSS_LONG`, `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
+    `GZRSS_FAMILY`, `ZRSS_PARCEL`, `ZRSS_LONG`, `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
     count is the figure's own constant (`RESERVE_JOBS`), and its flagless one,
     which states nothing and is held to that by `flagless_flag_problems`.
     """
     bad = []
     for command in command_shapes():
         if command in (*_NO_WORKERS, *_UNSTATED_JOBS) or command.startswith(
-            ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, ZRSS_BLOCK, ZRSS_LONG, LONG_RSS_FAMILY, RESERVE_FAMILY,
+            ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, ZRSS_PARCEL, ZRSS_LONG, LONG_RSS_FAMILY, RESERVE_FAMILY,
              RESERVE_STEP_FAMILY, *_NO_FLAGS, *JOBS_AXIS)
         ):
             continue
@@ -2317,7 +2320,7 @@ def pinned_count_problems() -> list[str]:
 
 #: The worker counts each leg is read at: the serial path, `POOL_DEPTH`, and
 #: the machine's hardware threads. **Three counts, not two**: the
-#: block leg's pool is a constant below `POOL_DEPTH` and grows a unit a reader
+#: parcel leg's pool is a constant below `POOL_DEPTH` and grows a parcel a reader
 #: above it, so a reading either side of the depth is what separates the two
 #: regimes, and the top count is where a first pass runs the most tasks
 #: ahead, which only a stated `--jobs` reaches, a first pass recommending its
@@ -2332,7 +2335,7 @@ GZIP_RSS_JOBS: tuple[int, ...] = (1, 4, 24)
 #: **Two charges, because a gzip `parse` runs under two.** A single
 #: member's first `parse` is its first pass, charged per worker with no pool
 #: (`gzip_first_pass_charge`); a BGZF file is walked at open, so its first
-#: `parse` block-decodes as an `.xz` file's does (`gzip_block_charge`). Those
+#: `parse` parcel-decodes as an `.xz` file's does (`gzip_parcel_charge`). Those
 #: two are compressions of `control` at `pg_dump`'s level, so neither's
 #: plaintext or zlib differs from the other's.
 #:
@@ -2342,28 +2345,30 @@ GZIP_RSS_JOBS: tuple[int, ...] = (1, 4, 24)
 #: only about do: the one on which an added worker holding more than it was
 #: charged would show (`docs/design/decisions.md`, "D124"). The same zlib, level
 #: and length of plaintext as `control_gz`, packed tighter.
+# M404: "block" in the third leg's label and kind is the parcel path, kept until `gzip-resident`'s next sitting
+# renames them.
 GZIP_RSS_LEGS: tuple[tuple[str, str, str], ...] = (
     ("control_gz", "single member, first pass", "pass"),
     ("repeated_gz", "single member at the limit, first pass", "pass"),
     ("control_bgzf", "BGZF, block path", "block"),
 )
 
-#: `zstd-resident`'s block-path counts over a default-level frame and over the
+#: `zstd-resident`'s parcel-path counts over a default-level frame and over the
 #: lz4 CLI's: the serial path, `POOL_DEPTH` and the guard, either side of the
 #: pool's bend, as `GZIP_RSS_JOBS` reads a BGZF file's. The lz4 file's at the
 #: same counts: its secant from 4 to 24 holds twenty readers' charges, each a
 #: 4 MiB block's stored bytes and plaintext, well past a peak's resolution.
-ZRSS_BLOCK_JOBS: tuple[int, ...] = (1, 4, 24)
+ZRSS_PARCEL_JOBS: tuple[int, ...] = (1, 4, 24)
 
 #: Its counts over a `long` frame: one and three readers, the widest charge's
-#: secant. **Three is the most a `long` unit affords** under the register's
+#: secant. **Three is the most a `long` pallet affords** under the register's
 #: ceiling once the margin lowers a stated count, so a sitting whose
 #: `--jobs 3` resolves lower is refused rather than read.
 ZRSS_LONG_JOBS: tuple[int, ...] = (1, 3)
 
 #: The read-buffer budget the `long` cells state (`stated_allowance`): one
-#: whose margin ceiling holds three readers of a 1.5 GiB unit, the pool's three
-#: units and the margin's unpooled bound, with the cap route's room besides,
+#: whose margin ceiling holds three readers of a 1.5 GiB pallet, the pool's three
+#: pallets and the margin's unpooled bound, with the cap route's room besides,
 #: which `zstd_resident.long_allowance_problem` holds the mirror to.
 ZRSS_LONG_BUDGET = 14 << 30
 
@@ -2374,8 +2379,8 @@ ZRSS_LONG_MEMORY = "15g"
 
 #: `zstd-resident`'s files, in its tables' order: the registered input and
 #: what the table calls it. A default-level zstd frame and the lz4 CLI's are
-#: each read by their first pass and by their block path at
-#: `ZRSS_BLOCK_JOBS`; the `long` frame by its first pass and at
+#: each read by their first pass and by their parcel path at
+#: `ZRSS_PARCEL_JOBS`; the `long` frame by its first pass and at
 #: `ZRSS_LONG_JOBS`.
 ZRSS_FILES: tuple[tuple[str, str], ...] = (
     ("control_zst", "zstd, level 3"),

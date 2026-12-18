@@ -1,5 +1,5 @@
 """The library's memory charge, modelled: what a budget affords and what each reader, pool and
-block is charged, and the bands a reading is judged against when it refutes the model."""
+parcel is charged, and the bands a reading is judged against when it refutes the model."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ LIBRARY_DEFAULT_BUDGET = 64 << 20
 
 #: `pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES`, mirrored — the read chunk a scan settles
 #: at when no `--chunk-size` is stated, and one of the three terms in what a
-#: block-decoding reader holds.
+#: parcel-decoding reader holds.
 #:
 #: Named apart from `CHUNK_DEFAULT`, which is the same number wearing the
 #: chunk-size figure's hat — that one is *the row every other row is a ratio
@@ -59,17 +59,17 @@ XZ_DECODE_FOOTPRINT = 9_471_776
 XZ_DICT_BYTES = 8_388_608
 
 
-def reader_bytes(unit: int) -> int:
-    """What **one** concurrent block-decoding reader of a file with `unit`-sized
-    blocks holds: one block slot — the block it is decoding, which is the block
-    it then retains — the chunk buffer a straddling read is assembled into, and
+def reader_bytes(parcel: int) -> int:
+    """What **one** concurrent parcel-decoding reader of a file with
+    `parcel`-sized parcels holds: one parcel slot — the parcel it is decoding,
+    which is the parcel it then retains — the chunk buffer a straddling read is assembled into, and
     the decoder's own retention.
 
     `ParcelCache::reader_bytes`, mirrored — the per-worker term of the charge
     `ParcelCache::affordable` compares a budget against, and what
     `partition_advice` charges a sub-stream. It is not the whole
     charge: `charge_bytes` adds the retention list the pool shares, which is
-    `POOL_DEPTH - 1` units at one reader and `jobs - 1` above the depth.
+    `POOL_DEPTH - 1` parcels at one reader and `jobs - 1` above the depth.
 
     **It is one number and not two, at the default chunk every leg here runs
     at.** `ParcelCache::reader_bytes` takes its chunk term from
@@ -91,20 +91,20 @@ def reader_bytes(unit: int) -> int:
     stale silently; a mirror checked by hand against the source once is exactly
     as good until one of its terms moves, at which point the figure is already
     stale on the paths its `depends` names. At 24 MiB blocks this is
-    34.03 MiB. *Rejected:* two units a reader — the decode buffer and the
-    retained block are one buffer, and the second unit is already the pool's
+    34.03 MiB. *Rejected:* two parcels a reader — the decode buffer and the
+    retained parcel are one buffer, and the second parcel is already the pool's
     own list (`pool_bytes`).
     """
-    return unit + LIBRARY_CHUNK_BYTES + XZ_DECODE_FOOTPRINT
+    return parcel + LIBRARY_CHUNK_BYTES + XZ_DECODE_FOOTPRINT
 
 #: `pgdt_io`'s `source::pool::POOL_DEPTH`, mirrored: the floor `BufferPool::slots`
 #: clamps a pool's slot count to, whatever worker count was announced to it.
 #:
 #: It lives with the charge rather than with the other library mirrors because
-#: it is the second term of that charge: the block pool is sized
+#: it is the second term of that charge: the parcel pool is sized
 #: `POOL_DEPTH.max(jobs)` and `ParcelCache::slot` drains to one below it before
 #: obtaining the buffer `retain` then pushes back, so the pool holds
-#: `(POOL_DEPTH.max(jobs) - 1) x unit` on top of the one unit each reader has in
+#: `(POOL_DEPTH.max(jobs) - 1) x parcel` on top of the one parcel each reader has in
 #: flight. That is `pool_bytes`, which the library bills as what the pool
 #: holds (`parallelism.rs`, `WorkerMemory`); naming it as a
 #: column of its own is what keeps it out of the residual, where it would read
@@ -159,7 +159,7 @@ def stated_allowance(budget: int) -> int:
 #: two, and both are registered before the sitting.
 #:
 #: Read off the reserve constant's five-build grid under today's charge rather
-#: than fitted: the worst surviving block-path remainder there is 238.6 MiB at
+#: than fitted: the worst surviving parcel-path remainder there is 238.6 MiB at
 #: 24 MiB blocks and 142.0 MiB at 128, and this is the worst rounded up to a
 #: 64 MiB step (`rederived_unpooled_bound`), about 17 MiB above it. The
 #: published `reserve` sitting's worst remainder rounds by the same arithmetic
@@ -174,22 +174,22 @@ LIBRARY_MEMORY_UNPOOLED_BOUND = 256 << 20
 LIBRARY_MEMORY_MARGIN_PERCENT = 20
 
 
-def pool_bytes(unit: int, jobs: int) -> int:
-    """What the block pool retains at `jobs` readers on top of the per-reader
-    term: `(POOL_DEPTH.max(jobs) - 1) x unit`, and never zero.
+def pool_bytes(parcel: int, jobs: int) -> int:
+    """What the parcel pool retains at `jobs` readers on top of the per-reader
+    term: `(POOL_DEPTH.max(jobs) - 1) x parcel`, and never zero.
 
     `WorkerMemory::pool_bytes`, mirrored — the second term of the library's
     charge, stated as what the pool holds rather than as a floor that decays.
     Kept as a column
     of its own rather than folded into `charge_bytes` because it is **unbounded
-    in the block size** where every other term is not: at one reader 72 MiB at
-    koji's 24 MiB blocks, 384 at 128, 1.5 GiB at 512, and growing by a unit a
+    in the parcel size** where every other term is not: at one reader 72 MiB at
+    koji's 24 MiB blocks, 384 at 128, 1.5 GiB at 512, and growing by a parcel a
     reader past `POOL_DEPTH`. A model that hid it inside a flat remainder would
     read as a term nothing accounts for.
 
-    **Billed at every cell.** *Rejected:* `max(0, POOL_DEPTH - jobs) x unit`
-    beside a per-reader term of two units, which clamps off at four readers and
-    bills exactly one unit more than the pool holds at every count — a
+    **Billed at every cell.** *Rejected:* `max(0, POOL_DEPTH - jobs) x parcel`
+    beside a per-reader term of two parcels, which clamps off at four readers and
+    bills exactly one parcel more than the pool holds at every count — a
     one-reader cell reads 130.0 MiB billed against 111.1 held at 24 MiB blocks.
 
     **It has two consumers and they read it for opposite purposes.**
@@ -200,19 +200,19 @@ def pool_bytes(unit: int, jobs: int) -> int:
     `POOL_DEPTH` and per-reader above (`_depooled`). A change to this function moves
     both a charge and a published line.
     """
-    return max(LIBRARY_POOL_DEPTH, jobs, 1) * unit - unit
+    return max(LIBRARY_POOL_DEPTH, jobs, 1) * parcel - parcel
 
 
-def charge_bytes(unit: int, jobs: int) -> int:
-    """What the budget rule charges `jobs` concurrent block-decoding readers of
-    a file with `unit`-sized blocks, in bytes: the per-reader term times the
+def charge_bytes(parcel: int, jobs: int) -> int:
+    """What the budget rule charges `jobs` concurrent parcel-decoding readers of
+    a file with `parcel`-sized parcels, in bytes: the per-reader term times the
     count, plus the retention list those readers share.
 
     `WorkerMemory::at`, mirrored — what `Parallelism::fit` solves a cap against
     and what `pgdt_io`'s `worker_count` solves a budget against, so under discovery
     it is also the budget a run reports for itself.
     """
-    return jobs * reader_bytes(unit) + pool_bytes(unit, jobs)
+    return jobs * reader_bytes(parcel) + pool_bytes(parcel, jobs)
 
 
 def discovered_budget(limit: int) -> int:
@@ -243,13 +243,13 @@ def discovered_budget(limit: int) -> int:
     return max(0, limit - LIBRARY_MEMORY_RESERVE)
 
 
-def parcel_path_afforded(unit: int, budget: int) -> bool:
-    """Whether `budget` admits **one** block-decoding reader of a file with
-    `unit`-sized blocks — so whether a leg ran the block path or the streaming
+def parcel_path_afforded(parcel: int, budget: int) -> bool:
+    """Whether `budget` admits **one** parcel-decoding reader of a file with
+    `parcel`-sized parcels — so whether a leg ran the parcel path or the streaming
     fallback.
 
     `ParcelCache::affordable`, mirrored: `worker_memory(..).at(1) <= budget`,
-    which is `charge_bytes(unit, 1)` — the per-reader charge **plus the
+    which is `charge_bytes(parcel, 1)` — the per-reader charge **plus the
     retention list that one reader leaves standing**, so the line is
     106.03 MiB at 24 MiB blocks and 522.03 at 128 — against 34.03 and 138.03 for
     the per-reader term alone. So `reader_bytes <= budget` is not this
@@ -266,12 +266,13 @@ def parcel_path_afforded(unit: int, budget: int) -> bool:
     library's own arithmetic; deriving it from the `-m` token instead would
     re-implement the reserve rule under test.
     """
-    return budget >= charge_bytes(unit, 1)
+    return budget >= charge_bytes(parcel, 1)
 
 
-def afforded_readers(unit: int, budget: int) -> int:
-    """How many concurrent block-decoding readers of a file with `unit`-sized
-    blocks `budget` affords — the largest `k` with `charge_bytes(unit, k) <=
+def afforded_readers(parcel: int, budget: int) -> int:
+    """How many concurrent parcel-decoding readers of a file with
+    `parcel`-sized parcels `budget` affords — the largest `k` with
+    `charge_bytes(parcel, k) <=
     budget`, and zero where not even one fits.
 
     `Parallelism::fit`, mirrored, with the recommendation **and the margin**
@@ -292,23 +293,23 @@ def afforded_readers(unit: int, budget: int) -> int:
     distinct fits publishes a secant, which is the per-sitting half the static
     check cannot reach.
     """
-    if budget < charge_bytes(unit, 1):
+    if budget < charge_bytes(parcel, 1):
         return 0
     k = 1
-    while charge_bytes(unit, k + 1) <= budget:
+    while charge_bytes(parcel, k + 1) <= budget:
         k += 1
     return k
 
 
-def charge_model(unit: int, jobs: int, held: float) -> tuple[int, int, float]:
+def charge_model(parcel: int, jobs: int, held: float) -> tuple[int, int, float]:
     """One leg's resident set, split into the two terms the model names and the
     one it does not: `(billed, floor, unnamed)`, all in bytes.
 
-    - **billed** is what the budget rule charged — `charge_bytes(unit, jobs)`,
+    - **billed** is what the budget rule charged — `charge_bytes(parcel, jobs)`,
       which under discovery is also the budget the run reports for itself.
-    - **pool** is `pool_bytes`, the part of that bill the block pool's
+    - **pool** is `pool_bytes`, the part of that bill the parcel pool's
       retention list accounts for — inside `billed`, reported beside it because
-      it is the one term unbounded in the block size.
+      it is the one term unbounded in the parcel size.
     - **unnamed** is `held - billed`, which is glibc's arena retention as far
       as any reading here goes (`measurements.md`, "What a scan holds above the
       budget it was given").
@@ -318,8 +319,8 @@ def charge_model(unit: int, jobs: int, held: float) -> tuple[int, int, float]:
     over a sitting's readings after the runs have been spent searching for a
     constant (`.claude/skills/evidence/SKILL.md`, rule 1).
     """
-    billed = charge_bytes(unit, jobs)
-    pool = pool_bytes(unit, jobs)
+    billed = charge_bytes(parcel, jobs)
+    pool = pool_bytes(parcel, jobs)
     return billed, pool, held - billed
 
 #: The three bands `charge_model_problem` reports. Every one of the module's
@@ -438,7 +439,7 @@ def rederived_unpooled_bound(worst_unnamed: float) -> int:
     return max(1, steps) * UNPOOLED_BOUND_STEP
 
 
-def charge_model_problem(unit: int, jobs: int, held: float) -> ChargeFault | None:
+def charge_model_problem(parcel: int, jobs: int, held: float) -> ChargeFault | None:
     """Why this leg refutes the charge model, or `None` where it does not.
 
     **Three fault lines, and none of them is a tolerance somebody picked.**
@@ -468,11 +469,11 @@ def charge_model_problem(unit: int, jobs: int, held: float) -> ChargeFault | Non
     names the band, and a distinction spent before it reaches its only consumer
     is not a distinction.
 
-    Asked only of a leg that took the block path and survived: the streaming
+    Asked only of a leg that took the parcel path and survived: the streaming
     fallback holds none of these terms, and a censored leg's reading is a bound
     rather than a number.
     """
-    billed, pool, _ = charge_model(unit, jobs, held)
+    billed, pool, _ = charge_model(parcel, jobs, held)
     return charge_fault(billed, pool, jobs, held)
 
 
@@ -483,7 +484,7 @@ def charge_fault(billed: int, pool: int, jobs: int, held: float) -> ChargeFault 
 
     The lines are the library's, not a codec's — `MEMORY_RESERVE` and
     `MEMORY_UNPOOLED_BOUND` bound whatever any source's `WorkerMemory` leaves
-    unbilled — so a figure whose charge is not `.xz`'s block path, as
+    unbilled — so a figure whose charge is not `.xz`'s parcel path, as
     `gzip-resident`'s first pass is not, asks this with its own bill."""
     unnamed = held - billed
     if unnamed < 0:

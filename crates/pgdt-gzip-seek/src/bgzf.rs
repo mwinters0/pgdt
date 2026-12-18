@@ -10,7 +10,7 @@
 //! being whole rather than modulo 2³².
 //!
 //! **Members are coalesced into pallets** of at least the spacing, each pallet
-//! beginning at a member start: a 64 KiB pallet would make a caller's block
+//! beginning at a member start: a 64 KiB pallet would make a caller's parcel
 //! cache and partition grain absurd. A pallet of whole members needs no CRC-32
 //! of its own, its members' trailers checking it as it is decoded. A
 //! [`Forward`](crate::Forward) pass over the file places the same checkpoints,

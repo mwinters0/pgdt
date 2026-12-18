@@ -18,7 +18,7 @@ from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -
 
 
 class GzseekBackend(unittest.TestCase):
-    """`pgdt-gzip-seek`'s first pass and resumed unit decodes, an engine a build."""
+    """`pgdt-gzip-seek`'s first pass and resumed pallet decodes, an engine a build."""
 
     CRATE = config.REPO / "crates/pgdt-gzip-seek"
     INSTRUMENT = CRATE / "examples/gz_read.rs"
@@ -221,6 +221,7 @@ class GzseekSpacing(unittest.TestCase):
 
     def test_the_instrument_prints_what_the_table_reads(self):
         source = self.INSTRUMENT.read_text()
+        # M404: `units` is the pallet count, kept until the `gzseek-*` figures' next sitting.
         for key in ("engine", "delivered", "units", "windows", "started"):
             with self.subTest(key=key):
                 self.assertIn(f'"{key}=', source)

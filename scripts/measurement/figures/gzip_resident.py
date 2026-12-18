@@ -246,6 +246,8 @@ def run_gzip_resident(session: Session) -> str:
         )
         for leg, label, _ in shapes.GZIP_RSS_LEGS
     )
+    # M404: the rendered "block path" and "unit" below are the parcel path and its parcels,
+    # kept until `gzip-resident`'s next sitting renames them with its leg labels.
     return (
         table
         + "\n\nEach cell is peak resident set, and the change from that leg's own one-job row. "
@@ -274,8 +276,8 @@ def run_gzip_resident(session: Session) -> str:
         f"({formatting._fmt_budget_bytes(gzip_charge.gzip_task_bytes())}, six speculation limits of it), and its "
         "`Workers` column says how many the pass ran — the frontier and the tasks ahead. "
         "**A BGZF cell is billed as an `.xz` one is**, a reader its "
-        f"{formatting._fmt_budget_bytes(gzip_charge.bgzf_unit())} unit, the scan's chunk and gzip's pulling "
-        f"footprint ({formatting._fmt_budget_bytes(gzip_charge.gzip_block_reader_bytes(gzip_charge.bgzf_unit()))} in all), and "
+        f"{formatting._fmt_budget_bytes(gzip_charge.bgzf_pallet())} unit, the scan's chunk and gzip's pulling "
+        f"footprint ({formatting._fmt_budget_bytes(gzip_charge.gzip_parcel_reader_bytes(gzip_charge.bgzf_pallet()))} in all), and "
         "the readers together the pool's retention list. Each bill is the one the run's own "
         "`scan started` line states:\n\n"
         + model_table

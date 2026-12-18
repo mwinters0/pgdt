@@ -1348,7 +1348,7 @@ from the same code; the shipped heap's own blocks reach no call stack
 ([`../status/deficiencies.md`](../status/deficiencies.md), `KD109`). What it
 reads off directly is the term the counter is structurally blind to: on a `.xz` scan the decoder's allocation
 arrives attributed through `lzma_lz_decoder_init` ← `lzma_raw_decoder` ←
-`PayloadDecoder::new` ← `BlockDecode::start_chunked` ← the compressed source's block decode, at
+`PayloadDecoder::new` ← `BlockDecode::start_chunked` ← the compressed source's parcel decode, at
 **8,388,608 bytes for one decoder** of an 8 MiB-dictionary file — exactly the
 dictionary term `XZ_DECODE_FOOTPRINT` models, and confirmation of the model
 rather than a correction to it.
@@ -3646,7 +3646,7 @@ Per-rep readings (s):
 Apparatus over every run in this table: CPU stall ≤0.41%, I/O stall ≤9.80%, machine ≤10% busy, steal ≤0.00%, busiest core ≥3.72 GHz, ≤70°C.
 
 **`zlib-rs` is the fastest engine at both of `pgdt-gzip-seek`'s costs, resolved.**
-Every rep of its first pass, and of its first pass with every unit, lies below
+Every rep of its first pass, and of its first pass with every pallet, lies below
 every rep of zlib-ng's; stock zlib takes more than twice either's time at
 both. So the backend is zlib-rs ([`decisions.md`](decisions.md), "D112"),
 which is also the one engine of the three needing no C build.
@@ -3655,12 +3655,12 @@ which is also the one engine of the three needing no C build.
 inflate of the same member ([`decisions.md`](decisions.md), "D127"), while
 zlib-ng's own first pass does not. Against
 its own engine's serial inflate row, each first pass takes about 7% longer —
-the stops at every block's end, the windows copied out and each unit's CRC-32,
+the stops at every block's end, the windows copied out and each pallet's CRC-32,
 and the difference between two instruments' builds, the zlib-ng row's being
 `libz-ng-sys`'s native build where the leg's is `libz-sys`'s compatible one.
 Nothing here divides that remainder among them.
 
-**Every unit resumed costs about what the first pass does, on every engine**,
+**Every pallet resumed costs about what the first pass does, on every engine**,
 both being a decode of all the plaintext. What 96 resumes add above that — a
 stream reset, a window primed, a range read each — is not separable here from
 the spread of the two rows the resumed row is the difference of; pricing it is
@@ -3737,24 +3737,24 @@ spreads in every row, of either sign, so the column bounds the cost and does
 not price it. The 1 MiB row, where 3072 resumes multiply it most, sets the
 bound: its difference of medians is 28 ms, and the widest it admits —
 `starts`' slowest rep less `forward`'s fastest — is 0.16 s, about 50 µs a
-unit, 6% of that row's unit decodes and under 0.5% of them from 16 MiB up. The
-large per-unit values at 64 and 128 MiB are differences no wider than their
-rows' spreads divided over 48 and 24 units, the 128 MiB `forward` median being
+pallet, 6% of that row's pallet decodes and under 0.5% of them from 16 MiB up. The
+large per-pallet values at 64 and 128 MiB are differences no wider than their
+rows' spreads divided over 48 and 24 pallets, the 128 MiB `forward` median being
 the lowest in the table.
 
-**Every unit resumed decodes at about the first pass's rate**, 2.64 to 2.87 s.
+**Every pallet resumed decodes at about the first pass's rate**, 2.64 to 2.87 s.
 The 64 and 128 MiB rows sit highest, which is not resolved: their `units`
 reps overlap the 1 MiB row's. Unattributed; a candidate is the instrument's
-output buffer, one unit long and past the last-level cache at the larger
-spacings, a cost a unit-sized block buffer shares with xz, which a profile at
+output buffer, one pallet long and past the last-level cache at the larger
+spacings, a cost a pallet-sized parcel slot shares with xz, which a profile at
 both ends would name.
 
 **The premise holds**: none of `measurement.figures.gzseek.run_gzseek_spacing`'s falsifying
 results appears — the first pass does not move by more than its spread; no
 row resolves a resume's fixed cost, so none shows it varying; and its bound
-times the unit count is small beside the unit decodes even at 1 MiB. Within
+times the pallet count is small beside the pallet decodes even at 1 MiB. Within
 xz's block sizes a spacing costs gzip its windows and its index's
-entries, and what sets the shipped one is what a unit's size shares with xz
+entries, and what sets the shipped one is what a pallet's size shares with xz
 ([`decisions.md`](decisions.md), "D113").
 
 **The reference rows agree with `gzseek-backend`'s**, taken at `39744f33`, to
@@ -4689,7 +4689,7 @@ in the `bound` band. **Each is one rep**: the other two of each cell hold
 119.7 MiB above its cell's median, short of one 128 MiB block. **The excess is
 the shipped build's**: every `system` twin resolved its shipped leg's count and
 budget, those two twins' worst reps leave 150.7 and 149.2 MiB unnamed under the
-same bill, and the worst of the ten twins on the block path, 189.3 MiB, sits
+same bill, and the worst of the ten twins on the parcel path, 189.3 MiB, sits
 under the shipped 256 MiB bound.
 At `-m 1536m` the shipped build's worst rep leaves 12.9% of the allocation,
 under the 20% `MEMORY_MARGIN_PERCENT` holds a resolved count to, where its twin
@@ -4704,21 +4704,21 @@ from two readers up and 8.1 MiB more at one; on 128 MiB blocks it holds more
 wherever more than one reader runs — here at four and five, and on
 `parallel-peak-rss`'s stated counts from two up.
 
-**At 128 MiB blocks the instrument reads the two units `KD34` names, and not
+**At 128 MiB blocks the instrument reads the two parcels `KD34` names, and not
 the worst rep's excess**: at four and five readers Rust's live high-water
 exceeds Rust's share of `Billed` — `Billed` less each reader's decoder
-footprint, which is C's — by 132.1 and 132.0 MiB, about one unit (`KD111`), and
+footprint, which is C's — by 132.1 and 132.0 MiB, about one parcel (`KD111`), and
 peak RSS less the live and glibc high-waters is 157.1 and 157.8 MiB, the
-process's non-heap baseline plus about one unit mimalloc keeps
+process's non-heap baseline plus about one parcel mimalloc keeps
 ([`../status/deficiencies.md`](../status/deficiencies.md), `KD34`). The
 instrument's three reps
 (1131.09–1248.99 and 1466.82–1526.63 MiB) never reach the shipped build's
 worst, which sits 112.2 and 119.7 MiB above its own cell's median, so what that
-rep holds besides the two units, nothing here says.
+rep holds besides the two parcels, nothing here says.
 
 **The per-reader charge agrees with the instrument's slope, and with nothing
 finer than that.** A least-squares line over the seven instrument legs — all on
-24 MiB blocks — reads 26.0 MiB of Rust a reader outside the block pool, which
+24 MiB blocks — reads 26.0 MiB of Rust a reader outside the parcel pool, which
 with the 8.0 MiB `liblzma` dictionary is 34.0 MiB against the 34.0 MiB
 `ParcelCache::reader_bytes` bills; both are printed to a tenth of a MiB, and the
 line misses its one-reader leg by 11 MiB. It is a slope of what the program
@@ -4848,7 +4848,7 @@ Apparatus over every run in this table: CPU stall ≤1.25%, I/O stall ≤5.00%, 
 **`MEMORY_UNPOOLED_BOUND` holds for gzip on every leg, at the shipped 4 MiB
 chunk** ([`decisions.md`](decisions.md), "D121"). That was the hypothesis
 under test, and `measurement.figures.gzip_resident.run_gzip_resident`'s docstring names what would have
-falsified it. No cell's remainder is past the bound. On the block path the
+falsified it. No cell's remainder is past the bound. On the parcel path the
 worst is 131.5 MiB, at `--jobs 24`; on either first pass no cell holds what
 it was charged. The bound needs no re-derivation for gzip
 ([`decisions.md`](decisions.md), "D113").
@@ -4868,18 +4868,18 @@ rows hold about what the limit leg's do, and both stay within the charge.
 
 **The BGZF leg's secant is past a reader's charge, unattributed.** Each
 reader between 4 and 24 held 3.2 MiB more than the 50.2 MiB a reader and its
-pool's unit are charged, so the unnamed remainder grows with the count, to
+pool's parcel are charged, so the unnamed remainder grows with the count, to
 131.5 MiB at twenty-four. Nothing here names those bytes; a heaptrack pair of
-this leg at 24 and 4 jobs would. The block path's charge does not depend on
+this leg at 24 and 4 jobs would. The parcel path's charge does not depend on
 the first pass's chunk.
 
-**The one-job cells peak in a block-path slot after the pass hands over.** A
+**The one-job cells peak in a parcel-path slot after the pass hands over.** A
 heaptrack recording of the one-job leg
 (`runs/p15.18.3/heaptrack-gzrss-jobs-1-control_gz.txt`) puts
-the peak in one 25.27 MB block-path slot (`compressed/file.rs`,
+the peak in one 25.27 MB parcel-path slot (`compressed/file.rs`,
 `read_by_parcels`), decoded after the pass hands over to the indexed source, by
-the read of the DDL spans after the data, in the last unit. The indexed source
-takes the block path only where a reader's charge for its unit fits the budget
+the read of the DDL spans after the data, in the last pallet. The indexed source
+takes the parcel path only where a reader's charge for its parcel fits the budget
 replayed on it (`ParcelCache::affordable`): one reader's is the 102,987,776
 bytes the BGZF leg's one-job bill states, which a first-pass worker's budget,
 114,115,162 bytes, affords. The slot is billed by the same budget, and no cell
@@ -5125,7 +5125,7 @@ that would have made it a `layout` cell. Read the other columns too:
   (`runs/measure-20261210T054219/raw.json`, each run's `cpu_seconds`, by
   median).
 - **The budgets differ at every count**, the lead's build charging each
-  worker a unit; nothing here reads them, every leg's allowance affording
+  worker a parcel; nothing here reads them, every leg's allowance affording
   both.
 - **The apparatus line's I/O stall is the HDD's own reads**: every run past
   20% is an HDD leg, the lz4 ones reading at the device's rate, their wall
@@ -5294,7 +5294,7 @@ Apparatus over every run in this table: CPU stall ≤0.71%, I/O stall ≤9.17%, 
 **`MEMORY_UNPOOLED_BOUND` carries over to zstd and lz4**
 ([`decisions.md`](decisions.md), "D3"), the hypothesis
 `measurement.figures.zstd_resident.run_zstd_resident`'s docstring names: no
-cell's remainder is past it. The largest is 30.4 MiB, the lz4 CLI's block path
+cell's remainder is past it. The largest is 30.4 MiB, the lz4 CLI's parcel path
 at one reader. The bound needs no re-derivation for these decoders. **What
 compresses a window as it is placed is billed no term**
 ([`decisions.md`](decisions.md), "D114"), and every first pass is inside the
@@ -5303,7 +5303,7 @@ bound with it.
 **Every over-bill is a term billed at its most and held in part.** Below, `W`
 is the `long` frame's declared window, 128 MiB. A decode is billed four:
 `decoder_bytes`' three and the window its caller reads
-(`frame_charge.zstd_unit_decode_bytes`). A first pass is billed two decodes,
+(`frame_charge.zstd_pallet_decode_bytes`). A first pass is billed two decodes,
 eight `W`. The process outside its decodes is the default-level first pass
 less its three 2 MiB windows: 42.85 MiB on the shipped build and 24.20 MiB on
 `system`, over the worst reps. Each multiple of `W` below is a worst rep less
@@ -5318,8 +5318,8 @@ that base.
 - **The resumed pass holds 6.99 `W` shipped and 5.97 `W` on `system`**, inside
   the eight it is billed. Its frontier resumes inside the frame holding
   four windows, libzstd's copy of the one it resumed from among them. Its
-  scan, restarted in unit 0 behind the frontier, begins a second decode beside
-  it and crosses into unit 1, whose decode begins inside the frame too. The
+  scan, restarted in pallet 0 behind the frontier, begins a second decode beside
+  it and crosses into pallet 1, whose decode begins inside the frame too. The
   introspection run's Rust heap peaked at 406,117,160 bytes, three windows and
   3.3 MiB, and its process at 978,423,808
   (`runs/measure-20261216T225521/instrument/` and its `raw.json`); the
@@ -5335,32 +5335,32 @@ that base.
   Its process peaked at 990,556,160 bytes: past the base, about three windows
   more, libzstd's.
 - **The shipped build holds one window more than `system`** on the resumed pass
-  and on the cold query, and not on the fresh pass or the `long` block path at
+  and on the cold query, and not on the fresh pass or the `long` parcel path at
   one reader. This is unattributed: nothing here names which allocation it is.
-- **The `long` block path at one reader holds four units and its decode**. The
-  four units are its own and the three the pool retains, 6,144 MiB, and the
+- **The `long` parcel path at one reader holds four pallets and its decode**. The
+  four pallets are its own and the three the pool retains, 6,144 MiB, and the
   decode is 2.96 `W` on either build. The fourth window it is billed is
   unheld, which, less the process outside its decodes, is the over-bill.
 - **At three readers, at least one billed slot is not full at the peak.** The
-  leg is billed six units, three in flight and three retained. It held
-  7,946 MiB above the base, short of six units alone (9,216 MiB). A slot fills
-  as its unit decodes, and the readers' units finish apart. How the remainder
-  splits between units and windows is unattributed; a recording of the leg
+  leg is billed six pallets, three in flight and three retained. It held
+  7,946 MiB above the base, short of six pallets alone (9,216 MiB). A slot fills
+  as its pallet decodes, and the readers' pallets finish apart. How the remainder
+  splits between pallets and windows is unattributed; a recording of the leg
   would name it. Each reader added between one and three held about half a
-  unit.
+  pallet.
 - **At twenty-four readers the decode's terms outrun the base**, at the default
   level and on the lz4 CLI's blocks alike. Each added reader held 0.5 MiB
   (zstd) and 4.1 MiB (lz4) less than it was charged. Both cells are met at four
-  readers. The candidates are the terms billed at their most. A zstd unit
+  readers. The candidates are the terms billed at their most. A zstd pallet
   decode is billed four windows, but once begun it holds libzstd's buffer,
   context and, at a block checkpoint, its copy of the dictionary
   ([`decisions.md`](decisions.md), "D287"). An lz4 decode is billed
   its 4 MiB stored block, which `control` stores in less. This reading names
   neither share.
 
-**The lz4 block path's readers hold within their charge.** Each reader added
+**The lz4 parcel path's readers hold within their charge.** Each reader added
 between four and twenty-four held 54.0 MiB against the 58.1 MiB it was
-charged: its 4 MiB blocks' decode, and the unit its pool grows by.
+charged: its 4 MiB blocks' decode, and the parcel its pool grows by.
 
 ## What a held line holds resident
 
@@ -6772,17 +6772,17 @@ the gzip trace that saved once less wrote 129 bytes less.
 **The default budget leaves nothing out and a tenth would not either**, so the
 two rows hold one cache's windows and their queries are one reading taken
 twice. **At 5% the same query costs 1.9 times the default's**, and
-the units it decodes are the cause: that budget leaves out 54 places, no two
-together, and each of the eight rows lies in a unit two spacings wide where the
-default's is one (`runs/p54.8-units/out.txt`), a unit being decoded whole
+the pallets it decodes are the cause: that budget leaves out 54 places, no two
+together, and each of the eight rows lies in a pallet two spacings wide where the
+default's is one (`runs/p54.8-units/out.txt`), a pallet being decoded whole
 ("D15"), so the plaintext decoded doubles. That is the most this budget costs a
-selective query, 84% of the plaintext lying in such units.
+selective query, 84% of the plaintext lying in such pallets.
 
 **The repeat query is CPU**, user and system summing to within 1% of its wall
 clock at every budget, and little of it is the cache's load, which reads no
 window: by hand, over a like file whose windows its cache held uncompressed, a
 query whose statistics ruled out every row group took 0.018 s
-(`runs/p54.2-trial/query.log`). The rest is the units its rows lie in, decoded,
+(`runs/p54.2-trial/query.log`). The rest is the pallets its rows lie in, decoded,
 each from its window decompressed.
 
 ## Per-block cache saving goes as the block count

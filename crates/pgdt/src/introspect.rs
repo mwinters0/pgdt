@@ -66,7 +66,7 @@
 //!   beside its line per byte of it, or `none` where no plan held anything
 //!   that grows with its line (`docs/design/decisions.md`, "D154"); absent
 //!   where none was planned.
-//! * **`slots_<pool>_*`** — for each kind of buffer pool, chunk or block,
+//! * **`slots_<pool>_*`** — for each kind of buffer pool, chunk or parcel,
 //!   that handed out a buffer: how many were taken granted no wait, how many
 //!   were charged a slot, how many of those waited for one and for how long
 //!   in all, the most waiting and the most charged at once, the most slots

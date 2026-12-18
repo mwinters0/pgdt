@@ -27,11 +27,11 @@ if TYPE_CHECKING:
 #: `warm-parallel` and crossing the mechanism leg with the limits and the
 #: block sizes buys a second cross of the expensive axis for no question
 #: anybody asked. The limit is the smallest on the axis. **At it the 24 MiB
-#: leg resolves one reader on the block path, where the uncapped process
+#: leg resolves one reader on the parcel path, where the uncapped process
 #: already runs two arenas**, so `MALLOC_ARENA_MAX=2` is inert at this cell —
 #: the published leg reads it at −112 KiB — and says nothing about the arenas
 #: more readers open. The path step beside it is the one pair that states a
-#: budget, so that the block path and the streaming fallback are compared
+#: budget, so that the parcel path and the streaming fallback are compared
 #: inside this one allocation.
 RESERVE_MECHANISM_LIMIT = "512m"
 
@@ -55,7 +55,7 @@ INSTRUMENT_TOLERANCE_PCT = 10
 #: **The whole flagless axis at one block size**, so the instrument's
 #: decomposition can be read against the black-box fit leg for leg rather than
 #: at a single cell. One block size, for `RESERVE_MECHANISM_LIMIT`'s reason:
-#: whether a term scales with the unit is the black-box axis's question, and it
+#: whether a term scales with the parcel is the black-box axis's question, and it
 #: already crosses both. The other block size's instrument legs are
 #: `RESERVE_DIAGNOSTIC_LIMITS`, a family of their own that enters no fit.
 RESERVE_INSTRUMENT_LIMITS: tuple[str, ...] = tuple(token for token, _ in shapes.RESERVE_LIMITS)
@@ -70,9 +70,9 @@ RESERVE_INSTRUMENT_LIMITS: tuple[str, ...] = tuple(token for token, _ in shapes.
 #:
 #: **A second family, not more limits on the first.** The counter's own line
 #: (`_fit_or_secant` over `RESERVE_INSTRUMENT_LIMITS`' legs) is a fit at
-#: `RESERVE_MECHANISM_UNIT`, and its pool subtraction and its comparison with
-#: `reader_bytes` are per unit; legs at another block size in that window would
-#: put two units' readers on one line. These are rendered beside the charge
+#: `RESERVE_MECHANISM_PARCEL`, and its pool subtraction and its comparison with
+#: `reader_bytes` are per parcel; legs at another block size in that window would
+#: put two parcels' readers on one line. These are rendered beside the charge
 #: their own run was billed and checked against the shipped leg of the same
 #: input and limit, and enter no fit.
 #:
@@ -102,7 +102,7 @@ def reserve_axis_problems() -> list[str]:
     counts.
 
     **It does not ask whether the pool term is billed anywhere**, because
-    `(POOL_DEPTH.max(jobs) − 1) × unit` is billed at **every** cell and is the
+    `(POOL_DEPTH.max(jobs) − 1) × parcel` is billed at **every** cell and is the
     larger half of the charge above four readers: there is no window for a limit
     to be registered inside and no cell that evades it.
 
@@ -116,7 +116,7 @@ def reserve_axis_problems() -> list[str]:
     `test_the_mirrored_pool_depth_and_constants_are_the_librarys_own`.
 
     **Asked of the registered limits rather than of a sitting**, which is what
-    makes it a `--check` and not a verdict: an axis whose block-path limits
+    makes it a `--check` and not a verdict: an axis whose parcel-path limits
     afford fewer than `RESERVE_FIT_MIN_COUNTS` distinct reader counts can only
     ever publish a secant, and a later axis edit that quietly makes that true
     should fail before a sitting is spent rather than after. It is a
@@ -127,9 +127,9 @@ def reserve_axis_problems() -> list[str]:
     is not where the guarantee comes from.
     """
     bad = []
-    for _name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS:
+    for _name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
         counts = sorted(
-            {memory_model.afforded_readers(unit, memory_model.discovered_budget(limit)) for _, limit in shapes.RESERVE_LIMITS}
+            {memory_model.afforded_readers(parcel, memory_model.discovered_budget(limit)) for _, limit in shapes.RESERVE_LIMITS}
             - {0}
         )
         if len(counts) < shapes.RESERVE_FIT_MIN_COUNTS:
@@ -231,7 +231,7 @@ def _reserve_mechanism_specs() -> list[tuple[str, runspec.RunSpec]]:
     **One leg, where three were registered.** The arena cap is the *same
     flagless arrangement* with one mechanism changed, and it is the only one of
     the three that bears on glibc's dynamic mmap threshold, which retains a
-    block-sized buffer in the arena of every thread that ever decoded one:
+    parcel-sized buffer in the arena of every thread that ever decoded one:
     capping the arenas bounds how many can hold one. At `RESERVE_MECHANISM_LIMIT`
     the uncapped process already runs no more arenas than the cap allows, so the
     leg is inert there (`RESERVE_MECHANISM_LIMIT`). The two allocator legs are
@@ -246,7 +246,7 @@ def _reserve_mechanism_specs() -> list[tuple[str, runspec.RunSpec]]:
     The path step is the other exception and states a budget, because the thing
     under test is a comparison the environment cannot express:
     `ParcelCache::affordable` is read off the budget, so one byte either side of
-    the one-reader charge it compares against (`charge_bytes(unit, 1)`, which is
+    the one-reader charge it compares against (`charge_bytes(parcel, 1)`, which is
     `reader_bytes` plus the pool's retention list) is the only way to change the
     path and nothing else.
     """
@@ -338,7 +338,8 @@ def _reserve_diagnostic_specs() -> list[runspec.RunSpec]:
 
 def _reserve_step_specs() -> list[runspec.RunSpec]:
     """The path step's pair, in table order: the budget that affords one
-    block-decoding reader, then the one a byte below it."""
+    parcel-decoding reader, then the one a byte below it."""
+    # M404: "block decode" in the label is the parcel path's decode, kept until `reserve`'s next sitting renames it.
     return [
         runspec.RunSpec(
             "pgdt",
@@ -348,7 +349,7 @@ def _reserve_step_specs() -> list[runspec.RunSpec]:
             f"`--memory {memory_model.stated_allowance(budget)}`, block decode "
             + (
                 "afforded"
-                if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, budget)
+                if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_PARCEL, budget)
                 else "declined"
             ),
             memory=RESERVE_MECHANISM_LIMIT,
@@ -367,8 +368,8 @@ def _least_squares(points: Sequence[tuple[float, float]]) -> tuple[float, float]
 
     **It is never given a resident set.** The mechanism is
     piecewise linear where this model is straight: the pool holds `workers`
-    blocks in flight plus `max(POOL_DEPTH, workers) − 1` retained
-    (`WorkerMemory::pool_bytes`), so held memory rises by one unit a reader
+    parcels in flight plus `max(POOL_DEPTH, workers) − 1` retained
+    (`WorkerMemory::pool_bytes`), so held memory rises by one parcel a reader
     below `POOL_DEPTH` and by two above it, with a real kink at four readers
     that is in the measured resident and not only in the charge. Every caller
     therefore hands this function a **remainder** — `_depooled` has already
@@ -391,19 +392,19 @@ def _least_squares(points: Sequence[tuple[float, float]]) -> tuple[float, float]
 
 
 def _depooled(
-    points: Sequence[tuple[float, float]], unit: int
+    points: Sequence[tuple[float, float]], parcel: int
 ) -> list[tuple[float, float]]:
-    """`points` — `(readers, MiB)` — with the block pool's retention list taken
+    """`points` — `(readers, MiB)` — with the parcel pool's retention list taken
     off each ordinate, leaving the remainder a line may honestly be fitted to.
 
     **The charge is piecewise linear and a straight line across its kink is a
     biased line**. `pool_bytes` is `(POOL_DEPTH.max(workers) − 1) ×
-    unit`: constant below `POOL_DEPTH` and growing by a unit a reader above it,
-    so what a leg holds rises by one unit a reader at the bottom of the axis and
+    parcel`: constant below `POOL_DEPTH` and growing by a parcel a reader above it,
+    so what a leg holds rises by one parcel a reader at the bottom of the axis and
     by two at the top, and both registered families straddle the bend
     (`RESERVE_LIMITS`). Fitting one line across it puts the bend into the
-    intercept — over the charge's own held-unit values ≈49 MiB of intercept bias
-    at 24 MiB blocks and ≈421 MiB at 128, where the slope reads 1.37 units
+    intercept — over the charge's own held-parcel values ≈49 MiB of intercept bias
+    at 24 MiB blocks and ≈421 MiB at 128, where the slope reads 1.37 parcels
     against a true 2.0.
 
     **Subtracting rather than fitting a second regime is `charge_model`'s
@@ -414,16 +415,16 @@ def _depooled(
     the part the sitting genuinely measures, which is why
     `RESERVE_FIT_MIN_COUNTS` is unchanged: the remainder still has two terms.
 
-    **Only a block-path leg may be handed here.** A leg on the streaming
-    fallback holds no block pool at all, so subtracting a retention list from it
+    **Only a parcel-path leg may be handed here.** A leg on the streaming
+    fallback holds no parcel pool at all, so subtracting a retention list from it
     would invent a negative term; callers drop those legs from the line by name
     (`parcel_path_afforded`), the way the flagless family always has.
     """
-    return [(x, y - memory_model.pool_bytes(unit, int(x)) / config.MIB) for x, y in points]
+    return [(x, y - memory_model.pool_bytes(parcel, int(x)) / config.MIB) for x, y in points]
 
 
 def _fit_or_secant(
-    points: Sequence[tuple[float, float]], unit: int
+    points: Sequence[tuple[float, float]], parcel: int
 ) -> tuple[float | None, float]:
     """`(fixed, per_reader)` where the points cover enough of the axis to
     publish an intercept, and `(None, per_reader)` where they do not.
@@ -447,13 +448,13 @@ def _fit_or_secant(
     de-pooling is a property of the mechanism rather than of one table, and a
     renderer that forgot it would publish an intercept carrying the charge's own
     bend (`_depooled`). So both terms this returns are the remainder's —
-    the cost *outside* the block pool's retention list — and a caller computing
+    the cost *outside* the parcel pool's retention list — and a caller computing
     residuals against them measures its ordinates through `_depooled` too.
 
     Raises below two distinct abscissae, where `_least_squares` does: a secant
     needs two points as much as a fit does.
     """
-    remainder = _depooled(points, unit)
+    remainder = _depooled(points, parcel)
     fixed, slope = _least_squares(remainder)
     if len({x for x, _ in remainder}) < shapes.RESERVE_FIT_MIN_COUNTS:
         return None, slope
@@ -682,7 +683,7 @@ def run_reserve(session: Session) -> str:
     flagless_rows, fits = [], []
     for token, limit in shapes.RESERVE_LIMITS:
         cells = [f"`-m {token}`"]
-        for name, _, unit in shapes.RESERVE_FLAGLESS_INPUTS:
+        for name, _, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
             spec = by_flagless[(name, token)]
             readings = rss(spec)
             killed = session.kills(figure, spec)
@@ -705,7 +706,7 @@ def run_reserve(session: Session) -> str:
             jobs, budget = resolved(spec)
             worst = max(readings) * 1024
             head = (limit - worst) / limit * 100
-            # Whether this leg took the block path at all is the budget
+            # Whether this leg took the parcel path at all is the budget
             # against what one reader of *this file* costs, which is
             # `parcel_path_afforded` — `ParcelCache::affordable` exactly. A
             # declined leg is not on the line the fit is over, and the fit
@@ -713,10 +714,11 @@ def run_reserve(session: Session) -> str:
             #
             # **Every cell names its path, not only the declined ones.** The two
             # arrangements hold different things — the streaming fallback keeps
-            # no block slots at all — so a column mixing them is two series
+            # no parcel slots at all — so a column mixing them is two series
             # printed as one, and an unmarked cell cannot be told from a cell
             # nobody checked.
-            parcel_path = memory_model.parcel_path_afforded(unit, budget)
+            # M404: "*block path*" in the cell is the parcel path, kept until `reserve`'s next sitting renames it.
+            parcel_path = memory_model.parcel_path_afforded(parcel, budget)
             cells.append(
                 f"{formatting.fmt_mib_median_spread(readings)} · {jobs}r, {formatting._fmt_budget_bytes(budget)} · "
                 f"head {head:.1f}%"
@@ -741,7 +743,7 @@ def run_reserve(session: Session) -> str:
             rss(twin)
 
     constraints: list[str] = []
-    for name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS:
+    for name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
         points, declined, censored_legs = [], [], []
         for token, limit in shapes.RESERVE_LIMITS:
             spec = by_flagless[(name, token)]
@@ -758,7 +760,7 @@ def run_reserve(session: Session) -> str:
                 )
                 continue
             jobs, budget = resolved(spec)
-            if not memory_model.parcel_path_afforded(unit, budget):
+            if not memory_model.parcel_path_afforded(parcel, budget):
                 declined.append(token)
                 continue
             points.append((token, jobs, readings))
@@ -773,6 +775,7 @@ def run_reserve(session: Session) -> str:
         # names what left — declined, censored — and a reader who has only
         # those has to subtract them from a tuple they cannot see.
         window = ", ".join(f"`{t}` at {j}r" for t, j, _ in points) or "no leg at all"
+        # M404: "the block path" in a fit's line is the parcel path, kept until `reserve`'s next sitting renames it.
         declined_tail = (
             f". `{'`, `'.join(declined)}` declined the block path and is not in the line"
             if declined
@@ -796,19 +799,19 @@ def run_reserve(session: Session) -> str:
             )
             continue
         # Every line here is over the **remainder**: `_fit_or_secant` takes the
-        # block pool's retention list off each ordinate first, that term being
+        # parcel pool's retention list off each ordinate first, that term being
         # known before the sitting and the reason a single straight line across
         # the axis reads its intercept ≈49 MiB high at 24 MiB blocks and
-        # ≈421 MiB high at 128 (`_depooled`). Only block-path legs reach
+        # ≈421 MiB high at 128 (`_depooled`). Only parcel-path legs reach
         # here, which is what makes the subtraction well defined.
         fixed, per_reader = _fit_or_secant(
-            [(j, formatting.median(r) / 1024) for _, j, r in points], unit
+            [(j, formatting.median(r) / 1024) for _, j, r in points], parcel
         )
         # The band is the same line taken over the per-rep extremes rather than
         # the medians: a term's spread is what the reps permit it to be, and a
         # single residual says nothing about which of the two terms moved.
         band = [
-            _fit_or_secant([(j, pick(r) / 1024) for _, j, r in points], unit)
+            _fit_or_secant([(j, pick(r) / 1024) for _, j, r in points], parcel)
             for pick in (min, max)
         ]
         if fixed is None:
@@ -836,7 +839,7 @@ def run_reserve(session: Session) -> str:
         # quantity nobody fitted.
         residual = max(
             abs(y - (fixed + per_reader * j))
-            for (j, y) in _depooled([(j, formatting.median(r) / 1024) for _, j, r in points], unit)
+            for (j, y) in _depooled([(j, formatting.median(r) / 1024) for _, j, r in points], parcel)
         )
         fits.append(
             f"- **{label}**: outside the pool — fixed **{fixed:,.0f} MiB** "
@@ -871,7 +874,7 @@ def run_reserve(session: Session) -> str:
     # the model and says why, and a cell between the bound and the reserve is a
     # finding that re-derives the bound from the sitting's own remainders.
     model_rows, model_faults, model_unnamed = [], [], []
-    for name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS:
+    for name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
         for token, _limit in shapes.RESERVE_LIMITS:
             spec = by_flagless[(name, token)]
             readings = session.get_rss(figure, spec)
@@ -884,11 +887,11 @@ def run_reserve(session: Session) -> str:
             # A declined leg ran the streaming fallback, which holds none of
             # these terms. Excluded by what the leg *did*, read off its own
             # reported budget, rather than by which token it carries.
-            if not memory_model.parcel_path_afforded(unit, budget):
+            if not memory_model.parcel_path_afforded(parcel, budget):
                 continue
             held = max(readings) * 1024
-            billed, floor, unnamed = memory_model.charge_model(unit, jobs, held)
-            fault = memory_model.charge_model_problem(unit, jobs, held)
+            billed, floor, unnamed = memory_model.charge_model(parcel, jobs, held)
+            fault = memory_model.charge_model_problem(parcel, jobs, held)
             model_unnamed.append(unnamed)
             if fault:
                 model_faults.append((fault, f"- **{label}** at `-m {token}`: {fault.text}"))
@@ -917,6 +920,7 @@ def run_reserve(session: Session) -> str:
         ],
         model_rows,
     )
+    # M404: "the block path" in `nowhere` is the parcel path, kept until `reserve`'s next sitting renames it.
     model_verdict = memory_model.charge_verdict(
         model_faults,
         model_unnamed,
@@ -1089,9 +1093,9 @@ def run_reserve(session: Session) -> str:
     # -- the diagnostic legs (`RESERVE_DIAGNOSTIC_LIMITS`) --------------------
     # Each beside the charge its own run was billed, so the excess a heap
     # carries is read off the row; in no fit and no account.
-    diagnostic_label, diagnostic_unit = next(
-        (label, unit)
-        for name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS
+    diagnostic_label, diagnostic_parcel = next(
+        (label, parcel)
+        for name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS
         if name == RESERVE_DIAGNOSTIC_INPUT
     )
     diagnostic_rows, diagnostic_checks = [], []
@@ -1108,7 +1112,7 @@ def run_reserve(session: Session) -> str:
             [
                 spec.label,
                 f"{got[0]}r" if got else "—",
-                formatting._fmt_budget_bytes(memory_model.charge_bytes(diagnostic_unit, got[0])) if got else "—",
+                formatting._fmt_budget_bytes(memory_model.charge_bytes(diagnostic_parcel, got[0])) if got else "—",
                 formatting.fmt_mib_median_spread(readings)
                 + (f" · **{killed} rep(s) OOM-killed**" if killed else ""),
                 *heap_cells(spec),
@@ -1135,6 +1139,7 @@ def run_reserve(session: Session) -> str:
         ],
         diagnostic_rows,
     )
+    # M404: "block slot" here is the parcel slot, kept until `reserve`'s next sitting renames it.
     diagnostic_text = (
         (
             f"\n\n**What the shipped build holds above its charge at {diagnostic_label}**, "
@@ -1203,7 +1208,7 @@ def run_reserve(session: Session) -> str:
 
     # The program's own two terms, read off the counter rather than off a
     # difference of resident sets: `live_peak = fixed + readers x per_reader`,
-    # **outside the block pool's retention list**, which `_fit_or_secant` takes
+    # **outside the parcel pool's retention list**, which `_fit_or_secant` takes
     # off first — the counter sees those buffers like any other Rust allocation,
     # so the charge's kink at `POOL_DEPTH` is in this series exactly as it is in
     # the resident one (`_depooled`). Evaluated inside its own window, at
@@ -1217,18 +1222,20 @@ def run_reserve(session: Session) -> str:
     # `account_points` drops every killed leg and a kill takes the high-memory
     # end, so two kills leave two counts.
     #
-    # **A leg that declined the block path is dropped from the line by name**,
-    # as the flagless family drops one: it holds no block pool, so there is no
+    # **A leg that declined the parcel path is dropped from the line by name**,
+    # as the flagless family drops one: it holds no parcel pool, so there is no
     # retention list to subtract and it is not on the same mechanism's line. No
     # registered limit declines at this block size today, which is what makes
     # this a guard rather than a filter.
+    # M404: "the block pool" and "block-path legs" in `live_line` are the parcel pool and
+    # the parcel path's legs, kept until `reserve`'s next sitting renames it.
     line_points = [
-        pt for pt in account_points if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, pt[5])
+        pt for pt in account_points if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_PARCEL, pt[5])
     ]
     live_counts = {r for r, *_ in line_points}
     if len(live_counts) >= 2:
         live_fixed, live_per_reader = _fit_or_secant(
-            [(r, p / config.MIB) for r, p, _, _, _, _ in line_points], shapes.RESERVE_MECHANISM_UNIT
+            [(r, p / config.MIB) for r, p, _, _, _, _ in line_points], shapes.RESERVE_MECHANISM_PARCEL
         )
         if live_fixed is None:
             # Named legs, not bare counts: the secant is a difference between
@@ -1253,7 +1260,7 @@ def run_reserve(session: Session) -> str:
             # **remainder** at that leg rather than against its raw high-water,
             # because the remainder is what was fitted.
             held_smallest = _depooled(
-                [(smallest[0], smallest[1] / config.MIB)], shapes.RESERVE_MECHANISM_UNIT
+                [(smallest[0], smallest[1] / config.MIB)], shapes.RESERVE_MECHANISM_PARCEL
             )[0][1]
             live_line = (
                 f"**What the program itself held outside the block pool**, least squares over "
@@ -1278,10 +1285,10 @@ def run_reserve(session: Session) -> str:
         # remainder's.** `reader_bytes` is the per-worker term *without* the
         # pool's retention list — that list is `charge_bytes`' second term —
         # so a slope still carrying the list would be compared against a bill
-        # that does not, which is a unit a reader of disagreement above
+        # that does not, which is a parcel a reader of disagreement above
         # `POOL_DEPTH` (`_depooled`).
         measured_reader = live_per_reader * config.MIB + memory_model.XZ_DICT_BYTES
-        billed = memory_model.reader_bytes(shapes.RESERVE_MECHANISM_UNIT)
+        billed = memory_model.reader_bytes(shapes.RESERVE_MECHANISM_PARCEL)
         live_line += (
             f" Against the charge: {live_per_reader:,.1f} MiB of Rust outside the pool plus "
             f"the {formatting._fmt_budget_bytes(memory_model.XZ_DICT_BYTES)} dictionary is "
@@ -1375,6 +1382,7 @@ def run_reserve(session: Session) -> str:
     mech_table = formatting.md_table(["Leg", "Peak RSS", "Against the reference"], mech_rows)
 
     # -- the path step ------------------------------------------------------
+    # M404: "block decode declined" in a row is the parcel path's decode, kept until `reserve`'s next sitting renames it.
     step_rows, step_medians = [], []
     for spec in steps:
         readings = rss(spec)
@@ -1385,7 +1393,7 @@ def run_reserve(session: Session) -> str:
                 f"`--memory {memory_model.stated_allowance(budget)}` — {formatting._fmt_budget_bytes(budget)} of buffers"
                 + (
                     " — one reader afforded"
-                    if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, budget)
+                    if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_PARCEL, budget)
                     else " — **one byte short**, block decode declined"
                 ),
                 formatting.fmt_mib_median_spread(readings),
@@ -1496,6 +1504,8 @@ def run_reserve(session: Session) -> str:
             + verdict
         )
 
+    # M404: "block path", "block-decoding", "block pool" and "unit" in this prose are the
+    # parcel path, its reader, its pool and a parcel, kept until `reserve`'s next sitting renames it.
     return (
         "**What a flagless scan resolves, and what it then holds.** Each cell is peak resident "
         "set, the worker count and budget the run itself reported, and what the *worst* rep left "
@@ -1613,7 +1623,7 @@ def run_reserve(session: Session) -> str:
         f"{step_medians[0] / max(step_medians[-1], 1):.1f}×. `ParcelCache::affordable` compares "
         "the budget against what **one** reader costs — the per-reader term plus that one "
         "reader's share of the pool's retention list — so the pair straddles that "
-        f"comparison at {formatting._fmt_budget_bytes(memory_model.charge_bytes(shapes.RESERVE_MECHANISM_UNIT, 1))} and differs "
+        f"comparison at {formatting._fmt_budget_bytes(memory_model.charge_bytes(shapes.RESERVE_MECHANISM_PARCEL, 1))} and differs "
         "in nothing else. It is what an operator deciding whether to set `--memory` "
         "needs, and no other figure states it:\n\n"
         + step_table

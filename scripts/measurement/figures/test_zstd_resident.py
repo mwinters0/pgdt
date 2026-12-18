@@ -29,7 +29,7 @@ from measurement.figures import zstd_resident
 
 class ZstdResident(unittest.TestCase):
     """zstd's and lz4's resident against its charge: each file's first pass
-    at one worker, and its block path, a strict parse over its builder's
+    at one worker, and its parcel path, a strict parse over its builder's
     cache, at each count its file is read at."""
 
     FIGURE = "zstd-resident"
@@ -39,13 +39,15 @@ class ZstdResident(unittest.TestCase):
     #: (`runs/p18.7.4-probe/trial.sh`, its output beside it): a first pass's
     #: `scan started` and a strict parse's `resolved the arrangement`, every
     #: run resolving its row's count. Each file is `control` written as its
-    #: frame, the `long` one too, so its units are the generated input's;
-    #: every unit solved to its spacing exactly. The resumed pass's is
+    #: frame, the `long` one too, so its pallets are the generated input's;
+    #: every parcel solved to its spacing exactly. The resumed pass's is
     #: `runs/p54.4-resume-probe/out-2.txt`'s, over the generated input,
     #: resumed at checkpoint 2. The cold query's are `runs/p18.7.6-probe/`'s
     #: `trial-control_zst_long_tail.txt`, its settle's `scan started` and its
     #: replay's `resolved the arrangement`, over `COLD_INPUT` as its generator
     #: writes it.
+    #: M404: each key's "block" is the parcel path's leg kind, kept until
+    #: `zstd-resident`'s next sitting renames it with the leg kind (`shapes.ZRSS_PARCEL`).
     STATED_BILLS: dict[tuple[str, str, int], int] = {
         ("control_zst", "pass", 1): 20_780_530,
         ("control_zst", "block", 1): 112_069_369,
@@ -129,34 +131,34 @@ class ZstdResident(unittest.TestCase):
         self.assertGreater(inputs.COLD_TRAILING_MIB * config.MIB, memory_model.LIBRARY_CHUNK_BYTES)
         self.assertNotIn(zstd_resident.COLD_INPUT, dict(shapes.ZRSS_FILES))
 
-    def test_the_cold_querys_table_holds_a_whole_unit(self):
+    def test_the_cold_querys_table_holds_a_whole_pallet(self):
         spacing = frame_charge.frame_terms("zstd-long").spacing
         # `control` at the register's default size holds two and a part.
-        self.assertIsNone(zstd_resident.cold_units_problem(3 * config.GIB))
+        self.assertIsNone(zstd_resident.cold_pallets_problem(3 * config.GIB))
         self.assertEqual(zstd_resident.cold_crossings(3 * config.GIB), 2)
-        self.assertIsNone(zstd_resident.cold_units_problem(spacing))
+        self.assertIsNone(zstd_resident.cold_pallets_problem(spacing))
         self.assertEqual(zstd_resident.cold_crossings(spacing), 1)
-        self.assertIn("state a larger register size", zstd_resident.cold_units_problem(spacing - 1))
+        self.assertIn("state a larger register size", zstd_resident.cold_pallets_problem(spacing - 1))
         self.assertEqual(zstd_resident.cold_crossings(spacing - 1), 0)
-        # The trial's `control.sql`, 2,318 bytes past two units, crossed two.
+        # The trial's `control.sql`, 2,318 bytes past two pallets, crossed two.
         self.assertEqual(zstd_resident.cold_crossings(3_221_227_790), 2)
 
-    def test_the_long_plaintext_holds_a_unit_for_every_one_the_widest_pool_bills(self):
+    def test_the_long_plaintext_holds_a_pallet_for_every_parcel_the_widest_pool_bills(self):
         spacing = frame_charge.frame_terms("zstd-long").spacing
-        self.assertEqual(spacing, inputs.ZSTD_LONG_UNIT_MIB * config.MIB)
+        self.assertEqual(spacing, inputs.ZSTD_LONG_PALLET_MIB * config.MIB)
         self.assertEqual(
-            inputs.ZSTD_LONG_UNITS,
+            inputs.ZSTD_LONG_PALLETS,
             max(shapes.ZRSS_LONG_JOBS) + memory_model.LIBRARY_POOL_DEPTH - 1,
         )
         nominal = inputs.INPUTS["control_long"].nominal_bytes
         self.assertEqual(nominal, inputs.ZSTD_LONG_MIB * config.MIB)
-        self.assertIsNone(zstd_resident.long_units_problem(nominal))
-        # The generator's length past the last whole unit is its slack: a
-        # sixth of a unit short still holds every one.
-        self.assertIsNone(zstd_resident.long_units_problem(nominal - spacing // 6))
+        self.assertIsNone(zstd_resident.long_pallets_problem(nominal))
+        # The generator's length past the last whole pallet is its slack: a
+        # sixth of a pallet short still holds every one.
+        self.assertIsNone(zstd_resident.long_pallets_problem(nominal - spacing // 6))
         self.assertIn(
-            "move `inputs.ZSTD_LONG_UNITS`",
-            zstd_resident.long_units_problem(inputs.ZSTD_LONG_UNITS * spacing - 1),
+            "move `inputs.ZSTD_LONG_PALLETS`",
+            zstd_resident.long_pallets_problem(inputs.ZSTD_LONG_PALLETS * spacing - 1),
         )
 
     def test_the_long_allowance_holds_three_readers_and_not_four(self):
@@ -173,16 +175,16 @@ class ZstdResident(unittest.TestCase):
         terms = frame_charge.frame_terms("zstd-long")
         allowance = memory_model.stated_allowance(shapes.ZRSS_LONG_BUDGET)
         margin = allowance // 100 * 80 - memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND
-        four = frame_charge.frame_block_charge(terms.spacing, terms.unit_decode, 4)
+        four = frame_charge.frame_parcel_charge(terms.spacing, terms.pallet_decode, 4)
         self.assertGreater(four, margin, "a fourth reader would make three not the widest count")
 
     # -- the legs -------------------------------------------------------------
 
-    def test_every_leg_is_a_first_pass_or_a_block_cell(self):
+    def test_every_leg_is_a_first_pass_or_a_parcel_cell(self):
         specs = zstd_resident.zstd_rss_specs()
         self.assertEqual(
             len(specs),
-            len(shapes.ZRSS_FILES) * 1 + 1 + 2 * len(shapes.ZRSS_BLOCK_JOBS) + len(shapes.ZRSS_LONG_JOBS) + 1,
+            len(shapes.ZRSS_FILES) * 1 + 1 + 2 * len(shapes.ZRSS_PARCEL_JOBS) + len(shapes.ZRSS_LONG_JOBS) + 1,
         )
         cold = [s for s in specs if s.command == shapes.ZRSS_COLD]
         self.assertEqual(cold, [zstd_resident.cold_spec()])
@@ -244,7 +246,7 @@ class ZstdResident(unittest.TestCase):
         begun, holding = zstd_resident.BEGUN_KEY, zstd_resident.HOLDING_KEY
         crossed = zstd_resident.CROSSED_KEY
         count = lambda c, h, b="4": {crossed: c, holding: h, begun: b}  # noqa: E731
-        # `runs/p18.12-probe/`: the cold query crossed `control`'s two unit
+        # `runs/p18.12-probe/`: the cold query crossed `control`'s two pallet
         # ends of four decodes begun; `runs/p54.4-resume-probe/`: the
         # resumed pass, at checkpoint 2, one of two.
         self.assertIsNone(zstd_resident.cold_count_problem([count("2", "0")], 2))
@@ -264,7 +266,7 @@ class ZstdResident(unittest.TestCase):
         for problem, need in (
             (zstd_resident.cold_count_problem([count("1", "0")], 2), "geometry crosses 2"),
             (zstd_resident.cold_count_problem([count("2", "0")], 3), "geometry crosses 3"),
-            (zstd_resident.resumed_count_problem([count("0", "0")]), "into unit 1 crosses 1"),
+            (zstd_resident.resumed_count_problem([count("0", "0")]), "into pallet 1 crosses 1"),
             (zstd_resident.resumed_count_problem([count("1", "0"), count("0", "0")]), "crosses 1"),
         ):
             with self.subTest(problem=problem):
@@ -324,7 +326,7 @@ class ZstdResident(unittest.TestCase):
         # A pass resumed at checkpoint `k` crosses `k` − 1 ends behind it.
         self.assertEqual(shapes.ZRSS_STOPPED - 1, zstd_resident.RESUMED_CROSSED)
         # The timed pass still has a window of its own to place.
-        self.assertLess(shapes.ZRSS_STOPPED, inputs.ZSTD_LONG_UNITS)
+        self.assertLess(shapes.ZRSS_STOPPED, inputs.ZSTD_LONG_PALLETS)
 
     def _window_wait(self, writer: str, held: bytes | None = None) -> tuple[str, float]:
         """What the stopped builder's wait and gate say of `writer`, a Python
@@ -367,9 +369,9 @@ class ZstdResident(unittest.TestCase):
         status, _ = self._window_wait("time.sleep(0.2)")
         self.assertEqual(status, "")
 
-    def test_a_block_cell_is_a_strict_parse_over_its_builders_cache(self):
+    def test_a_parcel_cell_is_a_strict_parse_over_its_builders_cache(self):
         for family, counts, budget in (
-            (shapes.ZRSS_BLOCK, shapes.ZRSS_BLOCK_JOBS, shapes.GZPASS_BUDGET),
+            (shapes.ZRSS_PARCEL, shapes.ZRSS_PARCEL_JOBS, shapes.GZPASS_BUDGET),
             (shapes.ZRSS_LONG, shapes.ZRSS_LONG_JOBS, shapes.ZRSS_LONG_BUDGET),
         ):
             for jobs in counts:
@@ -388,7 +390,7 @@ class ZstdResident(unittest.TestCase):
                     shapes._script(command)
 
     def test_the_counts_straddle_the_pools_depth(self):
-        jobs = shapes.ZRSS_BLOCK_JOBS
+        jobs = shapes.ZRSS_PARCEL_JOBS
         self.assertEqual(jobs, shapes.GZIP_RSS_JOBS)
         self.assertLessEqual(jobs[1], memory_model.LIBRARY_POOL_DEPTH)
         self.assertGreater(jobs[-1], memory_model.LIBRARY_POOL_DEPTH)
@@ -471,7 +473,7 @@ class ZstdResident(unittest.TestCase):
         self.assertEqual(frame_charge.zstd_header_window(generate_frame_input.HEADERS["zstd-long"]), 128 << 20)
         self.assertEqual(frame_charge.lz4_header_block_max(generate_frame_input.HEADERS["lz4"]), 64 << 10)
         self.assertEqual(frame_charge.lz4_header_block_max(generate_frame_input.HEADERS["lz4-cli"]), 4 << 20)
-        # A default-level frame keeps D113's units; a `long` one's are twelve
+        # A default-level frame keeps D113's pallets; a `long` one's are twelve
         # of its windows, 1.5 GiB.
         self.assertEqual(frame_charge.frame_terms("zstd").spacing, gzip_charge.LIBRARY_GZIP_SPACING)
         self.assertEqual(frame_charge.frame_terms("zstd-long").spacing, 1536 << 20)
@@ -491,11 +493,11 @@ class ZstdResident(unittest.TestCase):
                 elif kind == "cold":
                     self.assertEqual(frame_charge.frame_cold_query_charge(terms.pass_bytes), stated)
                 else:
-                    solved.setdefault(name, {})[jobs] = frame_charge.solved_unit(stated, jobs, terms.unit_decode)
+                    solved.setdefault(name, {})[jobs] = frame_charge.solved_parcel(stated, jobs, terms.pallet_decode)
         for name, by_jobs in solved.items():
             with self.subTest(input=name):
                 spacing = frame_charge.frame_terms(zstd_resident.frame_of(name)).spacing
-                self.assertIsNone(frame_charge.unit_problem(by_jobs, spacing, zstd_resident.codec_of(name)))
+                self.assertIsNone(frame_charge.parcel_problem(by_jobs, spacing, zstd_resident.codec_of(name)))
                 self.assertEqual(set(by_jobs.values()), {spacing})
 
     def test_a_long_count_the_allowance_lowers_is_refused(self):
@@ -508,10 +510,10 @@ class ZstdResident(unittest.TestCase):
             "pgdt", zstd_resident.LONG_INPUT, f"{shapes.ZRSS_LONG}3", zstd_resident.REGIME, "long, 3j"
         )
         terms = frame_charge.frame_terms("zstd-long")
-        two = frame_charge.frame_block_charge(terms.spacing, terms.unit_decode, 2)
+        two = frame_charge.frame_parcel_charge(terms.spacing, terms.pallet_decode, 2)
         lowered = {"cli_resolved_jobs": "3", "cli_resolved_budget": str(two), "checked_blocks": "1"}
         problems = zstd_resident.cell_problems([spec], {spec: lowered})
-        self.assertTrue(any("`control_zst_long`'s block path" in p for p in problems), problems)
+        self.assertTrue(any("`control_zst_long`'s parcel path" in p for p in problems), problems)
         problems = zstd_resident.cell_problems(
             [spec],
             {spec: {**lowered, "arranged_jobs": "2", "arranged_asked": "3"}},
@@ -521,21 +523,21 @@ class ZstdResident(unittest.TestCase):
         good = {**lowered, "cli_resolved_budget": str(self.STATED_BILLS[("control_zst_long", "block", 3)])}
         self.assertEqual(zstd_resident.cell_problems([spec], {spec: good}), [])
 
-    def test_a_drifted_decode_term_solves_to_different_units(self):
+    def test_a_drifted_decode_term_solves_to_different_parcels(self):
         terms = frame_charge.frame_terms("zstd")
-        unit = terms.spacing + 3 * frame_charge.ZSTD_BLOCK_SIZE_MAX
-        bills = {j: frame_charge.frame_block_charge(unit, terms.unit_decode, j) for j in (1, 4, 24)}
-        right = {j: frame_charge.solved_unit(b, j, terms.unit_decode) for j, b in bills.items()}
-        self.assertEqual(set(right.values()), {unit})
-        self.assertIsNone(frame_charge.unit_problem(right, terms.spacing, "zstd"))
+        parcel = terms.spacing + 3 * frame_charge.ZSTD_BLOCK_SIZE_MAX
+        bills = {j: frame_charge.frame_parcel_charge(parcel, terms.pallet_decode, j) for j in (1, 4, 24)}
+        right = {j: frame_charge.solved_parcel(b, j, terms.pallet_decode) for j, b in bills.items()}
+        self.assertEqual(set(right.values()), {parcel})
+        self.assertIsNone(frame_charge.parcel_problem(right, terms.spacing, "zstd"))
         for drift in (1, 64 << 10, -(1 << 20)):
             with self.subTest(drift=drift):
-                wrong = {j: frame_charge.solved_unit(b, j, terms.unit_decode + drift) for j, b in bills.items()}
-                self.assertIn("not the library's", frame_charge.unit_problem(wrong, terms.spacing, "zstd"))
-        # A unit short of the spacing, or far past it, is no checkpoint's.
-        for off in (terms.spacing - 1, terms.spacing + frame_charge.UNIT_PAST_SPACING["zstd"] + 1):
-            with self.subTest(unit=off):
-                self.assertIn("outside", frame_charge.unit_problem({1: float(off)}, terms.spacing, "zstd"))
+                wrong = {j: frame_charge.solved_parcel(b, j, terms.pallet_decode + drift) for j, b in bills.items()}
+                self.assertIn("not the library's", frame_charge.parcel_problem(wrong, terms.spacing, "zstd"))
+        # A parcel short of the spacing, or far past it, is no checkpoint's.
+        for off in (terms.spacing - 1, terms.spacing + frame_charge.PARCEL_PAST_SPACING["zstd"] + 1):
+            with self.subTest(parcel=off):
+                self.assertIn("outside", frame_charge.parcel_problem({1: float(off)}, terms.spacing, "zstd"))
 
     # -- the refusals -------------------------------------------------------------
 
@@ -556,10 +558,10 @@ class ZstdResident(unittest.TestCase):
         specs = zstd_resident.zstd_rss_specs()
         first = next(s for s in specs if s.command == shapes.ZRSS_PASS)
         resumed = next(s for s in specs if s.command == shapes.ZRSS_RESUMED)
-        block = next(s for s in specs if s.command.startswith(shapes.ZRSS_BLOCK))
+        parcel = next(s for s in specs if s.command.startswith(shapes.ZRSS_PARCEL))
         cold = zstd_resident.cold_spec()
         long_terms = frame_charge.frame_terms("zstd-long")
-        through_index = frame_charge.frame_block_charge(long_terms.spacing, long_terms.unit_decode, 1)
+        through_index = frame_charge.frame_parcel_charge(long_terms.spacing, long_terms.pallet_decode, 1)
         for spec, change, words in (
             (first, {"first_pass_checkpoint": "2"}, "resumed a pass at checkpoint 2"),
             (resumed, {"first_pass_checkpoint": None}, "resumed no first pass"),
@@ -569,16 +571,16 @@ class ZstdResident(unittest.TestCase):
             (first, {"resolved_jobs": "2"}, "resolved 2 worker(s)"),
             (first, {"resolved_budget": "1"}, "the mirror is not the library's charge"),
             (first, {"first_pass_workers": None}, "opened no serial first pass"),
-            (block, {"cli_resolved_jobs": "3"}, "resolved 3 reader(s)"),
-            (block, {"first_pass_workers": "1"}, "opened a first pass"),
-            (block, {"checked_blocks": None}, "checked no block"),
-            (block, {"arranged_jobs": "2", "arranged_asked": "1"}, "the pool it was billed went unheld"),
-            (block, {"cli_resolved_budget": None}, "stated no budget"),
-            (block, {"cli_resolved_budget": "1"}, "not the library's"),
+            (parcel, {"cli_resolved_jobs": "3"}, "resolved 3 reader(s)"),
+            (parcel, {"first_pass_workers": "1"}, "opened a first pass"),
+            (parcel, {"checked_blocks": None}, "checked no block"),
+            (parcel, {"arranged_jobs": "2", "arranged_asked": "1"}, "the pool it was billed went unheld"),
+            (parcel, {"cli_resolved_budget": None}, "stated no budget"),
+            (parcel, {"cli_resolved_budget": "1"}, "not the library's"),
             (cold, {"resolved_budget": "1"}, "the settle billed 1 byte(s)"),
             (cold, {"first_pass_workers": None}, "opened no serial first pass"),
             (cold, {"first_pass_checkpoint": "1"}, "opened no serial first pass from the frame's start"),
-            # A pass completed inside the settle: the replay is the block path.
+            # A pass completed inside the settle: the replay is the parcel path.
             (cold, {"cli_resolved_budget": str(through_index)}, "read no table behind the frontier"),
             (cold, {"cli_resolved_jobs": "2"}, "at 2 reader(s)"),
         ):
@@ -592,7 +594,7 @@ class ZstdResident(unittest.TestCase):
                 problems = zstd_resident.cell_problems(specs, reported)
                 self.assertTrue(any(words in p for p in problems), problems)
 
-    def test_a_bill_names_the_pool_its_unit_solves_to(self):
+    def test_a_bill_names_the_pool_its_parcel_solves_to(self):
         for spec, report in self._good().items():
             with self.subTest(spec=spec.label):
                 billed, pool = zstd_resident.leg_bill(spec, report)

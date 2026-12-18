@@ -69,8 +69,8 @@ def cold_jobs(inp: str, family: str, regime: str) -> tuple[int, ...]:
 #:
 #: **The divisor is per source, not universal.** `plan_partitions` adds the
 #: held batch's `max_source_span` only where the source retains by the read
-#: chunk (`pgdt_io::RetainedUnit`); a block-decoding `CompressedFileSource` retains by the
-#: partition, whose decoded blocks `partition_bytes` has already charged, so its
+#: chunk (`pgdt_io::RetainedUnit`); a parcel-decoding `CompressedFileSource` retains by the
+#: partition, whose decoded parcels `partition_bytes` has already charged, so its
 #: per-reader term is what one reader of it holds and nothing more.
 #:
 #: **A span is spent before a count is cut.** `plan_partitions` narrows the
@@ -87,11 +87,11 @@ def cold_jobs(inp: str, family: str, regime: str) -> tuple[int, ...]:
 #: for `POOL_DEPTH`, is checked by hand against the source once and is exactly
 #: as good until the constants it was checked against move, at which point the
 #: figure is stale on the paths already in its `depends`.
-#:  `.xz`:   `24 MiB` block (`control_xz`'s block size, the one being decoded
+#:  `.xz`:   `24 MiB` parcel (`control_xz`'s block size, the one being decoded
 #:           and then retained) + `1 MiB` chunk buffer + `9,471,776 B` of
 #:           decoder (an 8 MiB dictionary, the 1 MiB input chunk and
 #:           `liblzma`'s own 34,592 B of state) = `34.03 MiB` a reader, the
-#:           span not charged, plus a `24 MiB` unit of the shared retention
+#:           span not charged, plus a `24 MiB` parcel of the shared retention
 #:           list for every reader past the first. The count is solved
 #:           against `margin_allowance`, which binds here — `1,689 MiB` against
 #:           a `2,048 MiB` cap — so `floor((1689 + 24) / 58.03) = 29`, still
@@ -798,7 +798,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
 
     **The baseline row is the serial path, not a pool of one.** `--jobs 1` is
     `Parallelism::Serial` carrying the same stated allowance as every other row,
-    so a compressed leg's first row is one block-decoding reader rather than the
+    so a compressed leg's first row is one parcel-decoding reader rather than the
     streaming fallback, and an `INSERT` leg's reads its run whole. That serial
     path is the arrangement this project ships, which is what makes it the
     right denominator.
@@ -944,6 +944,8 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "files. A provider cell is read against its own leg and never against a `parse` "
         "cell: each carries the program's startup and the dump's registration, which "
         "`dynamic-filter-join`'s startup leg reads.\n\n"
+        # M404: "block-decoding reader", "its block" and "the block pool" below are the parcel
+        # path's, kept until `parallel-scan-throughput`'s next sitting renames them.
         f"Every row states the allowance `{allowance}` — `--memory {allowance}` on a `parse` "
         f"leg, `SET pgdump.memory = {allowance}` run ahead of the query in the same process "
         f"on a provider leg — which leaves read buffers {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} under "
@@ -1151,17 +1153,17 @@ def run_parallel_peak_rss(session: Session) -> str:
     **The claim under test is that one stated number bounds the read path**, so
     the table's own witness is the column that stops rising: a leg whose peak
     keeps climbing with `--jobs` is a budget that is not a bound, and a leg that
-    stops *above* the read-buffer budget its allowance leaves is the block
+    stops *above* the read-buffer budget its allowance leaves is the parcel
     pool's slot ceiling following the announced count rather than the delivered
     one (`KD21`). Two block
     sizes because a compressed reader's per-worker footprint is one decoded
-    block, so the count the budget admits is a property of the *file* — at one
-    size the table would publish that file's shape as the library's ceiling.
+    parcel, an `.xz` block, so the count the budget admits is a property of the
+    *file* — at one size the table would publish that file's shape as the library's ceiling.
 
-    **Every row block-decodes, the one-job row included**: `--jobs 1` is
+    **Every row decodes by parcel, the one-job row included**: `--jobs 1` is
     `Parallelism::Serial` carrying the stated budget, which affords one reader
     of either block size (`ParcelCache::affordable`). So the baseline each row is
-    read against is a one-reader block path, and on the 128 MiB leg it already
+    read against is a one-reader parcel path, and on the 128 MiB leg it already
     holds the pool's four slots.
 
     **Three reps**, as `peak-rss` takes: a peak is a maximum rather than a mean,
@@ -1204,6 +1206,8 @@ def run_parallel_peak_rss(session: Session) -> str:
             f"{formatting._fmt_bytes(staging.file_size(session.cfg, session.input_path(leg, 'warm-parallel'), leg))}"
             " compressed"
         )
+    # M404: "block-decodes", "the block pool", "unit" and "the block each reader has in flight"
+    # below are the parcel path's, kept until `parallel-peak-rss`'s next sitting renames them.
     notes = (
         "\n\nEach cell is peak resident set, and the change from that leg's own one-job row. "
         f"Every row states `--memory {memory_model.stated_allowance(shapes.PARALLEL_BUDGET)}`, the allowance "

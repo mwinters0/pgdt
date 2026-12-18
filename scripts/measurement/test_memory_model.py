@@ -48,21 +48,21 @@ class CompressedAccount(unittest.TestCase):
     # -- the flagless axis -------------------------------------------------
 
     def test_the_flagless_axis_runs_at_both_block_sizes(self):
-        # A compressed reader's charge bills a unit, and the pool a unit a
-        # reader past `POOL_DEPTH`, so a unit-shaped error in it is multiplied by
+        # A compressed reader's charge bills a parcel, and the pool a parcel a
+        # reader past `POOL_DEPTH`, so a parcel-shaped error in it is multiplied by
         # the reader count: a fit at one block size
-        # cannot tell a term that scales with the unit from one that does not.
+        # cannot tell a term that scales with the parcel from one that does not.
         self.assertEqual(
             [name for name, _, _ in shapes.RESERVE_FLAGLESS_INPUTS],
             ["control_xz", "control_xz128"],
         )
-        for name, _, unit in shapes.RESERVE_FLAGLESS_INPUTS:
+        for name, _, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
             with self.subTest(input=name):
                 self.assertEqual(inputs.INPUTS[name].suffix, ".xz")
                 self.assertIn(name, self._fig().warm_inputs)
-                self.assertGreater(unit, 0)
-        units = {unit for _, _, unit in shapes.RESERVE_FLAGLESS_INPUTS}
-        self.assertEqual(len(units), len(shapes.RESERVE_FLAGLESS_INPUTS))
+                self.assertGreater(parcel, 0)
+        parcels = {parcel for _, _, parcel in shapes.RESERVE_FLAGLESS_INPUTS}
+        self.assertEqual(len(parcels), len(shapes.RESERVE_FLAGLESS_INPUTS))
 
     def test_the_block_sizes_are_the_ones_the_other_compressed_figure_reads(self):
         # Two block sizes is a claim about files, not about this figure, so the
@@ -164,26 +164,26 @@ class CompressedAccount(unittest.TestCase):
         self.assertGreaterEqual(len(shapes.RESERVE_LIMITS), 3)
 
     def test_the_pool_term_is_billed_at_every_reader_count(self):
-        # *Rejected:* `max(0, POOL_DEPTH - jobs) x unit`, which clamps to zero
+        # *Rejected:* `max(0, POOL_DEPTH - jobs) x parcel`, which clamps to zero
         # at four readers or more, so only limits under the clamp evaluate it.
         # Stated as what the pool holds it is billed everywhere, and past
         # `POOL_DEPTH` it is the larger half of the charge — so there is no
         # window to miss.
-        for _name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS:
+        for _name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
             with self.subTest(block_size=label):
                 for jobs in (1, 2, 4, 5, 24):
                     self.assertEqual(
-                        memory_model.pool_bytes(unit, jobs),
-                        (max(memory_model.LIBRARY_POOL_DEPTH, jobs) - 1) * unit,
+                        memory_model.pool_bytes(parcel, jobs),
+                        (max(memory_model.LIBRARY_POOL_DEPTH, jobs) - 1) * parcel,
                     )
-                    self.assertGreater(memory_model.pool_bytes(unit, jobs), 0)
-                # And the charge is exactly one unit under what the two-unit
+                    self.assertGreater(memory_model.pool_bytes(parcel, jobs), 0)
+                # And the charge is exactly one parcel under what the two-parcel
                 # per-reader term plus a decaying floor billed, at every count.
                 for jobs in (1, 2, 3, 4, 9, 24):
-                    was = jobs * (memory_model.reader_bytes(unit) + unit) + max(
+                    was = jobs * (memory_model.reader_bytes(parcel) + parcel) + max(
                         0, memory_model.LIBRARY_POOL_DEPTH - jobs
-                    ) * unit
-                    self.assertEqual(memory_model.charge_bytes(unit, jobs), was - unit)
+                    ) * parcel
+                    self.assertEqual(memory_model.charge_bytes(parcel, jobs), was - parcel)
 
     def test_the_registered_axis_can_reach_three_distinct_reader_counts(self):
         # Fit-ability is asked of the same registered limits, because an
@@ -192,10 +192,10 @@ class CompressedAccount(unittest.TestCase):
         # few cores collapses distinct fits onto one count, which is the
         # per-sitting residue the secant covers.
         self.assertEqual(reserve.reserve_axis_problems(), [])
-        for _name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS:
+        for _name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
             with self.subTest(block_size=label):
                 counts = {
-                    memory_model.afforded_readers(unit, memory_model.discovered_budget(limit))
+                    memory_model.afforded_readers(parcel, memory_model.discovered_budget(limit))
                     for _, limit in shapes.RESERVE_LIMITS
                 } - {0}
                 self.assertGreaterEqual(len(counts), shapes.RESERVE_FIT_MIN_COUNTS)
@@ -368,10 +368,10 @@ class CompressedAccount(unittest.TestCase):
         flagless = {(s.input, s.memory): s for s in reserve._reserve_flagless_specs()}
         legs = reserve._reserve_diagnostic_specs()
         self.assertEqual([s.memory for s in legs], list(reserve.RESERVE_DIAGNOSTIC_LIMITS))
-        unit = dict((name, unit) for name, _, unit in shapes.RESERVE_FLAGLESS_INPUTS)[
+        parcel = dict((name, parcel) for name, _, parcel in shapes.RESERVE_FLAGLESS_INPUTS)[
             reserve.RESERVE_DIAGNOSTIC_INPUT
         ]
-        self.assertNotEqual(unit, shapes.RESERVE_MECHANISM_UNIT)
+        self.assertNotEqual(parcel, shapes.RESERVE_MECHANISM_PARCEL)
         for spec in legs:
             with self.subTest(leg=spec.label):
                 self.assertEqual(spec.binary, "introspect")
@@ -381,7 +381,7 @@ class CompressedAccount(unittest.TestCase):
                 shipped = flagless[(spec.input, spec.memory)]
                 self.assertEqual(spec.command, shipped.command)
                 self.assertNotEqual(spec.key("reserve"), shipped.key("reserve"))
-        # A second family, never the counter's: its line is a fit at one unit.
+        # A second family, never the counter's: its line is a fit at one parcel.
         self.assertFalse(
             {s.key("reserve") for s in legs}
             & {s.key("reserve") for s in reserve._reserve_instrument_specs()}
@@ -419,11 +419,11 @@ class CompressedAccount(unittest.TestCase):
         # would run the streaming decoder on *both* legs, one reader's share of
         # the pool's retention list being inside `ParcelCache::affordable`.
         afforded, declined = shapes.RESERVE_STEP_BUDGETS
-        self.assertEqual(afforded, memory_model.charge_bytes(shapes.RESERVE_MECHANISM_UNIT, 1))
+        self.assertEqual(afforded, memory_model.charge_bytes(shapes.RESERVE_MECHANISM_PARCEL, 1))
         self.assertEqual(declined, afforded - 1)
-        self.assertTrue(memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, afforded))
-        self.assertFalse(memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, declined))
-        self.assertGreater(afforded, memory_model.reader_bytes(shapes.RESERVE_MECHANISM_UNIT))
+        self.assertTrue(memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_PARCEL, afforded))
+        self.assertFalse(memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_PARCEL, declined))
+        self.assertGreater(afforded, memory_model.reader_bytes(shapes.RESERVE_MECHANISM_PARCEL))
         for spec in reserve._reserve_step_specs():
             with self.subTest(leg=spec.label):
                 self.assertEqual(spec.input, shapes.RESERVE_MECHANISM_INPUT)
@@ -446,8 +446,8 @@ class CompressedAccount(unittest.TestCase):
 
     def test_the_reader_charge_is_the_librarys_own_three_terms(self):
         # Hand-computed on `QUERY_SUBSTREAM_CAP`'s argument, so the mirror is
-        # checked here rather than trusted: one block slot — the block being
-        # decoded, which is the block then retained — the chunk buffer
+        # checked here rather than trusted: one parcel slot — the parcel being
+        # decoded, which is the parcel then retained — the chunk buffer
         # and the decoder's retention, which is 34.03 MiB at koji's block size.
         self.assertEqual(memory_model.reader_bytes(24 << 20), 35_686_176)
         self.assertEqual(
@@ -465,19 +465,19 @@ class CompressedAccount(unittest.TestCase):
             src,
         )
 
-    def test_the_mechanism_unit_is_read_off_the_input_registry(self):
-        # Written twice, the unit the step's budgets are computed from and the
-        # unit the flagless table prints would be free to disagree.
+    def test_the_mechanism_parcel_is_read_off_the_input_registry(self):
+        # Written twice, the parcel the step's budgets are computed from and the
+        # parcel the flagless table prints would be free to disagree.
         self.assertEqual(
-            shapes.RESERVE_MECHANISM_UNIT,
+            shapes.RESERVE_MECHANISM_PARCEL,
             next(
-                unit
-                for name, _, unit in shapes.RESERVE_FLAGLESS_INPUTS
+                parcel
+                for name, _, parcel in shapes.RESERVE_FLAGLESS_INPUTS
                 if name == shapes.RESERVE_MECHANISM_INPUT
             ),
         )
 
-    # -- the block-path line, mirrored -------------------------------------
+    # -- the parcel-path line, mirrored ------------------------------------
 
     def test_the_path_line_is_the_charge_at_one_reader_not_the_reader_term(self):
         # `ParcelCache::affordable` compares the budget against what one reader
@@ -486,15 +486,15 @@ class CompressedAccount(unittest.TestCase):
         # and at both registered block sizes the two are far apart, so a mirror
         # comparing against it labels whole cells with the wrong mechanism
         # rather than getting an edge case wrong.
-        for unit in (24 << 20, 128 << 20):
-            with self.subTest(unit=unit):
-                line = memory_model.charge_bytes(unit, 1)
-                self.assertEqual(line, memory_model.reader_bytes(unit) + 3 * unit)
-                self.assertTrue(memory_model.parcel_path_afforded(unit, line))
-                self.assertFalse(memory_model.parcel_path_afforded(unit, line - 1))
+        for parcel in (24 << 20, 128 << 20):
+            with self.subTest(parcel=parcel):
+                line = memory_model.charge_bytes(parcel, 1)
+                self.assertEqual(line, memory_model.reader_bytes(parcel) + 3 * parcel)
+                self.assertTrue(memory_model.parcel_path_afforded(parcel, line))
+                self.assertFalse(memory_model.parcel_path_afforded(parcel, line - 1))
                 # The number the old mirror compared against is now well inside
                 # the declined side.
-                self.assertFalse(memory_model.parcel_path_afforded(unit, memory_model.reader_bytes(unit)))
+                self.assertFalse(memory_model.parcel_path_afforded(parcel, memory_model.reader_bytes(parcel)))
 
     def test_the_path_line_is_the_comparison_the_library_makes(self):
         # Mirrored by hand on `QUERY_SUBSTREAM_CAP`'s argument, so the source is
@@ -520,7 +520,7 @@ class CompressedAccount(unittest.TestCase):
         self.assertNotIn("budget >= charge_bytes", source)
         self.assertNotIn("budget < charge_bytes", source)
         # Five: the instrument account's line drops a declined leg
-        # by the same question, because a leg holding no block pool has no
+        # by the same question, because a leg holding no parcel pool has no
         # retention list for `_depooled` to subtract.
         self.assertEqual(source.count("parcel_path_afforded("), 5)
 
@@ -534,8 +534,8 @@ class CompressedAccount(unittest.TestCase):
         self.assertEqual(token, "512m")
         granted = limit - memory_model.LIBRARY_MEMORY_RESERVE
         paths = {
-            label: memory_model.parcel_path_afforded(unit, granted)
-            for _name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS
+            label: memory_model.parcel_path_afforded(parcel, granted)
+            for _name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS
         }
         self.assertEqual(paths, {"24 MiB blocks": True, "128 MiB blocks": False})
 
@@ -550,9 +550,9 @@ class CompressedAccount(unittest.TestCase):
     #: The model is *seeded* from them rather than fitted to them: every number
     #: in the middle two columns is arithmetic the harness does at the cell,
     #: and this is the check that it reproduces what was computed by hand — up
-    #: to the one unit that build's charge double-counted, which is a statement
+    #: to the one parcel that build's charge double-counted, which is a statement
     #: the seeding makes rather than a reason to re-seed.
-    SEED_UNIT = 128 << 20
+    SEED_PARCEL = 128 << 20
     SEED_CELLS = (
         (2, 802.1, 532.1, 14.0),
         (3, 939.9, 798.1, 13.8),
@@ -565,23 +565,23 @@ class CompressedAccount(unittest.TestCase):
         for jobs, worst, budget, residual in self.SEED_CELLS:
             with self.subTest(jobs=jobs):
                 billed, pool, unnamed = memory_model.charge_model(
-                    self.SEED_UNIT, jobs, worst * config.MIB
+                    self.SEED_PARCEL, jobs, worst * config.MIB
                 )
                 # The seed's budget column is what that build's rule resolved:
-                # two units a reader, with the pool unbilled. Today's charge
-                # bills the pool and one unit a reader, so today's bill is that
-                # column plus the pool less one unit — and the residual computed
-                # by hand rises by exactly that unit, which is the double count
+                # two parcels a reader, with the pool unbilled. Today's charge
+                # bills the pool and one parcel a reader, so today's bill is that
+                # column plus the pool less one parcel — and the residual computed
+                # by hand rises by exactly that parcel, which is the double count
                 # seen from the readings rather than from the source.
                 self.assertAlmostEqual(
-                    (billed - pool + jobs * self.SEED_UNIT) / config.MIB, budget, places=1
+                    (billed - pool + jobs * self.SEED_PARCEL) / config.MIB, budget, places=1
                 )
-                self.assertEqual(pool, memory_model.pool_bytes(self.SEED_UNIT, jobs))
+                self.assertEqual(pool, memory_model.pool_bytes(self.SEED_PARCEL, jobs))
                 self.assertAlmostEqual(
-                    unnamed / config.MIB, residual + self.SEED_UNIT / config.MIB, places=1
+                    unnamed / config.MIB, residual + self.SEED_PARCEL / config.MIB, places=1
                 )
                 self.assertIsNone(
-                    memory_model.charge_model_problem(self.SEED_UNIT, jobs, worst * config.MIB)
+                    memory_model.charge_model_problem(self.SEED_PARCEL, jobs, worst * config.MIB)
                 )
 
     def test_the_pool_term_is_named_rather_than_left_in_the_remainder(self):
@@ -592,24 +592,24 @@ class CompressedAccount(unittest.TestCase):
         # accounts for, and as a breach on a 512 MiB-block file.
         jobs, worst, _, _ = self.SEED_CELLS[0]
         billed, pool, unnamed = memory_model.charge_model(
-            self.SEED_UNIT, jobs, worst * config.MIB
+            self.SEED_PARCEL, jobs, worst * config.MIB
         )
         self.assertGreater(pool, 2 * unnamed)
-        self.assertEqual(pool, (memory_model.LIBRARY_POOL_DEPTH - 1) * self.SEED_UNIT)
+        self.assertEqual(pool, (memory_model.LIBRARY_POOL_DEPTH - 1) * self.SEED_PARCEL)
         # And it never goes away: past the depth the pool clamps to, every
         # further reader brings a slot of it, which is what stops it being a
         # floor.
         self.assertEqual(
-            memory_model.pool_bytes(self.SEED_UNIT, memory_model.LIBRARY_POOL_DEPTH),
-            (memory_model.LIBRARY_POOL_DEPTH - 1) * self.SEED_UNIT,
+            memory_model.pool_bytes(self.SEED_PARCEL, memory_model.LIBRARY_POOL_DEPTH),
+            (memory_model.LIBRARY_POOL_DEPTH - 1) * self.SEED_PARCEL,
         )
-        self.assertEqual(memory_model.pool_bytes(self.SEED_UNIT, 99), 98 * self.SEED_UNIT)
+        self.assertEqual(memory_model.pool_bytes(self.SEED_PARCEL, 99), 98 * self.SEED_PARCEL)
 
     def test_an_over_bill_is_a_fault_and_says_which_way_it_went(self):
         # The half a grid search over reserve constants cannot report: a charge
         # that is too large shows up there as headroom.
-        billed = memory_model.charge_bytes(self.SEED_UNIT, 4)
-        fault = memory_model.charge_model_problem(self.SEED_UNIT, 4, billed - 32 * config.MIB)
+        billed = memory_model.charge_bytes(self.SEED_PARCEL, 4)
+        fault = memory_model.charge_model_problem(self.SEED_PARCEL, 4, billed - 32 * config.MIB)
         assert fault is not None
         self.assertEqual(fault.band, memory_model.BAND_OVER_BILL)
         self.assertIn("over-billed", fault.text)
@@ -619,9 +619,9 @@ class CompressedAccount(unittest.TestCase):
         self.assertTrue(fault.refutes)
 
     def test_a_remainder_above_the_reserve_is_a_fault_and_names_the_constant(self):
-        billed = memory_model.charge_bytes(self.SEED_UNIT, 4)
+        billed = memory_model.charge_bytes(self.SEED_PARCEL, 4)
         held = billed + memory_model.LIBRARY_MEMORY_RESERVE + config.MIB
-        fault = memory_model.charge_model_problem(self.SEED_UNIT, 4, held)
+        fault = memory_model.charge_model_problem(self.SEED_PARCEL, 4, held)
         assert fault is not None
         self.assertEqual(fault.band, memory_model.BAND_RULE)
         self.assertIn("unnamed", fault.text)
@@ -631,7 +631,7 @@ class CompressedAccount(unittest.TestCase):
         # is what the constant promises, not a margin inside it, so the rule
         # still holds there and the bound is what is named.
         at_reserve = memory_model.charge_model_problem(
-            self.SEED_UNIT, 4, billed + memory_model.LIBRARY_MEMORY_RESERVE
+            self.SEED_PARCEL, 4, billed + memory_model.LIBRARY_MEMORY_RESERVE
         )
         assert at_reserve is not None
         self.assertIn("MEMORY_UNPOOLED_BOUND", at_reserve.text)
@@ -643,7 +643,7 @@ class CompressedAccount(unittest.TestCase):
         # sitting re-derives the constant it overran — and every other band
         # refutes, the over-bill included: it cannot be apparatus scatter and
         # it leaves the sitting nothing to repair.
-        billed = memory_model.charge_bytes(self.SEED_UNIT, 4)
+        billed = memory_model.charge_bytes(self.SEED_PARCEL, 4)
         bars = {
             memory_model.BAND_OVER_BILL: billed - config.MIB,
             memory_model.BAND_BOUND: billed + memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND + config.MIB,
@@ -651,7 +651,7 @@ class CompressedAccount(unittest.TestCase):
         }
         for band, held in bars.items():
             with self.subTest(band=band):
-                fault = memory_model.charge_model_problem(self.SEED_UNIT, 4, held)
+                fault = memory_model.charge_model_problem(self.SEED_PARCEL, 4, held)
                 assert fault is not None
                 self.assertEqual(fault.band, band)
                 self.assertEqual(fault.refutes, band != memory_model.BAND_BOUND)
@@ -706,16 +706,16 @@ class CompressedAccount(unittest.TestCase):
         # allocation holds and the number the count is predicted against is
         # wrong; above the outer one the allocation does not. A single threshold
         # cannot say which, whichever of the two it is set at.
-        billed = memory_model.charge_bytes(self.SEED_UNIT, 4)
+        billed = memory_model.charge_bytes(self.SEED_PARCEL, 4)
         inner = memory_model.LIBRARY_MEMORY_UNPOOLED_BOUND
         outer = memory_model.LIBRARY_MEMORY_RESERVE
         self.assertLess(inner, outer)
         # Exactly at the bound: inside both, so no fault at all.
-        self.assertIsNone(memory_model.charge_model_problem(self.SEED_UNIT, 4, billed + inner))
-        between = memory_model.charge_model_problem(self.SEED_UNIT, 4, billed + inner + config.MIB)
+        self.assertIsNone(memory_model.charge_model_problem(self.SEED_PARCEL, 4, billed + inner))
+        between = memory_model.charge_model_problem(self.SEED_PARCEL, 4, billed + inner + config.MIB)
         assert between is not None
         self.assertIn("finding about the bound, not the rule", between.text)
-        above = memory_model.charge_model_problem(self.SEED_UNIT, 4, billed + outer + config.MIB)
+        above = memory_model.charge_model_problem(self.SEED_PARCEL, 4, billed + outer + config.MIB)
         assert above is not None
         self.assertIn("rule does not hold", above.text)
 
@@ -868,12 +868,12 @@ class CompressedAccount(unittest.TestCase):
         # Not a second spelling of the pool's arithmetic: `_depooled` subtracts
         # `pool_bytes`, which is `WorkerMemory::pool_bytes` mirrored, so the
         # thing removed from the ordinate is exactly the thing the charge bills.
-        unit = shapes.RESERVE_MECHANISM_UNIT
+        parcel = shapes.RESERVE_MECHANISM_PARCEL
         for jobs in (1, 2, 3, 4, 5, 11, 29):
             with self.subTest(jobs=jobs):
-                (_, left), = reserve._depooled([(jobs, 1000.0)], unit)
+                (_, left), = reserve._depooled([(jobs, 1000.0)], parcel)
                 self.assertAlmostEqual(
-                    1000.0 - left, memory_model.pool_bytes(unit, jobs) / config.MIB
+                    1000.0 - left, memory_model.pool_bytes(parcel, jobs) / config.MIB
                 )
 
     def test_the_fit_recovers_the_two_unknown_terms_across_the_kink(self):
@@ -882,48 +882,48 @@ class CompressedAccount(unittest.TestCase):
         # A line over the remainder recovers the two terms the sitting does not
         # know; a line over the resident set does not, and cannot, because the
         # quantity it is fitting has a bend in it.
-        unit, fixed, per_reader = shapes.RESERVE_MECHANISM_UNIT, 120.0, 31.0
+        parcel, fixed, per_reader = shapes.RESERVE_MECHANISM_PARCEL, 120.0, 31.0
         counts = [1, 2, 11, 12, 20, 29]
         held = [
-            (k, fixed + per_reader * k + memory_model.pool_bytes(unit, k) / config.MIB)
+            (k, fixed + per_reader * k + memory_model.pool_bytes(parcel, k) / config.MIB)
             for k in counts
         ]
-        got_fixed, got_per_reader = reserve._fit_or_secant(held, unit)
+        got_fixed, got_per_reader = reserve._fit_or_secant(held, parcel)
         self.assertAlmostEqual(got_fixed, fixed)
         self.assertAlmostEqual(got_per_reader, per_reader)
         raw_fixed, raw_per_reader = reserve._least_squares(held)
         # 25 MiB of it at these counts, which is the bend measured from the true
         # fixed term; the published 49 MiB is the same bias measured from the
-        # above-kink regime's own intercept of minus one unit.
+        # above-kink regime's own intercept of minus one parcel.
         self.assertGreater(raw_fixed - fixed, 20.0)
         self.assertGreater(raw_per_reader, per_reader)
 
     def test_the_bias_a_straight_line_across_the_kink_carries(self):
-        # The arithmetic behind the published bias, over the charge's held-unit
+        # The arithmetic behind the published bias, over the charge's held-parcel
         # values alone, at
         # the reader counts the registered axis resolves. It is why the
         # subtraction exists, and it is checkable without a sitting.
-        for unit, counts, bias, slope_units in (
+        for parcel, counts, bias, slope_parcels in (
             (24 << 20, [1, 2, 11, 12, 20, 29], 49.0, 1.90),
             (128 << 20, [1, 2, 4, 6], 421.0, 1.37),
         ):
-            with self.subTest(unit=unit):
+            with self.subTest(parcel=parcel):
                 held = [
-                    (k, (k * unit + memory_model.pool_bytes(unit, k)) / config.MIB)
+                    (k, (k * parcel + memory_model.pool_bytes(parcel, k)) / config.MIB)
                     for k in counts
                 ]
                 intercept, slope = reserve._least_squares(held)
-                # The regime the axis mostly sits in holds `2k - 1` units, so a
-                # faithful line there has an intercept of minus one unit.
+                # The regime the axis mostly sits in holds `2k - 1` parcels, so a
+                # faithful line there has an intercept of minus one parcel.
                 self.assertAlmostEqual(
-                    intercept + unit / config.MIB, bias, delta=1.0
+                    intercept + parcel / config.MIB, bias, delta=1.0
                 )
-                self.assertAlmostEqual(slope / (unit / config.MIB), slope_units, places=2)
+                self.assertAlmostEqual(slope / (parcel / config.MIB), slope_parcels, places=2)
                 # And the remainder is a line through the origin with a slope of
-                # exactly one unit, at every count on both sides of the bend.
+                # exactly one parcel, at every count on both sides of the bend.
                 self.assertEqual(
-                    [round(y, 6) for _, y in reserve._depooled(held, unit)],
-                    [round(k * unit / config.MIB, 6) for k in counts],
+                    [round(y, 6) for _, y in reserve._depooled(held, parcel)],
+                    [round(k * parcel / config.MIB, 6) for k in counts],
                 )
 
     def test_no_line_is_fitted_without_crossing_the_de_pooling(self):

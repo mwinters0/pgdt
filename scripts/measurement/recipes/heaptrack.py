@@ -74,7 +74,7 @@ HEAPTRACK_DEMANGLE = "c++filt"
 #: allocator kept, and the shipped build's mimalloc is linked without
 #: `override`: a recording of the default build carries `liblzma`'s and
 #: `aws-lc`'s allocations and none of Rust's, which on `HEAPTRACK_AXIS`'s pair
-#: leaves the block slot and the chunk buffer unnamed. The two builds run the
+#: leaves the parcel slot and the chunk buffer unnamed. The two builds run the
 #: same code, so a `system` recording holds every request a default one does
 #: plus Rust's. **Its own target directory**, because a `--features` build
 #: under `--profile profiling` in another overwrites that one's binary.
@@ -88,10 +88,10 @@ HEAPTRACK_BUILD = release.Build(
 #: The first pair recorded, the step: a **pair** rather than a survey.
 #:
 #: `reserve`'s path step: a stated budget either side of the one-reader charge
-#: `charge_bytes(unit, 1)` — `reader_bytes` plus the pool's retention list — one
+#: `charge_bytes(parcel, 1)` — `reader_bytes` plus the pool's retention list — one
 #: byte apart, so the two runs differ by whether `ParcelCache::affordable` admits
-#: a block-decoding reader and by nothing else (`RESERVE_STEP_BUDGETS`). Read
-#: as a difference — `heaptrack_print --diff` — that pair names the whole block
+#: a parcel-decoding reader and by nothing else (`RESERVE_STEP_BUDGETS`). Read
+#: as a difference — `heaptrack_print --diff` — that pair names the whole parcel
 #: path's allocation at the `malloc` boundary, decoder included, C and Rust
 #: alike on the `HEAPTRACK_LEG` build, which is the measure-change-measure loop
 #: no single recording gives.
@@ -356,7 +356,7 @@ def heaptrack_recipe(cfg: config.Config) -> str:
 
     head(
         "Each pair read as a difference, its first recording less its second.",
-        "The step pair: the block path against the streaming fallback, one",
+        "The step pair: the parcel path against the streaming fallback, one",
         "byte of budget apart -- every term the admitted reader adds. The",
         "first-pass pair: twenty-four jobs against four at the limit leg --",
         "every term twenty added workers ask for. This is what a single",

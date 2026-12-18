@@ -130,3 +130,11 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **`M404` holds a figure's rendered prose for its sitting, not its labels alone.** The row and the 2026-12-18 entry
+  wait for a sitting on keys, commands, shapes and rendered labels, and rename comments, identifiers and hand prose at
+  once; a renderer's prose paragraphs, which no stored sitting looks up, are in neither list. They wait with the
+  labels, each run under an `M404:` marker (`reserve.py`, `parallel.py`, `gzip_resident.py`, `zstd_resident.py`,
+  `gzseek.py`, `cache_written.py`), because a renderer string changed now leaves `measurements.md`'s rendered section
+  disagreeing with its renderer until the sitting. Reconsidering renames that prose now and folds it into the document
+  by `measure.py --render` of each figure's stored sitting, which re-renders whatever else its renderer has moved since.
