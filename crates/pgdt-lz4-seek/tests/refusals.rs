@@ -1,14 +1,14 @@
-//! What a pass and a unit decode refuse: every check a writer left, a unit's
-//! CRC-32, a frame naming a dictionary, a file that is not lz4, and a unit
-//! that ends elsewhere than its index says.
+//! What a pass and a unit decode refuse: every check a writer left, a
+//! block's CRC-32, a frame naming a dictionary, a file that is not lz4, and a
+//! unit that ends, or meets a stop, elsewhere than its index says.
 
 mod support;
 
 use std::num::NonZeroU64;
 
 use lz4_flex::frame::{BlockMode, BlockSize, FrameInfo};
-use pgdt_lz4_seek::{Checkpoint, Error, Index, Start};
-use support::{check_units, frame, header, noise, pass, pg_dump_info, text};
+use pgdt_lz4_seek::{Checkpoint, Error, Forward, Index, Start, Stop};
+use support::{Pass, check_units, frame, header, noise, pass, pg_dump_info, run_keeping, text};
 
 /// Independent stored blocks of noise: a byte flipped in one changes its
 /// plaintext and nothing else.
@@ -94,6 +94,64 @@ fn a_unit_changed_since_its_pass_fails_its_crc() {
     }
 }
 
+/// `file`'s pass at a spacing of 50,000, keeping a checkpoint at its start
+/// and none before plaintext 260,000: its first unit holds three stops.
+fn stopped(file: &[u8]) -> Pass {
+    let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 260_000;
+    let begun = Forward::new(NonZeroU64::new(50_000).unwrap());
+    let snapshots = vec![begun.index()];
+    run_keeping(&keep, begun, file, vec![Vec::new()], snapshots, Vec::new(), 1 << 16, 1 << 16)
+        .unwrap()
+}
+
+/// **Each block of a unit is checked as it ends**: a byte changed in one
+/// block is refused at that block's start, the blocks before it passed, and a
+/// unit of several blocks decodes as the file's whole pass did.
+#[test]
+fn a_block_changed_since_its_pass_fails_its_own_crc() {
+    let (_, file) = stored(0);
+    let kept = stopped(&file);
+    let stops: Vec<u64> = kept.index.unit(0).unwrap().stops().iter().map(|s| s.plaintext).collect();
+    assert_eq!(stops, [65_536, 131_072, 196_608]);
+    check_units(&file, &kept, 7_000);
+    let mut changed = file.clone();
+    flip(&mut changed, 140_000, false);
+    let task = kept.index.unit(0).unwrap();
+    let range = task.compressed_range();
+    let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+    match task.decode(&[], &changed[range.start as usize..range.end as usize], &mut out) {
+        Err(Error::UnitCheck { plaintext, .. }) => assert_eq!(plaintext, 131_072),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A unit that does not meet a stop where its index places it is refused,
+/// as one that ends elsewhere is.
+#[test]
+fn a_stop_the_decode_does_not_meet_is_refused() {
+    let (_, file) = stored(0);
+    let kept = stopped(&file);
+    let index = &kept.index;
+    let mut stops: Vec<Stop> = index.stops().to_vec();
+    stops[1].offset += 1;
+    let moved = Index::from_parts(
+        index.spacing(),
+        index.checkpoints().to_vec(),
+        stops,
+        index.frame_count(),
+        index.largest_descriptor(),
+        index.end(),
+    )
+    .unwrap();
+    let task = moved.unit(0).unwrap();
+    let range = task.compressed_range();
+    let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+    match task.decode(&[], &file[range.start as usize..range.end as usize], &mut out) {
+        Err(Error::IndexMismatch { plaintext, .. }) => assert_eq!(plaintext, 196_608),
+        other => panic!("{other:?}"),
+    }
+}
+
 /// A frame naming a dictionary is refused where the pass reaches it, with
 /// the dictionary's ID.
 #[test]
@@ -129,10 +187,8 @@ fn a_unit_disagreeing_with_its_index_is_refused() {
     let mut moved: Vec<Checkpoint> = whole.index.checkpoints().to_vec();
     assert!(matches!(moved[2].start, Start::Block { window: 0, .. }));
     moved[2].plaintext += 1;
-    let largest = whole.index.largest_descriptor();
-    let index =
-        Index::from_parts(NonZeroU64::new(50_000).unwrap(), moved, 1, largest, whole.index.end())
-            .unwrap();
+    let (largest, spacing) = (whole.index.largest_descriptor(), NonZeroU64::new(50_000).unwrap());
+    let index = Index::from_parts(spacing, moved, vec![], 1, largest, whole.index.end()).unwrap();
     let task = index.unit(1).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];

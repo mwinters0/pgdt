@@ -13,6 +13,13 @@
 //! from one checkpoint to the next is a **unit**, the thing a caller decodes
 //! independently, as an `.xz` block is.
 //!
+//! **A unit is a run of blocks.** A place the spacing owed whose window its
+//! caller kept none of is a [`Stop`]: no decode begins there, but a unit's
+//! decode passes it, comparing the CRC-32 of the plaintext since the place
+//! before it, so each block — the span from a place to the next, no deflate
+//! block — is checked as it ends (`docs/design/decisions.md`,
+//! "D320"). A unit no window was left out of is one block.
+//!
 //! **No window is held here.** A checkpoint states its window's length; the
 //! window itself is the forward pass's output, kept wherever the caller keeps
 //! it and handed back to a decode that needs it, so the index stays the size
@@ -65,10 +72,26 @@ pub struct Checkpoint {
     pub bit: u64,
     /// Whether the decode begins at a header or inside a member.
     pub start: Start,
-    /// The checks of the unit this checkpoint begins, where they were
-    /// recorded: a forward pass records every unit's but one of whole BGZF
-    /// members, which their own trailers check, and a walk none, its units
+    /// The checks of the block this checkpoint begins, up to the next place —
+    /// a checkpoint or a [`Stop`] — or the file's end, where they were
+    /// recorded: a forward pass records every block's but a unit's of whole
+    /// BGZF members, which their own trailers check, and a walk none, its units
     /// being all such; the last unit of an unfinished pass has none yet.
+    pub check: Option<Check>,
+}
+
+/// A place the spacing owed whose window was not kept: inside a unit, never
+/// at a member's start, where a decode of it checks the block before and goes
+/// on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Stop {
+    /// Plaintext offset of the first byte of the block it begins.
+    pub plaintext: u64,
+    /// Compressed offset, in bits, a decode could have begun at: a deflate
+    /// block's start, or a static block's symbol.
+    pub bit: u64,
+    /// The checks of the block it begins, up to the next place or the file's
+    /// end: every stop an index holds has them, its unit having closed.
     pub check: Option<Check>,
 }
 
@@ -115,6 +138,7 @@ struct Inner {
     framing: Framing,
     spacing: NonZeroU64,
     checkpoints: Vec<Checkpoint>,
+    stops: Arc<[Stop]>,
     /// For each checkpoint, the checkpoint its member begins at.
     member_of: Vec<u32>,
     /// [`Index::member_count`].
@@ -124,8 +148,8 @@ struct Inner {
 
 impl Index {
     /// Rebuild an index from what [`Index::framing`], [`Index::spacing`],
-    /// [`Index::checkpoints`], [`Index::member_count`] and [`Index::end`]
-    /// answered, as a caller that persisted it hands it back.
+    /// [`Index::checkpoints`], [`Index::stops`], [`Index::member_count`] and
+    /// [`Index::end`] answered, as a caller that persisted it hands it back.
     ///
     /// # Errors
     ///
@@ -135,11 +159,14 @@ impl Index {
     /// last 32 KiB, a member start past the checkpoints a `u32` counts, a unit that no check
     /// would cover, an Adler-32 missing from a zlib stream's unit or on a gzip
     /// file's, an end before the last checkpoint, a count of fewer members than
-    /// the checkpoints begin, or a zlib stream of more than one.
+    /// the checkpoints begin, or a zlib stream of more than one; a stop out of
+    /// file order, at a checkpoint, past the last decodable unit, in a unit of
+    /// whole members or with no checks.
     pub fn from_parts(
         framing: Framing,
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
+        stops: Vec<Stop>,
         members: u64,
         end: Option<End>,
     ) -> Result<Index> {
@@ -187,16 +214,23 @@ impl Index {
             return Err(invalid("a zlib stream is one member"));
         }
         let wanted = framing == Framing::Zlib;
-        if checkpoints.iter().filter_map(|c| c.check).any(|c| c.adler.is_some() != wanted) {
+        let checks = checkpoints.iter().filter_map(|c| c.check);
+        if checks.chain(stops.iter().filter_map(|s| s.check)).any(|c| c.adler.is_some() != wanted) {
             return Err(invalid("an Adler-32 is a zlib stream's units' alone, and each one's"));
         }
-        let index = Index::of(Inner { framing, spacing, checkpoints, member_of, members, end });
+        stops_hold(&checkpoints, &stops, end).map_err(invalid)?;
+        let stops = stops.into();
+        let index =
+            Index::of(Inner { framing, spacing, checkpoints, stops, member_of, members, end });
         for unit in 0..index.unit_count() {
             let task = index.unit(unit).expect("a counted unit");
             if task.start.check.is_none()
                 && !(task.start.start == Start::Member && task.ends_at_member)
             {
                 return Err(invalid("a unit that is not whole members carries no CRC-32"));
+            }
+            if task.start.check.is_none() && !task.stops().is_empty() {
+                return Err(invalid("a stop in a unit of whole members"));
             }
         }
         Ok(index)
@@ -208,11 +242,12 @@ impl Index {
         framing: Framing,
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
+        stops: Vec<Stop>,
         members: u64,
         end: Option<End>,
     ) -> Index {
         if cfg!(debug_assertions) {
-            return Index::from_parts(framing, spacing, checkpoints, members, end)
+            return Index::from_parts(framing, spacing, checkpoints, stops, members, end)
                 .expect("an index this crate built");
         }
         let mut member = 0u32;
@@ -226,7 +261,8 @@ impl Index {
                 member
             })
             .collect();
-        Index::of(Inner { framing, spacing, checkpoints, member_of, members, end })
+        let stops = stops.into();
+        Index::of(Inner { framing, spacing, checkpoints, stops, member_of, members, end })
     }
 
     fn of(inner: Inner) -> Index {
@@ -246,6 +282,11 @@ impl Index {
     /// Every checkpoint, in file order.
     pub fn checkpoints(&self) -> &[Checkpoint] {
         &self.inner.checkpoints
+    }
+
+    /// Every stop, in file order: each inside a decodable unit.
+    pub fn stops(&self) -> &[Stop] {
+        &self.inner.stops
     }
 
     /// Where the file ends, once a pass has reached it.
@@ -315,10 +356,15 @@ impl Index {
                     (end.plaintext, end.compressed * 8, true, false)
                 }
             };
+        let stops = &self.inner.stops;
+        let first = stops.partition_point(|s| s.bit <= start.bit);
+        let stops_in = first..first + stops[first..].partition_point(|s| s.bit < end_bit);
         Some(UnitTask {
             unit,
             framing: self.inner.framing,
             start,
+            stops: Arc::clone(stops),
+            stops_in,
             end_plaintext,
             end_bit,
             ends_at_member,
@@ -329,16 +375,22 @@ impl Index {
     }
 
     /// The checks of the plaintext from the member holding checkpoint
-    /// `checkpoint` to that checkpoint, from the units between: what a pass
+    /// `checkpoint` to that checkpoint, from the blocks between: what a pass
     /// resumed there compares the member's trailer against. `None` where a
-    /// unit between carries none.
+    /// block between carries none.
     pub(crate) fn member_prefix(&self, checkpoint: usize) -> Option<Check> {
         let checkpoints = &self.inner.checkpoints;
         let member = self.inner.member_of[checkpoint] as usize;
         let mut check = Check::empty(self.inner.framing);
         for unit in member..checkpoint {
-            let len = checkpoints[unit + 1].plaintext - checkpoints[unit].plaintext;
-            check = check.then(checkpoints[unit].check?, len);
+            let task = self.unit(unit).expect("a unit before a checkpoint");
+            let mut places = std::iter::once((task.start.plaintext, task.start.check))
+                .chain(task.stops().iter().map(|s| (s.plaintext, s.check)))
+                .peekable();
+            while let Some((from, block)) = places.next() {
+                let to = places.peek().map_or(checkpoints[unit + 1].plaintext, |next| next.0);
+                check = check.then(block?, to - from);
+            }
         }
         Some(check)
     }
@@ -365,12 +417,47 @@ impl Checkpoint {
     }
 }
 
-/// One unit, as one decode takes it: `Copy` and `Send`, holding no index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Why `stops` break an invariant every index this crate builds holds, if
+/// they do: each lies strictly inside a decodable unit, in file order, and
+/// carries its block's checks.
+fn stops_hold(
+    checkpoints: &[Checkpoint],
+    stops: &[Stop],
+    end: Option<End>,
+) -> std::result::Result<(), &'static str> {
+    for (i, stop) in stops.iter().enumerate() {
+        if i > 0 && (stop.bit <= stops[i - 1].bit || stop.plaintext < stops[i - 1].plaintext) {
+            return Err("stops are not in file order");
+        }
+        let unit = checkpoints.partition_point(|c| c.bit <= stop.bit);
+        let before = &checkpoints[unit - 1];
+        if before.bit == stop.bit || stop.plaintext < before.plaintext {
+            return Err("a stop at or before its unit's checkpoint");
+        }
+        let past = match (checkpoints.get(unit), end) {
+            (Some(next), _) => stop.plaintext > next.plaintext,
+            (None, Some(end)) => stop.bit >= end.compressed * 8 || stop.plaintext > end.plaintext,
+            (None, None) => true,
+        };
+        if past {
+            return Err("a stop past its unit's end");
+        }
+        if stop.check.is_none() {
+            return Err("a stop carries no checks");
+        }
+    }
+    Ok(())
+}
+
+/// One unit, as one decode takes it: `Send`, holding no index, and cloned
+/// for the count of the stops it shares with its index.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UnitTask {
     pub(crate) unit: usize,
     pub(crate) framing: Framing,
     pub(crate) start: Checkpoint,
+    stops: Arc<[Stop]>,
+    stops_in: Range<usize>,
     pub(crate) end_plaintext: u64,
     pub(crate) end_bit: u64,
     /// The unit ends where a member does: at the next member's header, or at
@@ -391,6 +478,12 @@ impl UnitTask {
     /// The checkpoint the unit begins at.
     pub fn checkpoint(&self) -> Checkpoint {
         self.start
+    }
+
+    /// The stops inside the unit, in file order: where its blocks after the
+    /// first begin.
+    pub fn stops(&self) -> &[Stop] {
+        &self.stops[self.stops_in.clone()]
     }
 
     /// The plaintext the unit decodes to.

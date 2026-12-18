@@ -944,17 +944,17 @@ impl Parallel {
             }
             PassEvent::Header { bgzf } => self.placement.header(bgzf),
             PassEvent::Block { bit } if self.placement.owes_block(plaintext) => {
-                self.placement.close(plaintext, Check::gzip(self.unit.crc));
+                self.placement.close(Check::gzip(self.unit.crc));
                 self.window_len = self.history.copy_to(&mut self.window);
                 Some(Checkpoint::block(plaintext, bit, self.window_len))
             }
             PassEvent::Symbol { bit, last } if self.placement.owes_block(plaintext) => {
-                self.placement.close(plaintext, Check::gzip(self.unit.crc));
+                self.placement.close(Check::gzip(self.unit.crc));
                 self.window_len = self.history.copy_to(&mut self.window);
                 Some(Checkpoint::symbol(plaintext, bit, self.window_len, last))
             }
             PassEvent::MemberEnd if self.placement.member_end_records_crc() => {
-                self.placement.close(plaintext, Check::gzip(self.unit.crc));
+                self.placement.close(Check::gzip(self.unit.crc));
                 None
             }
             _ => None,

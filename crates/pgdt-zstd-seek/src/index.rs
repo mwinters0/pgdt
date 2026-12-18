@@ -11,6 +11,13 @@
 //! table rather than a pass, places its checkpoints between frames alone, and
 //! what each carries is the table's entries for the frames of its unit.
 //!
+//! **A unit is a run of blocks.** A place the spacing owed whose window its
+//! caller kept none of is a [`Stop`]: no decode begins there, but a unit's
+//! decode passes it, comparing the CRC-32 of the plaintext since the place
+//! before it, so each block — the span from a place to the next — is checked
+//! as it ends (`docs/design/decisions.md`, "D320"). A unit
+//! no window was left out of is one block, as is a seek table's.
+//!
 //! **No carried state is held here.** A checkpoint states the length of what
 //! it carries; the bytes themselves are the forward pass's output, kept
 //! wherever the caller keeps a window and handed back to a decode that needs
@@ -70,10 +77,25 @@ pub struct Checkpoint {
     pub offset: u64,
     /// Whether the decode begins between frames or inside one.
     pub start: Start,
-    /// The CRC-32 of the unit this checkpoint begins: a forward pass records
-    /// every unit's, but the last unit's of an unfinished pass, which has
+    /// The CRC-32 of the block this checkpoint begins, up to the next place —
+    /// a checkpoint or a [`Stop`] — or the file's end: a forward pass records
+    /// every block's, but the last unit's of an unfinished pass, which has
     /// none yet; a seek table's index none, its frames checked by their
     /// entries.
+    pub crc: Option<u32>,
+}
+
+/// A place the spacing owed whose window was not kept: inside a unit, where
+/// a decode of it checks the block before and goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Stop {
+    /// Plaintext offset of the first byte of the block it begins.
+    pub plaintext: u64,
+    /// Compressed offset a decode could have begun at: a frame's, or where
+    /// the skippable frames before it begin, or a block's header.
+    pub offset: u64,
+    /// The CRC-32 of the block it begins, up to the next place or the file's
+    /// end: every stop an index holds has one, its unit having closed.
     pub crc: Option<u32>,
 }
 
@@ -136,6 +158,7 @@ pub struct Index {
 struct Inner {
     spacing: NonZeroU64,
     checkpoints: Vec<Checkpoint>,
+    stops: Arc<[Stop]>,
     frames: u64,
     largest: Option<u64>,
     end: Option<End>,
@@ -143,8 +166,8 @@ struct Inner {
 
 impl Index {
     /// Rebuild an index from what [`Index::spacing`], [`Index::checkpoints`],
-    /// [`Index::frame_count`], [`Index::largest_window`] and [`Index::end`]
-    /// answered, as a caller that persisted it hands it back.
+    /// [`Index::stops`], [`Index::frame_count`], [`Index::largest_window`] and
+    /// [`Index::end`] answered, as a caller that persisted it hands it back.
     ///
     /// # Errors
     ///
@@ -154,13 +177,16 @@ impl Index {
     /// history other than its frame's last plaintext up to its window, an
     /// entropy no encoding is the length of, a decodable unit with no CRC-32,
     /// fewer frames than its checkpoints show, or an end before the last
-    /// checkpoint; a largest window where it counts no frame, none where it
-    /// counts one, or one smaller than a block checkpoint's frame's; a seek
-    /// table's checkpoint beside one of another kind, spanning no entry or
-    /// carrying a CRC-32, or in an incomplete index.
+    /// checkpoint; a stop out of file order, at a checkpoint, past the last
+    /// decodable unit, in a seek table's index or with no CRC-32; a largest
+    /// window where it counts no frame, none where it counts one, or one
+    /// smaller than a block checkpoint's frame's; a seek table's checkpoint
+    /// beside one of another kind, spanning no entry or carrying a CRC-32, or
+    /// in an incomplete index.
     pub fn from_parts(
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
+        stops: Vec<Stop>,
         frames: u64,
         largest: Option<u64>,
         end: Option<End>,
@@ -173,6 +199,9 @@ impl Index {
         }
         if checkpoints.iter().any(|c| matches!(c.start, Start::Seekable { .. })) {
             check_seekable(&checkpoints, end.is_some())?;
+            if !stops.is_empty() {
+                return Err(invalid("a stop in a seek table's index"));
+            }
         }
         for (i, c) in checkpoints.iter().enumerate() {
             if i > 0 {
@@ -210,6 +239,7 @@ impl Index {
         {
             return Err(invalid("the end is before the last checkpoint"));
         }
+        stops_hold(&checkpoints, &stops, end).map_err(invalid)?;
         if frames < frames_shown(&checkpoints, end.is_some()) {
             return Err(invalid("fewer frames than its checkpoints show"));
         }
@@ -218,7 +248,8 @@ impl Index {
             Some(_) if frames == 0 => return Err(invalid("a largest window of no frame")),
             _ => {}
         }
-        Ok(Index { inner: Arc::new(Inner { spacing, checkpoints, frames, largest, end }) })
+        let stops = stops.into();
+        Ok(Index { inner: Arc::new(Inner { spacing, checkpoints, stops, frames, largest, end }) })
     }
 
     /// Built by this crate, so every invariant [`Index::from_parts`] checks
@@ -226,15 +257,17 @@ impl Index {
     pub(crate) fn built(
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
+        stops: Vec<Stop>,
         frames: u64,
         largest: Option<u64>,
         end: Option<End>,
     ) -> Index {
         if cfg!(debug_assertions) {
-            return Index::from_parts(spacing, checkpoints, frames, largest, end)
+            return Index::from_parts(spacing, checkpoints, stops, frames, largest, end)
                 .expect("an index this crate built");
         }
-        Index { inner: Arc::new(Inner { spacing, checkpoints, frames, largest, end }) }
+        let stops = stops.into();
+        Index { inner: Arc::new(Inner { spacing, checkpoints, stops, frames, largest, end }) }
     }
 
     /// The plaintext spacing checkpoints were placed at.
@@ -245,6 +278,11 @@ impl Index {
     /// Every checkpoint, in file order.
     pub fn checkpoints(&self) -> &[Checkpoint] {
         &self.inner.checkpoints
+    }
+
+    /// Every stop, in file order: each inside a decodable unit.
+    pub fn stops(&self) -> &[Stop] {
+        &self.inner.stops
     }
 
     /// How many frames the file holds, as far as the index reaches: every
@@ -316,8 +354,46 @@ impl Index {
         };
         // Every frame a decodable unit holds is one the index counts.
         let largest = self.inner.largest.expect("an index with a decodable unit counts a frame");
-        Some(UnitTask { unit, start: checkpoints[unit], end_plaintext, end_offset, last, largest })
+        let start = checkpoints[unit];
+        let stops = &self.inner.stops;
+        let first = stops.partition_point(|s| s.offset <= start.offset);
+        let stops_in = first..first + stops[first..].partition_point(|s| s.offset < end_offset);
+        let stops = Arc::clone(stops);
+        Some(UnitTask { unit, start, stops, stops_in, end_plaintext, end_offset, last, largest })
     }
+}
+
+/// Why `stops` break an invariant every index this crate builds holds, if
+/// they do: each lies strictly inside a decodable unit, in file order, and
+/// carries its block's CRC-32.
+fn stops_hold(
+    checkpoints: &[Checkpoint],
+    stops: &[Stop],
+    end: Option<End>,
+) -> std::result::Result<(), &'static str> {
+    for (i, stop) in stops.iter().enumerate() {
+        if i > 0 && (stop.offset <= stops[i - 1].offset || stop.plaintext < stops[i - 1].plaintext)
+        {
+            return Err("stops are not in file order");
+        }
+        let unit = checkpoints.partition_point(|c| c.offset <= stop.offset);
+        let before = &checkpoints[unit - 1];
+        if before.offset == stop.offset || stop.plaintext < before.plaintext {
+            return Err("a stop at or before its unit's checkpoint");
+        }
+        let past = match (checkpoints.get(unit), end) {
+            (Some(next), _) => stop.plaintext > next.plaintext,
+            (None, Some(end)) => stop.offset >= end.compressed || stop.plaintext > end.plaintext,
+            (None, None) => true,
+        };
+        if past {
+            return Err("a stop past its unit's end");
+        }
+        if stop.crc.is_none() {
+            return Err("a stop carries no CRC-32");
+        }
+    }
+    Ok(())
 }
 
 /// What a seek table's index holds that no other does: every checkpoint a
@@ -353,11 +429,14 @@ fn frames_shown(checkpoints: &[Checkpoint], complete: bool) -> u64 {
     between.max(u64::from(inside))
 }
 
-/// One unit, as one decode takes it: `Copy` and `Send`, holding no index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// One unit, as one decode takes it: `Send`, holding no index, and cloned
+/// for the count of the stops it shares with its index.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UnitTask {
     pub(crate) unit: usize,
     pub(crate) start: Checkpoint,
+    stops: Arc<[Stop]>,
+    stops_in: Range<usize>,
     pub(crate) end_plaintext: u64,
     pub(crate) end_offset: u64,
     /// The unit ends where the file does.
@@ -375,6 +454,12 @@ impl UnitTask {
     /// The checkpoint the unit begins at.
     pub fn checkpoint(&self) -> Checkpoint {
         self.start
+    }
+
+    /// The stops inside the unit, in file order: where its blocks after the
+    /// first begin.
+    pub fn stops(&self) -> &[Stop] {
+        &self.stops[self.stops_in.clone()]
     }
 
     /// The plaintext the unit decodes to.

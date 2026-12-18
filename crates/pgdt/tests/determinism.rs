@@ -711,7 +711,8 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
 
 /// **`--checkpoint-budget none` leaves out every place that takes any of the
 /// cache, and a cache keeps the budget it was begun under**: a gzip member, an
-/// lz4 frame and a zstd one are each one unit then, warned as the budget's doing
+/// lz4 frame and a zstd one are each one unit then, of the blocks the default
+/// makes units, warned as the budget's doing
 /// and not their writer's, and read what they read otherwise; and a `parse`
 /// stating it over a cache begun under the default says so and writes the cache
 /// the default does (`docs/design/decisions.md`, "D319").
@@ -746,9 +747,11 @@ async fn a_cache_keeps_the_checkpoint_budget_it_was_begun_under() {
             assert!(output.status.success(), "{at}: {output:?}");
             serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
         };
+        // Every place the spacing owes is a block's end, kept or left out.
         for (name, units, left_out) in [("default", 3, 0), ("none", 1, 2)] {
             let info = info(name);
-            assert_eq!(info["compression"]["blocks"], units, "{at}, {name}");
+            assert_eq!(info["compression"]["units"], units, "{at}, {name}");
+            assert_eq!(info["compression"]["blocks"], 3, "{at}, {name}");
             let index = info["compression_index"].as_object().unwrap().values().next().unwrap();
             assert_eq!(index["spend"]["passed_over"], left_out, "{at}, {name}: {index}");
             let warned = info["diagnostics"].as_array().unwrap().iter().any(|diagnostic| {

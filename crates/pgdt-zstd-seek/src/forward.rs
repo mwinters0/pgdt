@@ -9,9 +9,9 @@
 //! before it begin — or a block boundary inside one. So the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
-//! "D286"), but for a checkpoint its caller withdraws, after which the next
-//! frame's start is taken though short of the next multiple
-//! ([`Forward::withdraw`]). Frames shorter than the spacing coalesce into one
+//! "D286"), but for a checkpoint its caller withdraws, which stays a [`Stop`]
+//! and after which the next frame's start is taken though short of the next
+//! multiple ([`Forward::withdraw`]). Frames shorter than the spacing coalesce into one
 //! unit.
 //!
 //! A resume is refused only where the state at its boundary holds a repeat
@@ -32,7 +32,8 @@
 //! placed, with its window — the state it carries — readable from
 //! [`Forward::window`] until the next step. A step that places a checkpoint
 //! returns at it. libzstd compares every check the writer left in a frame
-//! read from its header, and each unit's CRC-32 is recorded as it closes.
+//! read from its header, and each block's CRC-32 is recorded as it closes, at
+//! the next place, kept or withdrawn.
 
 use std::num::NonZeroU64;
 
@@ -41,7 +42,7 @@ use crate::engine::{Engine, Event};
 use crate::entropy::{Entropy, Table};
 use crate::error::{Error, Result};
 use crate::frame::{self, mark_after};
-use crate::index::{Checkpoint, End, Index, Size, Start};
+use crate::index::{Checkpoint, End, Index, Size, Start, Stop};
 use crate::resume::Progress;
 use crate::seekable::SeekTable;
 
@@ -64,6 +65,9 @@ pub struct Forward {
     /// owed still, at the first place carrying no window.
     owed: bool,
     checkpoints: Vec<Checkpoint>,
+    /// The checkpoints withdrawn, each a stop; those past the last checkpoint
+    /// are in its unit, which the index leaves out until it closes.
+    stops: Vec<Stop>,
     window: Vec<u8>,
     /// Whether the pass has read a frame's header, which a file must hold.
     framed: bool,
@@ -91,6 +95,7 @@ impl Forward {
             next_mark: spacing.get(),
             owed: false,
             checkpoints: vec![Checkpoint::frame(0, 0)],
+            stops: Vec::new(),
             window: Vec::new(),
             framed: false,
             frames: 0,
@@ -127,6 +132,7 @@ impl Forward {
             next_mark: mark_after(last.plaintext, index.spacing()),
             owed: false,
             checkpoints,
+            stops: index.stops().to_vec(),
             window: Vec::new(),
             framed: matches!(last.start, Start::Block { .. }),
             frames: index.frame_count(),
@@ -190,11 +196,11 @@ impl Forward {
     }
 
     /// **Take back the checkpoint the last step placed**, its caller keeping no
-    /// window of it: the unit before it runs on, and the next is owed at the
-    /// next multiple of the spacing, as though this one had been kept, or at
-    /// the first place before it that carries no window. So a
-    /// caller deciding by the checkpoints and their windows alone still builds
-    /// one index, a resumed pass meeting this checkpoint again.
+    /// window of it: it stays a [`Stop`], the unit before it running on past
+    /// it, and the next is owed at the next multiple of the spacing, as though
+    /// this one had been kept, or at the first place before it that carries no
+    /// window. So a caller deciding by the checkpoints and their windows alone
+    /// still builds one index, a resumed pass meeting this checkpoint again.
     ///
     /// # Panics
     ///
@@ -204,17 +210,32 @@ impl Forward {
         let before = self.before_last.take().expect("the last step placed a checkpoint");
         (self.frames_placed, self.largest_placed) = before;
         let withdrawn = self.checkpoints.pop().expect("a checkpoint was placed");
-        let open = self.checkpoints.last_mut().expect("the file's start is never withdrawn");
-        let crc = open.crc.take().expect("the unit before a placed checkpoint is closed");
+        assert!(!self.checkpoints.is_empty(), "the file's start is never withdrawn");
+        self.stops.push(Stop {
+            plaintext: withdrawn.plaintext,
+            offset: withdrawn.offset,
+            crc: None,
+        });
         self.owed = true;
-        self.engine.uncut(crc, withdrawn.plaintext - open.plaintext);
     }
 
     /// The index as far as the pass has got: its last checkpoint's unit open,
-    /// so that [`Forward::resume`] over it begins there.
+    /// with no CRC-32 and no stop, so that [`Forward::resume`] over it begins
+    /// there.
     pub fn index(&self) -> Index {
-        let checkpoints = self.checkpoints.clone();
-        Index::built(self.spacing, checkpoints, self.frames_placed, self.largest_placed, None)
+        let mut checkpoints = self.checkpoints.clone();
+        let last = checkpoints.last_mut().expect("a checkpoint");
+        last.crc = None;
+        let closed = self.stops.partition_point(|s| s.offset < last.offset);
+        let stops = self.stops[..closed].to_vec();
+        Index::built(
+            self.spacing,
+            checkpoints,
+            stops,
+            self.frames_placed,
+            self.largest_placed,
+            None,
+        )
     }
 
     /// Take compressed bytes from `input`, which begins at
@@ -302,9 +323,9 @@ impl Forward {
         Some(self.push(Checkpoint::frame(plaintext, since), crc))
     }
 
-    /// Record `crc` on the open unit's checkpoint and open `checkpoint`'s.
+    /// Record `crc` on the open block's place and open `checkpoint`'s.
     fn push(&mut self, checkpoint: Checkpoint, crc: u32) -> Checkpoint {
-        self.checkpoints.last_mut().expect("a checkpoint").crc = Some(crc);
+        self.close(crc);
         self.checkpoints.push(checkpoint);
         self.next_mark = mark_after(checkpoint.plaintext, self.spacing);
         self.owed = false;
@@ -323,9 +344,20 @@ impl Forward {
             return Err(Error::Truncated { offset: self.engine.offset() });
         }
         let crc = self.engine.cut();
-        self.checkpoints.last_mut().expect("a checkpoint").crc = Some(crc);
+        self.close(crc);
         let end = End { plaintext: self.engine.plaintext(), compressed: self.engine.offset() };
-        Ok(Index::built(self.spacing, self.checkpoints, self.frames, self.largest, Some(end)))
+        let (checkpoints, stops) = (self.checkpoints, self.stops);
+        Ok(Index::built(self.spacing, checkpoints, stops, self.frames, self.largest, Some(end)))
+    }
+
+    /// Record the open block's CRC-32, `crc`, on the place beginning it: the
+    /// last stop, where one lies past the last checkpoint, or that checkpoint.
+    fn close(&mut self, crc: u32) {
+        let checkpoint = self.checkpoints.last_mut().expect("a checkpoint");
+        match self.stops.last_mut() {
+            Some(stop) if stop.offset > checkpoint.offset => stop.crc = Some(crc),
+            _ => checkpoint.crc = Some(crc),
+        }
     }
 }
 

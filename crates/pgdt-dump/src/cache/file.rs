@@ -143,17 +143,19 @@ impl StreamIndex {
 /// The shape of the container a cache's offsets sit under, read off the
 /// persisted [`CompressionIndex`], each codec's terms mapped onto one shape:
 /// an `.xz` file's streams and blocks, a gzip file's members and an lz4 or
-/// zstd file's frames and the units between its checkpoints.
+/// zstd file's frames, the units between its checkpoints and their blocks.
 ///
-/// Three numbers, each answering a question the user is otherwise sent to
+/// Four numbers, each answering a question the user is otherwise sent to
 /// `xz --list` for. `max_block_uncompressed` is what a
 /// memory budget is compared against four times over, one reader's block
 /// beside the further blocks the pool keeps, plus the chunk buffer and the
 /// decoder's own working memory — so of any but small blocks it is most of the
 /// read-buffer budget `--memory` has to leave when a query says the block path was declined, and
 /// that query's own note states the whole of it
-/// (`pgdt_query::PlanNoteKind::CompressedBlockPathDeclined`); `blocks` is how much
-/// seeking the file offers at all; `streams` is what explains a slow first
+/// (`pgdt_query::PlanNoteKind::CompressedBlockPathDeclined`); `units` is how much
+/// seeking the file offers at all, and `blocks` how many of them a unit's
+/// decode checks as it passes, as many as `units` but where a first pass's
+/// budget kept a checkpoint's window out; `streams` is what explains a slow first
 /// command, a concatenated file costing one seek per stream to walk
 /// (`docs/design/decisions.md`, "D18").
 ///
@@ -168,6 +170,7 @@ pub struct CompressionShape {
     /// than an enum, being a name to print.
     pub container: &'static str,
     pub streams: usize,
+    pub units: usize,
     pub blocks: usize,
     pub max_block_uncompressed: u64,
 }
@@ -187,7 +190,8 @@ impl CompressionShape {
         Self {
             container: index.codec(),
             streams,
-            blocks: index.unit_count(),
+            units: index.unit_count(),
+            blocks: index.block_count(),
             max_block_uncompressed: index.largest_unit(),
         }
     }

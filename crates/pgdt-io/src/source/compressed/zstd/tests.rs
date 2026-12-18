@@ -382,6 +382,7 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_zstd_seek_would
         let index = pgdt_zstd_seek::Index::from_parts(
             layout.index.spacing(),
             vec![pgdt_zstd_seek::Checkpoint { crc: Some(0), ..layout.index.checkpoints()[0] }],
+            Vec::new(),
             frames,
             Some(2 << 20),
             Some(pgdt_zstd_seek::End { plaintext: 10, compressed: 20 }),
@@ -417,6 +418,7 @@ fn a_seek_table_s_index_reads_back_as_its_checkpoints() {
     let index = pgdt_zstd_seek::Index::from_parts(
         NonZeroU64::new(SPACING).unwrap(),
         vec![listed(0, 0, 3), listed(300_000, 9_000, 2)],
+        Vec::new(),
         5,
         Some(1 << 20),
         Some(pgdt_zstd_seek::End { plaintext: 500_000, compressed: 16_000 }),

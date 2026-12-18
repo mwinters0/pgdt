@@ -247,8 +247,12 @@ pub fn check_resumes_keeping(keep: &dyn Fn(&Checkpoint) -> bool, file: &[u8], pa
         let mut open = checkpoints[..=at].to_vec();
         open[at].crc = None;
         assert_eq!(snapshot.checkpoints(), &open[..], "the index answered at checkpoint {at}");
+        let closed: Vec<_> =
+            pass.index.stops().iter().copied().filter(|s| s.offset < open[at].offset).collect();
+        assert_eq!(snapshot.stops(), &closed[..], "the stops answered at checkpoint {at}");
         let (frames, largest) = (snapshot.frame_count(), snapshot.largest_descriptor());
-        let index = Index::from_parts(snapshot.spacing(), open, frames, largest, None).unwrap();
+        let index =
+            Index::from_parts(snapshot.spacing(), open, closed, frames, largest, None).unwrap();
         let forward = Forward::resume(&index, &pass.windows[at]).unwrap();
         let before = checkpoints[at].plaintext as usize;
         let resumed = run_keeping(

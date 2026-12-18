@@ -252,7 +252,7 @@ impl SeekTable {
             .collect();
         let plaintext = self.starts.last().expect("the table's own").1;
         let end = End { plaintext, compressed: self.footer.file_len };
-        Ok(Index::built(base, checkpoints, count, largest, Some(end)))
+        Ok(Index::built(base, checkpoints, Vec::new(), count, largest, Some(end)))
     }
 
     /// The window a decode of the unit `checkpoint` begins needs: its

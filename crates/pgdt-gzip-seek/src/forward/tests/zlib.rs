@@ -121,7 +121,7 @@ fn a_resumed_pass_compares_the_whole_stream_s_adler() {
                 let recorded = parts[0].check.as_mut().unwrap();
                 recorded.adler = recorded.adler.map(|adler| adler ^ 1);
                 let (spacing, framing) = (first.index.spacing(), Framing::Zlib);
-                let index = Index::from_parts(framing, spacing, parts, 1, None).unwrap();
+                let index = Index::from_parts(framing, spacing, parts, vec![], 1, None).unwrap();
                 assert!(matches!(resume(&index, &file), Err(Error::StreamCheck { .. })));
             }
         }
@@ -156,7 +156,7 @@ fn what_is_not_one_whole_stream_is_refused() {
     let pass = stream(&file, SPACING, 4096, 4096).unwrap();
     let unchecked = Checkpoint::member(0, 0);
     let (spacing, end) = (pass.index.spacing(), pass.index.end());
-    let index = Index::from_parts(Framing::Zlib, spacing, vec![unchecked], 1, end).unwrap();
+    let index = Index::from_parts(Framing::Zlib, spacing, vec![unchecked], vec![], 1, end).unwrap();
     let task = index.unit(0).unwrap();
     assert!(decode(&pass, &task, &file).unwrap() == plaintext);
     let mut trailer = file;

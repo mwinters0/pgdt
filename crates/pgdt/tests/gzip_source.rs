@@ -185,7 +185,7 @@ fn a_gzip_dump_its_writer_ended_no_block_in_is_warned() {
     let spacing = warning["container"]["Gzip"]["spacing"].as_u64().expect("gzip's container");
     let largest = warning["largest_unit"].as_u64().unwrap();
     assert!(largest > 2 * spacing, "{warning}");
-    assert_eq!(warning["block_count"], info["compression"]["blocks"], "{warning}");
+    assert_eq!(warning["block_count"], info["compression"]["units"], "{warning}");
     assert_eq!(largest, info["compression"]["max_block_uncompressed"].as_u64().unwrap());
 }
 

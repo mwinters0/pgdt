@@ -748,6 +748,7 @@ async fn xz_source_produces_the_same_index_and_cache_as_the_plain_file() {
             let shape = compression.expect("an .xz source records its container's shape");
             assert_eq!(shape.container, "xz");
             assert_eq!(shape.blocks, xz.compression_index().unwrap().unit_count());
+            assert_eq!(shape.units, shape.blocks, "an `.xz` file's blocks are its units");
             let Some(CompressionIndex::Xz(table)) = xz.compression_index() else {
                 panic!("an `.xz` source's index is its seek table")
             };
@@ -1401,7 +1402,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
 /// The persisted format version and the digest of every fixture's persisted
 /// index it was pinned beside, re-pinned together
 /// (`persisted_index_is_pinned_to_the_format_version`).
-const PERSISTED_INDEX: (u32, u64) = (132, 15_238_644_864_860_982_097);
+const PERSISTED_INDEX: (u32, u64) = (133, 15_238_644_864_860_982_097);
 
 /// **Every fixture's persisted [`DumpIndex`](pgdt_model::DumpIndex)
 /// digests to the value pinned beside `CACHE_FORMAT_VERSION`.** A cache saved

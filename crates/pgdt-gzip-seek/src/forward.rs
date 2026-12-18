@@ -157,20 +157,20 @@ impl Forward {
             }
             Some(Event::Header { bgzf }) => self.placement.header(bgzf),
             Some(Event::Block { bit }) if self.placement.owes_block(plaintext) => {
-                self.placement.close(plaintext, self.engine.cut());
+                self.placement.close(self.engine.cut());
                 self.window_len = self.engine.dictionary(&mut self.window);
                 Some(Checkpoint::block(plaintext, bit, self.window_len))
             }
             // A static block resumes before any of its symbols, so the walk's
             // stop is a checkpoint wherever no block boundary came first.
             Some(Event::Symbol { bit, last }) if self.placement.owes_block(plaintext) => {
-                self.placement.close(plaintext, self.engine.cut());
+                self.placement.close(self.engine.cut());
                 self.window_len = self.engine.dictionary(&mut self.window);
                 Some(Checkpoint::symbol(plaintext, bit, self.window_len, last))
             }
             // A unit of whole BGZF members is checked by their trailers.
             Some(Event::MemberEnd) if self.placement.member_end_records_crc() => {
-                self.placement.close(plaintext, self.engine.run());
+                self.placement.close(self.engine.run());
                 None
             }
             _ => None,

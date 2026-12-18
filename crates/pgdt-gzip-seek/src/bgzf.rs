@@ -163,6 +163,7 @@ impl Walk {
                     Framing::Gzip,
                     self.spacing,
                     std::mem::take(&mut self.checkpoints),
+                    Vec::new(),
                     self.members,
                     Some(end),
                 )));

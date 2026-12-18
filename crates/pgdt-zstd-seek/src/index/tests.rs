@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use super::{Checkpoint, End, Index, Start};
+use super::{Checkpoint, End, Index, Start, Stop};
 use crate::carried::ENTROPY_MIN;
 use crate::error::Error;
 use crate::frame::Descriptor;
@@ -24,7 +24,7 @@ fn first() -> Checkpoint {
 
 fn refusal(checkpoints: Vec<Checkpoint>, end: Option<End>) -> &'static str {
     let frames = if end.is_some() { checkpoints.len() as u64 } else { 1 };
-    match Index::from_parts(SPACING, checkpoints, frames, Some(WINDOW), end) {
+    match Index::from_parts(SPACING, checkpoints, vec![], frames, Some(WINDOW), end) {
         Err(Error::InvalidIndex { reason }) => reason,
         other => panic!("{other:?}"),
     }
@@ -88,6 +88,7 @@ fn an_index_breaking_an_invariant_is_refused() {
         Index::from_parts(
             SPACING,
             vec![first(), Checkpoint { crc: Some(2), ..Checkpoint::frame(1500, 300) }],
+            vec![],
             1,
             Some(WINDOW),
             end
@@ -95,11 +96,11 @@ fn an_index_breaking_an_invariant_is_refused() {
         Err(Error::InvalidIndex { reason: "fewer frames than its checkpoints show" })
     );
     assert_eq!(
-        Index::from_parts(SPACING, vec![first()], 0, Some(WINDOW), None),
+        Index::from_parts(SPACING, vec![first()], vec![], 0, Some(WINDOW), None),
         Err(Error::InvalidIndex { reason: "a largest window of no frame" })
     );
     assert_eq!(
-        Index::from_parts(SPACING, vec![first()], 1, None, end),
+        Index::from_parts(SPACING, vec![first()], vec![], 1, None, end),
         Err(Error::InvalidIndex { reason: "no largest window of the frames counted" })
     );
 }
@@ -112,6 +113,7 @@ fn a_single_segment_s_window_is_its_size() {
     let index = Index::from_parts(
         SPACING,
         vec![first(), block(1500, 300, segment, 1500)],
+        vec![],
         1,
         Some(3000),
         None,
@@ -131,7 +133,7 @@ fn a_seek_table_s_index_holds_its_own_checkpoints_alone() {
     };
     let end = Some(End { plaintext: 5000, compressed: 900 });
     let parts = |checkpoints: Vec<Checkpoint>, end| {
-        Index::from_parts(SPACING, checkpoints, 2, Some(WINDOW), end)
+        Index::from_parts(SPACING, checkpoints, vec![], 2, Some(WINDOW), end)
     };
     let index = parts(vec![listed(0, 0, 3), listed(1500, 300, 1)], end).unwrap();
     assert_eq!(index.unit(1).unwrap().window_len(), 12);
@@ -156,10 +158,59 @@ fn a_seek_table_s_index_holds_its_own_checkpoints_alone() {
         Index::from_parts(
             SPACING,
             vec![listed(0, 0, 3), listed(1500, 300, 1)],
+            vec![],
             1,
             Some(WINDOW),
             end
         ),
         refused("fewer frames than its checkpoints show")
+    );
+}
+
+/// A stop lies strictly inside a decodable unit, in file order, with its
+/// block's CRC-32, and never in a seek table's index; a unit's task holds its
+/// own stops alone.
+#[test]
+fn an_index_s_stops_lie_inside_its_units() {
+    let second = Checkpoint { crc: Some(2), ..Checkpoint::frame(1500, 300) };
+    let stop = |plaintext, offset| Stop { plaintext, offset, crc: Some(3) };
+    let end = Some(End { plaintext: 5000, compressed: 900 });
+    let at = |stops: Vec<Stop>, end| {
+        Index::from_parts(SPACING, vec![first(), second], stops, 2, Some(WINDOW), end)
+    };
+    let refused = |reason| Err(Error::InvalidIndex { reason });
+    let index = at(vec![stop(1000, 200), stop(2000, 400), stop(3000, 500)], end).unwrap();
+    let stops =
+        |unit| index.unit(unit).unwrap().stops().iter().map(|s| s.offset).collect::<Vec<_>>();
+    assert_eq!((stops(0), stops(1)), (vec![200], vec![400, 500]));
+    assert_eq!(
+        at(vec![stop(2000, 400), stop(1000, 200)], end),
+        refused("stops are not in file order")
+    );
+    assert_eq!(
+        at(vec![stop(1500, 300)], end),
+        refused("a stop at or before its unit's checkpoint")
+    );
+    assert_eq!(at(vec![stop(1600, 200)], end), refused("a stop past its unit's end"));
+    assert_eq!(at(vec![stop(2000, 900)], end), refused("a stop past its unit's end"));
+    assert_eq!(at(vec![stop(2000, 400)], None), refused("a stop past its unit's end"));
+    let unchecked = Stop { crc: None, ..stop(1000, 200) };
+    assert_eq!(at(vec![unchecked], end), refused("a stop carries no CRC-32"));
+    let listed = |plaintext, offset| Checkpoint {
+        plaintext,
+        offset,
+        start: Start::Seekable { entries: 1, checksums: false },
+        crc: None,
+    };
+    assert_eq!(
+        Index::from_parts(
+            SPACING,
+            vec![listed(0, 0), listed(1500, 300)],
+            vec![stop(1000, 200)],
+            2,
+            Some(WINDOW),
+            end
+        ),
+        refused("a stop in a seek table's index")
     );
 }

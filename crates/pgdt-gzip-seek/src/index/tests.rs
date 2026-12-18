@@ -13,6 +13,7 @@ fn an_index_rebuilt_from_its_parts_is_the_same_index() {
         Framing::Gzip,
         index.spacing(),
         index.checkpoints().to_vec(),
+        index.stops().to_vec(),
         index.member_count(),
         index.end(),
     )
@@ -29,7 +30,7 @@ fn parts_no_pass_builds_are_refused() {
     let good = index.checkpoints().to_vec();
     let counted = |checkpoints: Vec<Checkpoint>, members: u64, end: Option<End>| {
         matches!(
-            Index::from_parts(Framing::Gzip, s, checkpoints, members, end),
+            Index::from_parts(Framing::Gzip, s, checkpoints, vec![], members, end),
             Err(Error::InvalidIndex { .. })
         )
     };
@@ -69,7 +70,7 @@ fn an_adler_32_is_a_zlib_stream_s_alone() {
         let check = Some(Check { crc: 1, adler });
         let checkpoints =
             vec![Checkpoint { check, ..Checkpoint::member(0, 0) }, Checkpoint { check, ..second }];
-        Index::from_parts(framing, spacing(1000), checkpoints, members, end)
+        Index::from_parts(framing, spacing(1000), checkpoints, vec![], members, end)
     };
     assert!(index(Framing::Gzip, None, 1, block).is_ok());
     assert!(index(Framing::Zlib, Some(1), 1, block).is_ok());
@@ -110,7 +111,7 @@ fn an_unfinished_index_is_open_and_its_last_unit_undecodable() {
     let checkpoints = index.checkpoints()[..4].to_vec();
     let mut open = checkpoints.clone();
     open[3].check = None;
-    let partial = Index::from_parts(Framing::Gzip, spacing(40_000), open, 1, None).unwrap();
+    let partial = Index::from_parts(Framing::Gzip, spacing(40_000), open, vec![], 1, None).unwrap();
     assert_eq!(partial.size(), Size::Open { at_least: checkpoints[3].plaintext });
     assert_eq!(partial.unit_count(), 3);
     assert!(partial.unit(3).is_none());
@@ -130,4 +131,44 @@ fn a_unit_s_compressed_range_reaches_the_byte_holding_its_last_bit() {
             None => assert_eq!(range.end, file.len() as u64),
         }
     }
+}
+
+/// A stop lies strictly inside a decodable unit that records checks, in file
+/// order, with its block's checks; a unit's task holds its own stops alone.
+#[test]
+fn an_index_s_stops_lie_inside_its_units() {
+    let end = Some(End { plaintext: 5000, compressed: 1000 });
+    let check = Some(Check { crc: 1, adler: None });
+    let first = Checkpoint { check, ..Checkpoint::member(0, 0) };
+    let second = Checkpoint { check, ..Checkpoint::block(2000, 4000, 2000) };
+    let stop = |plaintext, bit| Stop { plaintext, bit, check };
+    let at = |checkpoints: Vec<Checkpoint>, stops: Vec<Stop>, end| {
+        Index::from_parts(Framing::Gzip, spacing(1000), checkpoints, stops, 1, end)
+    };
+    let refused = |reason| Err(Error::InvalidIndex { reason });
+    let index = at(vec![first, second], vec![stop(1000, 2000), stop(3000, 6000)], end).unwrap();
+    let stops = |unit| index.unit(unit).unwrap().stops().iter().map(|s| s.bit).collect::<Vec<_>>();
+    assert_eq!((stops(0), stops(1)), (vec![2000], vec![6000]));
+    let two = vec![first, second];
+    assert_eq!(
+        at(two.clone(), vec![stop(3000, 6000), stop(1000, 2000)], end),
+        refused("stops are not in file order")
+    );
+    assert_eq!(
+        at(two.clone(), vec![stop(2000, 4000)], end),
+        refused("a stop at or before its unit's checkpoint")
+    );
+    assert_eq!(at(two.clone(), vec![stop(2500, 3000)], end), refused("a stop past its unit's end"));
+    assert_eq!(at(two.clone(), vec![stop(3000, 8000)], end), refused("a stop past its unit's end"));
+    assert_eq!(
+        at(two.clone(), vec![stop(3000, 6000)], None),
+        refused("a stop past its unit's end")
+    );
+    let unchecked = Stop { check: None, ..stop(1000, 2000) };
+    assert_eq!(at(two, vec![unchecked], end), refused("a stop carries no checks"));
+    let whole = vec![Checkpoint::member(0, 0)];
+    assert_eq!(
+        at(whole, vec![stop(1000, 2000)], end),
+        refused("a stop in a unit of whole members")
+    );
 }

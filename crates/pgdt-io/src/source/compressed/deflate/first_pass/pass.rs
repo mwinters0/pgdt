@@ -250,10 +250,12 @@ impl Pass {
             None => {
                 let mut parts = checkpoints[..=at].to_vec();
                 parts[at].check = None;
+                let closed = index.stops().partition_point(|s| s.bit < parts[at].bit);
                 let prefix = pgdt_gzip_seek::Index::from_parts(
                     index.framing(),
                     index.spacing(),
                     parts,
+                    index.stops()[..closed].to_vec(),
                     index.member_count(),
                     None,
                 )

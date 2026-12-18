@@ -50,6 +50,16 @@ pub(crate) enum Event {
     },
 }
 
+impl Event {
+    /// The compressed offset a decode beginning at this place begins at.
+    pub(crate) fn offset(self) -> u64 {
+        match self {
+            Event::Frame { since } => since,
+            Event::Block { at, .. } => at,
+        }
+    }
+}
+
 /// What one step did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Stepped {
@@ -275,12 +285,6 @@ impl Engine {
     /// started again.
     pub(crate) fn cut(&mut self) -> u32 {
         std::mem::take(&mut self.crc).finalize()
-    }
-
-    /// Go on from the last cut as though it had not been made, nothing decoded
-    /// since: `crc` is what it answered, of `len` bytes.
-    pub(crate) fn uncut(&mut self, crc: u32, len: u64) {
-        self.crc = Crc::new_with_initial_len(crc, len);
     }
 
     /// Take what the next piece needs from `input` and act on it, writing

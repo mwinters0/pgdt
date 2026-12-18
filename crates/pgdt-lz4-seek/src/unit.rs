@@ -2,11 +2,13 @@
 //!
 //! A unit is decoded with no other unit's help: from between frames with no
 //! history, or from a block header inside a frame with the descriptor its
-//! checkpoint states and the window it was handed. It is checked before the
-//! decode reports it finished, by the CRC-32 its index recorded, besides every
-//! check its writer left that the decode reads whole; and it must end exactly
-//! where its index says, in plaintext and in the compressed file alike, or the
-//! decode is refused as disagreeing with the index.
+//! checkpoint states and the window it was handed. Each of its blocks is
+//! checked by the CRC-32 its index recorded as the decode passes the block's
+//! end, at a stop or the unit's, the last before the decode reports itself
+//! finished, besides every check its writer left that the decode reads whole;
+//! and the unit must meet each stop and end exactly where its index says, in
+//! plaintext and in the compressed file alike, or the decode is refused as
+//! disagreeing with the index.
 
 use crate::engine::Engine;
 use crate::error::{Error, Result};
@@ -62,7 +64,9 @@ impl UnitTask {
                 Engine::in_frame(start.offset, start.plaintext, descriptor, frame_plaintext, window)
             }
         };
-        let mut read = UnitRead { task: *self, engine, finished: false };
+        let crc = start.crc.expect("a decodable unit carries its CRC-32");
+        let block = Block { plaintext: start.plaintext, crc, next_stop: 0 };
+        let mut read = UnitRead { task: self.clone(), engine, block, finished: false };
         read.settle()?;
         Ok(read)
     }
@@ -78,13 +82,22 @@ impl UnitTask {
 pub struct UnitRead {
     task: UnitTask,
     engine: Engine,
+    block: Block,
     finished: bool,
+}
+
+/// The block a decode is in: where it began, the CRC-32 its index recorded,
+/// and which of the unit's stops ends it.
+struct Block {
+    plaintext: u64,
+    crc: u32,
+    next_stop: usize,
 }
 
 impl UnitRead {
     /// The task this decode was begun from.
-    pub fn task(&self) -> UnitTask {
-        self.task
+    pub fn task(&self) -> &UnitTask {
+        &self.task
     }
 
     /// The plaintext offset of the next byte this decode produces.
@@ -110,8 +123,9 @@ impl UnitRead {
     /// [`Error::Truncated`] where `input` is empty and the decode cannot go on
     /// without more; [`Error::BufferSize`] for an empty `out` while plaintext
     /// remains; [`Error::IndexMismatch`] where the unit runs past or stops
-    /// short of where its index says it ends; [`Error::UnitCheck`] where its
-    /// CRC-32 does not match; and the framing's, the block decoder's and the
+    /// short of where its index says it ends, or passes a stop it does not
+    /// meet; [`Error::UnitCheck`] where a block's CRC-32 does not match; and
+    /// the framing's, the block decoder's and the
     /// writer's checks' refusals.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<Progress> {
         let mut progress = Progress::default();
@@ -144,6 +158,9 @@ impl UnitRead {
             {
                 return Err(self.mismatch("a frame or block begins where the index places none"));
             }
+            if let Some(event) = step.event {
+                self.pass(event.offset())?;
+            }
             self.settle()?;
             if !step.moved {
                 if progress == Progress::default() {
@@ -169,16 +186,45 @@ impl UnitRead {
         self.finish()
     }
 
-    fn finish(&mut self) -> Result<()> {
-        let stored = self.task.start.crc.expect("a decodable unit carries its CRC-32");
+    /// A place a decode could begin at `offset` was read: where it is the
+    /// next stop, the block before it is checked and the next begun, and
+    /// where it lies past that stop, the stop was never met.
+    fn pass(&mut self, offset: u64) -> Result<()> {
+        let Some(stop) = self.task.stops().get(self.block.next_stop).copied() else {
+            return Ok(());
+        };
+        if offset > stop.offset
+            || (offset == stop.offset && self.engine.plaintext() != stop.plaintext)
+        {
+            return Err(self.mismatch("the decode does not meet a stop where its index places it"));
+        }
+        if offset == stop.offset {
+            self.check()?;
+            let crc = stop.crc.expect("an index's stop carries its CRC-32");
+            self.block =
+                Block { plaintext: stop.plaintext, crc, next_stop: self.block.next_stop + 1 };
+        }
+        Ok(())
+    }
+
+    /// Compare the CRC-32 of the block the decode is ending.
+    fn check(&mut self) -> Result<()> {
         let computed = self.engine.cut();
-        if computed != stored {
+        if computed != self.block.crc {
             return Err(Error::UnitCheck {
-                plaintext: self.task.start.plaintext,
-                stored,
+                plaintext: self.block.plaintext,
+                stored: self.block.crc,
                 computed,
             });
         }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<()> {
+        if self.block.next_stop < self.task.stops().len() {
+            return Err(self.mismatch("the unit ends before a stop its index places"));
+        }
+        self.check()?;
         self.finished = true;
         Ok(())
     }

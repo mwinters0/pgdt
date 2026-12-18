@@ -2,16 +2,20 @@
 //!
 //! A unit is decoded with no other unit's help: from a member start with no
 //! history, or from inside a member with the window its checkpoint states —
-//! inside a static block, a static block's header primed ahead of its bit. It
-//! is checked before the decode reports it finished — by the CRC-32 its index
-//! recorded, and by the trailer of every member it holds whole — and it must
-//! end exactly where its index says, in plaintext and, at a block boundary or
+//! inside a static block, a static block's header primed ahead of its bit. Each
+//! of its blocks is checked by the CRC-32 its index recorded as the decode's
+//! plaintext reaches the block's end, at a stop or the unit's, the last before
+//! the decode reports itself finished, and by the trailer of every member it
+//! holds whole. A stop is held to its plaintext and its block's CRC-32 alone,
+//! as an end before a symbol is (below), a stop being as often one. The unit
+//! must end exactly where its index says, in plaintext and, at a block boundary or
 //! a member's end, in the compressed file alike, or the decode is refused as
 //! disagreeing with the index. One ending before a static block's symbol is
 //! held to its plaintext length and its CRC-32: the inflater, stopped there by
 //! its output, may have read on into the next symbol, so where it stands in
 //! the compressed file says nothing.
 
+use crate::check::Check;
 use crate::engine::{Engine, Event, Member};
 use crate::error::{Error, Result};
 use crate::index::{Start, UnitTask};
@@ -80,7 +84,9 @@ impl UnitTask {
                 }
             }
         };
-        let mut read = UnitRead { task: *self, engine, finished: false };
+        let block = Block { plaintext: start.plaintext, check: start.check, next_stop: 0 };
+        let mut read = UnitRead { task: self.clone(), engine, block, finished: false };
+        read.pass_stops()?;
         read.settle()?;
         Ok(read)
     }
@@ -96,13 +102,23 @@ impl UnitTask {
 pub struct UnitRead {
     task: UnitTask,
     engine: Engine,
+    block: Block,
     finished: bool,
+}
+
+/// The block a decode is in: where it began, the checks its index recorded —
+/// none in a unit of whole BGZF members — and which of the unit's stops ends
+/// it.
+struct Block {
+    plaintext: u64,
+    check: Option<Check>,
+    next_stop: usize,
 }
 
 impl UnitRead {
     /// The task this decode was begun from.
-    pub fn task(&self) -> UnitTask {
-        self.task
+    pub fn task(&self) -> &UnitTask {
+        &self.task
     }
 
     /// The plaintext offset of the next byte this decode produces.
@@ -128,14 +144,22 @@ impl UnitRead {
     /// [`Error::Truncated`] where `input` is empty and the decode cannot go on
     /// without more; [`Error::BufferSize`] for an empty `out` while plaintext
     /// remains; [`Error::IndexMismatch`] where the unit runs past or stops
-    /// short of where its index says it ends; [`Error::UnitCheck`],
+    /// short of where its index says it ends; [`Error::UnitCheck`] where a
+    /// block's CRC-32 does not match, and
     /// [`Error::MemberCheck`], [`Error::MemberLength`] and
     /// [`Error::StreamCheck`] where a check does not match; and the framing's
     /// and the inflater's refusals.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<Progress> {
         let mut progress = Progress::default();
         while !self.finished {
-            let left = self.task.end_plaintext - self.engine.plaintext();
+            // Each stop is met as the plaintext reaches it, the output cut
+            // there.
+            let to = self
+                .task
+                .stops()
+                .get(self.block.next_stop)
+                .map_or(self.task.end_plaintext, |s| s.plaintext);
+            let left = to - self.engine.plaintext();
             if out.len() == progress.produced && left > 0 {
                 if progress.produced == 0 {
                     return Err(Error::BufferSize { expected: 1, given: 0 });
@@ -150,6 +174,7 @@ impl UnitRead {
             )?;
             progress.consumed += step.consumed;
             progress.produced += step.produced;
+            self.pass_stops()?;
             // Held to its plaintext and CRC-32 alone, not to its compressed
             // end (`docs/design/decisions.md`, "D118").
             if self.task.ends_at_symbol && self.engine.plaintext() == self.task.end_plaintext {
@@ -202,18 +227,41 @@ impl UnitRead {
         self.finish()
     }
 
-    fn finish(&mut self) -> Result<()> {
-        // Its CRC-32 alone, an Adler-32 being the trailer's to be compared with.
-        if let Some(stored) = self.task.start.check.map(|check| check.crc) {
-            let computed = self.engine.run().crc;
-            if computed != stored {
-                return Err(Error::UnitCheck {
-                    plaintext: self.task.start.plaintext,
-                    stored,
-                    computed,
-                });
-            }
+    /// Check each block ending at a stop the plaintext has reached, and begin
+    /// the next.
+    fn pass_stops(&mut self) -> Result<()> {
+        while let Some(stop) = self.task.stops().get(self.block.next_stop).copied()
+            && self.engine.plaintext() == stop.plaintext
+        {
+            self.check(self.engine.run())?;
+            self.engine.cut();
+            let next_stop = self.block.next_stop + 1;
+            self.block = Block { plaintext: stop.plaintext, check: stop.check, next_stop };
         }
+        Ok(())
+    }
+
+    /// Compare `run`, the checks of the block the decode is ending, with its
+    /// index's: its CRC-32 alone, an Adler-32 being the trailer's to be
+    /// compared with.
+    fn check(&self, run: Check) -> Result<()> {
+        if let Some(stored) = self.block.check.map(|check| check.crc)
+            && run.crc != stored
+        {
+            return Err(Error::UnitCheck {
+                plaintext: self.block.plaintext,
+                stored,
+                computed: run.crc,
+            });
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<()> {
+        if self.block.next_stop < self.task.stops().len() {
+            return Err(self.mismatch("the unit ends before a stop its index places"));
+        }
+        self.check(self.engine.run())?;
         self.finished = true;
         Ok(())
     }

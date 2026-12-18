@@ -112,9 +112,9 @@ pub enum Error {
         /// What the decode gives.
         computed: u32,
     },
-    /// A unit's plaintext does not match the CRC-32 the index recorded for it.
+    /// A block's plaintext does not match the CRC-32 the index recorded for it.
     UnitCheck {
-        /// Plaintext offset of the unit.
+        /// Plaintext offset of the block: the unit's, or a stop's inside it.
         plaintext: u64,
         /// The index's value.
         stored: u32,
@@ -216,7 +216,7 @@ impl fmt::Display for Error {
             ),
             Error::UnitCheck { plaintext, stored, computed } => write!(
                 f,
-                "the unit at plaintext byte {plaintext} fails its CRC-32: \
+                "the block at plaintext byte {plaintext} fails its CRC-32: \
                  recorded {stored:#010x}, computed {computed:#010x}"
             ),
             Error::Truncated { offset } => write!(f, "the zstd input ends early, at byte {offset}"),

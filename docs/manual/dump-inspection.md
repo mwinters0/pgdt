@@ -403,7 +403,10 @@ compression: gzip — 128 unit(s) in 1 member(s), largest unit 25274047 bytes un
 `largest unit` is what the read buffers have to clear four times over, as
 `largest block` is for an `.xz` file; a gzip file's units being about 24 MiB,
 one reader of it asks a little less than a 24 MiB-block `.xz` file's, its
-decoder holding less.
+decoder holding less. Where the first pass's budget left a checkpoint out
+(`--checkpoint-budget`, below), the line says how many blocks the units hold,
+`128 unit(s) of 160 block(s)`: each place left out still ends a block, whose
+own check a read compares as it passes it.
 
 ### zstd and lz4 files
 
@@ -443,7 +446,8 @@ on a `query` that runs the first pass: a share of the compressed dump's own
 size, `--checkpoint-budget 10%`, or `none`. Left unstated it is 15%. A place
 whose history would pass the share of the dump read so far is left out, and the
 unit before it runs on to the next, 24 MiB further, or twelve windows, or sooner
-to a place needing no history: the cache
+to a place needing no history, the place left out still ending a block whose
+check is compared as a read passes it: the cache
 is smaller, and a later `query` decodes more before the rows it wants and cuts
 the dump into fewer pieces. A larger share never places them closer than that
 spacing. `none` leaves out every place that needs any history, so a dump
@@ -2175,10 +2179,12 @@ carries these, which the text views state differently or leave out:
 
 - **Coverage as components**, not as the rendered percentage —
   `scanned_through` and `total_size`, so you compute whatever ratio you want.
-- **`compression`**, the container's shape — `container`, `streams`, `blocks`
-  and `max_block_uncompressed` — or `null` for a plain dump, a gzip dump's
-  members under `streams` and its units under `blocks`. The same three
-  numbers the text listing's `--detail` prints on one line.
+- **`compression`**, the container's shape — `container`, `streams`, `units`,
+  `blocks` and `max_block_uncompressed` — or `null` for a plain dump, a gzip
+  dump's members under `streams`, its units under `units` and their blocks
+  under `blocks`, as many as its units but where its first pass's budget left
+  a checkpoint out. The same numbers the text listing's `--detail` prints on
+  one line.
 - **`resolution`**, one record per `COPY` block or `INSERT` run, with the
   per-column outcome `--detail` renders as prose. Each column carries its name, the declared
   PostgreSQL type, the outcome as a token (`mapped`, `varying_array_shape`,

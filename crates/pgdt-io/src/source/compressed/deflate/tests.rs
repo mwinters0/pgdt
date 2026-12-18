@@ -360,6 +360,7 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_gzip_seek_would
             symbol: None,
             crc: None,
         }],
+        stops: Vec::new(),
         members: 1,
         end: Some(checkpoints::End { plaintext: 10, compressed: 20 }),
         spend: None,
@@ -373,6 +374,7 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_gzip_seek_would
             start: pgdt_gzip_seek::Start::Member,
             check: None,
         }],
+        Vec::new(),
         1,
         Some(pgdt_gzip_seek::End { plaintext: 10, compressed: 20 }),
     )

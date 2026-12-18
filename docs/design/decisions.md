@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D319 -->
+<!-- decision-watermark: D320 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -55,6 +55,7 @@ are `docs/process.md`, "The decision register".
 - **D318** An unfinished cache's map is a journal of frames, read as far as its last whole save
 - **D115** A first pass keeps its windows in the cache's file, or in one with no name where it has none
 - **D319** A stream's checkpoints are kept while their windows fit a share of its stored bytes, whatever the codec
+- **D320** A place the budget leaves out stays a stop: a block's end, its CRC-32 recorded, no window kept
 - **D116** A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 - **D117** A parallel first pass speculates with a decoder of `pgdt-gzip-seek`'s own, and hands out only the engine's plaintext
 - **D118** A checkpoint inside a static block is placed by walking its codes beside the engine

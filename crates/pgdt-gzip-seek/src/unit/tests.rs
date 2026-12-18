@@ -2,9 +2,10 @@ use std::num::NonZeroU64;
 
 use super::*;
 use crate::check::Check;
+use crate::forward::Forward;
 use crate::framing::Framing;
 use crate::index::{Checkpoint, Index};
-use crate::test_support::{Pass, forward, gzip, gzip_members, payload, slice};
+use crate::test_support::{Pass, drive_keeping, forward, gzip, gzip_members, payload, slice};
 
 fn passes() -> Vec<(String, Vec<u8>, Pass)> {
     let plaintext = payload(900_000, 43);
@@ -101,6 +102,7 @@ fn a_recorded_crc_is_compared() {
         Framing::Gzip,
         pass.index.spacing(),
         checkpoints,
+        vec![],
         pass.index.member_count(),
         pass.index.end(),
     )
@@ -139,6 +141,7 @@ fn a_unit_ending_elsewhere_than_its_index_says_is_refused() {
             Framing::Gzip,
             pass.index.spacing(),
             checkpoints,
+            vec![],
             pass.index.member_count(),
             pass.index.end(),
         )
@@ -180,6 +183,7 @@ fn a_checkpoint_moved_inside_a_static_block_is_refused() {
             Framing::Gzip,
             pass.index.spacing(),
             checkpoints,
+            vec![],
             pass.index.member_count(),
             pass.index.end(),
         )
@@ -240,6 +244,7 @@ fn a_unit_of_whole_members_needs_no_crc_of_its_own() {
         Framing::Gzip,
         NonZeroU64::new(1 << 30).unwrap(),
         vec![Checkpoint::member(0, 0)],
+        vec![],
         pass.index.member_count(),
         Some(end),
     )
@@ -253,4 +258,52 @@ fn a_unit_of_whole_members_needs_no_crc_of_its_own() {
     let third = refs[..2].iter().map(|p| gzip(p, 6).len()).sum::<usize>() + gzip(refs[2], 6).len();
     damaged[third - 6] ^= 1;
     assert!(matches!(task.decode(&[], &damaged, &mut out), Err(Error::MemberCheck { .. })));
+}
+
+/// `file`'s pass at a spacing of 16 KiB, every checkpoint but every fourth
+/// inside a member withdrawn: units of several blocks.
+fn stopped(file: &[u8]) -> Pass {
+    let keep = |c: &Checkpoint| (c.plaintext / (16 * 1024)).is_multiple_of(4);
+    let begun = Forward::new(Framing::Gzip, NonZeroU64::new(16 * 1024).unwrap()).unwrap();
+    drive_keeping(&keep, begun, file, 1 << 20, 1 << 20, Vec::new(), None).unwrap()
+}
+
+/// **A unit of several blocks decodes as the file's whole pass did**, whole
+/// and in pieces, each block checked at its stop; and a byte changed in a
+/// block after a stop is refused at that stop, the blocks before it passed.
+#[test]
+fn a_unit_of_several_blocks_is_checked_block_by_block() {
+    let plaintext = payload(900_000, 43);
+    for level in [0, 1, 6] {
+        let file = gzip(&plaintext, level);
+        let kept = stopped(&file);
+        assert!(!kept.index.stops().is_empty(), "level {level}");
+        for unit in 0..kept.index.unit_count() {
+            let task = kept.index.unit(unit).unwrap();
+            let mut out = vec![0u8; plaintext_of(&kept, &task).len()];
+            task.decode(&kept.windows[unit], slice(&file, task.compressed_range()), &mut out)
+                .unwrap_or_else(|e| panic!("level {level} unit {unit}: {e}"));
+            assert!(out == plaintext_of(&kept, &task), "level {level} unit {unit}");
+            let mut read = task.begin(&kept.windows[unit]).unwrap();
+            let (mut pieces, mut buf) = (Vec::new(), [0u8; 4093]);
+            while !read.is_finished() {
+                let at = read.compressed_position() as usize;
+                let progress = read.read(&file[at..(at + 997).min(file.len())], &mut buf).unwrap();
+                pieces.extend_from_slice(&buf[..progress.produced]);
+            }
+            assert!(pieces == plaintext_of(&kept, &task), "level {level} unit {unit} in pieces");
+        }
+    }
+    // Stored blocks: a byte changed there changes the plaintext alone.
+    let file = gzip(&plaintext, 0);
+    let kept = stopped(&file);
+    let task = kept.index.unit(0).unwrap();
+    let stop = task.stops()[0];
+    let mut changed = file.clone();
+    changed[(stop.bit / 8) as usize + 100] ^= 0x40;
+    let mut out = vec![0u8; plaintext_of(&kept, &task).len()];
+    match task.decode(&kept.windows[0], slice(&changed, task.compressed_range()), &mut out) {
+        Err(Error::UnitCheck { plaintext, .. }) => assert_eq!(plaintext, stop.plaintext),
+        other => panic!("{other:?}"),
+    }
 }

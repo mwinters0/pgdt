@@ -4,8 +4,14 @@
 
 mod support;
 
-use pgdt_zstd_seek::{Descriptor, Entropy, Error, Resume, Start, Table, WINDOW_MAX};
-use support::{check_resumes, check_units, pass, reference, run, sized, streamed, text};
+use std::num::NonZeroU64;
+
+use pgdt_zstd_seek::{
+    Checkpoint, Descriptor, Entropy, Error, Forward, Index, Resume, Start, Table, WINDOW_MAX,
+};
+use support::{
+    Pass, check_resumes, check_units, pass, reference, run, run_keeping, sized, streamed, text,
+};
 
 /// A frame header naming dictionary `id` in four bytes, its window 1 KiB.
 fn naming(id: u32) -> Vec<u8> {
@@ -119,6 +125,7 @@ fn a_frame_wider_than_its_indexs_largest_is_refused_at_its_header() {
         pgdt_zstd_seek::Index::from_parts(
             spacing,
             checkpoints,
+            index.stops().to_vec(),
             index.frame_count(),
             Some(largest),
             index.end(),
@@ -211,6 +218,62 @@ fn a_unit_changed_since_its_pass_fails_its_check() {
     );
     let short = &whole.windows[2][..whole.windows[2].len() - 1];
     assert!(matches!(task.begin(short).err(), Some(Error::WindowLength { .. })));
+}
+
+/// A pass over `file` at a spacing of 100,000, keeping a checkpoint at its
+/// start and none before plaintext 300,000: its first unit holds stops.
+fn stopped(file: &[u8]) -> Pass {
+    let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 300_000;
+    let begun = Forward::new(NonZeroU64::new(100_000).unwrap());
+    let snapshots = vec![begun.index()];
+    run_keeping(&keep, begun, file, vec![Vec::new()], snapshots, Vec::new(), 1 << 16, 1 << 16)
+        .unwrap()
+}
+
+/// **Each block of a unit is checked as it ends**: a byte changed in a
+/// block after a stop is refused at that stop, and a unit of several blocks
+/// decodes as the file's whole pass did.
+#[test]
+fn a_block_changed_since_its_pass_fails_its_own_check() {
+    let file = streamed(&support::noise(400_000, 5), 3, false, false);
+    let kept = stopped(&file);
+    check_units(&file, &kept, 7_000);
+    let task = kept.index.unit(0).unwrap();
+    let stop = *task.stops().first().expect("a stop in the first unit");
+    let range = task.compressed_range();
+    let mut changed = file[range.start as usize..range.end as usize].to_vec();
+    changed[(stop.offset - range.start) as usize + 200] ^= 0x40;
+    let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+    let refused = task.decode(&[], &changed, &mut out).err();
+    assert!(
+        matches!(refused, Some(Error::UnitCheck { plaintext, .. }) if plaintext == stop.plaintext),
+        "{refused:?}"
+    );
+}
+
+/// A unit that does not meet a stop where its index places it is refused,
+/// as one that ends elsewhere is.
+#[test]
+fn a_stop_the_decode_does_not_meet_is_refused() {
+    let file = streamed(&support::noise(400_000, 5), 3, false, false);
+    let kept = stopped(&file);
+    let index = &kept.index;
+    let mut stops = index.stops().to_vec();
+    stops[0].offset += 1;
+    let moved = Index::from_parts(
+        index.spacing(),
+        index.checkpoints().to_vec(),
+        stops,
+        index.frame_count(),
+        index.largest_window(),
+        index.end(),
+    )
+    .unwrap();
+    let task = moved.unit(0).unwrap();
+    let range = task.compressed_range();
+    let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
+    let refused = task.decode(&[], &file[range.start as usize..range.end as usize], &mut out);
+    assert!(matches!(refused, Err(Error::IndexMismatch { .. })), "{refused:?}");
 }
 
 /// A frame of 1 KiB window: a block of three RLE tables, a stored block, a

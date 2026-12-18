@@ -23,10 +23,12 @@
 //! **Every check there is, is compared.** The forward pass compares every
 //! check the writer left — a header's, each block's, each frame's stated
 //! content size, and its content checksum where it read the frame from its
-//! header — and records each unit's own CRC-32
-//! as it goes; a unit decode compares the CRC-32 its index recorded, and the
-//! writer's checks it reads whole, before it reports itself finished; and a
-//! unit that ends anywhere but where its index says is refused. A frame
+//! header — and records each block's own CRC-32
+//! as it goes, a block being a unit or, where a checkpoint was withdrawn, the
+//! part of one up to its [`Stop`]; a unit decode compares each block's CRC-32
+//! as it ends, and the writer's checks it reads whole, before it reports
+//! itself finished; and a unit that ends anywhere but where its index says is
+//! refused. A frame
 //! naming a dictionary is refused, nothing supplying one.
 //!
 //! **The plaintext's size is open until a pass reaches the end** ([`Size`]):
@@ -86,5 +88,5 @@ pub use frame::{
     DECODER_BYTES_MAX, Descriptor, FRAME_MAGIC, HEADER_MAX, LEGACY_BLOCK, LEGACY_MAGIC, Magic,
     SKIPPABLE_MAGIC, WINDOW_SIZE,
 };
-pub use index::{Checkpoint, End, Index, Size, Start, UnitTask};
+pub use index::{Checkpoint, End, Index, Size, Start, Stop, UnitTask};
 pub use unit::{Progress, UnitRead};

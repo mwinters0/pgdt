@@ -36,7 +36,9 @@
 //! **Every byte handed out is checked.** libzstd compares a frame's content
 //! size and checksum where it reads the frame from its header; each block
 //! decodes to the plaintext its walk read; the forward pass records each
-//! unit's CRC-32 and a unit decode compares it, or a unit read from a seek
+//! block's CRC-32 — a unit's, or the part of one up to a [`Stop`], where a
+//! checkpoint was withdrawn — and a unit decode compares each as the block
+//! ends, or a unit read from a seek
 //! table holds each frame to its entry's lengths and checksum, as a pass told
 //! its file's table does; and a unit
 //! that ends anywhere but where its index says is refused. A frame naming a
@@ -101,7 +103,7 @@ pub use frame::{
     Descriptor, FRAME_MAGIC, HEADER_MAX, Magic, SKIPPABLE_MAGIC, WINDOW_MAX, WINDOWS_A_UNIT,
     decoder_bytes, spacing, window_bytes,
 };
-pub use index::{Checkpoint, End, Index, Size, Start, UnitTask};
+pub use index::{Checkpoint, End, Index, Size, Start, Stop, UnitTask};
 pub use resume::{Progress, Resume};
 pub use seekable::{FOOTER_LEN, Footer, SEEKABLE_MAGIC, SeekTable};
 pub use unit::UnitRead;

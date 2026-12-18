@@ -257,6 +257,7 @@ fn an_index_survives_its_parts() {
     let rebuilt = Index::from_parts(
         index.spacing(),
         index.checkpoints().to_vec(),
+        index.stops().to_vec(),
         index.frame_count(),
         index.largest_window(),
         index.end(),
@@ -266,10 +267,10 @@ fn an_index_survives_its_parts() {
     assert_eq!(index.largest_window(), Some(2 << 20));
 }
 
-/// **A checkpoint withdrawn leaves the index as though none had been owed
-/// there**: the unit before runs on, its CRC-32 the whole of it, the next
-/// checkpoint is the one the whole pass places after it, and a pass resumed
-/// anywhere, withdrawing by the same rule, builds the same index.
+/// **A checkpoint withdrawn stays a stop**: the unit before runs on past it,
+/// a block's CRC-32 on each side, the next checkpoint is the one the whole pass
+/// places after it, and a pass resumed anywhere, withdrawing by the same rule,
+/// builds the same index.
 #[test]
 fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
     const SPACING: u64 = 100_000;
@@ -288,6 +289,17 @@ fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
         whole.index.checkpoints().iter().filter(|c| keep(c)).map(|c| c.plaintext).collect();
     assert!(expected.len() > 4);
     assert_eq!(at(&kept.index), expected);
+    let places = |c: &Checkpoint| (c.plaintext, c.offset, c.crc);
+    let stops: Vec<_> = kept.index.stops().iter().map(|s| (s.plaintext, s.offset, s.crc)).collect();
+    let withdrawn: Vec<_> =
+        whole.index.checkpoints().iter().filter(|c| !keep(c)).map(places).collect();
+    assert_eq!(
+        stops, withdrawn,
+        "each withdrawn place a stop, checked as the whole pass checks it"
+    );
+    let units: usize =
+        (0..kept.index.unit_count()).map(|u| kept.index.unit(u).unwrap().stops().len()).sum();
+    assert_eq!(units, stops.len(), "every stop inside a unit");
     assert_eq!(kept.index.frame_count(), whole.index.frame_count());
     assert!(kept.plaintext == whole.plaintext);
     check_units(&file, &kept, 9_000);

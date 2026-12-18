@@ -89,6 +89,20 @@ impl CompressionIndex {
         }
     }
 
+    /// How many blocks the units hold: a unit one, and one more for each
+    /// place inside it a first pass kept no window of — so as many as units
+    /// where its budget left none out, and an `.xz` file's blocks, its
+    /// writer's units (`docs/design/decisions.md`,
+    /// "D320").
+    pub fn block_count(&self) -> usize {
+        match self {
+            Self::Xz(table) => table.block_count(),
+            Self::Gzip(index) => index.block_count(),
+            Self::Lz4(index) => index.block_count(),
+            Self::Zstd(index) => index.block_count(),
+        }
+    }
+
     /// The largest unit's plaintext length, which is what a reader must hold
     /// to decode any unit whole; zero for a file with none.
     pub fn largest_unit(&self) -> u64 {
@@ -249,22 +263,29 @@ impl IndexTail {
     }
 
     /// How many leading checkpoints `one` and `later`, the same index once it
-    /// had grown, state alike: every one `one` held but its last, whose unit had
-    /// not closed. None of an `.xz` table's, which never grows.
+    /// had grown, state alike, each with the stops inside the unit it begins:
+    /// every one `one` held but its last, whose unit had not closed. None of an
+    /// `.xz` table's, which never grows.
     pub fn shared(one: &CompressionIndex, later: &CompressionIndex) -> usize {
-        fn alike<T: PartialEq>(one: &[T], later: &[T]) -> usize {
-            one.iter().zip(later).take_while(|(one, later)| one == later).count()
-        }
         match (one, later) {
-            (CompressionIndex::Gzip(one), CompressionIndex::Gzip(later)) => {
-                alike(one.index.checkpoints(), later.index.checkpoints())
-            }
-            (CompressionIndex::Lz4(one), CompressionIndex::Lz4(later)) => {
-                alike(one.index.checkpoints(), later.index.checkpoints())
-            }
-            (CompressionIndex::Zstd(one), CompressionIndex::Zstd(later)) => {
-                alike(one.index.checkpoints(), later.index.checkpoints())
-            }
+            (CompressionIndex::Gzip(one), CompressionIndex::Gzip(later)) => alike(
+                (one.index.checkpoints(), one.index.stops()),
+                (later.index.checkpoints(), later.index.stops()),
+                |c| c.bit,
+                |s| s.bit,
+            ),
+            (CompressionIndex::Lz4(one), CompressionIndex::Lz4(later)) => alike(
+                (one.index.checkpoints(), one.index.stops()),
+                (later.index.checkpoints(), later.index.stops()),
+                |c| c.offset,
+                |s| s.offset,
+            ),
+            (CompressionIndex::Zstd(one), CompressionIndex::Zstd(later)) => alike(
+                (one.index.checkpoints(), one.index.stops()),
+                (later.index.checkpoints(), later.index.stops()),
+                |c| c.offset,
+                |s| s.offset,
+            ),
             _ => 0,
         }
     }
@@ -296,6 +317,29 @@ impl IndexTail {
             Tail::Zstd(parts) => CompressionIndex::Zstd(parts.index().ok()?),
         })
     }
+}
+
+/// How many leading checkpoints two indexes state alike, each with the stops
+/// inside the unit it begins, each placed by `at` and `stop_at`.
+#[cfg(feature = "serde")]
+fn alike<C: PartialEq, S: PartialEq>(
+    one: (&[C], &[S]),
+    later: (&[C], &[S]),
+    at: impl Fn(&C) -> u64,
+    stop_at: impl Fn(&S) -> u64,
+) -> usize {
+    let unit = |checkpoints: &[C], stops: &[S], i: usize| {
+        let from = stops.partition_point(|s| stop_at(s) <= at(&checkpoints[i]));
+        let to = checkpoints
+            .get(i + 1)
+            .map_or(stops.len(), |next| stops.partition_point(|s| stop_at(s) < at(next)));
+        from..to
+    };
+    let same = |i: usize| {
+        let (a, b) = (unit(one.0, one.1, i), unit(later.0, later.1, i));
+        one.0[i] == later.0[i] && one.1[a] == later.1[b]
+    };
+    (0..one.0.len().min(later.0.len())).take_while(|&i| same(i)).count()
 }
 
 /// A window asked of an `.xz` table.

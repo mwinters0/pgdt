@@ -14,19 +14,92 @@ fn indexes() -> Vec<CompressionIndex> {
     ]
 }
 
+/// `index` with every other checkpoint inside a frame or member a stop
+/// instead, as a pass whose budget kept none of their windows leaves it: units
+/// of several blocks.
+fn stopped(index: &CompressionIndex) -> CompressionIndex {
+    let odd = |i: usize| i % 2 == 1;
+    match index {
+        CompressionIndex::Gzip(layout) => {
+            let i = &layout.index;
+            let (mut kept, mut stops) = (Vec::new(), Vec::new());
+            for (n, c) in i.checkpoints().iter().enumerate() {
+                match c.start {
+                    pgdt_gzip_seek::Start::Member => kept.push(*c),
+                    _ if odd(n) => stops.push(pgdt_gzip_seek::Stop {
+                        plaintext: c.plaintext,
+                        bit: c.bit,
+                        check: c.check,
+                    }),
+                    _ => kept.push(*c),
+                }
+            }
+            let (framing, spacing, members) = (i.framing(), i.spacing(), i.member_count());
+            let index =
+                pgdt_gzip_seek::Index::from_parts(framing, spacing, kept, stops, members, i.end())
+                    .unwrap();
+            CompressionIndex::Gzip(GzipIndex { index, ..layout.clone() })
+        }
+        CompressionIndex::Lz4(layout) => {
+            let i = &layout.index;
+            let (mut kept, mut stops) = (Vec::new(), Vec::new());
+            for (n, c) in i.checkpoints().iter().enumerate() {
+                match c.start {
+                    pgdt_lz4_seek::Start::Block { .. } if odd(n) => {
+                        let (plaintext, offset, crc) = (c.plaintext, c.offset, c.crc);
+                        stops.push(pgdt_lz4_seek::Stop { plaintext, offset, crc });
+                    }
+                    _ => kept.push(*c),
+                }
+            }
+            let (spacing, frames, largest) = (i.spacing(), i.frame_count(), i.largest_descriptor());
+            let index =
+                pgdt_lz4_seek::Index::from_parts(spacing, kept, stops, frames, largest, i.end())
+                    .unwrap();
+            CompressionIndex::Lz4(Lz4Index { index, ..layout.clone() })
+        }
+        CompressionIndex::Zstd(layout) => {
+            let i = &layout.index;
+            let (mut kept, mut stops) = (Vec::new(), Vec::new());
+            for (n, c) in i.checkpoints().iter().enumerate() {
+                match c.start {
+                    pgdt_zstd_seek::Start::Block { .. } if odd(n) => {
+                        let (plaintext, offset, crc) = (c.plaintext, c.offset, c.crc);
+                        stops.push(pgdt_zstd_seek::Stop { plaintext, offset, crc });
+                    }
+                    _ => kept.push(*c),
+                }
+            }
+            let (spacing, frames, largest) = (i.spacing(), i.frame_count(), i.largest_window());
+            let index =
+                pgdt_zstd_seek::Index::from_parts(spacing, kept, stops, frames, largest, i.end())
+                    .unwrap();
+            CompressionIndex::Zstd(ZstdIndex { index, ..layout.clone() })
+        }
+        CompressionIndex::Xz(_) => unreachable!("no first pass places an `.xz` file's"),
+    }
+}
+
 /// **An index put together a tail at a time is the index**, wherever each tail
-/// begins, one put over what is there already taking its place; a tail past
-/// what is held, or of another codec's index, is put nowhere, and one with
-/// nothing ahead of it is no index.
+/// begins, one put over what is there already taking its place, its stops
+/// with it; a tail past what is held, or of another codec's index, is put
+/// nowhere, and one with nothing ahead of it is no index. Two indexes whose
+/// units hold other stops share nothing past them.
 #[test]
 fn an_index_s_tails_come_to_the_index() {
-    let indexes = indexes();
+    let indexes: Vec<_> = indexes().into_iter().flat_map(|i| [stopped(&i), i]).collect();
+    for pair in indexes.chunks(2) {
+        let (stopped, whole) = (&pair[0], &pair[1]);
+        assert!(stopped.block_count() == whole.block_count(), "{}", stopped.codec());
+        assert!(stopped.unit_count() < whole.unit_count(), "{}", stopped.codec());
+        assert_eq!(IndexTail::shared(stopped, whole), 0, "{}", stopped.codec());
+    }
     for (at, index) in indexes.iter().enumerate() {
         let codec = index.codec();
         let count = index.window_count().unwrap();
         assert!(count > 2, "{codec}: {count} checkpoints");
         assert_eq!(IndexTail::shared(index, index), count, "{codec}");
-        let other = &indexes[(at + 1) % indexes.len()];
+        let other = &indexes[(at + 2) % indexes.len()];
         assert_eq!(IndexTail::shared(index, other), 0, "{codec}");
         for from in 0..=count {
             let mut held = IndexTail::of(index, 0);

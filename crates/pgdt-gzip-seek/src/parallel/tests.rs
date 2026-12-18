@@ -244,10 +244,11 @@ fn the_index_is_the_serial_pass_s_at_every_worker_count() {
     }
 }
 
-/// **A checkpoint withdrawn leaves the index as though none had been owed
-/// there**, the serial pass's and the parallel one's alike, at every worker
-/// count and resumed after any checkpoint kept: the unit before runs on, its
-/// checks the whole of it, and the next is the one the whole pass places.
+/// **A checkpoint withdrawn stays a stop**, the serial pass's and the
+/// parallel one's alike, at every worker count and resumed after any
+/// checkpoint kept: the unit before runs on past it, a block's checks on each
+/// side as the whole pass records them, and the next is the one the whole pass
+/// places.
 #[test]
 fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
     const SPACING: u64 = 64 * 1024;
@@ -267,6 +268,16 @@ fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
             kept.index.checkpoints().iter().map(|c| (c.plaintext, c.bit, c.start)).collect();
         assert_eq!(placed, expected, "{name}");
         assert!(name == "bgzf" || placed.len() < whole.index.checkpoints().len(), "{name}");
+        let withdrawn: Vec<_> = whole
+            .index
+            .checkpoints()
+            .iter()
+            .filter(|c| c.start != Start::Member && !keep(c))
+            .map(|c| (c.plaintext, c.bit, c.check))
+            .collect();
+        let stops: Vec<_> =
+            kept.index.stops().iter().map(|s| (s.plaintext, s.bit, s.check)).collect();
+        assert_eq!(stops, withdrawn, "{name}");
         for (unit, window) in kept.windows.iter().enumerate() {
             let task = kept.index.unit(unit).unwrap();
             let range = task.plaintext_range();

@@ -107,6 +107,16 @@ stop (D118); a window's length foretold; its stored form held whole, unbilled; a
 windows holding only what the next unit reads. Code: `CheckpointBudget`, `PassWindows::place`, each `withdraw`.
 Evidence: `cache-written`, `a_pass_places_its_checkpoints_within_its_budget`.
 
+### D320 A place the budget leaves out stays a stop: a block's end, its CRC-32 recorded, no window kept
+Each place the spacing owes and the budget withdraws (D319) stays in the index beside the checkpoints, its offsets and
+the CRC-32 of the block it begins, a unit being a run of blocks; a unit decode compares each block's as it passes its
+end, so a read held to one block has its check. Stops are a list apart, so windows, as a cache stores them, and a tail
+(D318) stay keyed by checkpoint; an unfinished index holds none of its open unit, which a resume places again. gzip's
+are held to plaintext and CRC-32 alone, a stop as often a static block's symbol (D118). Rejected: a checkpoint flagged
+windowless, every window renumbered; one CRC-32 a unit, a changed byte found at its end, rows out (D128). Reopens: a
+decode resuming at a stop. Code: each leaf crate's `Stop`, `Forward::withdraw`, `UnitRead`. Evidence:
+`a_withdrawn_checkpoint_leaves_its_unit_running_on`, `a_block_changed_since_its_pass_fails_its_own_crc`.
+
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not
 take, before the scan downloads it again; the first pass reads it once and coalesces members as the walk does, so a file
@@ -216,11 +226,11 @@ whole, cuts its index by a chunk its thread count moves, runs a pool of its own 
 A checkpoint is a plaintext offset, a bit and a window, empty at a member start, so a single member, concatenated
 members and BGZF are one layout, a unit a checkpoint; only BGZF's is found otherwise, by its walk (D18). A single member
 states nothing of its interior, so the decode places them by a rule of the file, and its budget (D319), alone, and a
-resumed pass or any `--jobs` builds one index. A member's CRC-32 covers it all, so the pass records each unit's and a
-unit decode compares it, but where whole BGZF members' trailers do. Rejected: a variant per shape, members wider than
-the spacing fitting none; an indexing pass, two cold decodes; checkpoints where reads land; trusting units after a
-checked pass, a flipped bit then wrong rows; a `.gzi` sidecar, a file no identity check covers. Code: `GzipIndex`,
-`pgdt_gzip_seek::placement`. Evidence: `determinism.rs`'s gzip tests.
+resumed pass or any `--jobs` builds one index. A member's CRC-32 covers it all, so the pass records each block's
+(D320) and a unit decode compares each, but where whole BGZF members' trailers do. Rejected: a variant per shape,
+members wider than the spacing fitting none; an indexing pass, two cold decodes; checkpoints where reads land; trusting
+units after a checked pass, a flipped bit then wrong rows; a `.gzi` sidecar, a file no identity check covers. Code:
+`GzipIndex`, `pgdt_gzip_seek::placement`. Evidence: `determinism.rs`'s gzip tests.
 
 ### D283 A zstd checkpoint resumes through stock libzstd as a dictionary, a repeated RLE table restated
 A checkpoint's window, Huffman description, three sequence tables and repeat offsets become a zstd-format dictionary

@@ -21,8 +21,12 @@ use super::super::budget::WindowSpend;
 /// through the methods below; what it persists is the checkpoints whole,
 /// under the `serde` feature.
 ///
+/// **A unit is a run of blocks**: a place a first pass's budget kept no window
+/// of stays as a stop inside its unit, its offsets and its block's CRC-32,
+/// which a unit decode compares as it passes it.
+///
 /// **No window is held**: each checkpoint's offsets, bit, kind, window length
-/// and CRC, and the spacing, member count and end. A unit decode inside a
+/// and CRC, each stop's, and the spacing, member count and end. A unit decode inside a
 /// member needs the plaintext before its checkpoint, which is read through the
 /// [`WindowProvider`] riding beside the checkpoints as that decode begins, so
 /// the index stays the size of its offsets. The provider is neither persisted
@@ -72,6 +76,12 @@ impl GzipIndex {
     /// the index is incomplete.
     pub fn unit_count(&self) -> usize {
         self.index.unit_count()
+    }
+
+    /// How many blocks the decodable units hold: each unit one, and one more
+    /// for each stop inside it, a place its pass kept no window of.
+    pub fn block_count(&self) -> usize {
+        self.unit_count() + self.index.stops().len()
     }
 
     /// How many members the file holds, as far as the index reaches: every
@@ -229,6 +239,7 @@ mod persisted {
     pub(in crate::source::compressed) struct Parts {
         pub(in crate::source::compressed::deflate) spacing: NonZeroU64,
         pub(in crate::source::compressed::deflate) checkpoints: Vec<Point>,
+        pub(in crate::source::compressed::deflate) stops: Vec<Stop>,
         pub(in crate::source::compressed::deflate) members: u64,
         pub(in crate::source::compressed::deflate) end: Option<End>,
         pub(in crate::source::compressed::deflate) spend: Option<WindowSpend>,
@@ -247,6 +258,15 @@ mod persisted {
         pub(in crate::source::compressed::deflate) crc: Option<u32>,
     }
 
+    /// A stop: a place inside a unit no window was kept of, and the CRC-32 of
+    /// the block it begins.
+    #[derive(Serialize, Deserialize)]
+    pub(in crate::source::compressed::deflate) struct Stop {
+        plaintext: u64,
+        bit: u64,
+        crc: u32,
+    }
+
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed::deflate) struct End {
         pub(in crate::source::compressed::deflate) plaintext: u64,
@@ -254,8 +274,8 @@ mod persisted {
     }
 
     impl Parts {
-        /// `index`'s checkpoints from `from` on, and what it states beside
-        /// them.
+        /// `index`'s checkpoints from `from` on, the stops inside their units,
+        /// and what it states beside them.
         pub(in crate::source::compressed) fn of(
             GzipIndex { index, spend, .. }: &GzipIndex,
             from: usize,
@@ -276,10 +296,22 @@ mod persisted {
                     Point { plaintext: c.plaintext, bit: c.bit, window, symbol, crc }
                 })
                 .collect();
+            let after = index.checkpoints().get(from).map_or(u64::MAX, |c| c.bit);
+            let stops = index
+                .stops()
+                .iter()
+                .filter(|s| s.bit > after)
+                .map(|s| Stop {
+                    plaintext: s.plaintext,
+                    bit: s.bit,
+                    crc: s.check.expect("an index's stop carries its checks").crc,
+                })
+                .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
             Parts {
                 spacing: index.spacing(),
                 checkpoints,
+                stops,
                 members: index.member_count(),
                 end,
                 spend: *spend,
@@ -294,10 +326,14 @@ mod persisted {
             if from > self.checkpoints.len() {
                 return false;
             }
+            let after = self.checkpoints.get(from).map_or(u64::MAX, |c| c.bit);
+            let mut stops = std::mem::take(&mut self.stops);
+            stops.retain(|s| s.bit < after);
+            stops.extend(later.stops);
             let mut checkpoints = std::mem::take(&mut self.checkpoints);
             checkpoints.truncate(from);
             checkpoints.extend(later.checkpoints);
-            *self = Parts { checkpoints, ..later };
+            *self = Parts { checkpoints, stops, ..later };
             true
         }
 
@@ -330,10 +366,20 @@ mod persisted {
             let end = self
                 .end
                 .map(|e| pgdt_gzip_seek::End { plaintext: e.plaintext, compressed: e.compressed });
+            let stops = self
+                .stops
+                .into_iter()
+                .map(|s| pgdt_gzip_seek::Stop {
+                    plaintext: s.plaintext,
+                    bit: s.bit,
+                    check: Some(pgdt_gzip_seek::Check { crc: s.crc, adler: None }),
+                })
+                .collect();
             let index = pgdt_gzip_seek::Index::from_parts(
                 pgdt_gzip_seek::Framing::Gzip,
                 self.spacing,
                 checkpoints,
+                stops,
                 self.members,
                 end,
             )
