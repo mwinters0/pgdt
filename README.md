@@ -2,14 +2,13 @@
 
 Query Postgres dumps like parquet.  Or, just inspect them / convert them.
 
-Today:
-- CLI + Rust library w/streaming Arrow batches
-- DataFusion provider + SQL REPL
-
-Soon-ish:
-- Python bindings
-- Postgres extension
-- Your favorite query engine!  (Sponsors welcome!)
+- **Today:**
+    - CLI + Rust library w/streaming Arrow batches
+    - DataFusion provider + SQL REPL
+- **Soon-ish:**
+    - Python bindings
+    - Postgres extension
+    - Your favorite query engine!  (Sponsors welcome!)
 
 <details>
 
