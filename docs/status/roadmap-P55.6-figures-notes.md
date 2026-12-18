@@ -24,6 +24,9 @@ moved.
 
 ## The readings that remain
 
+**First, the binding leg moves to 2%** ([`history/2026-12-18.md`](history/2026-12-18.md), "55.6's legs reviewed"):
+`ZRSS_BINDING_SHARE`, the probe re-run at that share, and `STATED_BILLS` from it.
+
 Three sittings, each from the commit carrying this instrument, none from a tree with it uncommitted
 ([`../design/measurements.md`](../design/measurements.md), "A figure may be published outside the sweep"):
 
