@@ -130,17 +130,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **`gz_read`'s `--shape units` and its `units=` key keep the old word** (`M405`). They are what the
-  `gzseek-backend` and `gzseek-spacing` figures' stored readings and commands (`gzseek-units-*`) are keyed by, so
-  renaming them now would orphan those legs, which is the rule `M404` applies to the figures it names; but its list does
-  not name these two, so nothing schedules the rename. The example's own names and prose say "pallet", and its rustdoc
-  says the two keep the old word until those figures' next sitting. Reconsidering: add `gzseek-backend` and
-  `gzseek-spacing` to `M404`'s list, or rename shape, key and commands now and accept the orphaned legs.
-- **A held batch over a pallet of several parcels is billed one parcel** (55.4). A parcel-path partition still states
-  `RetainedUnit::Partition`, which counts no span because a batch confined to a partition pins what the partition
-  charged; at a binding share a partition is a pallet of several parcels and the reader is charged one, so a query's
-  held batch can pin up to its span's parcels unbilled. `KD23` already names the query cut doing this across pallets,
-  so it was widened rather than the retained unit moved, which would charge every parcel-path query a span it does not
-  pin where pallets are one parcel. Reconsidering: state `RetainedUnit::ReadChunk` where the file's pallets hold
-  several parcels (`partition_advice`), or a unit of its own counting the span past one parcel.

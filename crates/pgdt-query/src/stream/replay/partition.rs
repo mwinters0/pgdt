@@ -191,15 +191,16 @@ fn compressed_first_pass(source: &dyn ByteRangeSource) -> Option<PlanNote> {
 /// partitions, and `pgdt query`'s in-order merge reads one at a time past its
 /// first round (`KD57`).
 ///
-/// Deficiency register: `deficiency: KD23` — the cut here is over a whole
-/// `Block` rather than through the leader's window, so a piece spans as
-/// many pallets as the region holds over the worker count and a held batch's
-/// `max_source_span` can pin several decoded parcels where
-/// [`pgdt_io::RetainedUnit::Partition`] bills one, as can a piece of one
-/// pallet holding several parcels, where a first pass's budget left its
-/// checkpoints out; `BOUNDARIED_PARTITION_PALLETS` does not bound this path. **(c) unowned**;
-/// promoted by a phase taking up query-path memory, the repair reversing a
-/// recorded decision either way.
+/// Deficiency register: `deficiency: KD23` — a piece here is wider than one
+/// parcel, so a held batch's `max_source_span` can pin several decoded
+/// parcels where [`pgdt_io::RetainedUnit::Partition`] bills one, whatever the
+/// pallets: across pallets, the cut being over a whole `Block` rather than
+/// through the leader's window, so `BOUNDARIED_PARTITION_PALLETS` does not
+/// bound it, and inside a pallet of several parcels, where a first pass's
+/// budget left its checkpoints out. **(c) unowned**; promoted by a phase taking
+/// up query-path memory. Charging the span on a parcel-path source closes it,
+/// reversing `docs/design/decisions.md`, "D46"; cutting through the leader's
+/// window closes only the part across pallets.
 pub(super) fn plan_partitions(
     sources: &BlockSources,
     matches: &[Block],

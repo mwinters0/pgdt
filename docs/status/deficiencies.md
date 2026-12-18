@@ -143,11 +143,11 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD23** — a `pgdt query` sub-stream can pin several decoded parcels where the
-  budget bills one: a query partition is cut over a whole `Block` rather
-  than through the leader's window, so `BOUNDARIED_PARTITION_PALLETS` does not
-  bound it, nor a pallet of several parcels, and a held batch's `max_source_span`
-  reaches up to four of koji's 24 MiB parcels. **(c) unowned**; promoted by a phase that takes up query-path
-  memory, the repair reversing a recorded decision either way. Detail:
+  budget bills one: a query's piece is wider than one parcel, across pallets or
+  inside a pallet of several, and a held batch's `max_source_span` reaches up to
+  four of koji's 24 MiB parcels. **(c) unowned**; promoted by a phase that takes
+  up query-path memory. Charging the span closes it, reversing D46; cutting
+  through the leader's window closes only the part across pallets. Detail:
   `crates/pgdt-query/src/stream/replay/partition.rs`.
 
 - **KD24** — the chunk pool's free list is billed nowhere, so a compressed

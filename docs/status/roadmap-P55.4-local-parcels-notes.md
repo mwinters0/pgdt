@@ -32,8 +32,8 @@ format moved.
   from the index), while the local gate compares the largest parcel: where a pallet holds several, its "largest is"
   overstates what was compared, and its `reader_bytes`, the source's own, does not. Once 55.5 puts both arms on a
   parcel slot, the note can name `largest_parcel` for either.
-- **A held batch over a pallet of several parcels pins more than `RetainedUnit::Partition` bills** — `KD23` widened, and
-  under STATUS's "Decisions worth another look".
+- **A held batch over a pallet of several parcels pins more than `RetainedUnit::Partition` bills**, as one across
+  pallets does — `KD23`.
 - **No figure has read this path**: a reader's resident at a binding share is 55.6's `zstd-resident` leg, and the
   repeat query's cost of decoding from a pallet's start is its `cache-written` reading. `Parcels` adds a term per parcel
   beside the index, billed by nothing, as the index is (`KD26`).

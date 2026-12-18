@@ -69,14 +69,7 @@ pub enum RetainedUnit {
     /// source's answer.
     ///
     /// **That rationale holds only where a partition is one parcel wide,
-    /// which the leader's window guarantees of a pallet of one parcel and a
-    /// query's cut does not** — `KD23`.
-    /// `pgdt_mapping::interior::run_region` sizes its window with
-    /// [`Partitioning::window_end`] and is held to
-    /// `BOUNDARIED_PARTITION_PALLETS`; `pgdt_query`'s `plan_partitions` cuts a
-    /// whole `Block` into `min(workers, max_partitions)` pieces, so a
-    /// piece may span more parcels than `partition_bytes` charged for, as a
-    /// pallet of several does.
+    /// which a query's piece is not** — `KD23`.
     Partition,
 }
 
