@@ -56,8 +56,9 @@ use super::{
 ///   restarting (`LivePallet`).
 ///
 /// A parcel's decode compares its check before it returns, and the piecewise
-/// arm compares a pallet's when it leaves the pallet, or as the run ends for
-/// the pallet a read left it inside ([`ByteRangeSource::complete_reads`]).
+/// arm compares the parcel its decode is in when it leaves the pallet, or as
+/// the run ends for the pallet a read left it inside
+/// ([`ByteRangeSource::complete_reads`]).
 pub struct CompressedFileSource {
     /// The file and its path, which a failing read names: `stat` and every
     /// decode share it.
@@ -588,8 +589,8 @@ impl ByteRangeSource for CompressedFileSource {
         self.budget.parcel_worker_memory()
     }
 
-    /// Leave the live piecewise pallet, if a read left one seated, comparing
-    /// its check (`LivePallet`). The parcel arm compares a parcel's before a
+    /// Leave the live piecewise pallet, if a read left one seated, checking
+    /// what was read of it (`LivePallet::leave`). The parcel arm compares a parcel's before a
     /// read returns, so this is the only pallet whose bytes can have gone out
     /// unverified — seated by the piecewise arm, and still seated where a
     /// raised budget moved later reads to the parcel arm. The decoders
@@ -597,13 +598,13 @@ impl ByteRangeSource for CompressedFileSource {
     /// having been checked.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let file = Arc::clone(&self.file);
+            let (file, codec) = (Arc::clone(&self.file), Arc::clone(&self.codec));
             let live = Arc::clone(&self.live);
             let standing = Arc::clone(&self.standing);
             tokio::task::spawn_blocking(move || {
                 standing.trim(0);
                 let leaving = live.lock().unwrap_or_else(|e| e.into_inner()).take();
-                leaving.map_or(Ok(()), |leaving| leaving.leave(&*file))
+                leaving.map_or(Ok(()), |leaving| leaving.leave(codec.parcels(), &*file))
             })
             .await
             .map_err(Error::join)?

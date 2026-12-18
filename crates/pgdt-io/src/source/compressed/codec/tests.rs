@@ -21,6 +21,7 @@ fn parcels_are_numbered_across_pallets_an_empty_one_never_first() {
     assert_eq!(parcels.within(400..401), 4..4, "past the end");
     assert_eq!([0, 1, 2, 3].map(|n| parcels.place(n)), [(0, 0), (0, 1), (0, 2), (1, 0)]);
     assert_eq!([0, 1, 2].map(|p| parcels.in_pallet(p)), [3, 1, 0]);
+    assert_eq!([0, 1, 2].map(|p| parcels.of_pallet(p)), [0..3, 3..4, 0..0]);
     let extents = [0, 1, 2, 3, 4].map(|n| parcels.compressed(n));
     assert_eq!(extents, [Some(10..41), Some(38..42), Some(40..90), Some(90..120), None]);
     assert_eq!(parcels.widest_compressed(), 50);

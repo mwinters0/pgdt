@@ -393,7 +393,16 @@ impl Parcels {
 
     /// How many parcels pallet `pallet` holds.
     pub(super) fn in_pallet(&self, pallet: usize) -> usize {
-        self.firsts.get(pallet + 1).map_or(0, |next| next - self.firsts[pallet])
+        self.of_pallet(pallet).len()
+    }
+
+    /// Pallet `pallet`'s parcels, by their numbers in the file; none past the
+    /// last pallet.
+    pub(super) fn of_pallet(&self, pallet: usize) -> Range<usize> {
+        match (self.firsts.get(pallet), self.firsts.get(pallet + 1)) {
+            (Some(first), Some(next)) => *first..*next,
+            _ => 0..0,
+        }
     }
 }
 

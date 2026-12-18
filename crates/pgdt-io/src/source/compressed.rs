@@ -77,10 +77,9 @@ pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
 /// covering pallet, which is what keeps a forward scan of a single-pallet file
 /// linear in the file rather than quadratic in it.
 ///
-/// **Leaving a pallet checks what was read of it**: the local arm completes
-/// it, and the fetched arm the parcel its decode is in, every parcel before
-/// it checked already. The pallet a run's last read stopped inside is left as
-/// that run's reading ends
+/// **Leaving a pallet checks what was read of it**, on either arm by one rule
+/// ([`LivePallet::leave`]). The pallet a run's last read stopped inside is
+/// left as that run's reading ends
 /// ([`ByteRangeSource::complete_reads`](crate::ByteRangeSource::complete_reads)).
 /// A handle is dropped unchecked only where its read failed or was
 /// cancelled, or with its source.
@@ -125,20 +124,34 @@ impl LivePallet {
         Ok(filled)
     }
 
-    /// Leave the pallet, comparing its check.
-    fn leave(self, source: &dyn Positioned) -> Result<()> {
-        self.read.complete(source)
+    /// Leave the pallet at the parcel its decode is in, out of `parcels`, the
+    /// file's: that parcel decoded to its end and checked, every one before
+    /// it checked as the decode left it, and the pallet completed, its own
+    /// checks with it, only where that parcel is its last. A parcel nothing of
+    /// which was read, the decode standing at its start, owes nothing, and no
+    /// parcel past it is decoded to be checked, so a run's outcome is the
+    /// parcel path's whatever its budget (`docs/design/decisions.md`, "D323").
+    fn leave(mut self, parcels: &Parcels, source: &dyn Positioned) -> Result<()> {
+        if self.read.is_finished() {
+            return Ok(());
+        }
+        let pallet = parcels.of_pallet(self.index);
+        let at = pallet.start + self.read.parcel();
+        let read_into =
+            parcels.plaintext(at).is_some_and(|parcel| self.read.position() > parcel.start);
+        if !read_into {
+            return Ok(());
+        }
+        if at + 1 == pallet.end {
+            return self.read.complete(source);
+        }
+        self.read.skip_parcel(source)
     }
 
     /// Which of the pallet's parcels the decode is in, counted from its first
     /// ([`PalletRead::parcel`]).
     fn parcel(&self) -> usize {
         self.read.parcel()
-    }
-
-    /// Whether the pallet has been read to its end.
-    fn is_finished(&self) -> bool {
-        self.read.is_finished()
     }
 
     /// The compressed offset of the next byte the decode takes, where its
@@ -155,7 +168,7 @@ impl LivePallet {
 
     /// Fill `out` from pallet `index` at `from` through the slot's handle: the
     /// live one where it can reach that byte, a fresh one otherwise, the pallet
-    /// it leaves completed first.
+    /// it leaves left first.
     ///
     /// This is the local arm's whole loop body, which decodes on the thread its
     /// read is made on; the fetched arm drives the
@@ -171,7 +184,7 @@ impl LivePallet {
     ) -> Result<usize> {
         if !live.as_ref().is_some_and(|seated| seated.seats(index, from)) {
             if let Some(leaving) = live.take() {
-                leaving.leave(source)?;
+                leaving.leave(codec.parcels(), source)?;
             }
             *live = Some(LivePallet::begin(codec, index, source)?);
         }

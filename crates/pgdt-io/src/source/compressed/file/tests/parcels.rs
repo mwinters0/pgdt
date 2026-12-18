@@ -232,6 +232,57 @@ async fn a_damaged_parcel_is_refused_before_a_row_of_it_is_served() {
     }
 }
 
+/// **The local piecewise arm leaves a pallet at the parcel it is in**, as the
+/// fetched arm does: in a file of one pallet whose sixth parcel is changed,
+/// reads inside the fifth and up to its end leave cleanly, the sixth never
+/// decoded to be checked, a read inside the sixth is refused by the read or
+/// by the run's end, and a read across it is refused
+/// (`docs/design/decisions.md`, "D323").
+#[tokio::test]
+async fn a_local_piecewise_read_checks_the_parcels_it_reads() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        let codec = coded.codec;
+        let index = coded.index(Some(CheckpointBudget::NONE)).await;
+        let in_pieces = |file: &tempfile::NamedTempFile| {
+            let source = CompressedFileSource::with_index(file.path(), index.clone()).unwrap();
+            source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+            assert!(source.budget.parcel_path().is_none(), "{codec}: the piecewise arm");
+            source
+        };
+        let probe = in_pieces(&coded.file);
+        assert_eq!(probe.codec.pallet_count(), 1, "{codec}: one pallet");
+        let parcels = probe.codec.parcels().clone();
+        let damaged = 5;
+        let (start, end) = {
+            let parcel = parcels.plaintext(damaged).unwrap();
+            (parcel.start, parcel.end)
+        };
+        let extent = parcels.compressed(damaged).unwrap();
+        let mut bytes = std::fs::read(coded.file.path()).unwrap();
+        bytes[(extent.start + (extent.end - extent.start) / 2) as usize] ^= 0x5a;
+        let file = written(&bytes);
+
+        let source = in_pieces(&file);
+        let inside = parcels.plaintext(damaged - 1).unwrap().start + 17;
+        let got = source.read_range(inside, 100).await.unwrap();
+        assert!(got[..] == payload[inside as usize..inside as usize + 100], "{codec}");
+        source.complete_reads().await.unwrap();
+        let got = source.read_range(inside, (start - inside) as usize).await.unwrap();
+        assert!(got[..] == payload[inside as usize..start as usize], "{codec}: to its end");
+        source.complete_reads().await.unwrap();
+
+        let middle = start + (end - start) / 2;
+        let read = source.read_range(middle, 10).await;
+        let left = source.complete_reads().await;
+        assert!(read.is_err() || left.is_err(), "{codec}: a changed parcel left unchecked");
+
+        let source = in_pieces(&file);
+        let across = source.read_range(start - 10, (end - start) as usize + 20).await;
+        assert!(across.is_err(), "{codec}: a changed parcel read across");
+    }
+}
+
 /// **A file's charge is the same at any share**: a reader is charged its
 /// largest parcel, which a share leaving checkpoints out does not widen, and
 /// a decode its input capped by the file, so what readers of a file hold, and

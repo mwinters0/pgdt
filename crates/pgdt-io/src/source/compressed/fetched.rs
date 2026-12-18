@@ -20,7 +20,9 @@ use crate::source::pool::PooledBuffer;
 use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
 
 use super::parcels::{Claim, DecodeBudget, DecodedParcel, ParcelCache, Standing};
-use super::{Codec, CompressionIndex, LivePallet, Positioned, codec_over, piece_of, short_read};
+use super::{
+    Codec, CompressionIndex, LivePallet, Parcels, Positioned, codec_over, piece_of, short_read,
+};
 
 /// A `ByteRangeSource` decoding a compressed dump the bytes of which have to
 /// be **fetched** rather than pulled, whatever its codec
@@ -365,7 +367,7 @@ impl FetchedCompressedSource {
         // fails with its own pallet kept.
         let displaced =
             std::mem::replace(&mut *self.held.lock().unwrap_or_else(|e| e.into_inner()), held);
-        Self::leave(displaced).await?;
+        self.leave(displaced).await?;
         Ok(Bytes::from_owner(out).slice(..len))
     }
 
@@ -386,8 +388,7 @@ impl FetchedCompressedSource {
     ) -> Result<HeldPallet> {
         let parcels = self.codec.parcels();
         let (pallet, nth) = parcels.place(index);
-        let (first, last) =
-            (index - nth, (index - nth + parcels.in_pallet(pallet)).saturating_sub(1));
+        let first = index - nth;
         let mut seated = match held.take_if(|kept| kept.seats(pallet, from)) {
             Some(kept) => kept,
             None => {
@@ -395,7 +396,7 @@ impl FetchedCompressedSource {
                 // is fetched: holding both across a boundary would be one
                 // window more than this arm holds (D15). The check is a
                 // decode, so it goes off the runtime like every other one.
-                Self::leave(held.take()).await?;
+                self.leave(held.take()).await?;
                 let window = self.parcel_window(first, None).await?;
                 self.decodes.begun();
                 let codec = Arc::clone(&self.codec);
@@ -404,7 +405,7 @@ impl FetchedCompressedSource {
                 // call already runs on.
                 tokio::task::spawn_blocking(move || -> Result<HeldPallet> {
                     let live = LivePallet::begin(&*codec, pallet, &window)?;
-                    Ok(HeldPallet { window, parcel: first, first, last, live })
+                    Ok(HeldPallet { window, parcel: first, first, live })
                 })
                 .await
                 .map_err(Error::join)??
@@ -450,11 +451,14 @@ impl FetchedCompressedSource {
 
     /// Leave `held`, if there is a pallet, checking what was read of it — a
     /// decode, so off the runtime like every other one ([`HeldPallet::leave`]).
-    async fn leave(held: Option<HeldPallet>) -> Result<()> {
+    async fn leave(&self, held: Option<HeldPallet>) -> Result<()> {
         let Some(leaving) = held else {
             return Ok(());
         };
-        tokio::task::spawn_blocking(move || leaving.leave()).await.map_err(Error::join)?
+        let codec = Arc::clone(&self.codec);
+        tokio::task::spawn_blocking(move || leaving.leave(codec.parcels()))
+            .await
+            .map_err(Error::join)?
     }
 
     /// How many pallet decodes this source's piecewise arm has begun.
@@ -570,9 +574,8 @@ struct HeldPallet {
     window: Window,
     /// Which of the file's parcels `window` holds.
     parcel: usize,
-    /// The file's numbers of the pallet's first parcel and its last.
+    /// The file's number of the pallet's first parcel.
     first: usize,
-    last: usize,
     /// The handle decoding out of it.
     live: LivePallet,
 }
@@ -594,24 +597,19 @@ impl HeldPallet {
         self.live.fill(&self.window, from, out)
     }
 
-    /// Leave the pallet, checking what was read of it — the call that verifies
-    /// bytes this reader never held whole, and the reason it is not a knob.
+    /// Leave the pallet out of the window, checking what was read of it — the
+    /// call that verifies bytes this reader never held whole, and the reason
+    /// it is not a knob — by the local arm's rule ([`LivePallet::leave`]).
     ///
-    /// **Only the parcel the decode is in owes a check**, each before it
-    /// checked as the decode left it, and none after it read: so the
-    /// pallet's last parcel is completed, the pallet's own checks with it, any
-    /// other is decoded to its end, and one the window was not fetched for,
-    /// nothing of it read, owes nothing. A parcel past the window is never
-    /// fetched to be checked (`docs/design/decisions.md`, "D323").
-    fn leave(self) -> Result<()> {
-        let HeldPallet { window, parcel, first, last, mut live } = self;
-        if live.is_finished() || first + live.parcel() != parcel {
+    /// **A parcel the window was not fetched for owes nothing**, nothing of
+    /// it read, and is never fetched to be checked
+    /// (`docs/design/decisions.md`, "D323").
+    fn leave(self, parcels: &Parcels) -> Result<()> {
+        let HeldPallet { window, parcel, first, live } = self;
+        if first + live.parcel() != parcel {
             return Ok(());
         }
-        if parcel == last {
-            return live.leave(&window);
-        }
-        live.skip_parcel(&window)
+        live.leave(parcels, &window)
     }
 }
 
@@ -650,7 +648,7 @@ impl ByteRangeSource for FetchedCompressedSource {
                     // their check; the local arm leaves its live
                     // handle seated in the same case ([`LivePallet`]), holding
                     // no window beside it, for the run's end to complete.
-                    Self::leave(self.take_held()).await?;
+                    self.leave(self.take_held()).await?;
                     self.read_by_parcels(offset, len, &cache).await
                 }
                 None => self.read_in_pieces(offset, len).await,
@@ -793,7 +791,7 @@ impl ByteRangeSource for FetchedCompressedSource {
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             self.standing.trim(0);
-            Self::leave(self.take_held()).await
+            self.leave(self.take_held()).await
         })
     }
 }
