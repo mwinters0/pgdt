@@ -1,9 +1,9 @@
 //! A zstd file's index built by `pgdt_zstd_seek`'s forward pass over the file
 //! held in memory, its windows held beside it: what a test reads a zstd file
 //! through, in this crate and above it under `test-support`, at a spacing it
-//! states where a first pass opened above this crate places checkpoints at
-//! the shipped one or twelve of its first frame's windows, the larger
-//! (`docs/design/decisions.md`, "D286").
+//! states where a first pass opened above this crate places parcel starts at
+//! the shipped one and checkpoints there or at twelve of its first frame's
+//! windows, the larger (`docs/design/decisions.md`, "D286").
 
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -21,6 +21,12 @@ use super::checkpoints::ZstdIndex;
 /// fixture, not a reader's input.
 pub fn indexed_in_memory(file: &[u8], spacing: u64) -> ZstdIndex {
     let spacing = NonZeroU64::new(spacing).expect("a nonzero spacing");
+    indexed_spaced(file, pgdt_zstd_seek::Spacing::uniform(spacing))
+}
+
+/// [`indexed_in_memory`] at `spacing`'s two lengths, parcel starts at one and
+/// checkpoints at the other.
+pub(crate) fn indexed_spaced(file: &[u8], spacing: pgdt_zstd_seek::Spacing) -> ZstdIndex {
     let mut pass = pgdt_zstd_seek::Forward::new(spacing);
     let (mut out, mut windows) = (vec![0u8; 16 * 1024], vec![Vec::new()]);
     loop {

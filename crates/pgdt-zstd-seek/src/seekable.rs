@@ -19,7 +19,7 @@
 //! **Frames coalesce into pallets** at the caller's spacing, a pallet beginning
 //! at the first frame's start at or after each multiple of it — at the
 //! skippable frames before that frame, as a pass's does. No window widens
-//! that spacing, as it does a pass's ([`spacing`](crate::spacing)): a pallet begins at
+//! that spacing, as it does a pass's checkpoints ([`spacing`](crate::spacing)): a pallet begins at
 //! a frame and stores no history (`docs/design/decisions.md`, "D290"). A pass
 //! begins one at the first block boundary instead, so the two place the same
 //! checkpoints only where each multiple falls on a frame's start, or inside a
@@ -41,7 +41,7 @@ use std::ops::Range;
 
 use crate::entries::{self, entry_len};
 use crate::error::{Error, Result};
-use crate::frame::{Descriptor, HEADER_MAX, Magic, mark_after};
+use crate::frame::{Descriptor, HEADER_MAX, Magic, Spacing, mark_after};
 use crate::index::{Checkpoint, End, Index, ParcelStart, Start};
 
 /// The magic a seekable file's last four bytes hold.
@@ -251,7 +251,14 @@ impl SeekTable {
             .collect();
         let plaintext = self.starts.last().expect("the table's own").1;
         let end = End { plaintext, compressed: self.footer.file_len };
-        Ok(Index::built(base, checkpoints, parcel_starts, count, largest, Some(end)))
+        Ok(Index::built(
+            Spacing::uniform(base),
+            checkpoints,
+            parcel_starts,
+            count,
+            largest,
+            Some(end),
+        ))
     }
 
     /// The window a decode of the pallet `checkpoint` begins needs: its

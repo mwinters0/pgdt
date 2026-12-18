@@ -2185,8 +2185,9 @@ carries these, which the text views state differently or leave out:
   `parcels` and `largest_pallet` — or `null` for a plain dump, a gzip
   dump's members under `streams`, its pallets under `pallets` and their parcels
   under `parcels`, as many as its pallets but where its first pass's budget left
-  a checkpoint out. The same numbers the text listing's `--detail` prints on
-  one line.
+  a checkpoint out, or a zstd frame's window spaced its checkpoints wider than
+  its parcels. The same numbers the text listing's `--detail` prints on one
+  line.
 - **`resolution`**, one record per `COPY` block or `INSERT` run, with the
   per-column outcome `--detail` renders as prose. Each column carries its name, the declared
   PostgreSQL type, the outcome as a token (`mapped`, `varying_array_shape`,

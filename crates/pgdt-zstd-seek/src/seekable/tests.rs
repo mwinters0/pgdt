@@ -2,6 +2,7 @@ use std::num::NonZeroU64;
 
 use super::{FOOTER_LEN, Footer, SEEKABLE_MAGIC, SeekTable, TABLE_MAGIC};
 use crate::error::Error;
+use crate::frame::Spacing;
 use crate::index::Start;
 
 /// A seek table over `entries` (compressed, plaintext, checksum), its frame
@@ -121,7 +122,11 @@ fn frames_coalesce_into_pallets_their_windows_their_entries() {
     let (skip, frame) = (skippable_head(12, 18), frame_head(10, 18));
     let heads = [&skip, &frame, &frame, &skip, &frame_head(14, 18), &frame, &frame, &skip];
     let index = seek.index(NonZeroU64::new(12_000).unwrap(), heads).unwrap();
-    assert_eq!(index.spacing().get(), 12_000);
+    assert_eq!(
+        index.spacing(),
+        Spacing::uniform(NonZeroU64::new(12_000).unwrap()),
+        "no window widens it"
+    );
     assert_eq!((index.frame_count(), index.largest_window()), (5, Some(1 << 14)));
     let pallets: Vec<_> =
         index.checkpoints().iter().map(|c| (c.offset, c.plaintext, c.start)).collect();
@@ -138,7 +143,11 @@ fn frames_coalesce_into_pallets_their_windows_their_entries() {
     assert_eq!(index.pallet(1).unwrap().window_len(), 60);
 
     let narrow = seek.index(NonZeroU64::new(1000).unwrap(), heads).unwrap();
-    assert_eq!(narrow.spacing().get(), 1000, "twelve of the first frame's windows are 12 KiB");
+    assert_eq!(
+        narrow.spacing().checkpoint.get(),
+        1000,
+        "twelve of the first frame's windows are 12 KiB"
+    );
     let pallets: Vec<_> =
         narrow.checkpoints().iter().map(|c| (c.offset, c.plaintext, c.start)).collect();
     let starts = [(0, 0, seekable(2)), (120, 7000, seekable(1)), (220, 14_000, seekable(2))];

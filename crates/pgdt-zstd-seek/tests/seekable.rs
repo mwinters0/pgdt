@@ -11,7 +11,9 @@ mod support;
 use std::hash::Hasher;
 use std::num::NonZeroU64;
 
-use pgdt_zstd_seek::{Error, FOOTER_LEN, Footer, Forward, Index, Progress, SeekTable, Start};
+use pgdt_zstd_seek::{
+    Error, FOOTER_LEN, Footer, Forward, Index, Progress, SeekTable, Spacing, Start,
+};
 use support::{pass, reference, skippable, streamed, text};
 
 /// What a seekable file is made of: a frame, its plaintext's length and
@@ -180,7 +182,7 @@ fn a_seek_table_s_index_is_a_pass_s_and_every_pallet_decodes_alone() {
             assert!(reference(&file) == plaintext);
             let (table, index) = read(&file, 100_000).unwrap();
             assert_eq!(table.entry_count(), 24);
-            assert_eq!(index.spacing().get(), 100_000);
+            assert_eq!(index.spacing().checkpoint.get(), 100_000);
             assert_eq!((index.frame_count(), index.largest_window()), (24, Some(1024)));
             let end = index.end().unwrap();
             assert_eq!(
@@ -317,7 +319,8 @@ fn a_pass_held_to_its_table_refuses_a_frame_failing_its_checksum() {
     for checksums in [false, true] {
         let file = assemble(&frames, checksums);
         let (table, _) = read(&file, 1).unwrap();
-        let (decoded, ended) = held(&file, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+        let (decoded, ended) =
+            held(&file, &table, Forward::new(Spacing::uniform(NonZeroU64::new(70_000).unwrap())));
         assert_eq!(ended, Ok(None), "{checksums}");
         assert!(decoded == plaintext, "{checksums}");
     }
@@ -327,7 +330,8 @@ fn a_pass_held_to_its_table_refuses_a_frame_failing_its_checksum() {
     *sum ^= 1;
     let file = assemble(&flipped, true);
     let (table, _) = read(&file, 1).unwrap();
-    let (decoded, ended) = held(&file, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+    let (decoded, ended) =
+        held(&file, &table, Forward::new(Spacing::uniform(NonZeroU64::new(70_000).unwrap())));
     assert!(
         matches!(ended, Err(Error::FrameCheck { offset, .. }) if offset == offset_of(&flipped, 5))
     );
@@ -362,7 +366,8 @@ fn a_pass_sets_aside_a_table_it_contradicts_and_reads_on() {
     *sum ^= 1;
     let file = assemble(&lengths, true);
     let (table, _) = read(&file, 1).unwrap();
-    let (decoded, ended) = held(&file, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+    let (decoded, ended) =
+        held(&file, &table, Forward::new(Spacing::uniform(NonZeroU64::new(70_000).unwrap())));
     assert_eq!(at_zero(ended), mismatch("a frame of other lengths than its seek table lists"));
     assert!(decoded == plaintext);
 
@@ -373,13 +378,15 @@ fn a_pass_sets_aside_a_table_it_contradicts_and_reads_on() {
     let mut short = skipped.clone();
     short[4] = Piece::Skippable(skippable(2, 30));
     let shorter = assemble(&short, true);
-    let (decoded, ended) = held(&shorter, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+    let (decoded, ended) =
+        held(&shorter, &table, Forward::new(Spacing::uniform(NonZeroU64::new(70_000).unwrap())));
     assert_eq!(at_zero(ended), mismatch("a skippable frame its seek table lists otherwise"));
     assert!(decoded == plaintext);
 
     let (table, _) = read(&assemble(&frames[..7], true), 1).unwrap();
     let file = assemble(&frames, true);
-    let (decoded, ended) = held(&file, &table, Forward::new(NonZeroU64::new(70_000).unwrap()));
+    let (decoded, ended) =
+        held(&file, &table, Forward::new(Spacing::uniform(NonZeroU64::new(70_000).unwrap())));
     assert!(matches!(at_zero(ended), Ok(Some(Error::IndexMismatch { .. }))));
     assert!(decoded == plaintext);
 }

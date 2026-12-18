@@ -7,7 +7,8 @@ mod support;
 use std::num::NonZeroU64;
 
 use pgdt_zstd_seek::{
-    Checkpoint, Descriptor, Entropy, Error, Forward, Index, Resume, Start, Table, WINDOW_MAX,
+    Checkpoint, Descriptor, Entropy, Error, Forward, Index, Resume, Spacing, Start, Table,
+    WINDOW_MAX,
 };
 use support::{
     Pass, check_pallets, check_resumes, pass, reference, run, run_keeping, sized, streamed, text,
@@ -88,7 +89,9 @@ fn a_frame_wider_than_the_passs_ceiling_is_refused_at_its_header() {
     let wide = Descriptor::read(&file[at as usize..], at).unwrap().window;
     assert!(wide > narrow, "a long frame declares the wider window");
     let limited = |ceiling| {
-        let mut forward = pgdt_zstd_seek::Forward::new(std::num::NonZeroU64::new(50_000).unwrap());
+        let mut forward = pgdt_zstd_seek::Forward::new(Spacing::uniform(
+            std::num::NonZeroU64::new(50_000).unwrap(),
+        ));
         forward.limit_window(ceiling);
         let snapshots = vec![forward.index()];
         run(forward, &file, vec![Vec::new()], snapshots, Vec::new(), 4096, 4096)
@@ -224,7 +227,7 @@ fn a_pallet_changed_since_its_pass_fails_its_check() {
 /// start and none before plaintext 300,000: its first pallet holds parcel starts.
 fn in_parcels(file: &[u8]) -> Pass {
     let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 300_000;
-    let begun = Forward::new(NonZeroU64::new(100_000).unwrap());
+    let begun = Forward::new(Spacing::uniform(NonZeroU64::new(100_000).unwrap()));
     let snapshots = vec![begun.index()];
     run_keeping(&keep, begun, file, vec![Vec::new()], snapshots, Vec::new(), 1 << 16, 1 << 16)
         .unwrap()

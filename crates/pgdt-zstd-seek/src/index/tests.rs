@@ -5,7 +5,7 @@ use crate::carried::ENTROPY_MIN;
 use crate::error::Error;
 use crate::frame::Descriptor;
 
-const SPACING: NonZeroU64 = NonZeroU64::new(1000).unwrap();
+const SPACING: crate::Spacing = crate::Spacing::uniform(NonZeroU64::new(1000).unwrap());
 const WINDOW: u64 = 2048;
 
 fn streamed() -> Descriptor {
@@ -113,6 +113,12 @@ fn an_index_breaking_an_invariant_is_refused() {
     assert_eq!(
         parts(vec![first()], 1, None, end),
         Err(Error::InvalidIndex { reason: "no largest window of the frames counted" })
+    );
+    let wider = crate::Spacing { parcel: NonZeroU64::new(2000).unwrap(), ..SPACING };
+    let starts = opening(&[first()], end);
+    assert_eq!(
+        Index::from_parts(wider, vec![first()], starts, 1, Some(WINDOW), end),
+        Err(Error::InvalidIndex { reason: "a parcel spacing wider than the checkpoints'" })
     );
 }
 

@@ -97,7 +97,8 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     assert!(!refuses_index(&error), "{error}");
 
     let file = std::fs::read(compressed.path()).unwrap();
-    let mut pass = pgdt_zstd_seek::Forward::new(NonZeroU64::new(SPACING).unwrap());
+    let spacing = pgdt_zstd_seek::Spacing::uniform(NonZeroU64::new(SPACING).unwrap());
+    let mut pass = pgdt_zstd_seek::Forward::new(spacing);
     let mut out = vec![0u8; 4096];
     pass.read(&file, &mut out).unwrap();
     let partial = ZstdIndex { index: pass.index(), windows: layout.windows.clone(), spend: None };
@@ -357,7 +358,8 @@ async fn concatenated_frames_are_read_by_one_pass() {
 }
 
 /// **An index is persisted as its checkpoints and read back as the same
-/// index**, its provider left behind for the reader to attach; parts
+/// index**, its two spacings and its parcel starts between checkpoints among
+/// them, its provider left behind for the reader to attach; parts
 /// `pgdt_zstd_seek` would refuse are undecodable rather than an index.
 #[cfg(feature = "serde")]
 #[test]
@@ -365,8 +367,11 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_zstd_seek_would
     let config = bincode::config::standard();
     let mut file = zstd_frame(&zstd_test_payload()[..900_000]);
     file.extend(zstd_frame(&zstd_test_payload()[..100_000]));
-    let layout = held::indexed_in_memory(&file, SPACING);
+    let parcel = NonZeroU64::new(SPACING).unwrap();
+    let checkpoint = parcel.saturating_mul(NonZeroU64::new(3).unwrap());
+    let layout = held::indexed_spaced(&file, pgdt_zstd_seek::Spacing { parcel, checkpoint });
     assert_eq!(layout.frame_count(), 2);
+    assert!(layout.parcel_count() > layout.pallet_count(), "parcels inside pallets");
     assert!(layout.index.checkpoints().iter().any(|c| c.window_len() > 0), "block checkpoints");
     let persisted = CompressionIndex::Zstd(layout.clone());
     let bytes = bincode::serde::encode_to_vec(&persisted, config).unwrap();
@@ -417,7 +422,7 @@ fn a_seek_table_s_index_reads_back_as_its_checkpoints() {
     let unchecked =
         |plaintext, offset| pgdt_zstd_seek::ParcelStart { plaintext, offset, crc: None };
     let index = pgdt_zstd_seek::Index::from_parts(
-        NonZeroU64::new(SPACING).unwrap(),
+        pgdt_zstd_seek::Spacing::uniform(NonZeroU64::new(SPACING).unwrap()),
         vec![listed(0, 0, 3), listed(300_000, 9_000, 2)],
         vec![unchecked(0, 0), unchecked(300_000, 9_000)],
         5,
@@ -482,7 +487,8 @@ fn a_zstd_index_answers_its_window_section() {
 
 /// **A pallet wider than twice gzip's spacing is no seek structure**: a frame
 /// declaring an 8 MiB window spaces its checkpoints twelve windows apart, so
-/// a file under that spacing and over twice gzip's is one such pallet.
+/// a file under that spacing and over twice gzip's is one such pallet, its
+/// parcels ending at gzip's spacing still (`docs/design/decisions.md`, "D286").
 #[test]
 fn a_pallet_wider_than_twice_gzips_spacing_is_no_seek_structure() {
     let line = b"0123456789abcdef\n";
@@ -492,9 +498,10 @@ fn a_pallet_wider_than_twice_gzips_spacing_is_no_seek_structure() {
     encoder.window_log(23).unwrap();
     encoder.write_all(&payload).unwrap();
     let file = encoder.finish().unwrap();
-    let spacing = pgdt_zstd_seek::spacing(CHECKPOINT_SPACING, 8 << 20).get();
-    let layout = held::indexed_in_memory(&file, spacing);
+    let spacing = pgdt_zstd_seek::spacing(CHECKPOINT_SPACING, 8 << 20);
+    let layout = held::indexed_spaced(&file, spacing);
     assert_eq!(layout.pallet_count(), 1);
+    assert_eq!(layout.parcel_count(), 3, "a parcel ending at each multiple of gzip's spacing");
     assert!(!layout.is_seekable() && !CompressionIndex::Zstd(layout.clone()).is_seekable());
     let (_, narrow) = zstd_indexed(&zstd_test_payload(), SPACING);
     assert!(narrow.is_seekable());

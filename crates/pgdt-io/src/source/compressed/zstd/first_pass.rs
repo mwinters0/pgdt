@@ -19,7 +19,6 @@
 //! serially; it decodes inside its reader's read, no thread ahead of it
 //! (`docs/design/decisions.md`, "D295").
 
-use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
@@ -48,7 +47,7 @@ const SPILLING: Spilling = Spilling {
 /// A fetched download's piece: the input chunk, so the frontier's refill is
 /// one piece's rest.
 #[cfg(any(feature = "http", test))]
-const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
+const PIECE: std::num::NonZeroU64 = std::num::NonZeroU64::new(INPUT_CHUNK).unwrap();
 
 /// A zstd file read by its first pass, building its index as a forward
 /// decode reaches each checkpoint.
@@ -70,8 +69,9 @@ pub(crate) type ZstdFirstPass = FirstPass<Pass>;
 
 impl FirstPass<Pass> {
     /// A pass from the file's first byte, whose first frame's header `head`
-    /// holds, placing checkpoints at [`CHECKPOINT_SPACING`] or twelve of that
-    /// frame's windows, the larger, held to `table` where one is given, and
+    /// holds, placing parcel starts at [`CHECKPOINT_SPACING`] and checkpoints
+    /// there or at twelve of that frame's windows, the larger
+    /// (`docs/design/decisions.md`, "D286"), held to `table` where one is given, and
     /// keeping their windows in `store`, its status lines naming the file
     /// `named`.
     ///
@@ -92,15 +92,15 @@ impl FirstPass<Pass> {
         Ok(Self::spaced(named, feed, stored_size, spacing, first.window, table, store))
     }
 
-    /// A pass named `named` from the file's first byte, placing checkpoints
-    /// at `spacing`, charged frames declaring `window`, held to `table` where
+    /// A pass named `named` from the file's first byte, placing parcel starts
+    /// and checkpoints at `spacing`, charged frames declaring `window`, held to `table` where
     /// one is given, and keeping their windows in `store`, its first read
     /// saying it has started.
     pub(crate) fn spaced(
         named: String,
         feed: Feed,
         stored_size: u64,
-        spacing: NonZeroU64,
+        spacing: pgdt_zstd_seek::Spacing,
         window: u64,
         table: Option<&SeekTable>,
         store: &WindowStore,

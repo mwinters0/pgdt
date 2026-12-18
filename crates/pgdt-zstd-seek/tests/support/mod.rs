@@ -9,7 +9,7 @@
 
 use std::num::NonZeroU64;
 
-use pgdt_zstd_seek::{Checkpoint, Forward, Index, Progress};
+use pgdt_zstd_seek::{Checkpoint, Forward, Index, Progress, Spacing};
 
 /// A deterministic stream of bytes from `seed`.
 pub struct Rng(u64);
@@ -131,7 +131,17 @@ pub fn pass(
     input: usize,
     output: usize,
 ) -> pgdt_zstd_seek::Result<Pass> {
-    let forward = Forward::new(NonZeroU64::new(spacing).unwrap());
+    pass_spaced(file, Spacing::uniform(NonZeroU64::new(spacing).unwrap()), input, output)
+}
+
+/// [`pass`] at `spacing`'s two lengths.
+pub fn pass_spaced(
+    file: &[u8],
+    spacing: Spacing,
+    input: usize,
+    output: usize,
+) -> pgdt_zstd_seek::Result<Pass> {
+    let forward = Forward::new(spacing);
     let snapshots = vec![forward.index()];
     run(forward, file, vec![Vec::new()], snapshots, Vec::new(), input, output)
 }

@@ -171,15 +171,36 @@ impl Descriptor {
 /// ([`spacing`]; `docs/design/decisions.md`, "D286").
 pub const WINDOWS_A_PALLET: u64 = 12;
 
-/// The spacing a pass over a file whose first frame declares `window`
-/// places checkpoints at: `base`, or [`WINDOWS_A_PALLET`] windows where that is
-/// larger.
-pub fn spacing(base: std::num::NonZeroU64, window: u64) -> std::num::NonZeroU64 {
-    base.max(std::num::NonZeroU64::new(window.saturating_mul(WINDOWS_A_PALLET)).unwrap_or(base))
+/// The two plaintext spacings a pass places at: a parcel start at the first
+/// place a decode can begin at or after each multiple of `parcel`, and a
+/// checkpoint, where its caller keeps one, at the first such place at or after
+/// each multiple of `checkpoint` (`docs/design/decisions.md`, "D286").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Spacing {
+    /// Where a parcel ends: what a reader holds decoded.
+    pub parcel: std::num::NonZeroU64,
+    /// Where a checkpoint is owed: where a decode may begin.
+    pub checkpoint: std::num::NonZeroU64,
+}
+
+impl Spacing {
+    /// One spacing for both: every place a checkpoint, as every codec but
+    /// zstd places them, a seek table's frames coalesced at it too.
+    pub const fn uniform(spacing: std::num::NonZeroU64) -> Spacing {
+        Spacing { parcel: spacing, checkpoint: spacing }
+    }
+}
+
+/// The spacings a pass over a file whose first frame declares `window` places
+/// at: parcels at `base`, and checkpoints at `base` or [`WINDOWS_A_PALLET`]
+/// windows where that is larger.
+pub fn spacing(base: std::num::NonZeroU64, window: u64) -> Spacing {
+    let windows = std::num::NonZeroU64::new(window.saturating_mul(WINDOWS_A_PALLET));
+    Spacing { parcel: base, checkpoint: base.max(windows.unwrap_or(base)) }
 }
 
 /// The first multiple of `spacing` past `plaintext`: where the next
-/// checkpoint is owed after one placed there.
+/// checkpoint, or parcel start, is owed after one placed there.
 pub(crate) fn mark_after(plaintext: u64, spacing: std::num::NonZeroU64) -> u64 {
     (plaintext / spacing.get() + 1) * spacing.get()
 }

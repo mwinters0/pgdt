@@ -5,6 +5,7 @@ use crate::{
     ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource, Origin,
     Recognized, Recommendation, WindowStore,
 };
+use std::num::NonZeroU64;
 use std::path::Path;
 
 use super::*;
@@ -42,7 +43,7 @@ fn spaced(feed_name: &str, path: &Path) -> ZstdFirstPass {
         named(path),
         feed,
         stored,
-        SPACING,
+        pgdt_zstd_seek::Spacing::uniform(SPACING),
         WINDOW,
         None,
         &WindowStore::default().unbudgeted(),
@@ -284,7 +285,7 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
             named(compressed.path()),
             feed,
             stored,
-            SPACING,
+            pgdt_zstd_seek::Spacing::uniform(SPACING),
             WINDOW,
             None,
             &WindowStore::nameless_in(dir.path()).unbudgeted(),
@@ -331,9 +332,10 @@ async fn a_pass_fails_where_the_file_does_and_goes_no_further() {
 
 /// **A pass is spaced and charged by its first frame's declared window**,
 /// read from the header before any block: `pg_dump`'s 2 MiB keeps the
-/// shipped spacing, an 8 MiB window spaces checkpoints twelve windows apart
-/// and charges its decodes for four windows each, and a frame after it
-/// declaring a wider one keeps the first's spacing. A pass resumed over an
+/// shipped spacing, an 8 MiB window spaces checkpoints twelve windows apart,
+/// its parcels at the shipped spacing still, and charges its decodes for four
+/// windows each, and a frame after it declaring a wider one keeps the first's
+/// spacing. A pass resumed over an
 /// index is charged the widest window it or the first header states.
 #[tokio::test]
 async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
@@ -370,6 +372,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         assert!(read[..] == payload[..], "{name}");
         let built = zstd_index_of(&fresh);
         assert_eq!(built.spacing(), spacing, "{name}");
+        assert_eq!(built.index.spacing().parcel, CHECKPOINT_SPACING, "{name}: parcels at gzip's");
         assert_eq!(built.frame_count(), if window == 2 << 20 { 1 } else { 2 }, "{name}");
     }
 
@@ -377,7 +380,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
     let file = written(&small);
     // An index a pass interrupted before its second checkpoint saved.
     let saved = ZstdIndex {
-        index: pgdt_zstd_seek::Forward::new(SPACING).index(),
+        index: pgdt_zstd_seek::Forward::new(pgdt_zstd_seek::Spacing::uniform(SPACING)).index(),
         windows: None,
         spend: None,
     };
@@ -572,7 +575,7 @@ async fn held_pass(feed_name: &str, bytes: &[u8]) -> (tempfile::NamedTempFile, Z
         named(file.path()),
         feed,
         stored,
-        SPACING,
+        pgdt_zstd_seek::Spacing::uniform(SPACING),
         WINDOW,
         Some(&table),
         &WindowStore::default().unbudgeted(),

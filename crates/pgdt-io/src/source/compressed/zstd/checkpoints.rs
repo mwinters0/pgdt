@@ -46,8 +46,10 @@ fn magic(bytes: &[u8]) -> Option<pgdt_zstd_seek::Magic> {
 ///
 /// **A pallet is a run of parcels**, each with its parcel start, its offsets and
 /// its CRC-32, which a pallet decode compares as it passes the parcel's end: a
-/// pallet's first at its checkpoint, and one at each place a first pass's budget
-/// kept no window of.
+/// pallet's first at its checkpoint, one at each place a first pass's budget
+/// kept no window of, and one at each multiple of the shipped spacing between
+/// checkpoints a wide window spaces further apart (`docs/design/decisions.md`,
+/// "D286").
 ///
 /// **No window is held**: each checkpoint's offsets, what its frame states and
 /// the lengths of what it carries, each parcel start's offsets and CRC-32, the spacing, frame
@@ -123,7 +125,8 @@ impl ZstdIndex {
     }
 
     /// How many parcels the decodable pallets hold: one for each parcel start,
-    /// a pallet's first and each place inside it its pass kept no window of.
+    /// a pallet's first and each place inside it its pass placed no checkpoint
+    /// at, or kept no window of.
     pub fn parcel_count(&self) -> usize {
         self.index.parcel_starts().len()
     }
@@ -136,9 +139,12 @@ impl ZstdIndex {
         self.index.frame_count()
     }
 
-    /// The plaintext spacing the checkpoints were placed at.
+    /// The plaintext spacing the checkpoints were placed at: the shipped one,
+    /// or twelve of the first frame's windows where that is wider, the parcel
+    /// starts between them at the shipped one (`docs/design/decisions.md`,
+    /// "D286").
     pub fn spacing(&self) -> u64 {
-        self.index.spacing().get()
+        self.index.spacing().checkpoint.get()
     }
 
     /// Each pallet's plaintext range, in file order: adjacent, and together the
@@ -283,6 +289,7 @@ mod persisted {
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed) struct Parts {
         spacing: NonZeroU64,
+        parcel_spacing: NonZeroU64,
         checkpoints: Vec<Point>,
         parcel_starts: Vec<ParcelStart>,
         frames: u64,
@@ -303,8 +310,7 @@ mod persisted {
     }
 
     /// A parcel start: where a parcel begins, at a checkpoint or a place inside
-    /// a pallet no window was kept of, and its CRC-32, none in a seek table's
-    /// index.
+    /// a pallet, and its CRC-32, none in a seek table's index.
     #[derive(Serialize, Deserialize)]
     struct ParcelStart {
         plaintext: u64,
@@ -407,7 +413,8 @@ mod persisted {
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
             Parts {
-                spacing: index.spacing(),
+                spacing: index.spacing().checkpoint,
+                parcel_spacing: index.spacing().parcel,
                 checkpoints,
                 parcel_starts,
                 frames: index.frame_count(),
@@ -479,8 +486,10 @@ mod persisted {
                     crc: s.crc,
                 })
                 .collect();
+            let spacing =
+                pgdt_zstd_seek::Spacing { parcel: self.parcel_spacing, checkpoint: self.spacing };
             let index = pgdt_zstd_seek::Index::from_parts(
-                self.spacing,
+                spacing,
                 checkpoints,
                 parcel_starts,
                 self.frames,

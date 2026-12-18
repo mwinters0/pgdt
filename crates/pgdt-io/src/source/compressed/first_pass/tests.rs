@@ -52,7 +52,8 @@ impl Passes {
             "lz4" => Box::new(Lz4FirstPass::spaced(named, feed, stored, SPACING, store)),
             _ => {
                 let window = 2 << 20;
-                Box::new(ZstdFirstPass::spaced(named, feed, stored, SPACING, window, None, store))
+                let spacing = pgdt_zstd_seek::Spacing::uniform(SPACING);
+                Box::new(ZstdFirstPass::spaced(named, feed, stored, spacing, window, None, store))
             }
         }
     }

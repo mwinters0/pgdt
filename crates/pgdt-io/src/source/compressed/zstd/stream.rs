@@ -24,7 +24,8 @@ impl ZstdStream {
     /// `bound` cannot hold beside the one a reader is charged
     /// (`docs/design/decisions.md`, "D289", "D306").
     pub(crate) fn new(bound: Option<StreamBound>) -> Self {
-        let mut forward = pgdt_zstd_seek::Forward::new(NO_CHECKPOINTS);
+        let mut forward =
+            pgdt_zstd_seek::Forward::new(pgdt_zstd_seek::Spacing::uniform(NO_CHECKPOINTS));
         forward.limit_window(bound.as_ref().map(|bound| {
             let holds = bound.charged.saturating_add(bound.floor.holds());
             widest_window(0, |window| decode_bytes(bound, window) <= holds)

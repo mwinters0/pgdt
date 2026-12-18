@@ -102,7 +102,8 @@ pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
 /// **In the container's own words**: a gzip, lz4 or zstd file's pallets are
 /// the spans between its checkpoints, and its streams its members or frames;
 /// a pallet's parcels are said only where its first pass's budget left a
-/// checkpoint's window out, a pallet being one parcel elsewhere.
+/// checkpoint's window out, or a zstd frame's window spaced its checkpoints
+/// wider than its parcels, a pallet being one parcel elsewhere.
 fn compression_line(shape: &CompressionShape) -> String {
     let (pallet, stream) = match shape.container {
         "gzip" => ("pallet", "member"),

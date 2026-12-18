@@ -4,15 +4,17 @@
 //! # Where a checkpoint goes is a function of the file alone
 //!
 //! A checkpoint is placed at the file's start and at **the first place a decode
-//! can begin at or after each multiple of the spacing** in plaintext, **whose
-//! restated RLE table fits** (below): a frame's start — where the skippable
-//! frames before it begin — or a block boundary inside one. So the same file
-//! and spacing give the same index however the caller cuts its buffers, and
-//! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
-//! "D286"), but for a checkpoint its caller withdraws, which stays a
-//! [`ParcelStart`] and after which the next frame's start is taken though short
-//! of the next multiple ([`Forward::withdraw`]). Frames shorter than the
-//! spacing coalesce into one pallet.
+//! can begin at or after each multiple of the checkpoint spacing** in
+//! plaintext, **whose restated RLE table fits** (below): a frame's start —
+//! where the skippable frames before it begin — or a block boundary inside one;
+//! and a [`ParcelStart`] alone at the first such place at or after each
+//! multiple of the parcel spacing where no checkpoint is owed ([`Spacing`]). So
+//! the same file and spacings give the same index however the caller cuts its
+//! buffers, and wherever an earlier pass was interrupted
+//! (`docs/design/decisions.md`, "D286"), but for a checkpoint its caller
+//! withdraws, which stays a [`ParcelStart`] and after which the next frame's
+//! start is taken though short of the next multiple ([`Forward::withdraw`]).
+//! Frames shorter than the checkpoint spacing coalesce into one pallet.
 //!
 //! A resume is refused only where the state at its boundary holds a repeat
 //! offset past the frame's window, which a frame matching past it leaves
@@ -35,13 +37,11 @@
 //! read from its header, and each parcel's CRC-32 is recorded as it closes, at
 //! the next place, kept or withdrawn.
 
-use std::num::NonZeroU64;
-
 use crate::carried;
 use crate::engine::{Engine, Event};
 use crate::entropy::{Entropy, Table};
 use crate::error::{Error, Result};
-use crate::frame::{self, mark_after};
+use crate::frame::{self, Spacing, mark_after};
 use crate::index::{Checkpoint, End, Index, ParcelStart, Size, Start};
 use crate::resume::Progress;
 use crate::seekable::SeekTable;
@@ -58,9 +58,11 @@ pub struct ForwardStep {
 /// A forward pass over one zstd file.
 pub struct Forward {
     engine: Engine,
-    spacing: NonZeroU64,
-    /// The next multiple of the spacing a checkpoint is owed at.
+    spacing: Spacing,
+    /// The next multiple of the checkpoint spacing a checkpoint is owed at.
     next_mark: u64,
+    /// The next multiple of the parcel spacing a parcel start is owed at.
+    next_parcel: u64,
     /// Whether a checkpoint has been withdrawn since the last one kept: one is
     /// owed still, at the first place carrying no window.
     owed: bool,
@@ -87,13 +89,15 @@ pub struct Forward {
 
 impl Forward {
     /// A pass from the file's first byte, placing a checkpoint at the first
-    /// place a decode can begin at or after each multiple of `spacing`
-    /// ([`crate::spacing`]).
-    pub fn new(spacing: NonZeroU64) -> Forward {
+    /// place a decode can begin at or after each multiple of `spacing`'s
+    /// checkpoint spacing, and a parcel start alone at each multiple of its
+    /// parcel spacing short of that ([`crate::spacing`]).
+    pub fn new(spacing: Spacing) -> Forward {
         Forward {
             engine: Engine::between(0, 0, true),
             spacing,
-            next_mark: spacing.get(),
+            next_mark: spacing.checkpoint.get(),
+            next_parcel: spacing.parcel.get(),
             owed: false,
             checkpoints: vec![Checkpoint::frame(0, 0)],
             parcel_starts: vec![ParcelStart { plaintext: 0, offset: 0, crc: None }],
@@ -136,7 +140,8 @@ impl Forward {
         Ok(Forward {
             engine,
             spacing: index.spacing(),
-            next_mark: mark_after(last.plaintext, index.spacing()),
+            next_mark: mark_after(last.plaintext, index.spacing().checkpoint),
+            next_parcel: mark_after(last.plaintext, index.spacing().parcel),
             owed: false,
             checkpoints,
             parcel_starts,
@@ -204,9 +209,9 @@ impl Forward {
 
     /// **Take back the checkpoint the last step placed**, its caller keeping no
     /// window of it: its [`ParcelStart`] stays, the pallet before it running on
-    /// past it, and the next is owed at the next multiple of the spacing, as
-    /// though this one had been kept, or at the first place before it that
-    /// carries no window. So a caller deciding by the checkpoints and their
+    /// past it, and the next is owed at the next multiple of the checkpoint
+    /// spacing, as though this one had been kept, or at the first place before
+    /// it that carries no window. So a caller deciding by the checkpoints and their
     /// windows alone still builds one index, a resumed pass meeting this
     /// checkpoint again.
     ///
@@ -268,15 +273,16 @@ impl Forward {
         }
     }
 
-    /// Place a checkpoint at `event` where the spacing owes one and its
-    /// resume is accepted.
+    /// Place a checkpoint at `event` where the checkpoint spacing owes one
+    /// and its resume is accepted, or a parcel start alone where only the
+    /// parcel spacing does.
     fn consider(&mut self, event: Event) -> Result<Option<Checkpoint>> {
         let (at, walked, last) = match event {
             Event::Frame { since } => return Ok(self.frame_start(since)),
             Event::Block { at, walked, last } => (at, walked, last),
         };
         let plaintext = self.engine.plaintext();
-        if plaintext < self.next_mark {
+        if plaintext < self.next_parcel && plaintext < self.next_mark {
             return Ok(None);
         }
         let entropy = self.engine.entropy().expect("a block is inside a frame");
@@ -287,6 +293,10 @@ impl Forward {
             if !settled {
                 return Ok(None);
             }
+        }
+        if plaintext < self.next_mark {
+            self.parcel_start(plaintext, at);
+            return Ok(None);
         }
         self.window.clear();
         let entropy_len = carried::encode(entropy, &mut self.window);
@@ -313,6 +323,9 @@ impl Forward {
         self.largest = Some(before.map_or(descriptor.window, |w| w.max(descriptor.window)));
         let plaintext = self.engine.plaintext();
         if plaintext < self.next_mark && !self.owed {
+            if plaintext >= self.next_parcel {
+                self.parcel_start(plaintext, since);
+            }
             return None;
         }
         self.window.clear();
@@ -329,9 +342,19 @@ impl Forward {
         self.checkpoints.push(checkpoint);
         let (plaintext, offset) = (checkpoint.plaintext, checkpoint.offset);
         self.parcel_starts.push(ParcelStart { plaintext, offset, crc: None });
-        self.next_mark = mark_after(checkpoint.plaintext, self.spacing);
+        self.next_mark = mark_after(plaintext, self.spacing.checkpoint);
+        self.next_parcel = mark_after(plaintext, self.spacing.parcel);
         self.owed = false;
         checkpoint
+    }
+
+    /// Close the open parcel and open one at `plaintext` and `offset`, a place
+    /// the parcel spacing owes and the checkpoint spacing does not.
+    fn parcel_start(&mut self, plaintext: u64, offset: u64) {
+        let crc = self.engine.cut();
+        self.close(crc);
+        self.parcel_starts.push(ParcelStart { plaintext, offset, crc: None });
+        self.next_parcel = mark_after(plaintext, self.spacing.parcel);
     }
 
     /// The input has ended: the complete index, its end where the last frame

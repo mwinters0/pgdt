@@ -90,9 +90,10 @@ impl CompressionIndex {
     }
 
     /// How many parcels the pallets hold, each with its own start: a pallet one,
-    /// and one more for each place inside it a first pass kept no window of — so
-    /// as many as pallets where its budget left none out, and an `.xz` file's
-    /// blocks, each a pallet of one parcel (`docs/design/decisions.md`, "D320").
+    /// and one more for each place inside it a first pass kept no window of, or
+    /// placed between a zstd file's wider-spaced checkpoints — so as many as
+    /// pallets where neither left a place out, and an `.xz` file's blocks, each
+    /// a pallet of one parcel (`docs/design/decisions.md`, "D286", "D320").
     pub fn parcel_count(&self) -> usize {
         match self {
             Self::Xz(table) => table.block_count(),

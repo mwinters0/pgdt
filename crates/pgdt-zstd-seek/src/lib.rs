@@ -53,7 +53,8 @@
 //! let file = zstd::stream::encode_all(&plaintext[..], 3)?;
 //!
 //! // The first pass: the plaintext, the index, and each checkpoint's window.
-//! let mut pass = pgdt_zstd_seek::Forward::new(NonZeroU64::new(256 * 1024).unwrap());
+//! let spacing = pgdt_zstd_seek::Spacing::uniform(NonZeroU64::new(256 * 1024).unwrap());
+//! let mut pass = pgdt_zstd_seek::Forward::new(spacing);
 //! let (mut taken, mut out, mut windows) = (0, vec![0u8; 64 * 1024], vec![Vec::new()]);
 //! loop {
 //!     let step = pass.read(&file[taken..], &mut out)?;
@@ -100,8 +101,8 @@ pub use entropy::{Entropy, REPEAT_OFFSETS_AT_START, Table};
 pub use error::{Error, Result};
 pub use forward::{Forward, ForwardStep};
 pub use frame::{
-    Descriptor, FRAME_MAGIC, HEADER_MAX, Magic, SKIPPABLE_MAGIC, WINDOW_MAX, WINDOWS_A_PALLET,
-    decoder_bytes, spacing, window_bytes,
+    Descriptor, FRAME_MAGIC, HEADER_MAX, Magic, SKIPPABLE_MAGIC, Spacing, WINDOW_MAX,
+    WINDOWS_A_PALLET, decoder_bytes, spacing, window_bytes,
 };
 pub use index::{Checkpoint, End, Index, PalletTask, ParcelStart, Size, Start};
 pub use pallet::PalletRead;

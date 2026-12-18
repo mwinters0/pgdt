@@ -13,11 +13,13 @@
 //!
 //! **A pallet is a run of parcels, each with its own [`ParcelStart`]**: its
 //! offsets and its CRC-32, a pallet's first parcel's at its checkpoint. A place
-//! the spacing owed whose window its caller kept none of is a parcel start alone:
-//! no decode begins there, but a pallet's decode passes it, comparing the CRC-32
-//! of the parcel it ends, so each parcel is checked as it ends
-//! (`docs/design/decisions.md`, "D320"). A pallet no window was left out of is
-//! one parcel, as is a seek table's, whose parcel start carries no CRC-32.
+//! the parcel spacing owed where no checkpoint was, or one the checkpoint spacing
+//! owed whose window its caller kept none of, is a parcel start alone: no decode
+//! begins there, but a pallet's decode passes it, comparing the CRC-32 of the
+//! parcel it ends, so each parcel is checked as it ends
+//! (`docs/design/decisions.md`, "D286", "D320"). A pallet no wider than the
+//! parcel spacing that no window was left out of is one parcel, as is a seek
+//! table's, whose parcel start carries no CRC-32.
 //!
 //! **No carried state is held here.** A checkpoint states the length of what
 //! it carries; the bytes themselves are the forward pass's output, kept
@@ -28,14 +30,13 @@
 //! so a clone is a count and never a copy, and a [`PalletTask`] carries what one
 //! decode needs by value, holding no index at all.
 
-use std::num::NonZeroU64;
 use std::ops::Range;
 use std::sync::Arc;
 
 use crate::carried::{self, ENTROPY_MAX, ENTROPY_MIN};
 use crate::entropy::Entropy;
 use crate::error::{Error, Result};
-use crate::frame::Descriptor;
+use crate::frame::{Descriptor, Spacing};
 
 /// Where a checkpoint's decode begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -81,8 +82,9 @@ pub struct Checkpoint {
 }
 
 /// Where a parcel begins, and its check: at a checkpoint, a pallet's first, or
-/// at a place the spacing owed whose window was not kept, inside a pallet, where
-/// a decode of it checks the parcel before and goes on.
+/// inside a pallet at a place the parcel spacing owed, or the checkpoint spacing
+/// owed and its window was not kept, where a decode of it checks the parcel
+/// before and goes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ParcelStart {
     /// Plaintext offset of the first byte of the parcel it begins.
@@ -154,7 +156,7 @@ pub struct Index {
 
 #[derive(Debug, PartialEq, Eq)]
 struct Inner {
-    spacing: NonZeroU64,
+    spacing: Spacing,
     checkpoints: Vec<Checkpoint>,
     parcel_starts: Arc<[ParcelStart]>,
     frames: u64,
@@ -178,13 +180,14 @@ impl Index {
     /// show, or an end before the last checkpoint; a decodable pallet with no
     /// parcel start at its checkpoint, or a parcel start out of file order, at a
     /// checkpoint's offset elsewhere in plaintext, past the last decodable
-    /// pallet, or with no CRC-32 but in a seek table's index; a largest window
+    /// pallet, or with no CRC-32 but in a seek table's index; a parcel spacing
+    /// wider than the checkpoints'; a largest window
     /// where it counts no frame, none where it counts one, or one smaller than a
     /// block checkpoint's frame's; a seek table's checkpoint beside one of
     /// another kind, spanning no entry, or in an incomplete index, and a parcel
     /// start there but at a checkpoint, or carrying a CRC-32.
     pub fn from_parts(
-        spacing: NonZeroU64,
+        spacing: Spacing,
         checkpoints: Vec<Checkpoint>,
         parcel_starts: Vec<ParcelStart>,
         frames: u64,
@@ -192,6 +195,9 @@ impl Index {
         end: Option<End>,
     ) -> Result<Index> {
         let invalid = |reason| Error::InvalidIndex { reason };
+        if spacing.parcel > spacing.checkpoint {
+            return Err(invalid("a parcel spacing wider than the checkpoints'"));
+        }
         let first = checkpoints.first().ok_or(invalid("no checkpoint"))?;
         let between = matches!(first.start, Start::Frame | Start::Seekable { .. });
         if (first.plaintext, first.offset) != (0, 0) || !between {
@@ -253,7 +259,7 @@ impl Index {
     /// Built by this crate, so every invariant [`Index::from_parts`] checks
     /// holds; checked anyway under `debug_assertions`.
     pub(crate) fn built(
-        spacing: NonZeroU64,
+        spacing: Spacing,
         checkpoints: Vec<Checkpoint>,
         parcel_starts: Vec<ParcelStart>,
         frames: u64,
@@ -270,8 +276,8 @@ impl Index {
         }
     }
 
-    /// The plaintext spacing checkpoints were placed at.
-    pub fn spacing(&self) -> NonZeroU64 {
+    /// The plaintext spacings parcel starts and checkpoints were placed at.
+    pub fn spacing(&self) -> Spacing {
         self.inner.spacing
     }
 

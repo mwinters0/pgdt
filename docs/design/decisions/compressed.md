@@ -267,15 +267,15 @@ checkpoint sits inside. Reopens: a parallel lz4 first pass. Code: `pgdt_io`'s lz
 `DECODE_BYTES`; `Index::largest_descriptor`. Evidence: `Descriptor::decoder_bytes`.
 
 ### D286 A zstd index is D128's checkpoint list over frames and block boundaries, its state walked beside libzstd
-A checkpoint is a frame's start, before the skippable frames ahead of it, or a block boundary with its frame's
-descriptor and the state it carries, placed by D128's rule at the larger of the caller's spacing and twelve declared
-windows, level 3's ratio to D113's, each pallet's CRC-32 recorded. Our walker reads a block's tables and sequences for
-that state and its length, never a plaintext byte; libzstd is fed a block at a time (RT33). A boundary holding an RLE
-table is one only where the next block settles its resume (D283): carrying sequences that fit restated, or its frame's
-last. Rejected: D113's spacing at any window, a `long` checkpoint 5 pallets of window; holding a run of blocks carrying
-no sequences until the block settling it, a window per spacing it spans, stated by no charge at open; holding one per
-run, a long run's pallet no narrower; a spacing per frame. Reopens: a libzstd API handing back a decode's entropy. Code:
-`pgdt_zstd_seek::Forward`. Evidence: `crates/pgdt-zstd-seek/tests/index.rs`; I105, RT34.
+A checkpoint is a frame's start or a block boundary with its frame's descriptor and the state it carries, placed by
+D128's rule at the larger of the caller's spacing and twelve declared windows, level 3's ratio to D113's, a parcel
+start (D320) at the caller's between. Our walker reads that state, never plaintext, libzstd fed block by block
+(RT33). A boundary holding an RLE table is a place only where the next block settles its resume (D283): carrying
+sequences that fit restated, or its frame's last. Rejected: D113's spacing for checkpoints, a `long` one 5 pallets of
+window, or thinned by the budget alone (D319), judging dozens of places per kept one; one spacing, a `long` parcel
+twelve windows; holding a run of blocks carrying no sequences until the block settling it, unstated at open, or one
+per run, a long run's pallet no narrower; a spacing per frame. Reopens: a libzstd API handing back a decode's entropy.
+Code: `pgdt_zstd_seek::Forward`, `Spacing`. Evidence: `crates/pgdt-zstd-seek/tests/index.rs`; I105, RT34.
 
 ### D287 A zstd decode is charged the three declared windows it writes, a first pass its first frame's at open, a pallet decode the widest
 `pgdt_zstd_seek::decoder_bytes` charges what one decode writes, as D124 does: three windows and its blocks, besides the

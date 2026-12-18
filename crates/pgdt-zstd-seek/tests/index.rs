@@ -11,7 +11,7 @@ mod support;
 
 use std::num::NonZeroU64;
 
-use pgdt_zstd_seek::{Checkpoint, Forward, Index, Magic, Start, Table, spacing};
+use pgdt_zstd_seek::{Checkpoint, Forward, Index, Magic, Spacing, Start, Table, spacing};
 use support::{
     check_pallets, check_resumes, check_resumes_keeping, noise, pass, reference, run_keeping,
     sized, skippable, streamed, text,
@@ -236,15 +236,70 @@ fn concatenated_frames_of_every_shape_are_one_index() {
     check_pallets(&file, &whole, 4_099);
 }
 
-/// The spacing is twelve windows where that is past the caller's: `pg_dump`'s
-/// default 2 MiB window keeps a 24 MiB spacing, and `long`'s 128 MiB window
-/// makes 1.5 GiB pallets.
+/// The checkpoint spacing is twelve windows where that is past the caller's,
+/// and the parcel spacing the caller's always: `pg_dump`'s default 2 MiB window
+/// keeps one 24 MiB spacing, and `long`'s 128 MiB window makes 1.5 GiB pallets
+/// of 24 MiB parcels.
 #[test]
-fn the_spacing_is_twelve_windows_where_that_is_larger() {
-    let base = std::num::NonZeroU64::new(24 << 20).unwrap();
-    assert_eq!(spacing(base, 2 << 20), base);
-    assert_eq!(spacing(base, 128 << 20).get(), 1536 << 20);
-    assert_eq!(spacing(base, 0), base);
+fn the_checkpoint_spacing_is_twelve_windows_where_that_is_larger() {
+    let base = NonZeroU64::new(24 << 20).unwrap();
+    assert_eq!(spacing(base, 2 << 20), Spacing::uniform(base));
+    let long = spacing(base, 128 << 20);
+    assert_eq!((long.parcel, long.checkpoint.get()), (base, 1536 << 20));
+    assert_eq!(spacing(base, 0), Spacing::uniform(base));
+}
+
+/// **Two lengths make one index of each**: a pass placing parcels at one
+/// spacing and checkpoints at a wider one places the checkpoints, and keeps the
+/// windows, a pass at the wider alone does, and the parcel starts, each with its
+/// CRC-32, a pass at the narrower alone places as checkpoints; every pallet
+/// decodes alone through its parcels, and a pass resumed at any checkpoint
+/// builds the same index, over a frame of `long`'s window and over frames whose
+/// starts the narrower spacing alone owes.
+#[test]
+fn parcels_at_one_spacing_lie_inside_pallets_at_a_wider_one() {
+    let (narrow, wide) = (100_000, 400_000);
+    let two = Spacing {
+        parcel: NonZeroU64::new(narrow).unwrap(),
+        checkpoint: NonZeroU64::new(wide).unwrap(),
+    };
+    let framed: Vec<u8> =
+        (0..6u64).flat_map(|k| streamed(&text(250_000, 20 + k), 3, false, false)).collect();
+    for file in [streamed(&text(3_000_000, 11), 3, true, true), framed] {
+        let both = support::pass_spaced(&file, two, file.len(), 1 << 20).unwrap();
+        let checkpoints = pass(&file, wide, file.len(), 1 << 20).unwrap();
+        let parcels = pass(&file, narrow, file.len(), 1 << 20).unwrap();
+        assert!(both.plaintext == checkpoints.plaintext);
+        assert_eq!(both.index.spacing(), two);
+        assert_eq!(both.index.checkpoints(), checkpoints.index.checkpoints());
+        assert!(both.windows == checkpoints.windows, "the windows a wider pass keeps");
+        let places: Vec<_> =
+            parcels.index.checkpoints().iter().map(|c| (c.plaintext, c.offset)).collect();
+        let starts: Vec<_> =
+            both.index.parcel_starts().iter().map(|s| (s.plaintext, s.offset)).collect();
+        assert_eq!(starts, places, "a parcel start where the narrower pass places a checkpoint");
+        assert_eq!(both.index.parcel_starts(), parcels.index.parcel_starts(), "and its CRC-32");
+        assert!(both.index.parcel_starts().len() > 2 * both.index.pallet_count());
+        check_pallets(&file, &both, 9_000);
+        check_resumes(&file, &both);
+    }
+
+    // The budget thins the wider spacing alone: a checkpoint withdrawn inside
+    // one frame stays the parcel start it was, every other parcel start as it was.
+    let file = streamed(&text(3_000_000, 11), 3, true, true);
+    let both = support::pass_spaced(&file, two, file.len(), 1 << 20).unwrap();
+    let keep = |c: &Checkpoint| (c.plaintext / wide).is_multiple_of(2);
+    let begun = Forward::new(two);
+    let snapshots = vec![begun.index()];
+    let kept =
+        run_keeping(&keep, begun, &file, vec![Vec::new()], snapshots, Vec::new(), 70_000, 9_000)
+            .unwrap();
+    let expected: Vec<_> = both.index.checkpoints().iter().copied().filter(|c| keep(c)).collect();
+    assert!(expected.len() > 2 && expected.len() < both.index.checkpoints().len());
+    assert_eq!(kept.index.checkpoints(), &expected[..]);
+    assert_eq!(kept.index.parcel_starts(), both.index.parcel_starts());
+    check_pallets(&file, &kept, 9_000);
+    check_resumes_keeping(&keep, &file, &kept);
 }
 
 /// An index read back through its parts is the one the pass built.
@@ -279,7 +334,7 @@ fn a_withdrawn_checkpoint_leaves_its_pallet_running_on() {
     let whole = pass(&file, SPACING, file.len(), 1 << 20).unwrap();
     // Two in a row, frames' starts among them.
     let keep = |c: &Checkpoint| (c.plaintext / SPACING).is_multiple_of(3);
-    let begun = Forward::new(NonZeroU64::new(SPACING).unwrap());
+    let begun = Forward::new(Spacing::uniform(NonZeroU64::new(SPACING).unwrap()));
     let snapshots = vec![begun.index()];
     let kept =
         run_keeping(&keep, begun, &file, vec![Vec::new()], snapshots, Vec::new(), 70_000, 9_000)
