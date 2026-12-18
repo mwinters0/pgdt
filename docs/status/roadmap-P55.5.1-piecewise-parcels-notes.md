@@ -20,8 +20,9 @@ What the next slices inherit. The decisions are [`../design/decisions.md`](../de
 ## What is unread, and what the next slices meet
 
 - **The local piecewise arm still completes a whole pallet as it leaves one** (`LivePallet::serve`, `leave`), decoding
-  every parcel past those read; the fetched arm now stops at the parcel. The two give the same bytes and the same
-  refusals of anything served; they differ in what is decoded past a read, which no figure prices.
+  every parcel past those read; the fetched arm now stops at the parcel. The two give the same bytes; they differ in what is
+  decoded past a read, which no figure prices, and so in whether a damaged parcel no read reaches fails the run, the
+  local arm's outcome turning on its budget. `M407` gives the local arm the fetched one's rule.
 - **A read behind on the fetched piecewise arm begins its pallet again**, one request a parcel passed, as a read inside
   a pallet does on its parcel path. No figure prices the requests; 55.6's sittings are local.
 - **No figure reads either piecewise arm's resident at a binding share**: `reserve` reads that arm's resident alone,

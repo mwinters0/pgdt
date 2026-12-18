@@ -132,10 +132,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **55.5.1: a fetched piecewise read leaves a pallet at the parcel it is in; a local one still at the pallet's end.**
-  Leaving a fetched pallet partway checks the parcel its decode is in and no more (`HeldPallet::leave`, "D323"), where
-  it decoded the pallet to its end before. The alternative was a request for each later parcel, to check bytes none of
-  which were served; each parcel carries its own CRC-32 (55.1.1), and the parcel path already drops its standing
-  decoders partway through a pallet. The local arm's `LivePallet` still completes the whole pallet, left alone because
-  the slice's row is the fetched arm's. Reconsidering means the fetched arm completing the pallet again, or the local arm
-  leaving at the parcel too, a change to the path every local piecewise read takes.
