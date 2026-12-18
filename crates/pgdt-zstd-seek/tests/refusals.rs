@@ -11,7 +11,8 @@ use pgdt_zstd_seek::{
     WINDOW_MAX,
 };
 use support::{
-    Pass, check_pallets, check_resumes, pass, reference, run, run_keeping, sized, streamed, text,
+    Pass, by_parcel, check_pallets, check_resumes, pass, reference, run, run_keeping, sized,
+    streamed, text,
 };
 
 /// A frame header naming dictionary `id` in four bytes, its window 1 KiB.
@@ -234,8 +235,9 @@ fn in_parcels(file: &[u8]) -> Pass {
 }
 
 /// **Each parcel of a pallet is checked as it ends**: a byte changed in a
-/// parcel after a parcel start is refused there, and a pallet of several parcels
-/// decodes as the file's whole pass did.
+/// parcel after a parcel start is refused there — decoded a parcel at a time,
+/// the parcels before it handed out checked and it never — and a pallet of
+/// several parcels decodes as the file's whole pass did.
 #[test]
 fn a_parcel_changed_since_its_pass_fails_its_own_check() {
     let file = streamed(&support::noise(400_000, 5), 3, false, false);
@@ -248,6 +250,12 @@ fn a_parcel_changed_since_its_pass_fails_its_own_check() {
     changed[(start.offset - range.start) as usize + 200] ^= 0x40;
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     let refused = task.decode(&[], &changed, &mut out).err();
+    assert!(
+        matches!(refused, Some(Error::PalletCheck { plaintext, .. }) if plaintext == start.plaintext),
+        "{refused:?}"
+    );
+    let (parcels, refused) = by_parcel(&task, &[], &changed);
+    assert!(parcels.concat() == kept.plaintext[..start.plaintext as usize], "the parcels before");
     assert!(
         matches!(refused, Some(Error::PalletCheck { plaintext, .. }) if plaintext == start.plaintext),
         "{refused:?}"

@@ -127,6 +127,22 @@ fn concatenated_frames_of_every_kind_are_one_index() {
     check_pallets(&file, &whole, 50_000);
     check_resumes(&file, &whole);
 
+    // A pallet of parcels across every framing — a legacy frame's block, the
+    // frame its magic ends, skippable frames, an empty frame — each withdrawal
+    // owing the next checkpoint at the first place carrying no window, so a
+    // parcel of no plaintext among them: a decode stops at each parcel start,
+    // wherever it lies.
+    let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 9_200_000;
+    let begun = Forward::new(NonZeroU64::new(60_000).unwrap());
+    let snapshots = vec![begun.index()];
+    let kept =
+        run_keeping(&keep, begun, &file, vec![Vec::new()], snapshots, Vec::new(), 70_000, 9_000)
+            .unwrap();
+    assert!(kept.index.pallet_count() < whole.index.pallet_count());
+    let starts = kept.index.parcel_starts();
+    assert!(starts.windows(2).any(|s| s[0].plaintext == s[1].plaintext), "an empty parcel");
+    check_pallets(&file, &kept, 50_000);
+
     let mut small = Vec::new();
     let mut plaintext = Vec::new();
     for i in 0..40 {

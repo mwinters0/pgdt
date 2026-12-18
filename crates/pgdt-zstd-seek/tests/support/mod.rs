@@ -9,7 +9,7 @@
 
 use std::num::NonZeroU64;
 
-use pgdt_zstd_seek::{Checkpoint, Forward, Index, Progress, Spacing};
+use pgdt_zstd_seek::{Checkpoint, Error, Forward, Index, PalletTask, Progress, Spacing};
 
 /// A deterministic stream of bytes from `seed`.
 pub struct Rng(u64);
@@ -217,11 +217,54 @@ pub fn check_pallets(file: &[u8], pass: &Pass, piece: usize) {
         while !read.is_finished() {
             let at = (read.compressed_position() - packed.start) as usize;
             let fed = &compressed[at..compressed.len().min(at + piece)];
+            let end = read.parcel_end();
             let step = read.read(fed, &mut out).unwrap();
             decoded.extend_from_slice(&out[..step.produced]);
+            assert!(read.position() <= end, "pallet {pallet} read past a parcel's end");
         }
         assert!(decoded == expected, "pallet {pallet} decoded in pieces of {piece}");
+
+        let (parcels, refused) = by_parcel(&task, &pass.windows[pallet], compressed);
+        assert_eq!(refused, None, "pallet {pallet} decoded a parcel at a time");
+        assert!(parcels.concat() == expected, "pallet {pallet} decoded a parcel at a time");
     }
+}
+
+/// `task`'s pallet, `compressed` its bytes, decoded a parcel at a time by one
+/// decode, each parcel into room exactly its length and every byte after it
+/// fed: each read stops at the parcel's end, reaching it checked and resting at
+/// the next parcel start's compressed offset. Answers each parcel's plaintext,
+/// and the refusal of the first that does not decode.
+pub fn by_parcel(
+    task: &PalletTask,
+    window: &[u8],
+    compressed: &[u8],
+) -> (Vec<Vec<u8>>, Option<Error>) {
+    let (starts, packed) = (task.parcel_starts(), task.compressed_range());
+    let mut read = task.begin(window).unwrap();
+    let mut parcels = Vec::new();
+    for (k, start) in starts.iter().enumerate() {
+        let end = starts.get(k + 1).map_or(task.plaintext_range().end, |s| s.plaintext);
+        assert_eq!(read.parcel(), k);
+        assert_eq!((read.checked(), read.parcel_end()), (start.plaintext, end), "parcel {k}");
+        let mut out = vec![0u8; (end - start.plaintext) as usize];
+        let mut written = 0;
+        while read.parcel() == k {
+            let at = (read.compressed_position() - packed.start) as usize;
+            match read.read(&compressed[at..], &mut out[written..]) {
+                Ok(step) => written += step.produced,
+                Err(refused) => return (parcels, Some(refused)),
+            }
+            assert!(read.position() <= end, "parcel {k} read past its end");
+        }
+        assert_eq!((written, read.checked()), (out.len(), end), "parcel {k} checked once whole");
+        match starts.get(k + 1) {
+            Some(next) => assert_eq!(read.compressed_position(), next.offset, "parcel {k}'s rest"),
+            None => assert!(read.is_finished(), "the last parcel ends the pallet"),
+        }
+        parcels.push(out);
+    }
+    (parcels, None)
 }
 
 /// A pass resumed at each checkpoint of `pass`, from the index an

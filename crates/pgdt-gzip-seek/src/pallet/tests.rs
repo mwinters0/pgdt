@@ -273,9 +273,40 @@ fn in_parcels(file: &[u8]) -> Pass {
     drive_keeping(&keep, begun, file, 1 << 20, 1 << 20, Vec::new(), None).unwrap()
 }
 
-/// **A pallet of several parcels decodes as the file's whole pass did**, whole
-/// and in pieces, each parcel checked as it ends; and a byte changed in the
-/// parcel after a parcel start is refused there, the parcels before it passed.
+/// `task`'s pallet in `file` decoded a parcel at a time by one decode, each
+/// parcel into room exactly its length and every byte of the file after it
+/// fed: each read stops at the parcel's end, reaching it checked. Answers each
+/// parcel's plaintext, and the refusal of the first that does not decode.
+fn by_parcel(task: &PalletTask, window: &[u8], file: &[u8]) -> (Vec<Vec<u8>>, Option<Error>) {
+    let starts = task.parcel_starts();
+    let mut read = task.begin(window).unwrap();
+    let mut parcels = Vec::new();
+    for (k, start) in starts.iter().enumerate() {
+        let end = starts.get(k + 1).map_or(task.plaintext_range().end, |s| s.plaintext);
+        assert_eq!(read.parcel(), k);
+        assert_eq!((read.checked(), read.parcel_end()), (start.plaintext, end), "parcel {k}");
+        let mut out = vec![0u8; (end - start.plaintext) as usize];
+        let mut written = 0;
+        while read.parcel() == k {
+            let at = read.compressed_position() as usize;
+            match read.read(&file[at..], &mut out[written..]) {
+                Ok(progress) => written += progress.produced,
+                Err(refused) => return (parcels, Some(refused)),
+            }
+            assert!(read.position() <= end, "parcel {k} read past its end");
+        }
+        assert_eq!((written, read.checked()), (out.len(), end), "parcel {k} checked once whole");
+        parcels.push(out);
+    }
+    assert!(read.is_finished(), "the last parcel ends the pallet");
+    (parcels, None)
+}
+
+/// **A pallet of several parcels decodes as the file's whole pass did**, whole,
+/// in pieces and a parcel at a time, each parcel checked as it ends, a read
+/// stopping there; and a byte changed in the parcel after a parcel start is
+/// refused there, the parcels before it passed and handed out checked, it
+/// never.
 #[test]
 fn a_pallet_of_several_parcels_is_checked_parcel_by_parcel() {
     let plaintext = payload(900_000, 43);
@@ -300,6 +331,12 @@ fn a_pallet_of_several_parcels_is_checked_parcel_by_parcel() {
                 pieces == plaintext_of(&kept, &task),
                 "level {level} pallet {pallet} in pieces"
             );
+            let (parcels, refused) = by_parcel(&task, &kept.windows[pallet], &file);
+            assert_eq!(refused, None, "level {level} pallet {pallet} a parcel at a time");
+            assert!(
+                parcels.concat() == plaintext_of(&kept, &task),
+                "level {level} pallet {pallet} a parcel at a time"
+            );
         }
     }
     // Stored blocks: a byte changed there changes the plaintext alone.
@@ -314,4 +351,13 @@ fn a_pallet_of_several_parcels_is_checked_parcel_by_parcel() {
         Err(Error::PalletCheck { plaintext, .. }) => assert_eq!(plaintext, start.plaintext),
         other => panic!("{other:?}"),
     }
+    let damaged = task.parcel_starts()[1];
+    let mut changed = file.clone();
+    changed[(damaged.bit / 8) as usize + 100] ^= 0x40;
+    let (parcels, refused) = by_parcel(&task, &kept.windows[0], &changed);
+    assert_eq!(parcels, [slice(&kept.plaintext, start.plaintext..damaged.plaintext)]);
+    assert!(
+        matches!(refused, Some(Error::PalletCheck { plaintext, .. }) if plaintext == damaged.plaintext),
+        "{refused:?}"
+    );
 }

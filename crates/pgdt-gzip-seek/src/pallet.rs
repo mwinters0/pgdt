@@ -15,6 +15,12 @@
 //! held to its plaintext length and its CRC-32: the inflater, stopped there by
 //! its output, may have read on into the next symbol, so where it stands in
 //! the compressed file says nothing.
+//!
+//! **A decode stops at each parcel's end and goes on**: a read produces nothing
+//! past the end of the parcel it is in and returns once that parcel is checked,
+//! as its plaintext reaches the parcel's end, and the next read goes on into the
+//! next parcel with the same inflater
+//! (`docs/design/decisions.md`, "D321").
 
 use crate::check::Check;
 use crate::engine::{Engine, Event, Member};
@@ -138,8 +144,31 @@ impl PalletRead {
         self.finished
     }
 
+    /// Which of the pallet's parcels the decode is in, counted from its first;
+    /// once it is finished, how many it holds.
+    pub fn parcel(&self) -> usize {
+        if self.finished { self.task.parcel_starts().len() } else { self.parcel.next_start - 1 }
+    }
+
+    /// The plaintext offset before which every byte this decode produced has
+    /// been checked: the start of the parcel it is in, or the pallet's end once
+    /// it is finished.
+    pub fn checked(&self) -> u64 {
+        if self.finished { self.task.end_plaintext } else { self.parcel.plaintext }
+    }
+
+    /// The plaintext offset the parcel the decode is in ends at, where its
+    /// reads stop.
+    pub fn parcel_end(&self) -> u64 {
+        self.task
+            .parcel_starts()
+            .get(self.parcel.next_start)
+            .map_or(self.task.end_plaintext, |start| start.plaintext)
+    }
+
     /// Take compressed bytes from `input` and produce the pallet's plaintext
-    /// into `out`.
+    /// into `out`, no further than [`PalletRead::parcel_end`]: a read reaching
+    /// it returns once the parcel is checked there.
     ///
     /// # Errors
     ///
@@ -153,15 +182,11 @@ impl PalletRead {
     /// and the inflater's refusals.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<Progress> {
         let mut progress = Progress::default();
+        let parcel = self.parcel.next_start;
         while !self.finished {
             // Each parcel start is met as the plaintext reaches it, the output
             // cut there.
-            let to = self
-                .task
-                .parcel_starts()
-                .get(self.parcel.next_start)
-                .map_or(self.task.end_plaintext, |s| s.plaintext);
-            let left = to - self.engine.plaintext();
+            let left = self.parcel_end() - self.engine.plaintext();
             if out.len() == progress.produced && left > 0 {
                 if progress.produced == 0 {
                     return Err(Error::BufferSize { expected: 1, given: 0 });
@@ -199,6 +224,9 @@ impl PalletRead {
                 }
             }
             self.settle()?;
+            if self.parcel.next_start != parcel {
+                break;
+            }
             if !step.progressed() {
                 if progress.consumed < input.len() {
                     return Err(self.mismatch("the pallet runs on past its plaintext"));

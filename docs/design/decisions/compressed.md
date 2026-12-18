@@ -118,6 +118,16 @@ a pallet, rows out before a changed byte is found (D128). Reopens: a decode plac
 each leaf crate's `ParcelStart`, `Forward::withdraw`, `PalletRead`. Evidence:
 `a_withdrawn_checkpoint_leaves_its_pallet_running_on`, `a_parcel_changed_since_its_pass_fails_its_own_crc`.
 
+### D321 A pallet's decode stops at each parcel's end, lz4's and zstd's at the next parcel start's compressed offset
+Every read of a pallet decode stops where its parcel ends, that parcel checked, and the next read goes on with the same
+decoder, so a caller hands on a parcel once the decode says it is checked. lz4 and zstd stop where the decode rests at
+the next parcel start's compressed offset, a frame's end mark and checksum read inside the parcel they end; gzip as its
+plaintext reaches the parcel's end (D320). Rejected: a parcel method beside a read running on, two contracts for one
+decode; lz4 and zstd stopping at the plaintext end, the next parcel's decode then reading bytes before its start's
+offset. Reopens: a gzip stop placed by a parcel start's bit (D320). Code: each leaf crate's `PalletRead::read`.
+Evidence: `a_parcel_changed_since_its_pass_fails_its_own_crc`,
+`a_pallet_of_several_parcels_is_checked_parcel_by_parcel`.
+
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not
 take, before the scan downloads it again; the first pass reads it once and coalesces members as the walk does, so a file

@@ -8,7 +8,9 @@ use std::num::NonZeroU64;
 
 use lz4_flex::frame::{BlockMode, BlockSize, FrameInfo};
 use pgdt_lz4_seek::{Checkpoint, Error, Forward, Index, ParcelStart, Start};
-use support::{Pass, check_pallets, frame, header, noise, pass, pg_dump_info, run_keeping, text};
+use support::{
+    Pass, by_parcel, check_pallets, frame, header, noise, pass, pg_dump_info, run_keeping, text,
+};
 
 /// Independent stored blocks of noise: a byte flipped in one changes its
 /// plaintext and nothing else.
@@ -105,8 +107,10 @@ fn in_parcels(file: &[u8]) -> Pass {
 }
 
 /// **Each parcel of a pallet is checked as it ends**: a byte changed in one
-/// parcel is refused at that parcel's start, the parcels before it passed, and
-/// a pallet of several parcels decodes as the file's whole pass did.
+/// parcel is refused at that parcel's start, the parcels before it passed —
+/// decoded a parcel at a time, each handed out checked and the changed one
+/// never — and a pallet of several parcels decodes as the file's whole pass
+/// did.
 #[test]
 fn a_parcel_changed_since_its_pass_fails_its_own_crc() {
     let (_, file) = stored(0);
@@ -120,14 +124,19 @@ fn a_parcel_changed_since_its_pass_fails_its_own_crc() {
     let task = kept.index.pallet(0).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
-    match task.decode(&[], &changed[range.start as usize..range.end as usize], &mut out) {
+    let compressed = &changed[range.start as usize..range.end as usize];
+    match task.decode(&[], compressed, &mut out) {
         Err(Error::PalletCheck { plaintext, .. }) => assert_eq!(plaintext, 131_072),
         other => panic!("{other:?}"),
     }
+    let (parcels, refused) = by_parcel(&task, &[], compressed);
+    assert!(parcels.concat() == kept.plaintext[..131_072], "the parcels before it");
+    assert!(matches!(refused, Some(Error::PalletCheck { plaintext: 131_072, .. })), "{refused:?}");
 }
 
 /// A pallet that does not meet a parcel start where its index places it is
-/// refused, as one that ends elsewhere is.
+/// refused, as one that ends elsewhere is: at the parcel start's plaintext,
+/// where its parcel's decode stops.
 #[test]
 fn a_parcel_start_the_decode_does_not_meet_is_refused() {
     let (_, file) = stored(0);
@@ -148,7 +157,7 @@ fn a_parcel_start_the_decode_does_not_meet_is_refused() {
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     match task.decode(&[], &file[range.start as usize..range.end as usize], &mut out) {
-        Err(Error::IndexMismatch { plaintext, .. }) => assert_eq!(plaintext, 196_608),
+        Err(Error::IndexMismatch { plaintext, .. }) => assert_eq!(plaintext, 131_072),
         other => panic!("{other:?}"),
     }
 }
