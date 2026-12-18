@@ -1,56 +1,56 @@
 # Postgres Dump Tool
 
-Query Postgres dumps like parquet, with streaming Arrow batches.
+Query Postgres dumps like parquet.  Or, just inspect them / convert them.
 
-Or, just inspect them / convert them.
-
-Available as:
-- A Rust library: `pgdt-query`
-- A CLI: `pgdt`
-- A DataFusion shell (SQL REPL): `pgdt sql`
-    - Can export to Parquet, CSV, etc
-
+Today:
+- CLI + Rust library w/streaming Arrow batches
+- DataFusion provider + SQL REPL
+Soon-ish:
+- Python bindings
+- Postgres extension
+- Your favorite query engine!  (Sponsors welcome!)
 
 <details>
 
 <summary>
-🧐🤖 <i>Human author, LLM worker.</i>
+🧐🤖 <i>Human architect, artisinal vibes</i>
 </summary>
 
 **Short version:**
-I've made thousands of architectural decisions in this repo, while letting Claude own the
-implementation.  I'm allowing Claude to have what it needs to stay on track, which makes this repo a
-bit noisy.
+I care about code quality, but I don't have time to write this all myself.  I've made thousands of
+architectural decisions while letting Claude own the implementation.  I'm also allowing Claude to
+have what it needs to stay on track, which makes this repo a bit noisy.
 
 **Longer version:**
-I'm experimenting in this repo to ask -- what would it look like to _collaborate_ with AI? This is a
-third option to the apparent dichotomy that others are taking of A) trying to make it behave like a
-human (human-only artifacts and process), or B) "vibe coding" everything (AI-only artifacts and
-process).
+If my top priority is code quality, what am I willing to trade off or change about how software gets
+made? What would it look like to _collaborate_ with AI, meeting it in the middle?
 
-As part of that collaboration, I'm letting the agent "have" things it benefits from in the repo.
-This makes it noisier than a human repo, but helps the agent achieve the quality that I want, and
-has generally kept the work moving steadily forward.
+As part of that collaboration, I'm letting the agent "have" things it benefits from in the repo,
+such as extensive history. This makes it noisier than a human repo, but has generally kept the work
+moving steadily forward.
 
 We're also taking an "Actually Agile" approach for the first time in modern history (heh...) --
-we're accepting up-front that the work becomes known only as you do it, and that we can aim for
-targets but that those targets will move and you shouldn't try to plan the entire trajectory.  This
-too adds some noise.
+we're accepting that the work becomes known only as you do it, and that we can aim for targets but
+that those targets will move and you shouldn't try to plan the entire trajectory.  This too adds
+some noise, which I think is folly to avoid.  And externalizing it into e.g. Github Issues just makes
+it harder for my agent to find.  (Happy to change that if/when anyone else shows up to contribute.)
 
 This repo is still young and I'm intentionally leaving some messes around to come back to and clean
 up later, just as I would when coding by hand.  (Though admittedly, AI messes _are_ messier.)
 
-I claim authorship because I've made literally thousands of architectural decisions via `/grilling`
-and other steers, and I frequently review the code with a "purely human" eye.  But admittedly, not
-all of it (until the dust settles), and only at major checkpoints.
+I claim authorship because I've made literally thousands of architectural decisions, and I
+frequently review the code with a "purely human" eye.  But admittedly, not all of it (until the dust
+settles), and only at major checkpoints.
 
 Anyone is welcome to open human- or AI-generated PRs and Issues.
 
 </details>
 
 ## Why
+My particular use case:
+
 **Traditional approach:**
-1. Load a large Fedora dump into Postgres: 36 hours on HDD + 1.5Tb of disk
+1. Load a 12-year full dump into Postgres: 36 hours on HDD + 1.5Tb of disk
 2. Extract last week's data to Parquet: 5 minutes
 
 **With `pgdt`:**
@@ -154,7 +154,7 @@ pgdt() {
 ```
 
 Keep in mind that paths can be confusing this way!  Best to keep everything in one directory and
-`cd` there, or write a less-quick bash script.
+`cd` there, or write a better bash alias.
 
 ## Status
 ⚠️ **In production, with extensive tests, but no stability guarantees for our API, CLI, or data
@@ -174,11 +174,11 @@ formats until we reach v1.0.**
         - [ ] CSV
         - [ ] text
         - [ ] binary
-    - Compression
-        - [x] xz (seekable)
-        - [x] gzip (seekable once a first pass has indexed it) / bgzip (seekable)
-        - [x] zstd (seekable once a first pass has indexed it, or from its own seek table)
-        - [x] lz4 (seekable once a first pass has indexed it)
+    - Compression (seekable after a `pgdt parse`)
+        - [x] xz
+        - [x] gzip, bgzip
+        - [x] zstd
+        - [x] lz4
     - File locations
         - [x] local
         - [x] http / https ranged requests (unauthenticated)
@@ -191,10 +191,11 @@ formats until we reach v1.0.**
     - [x] Rust library
     - [x] DataFusion provider + shell, in the one `pgdt` binary
     - [ ] Python
-    - [ ] DuckDB
     - [ ] Postgres via `pgrx`
-    - [ ] Trino (?)
-    - [ ] Spark (?)
+    - [ ] DuckDB (?)
+    - [ ] Java
+        - [ ] Trino (?)
+        - [ ] Spark (?)
 - Distribution
     - [x] Linux binaries for x86-64 and arm64 (see: [installing](docs/manual/installing.md))
     - [ ] macOS (Help wanted!)
