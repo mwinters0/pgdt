@@ -67,20 +67,22 @@ pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
 ///
 /// **It is the state machine both piecewise arms run**, handed the
 /// [`Positioned`] a call reads through — the file [`CompressedFileSource`]
-/// pulls from, or a `HeldPallet`'s fetched window. What the two arms do not
-/// share is the loop around it, their scheduling differing: the local one
+/// pulls from, or a `HeldPallet`'s fetched parcel window. What the two arms do
+/// not share is the loop around it, their scheduling differing: the local one
 /// decodes a whole read on the one thread making it, the fetched one returns
-/// to the runtime between pallets to fetch the next window
-/// (`docs/design/decisions.md`, "D15").
+/// to the runtime between parcels to fetch the next window
+/// (`docs/design/decisions.md`, "D15", "D323").
 ///
 /// **A kept handle continues a forward read** rather than restarting the
 /// covering pallet, which is what keeps a forward scan of a single-pallet file
 /// linear in the file rather than quadratic in it.
 ///
-/// **Leaving a pallet completes it**, which is where its check is compared, and
-/// the pallet a run's last read stopped inside is left as that run's reading
-/// ends ([`ByteRangeSource::complete_reads`](crate::ByteRangeSource::complete_reads)).
-/// A handle is dropped uncompleted only where its read failed or was
+/// **Leaving a pallet checks what was read of it**: the local arm completes
+/// it, and the fetched arm the parcel its decode is in, every parcel before
+/// it checked already. The pallet a run's last read stopped inside is left as
+/// that run's reading ends
+/// ([`ByteRangeSource::complete_reads`](crate::ByteRangeSource::complete_reads)).
+/// A handle is dropped unchecked only where its read failed or was
 /// cancelled, or with its source.
 struct LivePallet {
     /// Which pallet the handle is decoding.
@@ -126,6 +128,29 @@ impl LivePallet {
     /// Leave the pallet, comparing its check.
     fn leave(self, source: &dyn Positioned) -> Result<()> {
         self.read.complete(source)
+    }
+
+    /// Which of the pallet's parcels the decode is in, counted from its first
+    /// ([`PalletRead::parcel`]).
+    fn parcel(&self) -> usize {
+        self.read.parcel()
+    }
+
+    /// Whether the pallet has been read to its end.
+    fn is_finished(&self) -> bool {
+        self.read.is_finished()
+    }
+
+    /// The compressed offset of the next byte the decode takes, where its
+    /// codec says ([`PalletRead::compressed_position`]).
+    fn compressed_position(&self) -> Option<u64> {
+        self.read.compressed_position()
+    }
+
+    /// Decode the parcel the decode is in to its end, checked and discarded
+    /// ([`PalletRead::skip_parcel`]).
+    fn skip_parcel(&mut self, source: &dyn Positioned) -> Result<()> {
+        self.read.skip_parcel(source)
     }
 
     /// Fill `out` from pallet `index` at `from` through the slot's handle: the

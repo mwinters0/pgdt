@@ -849,10 +849,3 @@ than reading as a phase nobody has sliced.
   promoted by the next change to that hand-over, or a user replacing a dump
   under a running query. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
-
-- **KD251** — the piecewise arm is charged its chunk alone, so its decoder, and
-  on the fetched arm the window it decodes out of, are charged per reader by
-  nothing; that window is a pallet's, wider than the parcel's `decode_bytes`
-  names wherever a share leaves checkpoints out, at the budgets small enough to
-  send a read down that arm. **(b) owned by P55**, slice 55.5.1. Detail:
-  `crates/pgdt-io/src/source/compressed/parcels.rs`.

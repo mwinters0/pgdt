@@ -21,11 +21,11 @@ addressing layer".
 ### D15 A read decodes whole blocks and retains them; reading one in pieces is the fallback
 A read decodes whole pallets and retains them, LRU, where the caller's budget affords one reader and the retention list
 beside it, from file-wide inputs (`ParcelCache::affordable`). Rejected: a fixed refusal line; keying on block count.
-Below that line a read goes through one live forward pallet, the local arm's behind a mutex and the fetched arm's taken by
-its read, kept across reads so a forward scan continues, advising one partition (`KD35`); the fetched arm's window is
-charged, not booked unpooled. Both arms are written once over a `dyn Codec` and their own `Positioned` read, never one
-body branching on the provider. Rejected: a source per codec and transport; generic arms or an enum, holders being `dyn`
-(D6) and the codec chosen at open. Evidence: `reserve`.
+Below that line a read goes through one live forward pallet, the local arm's behind a mutex and the fetched arm's taken
+by its read, kept across reads so a forward scan continues, advising one partition (`KD35`) charged its chunk and its
+decode, the fetched arm's window in it, not booked unpooled. Both arms are written once over a `dyn Codec` and their own
+`Positioned` read, never one body branching on the provider. Rejected: a source per codec and transport; generic arms or
+an enum, holders being `dyn` (D6) and the codec chosen at open. Evidence: `reserve`.
 
 ### D18 The seek table is persisted and identity is three-state
 A many-stream `.xz` file costs a footer read per stream, so a save persists the compression index and an open hands it
@@ -142,13 +142,13 @@ decoding from its start. Code: `Standing`, `Parcels`. Evidence: `a_files_charge_
 ### D323 A fetched reader fetches a parcel's compressed extent, a decoder standing between its parcels
 The fetched arm's parcel path is the local one's (D322) with a fetch between parcels: a pallet of one decoded whole out
 of its window, a parcel of one of several by a standing decoder, or one begun at the pallet's start, handed one parcel's
-window at a time, from where it stands to the parcel's end, each before it checked and dropped. A decode is fed no
-further than its window. The charge is the widest parcel's extent, gzip's reaching back over what a decode stopped by
-its plaintext may still read. Why: a fetched reader's hold stays put as a share leaves checkpoints out. Rejected: one
-fetch from the pallet's start, a pallet's window; a gzip extent from its start's byte, a decode standing behind it.
-Reopens: a gzip stop placed by its start's bit (D320); the piecewise arm fetching by parcel. Code: `by_standing`,
-`Parcels::compressed`, `STOP_LAG`. Evidence: `a_fetched_files_charge_is_the_same_at_any_share`,
-`a_fetched_read_inside_a_pallet_and_a_read_behind_each_answer`.
+window at a time, from where it stands to the parcel's end. The piecewise arm's kept decode is handed the same windows,
+and leaving a pallet checks the parcel it is in, its last completing it. The charge is the widest parcel's extent,
+gzip's reaching back over what a decode stopped by its plaintext may still read. Why: a fetched reader's hold stays put
+as a share leaves checkpoints out. Rejected: a pallet's window; a gzip extent from its start's byte, a decode standing
+behind it; leaving a pallet by fetching every parcel past those read. Reopens: a gzip stop placed by its start's bit
+(D320). Code: `by_standing`, `HeldPallet`, `Parcels::compressed`, `STOP_LAG`. Evidence:
+`a_fetched_files_charge_is_the_same_at_any_share`, `a_fetched_piecewise_read_checks_the_parcels_it_reads`.
 
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not

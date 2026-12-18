@@ -248,16 +248,17 @@ impl Partitioning {
     /// ([`Partitioning::window_end`]). For a parcel-path compressed one it
     /// is the parcel slot **once** — the pallet being decoded is the pallet the
     /// reader then retains — plus the chunk buffer a straddling read is
-    /// assembled into, plus the decoder's own retention. The rest of the
+    /// assembled into, plus the decoder's own retention; for a piecewise one,
+    /// the chunk and the decoder's retention alone. The rest of the
     /// retention list is shared and is [`WorkerMemory`]'s second term.
     ///
     /// **The decoder's own retention is a declared number rather than a
     /// guess**, the same whatever range is read and so charged once at
     /// construction: its codec's pulling footprint for a local file —
     /// `pgdt_xz_seek::Layout::decode_footprint()` for an `.xz` one — and the
-    /// decoder's bytes and the widest compressed window for a fetched one. An
-    /// `.xz` table records only the first block's dictionary per stream, so it is an
-    /// estimate and not a ceiling; what cannot understate is the layout's
+    /// decoder's bytes and the widest parcel's compressed window for a fetched
+    /// one. An `.xz` table records only the first block's dictionary per
+    /// stream, so it is an estimate and not a ceiling; what cannot understate is the layout's
     /// `memlimit`, compared against each block's own declared dictionary
     /// before any backend object is built (`docs/design/decisions.md`, "D15").
     pub fn partition_bytes(&self) -> u64 {
@@ -285,8 +286,8 @@ impl Partitioning {
     ///
     /// **Read off how a reader reads**: a [`PartitionRead::Chunked`] reader
     /// holds chunk buffers, so what it is charged is a count of chunks — the
-    /// one chunk a plain file and a compressed source's piecewise arm each
-    /// charge. A [`PartitionRead::Whole`] reader holds
+    /// one chunk a plain file charges, and a compressed source's piecewise arm
+    /// beside its decode. A [`PartitionRead::Whole`] reader holds
     /// the source's own parcel, a decoded parcel the chunk does not size, and a
     /// source charging nothing has no reader cost to lower.
     pub fn sized_by_read_chunk(&self) -> bool {

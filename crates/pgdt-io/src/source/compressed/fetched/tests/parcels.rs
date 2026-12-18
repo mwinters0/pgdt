@@ -244,3 +244,127 @@ async fn a_fetched_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     assert!(got[..] == payload[..]);
     assert!(widest.load(Ordering::Relaxed) <= window, "a parcel's extent fetched");
 }
+
+/// The fetched source over `coded` at `index`, under a budget no decoded
+/// parcel fits, so every read takes the piecewise arm.
+fn fetched_in_pieces(
+    coded: &Coded,
+    index: CompressionIndex,
+) -> (FetchedCompressedSource, Arc<AtomicU64>) {
+    let (source, widest) = fetched(coded.file.path(), index);
+    source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    assert!(source.budget.parcel_path().is_none(), "{}: the piecewise arm", coded.codec);
+    (source, widest)
+}
+
+/// **The piecewise arm fetches a parcel's compressed extent at a time**, at
+/// any share: read forward a chunk at a time, backward from the end, and at
+/// each parcel's boundary, it gives the bytes every checkpoint kept gives,
+/// and no fetch is wider than the widest parcel's extent its charge names,
+/// though the pallet is the whole file where the share keeps no window.
+#[tokio::test]
+async fn a_fetched_piecewise_read_fetches_a_parcel_at_a_time() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        for (share, index) in coded.shares().await {
+            let what = format!("{} at {share}", coded.codec);
+            let (source, widest) = fetched_in_pieces(&coded, index);
+            let mut at = 0;
+            while at < payload.len() {
+                let got = source.read_at_most(at as u64, 70_001).await.unwrap();
+                assert!(got[..] == payload[at..(at + 70_001).min(payload.len())], "{what}: {at}");
+                at += got.len();
+            }
+            source.complete_reads().await.unwrap();
+            for at in (0..payload.len() - 3_000).step_by(90_001).rev() {
+                let got = source.read_range(at as u64, 3_000).await.unwrap();
+                assert!(got[..] == payload[at..at + 3_000], "{what}: back at {at}");
+            }
+            for at in near_boundaries(&source) {
+                let at = at.min(payload.len() as u64 - 10);
+                let got = source.read_range(at, 10).await.unwrap();
+                assert!(got[..] == payload[at as usize..at as usize + 10], "{what}: near {at}");
+            }
+            source.complete_reads().await.unwrap();
+            let window = source.codec.parcels().widest_compressed();
+            let pallet = source.codec.compressed(0).map(|c| c.end - c.start).unwrap();
+            assert!(widest.load(Ordering::Relaxed) <= window, "{what}: a parcel's extent");
+            if share == "none" {
+                assert!(pallet > 4 * window, "{what}: {pallet} against {window}");
+            }
+        }
+    }
+}
+
+/// **A parcel the piecewise arm left part-read owes its check, and one it
+/// never read owes nothing**: in a file of one pallet whose sixth parcel is
+/// changed, the parcels before it read and leave cleanly, a read inside the
+/// sixth is refused by the read or by the run's end, and a read across it is
+/// refused.
+#[tokio::test]
+async fn a_fetched_piecewise_read_checks_the_parcels_it_reads() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        let codec = coded.codec;
+        let index = coded.index(Some(CheckpointBudget::NONE)).await;
+        let (probe, _) = fetched(coded.file.path(), index.clone());
+        let parcels = probe.codec.parcels().clone();
+        assert_eq!(probe.codec.pallet_count(), 1, "{codec}: one pallet");
+        let damaged = 5;
+        let (start, end) = {
+            let parcel = parcels.plaintext(damaged).unwrap();
+            (parcel.start, parcel.end)
+        };
+        let extent = parcels.compressed(damaged).unwrap();
+        let mut bytes = std::fs::read(coded.file.path()).unwrap();
+        bytes[(extent.start + (extent.end - extent.start) / 2) as usize] ^= 0x5a;
+        let file = written(&bytes);
+        let damaged_file = Coded { codec, file };
+
+        let (source, _) = fetched_in_pieces(&damaged_file, index.clone());
+        let inside = parcels.plaintext(damaged - 1).unwrap().start + 17;
+        let got = source.read_range(inside, 100).await.unwrap();
+        assert!(got[..] == payload[inside as usize..inside as usize + 100], "{codec}");
+        source.complete_reads().await.unwrap();
+
+        let middle = start + (end - start) / 2;
+        let read = source.read_range(middle, 10).await;
+        let left = source.complete_reads().await;
+        assert!(read.is_err() || left.is_err(), "{codec}: a changed parcel left unchecked");
+
+        let (source, _) = fetched_in_pieces(&damaged_file, index);
+        let across = source.read_range(start - 10, (end - start) as usize + 20).await;
+        assert!(across.is_err(), "{codec}: a changed parcel read across");
+    }
+}
+
+/// **The piecewise arm is charged its chunk and its decode**, on either arm
+/// and at any share: the decoder and what it decodes out of — a local file's
+/// input chunk, a fetched parcel's window — beside the chunk it fills, the
+/// parcel path's charge less its slot.
+#[tokio::test]
+async fn the_piecewise_arm_is_charged_its_chunk_and_its_decode() {
+    let payload = lz4_test_payload();
+    let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
+    for coded in Coded::all(&payload) {
+        let codec = coded.codec;
+        let mut charges = Vec::new();
+        for (share, index) in coded.shares().await {
+            let (fetched, _) = fetched_in_pieces(&coded, index.clone());
+            let local = CompressedFileSource::with_index(coded.file.path(), index).unwrap();
+            local.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+            assert!(local.budget.parcel_path().is_none(), "{codec} at {share}");
+            let whole = 0..payload.len() as u64;
+            let charge = |budget: &DecodeBudget, advice: Partitioning| {
+                assert_eq!(advice.max_partitions(), Some(1), "{codec} at {share}");
+                assert_eq!(advice.partition_bytes(), chunk + budget.decode_bytes, "{codec}");
+                advice.partition_bytes()
+            };
+            charges.push((
+                charge(&fetched.budget, fetched.partitions(whole.clone())),
+                charge(&local.budget, local.partitions(whole)),
+            ));
+        }
+        assert!(charges.iter().all(|c| *c == charges[0]), "{codec}: {charges:?}");
+    }
+}

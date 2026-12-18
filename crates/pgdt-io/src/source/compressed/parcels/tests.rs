@@ -222,8 +222,8 @@ fn a_streaming_fallback_source_advises_one_partition() {
     assert_eq!(streaming.max_partitions(), Some(1));
     assert_eq!(
         streaming.partition_bytes(),
-        1 << 20,
-        "one chunk buffer a reader; the fallback's single decoder is a cost of the source"
+        (1 << 20) + (9 << 20),
+        "the chunk buffer and the decode, without the parcel slot it declined"
     );
     assert_eq!(
         streaming.retained_unit(),

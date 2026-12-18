@@ -45,15 +45,16 @@ use super::{Codec, CompressionIndex, LivePallet, Positioned, codec_over, piece_o
 ///   the answer out of it.
 /// - Where it does not, the pallet is read **in pieces** through a live handle
 ///   — skipped forward to the first wanted byte, filling the caller's buffer
-///   and comparing the pallet's check when we complete it — so what is held is
-///   the compressed window and the decoder, never the plaintext. This source
-///   keeps the window and the handle together across reads so that a pallet a
-///   scan sits inside is decoded once (D15, `HeldPallet`).
+///   and comparing each parcel's check as the decode leaves it — so what is
+///   held is one parcel's compressed window and the decoder, never the
+///   plaintext. This source keeps the window and the handle together across
+///   reads so that a pallet a scan sits inside is decoded once (D15,
+///   `HeldPallet`).
 ///
-/// **Leaving a pallet completes it**, which is what compares its check, and a
-/// run's end leaves the pallet its last read stopped inside
-/// ([`ByteRangeSource::complete_reads`]). Reading a few kilobytes out of a
-/// large pallet therefore pays a decode of the rest.
+/// **Leaving a pallet checks the parcel its decode is in**, the pallet's own
+/// checks with its last, and a run's end leaves the pallet its last read
+/// stopped inside ([`ByteRangeSource::complete_reads`]). Reading a few
+/// kilobytes out of a large parcel therefore pays a decode of the rest of it.
 pub struct FetchedCompressedSource {
     /// The compressed bytes' transport: every fetch this source makes goes
     /// through it, so a cancellation, an identity precondition or a network
@@ -62,8 +63,8 @@ pub struct FetchedCompressedSource {
     /// The file's pallets and parcels and how to decode one. It holds no
     /// source, which is what lets this type exist (D14).
     pub(super) codec: Arc<dyn Codec>,
-    /// The pallet the piecewise arm is reading — its fetched window and its
-    /// live handle — or `None` where that arm has not run, its last read
+    /// The pallet the piecewise arm is reading — its live handle and the
+    /// window of the parcel it is in — or `None` where that arm has not run, its last read
     /// failed inside the file but on the check of the pallet it displaced, a parcel-arm read has run since, `complete_reads` has left it,
     /// or a piecewise read has it ([`HeldPallet`]). Behind a `Mutex` because
     /// the handle goes forward only and one position cannot serve two readers,
@@ -295,22 +296,24 @@ impl FetchedCompressedSource {
     }
 
     /// A read served **without holding a whole decoded pallet**: each covering
-    /// pallet is fetched, skipped forward to the first wanted byte and read
-    /// into the caller's buffer, and each but the last it touches is
-    /// completed.
+    /// parcel's piece is read into the caller's buffer by a decode skipped
+    /// forward to the first wanted byte, and the pallet each but the last
+    /// touched is left.
     ///
-    /// It is the local source's mechanism over a fetched window instead of a
-    /// file, the asymmetry D15 names between the providers. What it
-    /// holds is the compressed window, the decoder and one chunk buffer —
+    /// It is the local source's mechanism over fetched windows instead of a
+    /// file, the asymmetry D15 names between the providers. What it holds is
+    /// one parcel's compressed window, the decoder and one chunk buffer —
     /// never the pallet's plaintext, which is the point.
     ///
     /// **The window and the handle are kept between reads together**
     /// ([`HeldPallet`]), as the local twin keeps its handle ([`LivePallet`]): a
     /// forward scan inside one pallet fetches *and* decodes that pallet once
-    /// rather than once per read (`docs/design/decisions.md`, "D15").
+    /// rather than once per read (`docs/design/decisions.md`, "D15"), a
+    /// parcel's window at a time ("D323").
     pub(super) async fn read_in_pieces(&self, offset: u64, len: usize) -> Result<Bytes> {
         let end = offset.checked_add(len as u64).ok_or_else(short_read)?;
-        let covering = self.codec.pallets_in(offset..end);
+        let parcels = self.codec.parcels();
+        let covering = parcels.within(offset..end);
         if covering.is_empty() {
             return Err(short_read());
         }
@@ -322,47 +325,28 @@ impl FetchedCompressedSource {
         let mut held = self.take_held();
         let mut covered = 0usize;
         for index in covering {
-            let pallet = self.codec.plaintext(index).ok_or_else(short_read)?;
-            let Some((at, from, n)) = piece_of(pallet, offset, end) else {
+            let parcel = parcels.plaintext(index).ok_or_else(short_read)?;
+            let Some((at, from, n)) = piece_of(parcel, offset, end) else {
                 continue;
             };
-            let seat = match held.take_if(|kept| kept.seats(index, from)) {
-                Some(kept) => kept.into_seat(),
-                None => {
-                    // Completing and dropping the outgoing pallet goes
-                    // **before** the next window is fetched: holding both
-                    // across a boundary would be one window more than this
-                    // arm holds (D15). The drain is a decode, so
-                    // it goes off the runtime like every other one.
-                    Self::leave(held.take()).await?;
-                    let window = self.window(self.codec.compressed(index).ok_or_else(short_read)?);
-                    let window = window.await?;
-                    self.decodes.begun();
-                    Seat { window, live: None }
-                }
-            };
-            let codec = Arc::clone(&self.codec);
-            let (returned, block, filled) = tokio::task::spawn_blocking(
+            let seated = self.seat(&mut held, index, from).await?;
+            let (returned, seated, filled) = tokio::task::spawn_blocking(
                 move || -> Result<(PooledBuffer, HeldPallet, usize)> {
-                    let mut out = out;
-                    // Each pallet's piece heard as its own write, so the chunk
+                    let (mut out, mut seated) = (out, seated);
+                    // Each parcel's piece heard as its own write, so the chunk
                     // names the last of them.
                     #[cfg(feature = "introspect")]
                     out.begins();
-                    // A handle is begun here rather than on the runtime's own
-                    // task: it builds the decoder's state, which is the
-                    // thread every other decode call already runs on.
-                    let mut block = seat.seat(&*codec, index)?;
-                    let filled = block.fill(from, &mut out.as_mut()[at..at + n])?;
+                    let filled = seated.fill(from, &mut out.as_mut()[at..at + n])?;
                     #[cfg(feature = "introspect")]
                     out.wrote(at + filled, pgdt_core::internal::Wrote::Decode);
-                    Ok((out, block, filled))
+                    Ok((out, seated, filled))
                 },
             )
             .await
             .map_err(Error::join)??;
             out = returned;
-            held = Some(block);
+            held = Some(seated);
             covered += filled;
         }
         if covered != len {
@@ -375,8 +359,8 @@ impl FetchedCompressedSource {
         // being a position a later read may continue from where a window is not.
         //
         // A concurrent read that began a pallet of its own may have put it back
-        // since, and whichever is displaced here is completed rather than
-        // dropped: its bytes are already out, and it is the only place their
+        // since, and whichever is displaced here is left rather than dropped:
+        // its bytes are already out, and leaving it is the only place their
         // check is left to be compared. Where that check fails, this read
         // fails with its own pallet kept.
         let displaced =
@@ -385,13 +369,87 @@ impl FetchedCompressedSource {
         Ok(Bytes::from_owner(out).slice(..len))
     }
 
+    /// A decode in parcel `index`, at or before plaintext offset `from`, with
+    /// that parcel's window beside it: `held` where it can reach `from`, or a
+    /// decode begun at the start of `index`'s pallet, `held` left first; each
+    /// parcel between passed out of a window of its own, checked and dropped.
+    ///
+    /// **One parcel's window at a time**, fetched from where the decode stands
+    /// to the parcel's end, the one before it dropped before it is fetched,
+    /// which is the window [`DecodeBudget`] charges whatever the pallet's width
+    /// (`docs/design/decisions.md`, "D323").
+    async fn seat(
+        &self,
+        held: &mut Option<HeldPallet>,
+        index: usize,
+        from: u64,
+    ) -> Result<HeldPallet> {
+        let parcels = self.codec.parcels();
+        let (pallet, nth) = parcels.place(index);
+        let (first, last) =
+            (index - nth, (index - nth + parcels.in_pallet(pallet)).saturating_sub(1));
+        let mut seated = match held.take_if(|kept| kept.seats(pallet, from)) {
+            Some(kept) => kept,
+            None => {
+                // Leaving the outgoing pallet goes **before** the next window
+                // is fetched: holding both across a boundary would be one
+                // window more than this arm holds (D15). The check is a
+                // decode, so it goes off the runtime like every other one.
+                Self::leave(held.take()).await?;
+                let window = self.parcel_window(first, None).await?;
+                self.decodes.begun();
+                let codec = Arc::clone(&self.codec);
+                // A handle is begun off the runtime's own task: it builds the
+                // decoder's state, which is the thread every other decode
+                // call already runs on.
+                tokio::task::spawn_blocking(move || -> Result<HeldPallet> {
+                    let live = LivePallet::begin(&*codec, pallet, &window)?;
+                    Ok(HeldPallet { window, parcel: first, first, last, live })
+                })
+                .await
+                .map_err(Error::join)??
+            }
+        };
+        loop {
+            let at = seated.in_parcel();
+            if at > index {
+                return Err(short_read());
+            }
+            if seated.parcel != at {
+                let standing = seated.live.compressed_position();
+                // The window left is dropped before the next is fetched, so
+                // one is held at a time.
+                seated.window = Window::new(0, self.codec.compressed_size(), Bytes::new());
+                seated.window = self.parcel_window(at, standing).await?;
+                seated.parcel = at;
+            }
+            if at == index {
+                return Ok(seated);
+            }
+            seated = tokio::task::spawn_blocking(move || -> Result<HeldPallet> {
+                seated.live.skip_parcel(&seated.window)?;
+                Ok(seated)
+            })
+            .await
+            .map_err(Error::join)??;
+        }
+    }
+
+    /// Parcel `index`'s window, fetched from `standing`, where a decode in it
+    /// stands, or from its extent's start, to its extent's end.
+    async fn parcel_window(&self, index: usize, standing: Option<u64>) -> Result<Window> {
+        let extent = self.codec.parcels().compressed(index).ok_or_else(short_read)?;
+        let from = standing.unwrap_or(extent.start).min(extent.end);
+        self.window(from..extent.end).await
+    }
+
     /// The retained pallet, taken out of its slot.
     fn take_held(&self) -> Option<HeldPallet> {
         self.held.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
-    /// Leave `held`, if there is a pallet, comparing its check — a decode, so
-    /// off the runtime like every other one.
+    /// Leave `held`, if there is a pallet, checking what was read of it — a
+    /// decode, so off the runtime like every other one ([`HeldPallet::leave`]).
     async fn leave(held: Option<HeldPallet>) -> Result<()> {
         let Some(leaving) = held else {
             return Ok(());
@@ -494,75 +552,66 @@ impl Positioned for Window {
     }
 }
 
-/// The pallet the fetched piecewise arm is reading: the compressed window it
-/// fetched, and the live handle decoding out of it.
+/// The pallet the fetched piecewise arm is reading: the live handle decoding
+/// it, and the compressed window of the parcel it was fetched for.
 ///
 /// **It is [`LivePallet`] with its source carried beside it.** The local arm's
 /// source is the file, held by the source itself and handed to each call;
-/// here the source is one pallet's fetched extent, so the window travels with
+/// here the source is one parcel's fetched extent, so the window travels with
 /// the handle and the pair is what a read keeps
 /// (`docs/design/decisions.md`, "D15").
 ///
-/// **One pallet's window at a time**, so the pallet being left is completed
-/// and dropped before the next one's window is fetched. A pallet of several
-/// parcels makes that window wider than the parcel's this source's
-/// [`DecodeBudget`] charges, the parcel path's (`docs/design/decisions.md`,
-/// "D323").
+/// **One parcel's window at a time**, from where the decode stood to the
+/// parcel's end, replaced as the decode goes on into the next parcel, so what
+/// this arm holds is the parcel's extent its source's [`DecodeBudget`]
+/// charges, whatever the pallet's width (`docs/design/decisions.md`, "D323").
 struct HeldPallet {
-    /// The pallet's whole compressed extent, as fetched.
+    /// The compressed bytes of parcel `parcel`, as fetched.
     window: Window,
+    /// Which of the file's parcels `window` holds.
+    parcel: usize,
+    /// The file's numbers of the pallet's first parcel and its last.
+    first: usize,
+    last: usize,
     /// The handle decoding out of it.
     live: LivePallet,
 }
 
 impl HeldPallet {
-    /// Whether this handle can serve `from` out of pallet `index`.
-    fn seats(&self, index: usize, from: u64) -> bool {
-        self.live.seats(index, from)
+    /// Which of the file's parcels the decode is in.
+    fn in_parcel(&self) -> usize {
+        self.first + self.live.parcel()
     }
 
-    /// Skip to `from` and fill `out` out of the window.
+    /// Whether this handle can serve `from` out of pallet `pallet`.
+    fn seats(&self, pallet: usize, from: u64) -> bool {
+        self.live.seats(pallet, from)
+    }
+
+    /// Skip to `from` and fill `out` out of the window, which holds the parcel
+    /// `out` lies in.
     fn fill(&mut self, from: u64, out: &mut [u8]) -> Result<usize> {
         self.live.fill(&self.window, from, out)
     }
 
-    /// Leave the pallet, comparing its check — the call that verifies bytes
-    /// this reader never held whole, and the reason it is not a knob.
+    /// Leave the pallet, checking what was read of it — the call that verifies
+    /// bytes this reader never held whole, and the reason it is not a knob.
+    ///
+    /// **Only the parcel the decode is in owes a check**, each before it
+    /// checked as the decode left it, and none after it read: so the
+    /// pallet's last parcel is completed, the pallet's own checks with it, any
+    /// other is decoded to its end, and one the window was not fetched for,
+    /// nothing of it read, owes nothing. A parcel past the window is never
+    /// fetched to be checked (`docs/design/decisions.md`, "D323").
     fn leave(self) -> Result<()> {
-        let HeldPallet { window, live } = self;
-        live.leave(&window)
-    }
-
-    /// Hand the pallet to a read as something to decode out of.
-    fn into_seat(self) -> Seat {
-        Seat { window: self.window, live: Some(self.live) }
-    }
-}
-
-/// What a read of the fetched piecewise arm carries into its decode: the
-/// pallet's compressed window, and the handle already on it where the last
-/// read left one open.
-///
-/// **The two cases converge where they are built rather than where they are
-/// decided.** Which one applies is known on the runtime's own task, but
-/// beginning a handle reads the pallet's header and builds the decoder's
-/// state — the work every other decode call is moved off the runtime for —
-/// so the absent handle travels as a `None` and [`Seat::seat`] resolves it
-/// inside the blocking closure.
-struct Seat {
-    window: Window,
-    live: Option<LivePallet>,
-}
-
-impl Seat {
-    /// The pallet to read out of, beginning one where no handle came with the
-    /// window.
-    fn seat(self, codec: &dyn Codec, index: usize) -> Result<HeldPallet> {
-        let live = match self.live {
-            Some(live) => live,
-            None => LivePallet::begin(codec, index, &self.window)?,
-        };
-        Ok(HeldPallet { window: self.window, live })
+        let HeldPallet { window, parcel, first, last, mut live } = self;
+        if live.is_finished() || first + live.parcel() != parcel {
+            return Ok(());
+        }
+        if parcel == last {
+            return live.leave(&window);
+        }
+        live.skip_parcel(&window)
     }
 }
 
@@ -597,8 +646,8 @@ impl ByteRangeSource for FetchedCompressedSource {
                     // would be one window more than `decode_bytes` counts —
                     // and a budget raised mid-run is what reaches here with
                     // one retained (`docs/design/decisions.md`, "D15"). It is
-                    // completed on the way out, its bytes having gone out
-                    // before their check; the local arm leaves its live
+                    // left on the way out, its bytes having gone out before
+                    // their check; the local arm leaves its live
                     // handle seated in the same case ([`LivePallet`]), holding
                     // no window beside it, for the run's end to complete.
                     Self::leave(self.take_held()).await?;
@@ -736,8 +785,8 @@ impl ByteRangeSource for FetchedCompressedSource {
         self.budget.parcel_worker_memory()
     }
 
-    /// Leave the retained pallet, if a piecewise read left one, comparing its
-    /// check out of the window held beside it — so no fetch
+    /// Leave the retained pallet, if a piecewise read left one, checking what
+    /// was read of it out of the window held beside it — so no fetch
     /// ([`ByteRangeSource::complete_reads`], as the local twin does). The
     /// decoders standing between parcels are dropped, every parcel they
     /// decoded having been checked.

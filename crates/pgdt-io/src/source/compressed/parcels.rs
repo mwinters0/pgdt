@@ -747,18 +747,11 @@ fn partition_advice(
     decode_bytes: u64,
 ) -> Partitioning {
     let Some(cache) = parcels else {
-        // **The piecewise arm charges the chunk buffer and not the
-        // decoder**: the one partition makes the decoder a fixed cost of the
-        // source rather than of a worker ([`Partitioning::partition_bytes`]).
-        //
-        // Deficiency register: `deficiency: KD251` — nothing then charges
-        // that fixed cost: the partition is the chunk alone, so the decoder,
-        // and on the fetched arm the window it reads out of ([`HeldPallet`]),
-        // sit outside every reader's charge. That window is a whole pallet's,
-        // wider than the parcel's extent `decode_bytes` names wherever a share
-        // leaves checkpoints out (`docs/design/decisions.md`, "D323"). **(b)
-        // owned by P55**: the fetched piecewise arm fetching by parcel, and
-        // this partition charged `decode_bytes` beside its chunk.
+        // **The piecewise arm charges the chunk buffer and the decode**: the
+        // decoder and whatever its provider decodes out of — a local file's
+        // input chunk, a fetched parcel's window — which is `decode_bytes`
+        // on either arm, the parcel path's own term less its slot
+        // (`docs/design/decisions.md`, "D15", "D323").
         //
         // Deficiency register: `deficiency: KD35` — one partition is not
         // what the budget affords: a decoder retains far less than a decoded
@@ -776,7 +769,7 @@ fn partition_advice(
         // closing it means a handle per reader — the decoder a parcel-path
         // reader keeps standing ([`Standing`]) is one — and a figure
         // over the count, and the figure is the half this cannot skip.
-        return Partitioning::single(chunk_bytes);
+        return Partitioning::single(chunk_bytes.saturating_add(decode_bytes));
     };
     let at = cuts();
     // Three statements the piecewise arm above does not make, each
