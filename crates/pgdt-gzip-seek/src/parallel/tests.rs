@@ -268,16 +268,7 @@ fn a_withdrawn_checkpoint_leaves_its_pallet_running_on() {
             kept.index.checkpoints().iter().map(|c| (c.plaintext, c.bit, c.start)).collect();
         assert_eq!(placed, expected, "{name}");
         assert!(name == "bgzf" || placed.len() < whole.index.checkpoints().len(), "{name}");
-        let withdrawn: Vec<_> = whole
-            .index
-            .checkpoints()
-            .iter()
-            .filter(|c| c.start != Start::Member && !keep(c))
-            .map(|c| (c.plaintext, c.bit, c.check))
-            .collect();
-        let parcel_starts: Vec<_> =
-            kept.index.parcel_starts().iter().map(|s| (s.plaintext, s.bit, s.check)).collect();
-        assert_eq!(parcel_starts, withdrawn, "{name}");
+        assert_eq!(kept.index.parcel_starts(), whole.index.parcel_starts(), "{name}");
         for (pallet, window) in kept.windows.iter().enumerate() {
             let task = kept.index.pallet(pallet).unwrap();
             let range = task.plaintext_range();

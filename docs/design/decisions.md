@@ -55,7 +55,7 @@ are `docs/process.md`, "The decision register".
 - **D318** An unfinished cache's map is a journal of frames, read as far as its last whole save
 - **D115** A first pass keeps its windows in the cache's file, or in one with no name where it has none
 - **D319** A stream's checkpoints are kept while their windows fit a share of its stored bytes, whatever the codec
-- **D320** A place the budget leaves out stays a parcel start: a parcel's end, its CRC-32 recorded, no window kept
+- **D320** Every parcel has its own start, its offsets and CRC-32; a checkpoint is a decode's start and its window
 - **D116** A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 - **D117** A parallel first pass speculates with a decoder of `pgdt-gzip-seek`'s own, and hands out only the engine's plaintext
 - **D118** A checkpoint inside a static block is placed by walking its codes beside the engine

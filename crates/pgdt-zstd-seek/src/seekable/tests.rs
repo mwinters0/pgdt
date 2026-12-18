@@ -124,9 +124,12 @@ fn frames_coalesce_into_pallets_their_windows_their_entries() {
     assert_eq!(index.spacing().get(), 12_000);
     assert_eq!((index.frame_count(), index.largest_window()), (5, Some(1 << 14)));
     let pallets: Vec<_> =
-        index.checkpoints().iter().map(|c| (c.offset, c.plaintext, c.start, c.crc)).collect();
+        index.checkpoints().iter().map(|c| (c.offset, c.plaintext, c.start)).collect();
     let seekable = |entries| Start::Seekable { entries, checksums: true };
-    assert_eq!(pallets, vec![(0, 0, seekable(3), None), (220, 14_000, seekable(5), None)]);
+    assert_eq!(pallets, vec![(0, 0, seekable(3)), (220, 14_000, seekable(5))]);
+    let parcels: Vec<_> =
+        index.parcel_starts().iter().map(|s| (s.offset, s.plaintext, s.crc)).collect();
+    assert_eq!(parcels, vec![(0, 0, None), (220, 14_000, None)]);
     let end = index.end().unwrap();
     assert_eq!((end.plaintext, end.compressed), (28_000, 560 + 8 + 8 * 12 + 9));
     let windows: Vec<_> = index.checkpoints().iter().map(|c| seek.window(c).unwrap()).collect();

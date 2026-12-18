@@ -39,12 +39,13 @@ fn magic(bytes: &[u8]) -> Option<pgdt_lz4_seek::Magic> {
 /// file's shape, through the methods below; what it persists is the
 /// checkpoints whole, under the `serde` feature.
 ///
-/// **A pallet is a run of parcels**: a place a first pass's budget kept no window
-/// of stays as a parcel start inside its pallet, its offsets and its parcel's
-/// CRC-32, which a pallet decode compares as it passes it.
+/// **A pallet is a run of parcels**, each with its parcel start, its offsets and
+/// its CRC-32, which a pallet decode compares as it passes the parcel's end: a
+/// pallet's first at its checkpoint, and one at each place a first pass's budget
+/// kept no window of.
 ///
-/// **No window is held**: each checkpoint's offsets, CRC, window length and
-/// what its frame states, each parcel start's, the spacing, frame count and
+/// **No window is held**: each checkpoint's offsets, window length and what its
+/// frame states, each parcel start's offsets and CRC-32, the spacing, frame count and
 /// end, and the largest frame's descriptor, the last what a pallet decode is
 /// charged (`docs/design/decisions.md`, "D285"). A pallet decode inside a frame
 /// of linked blocks needs the plaintext before its checkpoint, which is read
@@ -96,10 +97,10 @@ impl Lz4Index {
         self.index.pallet_count()
     }
 
-    /// How many parcels the decodable pallets hold: each pallet one, and one more
-    /// for each parcel start inside it, a place its pass kept no window of.
+    /// How many parcels the decodable pallets hold: one for each parcel start,
+    /// a pallet's first and each place inside it its pass kept no window of.
     pub fn parcel_count(&self) -> usize {
-        self.pallet_count() + self.index.parcel_starts().len()
+        self.index.parcel_starts().len()
     }
 
     /// How many frames the file holds, as far as the index reaches: every
@@ -270,11 +271,10 @@ mod persisted {
         pub(in crate::source::compressed::lz4) plaintext: u64,
         pub(in crate::source::compressed::lz4) offset: u64,
         pub(in crate::source::compressed::lz4) block: Option<Block>,
-        pub(in crate::source::compressed::lz4) crc: Option<u32>,
     }
 
-    /// A parcel start: a place inside a pallet no window was kept of, and the
-    /// CRC-32 of the parcel it begins.
+    /// A parcel start: where a parcel begins, at a checkpoint or a place inside
+    /// a pallet no window was kept of, and its CRC-32.
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed::lz4) struct ParcelStart {
         plaintext: u64,
@@ -335,7 +335,7 @@ mod persisted {
     }
 
     impl Parts {
-        /// `index`'s checkpoints from `from` on, the parcel starts inside their
+        /// `index`'s checkpoints from `from` on, the parcel starts of their
         /// pallets, and what it states beside them.
         pub(in crate::source::compressed) fn of(
             Lz4Index { index, spend, .. }: &Lz4Index,
@@ -352,14 +352,14 @@ mod persisted {
                             Some(Block { stated: descriptor.into(), frame_plaintext, window })
                         }
                     };
-                    Point { plaintext: c.plaintext, offset: c.offset, block, crc: c.crc }
+                    Point { plaintext: c.plaintext, offset: c.offset, block }
                 })
                 .collect();
             let after = index.checkpoints().get(from).map_or(u64::MAX, |c| c.offset);
             let parcel_starts = index
                 .parcel_starts()
                 .iter()
-                .filter(|s| s.offset > after)
+                .filter(|s| s.offset >= after)
                 .map(|s| ParcelStart {
                     plaintext: s.plaintext,
                     offset: s.offset,
@@ -411,12 +411,7 @@ mod persisted {
                             window: b.window,
                         },
                     };
-                    pgdt_lz4_seek::Checkpoint {
-                        plaintext: p.plaintext,
-                        offset: p.offset,
-                        start,
-                        crc: p.crc,
-                    }
+                    pgdt_lz4_seek::Checkpoint { plaintext: p.plaintext, offset: p.offset, start }
                 })
                 .collect();
             let end = self

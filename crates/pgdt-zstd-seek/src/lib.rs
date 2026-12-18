@@ -36,8 +36,9 @@
 //! **Every byte handed out is checked.** libzstd compares a frame's content
 //! size and checksum where it reads the frame from its header; each block
 //! decodes to the plaintext its walk read; the forward pass records each
-//! parcel's CRC-32 — a pallet's, or the part of one up to a [`ParcelStart`],
-//! where a checkpoint was withdrawn — and a pallet decode compares each as the
+//! parcel's CRC-32 on its [`ParcelStart`] — a pallet's, or the part of one from
+//! one parcel start to the next, where a checkpoint was withdrawn — and a
+//! pallet decode compares each as the
 //! parcel ends, or a pallet read from a seek table holds each frame to its
 //! entry's lengths and checksum, as a pass told its file's table does; and a
 //! pallet that ends anywhere but where its index says is refused. A frame naming

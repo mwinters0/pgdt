@@ -38,9 +38,10 @@
 //!
 //! **Every byte handed out is checked.** The forward pass compares each
 //! member's CRC-32 and `ISIZE`, or a zlib stream's Adler-32, and records each
-//! pallet's own [`Check`] as it goes, but a pallet of whole BGZF members', which
-//! their trailers check, so a pass resumed inside a member still compares its
-//! trailer; a pallet decode compares the CRC-32 its index recorded, and the
+//! parcel's own [`Check`] on its [`ParcelStart`] as it goes, but a pallet's of
+//! whole BGZF members, which their trailers check, so a pass resumed inside a
+//! member still compares its trailer; a pallet decode compares the CRC-32 its
+//! index recorded of each parcel as the parcel ends, and the
 //! trailer of every member it holds whole, before it reports itself finished;
 //! and a pallet that ends anywhere but where its index says is refused — but
 //! inside a static block, where it is held to its plaintext length and CRC-32,

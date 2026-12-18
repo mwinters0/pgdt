@@ -248,8 +248,7 @@ impl Pass {
         let decode = match index.pallet(at) {
             Some(task) => Behind::Closed(task.begin(&window).map_err(gzip_error)?),
             None => {
-                let mut parts = checkpoints[..=at].to_vec();
-                parts[at].check = None;
+                let parts = checkpoints[..=at].to_vec();
                 let closed = index.parcel_starts().partition_point(|s| s.bit < parts[at].bit);
                 let prefix = pgdt_gzip_seek::Index::from_parts(
                     index.framing(),

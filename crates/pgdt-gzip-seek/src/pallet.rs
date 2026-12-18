@@ -85,7 +85,8 @@ impl PalletTask {
                 }
             }
         };
-        let parcel = Parcel { plaintext: start.plaintext, check: start.check, next_start: 0 };
+        let first = self.parcel_starts()[0];
+        let parcel = Parcel { plaintext: first.plaintext, check: first.check, next_start: 1 };
         let mut read = PalletRead { task: self.clone(), engine, parcel, finished: false };
         read.pass_parcel_starts()?;
         read.settle()?;

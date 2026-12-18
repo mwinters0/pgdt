@@ -107,15 +107,15 @@ stop (D118); a window's length foretold; its stored form held whole, unbilled; a
 windows holding only what the next pallet reads. Code: `CheckpointBudget`, `PassWindows::place`, each `withdraw`.
 Evidence: `cache-written`, `a_pass_places_its_checkpoints_within_its_budget`.
 
-### D320 A place the budget leaves out stays a parcel start: a parcel's end, its CRC-32 recorded, no window kept
-A place the budget withdraws (D319) stays in the index, its offsets and the CRC-32 of the parcel it begins, a pallet being
-a run of parcels, each compared as a decode passes its end. Parcel starts are a list apart, a checkpoint being where a
-decode begins and readers part, so windows and a tail (D318) stay keyed by checkpoint. gzip's are held to plaintext and
-CRC-32 alone, often a static block's symbol (D118), no decode beginning at one. Rejected: a checkpoint flagged
-windowless, every window renumbered; one list of places, a window's number or none, each reader of checkpoints skipping
-the rest; a gzip parcel start at a block's start held to its bit, its kind persisted, refusing only our pass's
-defect; one CRC-32 a pallet, a changed byte found at its end, rows out (D128). Reopens: a decode placed by a gzip parcel
-start's bit. Code: each leaf crate's `ParcelStart`, `Forward::withdraw`, `PalletRead`. Evidence:
+### D320 Every parcel has its own start, its offsets and CRC-32; a checkpoint is a decode's start and its window
+A place the budget withdraws (D319) stays as its parcel start, a pallet being a run of parcels, each compared as a
+decode passes its end. Every parcel has one, a pallet's first too, and a checkpoint no check, so a withdrawal drops a
+checkpoint and its window alone, windows and a tail (D318) keyed by checkpoint. gzip's are held to plaintext and CRC-32
+alone, often a static block's symbol (D118). A seek table's parcel and whole BGZF members carry none. Rejected: a
+pallet's first check on its checkpoint, branching wherever a check is placed or read; a checkpoint flagged windowless,
+windows renumbered; a gzip parcel start held to its bit, its kind persisted, refusing only our pass's defect; one CRC-32
+a pallet, rows out before a changed byte is found (D128). Reopens: a decode placed by a gzip parcel start's bit. Code:
+each leaf crate's `ParcelStart`, `Forward::withdraw`, `PalletRead`. Evidence:
 `a_withdrawn_checkpoint_leaves_its_pallet_running_on`, `a_parcel_changed_since_its_pass_fails_its_own_crc`.
 
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass

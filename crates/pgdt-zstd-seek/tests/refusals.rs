@@ -239,7 +239,7 @@ fn a_parcel_changed_since_its_pass_fails_its_own_check() {
     let kept = in_parcels(&file);
     check_pallets(&file, &kept, 7_000);
     let task = kept.index.pallet(0).unwrap();
-    let start = *task.parcel_starts().first().expect("a parcel start in the first pallet");
+    let start = *task.parcel_starts().get(1).expect("a parcel start inside the first pallet");
     let range = task.compressed_range();
     let mut changed = file[range.start as usize..range.end as usize].to_vec();
     changed[(start.offset - range.start) as usize + 200] ^= 0x40;
@@ -259,7 +259,7 @@ fn a_parcel_start_the_decode_does_not_meet_is_refused() {
     let kept = in_parcels(&file);
     let index = &kept.index;
     let mut parcel_starts = index.parcel_starts().to_vec();
-    parcel_starts[0].offset += 1;
+    parcel_starts[1].offset += 1;
     let moved = Index::from_parts(
         index.spacing(),
         index.checkpoints().to_vec(),

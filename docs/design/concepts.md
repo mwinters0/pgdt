@@ -36,8 +36,8 @@ decoded whole from its start; "unit" is never this. A
 one place the spacing owes to the next, which its own CRC-32 covers; a pallet has
 one or more, an `.xz` file's being its writer's block, one parcel. A **parcel
 start** (each leaf crate's `ParcelStart`) is a parcel's plaintext and
-compressed offsets and its CRC-32, for every parcel but a pallet's first, whose
-checkpoint holds them. The parcel cache, its path and its charge are named for
+compressed offsets and its CRC-32, for every parcel, a pallet's first beside its
+checkpoint, which holds no check. The parcel cache, its path and its charge are named for
 what a reader holds, each slot a pallet's parcels decoded together. A codec's own
 block keeps the word, named by its format where several codecs' meet: a
 deflate, lz4, zstd or `.xz` block.

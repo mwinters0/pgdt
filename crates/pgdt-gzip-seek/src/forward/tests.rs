@@ -33,8 +33,8 @@ fn a_pass_yields_the_plaintext_and_checks_each_pallet() {
             let mut crc = flate2::Crc::new();
             crc.update(bytes);
             assert_eq!(
-                task.checkpoint().check,
-                Some(Check::gzip(crc.sum())),
+                task.parcel_starts().iter().map(|s| s.check).collect::<Vec<_>>(),
+                [Some(Check::gzip(crc.sum()))],
                 "level {level} pallet {pallet}"
             );
         }
@@ -47,10 +47,7 @@ fn every_checkpoint_follows_the_placement_rule_and_holds_its_window() {
     for level in LEVELS {
         let pass = forward(&gzip(&plaintext, level), SPACING, 1 << 20, 1 << 20).unwrap();
         let checkpoints = pass.index.checkpoints();
-        assert_eq!(
-            checkpoints[0],
-            Checkpoint { check: checkpoints[0].check, ..Checkpoint::member(0, 0) }
-        );
+        assert_eq!(checkpoints[0], Checkpoint::member(0, 0));
         for pair in checkpoints.windows(2) {
             let mark = (pair[0].plaintext / SPACING + 1) * SPACING;
             assert!(pair[1].plaintext >= mark, "level {level}: {pair:?} placed before its mark");
@@ -260,19 +257,15 @@ fn bgzf_members_are_coalesced_on_both_sides_of_a_plain_member() {
     let checkpoints = pass.index.checkpoints();
     let head = moved(&before, 0, 0);
     let tail = moved(&after, a.len() + b.len(), before.len() + plain.len());
-    assert!(tail.len() > 1 && tail.iter().all(|c| c.check.is_none()), "{tail:?}");
+    let checked = |pallet: usize| pass.index.pallet(pallet).unwrap().parcel_starts()[0].check;
+    let tail_from = checkpoints.len() - tail.len();
+    assert!(tail.len() > 1 && (tail_from..checkpoints.len()).all(|u| checked(u).is_none()));
     assert_eq!(checkpoints[..head.len()], head[..], "the run before, as its own file");
     assert_eq!(checkpoints[checkpoints.len() - tail.len()..], tail[..], "the run after");
     let middle = &checkpoints[head.len()..checkpoints.len() - tail.len()];
-    assert_eq!(
-        middle[0],
-        Checkpoint {
-            check: middle[0].check,
-            ..Checkpoint::member(a.len() as u64, before.len() as u64)
-        }
-    );
+    assert_eq!(middle[0], Checkpoint::member(a.len() as u64, before.len() as u64));
     assert!(middle[1..].iter().all(|c| matches!(c.start, Start::Block { .. })), "{middle:?}");
-    assert!(middle.len() > 1 && middle.iter().all(|c| c.check.is_some()), "{middle:?}");
+    assert!(middle.len() > 1 && (head.len()..tail_from).all(|u| checked(u).is_some()));
     let count =
         |part: &[u8]| forward(part, SPACING, 1 << 20, 1 << 20).unwrap().index.member_count();
     assert_eq!(pass.index.member_count(), count(&before) + 1 + count(&after));

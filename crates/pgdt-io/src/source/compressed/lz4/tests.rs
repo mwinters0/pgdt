@@ -326,8 +326,8 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_lz4_seek_would(
     let counting = |frames| {
         let index = pgdt_lz4_seek::Index::from_parts(
             layout.index.spacing(),
-            vec![pgdt_lz4_seek::Checkpoint { crc: Some(0), ..layout.index.checkpoints()[0] }],
-            Vec::new(),
+            vec![layout.index.checkpoints()[0]],
+            vec![pgdt_lz4_seek::ParcelStart { plaintext: 0, offset: 0, crc: Some(0) }],
             frames,
             largest,
             Some(pgdt_lz4_seek::End { plaintext: 10, compressed: 20 }),

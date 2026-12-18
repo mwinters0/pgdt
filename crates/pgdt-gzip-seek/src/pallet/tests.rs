@@ -4,7 +4,7 @@ use super::*;
 use crate::check::Check;
 use crate::forward::Forward;
 use crate::framing::Framing;
-use crate::index::{Checkpoint, Index};
+use crate::index::{Checkpoint, Index, ParcelStart};
 use crate::test_support::{Pass, drive_keeping, forward, gzip, gzip_members, payload, slice};
 
 fn passes() -> Vec<(String, Vec<u8>, Pass)> {
@@ -94,15 +94,17 @@ fn a_damaged_pallet_is_refused() {
 #[test]
 fn a_recorded_crc_is_compared() {
     let (_, file, pass) = passes().remove(2);
-    let mut checkpoints = pass.index.checkpoints().to_vec();
+    let checkpoints = pass.index.checkpoints().to_vec();
     let pallet = checkpoints.len() / 2;
-    let stored = checkpoints[pallet].check.unwrap().crc;
-    checkpoints[pallet].check = Some(Check::gzip(stored ^ 1));
+    let mut starts = pass.index.parcel_starts().to_vec();
+    let at = starts.iter().position(|s| s.bit == checkpoints[pallet].bit).unwrap();
+    let stored = starts[at].check.unwrap().crc;
+    starts[at].check = Some(Check::gzip(stored ^ 1));
     let index = Index::from_parts(
         Framing::Gzip,
         pass.index.spacing(),
         checkpoints,
-        vec![],
+        starts,
         pass.index.member_count(),
         pass.index.end(),
     )
@@ -134,14 +136,15 @@ fn a_pallet_ending_elsewhere_than_its_index_says_is_refused() {
         })
         .expect("a pallet ending at an interior block boundary");
     for shift in [-1i64, 1] {
-        let mut checkpoints = c.to_vec();
+        let (mut checkpoints, mut starts) = (c.to_vec(), pass.index.parcel_starts().to_vec());
         checkpoints[pallet + 1].plaintext =
             checkpoints[pallet + 1].plaintext.wrapping_add_signed(shift);
+        starts[pallet + 1].plaintext = checkpoints[pallet + 1].plaintext;
         let index = Index::from_parts(
             Framing::Gzip,
             pass.index.spacing(),
             checkpoints,
-            vec![],
+            starts,
             pass.index.member_count(),
             pass.index.end(),
         )
@@ -177,14 +180,15 @@ fn a_checkpoint_moved_inside_a_static_block_is_refused() {
         })
         .expect("level 1 checkpointed inside a static block");
     let moved = |plaintext: i64, bit: i64| {
-        let mut checkpoints = c.to_vec();
+        let (mut checkpoints, mut starts) = (c.to_vec(), pass.index.parcel_starts().to_vec());
         checkpoints[k].plaintext = checkpoints[k].plaintext.wrapping_add_signed(plaintext);
         checkpoints[k].bit = checkpoints[k].bit.wrapping_add_signed(bit);
+        (starts[k].plaintext, starts[k].bit) = (checkpoints[k].plaintext, checkpoints[k].bit);
         Index::from_parts(
             Framing::Gzip,
             pass.index.spacing(),
             checkpoints,
-            vec![],
+            starts,
             pass.index.member_count(),
             pass.index.end(),
         )
@@ -245,7 +249,7 @@ fn a_pallet_of_whole_members_needs_no_crc_of_its_own() {
         Framing::Gzip,
         NonZeroU64::new(1 << 30).unwrap(),
         vec![Checkpoint::member(0, 0)],
-        vec![],
+        vec![ParcelStart { plaintext: 0, bit: 0, check: None }],
         pass.index.member_count(),
         Some(end),
     )

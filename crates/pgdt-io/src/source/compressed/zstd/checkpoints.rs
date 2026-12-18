@@ -44,12 +44,13 @@ fn magic(bytes: &[u8]) -> Option<pgdt_zstd_seek::Magic> {
 /// file's shape, through the methods below; what it persists is the
 /// checkpoints whole, under the `serde` feature.
 ///
-/// **A pallet is a run of parcels**: a place a first pass's budget kept no window
-/// of stays as a parcel start inside its pallet, its offsets and its parcel's
-/// CRC-32, which a pallet decode compares as it passes it.
+/// **A pallet is a run of parcels**, each with its parcel start, its offsets and
+/// its CRC-32, which a pallet decode compares as it passes the parcel's end: a
+/// pallet's first at its checkpoint, and one at each place a first pass's budget
+/// kept no window of.
 ///
-/// **No window is held**: each checkpoint's offsets, CRC, what its frame states
-/// and the lengths of what it carries, each parcel start's, the spacing, frame
+/// **No window is held**: each checkpoint's offsets, what its frame states and
+/// the lengths of what it carries, each parcel start's offsets and CRC-32, the spacing, frame
 /// count and end, and the largest window any frame declares, the last what a
 /// pallet decode is charged (`docs/design/decisions.md`, "D287"). A pallet decode
 /// at a block boundary needs the entropy and the plaintext its frame carries
@@ -121,10 +122,10 @@ impl ZstdIndex {
         self.index.pallet_count()
     }
 
-    /// How many parcels the decodable pallets hold: each pallet one, and one more
-    /// for each parcel start inside it, a place its pass kept no window of.
+    /// How many parcels the decodable pallets hold: one for each parcel start,
+    /// a pallet's first and each place inside it its pass kept no window of.
     pub fn parcel_count(&self) -> usize {
-        self.pallet_count() + self.index.parcel_starts().len()
+        self.index.parcel_starts().len()
     }
 
     /// How many frames the file holds, as far as the index reaches: every
@@ -299,16 +300,16 @@ mod persisted {
         offset: u64,
         block: Option<Block>,
         listed: Option<Listed>,
-        crc: Option<u32>,
     }
 
-    /// A parcel start: a place inside a pallet no window was kept of, and the
-    /// CRC-32 of the parcel it begins.
+    /// A parcel start: where a parcel begins, at a checkpoint or a place inside
+    /// a pallet no window was kept of, and its CRC-32, none in a seek table's
+    /// index.
     #[derive(Serialize, Deserialize)]
     struct ParcelStart {
         plaintext: u64,
         offset: u64,
-        crc: u32,
+        crc: Option<u32>,
     }
 
     /// How many of a seek table's entries a pallet spans, and whether each
@@ -361,7 +362,7 @@ mod persisted {
     }
 
     impl Parts {
-        /// `index`'s checkpoints from `from` on, the parcel starts inside their
+        /// `index`'s checkpoints from `from` on, the parcel starts of their
         /// pallets, and what it states beside them.
         pub(in crate::source::compressed) fn of(
             ZstdIndex { index, spend, .. }: &ZstdIndex,
@@ -394,19 +395,15 @@ mod persisted {
                             history,
                         }),
                     };
-                    Point { plaintext: c.plaintext, offset: c.offset, block, listed, crc: c.crc }
+                    Point { plaintext: c.plaintext, offset: c.offset, block, listed }
                 })
                 .collect();
             let after = index.checkpoints().get(from).map_or(u64::MAX, |c| c.offset);
             let parcel_starts = index
                 .parcel_starts()
                 .iter()
-                .filter(|s| s.offset > after)
-                .map(|s| ParcelStart {
-                    plaintext: s.plaintext,
-                    offset: s.offset,
-                    crc: s.crc.expect("an index's parcel start carries its CRC-32"),
-                })
+                .filter(|s| s.offset >= after)
+                .map(|s| ParcelStart { plaintext: s.plaintext, offset: s.offset, crc: s.crc })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
             Parts {
@@ -467,7 +464,6 @@ mod persisted {
                         plaintext: p.plaintext,
                         offset: p.offset,
                         start,
-                        crc: p.crc,
                     })
                 })
                 .collect::<Result<_, String>>()?;
@@ -480,7 +476,7 @@ mod persisted {
                 .map(|s| pgdt_zstd_seek::ParcelStart {
                     plaintext: s.plaintext,
                     offset: s.offset,
-                    crc: Some(s.crc),
+                    crc: s.crc,
                 })
                 .collect();
             let index = pgdt_zstd_seek::Index::from_parts(

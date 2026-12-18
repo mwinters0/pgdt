@@ -64,8 +64,9 @@ impl PalletTask {
                 Engine::in_frame(start.offset, start.plaintext, descriptor, frame_plaintext, window)
             }
         };
-        let crc = start.crc.expect("a decodable pallet carries its CRC-32");
-        let parcel = Parcel { plaintext: start.plaintext, crc, next_start: 0 };
+        let first = self.parcel_starts()[0];
+        let crc = first.crc.expect("an index's parcel start carries its CRC-32");
+        let parcel = Parcel { plaintext: first.plaintext, crc, next_start: 1 };
         let mut read = PalletRead { task: self.clone(), engine, parcel, finished: false };
         read.settle()?;
         Ok(read)

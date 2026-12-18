@@ -42,7 +42,7 @@ use std::ops::Range;
 use crate::entries::{self, entry_len};
 use crate::error::{Error, Result};
 use crate::frame::{Descriptor, HEADER_MAX, Magic, mark_after};
-use crate::index::{Checkpoint, End, Index, Start};
+use crate::index::{Checkpoint, End, Index, ParcelStart, Start};
 
 /// The magic a seekable file's last four bytes hold.
 pub const SEEKABLE_MAGIC: u32 = 0x8F92_EAB1;
@@ -242,17 +242,16 @@ impl SeekTable {
                 let to = firsts.get(k + 1).copied().unwrap_or(self.entry_count());
                 let (offset, plaintext) = self.starts[from];
                 let entries = u32::try_from(to - from).expect("the format's entries fit a u32");
-                Checkpoint {
-                    plaintext,
-                    offset,
-                    start: Start::Seekable { entries, checksums },
-                    crc: None,
-                }
+                Checkpoint { plaintext, offset, start: Start::Seekable { entries, checksums } }
             })
+            .collect::<Vec<_>>();
+        let parcel_starts = checkpoints
+            .iter()
+            .map(|c| ParcelStart { plaintext: c.plaintext, offset: c.offset, crc: None })
             .collect();
         let plaintext = self.starts.last().expect("the table's own").1;
         let end = End { plaintext, compressed: self.footer.file_len };
-        Ok(Index::built(base, checkpoints, Vec::new(), count, largest, Some(end)))
+        Ok(Index::built(base, checkpoints, parcel_starts, count, largest, Some(end)))
     }
 
     /// The window a decode of the pallet `checkpoint` begins needs: its

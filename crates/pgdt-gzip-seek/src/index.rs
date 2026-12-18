@@ -13,12 +13,14 @@
 //! from one checkpoint to the next is a **pallet**, the thing a caller decodes
 //! independently, as an `.xz` block is.
 //!
-//! **A pallet is a run of parcels.** A place the spacing owed whose window its
-//! caller kept none of is a [`ParcelStart`]: no decode begins there, but a
-//! pallet's decode passes it, comparing the CRC-32 of the plaintext since the
-//! place before it, so each parcel — the span from a place to the next, no
-//! deflate block — is checked as it ends (`docs/design/decisions.md`,
-//! "D320"). A pallet no window was left out of is one parcel.
+//! **A pallet is a run of parcels, each with its own [`ParcelStart`]**: its
+//! offsets and its checks, a pallet's first parcel's at its checkpoint. A place
+//! the spacing owed whose window its caller kept none of is a parcel start alone:
+//! no decode begins there, but a pallet's decode passes it, comparing the CRC-32
+//! of the parcel it ends, so each parcel — the span from one parcel start to the
+//! next, no deflate block — is checked as it ends (`docs/design/decisions.md`,
+//! "D320"). A pallet no window was left out of is one parcel, as is a pallet of
+//! whole BGZF members, whose parcel start carries no checks.
 //!
 //! **No window is held here.** A checkpoint states its window's length; the
 //! window itself is the forward pass's output, kept wherever the caller keeps
@@ -72,26 +74,24 @@ pub struct Checkpoint {
     pub bit: u64,
     /// Whether the decode begins at a header or inside a member.
     pub start: Start,
-    /// The checks of the parcel this checkpoint begins, up to the next place —
-    /// a checkpoint or a [`ParcelStart`] — or the file's end, where they were
-    /// recorded: a forward pass records every parcel's but a pallet's of whole
-    /// BGZF members, which their own trailers check, and a walk none, its pallets
-    /// being all such; the last pallet of an unfinished pass has none yet.
-    pub check: Option<Check>,
 }
 
-/// A place the spacing owed whose window was not kept: inside a pallet, never
-/// at a member's start, where a decode of it checks the parcel before and goes
-/// on.
+/// Where a parcel begins, and its checks: at a checkpoint, a pallet's first, or
+/// at a place the spacing owed whose window was not kept, inside a pallet and
+/// never at a member's start, where a decode of it checks the parcel before and
+/// goes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ParcelStart {
     /// Plaintext offset of the first byte of the parcel it begins.
     pub plaintext: u64,
-    /// Compressed offset, in bits, a decode could have begun at: a deflate
-    /// block's start, or a static block's symbol.
+    /// Compressed offset, in bits, a decode begins at, or could have: a
+    /// member's header, a deflate block's start, or a static block's symbol.
     pub bit: u64,
-    /// The checks of the parcel it begins, up to the next place or the file's
-    /// end: every parcel start an index holds has them, its pallet having closed.
+    /// The checks of the parcel it begins, up to the next parcel start or the
+    /// file's end, where they were recorded: a forward pass records every
+    /// parcel's but a pallet's of whole BGZF members, which their own trailers
+    /// check, and a walk none, its pallets being all such; only a forward pass
+    /// holds a parcel open, its checks not yet known.
     pub check: Option<Check>,
 }
 
@@ -158,12 +158,13 @@ impl Index {
     /// this crate builds holds: no checkpoint at the file's start, offsets
     /// running backward, a member start inside a byte, a window other than its
     /// member's last 32 KiB, a member start past the checkpoints a `u32`
-    /// counts, a pallet that no check would cover, an Adler-32 missing from a
-    /// zlib stream's pallet or on a gzip file's, an end before the last
-    /// checkpoint, a count of fewer members than the checkpoints begin, or a
-    /// zlib stream of more than one; a parcel start out of file order, at a
-    /// checkpoint, past the last decodable pallet, in a pallet of whole members or
-    /// with no checks.
+    /// counts, an end before the last checkpoint, a count of fewer members than
+    /// the checkpoints begin, or a zlib stream of more than one; a decodable
+    /// pallet with no parcel start at its checkpoint, or a parcel start out of
+    /// file order, at a checkpoint's bit elsewhere in plaintext or past the last
+    /// decodable pallet; a pallet that no check would cover, a parcel start
+    /// inside a pallet of whole members or with no checks inside any other, and
+    /// an Adler-32 missing from a zlib stream's parcel or on a gzip file's.
     pub fn from_parts(
         framing: Framing,
         spacing: NonZeroU64,
@@ -174,7 +175,7 @@ impl Index {
     ) -> Result<Index> {
         let invalid = |reason| Error::InvalidIndex { reason };
         let first = checkpoints.first().ok_or(invalid("no checkpoint"))?;
-        if *first != (Checkpoint { check: first.check, ..Checkpoint::member(0, 0) }) {
+        if *first != Checkpoint::member(0, 0) {
             return Err(invalid("the first checkpoint is not a member start at the file's start"));
         }
         let mut member_of = Vec::with_capacity(checkpoints.len());
@@ -216,12 +217,8 @@ impl Index {
             return Err(invalid("a zlib stream is one member"));
         }
         let wanted = framing == Framing::Zlib;
-        let checks = checkpoints.iter().filter_map(|c| c.check);
-        if checks
-            .chain(parcel_starts.iter().filter_map(|s| s.check))
-            .any(|c| c.adler.is_some() != wanted)
-        {
-            return Err(invalid("an Adler-32 is a zlib stream's pallets' alone, and each one's"));
+        if parcel_starts.iter().filter_map(|s| s.check).any(|c| c.adler.is_some() != wanted) {
+            return Err(invalid("an Adler-32 is a zlib stream's parcels' alone, and each one's"));
         }
         parcel_starts_hold(&checkpoints, &parcel_starts, end).map_err(invalid)?;
         let parcel_starts = parcel_starts.into();
@@ -236,13 +233,17 @@ impl Index {
         });
         for pallet in 0..index.pallet_count() {
             let task = index.pallet(pallet).expect("a counted pallet");
-            if task.start.check.is_none()
-                && !(task.start.start == Start::Member && task.ends_at_member)
-            {
-                return Err(invalid("a pallet that is not whole members carries no CRC-32"));
+            let (first, inside) = task.parcel_starts().split_first().expect("a pallet's first");
+            if first.check.is_none() {
+                if !(task.start.start == Start::Member && task.ends_at_member) {
+                    return Err(invalid("a pallet that is not whole members carries no CRC-32"));
+                }
+                if !inside.is_empty() {
+                    return Err(invalid("a parcel start inside a pallet of whole members"));
+                }
             }
-            if task.start.check.is_none() && !task.parcel_starts().is_empty() {
-                return Err(invalid("a parcel start in a pallet of whole members"));
+            if inside.iter().any(|s| s.check.is_none()) {
+                return Err(invalid("a parcel start carries no checks"));
             }
         }
         Ok(index)
@@ -296,7 +297,8 @@ impl Index {
         &self.inner.checkpoints
     }
 
-    /// Every parcel start, in file order: each inside a decodable pallet.
+    /// Every parcel start, in file order: one for each parcel of the decodable
+    /// pallets, a pallet's first at its checkpoint.
     pub fn parcel_starts(&self) -> &[ParcelStart] {
         &self.inner.parcel_starts
     }
@@ -369,7 +371,7 @@ impl Index {
                 }
             };
         let parcel_starts = &self.inner.parcel_starts;
-        let first = parcel_starts.partition_point(|s| s.bit <= start.bit);
+        let first = parcel_starts.partition_point(|s| s.bit < start.bit);
         let parcel_starts_in =
             first..first + parcel_starts[first..].partition_point(|s| s.bit < end_bit);
         Some(PalletTask {
@@ -393,17 +395,15 @@ impl Index {
     /// parcel between carries none.
     pub(crate) fn member_prefix(&self, checkpoint: usize) -> Option<Check> {
         let checkpoints = &self.inner.checkpoints;
-        let member = self.inner.member_of[checkpoint] as usize;
+        let (member, to) =
+            (checkpoints[self.inner.member_of[checkpoint] as usize], checkpoints[checkpoint]);
+        let parcel_starts = &self.inner.parcel_starts;
+        let from = parcel_starts.partition_point(|s| s.bit < member.bit);
+        let between = &parcel_starts[from..parcel_starts.partition_point(|s| s.bit < to.bit)];
         let mut check = Check::empty(self.inner.framing);
-        for pallet in member..checkpoint {
-            let task = self.pallet(pallet).expect("a pallet before a checkpoint");
-            let mut places = std::iter::once((task.start.plaintext, task.start.check))
-                .chain(task.parcel_starts().iter().map(|s| (s.plaintext, s.check)))
-                .peekable();
-            while let Some((from, parcel)) = places.next() {
-                let to = places.peek().map_or(checkpoints[pallet + 1].plaintext, |next| next.0);
-                check = check.then(parcel?, to - from);
-            }
+        for (i, parcel) in between.iter().enumerate() {
+            let end = between.get(i + 1).map_or(to.plaintext, |next| next.plaintext);
+            check = check.then(parcel.check?, end - parcel.plaintext);
         }
         Some(check)
     }
@@ -411,14 +411,14 @@ impl Index {
 
 impl Checkpoint {
     pub(crate) fn member(plaintext: u64, offset: u64) -> Checkpoint {
-        Checkpoint { plaintext, bit: offset * 8, start: Start::Member, check: None }
+        Checkpoint { plaintext, bit: offset * 8, start: Start::Member }
     }
 
     /// A block's start at compressed `bit`, `window` bytes of its member's
     /// history before it.
     pub(crate) fn block(plaintext: u64, bit: u64, window: usize) -> Checkpoint {
         let window = u16::try_from(window).expect("a window is at most 32 KiB");
-        Checkpoint { plaintext, bit, start: Start::Block { window }, check: None }
+        Checkpoint { plaintext, bit, start: Start::Block { window } }
     }
 
     /// A static block's symbol at compressed `bit`, `window` bytes of its
@@ -426,18 +426,20 @@ impl Checkpoint {
     /// final one.
     pub(crate) fn symbol(plaintext: u64, bit: u64, window: usize, last: bool) -> Checkpoint {
         let window = u16::try_from(window).expect("a window is at most 32 KiB");
-        Checkpoint { plaintext, bit, start: Start::Symbol { window, last }, check: None }
+        Checkpoint { plaintext, bit, start: Start::Symbol { window, last } }
     }
 }
 
 /// Why `parcel_starts` break an invariant every index this crate builds holds,
-/// if they do: each lies strictly inside a decodable pallet, in file order, and
-/// carries its parcel's checks.
+/// if they do: in file order, one at each decodable pallet's checkpoint and the
+/// rest inside a decodable pallet. Which carry checks is each pallet's to say.
 fn parcel_starts_hold(
     checkpoints: &[Checkpoint],
     parcel_starts: &[ParcelStart],
     end: Option<End>,
 ) -> std::result::Result<(), &'static str> {
+    let decodable = checkpoints.len() - usize::from(end.is_none());
+    let mut opening = 0;
     for (i, start) in parcel_starts.iter().enumerate() {
         if i > 0
             && (start.bit <= parcel_starts[i - 1].bit
@@ -447,10 +449,16 @@ fn parcel_starts_hold(
         }
         let pallet = checkpoints.partition_point(|c| c.bit <= start.bit);
         let before = &checkpoints[pallet - 1];
-        if before.bit == start.bit || start.plaintext < before.plaintext {
-            return Err("a parcel start at or before its pallet's checkpoint");
+        if before.bit == start.bit {
+            if before.plaintext != start.plaintext {
+                return Err("a parcel start at a checkpoint's bit elsewhere in plaintext");
+            }
+            opening += 1;
+        } else if start.plaintext < before.plaintext {
+            return Err("a parcel start before its pallet's checkpoint");
         }
         let past = match (checkpoints.get(pallet), end) {
+            _ if pallet > decodable => true,
             (Some(next), _) => start.plaintext > next.plaintext,
             (None, Some(end)) => start.bit >= end.compressed * 8 || start.plaintext > end.plaintext,
             (None, None) => true,
@@ -458,9 +466,9 @@ fn parcel_starts_hold(
         if past {
             return Err("a parcel start past its pallet's end");
         }
-        if start.check.is_none() {
-            return Err("a parcel start carries no checks");
-        }
+    }
+    if opening != decodable {
+        return Err("a decodable pallet with no parcel start at its checkpoint");
     }
     Ok(())
 }
@@ -496,8 +504,8 @@ impl PalletTask {
         self.start
     }
 
-    /// The parcel starts inside the pallet, in file order: where its parcels
-    /// after the first begin.
+    /// The pallet's parcel starts, in file order: its first at its checkpoint,
+    /// so one for each of its parcels.
     pub fn parcel_starts(&self) -> &[ParcelStart] {
         &self.parcel_starts[self.parcel_starts_in.clone()]
     }

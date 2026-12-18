@@ -12,8 +12,8 @@
 //! same index however the caller cuts its buffers, wherever an earlier pass was
 //! interrupted, and whichever decode, on whichever thread, read each piece
 //! (`docs/design/decisions.md`, "D128") — but for a checkpoint the caller
-//! [withdraws](Placement::withdraw), keeping no window of it, which stays a
-//! [`ParcelStart`] inside a pallet running on to the next. A decode
+//! [withdraws](Placement::withdraw), keeping no window of it, whose
+//! [`ParcelStart`] stays inside a pallet running on to the next. A decode
 //! reports every block's end, and the rule checks each against the next
 //! multiple; inside a static block the decode walks to the mark
 //! ([`Placement::mark`]) and stops at the first symbol there, so a writer
@@ -55,8 +55,9 @@ pub(crate) struct Placement {
     /// The next multiple of the spacing a checkpoint is owed at.
     next_mark: u64,
     checkpoints: Vec<Checkpoint>,
-    /// The checkpoints withdrawn, each a parcel start; those past the last
-    /// checkpoint are in its pallet, which the index leaves out until it closes.
+    /// Every place's parcel start, kept or withdrawn, the last the open
+    /// parcel's, with no checks yet; those from the last checkpoint on are in its
+    /// pallet, which the index leaves out until it closes.
     parcel_starts: Vec<ParcelStart>,
     /// Whether the member being read has a BGZF member's header: no block
     /// boundary inside one is a checkpoint, and its pallet records no CRC-32.
@@ -154,12 +155,20 @@ impl Placement {
             }
         };
         let members = index.member_count();
+        let mut parcel_starts = index.parcel_starts().to_vec();
+        if last.start != Start::Member {
+            parcel_starts.push(ParcelStart {
+                plaintext: last.plaintext,
+                bit: last.bit,
+                check: None,
+            });
+        }
         let mut placement = Placement {
             framing: index.framing(),
             spacing: index.spacing(),
             next_mark: 0,
             checkpoints,
-            parcel_starts: index.parcel_starts().to_vec(),
+            parcel_starts,
             // A checkpoint inside a member is one only a plain member has; a
             // member start is placed again, its header read again.
             member_bgzf: false,
@@ -177,7 +186,6 @@ impl Placement {
             placement.members -= 1;
             placement.replacing = Some((last, members));
         } else {
-            placement.checkpoints[at].check = None;
             placement.marked(last.plaintext);
         }
         Ok((placement, resumed))
@@ -235,20 +243,16 @@ impl Placement {
     }
 
     /// The parcel since the last place, kept or withdrawn, ends here, `check`
-    /// the checks of its plaintext: recorded on the last parcel start, where
-    /// one lies past the last checkpoint, or on that checkpoint.
+    /// the checks of its plaintext: recorded on its parcel start, the last.
     pub(crate) fn close(&mut self, check: Check) {
-        let checkpoint = self.checkpoints.last_mut().expect("a member began");
-        match self.parcel_starts.last_mut() {
-            Some(start) if start.bit > checkpoint.bit => start.check = Some(check),
-            _ => checkpoint.check = Some(check),
-        }
+        self.parcel_starts.last_mut().expect("a member began").check = Some(check);
     }
 
     /// Place `checkpoint`, which an event above answered.
     pub(crate) fn place(&mut self, checkpoint: Checkpoint) {
-        let plaintext = checkpoint.plaintext;
+        let (plaintext, bit) = (checkpoint.plaintext, checkpoint.bit);
         self.checkpoints.push(checkpoint);
+        self.parcel_starts.push(ParcelStart { plaintext, bit, check: None });
         self.members_before = self.members_at_last;
         self.members_at_last = self.members;
         self.replacing = None;
@@ -256,19 +260,17 @@ impl Placement {
     }
 
     /// Take back the last checkpoint, placed inside a member and nothing read
-    /// since: it stays a parcel start, the pallet before it running on past it,
+    /// since: its parcel start stays, the pallet before it running on past it,
     /// and the next is owed where it would have been after this one.
     pub(crate) fn withdraw(&mut self) {
         let withdrawn = self.checkpoints.pop().expect("a checkpoint was placed");
         assert!(withdrawn.start != Start::Member, "a member's start needs no window");
         assert!(!self.checkpoints.is_empty(), "a member began");
         self.members_at_last = self.members_before;
-        let (plaintext, bit) = (withdrawn.plaintext, withdrawn.bit);
-        self.parcel_starts.push(ParcelStart { plaintext, bit, check: None });
     }
 
     /// The index as far as the pass has got: its last checkpoint's pallet open,
-    /// with no checks and no parcel start.
+    /// with no parcel start.
     pub(crate) fn index(&self) -> Index {
         let mut checkpoints = self.checkpoints.clone();
         let members = match self.replacing {
@@ -278,10 +280,7 @@ impl Placement {
             }
             None => self.members_at_last,
         };
-        let open = checkpoints.last_mut().map(|last| {
-            last.check = None;
-            last.bit
-        });
+        let open = checkpoints.last().map(|last| last.bit);
         let closed = open.map_or(0, |open| self.parcel_starts.partition_point(|s| s.bit < open));
         let parcel_starts = self.parcel_starts[..closed].to_vec();
         Index::built(self.framing, self.spacing, checkpoints, parcel_starts, members, None)

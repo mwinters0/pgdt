@@ -289,19 +289,15 @@ fn a_withdrawn_checkpoint_leaves_its_pallet_running_on() {
         whole.index.checkpoints().iter().filter(|c| keep(c)).map(|c| c.plaintext).collect();
     assert!(expected.len() > 4);
     assert_eq!(at(&kept.index), expected);
-    let places = |c: &Checkpoint| (c.plaintext, c.offset, c.crc);
-    let parcel_starts: Vec<_> =
-        kept.index.parcel_starts().iter().map(|s| (s.plaintext, s.offset, s.crc)).collect();
-    let withdrawn: Vec<_> =
-        whole.index.checkpoints().iter().filter(|c| !keep(c)).map(places).collect();
     assert_eq!(
-        parcel_starts, withdrawn,
-        "each withdrawn place a parcel start, checked as the whole pass checks it"
+        kept.index.parcel_starts(),
+        whole.index.parcel_starts(),
+        "each place a parcel start, kept or withdrawn, checked as the whole pass checks it"
     );
     let pallets: usize = (0..kept.index.pallet_count())
         .map(|u| kept.index.pallet(u).unwrap().parcel_starts().len())
         .sum();
-    assert_eq!(pallets, parcel_starts.len(), "every parcel start inside a pallet");
+    assert_eq!(pallets, kept.index.parcel_starts().len(), "every parcel start in a pallet");
     assert_eq!(kept.index.frame_count(), whole.index.frame_count());
     assert!(kept.plaintext == whole.plaintext);
     check_pallets(&file, &kept, 9_000);

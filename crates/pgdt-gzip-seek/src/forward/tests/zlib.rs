@@ -3,7 +3,7 @@
 //! the pass was stopped and resumed on the way.
 
 use super::*;
-use crate::index::PalletTask;
+use crate::index::{PalletTask, ParcelStart};
 use crate::test_support::{Pass, zlib};
 
 /// gzip's header is ten bytes as `flate2` writes it, and zlib's two.
@@ -52,16 +52,23 @@ fn a_stream_is_indexed_as_a_member_of_the_same_data_is() {
             .checkpoints()
             .iter()
             .enumerate()
-            .map(|(i, c)| Checkpoint {
-                bit: c.bit - if i == 0 { 0 } else { HEADERS_APART },
-                check: Some(check(slice(&plaintext, c.plaintext..ends(i)))),
-                ..*c
-            })
+            .map(|(i, c)| Checkpoint { bit: c.bit - if i == 0 { 0 } else { HEADERS_APART }, ..*c })
             .collect();
         assert_eq!(pass.index.checkpoints(), expected, "level {level}, spacing {spacing}");
+        let parcels: Vec<ParcelStart> = expected
+            .iter()
+            .enumerate()
+            .map(|(i, c)| ParcelStart {
+                plaintext: c.plaintext,
+                bit: c.bit,
+                check: Some(check(slice(&plaintext, c.plaintext..ends(i)))),
+            })
+            .collect();
+        assert_eq!(pass.index.parcel_starts(), parcels, "level {level}, spacing {spacing}");
         assert!(pass.windows == member.windows, "level {level}, spacing {spacing}");
-        for (pallet, c) in expected.iter().enumerate() {
-            assert_eq!(c.check.unwrap().crc, member.index.checkpoints()[pallet].check.unwrap().crc);
+        for (pallet, s) in parcels.iter().enumerate() {
+            let crc = member.index.parcel_starts()[pallet].check.unwrap().crc;
+            assert_eq!(s.check.unwrap().crc, crc);
             let task = pass.index.pallet(pallet).unwrap();
             let out =
                 decode(&pass, &task, slice(&file, task.compressed_range())).unwrap_or_else(|e| {
@@ -119,11 +126,12 @@ fn a_resumed_pass_compares_the_whole_stream_s_adler() {
                 "level {level}, stopped after {stop}"
             );
             if last > 0 {
-                let mut parts = parts.to_vec();
-                let recorded = parts[0].check.as_mut().unwrap();
+                let mut starts = first.index.parcel_starts().to_vec();
+                let recorded = starts[0].check.as_mut().unwrap();
                 recorded.adler = recorded.adler.map(|adler| adler ^ 1);
                 let (spacing, framing) = (first.index.spacing(), Framing::Zlib);
-                let index = Index::from_parts(framing, spacing, parts, vec![], 1, None).unwrap();
+                let parts = parts.to_vec();
+                let index = Index::from_parts(framing, spacing, parts, starts, 1, None).unwrap();
                 assert!(matches!(resume(&index, &file), Err(Error::StreamCheck { .. })));
             }
         }
@@ -156,9 +164,10 @@ fn what_is_not_one_whole_stream_is_refused() {
     assert!(stream(&damaged, SPACING, 4096, 4096).is_err(), "a bit inside the deflate data");
 
     let pass = stream(&file, SPACING, 4096, 4096).unwrap();
-    let unchecked = Checkpoint::member(0, 0);
     let (spacing, end) = (pass.index.spacing(), pass.index.end());
-    let index = Index::from_parts(Framing::Zlib, spacing, vec![unchecked], vec![], 1, end).unwrap();
+    let unchecked = vec![ParcelStart { plaintext: 0, bit: 0, check: None }];
+    let whole = vec![Checkpoint::member(0, 0)];
+    let index = Index::from_parts(Framing::Zlib, spacing, whole, unchecked, 1, end).unwrap();
     let task = index.pallet(0).unwrap();
     assert!(decode(&pass, &task, &file).unwrap() == plaintext);
     let mut trailer = file;
@@ -171,5 +180,5 @@ fn an_empty_stream_is_one_pallet_of_nothing() {
     let pass = stream(&zlib(b"", 6), SPACING, 4096, 4096).unwrap();
     assert_eq!(pass.index.size(), Size::Exact(0));
     assert_eq!(pass.index.pallet_count(), 1);
-    assert_eq!(pass.index.checkpoints()[0].check, Some(check(b"")));
+    assert_eq!(pass.index.parcel_starts()[0].check, Some(check(b"")));
 }

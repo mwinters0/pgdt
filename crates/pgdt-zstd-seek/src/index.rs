@@ -11,12 +11,13 @@
 //! table rather than a pass, places its checkpoints between frames alone, and
 //! what each carries is the table's entries for the frames of its pallet.
 //!
-//! **A pallet is a run of parcels.** A place the spacing owed whose window its
-//! caller kept none of is a [`ParcelStart`]: no decode begins there, but a
-//! pallet's decode passes it, comparing the CRC-32 of the plaintext since the
-//! place before it, so each parcel — the span from a place to the next — is
-//! checked as it ends (`docs/design/decisions.md`, "D320"). A pallet no window
-//! was left out of is one parcel, as is a seek table's.
+//! **A pallet is a run of parcels, each with its own [`ParcelStart`]**: its
+//! offsets and its CRC-32, a pallet's first parcel's at its checkpoint. A place
+//! the spacing owed whose window its caller kept none of is a parcel start alone:
+//! no decode begins there, but a pallet's decode passes it, comparing the CRC-32
+//! of the parcel it ends, so each parcel is checked as it ends
+//! (`docs/design/decisions.md`, "D320"). A pallet no window was left out of is
+//! one parcel, as is a seek table's, whose parcel start carries no CRC-32.
 //!
 //! **No carried state is held here.** A checkpoint states the length of what
 //! it carries; the bytes themselves are the forward pass's output, kept
@@ -77,25 +78,22 @@ pub struct Checkpoint {
     pub offset: u64,
     /// Whether the decode begins between frames or inside one.
     pub start: Start,
-    /// The CRC-32 of the parcel this checkpoint begins, up to the next place —
-    /// a checkpoint or a [`ParcelStart`] — or the file's end: a forward pass
-    /// records every parcel's, but the last pallet's of an unfinished pass, which
-    /// has none yet; a seek table's index none, its frames checked by their
-    /// entries.
-    pub crc: Option<u32>,
 }
 
-/// A place the spacing owed whose window was not kept: inside a pallet, where
+/// Where a parcel begins, and its check: at a checkpoint, a pallet's first, or
+/// at a place the spacing owed whose window was not kept, inside a pallet, where
 /// a decode of it checks the parcel before and goes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ParcelStart {
     /// Plaintext offset of the first byte of the parcel it begins.
     pub plaintext: u64,
-    /// Compressed offset a decode could have begun at: a frame's, or where
-    /// the skippable frames before it begin, or a block's header.
+    /// Compressed offset a decode begins at, or could have: a frame's, or
+    /// where the skippable frames before it begin, or a block's header.
     pub offset: u64,
-    /// The CRC-32 of the parcel it begins, up to the next place or the file's
-    /// end: every parcel start an index holds has one, its pallet having closed.
+    /// The CRC-32 of the parcel it begins, up to the next parcel start or the
+    /// file's end: every parcel start a forward pass's index holds has one, its
+    /// pallet having closed; a seek table's index none, its frames checked by
+    /// their entries.
     pub crc: Option<u32>,
 }
 
@@ -122,7 +120,7 @@ impl Checkpoint {
     }
 
     pub(crate) fn frame(plaintext: u64, offset: u64) -> Checkpoint {
-        Checkpoint { plaintext, offset, start: Start::Frame, crc: None }
+        Checkpoint { plaintext, offset, start: Start::Frame }
     }
 }
 
@@ -176,14 +174,15 @@ impl Index {
     /// this crate builds holds: no checkpoint between frames at the file's
     /// start, offsets running backward, a descriptor no header states, a
     /// history other than its frame's last plaintext up to its window, an
-    /// entropy no encoding is the length of, a decodable pallet with no CRC-32,
-    /// fewer frames than its checkpoints show, or an end before the last
-    /// checkpoint; a parcel start out of file order, at a checkpoint, past the
-    /// last decodable pallet, in a seek table's index or with no CRC-32; a
-    /// largest window where it counts no frame, none where it counts one, or
-    /// one smaller than a block checkpoint's frame's; a seek table's checkpoint
-    /// beside one of another kind, spanning no entry or carrying a CRC-32, or
-    /// in an incomplete index.
+    /// entropy no encoding is the length of, fewer frames than its checkpoints
+    /// show, or an end before the last checkpoint; a decodable pallet with no
+    /// parcel start at its checkpoint, or a parcel start out of file order, at a
+    /// checkpoint's offset elsewhere in plaintext, past the last decodable
+    /// pallet, or with no CRC-32 but in a seek table's index; a largest window
+    /// where it counts no frame, none where it counts one, or one smaller than a
+    /// block checkpoint's frame's; a seek table's checkpoint beside one of
+    /// another kind, spanning no entry, or in an incomplete index, and a parcel
+    /// start there but at a checkpoint, or carrying a CRC-32.
     pub fn from_parts(
         spacing: NonZeroU64,
         checkpoints: Vec<Checkpoint>,
@@ -198,10 +197,11 @@ impl Index {
         if (first.plaintext, first.offset) != (0, 0) || !between {
             return Err(invalid("the first checkpoint is not between frames at the file's start"));
         }
-        if checkpoints.iter().any(|c| matches!(c.start, Start::Seekable { .. })) {
+        let listed = checkpoints.iter().any(|c| matches!(c.start, Start::Seekable { .. }));
+        if listed {
             check_seekable(&checkpoints, end.is_some())?;
-            if !parcel_starts.is_empty() {
-                return Err(invalid("a parcel start in a seek table's index"));
+            if parcel_starts.len() > checkpoints.len() {
+                return Err(invalid("a parcel start inside a seek table's pallet"));
             }
         }
         for (i, c) in checkpoints.iter().enumerate() {
@@ -228,11 +228,6 @@ impl Index {
                     return Err(invalid("a block's window larger than the largest"));
                 }
             }
-            let decodable = i + 1 < checkpoints.len() || end.is_some();
-            let listed = matches!(c.start, Start::Seekable { .. });
-            if decodable && c.crc.is_none() && !listed {
-                return Err(invalid("a pallet carries no CRC-32"));
-            }
         }
         let last = checkpoints.last().expect("not empty");
         if let Some(end) = end
@@ -240,7 +235,7 @@ impl Index {
         {
             return Err(invalid("the end is before the last checkpoint"));
         }
-        parcel_starts_hold(&checkpoints, &parcel_starts, end).map_err(invalid)?;
+        parcel_starts_hold(&checkpoints, &parcel_starts, end, listed).map_err(invalid)?;
         if frames < frames_shown(&checkpoints, end.is_some()) {
             return Err(invalid("fewer frames than its checkpoints show"));
         }
@@ -285,7 +280,8 @@ impl Index {
         &self.inner.checkpoints
     }
 
-    /// Every parcel start, in file order: each inside a decodable pallet.
+    /// Every parcel start, in file order: one for each parcel of the decodable
+    /// pallets, a pallet's first at its checkpoint.
     pub fn parcel_starts(&self) -> &[ParcelStart] {
         &self.inner.parcel_starts
     }
@@ -361,7 +357,7 @@ impl Index {
         let largest = self.inner.largest.expect("an index with a decodable pallet counts a frame");
         let start = checkpoints[pallet];
         let parcel_starts = &self.inner.parcel_starts;
-        let first = parcel_starts.partition_point(|s| s.offset <= start.offset);
+        let first = parcel_starts.partition_point(|s| s.offset < start.offset);
         let parcel_starts_in =
             first..first + parcel_starts[first..].partition_point(|s| s.offset < end_offset);
         let parcel_starts = Arc::clone(parcel_starts);
@@ -379,13 +375,17 @@ impl Index {
 }
 
 /// Why `parcel_starts` break an invariant every index this crate builds holds,
-/// if they do: each lies strictly inside a decodable pallet, in file order, and
-/// carries its parcel's CRC-32.
+/// if they do: in file order, one at each decodable pallet's checkpoint and the
+/// rest inside a decodable pallet, each carrying its parcel's CRC-32 but in a
+/// seek table's index, `listed`, where none does.
 fn parcel_starts_hold(
     checkpoints: &[Checkpoint],
     parcel_starts: &[ParcelStart],
     end: Option<End>,
+    listed: bool,
 ) -> std::result::Result<(), &'static str> {
+    let decodable = checkpoints.len() - usize::from(end.is_none());
+    let mut opening = 0;
     for (i, start) in parcel_starts.iter().enumerate() {
         if i > 0
             && (start.offset <= parcel_starts[i - 1].offset
@@ -395,10 +395,16 @@ fn parcel_starts_hold(
         }
         let pallet = checkpoints.partition_point(|c| c.offset <= start.offset);
         let before = &checkpoints[pallet - 1];
-        if before.offset == start.offset || start.plaintext < before.plaintext {
-            return Err("a parcel start at or before its pallet's checkpoint");
+        if before.offset == start.offset {
+            if before.plaintext != start.plaintext {
+                return Err("a parcel start at a checkpoint's offset elsewhere in plaintext");
+            }
+            opening += 1;
+        } else if start.plaintext < before.plaintext {
+            return Err("a parcel start before its pallet's checkpoint");
         }
         let past = match (checkpoints.get(pallet), end) {
+            _ if pallet > decodable => true,
             (Some(next), _) => start.plaintext > next.plaintext,
             (None, Some(end)) => start.offset >= end.compressed || start.plaintext > end.plaintext,
             (None, None) => true,
@@ -406,15 +412,20 @@ fn parcel_starts_hold(
         if past {
             return Err("a parcel start past its pallet's end");
         }
-        if start.crc.is_none() {
-            return Err("a parcel start carries no CRC-32");
+        match (start.crc, listed) {
+            (None, false) => return Err("a parcel start carries no CRC-32"),
+            (Some(_), true) => return Err("a seek table's parcel carrying a CRC-32"),
+            _ => {}
         }
+    }
+    if opening != decodable {
+        return Err("a decodable pallet with no parcel start at its checkpoint");
     }
     Ok(())
 }
 
 /// What a seek table's index holds that no other does: every checkpoint a
-/// seek table's, each spanning an entry and carrying no CRC-32, and an end.
+/// seek table's, each spanning an entry, and an end.
 fn check_seekable(checkpoints: &[Checkpoint], complete: bool) -> Result<()> {
     let invalid = |reason| Err(Error::InvalidIndex { reason });
     if !complete {
@@ -424,9 +435,6 @@ fn check_seekable(checkpoints: &[Checkpoint], complete: bool) -> Result<()> {
         match c.start {
             Start::Seekable { entries: 0, .. } => {
                 return invalid("a pallet of no seek table entry");
-            }
-            Start::Seekable { .. } if c.crc.is_some() => {
-                return invalid("a seek table's pallet carrying a CRC-32");
             }
             Start::Seekable { .. } => {}
             _ => return invalid("a seek table's checkpoint beside one of another kind"),
@@ -475,8 +483,8 @@ impl PalletTask {
         self.start
     }
 
-    /// The parcel starts inside the pallet, in file order: where its parcels
-    /// after the first begin.
+    /// The pallet's parcel starts, in file order: its first at its checkpoint,
+    /// so one for each of its parcels.
     pub fn parcel_starts(&self) -> &[ParcelStart] {
         &self.parcel_starts[self.parcel_starts_in.clone()]
     }

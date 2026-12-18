@@ -21,12 +21,14 @@ use super::super::budget::WindowSpend;
 /// through the methods below; what it persists is the checkpoints whole,
 /// under the `serde` feature.
 ///
-/// **A pallet is a run of parcels**: a place a first pass's budget kept no window
-/// of stays as a parcel start inside its pallet, its offsets and its parcel's
-/// CRC-32, which a pallet decode compares as it passes it.
+/// **A pallet is a run of parcels**, each with its parcel start, its offsets and
+/// its CRC-32, which a pallet decode compares as it passes the parcel's end: a
+/// pallet's first at its checkpoint, and one at each place a first pass's budget
+/// kept no window of.
 ///
-/// **No window is held**: each checkpoint's offsets, bit, kind, window length
-/// and CRC, each parcel start's, and the spacing, member count and end. A pallet
+/// **No window is held**: each checkpoint's offsets, bit, kind and window
+/// length, each parcel start's offsets and CRC-32, and the spacing, member count
+/// and end. A pallet
 /// decode inside a member needs the plaintext before its checkpoint, which is
 /// read through the [`WindowProvider`] riding beside the checkpoints as that
 /// decode begins, so the index stays the size of its offsets. The provider is
@@ -78,10 +80,10 @@ impl GzipIndex {
         self.index.pallet_count()
     }
 
-    /// How many parcels the decodable pallets hold: each pallet one, and one more
-    /// for each parcel start inside it, a place its pass kept no window of.
+    /// How many parcels the decodable pallets hold: one for each parcel start,
+    /// a pallet's first and each place inside it its pass kept no window of.
     pub fn parcel_count(&self) -> usize {
-        self.pallet_count() + self.index.parcel_starts().len()
+        self.index.parcel_starts().len()
     }
 
     /// How many members the file holds, as far as the index reaches: every
@@ -255,16 +257,16 @@ mod persisted {
         pub(in crate::source::compressed::deflate) bit: u64,
         pub(in crate::source::compressed::deflate) window: Option<u16>,
         pub(in crate::source::compressed::deflate) symbol: Option<bool>,
-        pub(in crate::source::compressed::deflate) crc: Option<u32>,
     }
 
-    /// A parcel start: a place inside a pallet no window was kept of, and the
-    /// CRC-32 of the parcel it begins.
+    /// A parcel start: where a parcel begins, at a checkpoint or a place inside
+    /// a pallet no window was kept of, and its CRC-32, none in a pallet of whole
+    /// BGZF members.
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed::deflate) struct ParcelStart {
-        plaintext: u64,
-        bit: u64,
-        crc: u32,
+        pub(in crate::source::compressed::deflate) plaintext: u64,
+        pub(in crate::source::compressed::deflate) bit: u64,
+        pub(in crate::source::compressed::deflate) crc: Option<u32>,
     }
 
     #[derive(Serialize, Deserialize)]
@@ -274,7 +276,7 @@ mod persisted {
     }
 
     impl Parts {
-        /// `index`'s checkpoints from `from` on, the parcel starts inside their
+        /// `index`'s checkpoints from `from` on, the parcel starts of their
         /// pallets, and what it states beside them.
         pub(in crate::source::compressed) fn of(
             GzipIndex { index, spend, .. }: &GzipIndex,
@@ -292,19 +294,18 @@ mod persisted {
                             (Some(window), Some(last))
                         }
                     };
-                    let crc = c.check.map(|check| check.crc);
-                    Point { plaintext: c.plaintext, bit: c.bit, window, symbol, crc }
+                    Point { plaintext: c.plaintext, bit: c.bit, window, symbol }
                 })
                 .collect();
             let after = index.checkpoints().get(from).map_or(u64::MAX, |c| c.bit);
             let parcel_starts = index
                 .parcel_starts()
                 .iter()
-                .filter(|s| s.bit > after)
+                .filter(|s| s.bit >= after)
                 .map(|s| ParcelStart {
                     plaintext: s.plaintext,
                     bit: s.bit,
-                    crc: s.check.expect("an index's parcel start carries its checks").crc,
+                    crc: s.check.map(|check| check.crc),
                 })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
@@ -355,12 +356,7 @@ mod persisted {
                             ));
                         }
                     };
-                    Ok(pgdt_gzip_seek::Checkpoint {
-                        plaintext: p.plaintext,
-                        bit: p.bit,
-                        start,
-                        check: p.crc.map(|crc| pgdt_gzip_seek::Check { crc, adler: None }),
-                    })
+                    Ok(pgdt_gzip_seek::Checkpoint { plaintext: p.plaintext, bit: p.bit, start })
                 })
                 .collect::<Result<_, String>>()?;
             let end = self
@@ -372,7 +368,7 @@ mod persisted {
                 .map(|s| pgdt_gzip_seek::ParcelStart {
                     plaintext: s.plaintext,
                     bit: s.bit,
-                    check: Some(pgdt_gzip_seek::Check { crc: s.crc, adler: None }),
+                    check: s.crc.map(|crc| pgdt_gzip_seek::Check { crc, adler: None }),
                 })
                 .collect();
             let index = pgdt_gzip_seek::Index::from_parts(

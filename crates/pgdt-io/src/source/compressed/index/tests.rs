@@ -14,32 +14,25 @@ fn indexes() -> Vec<CompressionIndex> {
     ]
 }
 
-/// `index` with every other checkpoint inside a frame or member a parcel start
-/// instead, as a pass whose budget kept none of their windows leaves it: pallets
-/// of several parcels.
+/// `index` with every other checkpoint inside a frame or member withdrawn, as a
+/// pass whose budget kept none of their windows leaves it: its parcel starts
+/// unchanged, pallets of several parcels.
 fn in_parcels(index: &CompressionIndex) -> CompressionIndex {
     let odd = |i: usize| i % 2 == 1;
+    fn kept<C: Copy>(checkpoints: &[C], withdrawn: &dyn Fn(usize) -> bool) -> Vec<C> {
+        let each = checkpoints.iter().enumerate();
+        each.filter(|&(n, _)| !withdrawn(n)).map(|(_, c)| *c).collect()
+    }
     match index {
         CompressionIndex::Gzip(layout) => {
             let i = &layout.index;
-            let (mut kept, mut parcel_starts) = (Vec::new(), Vec::new());
-            for (n, c) in i.checkpoints().iter().enumerate() {
-                match c.start {
-                    pgdt_gzip_seek::Start::Member => kept.push(*c),
-                    _ if odd(n) => parcel_starts.push(pgdt_gzip_seek::ParcelStart {
-                        plaintext: c.plaintext,
-                        bit: c.bit,
-                        check: c.check,
-                    }),
-                    _ => kept.push(*c),
-                }
-            }
+            let inside = |n: usize| i.checkpoints()[n].start != pgdt_gzip_seek::Start::Member;
             let (framing, spacing, members) = (i.framing(), i.spacing(), i.member_count());
             let index = pgdt_gzip_seek::Index::from_parts(
                 framing,
                 spacing,
-                kept,
-                parcel_starts,
+                kept(i.checkpoints(), &|n| inside(n) && odd(n)),
+                i.parcel_starts().to_vec(),
                 members,
                 i.end(),
             )
@@ -48,21 +41,13 @@ fn in_parcels(index: &CompressionIndex) -> CompressionIndex {
         }
         CompressionIndex::Lz4(layout) => {
             let i = &layout.index;
-            let (mut kept, mut parcel_starts) = (Vec::new(), Vec::new());
-            for (n, c) in i.checkpoints().iter().enumerate() {
-                match c.start {
-                    pgdt_lz4_seek::Start::Block { .. } if odd(n) => {
-                        let (plaintext, offset, crc) = (c.plaintext, c.offset, c.crc);
-                        parcel_starts.push(pgdt_lz4_seek::ParcelStart { plaintext, offset, crc });
-                    }
-                    _ => kept.push(*c),
-                }
-            }
+            let inside =
+                |n: usize| matches!(i.checkpoints()[n].start, pgdt_lz4_seek::Start::Block { .. });
             let (spacing, frames, largest) = (i.spacing(), i.frame_count(), i.largest_descriptor());
             let index = pgdt_lz4_seek::Index::from_parts(
                 spacing,
-                kept,
-                parcel_starts,
+                kept(i.checkpoints(), &|n| inside(n) && odd(n)),
+                i.parcel_starts().to_vec(),
                 frames,
                 largest,
                 i.end(),
@@ -72,21 +57,13 @@ fn in_parcels(index: &CompressionIndex) -> CompressionIndex {
         }
         CompressionIndex::Zstd(layout) => {
             let i = &layout.index;
-            let (mut kept, mut parcel_starts) = (Vec::new(), Vec::new());
-            for (n, c) in i.checkpoints().iter().enumerate() {
-                match c.start {
-                    pgdt_zstd_seek::Start::Block { .. } if odd(n) => {
-                        let (plaintext, offset, crc) = (c.plaintext, c.offset, c.crc);
-                        parcel_starts.push(pgdt_zstd_seek::ParcelStart { plaintext, offset, crc });
-                    }
-                    _ => kept.push(*c),
-                }
-            }
+            let inside =
+                |n: usize| matches!(i.checkpoints()[n].start, pgdt_zstd_seek::Start::Block { .. });
             let (spacing, frames, largest) = (i.spacing(), i.frame_count(), i.largest_window());
             let index = pgdt_zstd_seek::Index::from_parts(
                 spacing,
-                kept,
-                parcel_starts,
+                kept(i.checkpoints(), &|n| inside(n) && odd(n)),
+                i.parcel_starts().to_vec(),
                 frames,
                 largest,
                 i.end(),

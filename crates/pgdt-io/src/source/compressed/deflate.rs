@@ -57,7 +57,7 @@ pub(super) fn refuses_index(error: &Error) -> bool {
 /// one checkpoint to the next.
 ///
 /// **The index and its window provider, and what is read off them once**: a [`pgdt_gzip_seek::PalletTask`]
-/// is `Copy` and holds no index, so naming a pallet takes no lock, and a pallet's
+/// holds no index, sharing its parcel starts by count, so naming a pallet takes no lock, and a pallet's
 /// window is read as its decode begins and dropped once the inflater holds it.
 pub(super) struct DeflateCodec {
     layout: GzipIndex,

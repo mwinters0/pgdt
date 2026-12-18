@@ -52,7 +52,8 @@ impl PalletTask {
         let mut engine = forward::begin(&self.start, window, false)?;
         // The window it is charged (`docs/design/decisions.md`, "D287").
         engine.limit_window(self.largest);
-        let parcel = Parcel { plaintext: self.start.plaintext, crc: self.start.crc, next_start: 0 };
+        let first = self.parcel_starts()[0];
+        let parcel = Parcel { plaintext: first.plaintext, crc: first.crc, next_start: 1 };
         let mut read = PalletRead { task: self.clone(), engine, parcel, finished: false };
         read.settle()?;
         Ok(read)

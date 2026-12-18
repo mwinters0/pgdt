@@ -89,10 +89,10 @@ impl CompressionIndex {
         }
     }
 
-    /// How many parcels the pallets hold: a pallet one, and one more for each
-    /// place inside it a first pass kept no window of — so as many as pallets
-    /// where its budget left none out, and an `.xz` file's blocks, each a
-    /// pallet of one parcel (`docs/design/decisions.md`, "D320").
+    /// How many parcels the pallets hold, each with its own start: a pallet one,
+    /// and one more for each place inside it a first pass kept no window of — so
+    /// as many as pallets where its budget left none out, and an `.xz` file's
+    /// blocks, each a pallet of one parcel (`docs/design/decisions.md`, "D320").
     pub fn parcel_count(&self) -> usize {
         match self {
             Self::Xz(table) => table.block_count(),
@@ -262,7 +262,7 @@ impl IndexTail {
     }
 
     /// How many leading checkpoints `one` and `later`, the same index once it
-    /// had grown, state alike, each with the parcel starts inside the pallet it
+    /// had grown, state alike, each with the parcel starts of the pallet it
     /// begins: every one `one` held but its last, whose pallet had not closed.
     /// None of an `.xz` table's, which never grows.
     pub fn shared(one: &CompressionIndex, later: &CompressionIndex) -> usize {
@@ -319,7 +319,8 @@ impl IndexTail {
 }
 
 /// How many leading checkpoints two indexes state alike, each with the parcel
-/// starts inside the pallet it begins, each placed by `at` and `start_at`.
+/// starts of the pallet it begins, its first at it, each placed by `at` and
+/// `start_at`.
 #[cfg(feature = "serde")]
 fn alike<C: PartialEq, S: PartialEq>(
     one: (&[C], &[S]),
@@ -328,7 +329,7 @@ fn alike<C: PartialEq, S: PartialEq>(
     start_at: impl Fn(&S) -> u64,
 ) -> usize {
     let pallet = |checkpoints: &[C], parcel_starts: &[S], i: usize| {
-        let from = parcel_starts.partition_point(|s| start_at(s) <= at(&checkpoints[i]));
+        let from = parcel_starts.partition_point(|s| start_at(s) < at(&checkpoints[i]));
         let to = checkpoints.get(i + 1).map_or(parcel_starts.len(), |next| {
             parcel_starts.partition_point(|s| start_at(s) < at(next))
         });

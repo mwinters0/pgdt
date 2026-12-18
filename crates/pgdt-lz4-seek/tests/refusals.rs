@@ -95,7 +95,7 @@ fn a_pallet_changed_since_its_pass_fails_its_crc() {
 }
 
 /// `file`'s pass at a spacing of 50,000, keeping a checkpoint at its start
-/// and none before plaintext 260,000: its first pallet holds three parcel starts.
+/// and none before plaintext 260,000: its first pallet holds four parcels.
 fn in_parcels(file: &[u8]) -> Pass {
     let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 260_000;
     let begun = Forward::new(NonZeroU64::new(50_000).unwrap());
@@ -113,7 +113,7 @@ fn a_parcel_changed_since_its_pass_fails_its_own_crc() {
     let kept = in_parcels(&file);
     let parcel_starts: Vec<u64> =
         kept.index.pallet(0).unwrap().parcel_starts().iter().map(|s| s.plaintext).collect();
-    assert_eq!(parcel_starts, [65_536, 131_072, 196_608]);
+    assert_eq!(parcel_starts, [0, 65_536, 131_072, 196_608]);
     check_pallets(&file, &kept, 7_000);
     let mut changed = file.clone();
     flip(&mut changed, 140_000, false);
@@ -134,7 +134,7 @@ fn a_parcel_start_the_decode_does_not_meet_is_refused() {
     let kept = in_parcels(&file);
     let index = &kept.index;
     let mut parcel_starts: Vec<ParcelStart> = index.parcel_starts().to_vec();
-    parcel_starts[1].offset += 1;
+    parcel_starts[2].offset += 1;
     let moved = Index::from_parts(
         index.spacing(),
         index.checkpoints().to_vec(),
@@ -188,8 +188,10 @@ fn a_pallet_disagreeing_with_its_index_is_refused() {
     let mut moved: Vec<Checkpoint> = whole.index.checkpoints().to_vec();
     assert!(matches!(moved[2].start, Start::Block { window: 0, .. }));
     moved[2].plaintext += 1;
+    let mut starts: Vec<ParcelStart> = whole.index.parcel_starts().to_vec();
+    starts[2].plaintext += 1;
     let (largest, spacing) = (whole.index.largest_descriptor(), NonZeroU64::new(50_000).unwrap());
-    let index = Index::from_parts(spacing, moved, vec![], 1, largest, whole.index.end()).unwrap();
+    let index = Index::from_parts(spacing, moved, starts, 1, largest, whole.index.end()).unwrap();
     let task = index.pallet(1).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];

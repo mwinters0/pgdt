@@ -227,8 +227,7 @@ pub fn check_resumes_keeping(keep: &dyn Fn(&Checkpoint) -> bool, file: &[u8], pa
     let checkpoints = pass.index.checkpoints();
     for at in 0..checkpoints.len() {
         let snapshot = &pass.snapshots[at];
-        let mut open = checkpoints[..=at].to_vec();
-        open[at].crc = None;
+        let open = checkpoints[..=at].to_vec();
         assert_eq!(snapshot.checkpoints(), &open[..], "the index answered at checkpoint {at}");
         let closed: Vec<_> = pass
             .index

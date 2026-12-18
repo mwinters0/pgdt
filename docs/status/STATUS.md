@@ -92,7 +92,7 @@ A checkpoint's spacing set apart from the parcel a reader holds decoded
 55.4 is the first to rework the path every compressed read takes, and 55.7 waits on the maintainer.
 
 - [x] **55.1** The index holds a pallet's parcels: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying parcels and pallets. A pallet still decoded whole, each parcel's check compared inside it ([notes](roadmap-P55.1-unit-blocks-notes.md))
-- [ ] **55.1.1** Every parcel its own start: a checkpoint its window and no check, each parcel's offsets and CRC-32 in one list, a pallet's first included, so a withdrawal drops a checkpoint alone; its persisted form
+- [x] **55.1.1** Every parcel its own start: a checkpoint its window and no check, each parcel's offsets and CRC-32 in one list, a pallet's first included, so a withdrawal drops a checkpoint alone; its persisted form ([notes](roadmap-P55.1.1-parcel-starts-notes.md))
 - [ ] **55.2** zstd's two lengths: a parcel's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed
 - [ ] **55.3** A pallet's decode stops at a parcel's end and goes on, in each leaf crate, held there against the pallet decoded whole
 - [ ] **55.4** The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share

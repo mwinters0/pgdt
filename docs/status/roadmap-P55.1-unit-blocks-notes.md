@@ -7,22 +7,22 @@ format is 133.
 
 - **A parcel start is each leaf crate's `ParcelStart`**: a plaintext offset, a compressed one (gzip's a bit) and the
   CRC-32 of the parcel it begins, gzip's as a `Check`. `Index::parcel_starts()` lists them in file order,
-  `PalletTask::parcel_starts()` a pallet's own, and `Index::from_parts` takes them after the checkpoints. A checkpoint's own
-  CRC-32 is its pallet's first parcel's.
+  `PalletTask::parcel_starts()` a pallet's own, and `Index::from_parts` takes them after the checkpoints. Every parcel has
+  one, a pallet's first included ([55.1.1's notes](roadmap-P55.1.1-parcel-starts-notes.md)).
 - **`PalletTask` is no longer `Copy`**: it carries the index's parcel starts as a shared slice, a clone a count, and
   `PalletRead::task` answers a reference.
 - **`Forward::withdraw` keeps the place as a parcel start** in every pass, gzip's parallel one included (`Placement`),
   and folds no CRC-32 back into the pallet before: each pass already cut its check at every place it placed, kept or not,
   so a parcel's check is the run since the last place. lz4's and zstd's engines have no `uncut`.
-- **An unfinished index holds no parcel start of its open pallet**, and its last checkpoint no CRC-32, so
+- **An unfinished index holds no parcel start of its open pallet**, so
   `Forward::index` after a withdrawal is the index before it, and a resume over it places those parcel starts again.
 - **gzip's resume combines its member's prefix over parcels**, a parcel start's check among them
   (`Index::member_prefix`), so a pass resumed inside a member with parcel starts before it still compares the member's
   trailer.
 - **The persisted parts carry the parcel starts**, each with its CRC-32, after the checkpoints; a tail (`IndexTail::of`)
-  holds the parcel starts past its first checkpoint, and `IndexTail::shared` counts a checkpoint alike only with the
+  holds the parcel starts from its first checkpoint's on, and `IndexTail::shared` counts a checkpoint alike only with the
   parcel starts of the pallet it begins.
-- **`CompressionIndex::parcel_count`** is pallets plus parcel starts; `CompressionShape` carries `pallets` and `parcels`,
+- **`CompressionIndex::parcel_count`** is its parcel starts; `CompressionShape` carries `pallets` and `parcels`,
   `info --json` both, and `info --detail`'s line names the parcels only where they differ from the pallets.
 
 ## How a pallet's decode meets a parcel start
@@ -36,6 +36,6 @@ format is 133.
 
 ## What is unread
 
-- **Only a binding share makes a parcel start**, and the default leaves no place out of the fixtures (D319):
+- **Only a binding share makes a pallet of several parcels**, and the default leaves no place out of the fixtures (D319):
   `a_cache_keeps_the_checkpoint_budget_it_was_begun_under` is the one end-to-end case, at `none`, where every place of
   each codec's file is a parcel start and `info` says one pallet of three parcels.

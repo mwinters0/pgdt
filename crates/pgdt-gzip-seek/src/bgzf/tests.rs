@@ -35,7 +35,10 @@ fn a_walk_indexes_by_headers_alone_and_every_pallet_decodes() {
     assert_eq!(index.size(), Size::Exact(plaintext.len() as u64));
     assert_eq!(index.end().unwrap().compressed, file.len() as u64);
     let checkpoints = index.checkpoints();
-    assert!(checkpoints.iter().all(|c| c.start == Start::Member && c.check.is_none()));
+    assert!(checkpoints.iter().all(|c| c.start == Start::Member));
+    let starts = index.parcel_starts();
+    assert_eq!(starts.len(), checkpoints.len(), "a pallet of whole members is one parcel");
+    assert!(starts.iter().all(|s| s.check.is_none()), "its trailers check it");
     // Every member is counted, not only those beginning a pallet: the walk at a
     // spacing of one byte places a checkpoint at each.
     assert_eq!(index.member_count(), walk_exactly(&file, 1).unwrap().checkpoints().len() as u64);

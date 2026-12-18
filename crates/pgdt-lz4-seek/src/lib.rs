@@ -23,8 +23,9 @@
 //! **Every check there is, is compared.** The forward pass compares every check
 //! the writer left — a header's, each block's, each frame's stated content
 //! size, and its content checksum where it read the frame from its header — and
-//! records each parcel's own CRC-32 as it goes, a parcel being a pallet or, where
-//! a checkpoint was withdrawn, the part of one up to its [`ParcelStart`]; a
+//! records each parcel's own CRC-32 on its [`ParcelStart`] as it goes, a parcel
+//! being a pallet or, where a checkpoint was withdrawn, the part of one from one
+//! parcel start to the next; a
 //! pallet decode compares each parcel's CRC-32 as it ends, and the writer's
 //! checks it reads whole, before it reports itself finished; and a pallet that
 //! ends anywhere but where its index says is refused. A frame naming a

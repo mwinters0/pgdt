@@ -30,12 +30,14 @@ fn the_default_budget_declines_a_pallet_of_the_spacing() {
 
 /// **The checkpoints are held at a stated cost per entry** — what is left of
 /// `KD26` for gzip, an index the size of its offsets: a checkpoint is its
-/// plaintext offset, its bit, its kind with its window's length and its pallet's
-/// checks, and a change to `pgdt_gzip_seek` growing it fails here rather than silently
-/// moving the account.
+/// plaintext offset, its bit and its kind with its window's length, a parcel
+/// start its plaintext offset, its bit and its parcel's checks, and a change to
+/// `pgdt_gzip_seek` growing either fails here rather than silently moving the
+/// account.
 #[test]
 fn a_checkpoint_is_held_at_a_stated_cost() {
-    assert_eq!(std::mem::size_of::<pgdt_gzip_seek::Checkpoint>(), 32);
+    assert_eq!(std::mem::size_of::<pgdt_gzip_seek::Checkpoint>(), 24);
+    assert_eq!(std::mem::size_of::<pgdt_gzip_seek::ParcelStart>(), 32);
 }
 
 /// A source over a buffer that lends every byte it holds, as a fetched
@@ -353,13 +355,7 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_gzip_seek_would
     let spacing = NonZeroU64::new(SPACING).unwrap();
     let damaged = checkpoints::Parts {
         spacing,
-        checkpoints: vec![checkpoints::Point {
-            plaintext: 1,
-            bit: 0,
-            window: None,
-            symbol: None,
-            crc: None,
-        }],
+        checkpoints: vec![checkpoints::Point { plaintext: 1, bit: 0, window: None, symbol: None }],
         parcel_starts: Vec::new(),
         members: 1,
         end: Some(checkpoints::End { plaintext: 10, compressed: 20 }),
@@ -372,7 +368,6 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_gzip_seek_would
             plaintext: 1,
             bit: 0,
             start: pgdt_gzip_seek::Start::Member,
-            check: None,
         }],
         Vec::new(),
         1,

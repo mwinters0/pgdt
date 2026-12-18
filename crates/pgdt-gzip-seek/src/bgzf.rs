@@ -29,7 +29,7 @@ use std::num::NonZeroU64;
 
 use crate::error::{Error, Result};
 use crate::framing::Framing;
-use crate::index::{Checkpoint, End, Index};
+use crate::index::{Checkpoint, End, Index, ParcelStart};
 use crate::member::GZIP_MAGIC;
 
 /// The bytes a BGZF member's header occupies, its `BC` subfield included:
@@ -159,11 +159,17 @@ impl Walk {
             }
             if self.pos == self.size {
                 let end = End { plaintext: self.plaintext, compressed: self.size };
+                let checkpoints = std::mem::take(&mut self.checkpoints);
+                // A pallet of whole members, which their trailers check.
+                let parcel_starts = checkpoints
+                    .iter()
+                    .map(|c| ParcelStart { plaintext: c.plaintext, bit: c.bit, check: None })
+                    .collect();
                 return Ok(WalkStep::Done(Index::built(
                     Framing::Gzip,
                     self.spacing,
-                    std::mem::take(&mut self.checkpoints),
-                    Vec::new(),
+                    checkpoints,
+                    parcel_starts,
                     self.members,
                     Some(end),
                 )));
