@@ -1,7 +1,7 @@
 # P55.6 — The figures: notes
 
-What the next round inherits. The instrument has landed and no figure has been read; no decision and no cache format
-moved.
+What the next round inherits. The instrument has landed and been repaired once; `cache-written` has been read and not
+folded in, the other two sittings not; no decision and no cache format moved.
 
 ## What is there to build on
 
@@ -27,19 +27,32 @@ moved.
 
 ## The readings that remain
 
-Three sittings, each from the commit carrying this instrument, none from a tree with it uncommitted
-([`../design/measurements.md`](../design/measurements.md), "A figure may be published outside the sweep"):
+**`cache-written` is taken, at `bbe8cb92`, and waits to be folded in**: `runs/measure-20261218T202406/tables.md`, exit 0,
+replacing its section whole. The repair below touches no path it declares, so it stays fresh. Its prose is re-read
+against the rows, not carried: the section has 5% double the default's plaintext, a pallet decoded whole, and this
+sitting's 5% row reads well under double. A read inside a pallet now stops at its parcel's end (55.3), which the
+fold-in accounts for, row by row against where each of the eight rows lies, before the prose says so.
+
+**`zstd-resident`'s first sitting failed before its first reading**, at `binding_placement`: the placing parse's
+`pgdt info` wrote into a temp directory the container never mounted, named only by a redirection, which
+`contained.mounts` does not read (`runs/p55.6-sittings-20261218-2025/1-zstd-resident.log`). `cache_written`'s two
+container lines now mount `out` by name, `test_the_placing_parse_is_the_traced_one_untraced` holding both to it with
+a real directory; by hand, the placing parse of `control_zst` at 2% left out 99 places, 30 pallets of 129 parcels.
+
+So two sittings remain, from the commit carrying the repair, none from a tree with it uncommitted
+([`../design/measurements.md`](../design/measurements.md), "A figure may be published outside the sweep"; any harness
+edit is under `session-drift`'s declared paths, so it makes a sitting dirty):
 
 ```sh
 cd scripts && uv run measure.py --figure zstd-resident
-cd scripts && uv run measure.py --figure cache-written
 cd scripts && uv run measure.py --alone --baseline 807b824b --figure gzip-first-pass,frame-first-pass,parallel-scan-throughput
 cd scripts && uv run measure.py --separation ../runs/measure-<that sitting>
 ```
 
 `807b824b` is 55.1's parent, the phase's code parent by P54's precedent
 ([`roadmap-P54-cache-written-once-notes.md`](roadmap-P54-cache-written-once-notes.md), "What is unread"). The third
-sitting is unpublishable and is read with `--separation`; the first two are published and folded in.
+sitting is unpublishable and is read with `--separation`; `zstd-resident` and `cache-written` are published and folded
+in.
 
 ## What is unread
 

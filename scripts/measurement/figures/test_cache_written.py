@@ -111,6 +111,17 @@ class Trace(unittest.TestCase):
             f"/b/pgdt info --cache {cw.CACHE} --json --detail >/o/{cw.INFO_FILE}",
         )
         self.assertNotIn("strace", placed[-1])
+        # `out` is named only by a redirection, which no mount reads off the
+        # script: each line mounts it by name, as a real `out` shows.
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(
+            contained, "argv", lambda *a, **k: real(*a, **{**k, "image": "pgdt-release:test"})
+        ):
+            out = Path(tmp).resolve()
+            for argv in (
+                cw.trace_argv(cfg, Path("/b/pgdt"), Path("/d/split.zst"), out, "5%"),
+                cw.placement_argv(cfg, Path("/b/pgdt"), Path("/d/split.zst"), out, "5%"),
+            ):
+                self.assertIn(f"{out}:{out}", argv)
         # A dry run's stand-in leaves places out, as a binding share does.
         got = cw.placement(config.Config(dry_run=True), Path("/b/pgdt"), Path("/d/split.zst"), "5%")
         self.assertEqual(set(got), set(cw.PLACES))

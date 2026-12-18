@@ -203,7 +203,8 @@ def trace_argv(cfg: Config, binary: Path, dump: Path, out: Path, share: str | No
     in `out` one trace file a thread, the cache's size (`SIZE_FILE`) and what
     `pgdt info` says of it (`INFO_FILE`). **Files and not
     the container's stdout**, which `nerdctl` cuts short where it is long.
-    The stderr is the container's, so a failure says why."""
+    The stderr is the container's, so a failure says why. `out` is mounted by
+    name: a redirection's target is no word `contained.mounts` reads."""
     calls = ",".join((*WRITES, *ASKS, *CUTS, *COPIES))
     script = (
         f"set -e; strace -ff -y -s 0 -e trace={calls} -o {shlex.quote(str(out))}/t "
@@ -211,7 +212,7 @@ def trace_argv(cfg: Config, binary: Path, dump: Path, out: Path, share: str | No
         f"stat -c %s {CACHE} >{shlex.quote(str(out))}/{SIZE_FILE}; "
         + _info(binary, out)
     )
-    return contained.argv(["bash", "-c", script], cfg.memory, container=cfg.container_argv())
+    return contained.argv(["bash", "-c", script], cfg.memory, container=cfg.container_argv(), mount=(out,))
 
 
 def placement_argv(cfg: Config, binary: Path, dump: Path, out: Path, share: str | None) -> list[str]:
@@ -220,7 +221,7 @@ def placement_argv(cfg: Config, binary: Path, dump: Path, out: Path, share: str 
     and a share make, which they alone decide (`docs/design/decisions.md`,
     "D319"), and not the writes."""
     script = f"set -e; {_parse(binary, dump, share)} >/dev/null; " + _info(binary, out)
-    return contained.argv(["bash", "-c", script], cfg.memory, container=cfg.container_argv())
+    return contained.argv(["bash", "-c", script], cfg.memory, container=cfg.container_argv(), mount=(out,))
 
 
 def placement(cfg: Config, binary: Path, dump: Path, share: str | None) -> dict[str, str]:
