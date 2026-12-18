@@ -330,9 +330,11 @@ for _name, _codec, _suffix, _mib in (
     )
 
 #: How many whole pallets of a `long` frame `zstd-resident`'s `long` input holds
-#: at least: its widest cell's readers and `POOL_DEPTH` − 1, so every parcel
-#: the pool is billed is held, which `zstd_resident.long_pallets_problem`
-#: asserts of the generated file.
+#: at least: the resumed pass's `ZRSS_STOPPED` builders each place a
+#: checkpoint, or more where one is stopped late, and its timed run places
+#: windows of its own past them. Every parcel its widest cell's pool is billed
+#: is held many times over, which `zstd_resident.long_parcels_problem` asserts
+#: of the generated file.
 ZSTD_LONG_PALLETS = 6
 
 #: A `long` frame's pallets, `pgdt_zstd_seek::WINDOWS_A_PALLET` of its 128 MiB
@@ -342,7 +344,7 @@ ZSTD_LONG_PALLET_MIB = 12 * 128
 #: `zstd-resident`'s `long` plaintext: `control`'s rows at `ZSTD_LONG_PALLETS`
 #: pallets and a sixth of one past them, so a generator a little short of its
 #: length still holds every whole pallet. **Not scaled**: its length is the
-#: pallet count the figure's widest cell needs, whatever the register's size,
+#: pallet count the resumed pass needs, whatever the register's size,
 #: and its nominal that length, which a dry run's count reads.
 ZSTD_LONG_MIB = ZSTD_LONG_PALLETS * ZSTD_LONG_PALLET_MIB + ZSTD_LONG_PALLET_MIB // 6
 
@@ -388,7 +390,7 @@ COLD_TRAILING_MIB = 64
 #: settles that table at the file's end, its first pass completing inside the
 #: settle, so its replay reads through the complete index and never behind a
 #: frontier (`runs/p18.7.6-probe/`). **Nor a table behind `control_long`**:
-#: the parcel cells' input answers to their pallet count (`long_pallets_problem`)
+#: the parcel cells' input answers to its own counts (`long_parcels_problem`)
 #: and this one to a crossing behind an open frontier, so one file would be
 #: regenerated for either leg's needs, and its six crossings repeat the one
 #: event this reads. A table with rows behind it is every dump's shape; one

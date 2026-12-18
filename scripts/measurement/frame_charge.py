@@ -81,10 +81,11 @@ def zstd_pass_bytes(window: int) -> int:
     return 2 * decode + FRAME_SKIP_SCRATCH
 
 
-def zstd_spacing(window: int) -> int:
-    """The plaintext a pass over frames declaring `window` places a checkpoint
+def zstd_pallet_spacing(window: int) -> int:
+    """The plaintext a pass over frames declaring `window` owes a checkpoint
     at least every: D113's spacing, or `ZSTD_WINDOWS_A_PALLET` windows where
-    that is wider (`pgdt_zstd_seek::spacing`)."""
+    that is wider (`pgdt_zstd_seek::spacing`'s `checkpoint`). Its parcels are
+    at D113's spacing whatever the window (its `parcel`)."""
     return max(gzip_charge.LIBRARY_GZIP_SPACING, ZSTD_WINDOWS_A_PALLET * window)
 
 
@@ -163,11 +164,14 @@ def lz4_header_block_max(header: bytes) -> int:
 class FrameTerms:
     """What a file of one frame shape is charged, read off the header its
     generator holds it to (`generate_frame_input.HEADERS`): its first pass a
-    worker, a pallet decode, and the spacing its pallets are at least."""
+    worker, a pallet decode, the spacing its parcels are at least, what a
+    reader's slot holds, and the spacing its pallets are at least where the
+    share keeps every checkpoint, where a decode may begin."""
 
     pass_bytes: int
     pallet_decode: int
-    spacing: int
+    parcel: int
+    pallet: int
 
 
 def frame_terms(frame: str) -> FrameTerms:
@@ -180,12 +184,16 @@ def frame_terms(frame: str) -> FrameTerms:
     if frame.startswith("zstd"):
         window = zstd_header_window(header)
         return FrameTerms(
-            zstd_pass_bytes(window), zstd_pallet_decode_bytes(window), zstd_spacing(window)
+            zstd_pass_bytes(window),
+            zstd_pallet_decode_bytes(window),
+            gzip_charge.LIBRARY_GZIP_SPACING,
+            zstd_pallet_spacing(window),
         )
     if frame.startswith("lz4"):
         return FrameTerms(
             lz4_pass_bytes(),
             lz4_pallet_decode_bytes(lz4_header_block_max(header)),
+            gzip_charge.LIBRARY_GZIP_SPACING,
             gzip_charge.LIBRARY_GZIP_SPACING,
         )
     raise ValueError(f"no frame named {frame!r}")
@@ -243,7 +251,7 @@ def solved_parcel(budget: int, jobs: int, decode: int) -> float:
     readers of a decode charged `decode`: the bill's one term no constant
     states, a parcel's plaintext being where its start landed.
 
-    **Read off the run rather than predicted**, since a checkpoint lands at
+    **Read off the run rather than predicted**, since a parcel start lands at
     the first block boundary past each multiple of the spacing and a held RLE
     table can carry it further (`pgdt_zstd_seek`'s `forward.rs`), so no
     arithmetic over the frame's constants states the largest parcel. What holds
@@ -257,8 +265,8 @@ def solved_parcel(budget: int, jobs: int, decode: int) -> float:
 
 
 #: How far past its spacing a parcel may run before `parcel_problem` reads its
-#: solution as a drifted mirror rather than a checkpoint's landing: sixteen
-#: of zstd's largest blocks, the boundary and held RLE tables a checkpoint
+#: solution as a drifted mirror rather than a parcel start's landing: sixteen
+#: of zstd's largest blocks, the boundary and held RLE tables a parcel start
 #: waits for, and four of the lz4 CLI's 4 MiB blocks in lz4's place.
 PARCEL_PAST_SPACING = {"zstd": 16 * ZSTD_BLOCK_SIZE_MAX, "lz4": 4 * (4 << 20)}
 

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 #: reported beside the verdict (`REPORTED_MARGIN_PERCENT`);
 #: `parallel-peak-rss`'s legs in `PARALLEL_MEMORY`, `gzip-resident`'s in
 #: `GZPASS_MEMORY`, each the library's own `budget + PARALLEL_HEADROOM`, and
-#: `zstd-resident`'s in that and its `long` cells' `ZRSS_LONG_MEMORY`; and a
+#: `zstd-resident`'s in that; and a
 #: kill anywhere else, which raises
 #: (`Session.time_run`). Each is read on this
 #: build too, at the same commit in the same sitting, so the two legs differ by

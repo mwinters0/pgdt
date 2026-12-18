@@ -1329,7 +1329,8 @@ FIGURES: list[declaration.Figure] = [
     ),
     # zstd's and lz4's resident against its charge: each file's first pass at
     # one worker, and its parcel path, a strict parse over its builder's cache,
-    # at each count its file is read at. `depends` is `gzip-resident`'s with
+    # at each count its file is read at, the zstd one's at a share that binds
+    # too. `depends` is `gzip-resident`'s with
     # zstd's and lz4's read path in gzip's place, plus `backfill-reread`'s
     # strict check, which the parcel cells' reads are.
     declaration.Figure(
@@ -1363,7 +1364,6 @@ FIGURES: list[declaration.Figure] = [
         # Each file alone on tmpfs: the `long` frame is most of the budget.
         warm_groups=(*((name,) for name, _ in shapes.ZRSS_FILES), ("control_zst_long_tail",)),
         memory=shapes.GZPASS_MEMORY,
-        leg_memory=(shapes.ZRSS_LONG_MEMORY,),
     ),
     # A finished cache's size over a dump in each codec whose cache holds
     # windows, the bytes a parse writes to make it, and over the zstd one the

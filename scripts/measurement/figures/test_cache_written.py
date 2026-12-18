@@ -95,6 +95,27 @@ class Trace(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "finished no cache"):
             cw.parse_trace("+++ exited with 0 +++\n", 0)
 
+    def test_the_placing_parse_is_the_traced_one_untraced(self):
+        cfg = config.Config()
+        real = contained.argv
+        with unittest.mock.patch.object(
+            contained, "argv", lambda *a, **k: real(*a, **{**k, "image": "pgdt-release:test"})
+        ):
+            traced = cw.trace_argv(cfg, Path("/b/pgdt"), Path("/d/split.zst"), Path("/o"), "5%")
+            placed = cw.placement_argv(cfg, Path("/b/pgdt"), Path("/d/split.zst"), Path("/o"), "5%")
+        self.assertEqual(placed[:-1], traced[:-1])
+        parse = shapes.cache_parse("5%").removeprefix("/pgdt ").replace("/dump.sql", "/d/split.zst")
+        self.assertEqual(
+            placed[-1],
+            f"set -e; /b/pgdt {parse} >/dev/null; "
+            f"/b/pgdt info --cache {cw.CACHE} --json --detail >/o/{cw.INFO_FILE}",
+        )
+        self.assertNotIn("strace", placed[-1])
+        # A dry run's stand-in leaves places out, as a binding share does.
+        got = cw.placement(config.Config(dry_run=True), Path("/b/pgdt"), Path("/d/split.zst"), "5%")
+        self.assertEqual(set(got), set(cw.PLACES))
+        self.assertLess(int(got["pallets"]), int(got["parcels"]))
+
     def test_the_traced_parse_is_the_query_s_builder_in_the_register_s_container(self):
         cfg = config.Config()
         real = contained.argv
@@ -175,10 +196,12 @@ class CacheWritten(unittest.TestCase):
 
     def test_a_cache_s_places_are_read_off_its_index(self):
         def doc(spend):
-            return json.dumps({"compression": {"pallets": 5}, "compression_index": {"Zstd": {"spend": spend}}})
+            return json.dumps(
+                {"compression": {"pallets": 5, "parcels": 7}, "compression_index": {"Zstd": {"spend": spend}}}
+            )
 
         got = cw.parse_info(doc({"budget": 1500, "stored": 900, "passed_over": 2}))
-        self.assertEqual(got, cw.Placed(budget=1500, units=5, stored=900, passed_over=2))
+        self.assertEqual(got, cw.Placed(budget=1500, pallets=5, parcels=7, stored=900, passed_over=2))
         with self.assertRaisesRegex(RuntimeError, "no first pass"):
             cw.parse_info(doc(None))
 
@@ -188,13 +211,14 @@ class CacheWritten(unittest.TestCase):
         pruned = {"rows_returned": "8", "groups": "10", "skipped_groups": "2"}
         reported = {query.key(cw.FIGURE): pruned for query in cw.QUERIES.values()}
         reported[cw.QUERY.key(cw.FIGURE)] = report or pruned
-        names = [name for name, _ in inputs.SPLIT_INPUTS]
-        for name in names + [f"{cw.SHARED}@{share}" for share in cw.QUERIES if share]:
+        names = [(name, None) for name, _ in inputs.SPLIT_INPUTS]
+        for name, share in names + [(f"{cw.SHARED}@{share}", share) for share in cw.QUERIES if share]:
             for n in range(cw.TRACES):
                 reported[f"{cw.FIGURE}/writes/{name}/{n}"] = {
-                    "budget": "1000" if name.endswith("10%") else "500" if name.endswith("5%") else "1500",
-                    "units": "65" if name.endswith("@5%") else "129",
-                    "passed_over": "64" if name.endswith("@5%") else str(passed_over),
+                    "budget": "1500" if share is None else str(int(share.removesuffix("%")) * 100),
+                    "pallets": "65" if share == "5%" else "129",
+                    "parcels": "129",
+                    "passed_over": "64" if share == "5%" else str(passed_over),
                     "size": str(100 << 20),
                     "windows": str(90 << 20),
                     "kept": str(100 << 20),
@@ -222,9 +246,12 @@ class CacheWritten(unittest.TestCase):
             # five; 400 written over 100.
             self.assertIn("| 100.0 MiB | 10.0% | 90.0 MiB | 6 (5–6) |", row)
             self.assertIn("| 400.0 MiB (350.0 MiB–400.0 MiB) | **4.0×** |", row)
-        self.assertIn("| 15%, the default | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 0 | **0.700 s**", body)
-        self.assertIn("| 10% | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 0 |", body)
-        self.assertIn("| 5% | 100.0 MiB | 90.0 MiB | 9.00% | 65 | 64 |", body)
+        self.assertIn("| 15%, the default | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 | **0.700 s**", body)
+        self.assertIn("| 10% | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 |", body)
+        self.assertIn("| 8% | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 |", body)
+        self.assertIn("| 5% | 100.0 MiB | 90.0 MiB | 9.00% | 65 | 129 | 64 |", body)
+        self.assertIn("| 2% | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 |", body)
+        self.assertIn("| Budget | Finished cache | Its windows | Of the dump | Pallets | Parcels |", body)
         self.assertIn("skipping 2 of 10 row groups", body)
 
     def test_a_query_that_returned_other_rows_or_pruned_nothing_is_refused(self):
@@ -241,7 +268,7 @@ class CacheWritten(unittest.TestCase):
 
     def test_traces_placing_different_checkpoints_are_refused(self):
         raw = self._raw()
-        raw["reported"][f"{cw.FIGURE}/writes/{cw.SHARED}@5%/1"]["units"] = "66"
+        raw["reported"][f"{cw.FIGURE}/writes/{cw.SHARED}@5%/1"]["pallets"] = "66"
         with self.assertRaisesRegex(RuntimeError, "different checkpoints"):
             self._render(raw)
 

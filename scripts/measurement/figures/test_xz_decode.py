@@ -167,8 +167,7 @@ class XzDecodeScaling(unittest.TestCase):
         "gzip-first-pass",
         # That budget, `gzip-first-pass`'s shape over a zstd or lz4 frame.
         "frame-first-pass",
-        # That budget over a zstd or lz4 file, and the `long` frame's parcel
-        # cells' own containers (`ZRSS_LONG_MEMORY`).
+        # That budget over a zstd or lz4 file.
         "zstd-resident",
         # Four workers each holding a long line and its copies, which no
         # allowance charges (`LONG_LINE_MEMORY`).

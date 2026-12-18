@@ -230,17 +230,25 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
     opened no serial pass, a resumed pass resuming at no checkpoint or the
     frame's start, and a parcel cell whose run resolved another count,
     opened a pass, checked no block or billed a charge its file's counts
-    solve to different parcels for; and a cold query whose settle or replay
+    solve to different parcels for, or at a binding share other than the
+    default's at its count; and a cold query whose settle or replay
     billed other than the mirror's; and a cold query or resumed pass whose
     introspection run began a decode behind its frontier holding the one it
     left, or crossed fewer pallet ends than its leg names. A resumed pass
     resumes at the first checkpoint past the start and crosses its one of two
-    decodes begun; a parcel cell bills the mirror's charge over a parcel at its
-    file's spacing, one block checked; the cold query crosses the two pallet
+    decodes begun; a parcel cell, at either share, bills the mirror's charge
+    over a parcel at its file's parcel spacing, one block checked; the cold query crosses the two pallet
     ends of `control` at the register's default size of the four decodes it
     begins (`runs/p18.12-probe/`), none holding another."""
     if not spec.command.startswith(
-        (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED, shapes.ZRSS_COLD, shapes.ZRSS_PARCEL, shapes.ZRSS_LONG)
+        (
+            shapes.ZRSS_PASS,
+            shapes.ZRSS_RESUMED,
+            shapes.ZRSS_COLD,
+            shapes.ZRSS_PARCEL,
+            shapes.ZRSS_SHARE,
+            shapes.ZRSS_LONG,
+        )
     ):
         return NOTHING
     args = inputs.INPUTS[spec.input].args
@@ -281,7 +289,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
             ),
         )
     jobs = int(spec.command.rpartition("-")[2])
-    billed = frame_charge.frame_parcel_charge(terms.spacing, terms.pallet_decode, jobs)
+    billed = frame_charge.frame_parcel_charge(terms.parcel, terms.pallet_decode, jobs)
     return StandIn(
         {"cli_resolved_jobs": str(jobs), "cli_resolved_budget": str(billed), "checked_blocks": "1"}
     )

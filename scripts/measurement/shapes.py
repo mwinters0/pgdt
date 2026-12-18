@@ -232,10 +232,10 @@ GZRSS_FAMILY = "parse-gzrss-jobs-"
 #: wrapper: `ZRSS_PASS`, a frame's first pass at one worker, what a frame's
 #: `parse` is with no cache; `ZRSS_PARCEL`, `<family><jobs>`, a strict parse
 #: over the cache an untimed metadata-level parse wrote ahead of it, the parcel path
-#: (`backfill-reread`'s shape), at `ZRSS_PARCEL_JOBS` under `GZPASS_BUDGET`;
-#: and `ZRSS_LONG`, the same at `ZRSS_LONG_JOBS` under `ZRSS_LONG_BUDGET`, a
-#: `long` frame's pallets being 1.5 GiB. Each its own prefix, the last two
-#: exempted from `SWEEP_JOBS` as `GZRSS_FAMILY` is.
+#: (`backfill-reread`'s shape), at `ZRSS_PARCEL_JOBS`; `ZRSS_SHARE`, the same
+#: over a cache placed within `ZRSS_BINDING_SHARE`; and `ZRSS_LONG`, the same
+#: at `ZRSS_LONG_JOBS`; each under `GZPASS_BUDGET`. Each its own prefix, the
+#: last three exempted from `SWEEP_JOBS` as `GZRSS_FAMILY` is.
 ZRSS_PASS = "parse-zrss-pass"
 
 #: `zstd-resident`'s resumed pass: `ZRSS_PASS` timed over the cache
@@ -263,10 +263,17 @@ ZRSS_STOPPED = 2
 #: every row fits its chunk, so no line is billed past it ("D160").
 ZRSS_COLD = "query-zrss-cold"
 
-# M404: "block" here is the parcel path, kept until `zstd-resident`'s next sitting renames it.
-ZRSS_PARCEL = "parse-zrss-block-"
+ZRSS_PARCEL = "parse-zrss-parcel-"
+
+ZRSS_SHARE = "parse-zrss-share-"
 
 ZRSS_LONG = "parse-zrss-long-"
+
+#: The checkpoint budget `ZRSS_SHARE`'s cache is placed within: one a default
+#: zstd frame's windows are well past (`cache-written`), so its pallets run
+#: several parcels each, which `zstd_resident.binding_problem` holds the
+#: sitting's own placement to.
+ZRSS_BINDING_SHARE = "5%"
 
 #: The `long-line-resident` figure's command family, `<family><pass>-<jobs>`:
 #: one pass over a cluster of long lines under the peak-resident wrapper, at a
@@ -922,12 +929,15 @@ REPEAT_QUERY = "query-repeat"
 
 #: It over a cache placed within each share of the dump's bytes the figure reads,
 #: by shape: the default's; the next round share under it,
-#: which a default zstd dump's windows fit with little room; and one they are well past, whose
-#: pallets are wider.
+#: which a default zstd dump's windows fit with little room; one just short of
+#: them, leaving out a few; one they are well past, whose pallets are wider;
+#: and one leaving out most, whose pallets are wider still.
 REPEAT_SHARES: dict[str, str | None] = {
     REPEAT_QUERY: None,
     f"{REPEAT_QUERY}-10": "10%",
+    f"{REPEAT_QUERY}-8": "8%",
     f"{REPEAT_QUERY}-5": "5%",
+    f"{REPEAT_QUERY}-2": "2%",
 }
 
 #: The ids it asks for. **Far apart, and off the round thousands a pallet's
@@ -1802,24 +1812,30 @@ def _script(command: str) -> str:
             f"--table public.perf {j} --memory {memory_model.stated_allowance(GZPASS_BUDGET)} "
             f"{projection_flags(1)} >/dev/null"
         )
-    if command.startswith((ZRSS_PARCEL, ZRSS_LONG)):
+    if command.startswith((ZRSS_PARCEL, ZRSS_SHARE, ZRSS_LONG)):
         # `zstd-resident`'s parcel path: the strict parse over its builder's
         # cache at the leg's count, the builder at the apparatus's, both under
-        # the family's allowance. A complete index opens the file indexed, so
-        # the strict parse re-reads every block through the parcel cache.
-        family, counts, budget = (
-            (ZRSS_PARCEL, ZRSS_PARCEL_JOBS, GZPASS_BUDGET)
-            if command.startswith(ZRSS_PARCEL)
-            else (ZRSS_LONG, ZRSS_LONG_JOBS, ZRSS_LONG_BUDGET)
+        # the figure's allowance, and the share's family within its budget. A
+        # complete index opens the file indexed, so the strict parse re-reads
+        # every parcel through the parcel cache.
+        family, counts = next(
+            (family, counts)
+            for family, counts in (
+                (ZRSS_PARCEL, ZRSS_PARCEL_JOBS),
+                (ZRSS_SHARE, ZRSS_PARCEL_JOBS),
+                (ZRSS_LONG, ZRSS_LONG_JOBS),
+            )
+            if command.startswith(family)
         )
         jobs = command.removeprefix(family)
         if not jobs.isdigit() or int(jobs) not in counts:
             raise ValueError(f"{command!r} names a job count the figure does not carry")
-        memory = f"--memory {memory_model.stated_allowance(budget)}"
+        memory = f"--memory {memory_model.stated_allowance(GZPASS_BUDGET)}"
+        share = f" --checkpoint-budget {ZRSS_BINDING_SHARE}" if family == ZRSS_SHARE else ""
         return (
-            builder(f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} {memory} {ns}")
+            builder(f"/pgdt parse --source /dump.sql --cache /tmp/x.pgdt {j} {memory} {ns}{share}")
             + f"time {parsing.PEAK_RSS} /pgdt parse --source /dump.sql --cache /tmp/x.pgdt "
-            f"--jobs {jobs} {memory} {ns} {STRICT_FLAG} >/dev/null"
+            f"--jobs {jobs} {memory} {ns} {STRICT_FLAG}{share} >/dev/null"
         )
     if command.startswith(LONG_RSS_FAMILY):
         # `long-line-resident`: one pass at one count under the wrapper, every
@@ -2028,6 +2044,7 @@ def command_shapes() -> tuple[str, ...]:
         ZRSS_RESUMED,
         ZRSS_COLD,
         *(f"{ZRSS_PARCEL}{n}" for n in ZRSS_PARCEL_JOBS),
+        *(f"{ZRSS_SHARE}{n}" for n in ZRSS_PARCEL_JOBS),
         *(f"{ZRSS_LONG}{n}" for n in ZRSS_LONG_JOBS),
         *(f"{LONG_RSS_FAMILY}{name}-{n}" for name, _ in LONG_LINE_PASSES for n in LONG_LINE_JOBS),
         *(f"{LONG_FACTOR_FAMILY}{name}" for name in LONG_LINE_PLANNED),
@@ -2296,14 +2313,15 @@ def pinned_count_problems() -> list[str]:
     its own figure's axis; it is exempt for the same reason, by prefix, and so
     are `gzip-first-pass`'s, `gzip-resident`'s, `zstd-resident`'s parcel
     paths' and `long-line-resident`'s families (`GZPASS_FAMILY`,
-    `GZRSS_FAMILY`, `ZRSS_PARCEL`, `ZRSS_LONG`, `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
+    `GZRSS_FAMILY`, `ZRSS_PARCEL`, `ZRSS_SHARE`, `ZRSS_LONG`, `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
     count is the figure's own constant (`RESERVE_JOBS`), and its flagless one,
     which states nothing and is held to that by `flagless_flag_problems`.
     """
     bad = []
     for command in command_shapes():
         if command in (*_NO_WORKERS, *_UNSTATED_JOBS) or command.startswith(
-            ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, ZRSS_PARCEL, ZRSS_LONG, LONG_RSS_FAMILY, RESERVE_FAMILY,
+            ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, ZRSS_PARCEL, ZRSS_SHARE, ZRSS_LONG, LONG_RSS_FAMILY,
+             RESERVE_FAMILY,
              RESERVE_STEP_FAMILY, *_NO_FLAGS, *JOBS_AXIS)
         ):
             continue
@@ -2358,30 +2376,22 @@ GZIP_RSS_LEGS: tuple[tuple[str, str, str], ...] = (
 #: pool's bend, as `GZIP_RSS_JOBS` reads a BGZF file's. The lz4 file's at the
 #: same counts: its secant from 4 to 24 holds twenty readers' charges, each a
 #: 4 MiB block's stored bytes and plaintext, well past a peak's resolution.
+#: The default-level frame's again within `ZRSS_BINDING_SHARE`, so each count
+#: has a leg at either share.
 ZRSS_PARCEL_JOBS: tuple[int, ...] = (1, 4, 24)
 
-#: Its counts over a `long` frame: one and three readers, the widest charge's
-#: secant. **Three is the most a `long` pallet affords** under the register's
-#: ceiling once the margin lowers a stated count, so a sitting whose
-#: `--jobs 3` resolves lower is refused rather than read.
+#: Its counts over a `long` frame: one and three readers, a secant over what a
+#: reader holds, both under the pool's depth. A reader is charged three of
+#: the frame's windows beside its parcel, so the margin under `GZPASS_BUDGET`
+#: holds a few, and a sitting whose `--jobs 3` resolves lower is refused
+#: rather than read (`zstd_resident.long_allowance_problem`).
 ZRSS_LONG_JOBS: tuple[int, ...] = (1, 3)
-
-#: The read-buffer budget the `long` cells state (`stated_allowance`): one
-#: whose margin ceiling holds three readers of a 1.5 GiB pallet, the pool's three
-#: pallets and the margin's unpooled bound, with the cap route's room besides,
-#: which `zstd_resident.long_allowance_problem` holds the mirror to.
-ZRSS_LONG_BUDGET = 14 << 30
-
-#: The `long` cells' container: their allowance and a little more, under
-#: `contained.MAX_FRACTION` of the machine (`memory_preflight`), where
-#: `PARALLEL_HEADROOM` past the budget would not be.
-ZRSS_LONG_MEMORY = "15g"
 
 #: `zstd-resident`'s files, in its tables' order: the registered input and
 #: what the table calls it. A default-level zstd frame and the lz4 CLI's are
 #: each read by their first pass and by their parcel path at
-#: `ZRSS_PARCEL_JOBS`; the `long` frame by its first pass and at
-#: `ZRSS_LONG_JOBS`.
+#: `ZRSS_PARCEL_JOBS`, the zstd one within `ZRSS_BINDING_SHARE` too; the `long`
+#: frame by its first pass and at `ZRSS_LONG_JOBS`.
 ZRSS_FILES: tuple[tuple[str, str], ...] = (
     ("control_zst", "zstd, level 3"),
     ("control_zst_long", "zstd, level 3 `long`"),

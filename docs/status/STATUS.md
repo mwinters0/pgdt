@@ -98,7 +98,7 @@ A checkpoint's spacing set apart from the parcel a reader holds decoded
 - [x] **55.4** The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share ([notes](roadmap-P55.4-local-parcels-notes.md))
 - [x] **55.5** The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged ([notes](roadmap-P55.5-fetched-parcels-notes.md))
 - [x] **55.5.1** The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk (`KD251`) ([notes](roadmap-P55.5.1-piecewise-parcels-notes.md))
-- [ ] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent
+- [ ] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent. The instrument has landed; the three sittings remain, their commands in the notes ([notes](roadmap-P55.6-figures-notes.md))
 - [ ] **55.7** The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual
 - [ ] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's
 
@@ -131,4 +131,15 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **55.6's legs, chosen before their sittings** ([notes](roadmap-P55.6-figures-notes.md)). The call: `zstd-resident`'s
+  share that binds is 5%, over `control_zst` at the default leg's counts, 1, 4 and 24, each held to the default's bill
+  byte for byte; `cache-written` adds 8% and 2% to 15%, 10% and 5%; the `long` cells run under the figure's
+  `GZPASS_BUDGET` and container, their own 14 GiB allowance and 15g container having been sized for 1.5 GiB slots. Why:
+  5% is a share the record already reads as binding on a default zstd dump (`cache-written`'s split file), and a trial
+  over `control_zst` left out 54 of its 129 places (`runs/p55.6-probe/out.txt`), so the leg reads pallets of two
+  parcels; 8% sits just under the 8.6% of the split dump its windows take and 2% leaves most out, bracketing 55.7's
+  choice; a `long` reader is charged three windows and a 24 MiB parcel, three of which that budget's margin holds. Reconsidering changes the legs
+  before the sittings are spent: a binding leg at 10%, the target default, binds nothing on these files and would need
+  a file whose windows are past it.
 

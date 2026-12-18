@@ -94,9 +94,10 @@ class Placed:
 
     #: The share of the dump they were placed within, in hundredths of a percent.
     budget: int
-    #: How many pallets it holds. M404: the field, and the key `PLACES` records it by, say
-    #: "units", kept until `cache-written`'s next sitting renames them with its `Units` column.
-    units: int
+    #: How many pallets it holds, a checkpoint each.
+    pallets: int
+    #: How many parcels they hold, a parcel start each.
+    parcels: int
     #: The bytes their windows take, as the index counts them.
     stored: int
     #: How many the spacing owed and the budget left out.
@@ -111,7 +112,10 @@ def parse_info(text: str) -> Placed:
     spend = index["spend"]
     if spend is None:
         raise RuntimeError("the cache's places were placed by no first pass")
-    return Placed(spend["budget"], doc["compression"]["pallets"], spend["stored"], spend["passed_over"])
+    compression = doc["compression"]
+    return Placed(
+        spend["budget"], compression["pallets"], compression["parcels"], spend["stored"], spend["passed_over"]
+    )
 
 
 @dataclass(frozen=True)
@@ -180,23 +184,63 @@ def parse_trace(text: str, size: int) -> CacheWrites:
     return CacheWrites(size, max(cuts) - HEADER_LEN, kept, beside, saves)
 
 
+def _parse(binary: Path, dump: Path, share: str | None) -> str:
+    """The query's builder (`shapes.cache_parse`) within `share` over `dump`
+    by `binary`."""
+    return shapes.cache_parse(share).replace("/pgdt ", f"{shlex.quote(str(binary))} ", 1).replace(
+        "--source /dump.sql", f"--source {shlex.quote(str(dump))}", 1
+    )
+
+
+def _info(binary: Path, out: Path) -> str:
+    """What `pgdt info` says of the cache, into `out`'s `INFO_FILE`."""
+    return f"{shlex.quote(str(binary))} info --cache {CACHE} --json --detail >{shlex.quote(str(out))}/{INFO_FILE}"
+
+
 def trace_argv(cfg: Config, binary: Path, dump: Path, out: Path, share: str | None = None) -> list[str]:
-    """The traced parse: the query's builder (`shapes.cache_parse`) within
+    """The traced parse: the query's builder (`_parse`) within
     `share` over `dump` by `binary`, in a container of the register's, leaving
     in `out` one trace file a thread, the cache's size (`SIZE_FILE`) and what
     `pgdt info` says of it (`INFO_FILE`). **Files and not
     the container's stdout**, which `nerdctl` cuts short where it is long.
     The stderr is the container's, so a failure says why."""
-    parse = shapes.cache_parse(share).replace("/pgdt ", f"{shlex.quote(str(binary))} ", 1).replace(
-        "--source /dump.sql", f"--source {shlex.quote(str(dump))}", 1
-    )
     calls = ",".join((*WRITES, *ASKS, *CUTS, *COPIES))
     script = (
-        f"set -e; strace -ff -y -s 0 -e trace={calls} -o {shlex.quote(str(out))}/t {parse} >/dev/null; "
+        f"set -e; strace -ff -y -s 0 -e trace={calls} -o {shlex.quote(str(out))}/t "
+        f"{_parse(binary, dump, share)} >/dev/null; "
         f"stat -c %s {CACHE} >{shlex.quote(str(out))}/{SIZE_FILE}; "
-        f"{shlex.quote(str(binary))} info --cache {CACHE} --json --detail >{shlex.quote(str(out))}/{INFO_FILE}"
+        + _info(binary, out)
     )
     return contained.argv(["bash", "-c", script], cfg.memory, container=cfg.container_argv())
+
+
+def placement_argv(cfg: Config, binary: Path, dump: Path, out: Path, share: str | None) -> list[str]:
+    """`trace_argv`'s parse untraced, leaving in `out` what `pgdt info` says
+    of its cache (`INFO_FILE`) alone: where a figure reads the places a file
+    and a share make, which they alone decide (`docs/design/decisions.md`,
+    "D319"), and not the writes."""
+    script = f"set -e; {_parse(binary, dump, share)} >/dev/null; " + _info(binary, out)
+    return contained.argv(["bash", "-c", script], cfg.memory, container=cfg.container_argv())
+
+
+def placement(cfg: Config, binary: Path, dump: Path, share: str | None) -> dict[str, str]:
+    """The places one untraced parse of `dump` within `share` made, by
+    `PLACES`, as `Session.recorded` keeps them; a dry run's stand-in leaves
+    out one place in two."""
+    if cfg.dry_run:
+        return {"budget": "500", "pallets": "65", "parcels": "129", "passed_over": "64"}
+    with tempfile.TemporaryDirectory(dir=cfg.warm_dir) as tmp:
+        out = Path(tmp)
+        proc = subprocess.run(
+            placement_argv(cfg, binary, dump, out, share),
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"the parse placing {dump}'s checkpoints failed:\n{proc.stderr[-2000:]}")
+        placed = parse_info((out / INFO_FILE).read_text())
+    return {name: str(getattr(placed, name)) for name in PLACES}
 
 
 def trace_writes(
@@ -213,7 +257,8 @@ def trace_writes(
             "beside": "50000000",
             "saves": "6",
             "budget": "1500",
-            "units": "129",
+            "pallets": "129",
+            "parcels": "129",
             "passed_over": "0",
         }
     with tempfile.TemporaryDirectory(dir=cfg.warm_dir) as tmp:
@@ -233,17 +278,18 @@ def trace_writes(
         raise RuntimeError(f"the index counts {placed.stored} bytes of windows and the cache holds {got.windows}")
     log(
         f"  {dump.name}, {share or 'the default budget'}: a {got.size}-byte cache, {got.windows} of it "
-        f"windows, {got.beside} beside it by {got.saves} saves; {placed.units} pallets, "
+        f"windows, {got.beside} beside it by {got.saves} saves; {placed.pallets} pallets of "
+        f"{placed.parcels} parcels, "
         f"{placed.passed_over} places passed over"
     )
     return {
         **{name: str(getattr(got, name)) for name in ("size", "windows", "kept", "beside", "saves")},
-        **{name: str(getattr(placed, name)) for name in ("budget", "units", "passed_over")},
+        **{name: str(getattr(placed, name)) for name in PLACES},
     }
 
 
 #: What `Session.recorded` keeps of the places, beside the writes.
-PLACES = ("budget", "units", "passed_over")
+PLACES = ("budget", "pallets", "parcels", "passed_over")
 
 
 def writes(session: Session, name: str, share: str | None = None) -> tuple[list[CacheWrites], Placed]:
@@ -364,14 +410,23 @@ def run_cache_written(session: Session) -> str:
                 formatting._fmt_bytes(size),
                 formatting._fmt_bytes(placed.stored),
                 f"{placed.stored / dump:.2%}",
-                str(placed.units),
+                str(placed.pallets),
+                str(placed.parcels),
                 str(placed.passed_over),
                 formatting.fmt_median_spread(session.get(FIGURE, query)),
             ]
         )
-    # M404: the rendered `Units` column is the pallets, kept until `cache-written`'s next sitting.
     shares = formatting.md_table(
-        ["Budget", "Finished cache", "Its windows", "Of the dump", "Units", "Places left out", "Repeat query"],
+        [
+            "Budget",
+            "Finished cache",
+            "Its windows",
+            "Of the dump",
+            "Pallets",
+            "Parcels",
+            "Places left out",
+            "Repeat query",
+        ],
         shared,
     )
     report = reports[None]
