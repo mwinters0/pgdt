@@ -91,9 +91,16 @@ fn the_codecs_pallets_are_the_indexs_pallets() {
     let widest = (0..codec.pallet_count())
         .map(|i| codec.compressed(i).map(|c| c.end - c.start).unwrap())
         .max();
-    assert_eq!(widest, Some(codec.widest_compressed()));
+    assert_eq!(codec.parcels().count(), codec.pallet_count(), "a pallet a parcel");
+    // A parcel's extent reaches back over what a decode stopped before its
+    // start may still read, a pallet's first parcel's too.
+    let lagged = (0..codec.pallet_count())
+        .map(|i| codec.compressed(i).map(|c| c.end - c.start.saturating_sub(STOP_LAG)).unwrap())
+        .max();
+    assert_eq!(lagged, Some(codec.parcels().widest_compressed()));
+    assert!(widest < lagged);
     let largest = pallets.iter().map(|u| u.end - u.start).max();
-    assert_eq!(largest, Some(codec.largest_pallet()));
+    assert_eq!(largest, Some(codec.index().largest_pallet()));
     assert!(codec.pulling_footprint() > codec.lending_footprint(), "the input chunk");
 
     // Every pallet decoded whole, pulled from the file and fed from bytes lent.

@@ -65,7 +65,7 @@ fn the_codecs_pallets_are_the_indexs_pallets() {
     assert_eq!(codec.pallets_in(pallets[1].start - 1..pallets[2].start + 1), 0..3);
     assert!(codec.pallets_in(codec.plaintext_size()..codec.plaintext_size() + 1).is_empty());
     let largest = pallets.iter().map(|u| u.end - u.start).max();
-    assert_eq!(largest, Some(codec.largest_pallet()));
+    assert_eq!(largest, Some(codec.index().largest_pallet()));
     assert!(codec.pulling_footprint() > codec.lending_footprint(), "the input chunk");
 
     let lent = Lent(std::fs::read(compressed.path()).unwrap());

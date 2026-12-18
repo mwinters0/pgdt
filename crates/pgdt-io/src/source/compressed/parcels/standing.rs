@@ -17,7 +17,10 @@ use super::super::{Codec, PalletRead, Positioned};
 /// `n`, whichever reader left it there. So a reader whose tail read landed in
 /// its successor's pallet leaves the successor its decoder, and an async read,
 /// which keeps nothing of its own between calls, finds the one its last read
-/// left. *Rejected:* a decoder held by each reader's `BlockingRead`, which an
+/// left. **Both arms hold one**: the local arm decodes through it on its
+/// read's thread ([`Standing::decode`]); the fetched arm takes and stands its
+/// decoders around the fetches between parcels
+/// (`docs/design/decisions.md`, "D323"). *Rejected:* a decoder held by each reader's `BlockingRead`, which an
 /// async read does not have and a neighbour could not reach.
 ///
 /// **Charged as the decode a reader is charged** (`DecodeBudget::readers`
@@ -58,40 +61,55 @@ impl Standing {
         out: &mut [u8],
         readers: usize,
     ) -> Result<()> {
-        let mut read = match self.take(pallet, nth) {
+        let mut read = match self.take(pallet, nth, readers) {
             Some(read) => read,
-            None => {
-                // Room first, so a decoder begun beside every reader's
-                // standing one stays inside the count.
-                self.trim(readers.saturating_sub(1));
-                #[cfg(test)]
-                self.begun.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                codec.begin(pallet, source)?
-            }
+            None => codec.begin(pallet, source)?,
         };
         read.read_parcel(source, nth, out)?;
-        if !read.is_finished() {
-            self.stand(pallet, read, readers);
-        }
+        self.stand(pallet, read, readers);
         Ok(())
     }
 
     /// The decoder standing furthest into `pallet` at or before parcel `nth`,
-    /// taken from the list.
-    fn take(&self, pallet: usize, nth: usize) -> Option<Box<dyn PalletRead>> {
-        let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
-        let at = decoders
-            .iter()
-            .enumerate()
-            .filter(|(_, stand)| stand.pallet == pallet && stand.read.parcel() <= nth)
-            .max_by_key(|(_, stand)| stand.read.parcel())
-            .map(|(at, _)| at)?;
-        Some(decoders.remove(at).read)
+    /// taken from the list; or `None`, the caller to begin one at the
+    /// pallet's start, room made for it first, so a decoder begun beside every
+    /// reader's standing one stays inside the count of `readers`.
+    pub(in crate::source::compressed) fn take(
+        &self,
+        pallet: usize,
+        nth: usize,
+        readers: usize,
+    ) -> Option<Box<dyn PalletRead>> {
+        let taken = {
+            let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
+            decoders
+                .iter()
+                .enumerate()
+                .filter(|(_, stand)| stand.pallet == pallet && stand.read.parcel() <= nth)
+                .max_by_key(|(_, stand)| stand.read.parcel())
+                .map(|(at, _)| at)
+                .map(|at| decoders.remove(at).read)
+        };
+        if taken.is_none() {
+            self.trim(readers.saturating_sub(1));
+            #[cfg(test)]
+            self.begun.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        taken
     }
 
     /// Stand `read` in `pallet` as most-recently-used, dropping the
-    /// least-recently-used past `readers`.
-    fn stand(&self, pallet: usize, read: Box<dyn PalletRead>, readers: usize) {
+    /// least-recently-used past `readers`; or drop it, where it has finished
+    /// its pallet.
+    pub(in crate::source::compressed) fn stand(
+        &self,
+        pallet: usize,
+        read: Box<dyn PalletRead>,
+        readers: usize,
+    ) {
+        if read.is_finished() {
+            return;
+        }
         let dropped = {
             let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
             decoders.push(Stand { pallet, read });

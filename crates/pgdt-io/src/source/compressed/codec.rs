@@ -40,6 +40,14 @@ pub(crate) trait Positioned: Send + Sync {
     fn slice_at(&self, _offset: u64, _len: usize) -> Option<&[u8]> {
         None
     }
+    /// Where the bytes this source holds end, past which a decode is fed
+    /// nothing: a fetched window's end, `None` for a file, which holds itself
+    /// to its end. A decode reading one parcel's window stops at that
+    /// parcel's end without being handed the rest of its pallet
+    /// (`docs/design/decisions.md`, "D323").
+    fn held_end(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// A local compressed dump: the file, read positionally and never seeked, and
@@ -123,9 +131,8 @@ impl Positioned for DumpFile {
 /// order, and the parcels they hold ([`Parcels`]).
 ///
 /// **What the arms need and nothing else** — each pallet's plaintext and
-/// compressed ranges, the largest pallet, its parcels, what a decoder holds, a
-/// pallet decoded whole out of a positioned source, and a forward-only handle
-/// over one — so
+/// compressed ranges, its parcels, what a decoder holds, a pallet decoded whole
+/// out of a positioned source, and a forward-only handle over one — so
 /// the local arm and the fetched arm are each written once, and a codec is an
 /// implementation of this rather than a third and fourth source
 /// (`docs/design/decisions.md`, "D15").
@@ -152,15 +159,9 @@ pub(crate) trait Codec: Send + Sync {
     /// Pallet `pallet`'s whole compressed extent — what a fetch must hold for a
     /// decode of it to reach its check — `None` past the last.
     fn compressed(&self, pallet: usize) -> Option<Range<u64>>;
-    /// The largest pallet's plaintext length: what a reader must hold to decode
-    /// any pallet whole, zero for a file with none.
-    fn largest_pallet(&self) -> u64;
-    /// The file's parcels: what the local arm decodes into a slot, a pallet's
-    /// one at a time (`docs/design/decisions.md`, "D322").
+    /// The file's parcels: what either arm decodes into a slot, a pallet's one
+    /// at a time (`docs/design/decisions.md`, "D322", "D323").
     fn parcels(&self) -> &Parcels;
-    /// The largest pallet's compressed extent: the widest window a fetch of one
-    /// makes.
-    fn widest_compressed(&self) -> u64;
     /// What one decode retains besides its output over a source that lends
     /// nothing, so that the decoder builds its own input buffer.
     fn pulling_footprint(&self) -> u64;
@@ -176,10 +177,15 @@ pub(crate) trait Codec: Send + Sync {
 
 /// A forward-only decode of one pallet, handed the source on every call rather
 /// than holding it, which is what lets the fetched arm keep its window beside
-/// the handle and the local arm its file in the source.
+/// the handle, or hand it a parcel's window a call, and the local arm its file
+/// in the source.
 pub(crate) trait PalletRead: Send {
     /// The plaintext offset the next byte read comes from.
     fn position(&self) -> u64;
+    /// The compressed offset of the next byte the decode takes, where its
+    /// codec says: what a fetch for the parcel it stands at begins at. `None`
+    /// for `.xz`, whose block is one parcel, read out of its whole window.
+    fn compressed_position(&self) -> Option<u64>;
     /// Whether the pallet has been read to its end.
     fn is_finished(&self) -> bool;
     /// Which of the pallet's parcels the decode is in, counted from its
@@ -188,10 +194,14 @@ pub(crate) trait PalletRead: Send {
     fn parcel(&self) -> usize;
     /// Decode parcel `nth` of the pallet into `out`, exactly its plaintext
     /// long, the parcels between here and it decoded, checked and discarded,
-    /// returning once parcel `nth` is checked: what the local arm's slot is
+    /// returning once parcel `nth` is checked: what either arm's slot is
     /// filled by (`docs/design/decisions.md`, "D321", "D322"). A decode
     /// already past that parcel is the short read.
     fn read_parcel(&mut self, source: &dyn Positioned, nth: usize, out: &mut [u8]) -> Result<()>;
+    /// Decode the parcel the decode is in to its end, checked and discarded:
+    /// how the fetched arm passes the parcels before the one it wants, a
+    /// window each.
+    fn skip_parcel(&mut self, source: &dyn Positioned) -> Result<()>;
     /// Decode forward to plaintext offset `to`, discarding what lies before it.
     fn advance_to(&mut self, source: &dyn Positioned, to: u64) -> Result<()>;
     /// What the decoder produced into `out`, as soon as it produced any, zero
@@ -230,12 +240,8 @@ pub(super) fn read_parcel(
     nth: usize,
     out: &mut [u8],
 ) -> Result<()> {
-    let mut passing = [0u8; PASSING_CHUNK];
     while read.parcel() < nth {
-        if read.finished() {
-            return Err(short_read());
-        }
-        read.step(source, &mut passing)?;
+        skip_parcel(read, source)?;
     }
     if read.parcel() != nth || read.finished() {
         return Err(short_read());
@@ -250,10 +256,48 @@ pub(super) fn read_parcel(
     Ok(())
 }
 
+/// [`PalletRead::skip_parcel`] for a decode that stops at each parcel's end:
+/// decoder calls into a buffer on the stack until the parcel it is in is
+/// checked and left.
+pub(super) fn skip_parcel(read: &mut impl Steps, source: &dyn Positioned) -> Result<()> {
+    if read.finished() {
+        return Err(short_read());
+    }
+    let (nth, mut passing) = (read.parcel(), [0u8; PASSING_CHUNK]);
+    while read.parcel() == nth && !read.finished() {
+        read.step(source, &mut passing)?;
+    }
+    Ok(())
+}
+
+/// Where a parcel starts, as [`Parcels`] reads it off an index: its plaintext
+/// offset, the first compressed byte a decode standing at its start may still
+/// take, and where the parcel before it ends in the compressed file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ParcelMark {
+    pub(super) plaintext: u64,
+    /// lz4's and zstd's offset, where a decode rests (D321), a pallet's first
+    /// its compressed start; the byte holding a gzip start's bit, less what a
+    /// decode stopped by its plaintext may still have to read before it
+    /// ([`deflate`](super::deflate)'s `STOP_LAG`).
+    pub(super) opens: u64,
+    /// The byte past the last one the parcel before it takes: lz4's and
+    /// zstd's offset, a gzip start's bit rounded up.
+    pub(super) closes: u64,
+}
+
+impl ParcelMark {
+    /// A mark where a decode rests exactly, as lz4's and zstd's and every
+    /// pallet's first do.
+    pub(super) fn at(plaintext: u64, offset: u64) -> Self {
+        Self { plaintext, opens: offset, closes: offset }
+    }
+}
+
 /// A file's parcels, numbered in file order across its pallets: each one's
-/// plaintext, the pallet holding it, and the largest — read off a complete
-/// index once, as the codec is built, an `.xz` file's blocks each a pallet of
-/// one parcel.
+/// plaintext and compressed extent, the pallet holding it, the largest and the
+/// widest — read off a complete index once, as the codec is built, an `.xz`
+/// file's blocks each a pallet of one parcel.
 ///
 /// **A table beside the index rather than a walk of it per read**: a parcel's
 /// pallet is found by its number, which a plaintext offset cannot give where
@@ -264,27 +308,38 @@ pub(super) fn read_parcel(
 pub(crate) struct Parcels {
     /// Each parcel's plaintext start, in file order, then the last one's end.
     bounds: Vec<u64>,
+    /// Each parcel's compressed extent: from its mark's `opens` to the next
+    /// mark's `closes` in its pallet, or the pallet's compressed end.
+    compressed: Vec<Range<u64>>,
     /// Each pallet's first parcel, then how many parcels there are.
     firsts: Vec<usize>,
     largest: u64,
+    widest: u64,
 }
 
 impl Parcels {
-    /// The parcels of `pallets`, each its plaintext range and its parcels'
-    /// plaintext starts, its own first among them.
-    pub(super) fn of<S>(pallets: impl Iterator<Item = (Range<u64>, S)>) -> Self
+    /// The parcels of `pallets`, each its plaintext range, its compressed end
+    /// and its parcels' marks, its own first among them.
+    pub(super) fn of<S>(pallets: impl Iterator<Item = (Range<u64>, u64, S)>) -> Self
     where
-        S: IntoIterator<Item = u64>,
+        S: IntoIterator<Item = ParcelMark>,
     {
-        let (mut bounds, mut firsts, mut end) = (Vec::new(), vec![0], 0);
-        for (pallet, starts) in pallets {
-            bounds.extend(starts);
+        let (mut bounds, mut compressed, mut firsts, mut end) =
+            (Vec::new(), Vec::new(), vec![0], 0);
+        for (pallet, compressed_end, marks) in pallets {
+            let marks: Vec<ParcelMark> = marks.into_iter().collect();
+            for (i, mark) in marks.iter().enumerate() {
+                bounds.push(mark.plaintext);
+                let to = marks.get(i + 1).map_or(compressed_end, |next| next.closes);
+                compressed.push(mark.opens..to.max(mark.opens));
+            }
             firsts.push(bounds.len());
             end = pallet.end;
         }
         bounds.push(end);
         let largest = bounds.windows(2).map(|w| w[1].saturating_sub(w[0])).max().unwrap_or(0);
-        Self { bounds, firsts, largest }
+        let widest = compressed.iter().map(|c| c.end - c.start).max().unwrap_or(0);
+        Self { bounds, compressed, firsts, largest, widest }
     }
 
     /// How many parcels the file holds.
@@ -292,15 +347,27 @@ impl Parcels {
         self.bounds.len() - 1
     }
 
-    /// The largest parcel's plaintext length: the slot the local arm decodes
+    /// The largest parcel's plaintext length: the slot either arm decodes
     /// into, zero for a file with none.
     pub(super) fn largest(&self) -> u64 {
         self.largest
     }
 
+    /// The widest parcel's compressed extent: the widest window the fetched
+    /// arm's parcel path fetches.
+    pub(super) fn widest_compressed(&self) -> u64 {
+        self.widest
+    }
+
     /// Parcel `parcel`'s plaintext range, `None` past the last.
     pub(super) fn plaintext(&self, parcel: usize) -> Option<Range<u64>> {
         Some(*self.bounds.get(parcel)?..*self.bounds.get(parcel + 1)?)
+    }
+
+    /// Parcel `parcel`'s compressed extent, `None` past the last: what a
+    /// fetch must hold for a decode standing at its start to check it.
+    pub(super) fn compressed(&self, parcel: usize) -> Option<Range<u64>> {
+        self.compressed.get(parcel).cloned()
     }
 
     /// The parcels whose plaintext overlaps `range`, from the last beginning

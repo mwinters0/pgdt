@@ -393,3 +393,5 @@ async fn a_fetched_source_declines_the_synchronous_read() {
     let (source, _) = fetched_xz(compressed.path()).await;
     assert!(source.blocking_read().is_none());
 }
+
+mod parcels;

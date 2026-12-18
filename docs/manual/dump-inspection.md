@@ -762,8 +762,8 @@ exactly as an interrupted local `parse` does.
 
 **This is correctness, not speed.** A remote read uses one reader by default
 and the same 1 MiB requests a local read uses, both of which were chosen
-against local devices; a compressed one fetches each block's compressed extent
-whole. Nothing here is tuned for a network yet.
+against local devices; a compressed one fetches each block's or parcel's
+compressed extent whole. Nothing here is tuned for a network yet.
 
 ### `--strict-identity`: when a moved file should stop the run
 
@@ -1257,7 +1257,7 @@ came from, the stated allowance included, since the budget is never the number
 you typed:
 
 ```
-warning: this .xz source has 5700 block(s) to seek by, but its largest is 134217728 byte(s) and a memory budget of 255013664 byte(s) leaves no room for one reader of it — so it is read through the streaming decoder and every backward read decodes forward from its block's start; raise the memory budget to 547391264 byte(s) or more to read it a block at a time — the budget in force is 255013664 (discovered: /sys/fs/cgroup/memory.max states a limit of 1073741824 byte(s))
+warning: this .xz source has 5700 block(s) to seek by, but its largest block is 134217728 byte(s) and a memory budget of 255013664 byte(s) leaves no room for one reader of it — so it is read through the streaming decoder and every backward read decodes forward from its block's start; raise the memory budget to 547391264 byte(s) or more to read it a block at a time — the budget in force is 255013664 (discovered: /sys/fs/cgroup/memory.max states a limit of 1073741824 byte(s))
 ```
 
 If you have the memory, `--memory 1610612736` buys back reading it a block at a time:

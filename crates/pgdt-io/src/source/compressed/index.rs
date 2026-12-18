@@ -114,8 +114,8 @@ impl CompressionIndex {
         }
     }
 
-    /// The largest parcel's plaintext length, which is what a local reader
-    /// decodes into a slot, a pallet's parcels one at a time
+    /// The largest parcel's plaintext length, which is what a reader decodes
+    /// into a slot, a pallet's parcels one at a time
     /// (`docs/design/decisions.md`, "D322"): an `.xz` file's largest block,
     /// each a pallet of one parcel; zero for a file with none.
     pub fn largest_parcel(&self) -> u64 {

@@ -139,6 +139,17 @@ input capped by the widest pallet, which a share widens. Reopens: reads behind a
 decoding from its start. Code: `Standing`, `Parcels`. Evidence: `a_files_charge_is_the_same_at_any_share`,
 `a_read_inside_a_pallet_and_a_read_behind_each_answer`.
 
+### D323 A fetched reader fetches a parcel's compressed extent, a decoder standing between its parcels
+The fetched arm's parcel path is the local one's (D322) with a fetch between parcels: a pallet of one decoded whole out
+of its window, a parcel of one of several by a standing decoder, or one begun at the pallet's start, handed one parcel's
+window at a time, from where it stands to the parcel's end, each before it checked and dropped. A decode is fed no
+further than its window. The charge is the widest parcel's extent, gzip's reaching back over what a decode stopped by
+its plaintext may still read. Why: a fetched reader's hold stays put as a share leaves checkpoints out. Rejected: one
+fetch from the pallet's start, a pallet's window; a gzip extent from its start's byte, a decode standing behind it.
+Reopens: a gzip stop placed by its start's bit (D320); the piecewise arm fetching by parcel. Code: `by_standing`,
+`Parcels::compressed`, `STOP_LAG`. Evidence: `a_fetched_files_charge_is_the_same_at_any_share`,
+`a_fetched_read_inside_a_pallet_and_a_read_behind_each_answer`.
+
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not
 take, before the scan downloads it again; the first pass reads it once and coalesces members as the walk does, so a file

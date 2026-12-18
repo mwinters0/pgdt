@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::{Codec, CompressionIndex, DumpFile, PalletRead, Parcels, Positioned, short_read};
+use super::{
+    Codec, CompressionIndex, DumpFile, PalletRead, ParcelMark, Parcels, Positioned, short_read,
+};
 
 mod table;
 
@@ -83,8 +85,8 @@ impl XzCodec {
         let layout = pgdt_xz_seek::Builder::new().layout(table.0, stored_size).map_err(xz_error)?;
         let table = layout.index_shared();
         let parcels = Parcels::of(table.blocks.iter().map(|block| {
-            let range = block.uncompressed_range();
-            (range.clone(), [range.start])
+            let (range, offset) = (block.uncompressed_range(), block.compressed_offset);
+            (range.clone(), offset + block.total_size(), [ParcelMark::at(range.start, offset)])
         }));
         Ok(Self { layout, table, parcels })
     }
@@ -145,14 +147,6 @@ impl Codec for XzCodec {
     /// before the block's check.
     fn compressed(&self, pallet: usize) -> Option<Range<u64>> {
         self.layout.block_task(pallet).map(|task| task.compressed_range())
-    }
-
-    fn largest_pallet(&self) -> u64 {
-        self.table.max_block_uncompressed()
-    }
-
-    fn widest_compressed(&self) -> u64 {
-        self.table.blocks.iter().map(pgdt_xz_seek::BlockEntry::total_size).max().unwrap_or(0)
     }
 
     fn parcels(&self) -> &Parcels {
@@ -221,6 +215,11 @@ impl PalletRead for XzRead {
         self.0.is_finished()
     }
 
+    /// None: a block is one parcel, read out of its whole window.
+    fn compressed_position(&self) -> Option<u64> {
+        None
+    }
+
     /// A block is one parcel, left as its check is compared.
     fn parcel(&self) -> usize {
         usize::from(self.0.is_finished())
@@ -244,6 +243,13 @@ impl PalletRead for XzRead {
             0 => Ok(()),
             _ => Err(short_read()),
         }
+    }
+
+    /// The block to its end, its check compared on the read finding it.
+    fn skip_parcel(&mut self, source: &dyn Positioned) -> Result<()> {
+        let mut skip = [0u8; PIECEWISE_SKIP_CHUNK];
+        while self.0.read(&Bridge(source), &mut skip).map_err(xz_error)? > 0 {}
+        Ok(())
     }
 
     fn advance_to(&mut self, source: &dyn Positioned, to: u64) -> Result<()> {

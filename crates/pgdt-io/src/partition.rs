@@ -109,7 +109,7 @@ pub enum PartitionRead {
     Whole {
         /// The source's own parcel, in bytes — the slot a parcel is decoded
         /// into on the parcel path, `ParcelCache::parcel`: the codec's largest
-        /// parcel, or a fetched source's largest pallet. Never zero: a source
+        /// parcel. Never zero: a source
         /// with no parcel has nothing to state and stays
         /// [`PartitionRead::Chunked`].
         parcel: u64,

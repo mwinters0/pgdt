@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D322 -->
+<!-- decision-watermark: D323 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -58,6 +58,7 @@ are `docs/process.md`, "The decision register".
 - **D320** Every parcel has its own start, its offsets and CRC-32; a checkpoint is a decode's start and its window
 - **D321** A pallet's decode stops at each parcel's end, lz4's and zstd's at the next parcel start's compressed offset
 - **D322** A local reader decodes a pallet a parcel at a time, a decoder standing between its parcels
+- **D323** A fetched reader fetches a parcel's compressed extent, a decoder standing between its parcels
 - **D116** A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 - **D117** A parallel first pass speculates with a decoder of `pgdt-gzip-seek`'s own, and hands out only the engine's plaintext
 - **D118** A checkpoint inside a static block is placed by walking its codes beside the engine

@@ -16,8 +16,8 @@ use std::ops::Range;
 use pgdt_core::{Error, Result};
 
 use super::{
-    CHECKPOINT_SPACING, Codec, CompressionIndex, INPUT_CHUNK, PalletRead, Parcels, Positioned,
-    Steps, read_parcel, short_read,
+    CHECKPOINT_SPACING, Codec, CompressionIndex, INPUT_CHUNK, PalletRead, ParcelMark, Parcels,
+    Positioned, Steps, read_parcel, short_read, skip_parcel,
 };
 
 mod checkpoints;
@@ -43,6 +43,16 @@ const GZIP: &str = "gzip";
 /// on the stack, as the `.xz` adapter's is.
 const SKIP_CHUNK: usize = 4096;
 
+/// How far before the byte holding a parcel start's bit a decode stopped at
+/// that parcel's plaintext may still stand, which a fetch of the parcel begins
+/// at (`docs/design/decisions.md`, "D320", "D323"): the end-of-block code
+/// after the last symbol, at most fifteen bits, the stream's padding to a
+/// byte, and a member's eight-byte trailer, where the parcel start is the next
+/// member's. A decode standing further back still reads, its window fetched
+/// from where it stands; one begun at a pallet's start fetches these bytes
+/// before it and takes none of them.
+const STOP_LAG: u64 = 2 + 8;
+
 /// A `pgdt_gzip_seek` failure as this crate's codec error, naming its container.
 fn gzip_error(cause: pgdt_gzip_seek::Error) -> Error {
     Error::codec(GZIP, cause)
@@ -63,8 +73,6 @@ pub(super) fn refuses_index(error: &Error) -> bool {
 pub(super) struct DeflateCodec {
     layout: GzipIndex,
     compressed_size: u64,
-    largest_pallet: u64,
-    widest_compressed: u64,
     parcels: Parcels,
 }
 
@@ -100,21 +108,22 @@ impl DeflateCodec {
                  provider to read their windows through",
             )));
         }
-        let largest_pallet = layout.largest_pallet();
-        let widest_compressed = (0..pallets)
-            .map(|pallet| {
-                let range = layout.task(pallet).compressed_range();
-                range.end - range.start
-            })
-            .max()
-            .unwrap_or(0);
         let parcels = Parcels::of((0..pallets).map(|pallet| {
             let task = layout.task(pallet);
-            let starts: Vec<u64> =
-                task.parcel_starts().iter().map(|start| start.plaintext).collect();
-            (task.plaintext_range(), starts)
+            // Every mark lagged, a pallet's first too, so a parcel's extent,
+            // and the window it is charged, is one rule at any share.
+            let marks: Vec<ParcelMark> = task
+                .parcel_starts()
+                .iter()
+                .map(|start| ParcelMark {
+                    plaintext: start.plaintext,
+                    opens: (start.bit / 8).saturating_sub(STOP_LAG),
+                    closes: start.bit.div_ceil(8),
+                })
+                .collect();
+            (task.plaintext_range(), task.compressed_range().end, marks)
         }));
-        Ok(Self { layout, compressed_size, largest_pallet, widest_compressed, parcels })
+        Ok(Self { layout, compressed_size, parcels })
     }
 
     /// Pallet `pallet`'s task, or the short read past the last.
@@ -196,14 +205,6 @@ impl Codec for DeflateCodec {
         self.task(pallet).ok().map(|task| task.compressed_range())
     }
 
-    fn largest_pallet(&self) -> u64 {
-        self.largest_pallet
-    }
-
-    fn widest_compressed(&self) -> u64 {
-        self.widest_compressed
-    }
-
     fn parcels(&self) -> &Parcels {
         &self.parcels
     }
@@ -263,7 +264,11 @@ impl DeflateRead {
     /// where the call read framing or a block's end.
     fn step(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
         let at = self.read.compressed_position();
-        let want = self.compressed.end.saturating_sub(at);
+        // No further than the source holds: a parcel's window ends at its
+        // parcel's, where the decode stops (`docs/design/decisions.md`, "D323").
+        let end =
+            source.held_end().map_or(self.compressed.end, |held| held.min(self.compressed.end));
+        let want = end.saturating_sub(at);
         let want = usize::try_from(want).map_err(|_| short_read())?;
         let Self { read, compressed, input, input_at, input_len } = self;
         let fed: &[u8] = if want == 0 {
@@ -332,12 +337,20 @@ impl PalletRead for DeflateRead {
         self.read.is_finished()
     }
 
+    fn compressed_position(&self) -> Option<u64> {
+        Some(self.read.compressed_position())
+    }
+
     fn parcel(&self) -> usize {
         self.read.parcel()
     }
 
     fn read_parcel(&mut self, source: &dyn Positioned, nth: usize, out: &mut [u8]) -> Result<()> {
         read_parcel(self, source, nth, out)
+    }
+
+    fn skip_parcel(&mut self, source: &dyn Positioned) -> Result<()> {
+        skip_parcel(self, source)
     }
 
     fn advance_to(&mut self, source: &dyn Positioned, to: u64) -> Result<()> {

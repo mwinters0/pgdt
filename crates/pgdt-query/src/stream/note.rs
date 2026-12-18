@@ -106,8 +106,9 @@ pub enum PlanNoteKind {
     /// serially whatever `--jobs` says.
     ///
     /// `codec` names the container (`pgdt_io::CompressionIndex::codec`), whose
-    /// words the sentence speaks for `.xz` and gzip (`container_words`); `largest_pallet` is the file's
-    /// largest pallet, `pallet_count` says how much seeking the file would
+    /// words the sentence speaks for `.xz` and gzip (`container_words`); `largest_parcel` is the file's
+    /// largest parcel, the slot a reader decodes into on either arm
+    /// (`pgdt_io::CompressionIndex::largest_parcel`), `pallet_count` says how much seeking the file would
     /// otherwise offer, and `reader_bytes` is what the budget was compared
     /// against — stated by the source rather than derived here
     /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]).
@@ -117,7 +118,7 @@ pub enum PlanNoteKind {
     CompressedParcelPathDeclined {
         codec: &'static str,
         pallet_count: usize,
-        largest_pallet: u64,
+        largest_parcel: u64,
         reader_bytes: u64,
         memory_bytes: u64,
     },
@@ -308,7 +309,7 @@ impl PlanNote {
     pub(super) fn compressed_parcel_path_declined(
         codec: &'static str,
         pallet_count: usize,
-        largest_pallet: u64,
+        largest_parcel: u64,
         reader_bytes: u64,
         memory_bytes: u64,
         allowance_raises: bool,
@@ -317,7 +318,7 @@ impl PlanNote {
             kind: PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
                 pallet_count,
-                largest_pallet,
+                largest_parcel,
                 reader_bytes,
                 memory_bytes,
             },
@@ -500,22 +501,22 @@ impl Finding for PlanNote {
             PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
                 pallet_count,
-                largest_pallet,
+                largest_parcel,
                 reader_bytes,
                 memory_bytes,
             } => {
-                let (source, pallet) = container_words(codec);
+                let (source, pallet, parcel) = container_words(codec);
                 format!(
-                    "this {source} has {pallet_count} {pallet}(s) to seek by, but its largest is \
-                     {largest_pallet} byte(s) and a memory budget of {memory_bytes} \
+                    "this {source} has {pallet_count} {pallet}(s) to seek by, but its largest \
+                     {parcel} is {largest_parcel} byte(s) and a memory budget of {memory_bytes} \
                      byte(s) leaves no room for one reader of it — so it is read through the \
                      streaming decoder and every backward read decodes forward from its {pallet}'s \
                      start; raise the memory budget to {reader_bytes} byte(s) or more to read it \
-                     a {pallet} at a time"
+                     a {parcel} at a time"
                 )
             }
             PlanNoteKind::CompressedFirstPass { codec } => {
-                let (source, _) = container_words(codec);
+                let (source, ..) = container_words(codec);
                 format!(
                     "this {source} has no complete index yet, so it is read with one reader, \
                      through the first pass that places its checkpoints as it goes; once a read \
@@ -599,11 +600,11 @@ impl Finding for PlanNote {
 /// (`pgdt_io::CompressionIndex::codec`), and what it calls the pallet a reader
 /// decodes whole: an `.xz` file's block, the span between two of a gzip
 /// file's checkpoints.
-fn container_words(codec: &str) -> (&'static str, &'static str) {
+fn container_words(codec: &str) -> (&'static str, &'static str, &'static str) {
     match codec {
-        "gzip" => ("gzip source", "pallet"),
-        "xz" => (".xz source", "block"),
-        _ => ("compressed source", "pallet"),
+        "gzip" => ("gzip source", "pallet", "parcel"),
+        "xz" => (".xz source", "block", "block"),
+        _ => ("compressed source", "pallet", "parcel"),
     }
 }
 

@@ -627,4 +627,4 @@ async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
     }
 }
 
-mod parcels;
+pub(in crate::source::compressed) mod parcels;

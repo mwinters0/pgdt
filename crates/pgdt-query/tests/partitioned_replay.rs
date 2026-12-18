@@ -715,10 +715,10 @@ async fn a_budget_declined_parcel_path_announces_the_pallet_to_budget_for() {
             PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
                 pallet_count,
-                largest_pallet,
+                largest_parcel,
                 reader_bytes,
                 memory_bytes,
-            } => Some((*codec, *pallet_count, *largest_pallet, *reader_bytes, *memory_bytes)),
+            } => Some((*codec, *pallet_count, *largest_parcel, *reader_bytes, *memory_bytes)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("{notes:?}"));
@@ -738,7 +738,7 @@ async fn a_budget_declined_parcel_path_announces_the_pallet_to_budget_for() {
         reader > 2 * index.largest_pallet(),
         "the chunk and the decoder are inside it too, not just the two blocks: {reader}"
     );
-    assert_eq!(declined, ("xz", index.pallet_count(), index.largest_pallet(), reader, budget));
+    assert_eq!(declined, ("xz", index.pallet_count(), index.largest_parcel(), reader, budget));
 
     // The rows are unaffected — the fallback is slower on a backward read,
     // never a different answer.
@@ -884,8 +884,8 @@ async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
 
 /// **A gzip decline speaks gzip's words**: a file indexed at a spacing its
 /// blocks end within, so every pallet is seekable, read under a budget below
-/// one pallet, is declined as an `.xz` file is, naming its pallets rather than
-/// blocks.
+/// one pallet, is declined as an `.xz` file is, naming its pallets and parcels
+/// rather than blocks.
 #[tokio::test]
 async fn a_gzip_decline_names_its_pallets() {
     let dir = tempfile::tempdir().unwrap();
@@ -908,7 +908,7 @@ async fn a_gzip_decline_names_its_pallets() {
         .unwrap_or_else(|| panic!("{notes:?}"));
     let message = declined.message();
     assert!(message.starts_with("this gzip source has"), "{message}");
-    assert!(message.ends_with("to read it a pallet at a time"), "{message}");
+    assert!(message.ends_with("to read it a parcel at a time"), "{message}");
     let expected = serial_rows(local(&plain), "public.large", QueryOptions::default()).await;
     assert_eq!(drained(&plan, 8192).await, expected);
 }

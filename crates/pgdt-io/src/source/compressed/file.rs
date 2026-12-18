@@ -612,4 +612,4 @@ impl ByteRangeSource for CompressedFileSource {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

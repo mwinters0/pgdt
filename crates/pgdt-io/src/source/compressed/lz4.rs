@@ -10,8 +10,8 @@ use std::ops::Range;
 use pgdt_core::{Error, Result};
 
 use super::{
-    Codec, CompressionIndex, INPUT_CHUNK, PalletRead, Parcels, Positioned, Steps, read_parcel,
-    short_read,
+    Codec, CompressionIndex, INPUT_CHUNK, PalletRead, ParcelMark, Parcels, Positioned, Steps,
+    read_parcel, short_read, skip_parcel,
 };
 
 mod checkpoints;
@@ -65,8 +65,6 @@ pub(super) fn refuses_index(error: &Error) -> bool {
 pub(super) struct Lz4Codec {
     layout: Lz4Index,
     compressed_size: u64,
-    largest_pallet: u64,
-    widest_compressed: u64,
     parcels: Parcels,
     decoder_bytes: u64,
 }
@@ -103,30 +101,24 @@ impl Lz4Codec {
                  provider to read them through",
             )));
         }
-        let largest_pallet = layout.largest_pallet();
-        let widest_compressed = (0..pallets)
-            .map(|pallet| {
-                let range = layout.task(pallet).compressed_range();
-                range.end - range.start
-            })
-            .max()
-            .unwrap_or(0);
         let largest = layout.index.largest_descriptor().expect("a complete index states one");
         let decoder_bytes = decoder_bytes(largest);
+        // A decode rests at each parcel start's offset (D321), so each
+        // parcel's extent runs from its start's to the next's.
         let parcels = Parcels::of((0..pallets).map(|pallet| {
-            let task = layout.task(pallet);
-            let starts: Vec<u64> =
-                task.parcel_starts().iter().map(|start| start.plaintext).collect();
-            (task.plaintext_range(), starts)
+            let (task, compressed) = (layout.task(pallet), layout.task(pallet).compressed_range());
+            let marks: Vec<ParcelMark> = task
+                .parcel_starts()
+                .iter()
+                .enumerate()
+                .map(|(i, start)| match i {
+                    0 => ParcelMark::at(start.plaintext, compressed.start),
+                    _ => ParcelMark::at(start.plaintext, start.offset),
+                })
+                .collect();
+            (task.plaintext_range(), compressed.end, marks)
         }));
-        Ok(Self {
-            layout,
-            compressed_size,
-            largest_pallet,
-            widest_compressed,
-            parcels,
-            decoder_bytes,
-        })
+        Ok(Self { layout, compressed_size, parcels, decoder_bytes })
     }
 
     /// Pallet `pallet`'s task, or the short read past the last.
@@ -207,14 +199,6 @@ impl Codec for Lz4Codec {
         self.task(pallet).ok().map(|task| task.compressed_range())
     }
 
-    fn largest_pallet(&self) -> u64 {
-        self.largest_pallet
-    }
-
-    fn widest_compressed(&self) -> u64 {
-        self.widest_compressed
-    }
-
     fn parcels(&self) -> &Parcels {
         &self.parcels
     }
@@ -276,7 +260,11 @@ impl Lz4Read {
     /// left is plaintext a block decoded earlier.
     fn step(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
         let at = self.read.compressed_position();
-        let want = self.compressed.end.saturating_sub(at);
+        // No further than the source holds: a parcel's window ends at its
+        // parcel's, where the decode stops (`docs/design/decisions.md`, "D323").
+        let end =
+            source.held_end().map_or(self.compressed.end, |held| held.min(self.compressed.end));
+        let want = end.saturating_sub(at);
         let want = usize::try_from(want).map_err(|_| short_read())?;
         let Self { read, compressed, input, input_at, input_len } = self;
         let fed: &[u8] = if want == 0 {
@@ -348,12 +336,20 @@ impl PalletRead for Lz4Read {
         self.read.is_finished()
     }
 
+    fn compressed_position(&self) -> Option<u64> {
+        Some(self.read.compressed_position())
+    }
+
     fn parcel(&self) -> usize {
         self.read.parcel()
     }
 
     fn read_parcel(&mut self, source: &dyn Positioned, nth: usize, out: &mut [u8]) -> Result<()> {
         read_parcel(self, source, nth, out)
+    }
+
+    fn skip_parcel(&mut self, source: &dyn Positioned) -> Result<()> {
+        skip_parcel(self, source)
     }
 
     fn advance_to(&mut self, source: &dyn Positioned, to: u64) -> Result<()> {

@@ -19,7 +19,7 @@ use crate::partition::Partitioning;
 use crate::source::pool::PooledBuffer;
 use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
 
-use super::parcels::{Claim, DecodeBudget, DecodedParcel, ParcelCache};
+use super::parcels::{Claim, DecodeBudget, DecodedParcel, ParcelCache, Standing};
 use super::{Codec, CompressionIndex, LivePallet, Positioned, codec_over, piece_of, short_read};
 
 /// A `ByteRangeSource` decoding a compressed dump the bytes of which have to
@@ -30,18 +30,19 @@ use super::{Codec, CompressionIndex, LivePallet, Positioned, codec_over, piece_o
 /// starts at the transport**, and what follows from it — the worker count,
 /// the wait policy, the decoder's charge, the state a failed read leaves — is
 /// stated where each lives. There a decode reads a file as it goes; here
-/// nothing can `await` inside a decode, so this source fetches a pallet's whole
+/// nothing can `await` inside a decode, so this source fetches a parcel's
 /// compressed extent first — the codec states it before the fetch — wraps it
-/// in a `Window` and decodes out of that. The plaintext side is the
-/// local source's but for what a slot holds: the same `ParcelCache`, the same
-/// zero-copy slice, of a pallet decoded whole where the local source decodes a
-/// parcel (`docs/design/decisions.md`, "D322").
+/// in a `Window` and decodes out of that, a decoder standing between a
+/// pallet's parcels handed the next parcel's window as it goes on. The
+/// plaintext side is the local source's: the same `ParcelCache`, keyed by
+/// parcel, the same zero-copy slice (`docs/design/decisions.md`, "D322",
+/// "D323").
 ///
 /// **Two arms, and the budget picks between them.**
 ///
-/// - Where the stated budget holds a whole decoded pallet, a read is served
-///   as the local source's is: decode the pallet into a pooled slot, retain
-///   it, slice the answer out of it.
+/// - Where the stated budget holds a decoded parcel, a read is served as the
+///   local source's is: decode the parcel into a pooled slot, retain it, slice
+///   the answer out of it.
 /// - Where it does not, the pallet is read **in pieces** through a live handle
 ///   — skipped forward to the first wanted byte, filling the caller's buffer
 ///   and comparing the pallet's check when we complete it — so what is held is
@@ -58,9 +59,9 @@ pub struct FetchedCompressedSource {
     /// through it, so a cancellation, an identity precondition or a network
     /// failure arrives here in the words that source already uses.
     source: Arc<dyn ByteRangeSource>,
-    /// The file's pallets and how to decode one. It holds no source, which is
-    /// what lets this type exist (D14).
-    codec: Arc<dyn Codec>,
+    /// The file's pallets and parcels and how to decode one. It holds no
+    /// source, which is what lets this type exist (D14).
+    pub(super) codec: Arc<dyn Codec>,
     /// The pallet the piecewise arm is reading — its fetched window and its
     /// live handle — or `None` where that arm has not run, its last read
     /// failed inside the file but on the check of the pallet it displaced, a parcel-arm read has run since, `complete_reads` has left it,
@@ -77,7 +78,10 @@ pub struct FetchedCompressedSource {
     /// [`CompressedFileSource`](crate::CompressedFileSource) holds the same
     /// value of: only the decoder charge inside it is this source's own
     /// ([`DecodeBudget`]).
-    budget: DecodeBudget,
+    pub(super) budget: DecodeBudget,
+    /// The decoders standing between a pallet's parcels, one a reader still
+    /// reading at most ([`DecodeBudget::readers`]), as the local source's.
+    pub(super) standing: Standing,
 }
 
 impl FetchedCompressedSource {
@@ -101,85 +105,161 @@ impl FetchedCompressedSource {
     }
 
     /// The one place a constructor's pieces are put together: the budget
-    /// policy is built with this source's own decoder charge
-    /// ([`DecodeBudget`]).
+    /// policy is built over the codec's largest parcel, the slot a reader
+    /// decodes into, with this source's own decoder charge ([`DecodeBudget`]).
     fn assembled(source: Arc<dyn ByteRangeSource>, codec: Arc<dyn Codec>) -> Self {
         // What one decode here retains besides the plaintext: the decoder over
         // a source that **lends** — a [`Window`] is read through `slice_at`,
-        // so no compressed input chunk is built — plus the largest window
-        // this file's pallets would make us fetch.
+        // so no compressed input chunk is built — plus the widest window a
+        // parcel of this file makes us fetch, which a share leaving
+        // checkpoints out does not widen (`docs/design/decisions.md`, "D323").
         //
         // **The window is charged rather than booked as unpooled.** Its length
         // is known before the fetch, and a term that can be priced and is not
         // is the falsification of [`MEMORY_UNPOOLED_BOUND`] rather than an
         // instance of it (`docs/design/decisions.md`, "D15").
-        let decode_bytes = codec.lending_footprint().saturating_add(codec.widest_compressed());
-        // Its slot a pallet, decoded whole.
-        let budget =
-            DecodeBudget::over(codec.largest_pallet(), decode_bytes, codec.lending_footprint());
-        Self { source, codec, held: Mutex::new(None), decodes: DecodeCounter::default(), budget }
+        let parcels = codec.parcels();
+        let decoder = codec.lending_footprint();
+        let decode_bytes = decoder.saturating_add(parcels.widest_compressed());
+        let budget = DecodeBudget::over(parcels.largest(), decode_bytes, decoder);
+        let (held, decodes, standing) =
+            (Mutex::new(None), DecodeCounter::default(), Standing::default());
+        Self { source, codec, held, decodes, budget, standing }
     }
 
-    /// One pallet's whole compressed extent, fetched and wrapped in the window
-    /// a decode reads through.
+    /// The compressed bytes `extent`, fetched and wrapped in the window a
+    /// decode reads through: a pallet's whole extent, or a parcel's from where
+    /// its decode stands.
     ///
     /// The window refuses every byte outside that range, so a mis-sized fetch
     /// is an error rather than a byte served silently from somewhere else.
-    async fn window(&self, index: usize) -> Result<Window> {
-        let extent = self.codec.compressed(index).ok_or_else(short_read)?;
-        let len = usize::try_from(extent.end - extent.start).map_err(|_| short_read())?;
-        let bytes = self.source.read_range(extent.start, len).await?;
+    async fn window(&self, extent: Range<u64>) -> Result<Window> {
+        let len =
+            usize::try_from(extent.end.saturating_sub(extent.start)).map_err(|_| short_read())?;
+        let bytes = match len {
+            0 => Bytes::new(),
+            _ => self.source.read_range(extent.start, len).await?,
+        };
         Ok(Window::new(extent.start, self.codec.compressed_size(), bytes))
     }
 
-    /// Pallet `index`, from the retention list, from another reader's fetch
-    /// and decode of it, or fetched and decoded whole into a slot of the
-    /// parcel pool ([`ParcelCache::claim`]).
+    /// Parcel `index`, from the retention list, from another reader's fetch
+    /// and decode of it, or fetched and decoded into a slot of the parcel pool
+    /// ([`ParcelCache::claim`]): a pallet of one parcel decoded whole out of
+    /// its window, and a parcel of a pallet of several by a standing decoder
+    /// ([`FetchedCompressedSource::by_standing`]).
     ///
-    /// **A future dropped while it holds the claim gives the pallet up**: the
+    /// **A future dropped while it holds the claim gives the parcel up**: the
     /// claim's `Drop` brings its flight down empty, so a reader waiting on it
     /// claims again, and a decode already handed to `spawn_blocking` runs on
     /// to a result nobody retains.
-    async fn pallet(&self, index: usize, cache: &Arc<ParcelCache>) -> Result<Arc<DecodedParcel>> {
+    async fn parcel(&self, index: usize, cache: &Arc<ParcelCache>) -> Result<Arc<DecodedParcel>> {
         let decoding = loop {
             match cache.claim(index) {
-                Claim::Hit(pallet) => return Ok(pallet),
+                Claim::Hit(parcel) => return Ok(parcel),
                 Claim::Wait(flight) => {
-                    if let Some(pallet) = flight.landed().await {
-                        return Ok(pallet);
+                    if let Some(parcel) = flight.landed().await {
+                        return Ok(parcel);
                     }
                 }
                 Claim::Decode(decoding) => break decoding,
             }
         };
-        let pallet = self.codec.plaintext(index).ok_or_else(short_read)?;
-        let len = usize::try_from(pallet.end - pallet.start).map_err(|_| short_read())?;
-        let window = self.window(index).await?;
-        // A slot is the file's largest pallet, so `len` is never above it.
-        let slot = cache.slot();
-        let codec = Arc::clone(&self.codec);
-        let slot = tokio::task::spawn_blocking(move || -> Result<PooledBuffer> {
-            let mut slot = slot;
-            #[cfg(feature = "introspect")]
-            slot.begins();
-            codec.decode(index, &window, &mut slot.as_mut()[..len])?;
-            #[cfg(feature = "introspect")]
-            slot.wrote(len, pgdt_core::internal::Wrote::Decode);
-            Ok(slot)
-        })
-        .await
-        .map_err(Error::join)??;
+        let parcels = self.codec.parcels();
+        let plaintext = parcels.plaintext(index).ok_or_else(short_read)?;
+        let len = usize::try_from(plaintext.end - plaintext.start).map_err(|_| short_read())?;
+        let (pallet, nth) = parcels.place(index);
+        let slot = match parcels.in_pallet(pallet) {
+            1 => {
+                let window = self.window(self.codec.compressed(pallet).ok_or_else(short_read)?);
+                let window = window.await?;
+                // A slot is the file's largest parcel, so `len` is never above it.
+                let slot = cache.slot();
+                let codec = Arc::clone(&self.codec);
+                tokio::task::spawn_blocking(move || -> Result<PooledBuffer> {
+                    let mut slot = slot;
+                    #[cfg(feature = "introspect")]
+                    slot.begins();
+                    codec.decode(pallet, &window, &mut slot.as_mut()[..len])?;
+                    #[cfg(feature = "introspect")]
+                    slot.wrote(len, pgdt_core::internal::Wrote::Decode);
+                    Ok(slot)
+                })
+                .await
+                .map_err(Error::join)??
+            }
+            _ => self.by_standing((pallet, nth), index - nth, cache.slot(), len).await?,
+        };
         Ok(decoding.land(DecodedParcel { slot, len }))
     }
 
-    /// The plaintext offset pallet `index` starts at.
-    fn base(&self, index: usize) -> Result<u64> {
-        self.codec.plaintext(index).map(|pallet| pallet.start).ok_or_else(short_read)
+    /// Parcel `nth` of pallet `pallet`, whose first is the file's parcel
+    /// `first`, decoded into `slot`, `len` long, checked before this returns:
+    /// by the decoder standing furthest into the pallet at or before it, or by
+    /// one begun at the pallet's start, each parcel before it passed out of a
+    /// window of its own; the decoder then stands at the next
+    /// ([`Standing`]).
+    ///
+    /// **One parcel's window at a time**, fetched from where the decode stands
+    /// to the parcel's end and dropped before the next is fetched, which is
+    /// the window [`DecodeBudget`] charges whatever the pallet's width
+    /// (`docs/design/decisions.md`, "D323"). A decode that fails drops its
+    /// decoder, and its slot, which `Drop` releases to the pool.
+    async fn by_standing(
+        &self,
+        (pallet, nth): (usize, usize),
+        first: usize,
+        slot: PooledBuffer,
+        len: usize,
+    ) -> Result<PooledBuffer> {
+        let readers = self.budget.readers();
+        let parcels = self.codec.parcels();
+        let mut read = self.standing.take(pallet, nth, readers);
+        let mut slot = Some(slot);
+        loop {
+            let at = read.as_ref().map_or(0, |read| read.parcel());
+            if at > nth {
+                return Err(short_read());
+            }
+            let extent = parcels.compressed(first + at).ok_or_else(short_read)?;
+            let from = match &read {
+                Some(read) => read.compressed_position().ok_or_else(short_read)?,
+                None => extent.start,
+            };
+            let window = self.window(from.min(extent.end)..extent.end).await?;
+            let (codec, standing) = (Arc::clone(&self.codec), read.take());
+            let filling = if at == nth { slot.take() } else { None };
+            let (decoder, filled) = tokio::task::spawn_blocking(move || {
+                let mut read = match standing {
+                    Some(read) => read,
+                    None => codec.begin(pallet, &window)?,
+                };
+                let Some(mut slot) = filling else {
+                    read.skip_parcel(&window)?;
+                    return Ok((read, None));
+                };
+                #[cfg(feature = "introspect")]
+                slot.begins();
+                read.read_parcel(&window, nth, &mut slot.as_mut()[..len])?;
+                #[cfg(feature = "introspect")]
+                slot.wrote(len, pgdt_core::internal::Wrote::Decode);
+                Ok::<_, Error>((read, Some(slot)))
+            })
+            .await
+            .map_err(Error::join)??;
+            match filled {
+                Some(slot) => {
+                    self.standing.stand(pallet, decoder, readers);
+                    return Ok(slot);
+                }
+                None => read = Some(decoder),
+            }
+        }
     }
 
-    /// A read served by decoding whole pallets — the local source's loop over
-    /// fetched windows, its own only because the fetch awaits; the slice and
-    /// the piece copy are [`DecodedParcel`]'s.
+    /// A read served by decoding the parcels it lands in — the local source's
+    /// loop over fetched windows, its own only because the fetch awaits; the
+    /// slice and the piece copy are [`DecodedParcel`]'s.
     async fn read_by_parcels(
         &self,
         offset: u64,
@@ -187,20 +267,24 @@ impl FetchedCompressedSource {
         cache: &Arc<ParcelCache>,
     ) -> Result<Bytes> {
         let end = offset.checked_add(len as u64).ok_or_else(short_read)?;
-        let covering = self.codec.pallets_in(offset..end);
+        let parcels = self.codec.parcels();
+        let covering = parcels.within(offset..end);
         if covering.is_empty() {
             return Err(short_read());
         }
+        let base =
+            |index| parcels.plaintext(index).map(|parcel| parcel.start).ok_or_else(short_read);
         if covering.len() == 1 {
             let index = covering.start;
-            let pallet = self.pallet(index, cache).await?;
-            return pallet.slice(self.base(index)?, offset, len);
+            let parcel = self.parcel(index, cache).await?;
+            // `within` answers the parcel *covering* the start.
+            return parcel.slice(base(index)?, offset, len);
         }
         let mut out = self.budget.pool.obtain(len);
         let mut covered = 0usize;
         for index in covering {
-            let pallet = self.pallet(index, cache).await?;
-            covered += pallet.copy_piece(self.base(index)?, offset, end, out.as_mut());
+            let parcel = self.parcel(index, cache).await?;
+            covered += parcel.copy_piece(base(index)?, offset, end, out.as_mut());
         }
         if covered != len {
             return Err(short_read());
@@ -247,11 +331,12 @@ impl FetchedCompressedSource {
                 None => {
                     // Completing and dropping the outgoing pallet goes
                     // **before** the next window is fetched: holding both
-                    // across a boundary would be one window more than
-                    // `decode_bytes` counts (D15). The drain is a decode, so
+                    // across a boundary would be one window more than this
+                    // arm holds (D15). The drain is a decode, so
                     // it goes off the runtime like every other one.
                     Self::leave(held.take()).await?;
-                    let window = self.window(index).await?;
+                    let window = self.window(self.codec.compressed(index).ok_or_else(short_read)?);
+                    let window = window.await?;
                     self.decodes.begun();
                     Seat { window, live: None }
                 }
@@ -327,13 +412,15 @@ impl FetchedCompressedSource {
 }
 
 /// Compressed bytes already fetched, addressed in the file's own coordinates:
-/// the [`Positioned`] read a fetched pallet is decoded out of.
+/// the [`Positioned`] read a fetched pallet, or parcel, is decoded out of.
 ///
 /// **Its coordinates are the file's**: it is told the whole compressed file's
 /// size and reports that, so nothing renumbers. **It refuses what it does not
 /// hold**: a read whose bytes are not in the window is an error naming both
 /// ranges, never a short return — which would mean end of file to the codec
-/// and report a fetch arithmetic mistake as a damaged file.
+/// and report a fetch arithmetic mistake as a damaged file. A decode is fed no
+/// further than its end ([`Positioned::held_end`]), so a parcel's window runs
+/// to exactly where its parcel's decode stops (`Parcels::compressed`).
 pub(super) struct Window {
     base: u64,
     file_size: u64,
@@ -355,6 +442,12 @@ impl Window {
 }
 
 impl Positioned for Window {
+    /// Where the fetched bytes end: a parcel's window holds its parcel and no
+    /// more, which is where a decode reading out of it stops.
+    fn held_end(&self) -> Option<u64> {
+        Some(self.range().end)
+    }
+
     /// The bytes at `offset` where the window holds every one the file would
     /// give: clipped to the file's end, a range the file has nothing of is
     /// `Ok(0)` as a real source's is, and one the window does not hold is
@@ -410,10 +503,11 @@ impl Positioned for Window {
 /// the handle and the pair is what a read keeps
 /// (`docs/design/decisions.md`, "D15").
 ///
-/// **One pallet's window at a time is what this source's [`DecodeBudget`]
-/// charges** — the decoder plus this file's largest window — so the pallet
-/// being left is completed and dropped before the next one's window is
-/// fetched.
+/// **One pallet's window at a time**, so the pallet being left is completed
+/// and dropped before the next one's window is fetched. A pallet of several
+/// parcels makes that window wider than the parcel's this source's
+/// [`DecodeBudget`] charges, the parcel path's (`docs/design/decisions.md`,
+/// "D323").
 struct HeldPallet {
     /// The pallet's whole compressed extent, as fetched.
     window: Window,
@@ -491,15 +585,15 @@ impl ByteRangeSource for FetchedCompressedSource {
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
         Box::pin(async move {
-            // A zero-length read covers no pallets, so it is answered here
+            // A zero-length read covers no parcels, so it is answered here
             // rather than left to look like a read past the end.
             if len == 0 {
                 return Ok(Bytes::new());
             }
             match self.budget.parcel_path().cloned() {
                 Some(cache) => {
-                    // This arm holds a pallet's plaintext beside the window it
-                    // decoded from, so a pallet the piecewise arm left behind
+                    // This arm holds a parcel's plaintext beside the window it
+                    // decodes from, so a pallet the piecewise arm left behind
                     // would be one window more than `decode_bytes` counts —
                     // and a budget raised mid-run is what reaches here with
                     // one retained (`docs/design/decisions.md`, "D15"). It is
@@ -541,8 +635,13 @@ impl ByteRangeSource for FetchedCompressedSource {
         self.budget.hint_parallelism(parallelism);
     }
 
+    /// A reader parking drops the decoders standing past those still
+    /// reading, as the local source's does (`Standing`).
     fn hint_parked(&self, parked: bool) {
         self.budget.hint_parked(parked);
+        if parked {
+            self.standing.trim(self.budget.readers());
+        }
     }
 
     /// **Ignored: this source never takes a wait**, and the reason is where its
@@ -639,9 +738,14 @@ impl ByteRangeSource for FetchedCompressedSource {
 
     /// Leave the retained pallet, if a piecewise read left one, comparing its
     /// check out of the window held beside it — so no fetch
-    /// ([`ByteRangeSource::complete_reads`], as the local twin does).
+    /// ([`ByteRangeSource::complete_reads`], as the local twin does). The
+    /// decoders standing between parcels are dropped, every parcel they
+    /// decoded having been checked.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move { Self::leave(self.take_held()).await })
+        Box::pin(async move {
+            self.standing.trim(0);
+            Self::leave(self.take_held()).await
+        })
     }
 }
 

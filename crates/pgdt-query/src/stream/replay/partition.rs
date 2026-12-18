@@ -107,7 +107,7 @@ fn compressed_parcel_path_declined(
     Some(PlanNote::compressed_parcel_path_declined(
         index.codec(),
         index.pallet_count(),
-        index.largest_pallet(),
+        index.largest_parcel(),
         // What a reader of this file would have held on the path it declined.
         // The fallback is unreachable, but nothing in the trait obliges the
         // two answers to agree.

@@ -25,8 +25,7 @@ mod standing;
 
 pub(super) use self::standing::Standing;
 
-/// One parcel's plaintext, decoded into a pooled slot — on the fetched arm,
-/// which decodes a pallet whole, a pallet's.
+/// One parcel's plaintext, decoded into a pooled slot.
 ///
 /// The slot returns to its pool when the last [`Bytes`](bytes::Bytes) viewing it drops
 /// together with the retention list's own reference, which is what lets a
@@ -88,8 +87,7 @@ impl AsRef<[u8]> for ParcelView {
 }
 
 /// The parcel slot's pool, and the decoded parcels it is currently holding,
-/// keyed by the file's parcel number — on the fetched arm, by pallet, each slot
-/// a pallet decoded whole (`FetchedCompressedSource`).
+/// keyed by the file's parcel number, on either arm.
 ///
 /// **This is the second pool a source with two slot sizes takes**, not a
 /// second size announced into the chunk pool: [`BufferPool::hinted`] is one
@@ -118,10 +116,10 @@ impl AsRef<[u8]> for ParcelView {
 /// [`ParcelCache::slot`] keep zero and drain before every decode, so any
 /// outstanding view forces a fresh allocation of the parcel slot.
 pub(crate) struct ParcelCache {
-    /// Slot size: the file's largest parcel, its largest pallet on the fetched
-    /// arm. Every slot fits every parcel, a decode being handed its parcel's
-    /// own length of it, and it is what the pool is hinted with so a slot
-    /// survives [`POOL_MAX_BYTES`](crate::source::pool::POOL_MAX_BYTES).
+    /// Slot size: the file's largest parcel. Every slot fits every parcel, a
+    /// decode being handed its parcel's own length of it, and it is what the
+    /// pool is hinted with so a slot survives
+    /// [`POOL_MAX_BYTES`](crate::source::pool::POOL_MAX_BYTES).
     pub(super) parcel: usize,
     pub(super) pool: Arc<BufferPool>,
     /// The retained parcels and the decodes in flight, under **one lock**.
@@ -495,9 +493,8 @@ pub(crate) struct DecodeBudget {
 
 impl DecodeBudget {
     /// The policy for a file whose parcel slot is `slot` plaintext bytes —
-    /// its largest parcel, a fetched one's largest pallet — over the
-    /// `decode_bytes` its provider states, `decoder_bytes` of them one
-    /// decode's alone.
+    /// its largest parcel — over the `decode_bytes` its provider states,
+    /// `decoder_bytes` of them one decode's alone.
     ///
     /// The parcel slot is sized from that or refused
     /// ([`ParcelCache::for_parcel`]), and the budget is divided before this

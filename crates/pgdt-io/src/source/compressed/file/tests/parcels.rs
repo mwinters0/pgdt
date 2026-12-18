@@ -13,16 +13,16 @@ use super::*;
 
 /// The spacing these files' places are owed at: a dozen parcels or so over
 /// the payload.
-const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
+pub(in crate::source::compressed) const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
 
 /// One codec's file of one member or frame.
-struct Coded {
-    codec: &'static str,
-    file: tempfile::NamedTempFile,
+pub(in crate::source::compressed) struct Coded {
+    pub(in crate::source::compressed) codec: &'static str,
+    pub(in crate::source::compressed) file: tempfile::NamedTempFile,
 }
 
 impl Coded {
-    fn all(payload: &[u8]) -> Vec<Coded> {
+    pub(in crate::source::compressed) fn all(payload: &[u8]) -> Vec<Coded> {
         vec![
             Coded { codec: "gzip", file: gzip_compress(payload) },
             Coded { codec: "lz4", file: lz4_indexed(payload, SPACING.get()).0 },
@@ -30,13 +30,16 @@ impl Coded {
         ]
     }
 
-    fn stored(&self) -> u64 {
+    pub(in crate::source::compressed) fn stored(&self) -> u64 {
         std::fs::metadata(self.file.path()).unwrap().len()
     }
 
     /// The index a first pass at [`SPACING`] builds within `budget`, or with
     /// every checkpoint kept.
-    async fn index(&self, budget: Option<CheckpointBudget>) -> CompressionIndex {
+    pub(in crate::source::compressed) async fn index(
+        &self,
+        budget: Option<CheckpointBudget>,
+    ) -> CompressionIndex {
         let store = match budget {
             Some(budget) => WindowStore::default().budgeted(budget),
             None => WindowStore::default().unbudgeted(),
@@ -71,7 +74,9 @@ impl Coded {
 
     /// The three indexes of this file: every checkpoint kept, half the
     /// windows' share, and none but those needing no window.
-    async fn shares(&self) -> [(&'static str, CompressionIndex); 3] {
+    pub(in crate::source::compressed) async fn shares(
+        &self,
+    ) -> [(&'static str, CompressionIndex); 3] {
         let every = self.index(None).await;
         let stored = every.window_spend().unwrap().stored;
         let half = CheckpointBudget::basis_points(
@@ -273,7 +278,7 @@ async fn a_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     let source =
         CompressedFileSource::with_index(file.path(), CompressionIndex::Zstd(index)).unwrap();
     let (largest_parcel, largest_pallet) =
-        (source.codec.parcels().largest(), source.codec.largest_pallet());
+        (source.codec.parcels().largest(), source.codec.index().largest_pallet());
     assert!(largest_pallet > 4 * largest_parcel, "{largest_pallet} against {largest_parcel}");
     let slot = source.budget.parcels.as_ref().unwrap().parcel as u64;
     assert_eq!(slot, largest_parcel);

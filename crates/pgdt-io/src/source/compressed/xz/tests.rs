@@ -64,7 +64,7 @@ fn the_codecs_pallets_are_the_files_blocks() {
     let widest = (0..codec.pallet_count())
         .map(|i| codec.compressed(i).map(|c| c.end - c.start).unwrap())
         .max();
-    assert_eq!(widest, Some(codec.widest_compressed()));
+    assert_eq!(widest, Some(codec.parcels().widest_compressed()), "a block a parcel");
     assert!(codec.pulling_footprint() > codec.lending_footprint(), "the input chunk");
 
     // A pallet decoded whole is its plaintext, through the bridge.
