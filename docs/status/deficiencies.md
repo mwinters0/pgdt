@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD250 -->
+rather than being deleted. <!-- deficiency-watermark: KD251 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -849,3 +849,10 @@ than reading as a phase nobody has sliced.
   promoted by the next change to that hand-over, or a user replacing a dump
   under a running query. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
+
+- **KD251** — the piecewise arm is charged its chunk alone, so its decoder, and
+  on the fetched arm the window it decodes out of, are charged per reader by
+  nothing; that window is a pallet's, wider than the parcel's `decode_bytes`
+  names wherever a share leaves checkpoints out, at the budgets small enough to
+  send a read down that arm. **(b) owned by P55**, slice 55.5.1. Detail:
+  `crates/pgdt-io/src/source/compressed/parcels.rs`.

@@ -29,7 +29,7 @@ format moved.
 
 - **The fetched piecewise arm still fetches a pallet's whole window** (`HeldPallet`), so where a share leaves
   checkpoints out, the window that arm holds widens with the pallet, past the parcel window the source's charge names:
-  STATUS's "Decisions worth another look".
+  55.5.1 fetches it by parcel and charges it (`KD251`).
 - **A read landing inside a fetched pallet fetches each parcel before it**, one request each, from the pallet's start,
   where the local arm reads them in one decode. No figure prices the requests; 55.6's sittings are local.
 - **`STOP_LAG` is arithmetic, not a reading**: a gzip decode standing further back than it still reads correctly, its

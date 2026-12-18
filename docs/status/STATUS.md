@@ -96,7 +96,8 @@ A checkpoint's spacing set apart from the parcel a reader holds decoded
 - [x] **55.2** zstd's two lengths: a parcel's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed ([notes](roadmap-P55.2-two-lengths-notes.md))
 - [x] **55.3** A pallet's decode stops at a parcel's end and goes on, in each leaf crate, held there against the pallet decoded whole ([notes](roadmap-P55.3-parcel-stops-notes.md))
 - [x] **55.4** The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share ([notes](roadmap-P55.4-local-parcels-notes.md))
-- [x] **55.5** The fetched arm reads by parcel, a parcel's compressed extent fetched and charged ([notes](roadmap-P55.5-fetched-parcels-notes.md))
+- [x] **55.5** The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged ([notes](roadmap-P55.5-fetched-parcels-notes.md))
+- [ ] **55.5.1** The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk (`KD251`)
 - [ ] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent
 - [ ] **55.7** The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual
 - [ ] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's
@@ -131,11 +132,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **55.5 left the fetched piecewise arm fetching a pallet's whole window.** The call: the fetched parcel path fetches
-  and is charged a parcel's compressed extent (D323), and the arm a budget too small for a decoded parcel takes
-  (`HeldPallet`) still fetches and holds its pallet's, as 55.4 left the local piecewise arm reading by pallet. Why: that
-  handle runs across a pallet's parcels and compares a pallet's checks as it leaves it, so fetching it by parcel reworks
-  a tested path, refetching inside one read and leaving a pallet part-way, a review of its own; and the spec leaves that
-  arm's one reader as it is (`KD35`). What it costs: where a share leaves checkpoints out, that arm's window widens with
-  the pallet, the one fetched term still moving with the share, past the window the source's charge names. Reconsidering
-  means a 55.5.1 fetching that arm by parcel, or a `KD<k>` recording that it holds a pallet's window.

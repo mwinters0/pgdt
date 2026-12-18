@@ -751,6 +751,15 @@ fn partition_advice(
         // decoder**: the one partition makes the decoder a fixed cost of the
         // source rather than of a worker ([`Partitioning::partition_bytes`]).
         //
+        // Deficiency register: `deficiency: KD251` — nothing then charges
+        // that fixed cost: the partition is the chunk alone, so the decoder,
+        // and on the fetched arm the window it reads out of ([`HeldPallet`]),
+        // sit outside every reader's charge. That window is a whole pallet's,
+        // wider than the parcel's extent `decode_bytes` names wherever a share
+        // leaves checkpoints out (`docs/design/decisions.md`, "D323"). **(b)
+        // owned by P55**: the fetched piecewise arm fetching by parcel, and
+        // this partition charged `decode_bytes` beside its chunk.
+        //
         // Deficiency register: `deficiency: KD35` — one partition is not
         // what the budget affords: a decoder retains far less than a decoded
         // parcel, so several would fit where the parcels they decode do not,
