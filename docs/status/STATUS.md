@@ -131,13 +131,3 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **M403's rename stopped where "block" means a unit, and at the apparatus.** The call: the parcel cache and what
-  `M403`'s row names were renamed, the cache's entry, the piecewise arm's live decode and the fetched arm's held window
-  took unit names (`DecodedUnit`, `LiveUnit`, `HeldUnit`), true while a slot holds a unit's parcels together, and two
-  things kept "block": the codec layer's older use of it for a unit (`max_block_uncompressed`, a field `info --json`
-  prints, `block_ranges`, the plan note's `block_count`, `Codec`'s and the `.xz`-era prose in `pgdt-io`), and the
-  measurement apparatus's "block path" and "block pool" (reading labels, `reserve`'s cells and `measurements.md`'s
-  figure prose), whose labels key readings already stored. Why: neither is a block as P55 meant it, the first is a
-  second rename of a field a person meets, and the second orphans stored readings from their figures unless each is
-  re-taken. Reconsidering: a pass renaming the codec layer's "block" to "unit", `max_block_uncompressed` included, and
-  the apparatus's labels renamed at each figure's next sitting.
