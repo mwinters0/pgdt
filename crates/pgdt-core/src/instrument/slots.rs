@@ -32,7 +32,7 @@ mod enabled {
         /// A source's read chunks: a plain file's whole pool, and a compressed
         /// source's chunk half.
         Chunk,
-        /// A parcel-path source's decoded units.
+        /// A parcel-path source's decoded pallets.
         Parcel,
     }
 

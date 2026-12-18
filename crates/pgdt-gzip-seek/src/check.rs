@@ -1,5 +1,5 @@
 //! The checks a run of plaintext carries, and how those of two runs end to
-//! end make those of both: what lets a unit's be recorded at no second pass
+//! end make those of both: what lets a pallet's be recorded at no second pass
 //! over its bytes, and a member's trailer be compared after a resume.
 
 use crate::framing::Framing;
@@ -8,10 +8,10 @@ use crate::zlib;
 /// A run of plaintext's checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Check {
-    /// Its CRC-32, under either framing: what a unit's decode compares.
+    /// Its CRC-32, under either framing: what a pallet's decode compares.
     pub crc: u32,
     /// Its Adler-32, under zlib's framing alone: the trailer's check, which
-    /// no CRC-32 gives, so a resumed pass combines its units'.
+    /// no CRC-32 gives, so a resumed pass combines its pallets'.
     pub adler: Option<u32>,
 }
 

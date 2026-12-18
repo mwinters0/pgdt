@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::{Codec, CompressionIndex, DumpFile, Positioned, UnitRead, short_read};
+use super::{Codec, CompressionIndex, DumpFile, PalletRead, Positioned, short_read};
 
 mod table;
 
@@ -30,7 +30,7 @@ pub(super) fn refuses_table(error: &Error) -> bool {
     matches!(error.codec_cause(), Some(pgdt_xz_seek::Error::InvalidTable { .. }))
 }
 
-/// An `.xz` file's blocks as the compressed arms read them, each block a unit.
+/// An `.xz` file's blocks as the compressed arms read them, each block a pallet.
 ///
 /// **The table, the memory limit, the verification state and the backend as
 /// one sourceless `pgdt_xz_seek::Layout`** — everything a decode needs that is not
@@ -38,7 +38,7 @@ pub(super) fn refuses_table(error: &Error) -> bool {
 /// `Copy` and owns its block, so naming one takes no lock
 /// (`docs/design/decisions.md`, "D14").
 ///
-/// Deficiency register: `deficiency: KD242` — a block is the least unit there
+/// Deficiency register: `deficiency: KD242` — a block is the least pallet there
 /// is, its writer's to choose, and a file of one has none to resume at: a read
 /// behind another decodes it again from byte 0, unless the budget holds the
 /// block whole. LZMA2 gives places inside one, a chunk being 2 MiB of plaintext
@@ -100,8 +100,8 @@ impl XzCodec {
         Self::over(SeekTable(table), stored_size)
     }
 
-    fn task(&self, unit: usize) -> Result<pgdt_xz_seek::BlockTask> {
-        self.layout.block_task(unit).ok_or_else(short_read)
+    fn task(&self, pallet: usize) -> Result<pgdt_xz_seek::BlockTask> {
+        self.layout.block_task(pallet).ok_or_else(short_read)
     }
 }
 
@@ -122,26 +122,26 @@ impl Codec for XzCodec {
         self.table.compressed_file_size
     }
 
-    fn unit_count(&self) -> usize {
+    fn pallet_count(&self) -> usize {
         self.table.block_count()
     }
 
-    fn units_in(&self, range: Range<u64>) -> Range<usize> {
+    fn pallets_in(&self, range: Range<u64>) -> Range<usize> {
         self.table.blocks_in(range)
     }
 
-    fn plaintext(&self, unit: usize) -> Option<Range<u64>> {
-        self.table.blocks.get(unit).map(pgdt_xz_seek::BlockEntry::uncompressed_range)
+    fn plaintext(&self, pallet: usize) -> Option<Range<u64>> {
+        self.table.blocks.get(pallet).map(pgdt_xz_seek::BlockEntry::uncompressed_range)
     }
 
     /// `total_size()` rather than `unpadded_size`, which is what
     /// `BlockTask::compressed_range` asks for: a window cut shorter would stop
     /// before the block's check.
-    fn compressed(&self, unit: usize) -> Option<Range<u64>> {
-        self.layout.block_task(unit).map(|task| task.compressed_range())
+    fn compressed(&self, pallet: usize) -> Option<Range<u64>> {
+        self.layout.block_task(pallet).map(|task| task.compressed_range())
     }
 
-    fn largest_unit(&self) -> u64 {
+    fn largest_pallet(&self) -> u64 {
         self.table.max_block_uncompressed()
     }
 
@@ -161,12 +161,12 @@ impl Codec for XzCodec {
         self.layout.decoder_bytes()
     }
 
-    fn decode(&self, unit: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()> {
-        self.task(unit)?.decode_into(&Bridge(source), out).map_err(xz_error)
+    fn decode(&self, pallet: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()> {
+        self.task(pallet)?.decode_into(&Bridge(source), out).map_err(xz_error)
     }
 
-    fn begin(&self, unit: usize, source: &dyn Positioned) -> Result<Box<dyn UnitRead>> {
-        let read = self.task(unit)?.begin(&Bridge(source)).map_err(xz_error)?;
+    fn begin(&self, pallet: usize, source: &dyn Positioned) -> Result<Box<dyn PalletRead>> {
+        let read = self.task(pallet)?.begin(&Bridge(source)).map_err(xz_error)?;
         Ok(Box::new(XzRead(read)))
     }
 }
@@ -202,7 +202,7 @@ const PIECEWISE_SKIP_CHUNK: usize = 4096;
 /// One `pgdt_xz_seek::BlockRead`, the handle the live piecewise decode holds.
 struct XzRead(pgdt_xz_seek::BlockRead);
 
-impl UnitRead for XzRead {
+impl PalletRead for XzRead {
     fn position(&self) -> u64 {
         self.0.position()
     }

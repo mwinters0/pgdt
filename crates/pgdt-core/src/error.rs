@@ -172,7 +172,7 @@ pub enum Error {
     /// underlying failure rather than the backend's wording alone.
     #[error("{url}: {message}")]
     Remote { url: String, message: String },
-    /// From a codec's crate: an index build, a seek, or a unit decode failed
+    /// From a codec's crate: an index build, a seek, or a pallet decode failed
     /// against a compressed source — for `.xz`, `pgdt_xz_seek`
     /// (`docs/design/decisions.md`, "The compressed source and the cache").
     /// The codec's own error carries the position; this variant names the

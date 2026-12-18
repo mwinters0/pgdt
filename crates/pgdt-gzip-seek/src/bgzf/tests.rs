@@ -27,7 +27,7 @@ fn walk_at_once(file: &[u8], spacing: u64) -> Result<Index> {
 }
 
 #[test]
-fn a_walk_indexes_by_headers_alone_and_every_unit_decodes() {
+fn a_walk_indexes_by_headers_alone_and_every_pallet_decodes() {
     let plaintext = payload(1_200_000, 59);
     let file = bgzf(&plaintext);
     let index = walk_exactly(&file, 256 * 1024).unwrap();
@@ -36,20 +36,20 @@ fn a_walk_indexes_by_headers_alone_and_every_unit_decodes() {
     assert_eq!(index.end().unwrap().compressed, file.len() as u64);
     let checkpoints = index.checkpoints();
     assert!(checkpoints.iter().all(|c| c.start == Start::Member && c.check.is_none()));
-    // Every member is counted, not only those beginning a unit: the walk at a
+    // Every member is counted, not only those beginning a pallet: the walk at a
     // spacing of one byte places a checkpoint at each.
     assert_eq!(index.member_count(), walk_exactly(&file, 1).unwrap().checkpoints().len() as u64);
     assert!(index.member_count() > checkpoints.len() as u64);
-    for unit in 0..index.unit_count() {
-        let task = index.unit(unit).unwrap();
+    for pallet in 0..index.pallet_count() {
+        let task = index.pallet(pallet).unwrap();
         let range = task.plaintext_range();
-        if unit + 1 < index.unit_count() {
-            assert!(range.end - range.start >= 256 * 1024, "unit {unit} under the spacing");
+        if pallet + 1 < index.pallet_count() {
+            assert!(range.end - range.start >= 256 * 1024, "pallet {pallet} under the spacing");
             assert!(range.end - range.start < 256 * 1024 + u64::from(BGZF_MAX_PLAINTEXT));
         }
         let mut out = vec![0u8; (range.end - range.start) as usize];
         task.decode(&[], slice(&file, task.compressed_range()), &mut out).unwrap();
-        assert!(out == slice(&plaintext, range), "unit {unit}");
+        assert!(out == slice(&plaintext, range), "pallet {pallet}");
     }
 }
 
@@ -69,13 +69,13 @@ fn a_walk_reads_ahead_as_far_as_it_is_supplied() {
     };
     assert_eq!(index, walk_exactly(&file, 1).unwrap());
     assert!(supplies <= file.len() / 100_000 + 2, "{supplies} supplies");
-    // At a spacing of one byte every member begins a unit, the empty last too.
+    // At a spacing of one byte every member begins a pallet, the empty last too.
     let members = index.checkpoints().len();
     assert!(members > 5);
 }
 
 /// **A forward pass over a BGZF file builds the walk's index**, at every
-/// spacing: the same member starts, no block boundary, no unit CRC-32, and
+/// spacing: the same member starts, no block boundary, no pallet CRC-32, and
 /// every member counted — the index a caller decoding the file once builds
 /// with no walk.
 #[test]

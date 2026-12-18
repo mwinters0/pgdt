@@ -12,7 +12,7 @@ from — go re-check the origin rather than trusting an entry that has aged.
 
 ## Only gzip's framing is inflated ahead, or persisted
 
-**Fact.** `pgdt-gzip-seek`'s serial pass and unit decode read a zlib stream
+**Fact.** `pgdt-gzip-seek`'s serial pass and pallet decode read a zlib stream
 ([`decisions.md`](decisions.md), "D305"); `Parallel::resume` refuses its index, and
 `Parallel::new` reads gzip. What ties the parallel pass to a member: a speculation looks for
 a BGZF chain and a member's magic (`speculate/members.rs`, `find.rs`), reads an
@@ -25,7 +25,7 @@ symbol. `GzipIndex`'s persisted parts state no framing and no Adler-32
 (`deflate/checkpoints.rs`).
 
 **Why P51 cares.** A gzip entry's first pass inflating ahead needs each of these taught
-zlib's framing, and a saved index of one needs both fields, the units' Adler-32 being what a
+zlib's framing, and a saved index of one needs both fields, the pallets' Adler-32 being what a
 resumed pass compares the trailer by.
 
 **Origin.** The zlib framing's landing, 2026-12-13

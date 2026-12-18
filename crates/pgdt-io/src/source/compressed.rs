@@ -1,7 +1,7 @@
 //! The compressed sources, written once over a codec: the codec trait each
-//! container format implements, the positioned read a unit decode pulls its
+//! container format implements, the positioned read a pallet decode pulls its
 //! compressed bytes through, the live piecewise decode, the piece of a read a
-//! unit answers and the short read — above the two arms, the local file
+//! pallet answers and the short read — above the two arms, the local file
 //! pulled from and the transport fetched through, the parcel cache and budget
 //! they decode into, the compression index a cache persists, and each
 //! codec's adapter, holding only what touches its crate
@@ -48,7 +48,7 @@ pub use self::zstd::ZstdIndex;
 pub use self::zstd::held::indexed_in_memory as zstd_indexed_in_memory;
 
 use self::codec::INPUT_CHUNK;
-pub(crate) use self::codec::{Codec, DumpFile, Positioned, UnitRead, short_read};
+pub(crate) use self::codec::{Codec, DumpFile, PalletRead, Positioned, short_read};
 pub(crate) use self::deflate::{GzipFirstPass, is_bgzf};
 pub(crate) use self::first_pass::Feed;
 pub(crate) use self::lz4::Lz4FirstPass;
@@ -61,53 +61,53 @@ pub(crate) use self::xz::walk_seek_table;
 pub(crate) use self::zstd::fetch_table as fetch_zstd_table;
 pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
 
-/// The live piecewise decode: one [`UnitRead`] and the unit it sits in, kept
+/// The live piecewise decode: one [`PalletRead`] and the pallet it sits in, kept
 /// between reads.
 ///
 /// **It is the state machine both piecewise arms run**, handed the
 /// [`Positioned`] a call reads through — the file [`CompressedFileSource`]
-/// pulls from, or a `HeldUnit`'s fetched window. What the two arms do not
+/// pulls from, or a `HeldPallet`'s fetched window. What the two arms do not
 /// share is the loop around it, their scheduling differing: the local one
 /// decodes a whole read on the one thread making it, the fetched one returns
-/// to the runtime between units to fetch the next window
+/// to the runtime between pallets to fetch the next window
 /// (`docs/design/decisions.md`, "D15").
 ///
 /// **A kept handle continues a forward read** rather than restarting the
-/// covering unit, which is what keeps a forward scan of a single-unit file
+/// covering pallet, which is what keeps a forward scan of a single-pallet file
 /// linear in the file rather than quadratic in it.
 ///
-/// **Leaving a unit completes it**, which is where its check is compared, and
-/// the unit a run's last read stopped inside is left as that run's reading
+/// **Leaving a pallet completes it**, which is where its check is compared, and
+/// the pallet a run's last read stopped inside is left as that run's reading
 /// ends ([`ByteRangeSource::complete_reads`](crate::ByteRangeSource::complete_reads)).
 /// A handle is dropped uncompleted only where its read failed or was
 /// cancelled, or with its source.
-struct LiveUnit {
-    /// Which unit the handle is decoding.
+struct LivePallet {
+    /// Which pallet the handle is decoding.
     index: usize,
     /// The handle. Forward-only, so it serves a read at or after
     /// `read.position()` and nothing behind it.
-    read: Box<dyn UnitRead>,
+    read: Box<dyn PalletRead>,
 }
 
-impl LiveUnit {
-    /// Begin unit `index` out of `source`.
+impl LivePallet {
+    /// Begin pallet `index` out of `source`.
     fn begin(codec: &dyn Codec, index: usize, source: &dyn Positioned) -> Result<Self> {
         Ok(Self { index, read: codec.begin(index, source)? })
     }
 
-    /// Whether this handle can serve `from` out of unit `index`.
+    /// Whether this handle can serve `from` out of pallet `index`.
     ///
     /// **Continuing is never dearer than restarting**, so there is no
-    /// arithmetic to do: restarting skips `from − unit.start` and continuing
+    /// arithmetic to do: restarting skips `from − pallet.start` and continuing
     /// skips `from − position`, and a live handle's position is never before
-    /// its unit's start.
+    /// its pallet's start.
     fn seats(&self, index: usize, from: u64) -> bool {
         self.index == index && !self.read.is_finished() && self.read.position() <= from
     }
 
     /// Skip forward to `from` and fill `out`, answering how many bytes the
-    /// unit had for it — the loop that turns a handle handing over one
-    /// decoder call's output, and zero at the unit's end, into this crate's
+    /// pallet had for it — the loop that turns a handle handing over one
+    /// decoder call's output, and zero at the pallet's end, into this crate's
     /// fill contract.
     fn fill(&mut self, source: &dyn Positioned, from: u64, out: &mut [u8]) -> Result<usize> {
         self.read.advance_to(source, from)?;
@@ -122,13 +122,13 @@ impl LiveUnit {
         Ok(filled)
     }
 
-    /// Leave the unit, comparing its check.
+    /// Leave the pallet, comparing its check.
     fn leave(self, source: &dyn Positioned) -> Result<()> {
         self.read.complete(source)
     }
 
-    /// Fill `out` from unit `index` at `from` through the slot's handle: the
-    /// live one where it can reach that byte, a fresh one otherwise, the unit
+    /// Fill `out` from pallet `index` at `from` through the slot's handle: the
+    /// live one where it can reach that byte, a fresh one otherwise, the pallet
     /// it leaves completed first.
     ///
     /// This is the local arm's whole loop body, which decodes on the thread its
@@ -136,7 +136,7 @@ impl LiveUnit {
     /// same calls around an `await` instead
     /// ([`FetchedCompressedSource::read_in_pieces`]).
     fn serve(
-        live: &mut Option<LiveUnit>,
+        live: &mut Option<LivePallet>,
         codec: &dyn Codec,
         index: usize,
         source: &dyn Positioned,
@@ -147,21 +147,21 @@ impl LiveUnit {
             if let Some(leaving) = live.take() {
                 leaving.leave(source)?;
             }
-            *live = Some(LiveUnit::begin(codec, index, source)?);
+            *live = Some(LivePallet::begin(codec, index, source)?);
         }
         live.as_mut().expect("just seated").fill(source, from, out)
     }
 }
 
-/// Which part of a read `unit` answers: where in the caller's buffer it lands,
+/// Which part of a read `pallet` answers: where in the caller's buffer it lands,
 /// the first plaintext offset wanted from it, and how many bytes — or `None`
 /// where the two ranges do not actually overlap.
 ///
 /// One function because all four read arms ask it of the same two ranges, and
 /// four copies of the arithmetic can disagree about a boundary.
-fn piece_of(unit: Range<u64>, offset: u64, end: u64) -> Option<(usize, u64, usize)> {
-    let from = unit.start.max(offset);
-    let to = unit.end.min(end);
+fn piece_of(pallet: Range<u64>, offset: u64, end: u64) -> Option<(usize, u64, usize)> {
+    let from = pallet.start.max(offset);
+    let to = pallet.end.min(end);
     if to <= from {
         return None;
     }

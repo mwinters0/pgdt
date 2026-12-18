@@ -51,7 +51,7 @@
 //! pass does.
 //!
 //! **Every byte handed out is checked as a forward pass checks it**: each
-//! unit's CRC-32 is recorded from the plaintext, and each member's trailer is
+//! pallet's CRC-32 is recorded from the plaintext, and each member's trailer is
 //! compared — by the frontier's own decode where it reaches it, and before a
 //! decode is taken where the decode holds it, a mismatch leaving those bytes to
 //! the frontier, whose refusal is the one a caller sees.
@@ -79,9 +79,9 @@ use crate::engine::{Engine, Event as EngineEvent, Member};
 use crate::error::{Error, Result};
 use crate::framing::Framing;
 use crate::index::{Checkpoint, End, Index, Size, Start};
+use crate::pallet::Progress;
 use crate::placement::{Placement, Resumed};
 use crate::speculate::{Event as ChunkEvent, Point, Speculation};
-use crate::unit::Progress;
 use crate::zlib::{self, WINDOW_SIZE};
 
 use self::chain::{Chain, Here};
@@ -247,7 +247,7 @@ pub struct Parallel {
     history: History,
     /// The CRC-32 of the plaintext since the last checkpoint, and since the
     /// member's start.
-    unit: Crc,
+    pallet: Crc,
     member: Crc,
     /// The member's header offset and first plaintext offset.
     member_at: (u64, u64),
@@ -363,7 +363,7 @@ impl Parallel {
             standing: None,
             at: 0,
             history: History::new(),
-            unit: Crc::default(),
+            pallet: Crc::default(),
             member: Crc::default(),
             member_at: (0, 0),
             plaintext: 0,
@@ -565,7 +565,7 @@ impl Parallel {
     }
 
     /// **Take back the checkpoint the last step placed**, its caller keeping no
-    /// window of it: the unit before it runs on, and the next is owed at the
+    /// window of it: the pallet before it runs on, and the next is owed at the
     /// next multiple of the spacing, as though this one had been kept. So a
     /// caller deciding by the checkpoints and their windows alone still builds
     /// one index, whichever pass runs and wherever one resumes.
@@ -736,7 +736,7 @@ impl Parallel {
         while let Some(&(from, to, crc)) = serving.chunk.pieces.get(serving.piece)
             && to <= serving.cursor
         {
-            self.unit.extend(crc, to - from);
+            self.pallet.extend(crc, to - from);
             self.member.extend(crc, to - from);
             serving.piece += 1;
         }
@@ -922,10 +922,10 @@ impl Parallel {
     }
 
     /// Fold the engine's run since the last fold, CRC-32 `crc`, into the
-    /// unit's and the member's.
+    /// pallet's and the member's.
     fn fold(&mut self, crc: u32) {
         let len = self.plaintext - self.folded;
-        self.unit.extend(crc, len);
+        self.pallet.extend(crc, len);
         self.member.extend(crc, len);
         self.folded = self.plaintext;
     }
@@ -936,7 +936,7 @@ impl Parallel {
         let placed = match event {
             PassEvent::MemberStart { offset } => {
                 self.history.reset();
-                self.unit = Crc::default();
+                self.pallet = Crc::default();
                 self.member = Crc::default();
                 self.member_at = (offset, plaintext);
                 self.window_len = 0;
@@ -944,24 +944,24 @@ impl Parallel {
             }
             PassEvent::Header { bgzf } => self.placement.header(bgzf),
             PassEvent::Block { bit } if self.placement.owes_block(plaintext) => {
-                self.placement.close(Check::gzip(self.unit.crc));
+                self.placement.close(Check::gzip(self.pallet.crc));
                 self.window_len = self.history.copy_to(&mut self.window);
                 Some(Checkpoint::block(plaintext, bit, self.window_len))
             }
             PassEvent::Symbol { bit, last } if self.placement.owes_block(plaintext) => {
-                self.placement.close(Check::gzip(self.unit.crc));
+                self.placement.close(Check::gzip(self.pallet.crc));
                 self.window_len = self.history.copy_to(&mut self.window);
                 Some(Checkpoint::symbol(plaintext, bit, self.window_len, last))
             }
             PassEvent::MemberEnd if self.placement.member_end_records_crc() => {
-                self.placement.close(Check::gzip(self.unit.crc));
+                self.placement.close(Check::gzip(self.pallet.crc));
                 None
             }
             _ => None,
         };
         if let Some(checkpoint) = placed {
             self.placement.place(checkpoint);
-            self.unit = Crc::default();
+            self.pallet = Crc::default();
             if checkpoint.start == Start::Member {
                 self.window_len = 0;
             }

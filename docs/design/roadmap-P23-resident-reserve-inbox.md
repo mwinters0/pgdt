@@ -18,7 +18,7 @@ sets, the purge delay, through a C shim compiled against mimalloc's own header
 compiler names it; reading a further option back, or all of them through
 `mi_options_print_out`, is one more shim function, with no index to count.
 
-**Why P23 cares.** If P23 confirms the unit mimalloc keeps by switching an
+**Why P23 cares.** If P23 confirms the pallet mimalloc keeps by switching an
 option off, or sets one as the remedy, the instrument has to show the option
 reached mimalloc rather than assume it. Whether it reads back the options it
 switches or every one is P23's call; neither needs a hand-counted index or a
@@ -33,16 +33,16 @@ on* mimalloc still exporting `mi_options_print_out`, and on
 
 ---
 
-## The unit mimalloc keeps of a 128 MiB block
+## The pallet mimalloc keeps of a 128 MiB block
 
 **Fact.** At 128 MiB blocks in `-m 1536m` and `-m 2g`, the instrument build
 reads two terms above the charge. The program's live high-water exceeds
 Rust's share of `Billed` (a reader's parcel slot and chunk buffer plus the
-pool's list; the decoder footprint is C's) by one unit from two readers up,
+pool's list; the decoder footprint is C's) by one pallet from two readers up,
 on both builds, at `27593d2c`; at `5629ecfa` it does so at five readers alone,
 in two reps of three (`runs/measure-20261021T151351/`, `KD111`). Peak RSS less Rust's live high-water and glibc's is,
 on the shipped build in four reps of six, the process's non-heap baseline
-plus about one unit, which the `system` twins never show (`KD34`): neither
+plus about one pallet, which the `system` twins never show (`KD34`): neither
 term alone leaves the `-m 1536m` leg short of the margin. glibc's high-water
 is within a few MiB of the decoder footprint, so it is not C. Readings:
 `runs/measure-20261005T193210/` (`--alone`, not publishable; each instrument
@@ -77,8 +77,8 @@ committed high-water is not resident at a moment, and `Billed` whole carries
 C's footprint the counter cannot see.
 
 **Why P23 cares.** It re-fits `MEMORY_RESERVE` and `MEMORY_UNPOOLED_BOUND`
-under mimalloc and bills or removes `KD111`'s unit. A remedy for the retained
-unit must first be confirmed by switching the candidate off with mimalloc's
+under mimalloc and bills or removes `KD111`'s pallet. A remedy for the retained
+pallet must first be confirmed by switching the candidate off with mimalloc's
 own option, and is chosen in D13's order: a library change suiting both
 allocators first, an option as a default the environment overrides second
 ([`decisions.md`](decisions.md), "D13"). `pgdt` sets the purge delay as its

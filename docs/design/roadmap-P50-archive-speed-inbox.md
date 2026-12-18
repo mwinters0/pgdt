@@ -21,7 +21,7 @@ counts, columns and types, and no field's value compared. Under `/mnt/ssd/fedora
 - `koji-tar/koji-2026-07-23.tar.zst`, 71,373,530,523 bytes: `pg_dump -Ft | zstd` at its default level, one frame stating
   no length; `dry.tar.zst` beside it is six of its tables. `runs/koji-tar-20261215-1636/` made it, and the cache there
   is format 128, which a later build refuses. **Its complete map and index is
-  `runs/p54.9-koji-tar-20261217-1555/full/cache/koji.pgdt`**, 6,687,456,890 bytes at format 132, every unit at the
+  `runs/p54.9-koji-tar-20261217-1555/full/cache/koji.pgdt`**, 6,687,456,890 bytes at format 132, every pallet at the
   shipped spacing, which a later build refuses: P55's last slice parses it again.
 
 Each run directory holds its `run.sh`, the `pgdt` it ran, what `info --json` said, and a `compare.py` against the plain
@@ -71,7 +71,7 @@ are paid for checkpoints nobody keeps.
 
 **Why P50 cares.** A selective query over a large entry decodes up to its last kept run on
 one core, and a resumed token decodes to where it stopped. Checkpoints would make either a
-unit's, and the marker is what to lift then.
+pallet's, and the marker is what to lift then.
 
 **Origin.** The compressed entries' landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.

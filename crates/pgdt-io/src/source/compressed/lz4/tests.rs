@@ -12,7 +12,7 @@ use crate::{
 
 use super::*;
 
-/// The spacing the tests index at: dozens of units over the payload, each a
+/// The spacing the tests index at: dozens of pallets over the payload, each a
 /// few of its 64 KiB blocks.
 const SPACING: u64 = 200 * 1024;
 
@@ -38,11 +38,11 @@ impl Positioned for Lent {
     }
 }
 
-/// **The codec's units are the index's units**, as the arms read them: in
+/// **The codec's pallets are the index's pallets**, as the arms read them: in
 /// file order, tiling the plaintext, each decoded whole to its plaintext over
 /// a source that lends and over one that does not.
 #[test]
-fn the_codecs_units_are_the_indexs_units() {
+fn the_codecs_pallets_are_the_indexs_pallets() {
     let payload = lz4_test_payload();
     let (compressed, layout) = lz4_indexed(&payload, SPACING);
     let file = DumpFile::open(compressed.path()).unwrap();
@@ -53,30 +53,30 @@ fn the_codecs_units_are_the_indexs_units() {
     assert_eq!(codec.index(), CompressionIndex::Lz4(layout));
     assert_eq!(codec.plaintext_size(), payload.len() as u64);
     assert_eq!(codec.compressed_size(), stored_size);
-    assert!(codec.unit_count() > 2, "{} units", codec.unit_count());
-    let units: Vec<_> = (0..codec.unit_count()).map(|i| codec.plaintext(i).unwrap()).collect();
-    assert_eq!(units.first().map(|u| u.start), Some(0));
-    assert!(units.windows(2).all(|w| w[0].end == w[1].start), "{units:?}");
-    assert_eq!(units.last().map(|u| u.end), Some(codec.plaintext_size()));
+    assert!(codec.pallet_count() > 2, "{} pallets", codec.pallet_count());
+    let pallets: Vec<_> = (0..codec.pallet_count()).map(|i| codec.plaintext(i).unwrap()).collect();
+    assert_eq!(pallets.first().map(|u| u.start), Some(0));
+    assert!(pallets.windows(2).all(|w| w[0].end == w[1].start), "{pallets:?}");
+    assert_eq!(pallets.last().map(|u| u.end), Some(codec.plaintext_size()));
     let past_a_multiple = |u: &Range<u64>| u.end >= (u.start / SPACING + 1) * SPACING;
-    assert!(units[..units.len() - 1].iter().all(past_a_multiple), "{units:?}");
-    assert_eq!(codec.plaintext(codec.unit_count()), None);
-    assert_eq!(codec.units_in(units[1].start..units[1].start + 1), 1..2);
-    assert_eq!(codec.units_in(units[1].start - 1..units[2].start + 1), 0..3);
-    assert!(codec.units_in(codec.plaintext_size()..codec.plaintext_size() + 1).is_empty());
-    let largest = units.iter().map(|u| u.end - u.start).max();
-    assert_eq!(largest, Some(codec.largest_unit()));
+    assert!(pallets[..pallets.len() - 1].iter().all(past_a_multiple), "{pallets:?}");
+    assert_eq!(codec.plaintext(codec.pallet_count()), None);
+    assert_eq!(codec.pallets_in(pallets[1].start..pallets[1].start + 1), 1..2);
+    assert_eq!(codec.pallets_in(pallets[1].start - 1..pallets[2].start + 1), 0..3);
+    assert!(codec.pallets_in(codec.plaintext_size()..codec.plaintext_size() + 1).is_empty());
+    let largest = pallets.iter().map(|u| u.end - u.start).max();
+    assert_eq!(largest, Some(codec.largest_pallet()));
     assert!(codec.pulling_footprint() > codec.lending_footprint(), "the input chunk");
 
     let lent = Lent(std::fs::read(compressed.path()).unwrap());
-    for (unit, range) in units.iter().enumerate() {
+    for (pallet, range) in pallets.iter().enumerate() {
         let want = &payload[range.start as usize..range.end as usize];
         let mut out = vec![0u8; want.len()];
-        codec.decode(unit, &file, &mut out).unwrap();
-        assert!(out == want, "unit {unit}, pulled");
+        codec.decode(pallet, &file, &mut out).unwrap();
+        assert!(out == want, "pallet {pallet}, pulled");
         out.fill(0);
-        codec.decode(unit, &lent, &mut out).unwrap();
-        assert!(out == want, "unit {unit}, lent");
+        codec.decode(pallet, &lent, &mut out).unwrap();
+        assert!(out == want, "pallet {pallet}, lent");
     }
 }
 
@@ -106,23 +106,23 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     assert!(!refuses_index(&error), "{error}");
 }
 
-/// The payload's lz4 file with one byte inside unit `unit`'s blocks flipped,
+/// The payload's lz4 file with one byte inside pallet `pallet`'s blocks flipped,
 /// and the index of the intact file.
-fn damaged(unit: usize) -> (Vec<u8>, tempfile::NamedTempFile, Lz4Index) {
+fn damaged(pallet: usize) -> (Vec<u8>, tempfile::NamedTempFile, Lz4Index) {
     let payload = lz4_test_payload();
     let (compressed, layout) = lz4_indexed(&payload, SPACING);
-    let range = layout.task(unit).compressed_range();
+    let range = layout.task(pallet).compressed_range();
     let mut bytes = std::fs::read(compressed.path()).unwrap();
     bytes[((range.start + range.end) / 2) as usize] ^= 0x55;
     std::fs::write(compressed.path(), &bytes).unwrap();
     (payload, compressed, layout)
 }
 
-/// **A damaged unit is refused, never read as other bytes**: whichever check
-/// meets it first — the block decoder's, the unit's own CRC-32 or the
+/// **A damaged pallet is refused, never read as other bytes**: whichever check
+/// meets it first — the block decoder's, the pallet's own CRC-32 or the
 /// index's placement — the decode is an lz4 codec error.
 #[test]
-fn a_damaged_unit_is_refused() {
+fn a_damaged_pallet_is_refused() {
     let (_, compressed, layout) = damaged(1);
     let file = DumpFile::open(compressed.path()).unwrap();
     let codec = Lz4Codec::over(layout, file.metadata().unwrap().len()).unwrap();
@@ -148,21 +148,21 @@ async fn arms(path: &std::path::Path, layout: &Lz4Index) -> [Box<dyn ByteRangeSo
 }
 
 /// **One file, every arm, one answer**: an lz4 file read through its index
-/// is its plaintext on the local and the fetched arm, decoding whole units
+/// is its plaintext on the local and the fetched arm, decoding whole pallets
 /// where the budget holds one and in pieces where it does not — in reads
-/// that land inside a unit, straddle a checkpoint and span several, forward
+/// that land inside a pallet, straddle a checkpoint and span several, forward
 /// and back.
 #[tokio::test]
 async fn an_lz4_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     let payload = lz4_test_payload();
     let (compressed, layout) = lz4_indexed(&payload, SPACING);
-    let starts: Vec<u64> = layout.unit_ranges().map(|u| u.start).collect();
+    let starts: Vec<u64> = layout.pallet_ranges().map(|u| u.start).collect();
     for budget in [None, Some(1)] {
         for source in arms(compressed.path(), &layout).await {
             source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
             let partitions = source.partitions(0..payload.len() as u64).max_partitions();
             match budget {
-                None => assert!(partitions > Some(1), "whole units: {partitions:?}"),
+                None => assert!(partitions > Some(1), "whole pallets: {partitions:?}"),
                 Some(_) => assert_eq!(partitions, Some(1), "in pieces"),
             }
             assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
@@ -186,11 +186,11 @@ async fn an_lz4_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     }
 }
 
-/// **A unit a read stopped inside owes its check until the run ends**, on
+/// **A pallet a read stopped inside owes its check until the run ends**, on
 /// both piecewise arms: the bytes before a damaged byte go out before the
-/// unit can be checked, and `complete_reads` is what refuses it.
+/// pallet can be checked, and `complete_reads` is what refuses it.
 #[tokio::test]
-async fn a_unit_a_read_stopped_inside_is_compared_when_reads_complete() {
+async fn a_pallet_a_read_stopped_inside_is_compared_when_reads_complete() {
     let (payload, compressed, layout) = damaged(1);
     let start = layout.task(1).plaintext_range().start;
     for source in arms(compressed.path(), &layout).await {
@@ -198,7 +198,7 @@ async fn a_unit_a_read_stopped_inside_is_compared_when_reads_complete() {
         let at = start as usize;
         let got = source.read_range(start, 10).await.unwrap();
         assert_eq!(&got[..], &payload[at..at + 10]);
-        let error = source.complete_reads().await.expect_err("the unit's check");
+        let error = source.complete_reads().await.expect_err("the pallet's check");
         assert!(error.codec_cause::<pgdt_lz4_seek::Error>().is_some(), "{error}");
         source.complete_reads().await.unwrap();
     }
@@ -223,7 +223,7 @@ fn skippable(nibble: u8, len: u32) -> Vec<u8> {
 /// **Recognition knows lz4 by its magic, or by the magic behind the
 /// skippable frames a file opens with**: such a file opens for its first
 /// pass, which builds a complete index at the shipped spacing with its
-/// windows, the skippable frames inside its first unit; a file whose
+/// windows, the skippable frames inside its first pallet; a file whose
 /// skippable frames hide plain bytes, or run past the probe's bound, is
 /// plain, so nothing newly refuses. An index a previous pass built opens the
 /// file without building one, and a claim the file is plain is a mismatch. A
@@ -347,12 +347,12 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_lz4_seek_would(
     assert!(refused.contains(&refusal), "{refused}");
 }
 
-/// **A unit decode is charged what the file's largest frame makes one
+/// **A pallet decode is charged what the file's largest frame makes one
 /// hold**, which its index states: a frame of 4 MiB blocks after one of
 /// `pg_dump`'s 64 KiB blocks is charged as the larger, and both under the
 /// bound a first pass is charged.
 #[test]
-fn a_unit_decode_is_charged_the_files_largest_frame() {
+fn a_pallet_decode_is_charged_the_files_largest_frame() {
     let payload = lz4_test_payload();
     let (compressed, layout) = lz4_indexed(&payload, SPACING);
     let stored = std::fs::metadata(compressed.path()).unwrap().len();

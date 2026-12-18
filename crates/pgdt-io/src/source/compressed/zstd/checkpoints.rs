@@ -34,8 +34,8 @@ fn magic(bytes: &[u8]) -> Option<pgdt_zstd_seek::Magic> {
     pgdt_zstd_seek::Magic::of(bytes.get(..4)?.try_into().expect("four"))
 }
 
-/// Where a zstd file's units sit — its checkpoints, each a frame's start or a
-/// block's header, the span from one to the next a unit — and where each
+/// Where a zstd file's pallets sit — its checkpoints, each a frame's start or a
+/// block's header, the span from one to the next a pallet — and where each
 /// checkpoint's window is read from: [`CompressionIndex::Zstd`]'s layout.
 ///
 /// **Opaque**: `pgdt_zstd_seek`, whose index this wraps, is a leaf crate
@@ -44,14 +44,14 @@ fn magic(bytes: &[u8]) -> Option<pgdt_zstd_seek::Magic> {
 /// file's shape, through the methods below; what it persists is the
 /// checkpoints whole, under the `serde` feature.
 ///
-/// **A unit is a run of parcels**: a place a first pass's budget kept no window
-/// of stays as a parcel start inside its unit, its offsets and its parcel's
-/// CRC-32, which a unit decode compares as it passes it.
+/// **A pallet is a run of parcels**: a place a first pass's budget kept no window
+/// of stays as a parcel start inside its pallet, its offsets and its parcel's
+/// CRC-32, which a pallet decode compares as it passes it.
 ///
 /// **No window is held**: each checkpoint's offsets, CRC, what its frame states
 /// and the lengths of what it carries, each parcel start's, the spacing, frame
 /// count and end, and the largest window any frame declares, the last what a
-/// unit decode is charged (`docs/design/decisions.md`, "D287"). A unit decode
+/// pallet decode is charged (`docs/design/decisions.md`, "D287"). A pallet decode
 /// at a block boundary needs the entropy and the plaintext its frame carries
 /// there, which are read through the [`WindowProvider`] riding beside the
 /// checkpoints as that decode begins, so the index stays the size of its
@@ -88,19 +88,19 @@ impl ZstdIndex {
     }
 
     /// Whether the file has seek structure (`docs/design/decisions.md`,
-    /// "D19"): no unit wider than twice the spacing a gzip file's checkpoints
+    /// "D19"): no pallet wider than twice the spacing a gzip file's checkpoints
     /// are placed at (D113). A file whose first frame declares a window past a
     /// twelfth of it spaces its checkpoints wider (D286), past twice it from
     /// about a sixth, and a writer's run of blocks
-    /// carrying no sequences after an RLE table resumes nowhere inside it, so a unit is read
+    /// carrying no sequences after an RLE table resumes nowhere inside it, so a pallet is read
     /// correctly either way, by decoding from its start.
     pub fn is_seekable(&self) -> bool {
-        self.largest_unit() <= CHECKPOINT_SPACING.get().saturating_mul(2)
+        self.largest_pallet() <= CHECKPOINT_SPACING.get().saturating_mul(2)
     }
 
-    /// Whether the index was read from the file's seek table, each unit whole
+    /// Whether the index was read from the file's seek table, each pallet whole
     /// frames the table lists (`docs/design/decisions.md`, "D290"), rather
-    /// than placed by a first pass: a unit wider than twice the spacing then
+    /// than placed by a first pass: a pallet wider than twice the spacing then
     /// holds a frame wider than one, and never wants the seekable format.
     pub fn is_from_seek_table(&self) -> bool {
         self.index
@@ -109,27 +109,27 @@ impl ZstdIndex {
             .any(|c| matches!(c.start, pgdt_zstd_seek::Start::Seekable { .. }))
     }
 
-    /// The largest window any frame the index counts declares: what a unit
+    /// The largest window any frame the index counts declares: what a pallet
     /// decode is charged, `None` where it counts no frame.
     pub fn largest_window(&self) -> Option<u64> {
         self.index.largest_window()
     }
 
-    /// How many units can be decoded: every checkpoint's, but the last's while
+    /// How many pallets can be decoded: every checkpoint's, but the last's while
     /// the index is incomplete.
-    pub fn unit_count(&self) -> usize {
-        self.index.unit_count()
+    pub fn pallet_count(&self) -> usize {
+        self.index.pallet_count()
     }
 
-    /// How many parcels the decodable units hold: each unit one, and one more
+    /// How many parcels the decodable pallets hold: each pallet one, and one more
     /// for each parcel start inside it, a place its pass kept no window of.
     pub fn parcel_count(&self) -> usize {
-        self.unit_count() + self.index.parcel_starts().len()
+        self.pallet_count() + self.index.parcel_starts().len()
     }
 
     /// How many frames the file holds, as far as the index reaches: every
     /// one once complete, and before, each whose magic lies before its last
-    /// checkpoint — a unit of whole small frames holding many. Skippable
+    /// checkpoint — a pallet of whole small frames holding many. Skippable
     /// frames are not counted.
     pub fn frame_count(&self) -> u64 {
         self.index.frame_count()
@@ -140,16 +140,16 @@ impl ZstdIndex {
         self.index.spacing().get()
     }
 
-    /// Each unit's plaintext range, in file order: adjacent, and together the
+    /// Each pallet's plaintext range, in file order: adjacent, and together the
     /// whole of [`ZstdIndex::uncompressed_size`] once the index is complete.
-    pub fn unit_ranges(&self) -> impl ExactSizeIterator<Item = Range<u64>> + '_ {
-        (0..self.unit_count()).map(|unit| self.task(unit).plaintext_range())
+    pub fn pallet_ranges(&self) -> impl ExactSizeIterator<Item = Range<u64>> + '_ {
+        (0..self.pallet_count()).map(|pallet| self.task(pallet).plaintext_range())
     }
 
-    /// The largest unit's plaintext length, which is what a reader must hold
-    /// to decode any unit whole; zero for a file with none.
-    pub fn largest_unit(&self) -> u64 {
-        self.unit_ranges().map(|unit| unit.end - unit.start).max().unwrap_or(0)
+    /// The largest pallet's plaintext length, which is what a reader must hold
+    /// to decode any pallet whole; zero for a file with none.
+    pub fn largest_pallet(&self) -> u64 {
+        self.pallet_ranges().map(|pallet| pallet.end - pallet.start).max().unwrap_or(0)
     }
 
     /// The plaintext's length: the whole file's once complete, otherwise as
@@ -172,15 +172,15 @@ impl ZstdIndex {
         self.spend
     }
 
-    /// How many checkpoints the index holds: one a unit, and an incomplete
+    /// How many checkpoints the index holds: one a pallet, and an incomplete
     /// index's last besides, which a pass resumes from.
     pub fn checkpoint_count(&self) -> usize {
         self.index.checkpoints().len()
     }
 
     /// The length of checkpoint `checkpoint`'s window, which a decode of the
-    /// unit it begins reads: zero between frames in a pass's index, the
-    /// table entries of the frames its unit spans in a seek table's, and at a
+    /// pallet it begins reads: zero between frames in a pass's index, the
+    /// table entries of the frames its pallet spans in a seek table's, and at a
     /// block boundary the frame's entropy and its plaintext before it, up to
     /// its window.
     pub fn window_len(&self, checkpoint: usize) -> Option<usize> {
@@ -237,9 +237,9 @@ impl ZstdIndex {
         }
     }
 
-    /// Unit `unit`, which the caller has counted.
-    pub(crate) fn task(&self, unit: usize) -> pgdt_zstd_seek::UnitTask {
-        self.index.unit(unit).expect("a counted unit")
+    /// Pallet `pallet`, which the caller has counted.
+    pub(crate) fn task(&self, pallet: usize) -> pgdt_zstd_seek::PalletTask {
+        self.index.pallet(pallet).expect("a counted pallet")
     }
 }
 
@@ -266,7 +266,7 @@ impl std::fmt::Debug for ZstdIndex {
 /// The persisted form: the parts `pgdt_zstd_seek::Index::from_parts` takes
 /// back, which validates their structure, so a cache damaged there is refused
 /// as undecodable rather than handed out as an index; a damaged CRC-32 is
-/// refused by its unit's decode, and a damaged window as it is read, its stored
+/// refused by its pallet's decode, and a damaged window as it is read, its stored
 /// form held to a CRC-32 of its own (`docs/design/decisions.md`, "D114").
 #[cfg(feature = "serde")]
 pub(in crate::source::compressed) use persisted::Parts;
@@ -292,7 +292,7 @@ mod persisted {
 
     /// A checkpoint: `block`, at a block boundary, what its frame states and
     /// what it carries there, `None` between frames; `listed`, in an index
-    /// read from a seek table, the entries its unit spans.
+    /// read from a seek table, the entries its pallet spans.
     #[derive(Serialize, Deserialize)]
     struct Point {
         plaintext: u64,
@@ -302,7 +302,7 @@ mod persisted {
         crc: Option<u32>,
     }
 
-    /// A parcel start: a place inside a unit no window was kept of, and the
+    /// A parcel start: a place inside a pallet no window was kept of, and the
     /// CRC-32 of the parcel it begins.
     #[derive(Serialize, Deserialize)]
     struct ParcelStart {
@@ -311,7 +311,7 @@ mod persisted {
         crc: u32,
     }
 
-    /// How many of a seek table's entries a unit spans, and whether each
+    /// How many of a seek table's entries a pallet spans, and whether each
     /// carries its frame's checksum.
     #[derive(Serialize, Deserialize)]
     struct Listed {
@@ -362,7 +362,7 @@ mod persisted {
 
     impl Parts {
         /// `index`'s checkpoints from `from` on, the parcel starts inside their
-        /// units, and what it states beside them.
+        /// pallets, and what it states beside them.
         pub(in crate::source::compressed) fn of(
             ZstdIndex { index, spend, .. }: &ZstdIndex,
             from: usize,

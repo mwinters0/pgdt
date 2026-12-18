@@ -230,7 +230,7 @@ fn libzstd_s_streamed_frames_resume_at_their_first_block() {
 /// libzstd's own frames cut into sub-blocks by `ZSTD_c_targetCBlockSize`,
 /// the one place its encoder repeats an RLE table (`docs/design/decisions.md`,
 /// "D283"), resume at every checkpoint a pass places before a block repeating
-/// a table the checkpoint holds as RLE, and every unit decodes alone.
+/// a table the checkpoint holds as RLE, and every pallet decodes alone.
 #[test]
 fn libzstd_s_sub_blocks_resume_after_a_repeated_rle_table() {
     let plaintext = records(1_000_000);
@@ -257,7 +257,7 @@ fn libzstd_s_sub_blocks_resume_after_a_repeated_rle_table() {
             assert!(rest == plaintext[boundary.plaintext..], "level {level}, checkpoint {at}");
         }
         assert!(repeated > 0, "level {level}: no checkpoint before a repeated RLE table");
-        support::check_units(&frame, &whole, 997);
+        support::check_pallets(&frame, &whole, 997);
     }
 }
 

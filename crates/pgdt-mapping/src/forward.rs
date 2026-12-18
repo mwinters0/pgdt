@@ -618,7 +618,7 @@ pub(crate) async fn forward(
     index.diagnostics = derived_diagnostics(index, size, source.compression_index().as_ref());
     // **The watch is finished before the save**, which records the map as
     // complete, so a later run never trusts bytes that fail their own check
-    // ([`SourceWatch::finish`]) — the file's last unit, which the scan's last
+    // ([`SourceWatch::finish`]) — the file's last pallet, which the scan's last
     // read stopped inside, above all.
     ctx.watch.finish(source).await?;
     // A parse has the whole file's finishing still to do and saves again; a
@@ -927,9 +927,9 @@ async fn close_block(
     // the preamble and finishes the watch — as does a due save, which that
     // path's own save overwrites unless attaching the text or finishing the
     // watch fails first: the cache holds a complete map those spans carry no
-    // text in, and whose last unit was never compared against its own check.
+    // text in, and whose last pallet was never compared against its own check.
     // A later query's `map_forward` stops at once over it; a later parse's
-    // back-fill may re-read that unit before its `map_file` finishes the
+    // back-fill may re-read that pallet before its `map_file` finishes the
     // watch, and no run attaches the text. The end-of-file path reaches half
     // that state, its text attached and its watch not finished, where its own `watch.finish`
     // fetches on a fetched gzip first pass (`complete_reads`) and an

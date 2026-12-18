@@ -65,9 +65,9 @@ impl SourceChunk {
 /// beside the builders (`docs/design/decisions.md`, "D68").
 ///
 /// Deficiency register: `deficiency: KD171` — a view taken here keeps its
-/// chunk's whole buffer, a read chunk or a decoded block, alive in the batch
+/// chunk's whole buffer, a read chunk or a decoded pallet, alive in the batch
 /// it is emitted in for as long as that batch's consumer holds it. The budget
-/// bills a reader its in-flight span or the unit it is decoding
+/// bills a reader its in-flight span or the pallet it is decoding
 /// ([`pgdt_io::RetainedUnit`]), never a batch it has emitted, so a consumer
 /// holding batches — `pgdt query`'s merge one a partition (`KD57`), a
 /// DataFusion sort or a join's build side to its end — holds source buffers no

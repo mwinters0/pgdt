@@ -171,7 +171,7 @@ async fn a_member_reads_its_own_bytes() {
     assert!(matches!(past, Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(_)))));
 }
 
-/// **A member of a compressed tar is cut at its file's units' starts, counted
+/// **A member of a compressed tar is cut at its file's pallets' starts, counted
 /// from its own first byte**: one lying further into the tar than it is long,
 /// and over any range of it, asked ahead of any read, as a query's plan asks,
 /// as after its header is read. A member somebody put ahead of it moves what
@@ -185,13 +185,13 @@ async fn a_member_of_a_compressed_tar_is_cut_at_its_own_offsets() {
         let members: Vec<_> = listed.into_iter().chain(passed).chain([("7.dat", rows)]).collect();
         let compressed = xz_compress(&tar(&members), &["--block-size=4096"]);
         let file = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
-        let units: Vec<u64> =
-            seek_table_of(file.as_ref()).block_ranges().map(|unit| unit.start).collect();
+        let pallets: Vec<u64> =
+            seek_table_of(file.as_ref()).block_ranges().map(|pallet| pallet.start).collect();
         let start = 1024 + 512 + ahead.len() as u64;
         let member = MemberSource::new(file, start, named(7, true));
         let cuts = |range: std::ops::Range<u64>| match member.partitions(range).boundaries() {
             PartitionBoundaries::At(cuts) => cuts.clone(),
-            PartitionBoundaries::Anywhere => panic!("a compressed file is cut at its units"),
+            PartitionBoundaries::Anywhere => panic!("a compressed file is cut at its pallets"),
         };
         let size = rows.len() as u64;
         let planned = cuts(0..size);
@@ -200,8 +200,8 @@ async fn a_member_of_a_compressed_tar_is_cut_at_its_own_offsets() {
         let data = member.data_end().unwrap() - size;
         assert!(data > size && !data.is_multiple_of(4096), "{data}");
         for range in [0..size, 5000..size - 5000, 1..2] {
-            let inside = |unit: &u64| *unit > data + range.start && *unit < data + range.end;
-            let own = units.iter().filter(|unit| inside(unit)).map(|unit| unit - data);
+            let inside = |pallet: &u64| *pallet > data + range.start && *pallet < data + range.end;
+            let own = pallets.iter().filter(|pallet| inside(pallet)).map(|pallet| pallet - data);
             assert_eq!(cuts(range.clone()), own.collect::<Vec<_>>(), "{range:?}");
         }
         assert!(cuts(0..size).len() > 10, "{size} bytes of rows");

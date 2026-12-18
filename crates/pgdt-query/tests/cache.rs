@@ -747,16 +747,13 @@ async fn xz_source_produces_the_same_index_and_cache_as_the_plain_file() {
             // reader learns what to raise a budget to without `xz --list`.
             let shape = compression.expect("an .xz source records its container's shape");
             assert_eq!(shape.container, "xz");
-            assert_eq!(shape.parcels, xz.compression_index().unwrap().unit_count());
-            assert_eq!(shape.units, shape.parcels, "an `.xz` block is one unit, one parcel");
+            assert_eq!(shape.parcels, xz.compression_index().unwrap().pallet_count());
+            assert_eq!(shape.pallets, shape.parcels, "an `.xz` block is one pallet, one parcel");
             let Some(CompressionIndex::Xz(table)) = xz.compression_index() else {
                 panic!("an `.xz` source's index is its seek table")
             };
             assert_eq!(shape.streams, table.stream_count());
-            assert_eq!(
-                shape.max_block_uncompressed,
-                xz.compression_index().unwrap().largest_unit()
-            );
+            assert_eq!(shape.largest_pallet, xz.compression_index().unwrap().largest_pallet());
             assert!(shape.parcels > 1, "the --block-size=512 fixture is multi-block");
         }
         other => panic!("a freshly saved cache must load, got {other:?}"),
@@ -1387,7 +1384,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
 
     let xz = CompressedFileSource::open(compressed.path()).unwrap();
     let options = QueryOptions::default();
-    let replay = Parallelism::Serial { memory_bytes: Some(index.largest_unit() - 1) };
+    let replay = Parallelism::Serial { memory_bytes: Some(index.largest_pallet() - 1) };
     let cold = Cold { cache: mode, replay, ..Cold::default() };
     let stream = cold.stream(Arc::new(xz), "public.widgets", options).await.unwrap();
     let items: Vec<_> = stream.expect("the dump holds the table").collect().await;
@@ -1604,14 +1601,14 @@ mod encoding {
     }
 
     /// **A gzip cache carries its windows, and a source opened through it
-    /// reads every unit with them**: a metadata-level map over an index built
+    /// reads every pallet with them**: a metadata-level map over an index built
     /// in memory saves the windows beside the index; an open through the
     /// cache, its index settled before the source exists, re-reads each data
     /// block at the data level through the cache's own windows and
     /// saves over it, and the file read whole through the next open is the
     /// plaintext (`docs/design/decisions.md`, "D114").
     #[tokio::test]
-    async fn a_gzip_cache_reads_its_units_through_its_own_windows() {
+    async fn a_gzip_cache_reads_its_pallets_through_its_own_windows() {
         use std::io::Write as _;
         let dir = tempfile::tempdir().unwrap();
         let plaintext = std::fs::read(statistics_fixture()).unwrap();
@@ -1626,7 +1623,7 @@ mod encoding {
         let dump = dir.path().join("default.sql.gz");
         std::fs::write(&dump, &compressed).unwrap();
         let index = pgdt_io::internal::gzip_indexed_in_memory(&compressed, 128 * 1024);
-        assert!(index.unit_count() > 2, "{} units", index.unit_count());
+        assert!(index.pallet_count() > 2, "{} pallets", index.pallet_count());
         let mode = CacheMode::enabled(dir.path().join("default.sql.gz.pgdt"));
 
         let held = CompressedFileSource::with_index(&dump, CompressionIndex::Gzip(index)).unwrap();

@@ -1,4 +1,4 @@
-//! The decode under a forward pass and a unit read: frames, blocks and the
+//! The decode under a forward pass and a pallet read: frames, blocks and the
 //! skippable frames between them, read in order from bytes the caller feeds,
 //! stopping at each place a decode could begin.
 //!
@@ -16,7 +16,7 @@
 //! [`Resume`], which reads no checksum. Each block decodes to
 //! the plaintext its walk read, or the decode is refused as disagreeing with
 //! it. The CRC-32 of the plaintext since the last [`Engine::cut`] is kept
-//! beside, and a unit read from a seek table, or a pass told its file's
+//! beside, and a pallet read from a seek table, or a pass told its file's
 //! table, holds each frame to its entry.
 
 mod decoder;
@@ -115,7 +115,7 @@ pub(crate) struct Engine {
     /// counted in `offset`.
     gathered: Vec<u8>,
     /// The frame's last plaintext, up to its window, where the decode places
-    /// checkpoints; a unit decode keeps none.
+    /// checkpoints; a pallet decode keeps none.
     history: Ring,
     keeps_history: bool,
     /// The widest window a frame read from its header may declare.
@@ -125,7 +125,7 @@ pub(crate) struct Engine {
     /// frames.
     context: Option<zstd_safe::DCtx<'static>>,
     crc: Crc,
-    /// The entries a unit read from a seek table, or a pass told its file's
+    /// The entries a pallet read from a seek table, or a pass told its file's
     /// table, holds its frames to.
     listed: Option<Listed>,
     /// Why a pass set its table aside, where it did.
@@ -182,7 +182,7 @@ impl Engine {
     }
 
     /// Hold each frame from here on to the seek table's entries `window`
-    /// holds, as a unit read from a seek table is.
+    /// holds, as a pallet read from a seek table is.
     pub(crate) fn list(&mut self, window: &[u8], checksums: bool) {
         self.listed = Some(Listed::new(window, checksums, self.offset, false));
     }

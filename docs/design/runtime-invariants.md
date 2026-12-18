@@ -1186,13 +1186,13 @@ holds at most 32; a fixed block's codes are its tables'
 (`inffixed_tbl`), whoever read its header; and the window is updated from
 whatever a call wrote, a stop for want of output included. zlib's own `zlib.h` states the same `data_type`
 contract. Observed by `the_index_is_one_whatever_the_buffers`
-(`crates/pgdt-gzip-seek/src/forward/tests.rs`), every unit decoding alone in
-`crates/pgdt-gzip-seek/src/unit/tests.rs`, and
+(`crates/pgdt-gzip-seek/src/forward/tests.rs`), every pallet decoding alone in
+`crates/pgdt-gzip-seek/src/pallet/tests.rs`, and
 `a_member_s_end_is_found_at_every_place_in_a_supply`
 (`crates/pgdt-gzip-seek/src/engine/tests.rs`), whose decode panics where a stream
 ends holding a bit; and `a_static_block_is_checkpointed_at_the_spacing` and
 `a_static_block_between_dynamic_ones_is_checkpointed_inside_it`
-(`crates/pgdt-gzip-seek/src/forward/tests.rs`), every unit beginning or ending
+(`crates/pgdt-gzip-seek/src/forward/tests.rs`), every pallet beginning or ending
 before a static block's symbol decoding alone to the pass's plaintext.
 
 **Scope limit.** Raw deflate (`windowBits` −15) alone; the gzip and zlib
@@ -1205,7 +1205,7 @@ not relied on.
 **Verified against:** zlib-rs 0.6.8, `libz-rs-sys` 0.6.8.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D128" — a checkpoint's
-place a function of the file alone, and a unit resumed from its checkpoint and
+place a function of the file alone, and a pallet resumed from its checkpoint and
 window; `crates/pgdt-gzip-seek/src/engine.rs`, which
 reads a member's trailer from the byte after its deflate data and a block's
 type from the bytes a stop's unused bits came from, and the input after them
@@ -1217,7 +1217,7 @@ where the header runs past them; D118.
 cargo nextest run -p pgdt-gzip-seek
 ```
 
-The suite passes only while every buffer size gives one index and every unit
+The suite passes only while every buffer size gives one index and every pallet
 decodes alone to the forward pass's plaintext.
 
 ## RT24 — a file `tempfile::tempfile_in` makes has no name, and is reclaimed when its last descriptor closes
@@ -1621,9 +1621,9 @@ skipping them since 0.11, whose migration note in the crate's README retires
 `checked-decode`, and
 `decompress_into_with_dict`, which passes `ext_dict` as the history behind
 `output`. Observed by `crates/pgdt-lz4-seek/tests/index.rs`:
-`a_linked_block_needs_its_window` holds every unit's window of a linked frame
-to the plaintext before it, and fails a unit handed zeros instead; the
-units decoded from their windows are its other tests' (`check_units`).
+`a_linked_block_needs_its_window` holds every pallet's window of a linked frame
+to the plaintext before it, and fails a pallet handed zeros instead; the
+pallets decoded from their windows are its other tests' (`check_pallets`).
 
 **Scope limit.** The block API alone; `lz4_flex`'s frame reader is not
 claimed, and nothing here builds with `safe-decode`, which arrow's IPC reader
@@ -1714,7 +1714,7 @@ rather than assuming. A level other than 3 declares its own row's.
 `libzstd1` 1.5.7+dfsg-1, observed.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D286" — twelve windows of
-`pg_dump`'s default frame being D113's spacing, so its units are gzip's, and a
+`pg_dump`'s default frame being D113's spacing, so its pallets are gzip's, and a
 long frame's twelve times 128 MiB; `crates/pgdt-io/src/test_support.rs`,
 `zstd_frame`, written as `pg_dump`'s.
 

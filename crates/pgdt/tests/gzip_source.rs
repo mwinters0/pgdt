@@ -53,14 +53,14 @@ fn a_gzip_dump_reads_as_its_plaintext() {
         };
         assert_eq!(described(gz_arg), described(plain_arg), "{version}: what info describes");
 
-        // Under the spacing, so one unit by the reader's choice: never warned,
+        // Under the spacing, so one pallet by the reader's choice: never warned,
         // and described in gzip's words.
         let info: serde_json::Value =
             serde_json::from_str(&run_ok(&["info", "--source", gz_arg, "--json"])).unwrap();
         assert!(non_seekable_warning(&info).is_none(), "{version}: {}", info["diagnostics"]);
         let detail = run_ok(&["info", "--source", gz_arg, "--detail"]);
         assert!(
-            detail.contains("compression: gzip — 1 unit(s) in 1 member(s), largest unit "),
+            detail.contains("compression: gzip — 1 pallet(s) in 1 member(s), largest pallet "),
             "{version}: {detail}"
         );
     }
@@ -155,7 +155,7 @@ fn one_dynamic_block(plain: &[u8]) -> Vec<u8> {
 }
 
 /// **A member whose writer coded twice the shipped spacing in one dynamic
-/// block is warned, in gzip's words**: the warning names that unit against
+/// block is warned, in gzip's words**: the warning names that pallet against
 /// the spacing and the remedy.
 #[test]
 fn a_gzip_dump_its_writer_ended_no_block_in_is_warned() {
@@ -183,10 +183,10 @@ fn a_gzip_dump_its_writer_ended_no_block_in_is_warned() {
         serde_json::from_str(&run_ok(&["info", "--source", gz_arg, "--json"])).unwrap();
     let warning = non_seekable_warning(&info).unwrap_or_else(|| panic!("{}", info["diagnostics"]));
     let spacing = warning["container"]["Gzip"]["spacing"].as_u64().expect("gzip's container");
-    let largest = warning["largest_unit"].as_u64().unwrap();
+    let largest = warning["largest_pallet"].as_u64().unwrap();
     assert!(largest > 2 * spacing, "{warning}");
-    assert_eq!(warning["block_count"], info["compression"]["units"], "{warning}");
-    assert_eq!(largest, info["compression"]["max_block_uncompressed"].as_u64().unwrap());
+    assert_eq!(warning["pallet_count"], info["compression"]["pallets"], "{warning}");
+    assert_eq!(largest, info["compression"]["largest_pallet"].as_u64().unwrap());
 }
 
 /// The status lines naming a gzip first pass in `stderr`: those saying it
@@ -207,7 +207,7 @@ fn stderr_ok(args: &[&str]) -> String {
 /// **A gzip first pass says it ran, once, and why the run is serial**, as the
 /// `.xz` walk does (`docs/design/decisions.md`, "D64"): a cold `parse` of a
 /// file of one chunk says it started, naming the codec and that it reads
-/// serially while it builds the index, and that it completed, naming the units and members the index
+/// serially while it builds the index, and that it completed, naming the pallets and members the index
 /// holds; a `parse` and an `info` over the complete cache it saved say
 /// nothing of it.
 #[test]
@@ -223,7 +223,7 @@ fn a_gzip_first_pass_is_announced_once_started_and_complete() {
     assert!(started[0].contains("codec=gzip"), "{stderr}");
     assert!(started[0].contains("reading serially while it builds the index"), "{stderr}");
     assert!(!started[0].contains("resum"), "a fresh pass resumes nothing: {stderr}");
-    assert!(complete[0].contains("units=1 members=1"), "{stderr}");
+    assert!(complete[0].contains("pallets=1 members=1"), "{stderr}");
     assert!(stderr.find("first pass started") < stderr.find("first pass complete"), "{stderr}");
 
     for args in [["parse", "--source", gz_arg], ["info", "--source", gz_arg]] {
@@ -353,7 +353,7 @@ fn walk_lines(stderr: &str) -> (Vec<&str>, Vec<&str>) {
 /// **A BGZF dump is walked at open and reads as its plaintext**: a cold
 /// `query` answers what the decompressed file answers, a cold `parse` says
 /// once that its members' walk started and that it completed — counting every
-/// member, the empty one ending the file included, not only the one unit's —
+/// member, the empty one ending the file included, not only the one pallet's —
 /// and runs no first pass, `info` describes
 /// it in gzip's words with every member counted, and a `parse` and an `info`
 /// over its cache say nothing of the walk (`docs/design/decisions.md`,
@@ -378,15 +378,15 @@ fn a_bgzf_dump_is_walked_at_open_and_reads_as_its_plaintext() {
     assert_eq!((started.len(), complete.len()), (1, 1), "{stderr}");
     assert!(started[0].contains("codec=gzip"), "{stderr}");
     let members: u64 = complete[0]
-        .split_once("units=1 members=")
+        .split_once("pallets=1 members=")
         .and_then(|(_, rest)| rest.split_whitespace().next())
         .and_then(|n| n.parse().ok())
-        .unwrap_or_else(|| panic!("one unit and its members: {stderr}"));
+        .unwrap_or_else(|| panic!("one pallet and its members: {stderr}"));
     // The plaintext's member or members, and the empty one ending the file.
     assert!(members >= 2, "{stderr}");
     assert!(!stderr.contains("first pass"), "a BGZF file is walked, not passed: {stderr}");
     let detail = run_ok(&["info", "--source", bgz_arg, "--detail"]);
-    let shape = format!("compression: gzip — 1 unit(s) in {members} member(s), largest unit ");
+    let shape = format!("compression: gzip — 1 pallet(s) in {members} member(s), largest pallet ");
     assert!(detail.contains(&shape), "{detail}");
     for args in [["parse", "--source", bgz_arg], ["info", "--source", bgz_arg]] {
         let stderr = stderr_ok(&args);

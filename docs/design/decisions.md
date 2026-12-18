@@ -35,7 +35,7 @@ are `docs/process.md`, "The decision register".
 - **D280** A source's synchronous read is optional, one body with its async read; a fetched source declines
 - **D281** One thread reads and scans a chunk: a reader's synchronous stretches are jobs on a thread it keeps
 - **D7** `partitions()` says where and at what cost, never whether
-- **D8** The cut is one unit wide, sized apart from the charge
+- **D8** The cut is one pallet wide, sized apart from the charge
 - **D10** mmap, `fadvise` and double-buffered readahead are refused
 - **D11** Limit discovery takes a root; the seam is crate-private
 - **D12** Workers are `spawn_blocking`; no runtime flavour is imposed
@@ -67,12 +67,12 @@ are `docs/process.md`, "The decision register".
 - **D125** A parallel first pass hands out no speculation from when one finds nothing until its frontier crosses a block or member start
 - **D126** A local gzip first pass's async reads keep its frontier on one blocking thread from read to read
 - **D127** `pgdt-gzip-seek` is a leaf crate of this workspace: a gzip index of our own over a bought inflater
-- **D128** A gzip index is one checkpoint list, the first full pass's by-product, each unit checked by its own CRC-32
+- **D128** A gzip index is one checkpoint list, the first full pass's by-product, each pallet checked by its own CRC-32
 - **D283** A zstd checkpoint resumes through stock libzstd as a dictionary, a repeated RLE table restated
 - **D284** An lz4 index is D128's checkpoint list over frames and blocks, every compressed block `lz4_flex`'s
-- **D285** An lz4 unit decode is charged the file's largest frame, its first pass the legacy frame's bound
+- **D285** An lz4 pallet decode is charged the file's largest frame, its first pass the legacy frame's bound
 - **D286** A zstd index is D128's checkpoint list over frames and block boundaries, its state walked beside libzstd
-- **D287** A zstd decode is charged the three declared windows it writes, a first pass its first frame's at open, a unit decode the widest
+- **D287** A zstd decode is charged the three declared windows it writes, a first pass its first frame's at open, a pallet decode the widest
 - **D288** A zstd window is refused past libzstd's largest; a decode one reader's floor cannot hold refuses the run
 - **D289** A zstd first pass refuses a later frame whose decode its run's floor cannot hold, at that frame's header
 - **D290** A seekable zstd file's index is read from its seek table, every frame's header read for its window
@@ -80,7 +80,7 @@ are `docs/process.md`, "The decision register".
 - **D292** A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums
 - **D295** A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
 - **D296** Each codec's positioned read is a leaf crate of its own, its adapter the one `pgdt-io` module naming it
-- **D305** A zlib stream is read as a gzip file of one member, each unit's Adler-32 beside its CRC-32
+- **D305** A zlib stream is read as a gzip file of one member, each pallet's Adler-32 beside its CRC-32
 - **D297** A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks
 - **D20** The library never replaces cache data automatically
 - **D21** Identity is `stored_size()` plus weak signals, in an opaque enum

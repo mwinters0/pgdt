@@ -1,4 +1,4 @@
-//! The decode both the forward pass and a unit decode are: a run of gzip
+//! The decode both the forward pass and a pallet decode are: a run of gzip
 //! members — header, raw deflate, trailer — or one zlib stream, read as one
 //! member, fed by the caller a slice at a time, stopping at each event an
 //! index is made of.
@@ -90,7 +90,7 @@ enum Phase {
 
 /// The member being decoded, and the checks of its plaintext so far — kept as
 /// those of a prefix ending where the current run began, and the run's own,
-/// so that cutting a unit costs a combine rather than a second pass.
+/// so that cutting a pallet costs a combine rather than a second pass.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Member {
     framing: Framing,
@@ -99,7 +99,7 @@ pub(crate) struct Member {
     /// Plaintext offset the member begins at.
     pub(crate) plaintext: u64,
     /// The checks of the member's plaintext before `run_start`, where known:
-    /// a decode resumed inside a member without its earlier units' values does
+    /// a decode resumed inside a member without its earlier pallets' values does
     /// not know them, and compares neither with the trailer.
     pub(crate) prefix: Option<Check>,
     run_start: u64,

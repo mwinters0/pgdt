@@ -1,4 +1,4 @@
-//! Where a unit decode reads its checkpoint's window from, whatever the
+//! Where a pallet decode reads its checkpoint's window from, whatever the
 //! codec: the trait a cache, a first pass or a test implements, so a codec's
 //! index carries its windows beside it without holding them; the form a
 //! window is stored in (`stored.rs`); and the store a first pass keeps those
@@ -11,11 +11,11 @@ pub(crate) use self::store::Spilling;
 pub use self::store::{KeptWindow, WindowFile, WindowKeeper, WindowPlace, WindowStore};
 pub use self::stored::PlacedWindow;
 
-/// Where a unit decode reads its checkpoint's window from: what a decode
+/// Where a pallet decode reads its checkpoint's window from: what a decode
 /// resuming there leans on — a gzip member's last 32 KiB of plaintext, a linked
 /// lz4 frame's last 64 KiB, a zstd frame's window and entropy — which the
 /// forward pass that placed the checkpoint handed out as it did, or a seekable
-/// zstd file's seek-table entries for the unit.
+/// zstd file's seek-table entries for the pallet.
 ///
 /// **Implemented by whoever keeps the windows** — a cache, which holds them in
 /// its file; a first pass, which appends those it places to its store's
@@ -24,7 +24,7 @@ pub use self::stored::PlacedWindow;
 /// **What each answers is the stored form**, a pass's compressed once, as it
 /// places the window (`docs/design/decisions.md`, "D114").
 pub trait WindowProvider: Send + Sync {
-    /// The stored form of checkpoint `checkpoint`'s window — the one unit
+    /// The stored form of checkpoint `checkpoint`'s window — the one pallet
     /// `checkpoint` begins at, or an incomplete index's last, which begins
     /// none yet — as [`CompressionIndex::stored_window`] answered it to
     /// whoever kept it. Never asked for an empty window.

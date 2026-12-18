@@ -205,8 +205,8 @@ pub trait ByteRangeSource: Send + Sync {
     ///
     /// **Advisory, and the caller never learns what is underneath**: a local
     /// file answers "anywhere, a few chunks a piece, one a reader" and a compressed one
-    /// "at these block boundaries, a block each" where its budget
-    /// block-decodes, and one partition where it does not.
+    /// "at these pallet boundaries, a pallet each" where its budget
+    /// decodes pallets, and one partition where it does not.
     ///
     /// **The default declines to advise**: one partition, at no stated cost.
     /// It answers where and at what cost, never whether — the caller decides
@@ -295,7 +295,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// the numbers is its own business — [`LocalFileSource`](crate::LocalFileSource) sizes its one
     /// free list, [`CompressedFileSource`](crate::CompressedFileSource) divides the budget between
     /// its two read units and decides from it whether it can afford to decode
-    /// a whole unit at all. A [`Parallelism`] that states no byte count leaves a source on
+    /// a whole pallet at all. A [`Parallelism`] that states no byte count leaves a source on
     /// [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET).
     fn hint_parallelism(&self, _parallelism: Parallelism) {}
     /// **The floor of the run about to read**, announced once before its
@@ -335,7 +335,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// **Advisory, and it defaults to doing nothing**, which is right for a
     /// source whose pools no reader count sizes. A plain file takes the
     /// parked reader's seat off its chunk pool's depth, and a compressed
-    /// source gives back its share of the retained blocks, each at once but
+    /// source gives back its share of the retained pallets, each at once but
     /// where its pool keeps a fewest (`KD203`, `KD21`), and moves nothing else: the budget announced, and with it which arm a read
     /// takes, stand (`docs/design/decisions.md`, "D162"). **A source stating a
     /// `WorkerMemory` implements it**, or a park's `Terms` credit bytes its
@@ -403,20 +403,20 @@ pub trait ByteRangeSource: Send + Sync {
     /// handed out and not yet compared — called once as a run's reading ends,
     /// before the run reports success (`pgdt_dump::cache::SourceWatch::finish`).
     ///
-    /// **It exists because a check can trail its bytes.** A compressed block
-    /// read in pieces carries one check over the whole block, so the bytes a
-    /// read returned out of a block it stopped inside are compared only when
-    /// the block is finished; a run whose last read stopped inside one would
+    /// **It exists because a check can trail its bytes.** A compressed pallet
+    /// read in pieces carries one check over each of its parcels, so the bytes a
+    /// read returned out of a parcel it stopped inside are compared only when
+    /// the parcel is finished; a run whose last read stopped inside one would
     /// otherwise succeed on bytes that fail their own check. Finishing it
-    /// decodes the rest of that block, CPU and no further read of the file
-    /// beyond the block's own extent.
+    /// decodes the rest of that pallet, CPU and no further read of the file
+    /// beyond the pallet's own extent.
     ///
     /// **The default does nothing**, right for a source whose bytes carry no
     /// check of their own or whose every read compares before it returns. An
     /// archive's compressed entry compares nothing here either: its rows' reader
     /// reads it to its end (`docs/design/decisions.md`, "D306"). It
-    /// is not a mid-run call: finishing a block a forward scan sits inside
-    /// makes the scan's next read start that block again.
+    /// is not a mid-run call: finishing a pallet a forward scan sits inside
+    /// makes the scan's next read start that pallet again.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async { Ok(()) })
     }

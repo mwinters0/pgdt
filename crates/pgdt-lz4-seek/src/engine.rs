@@ -1,4 +1,4 @@
-//! The decode under a forward pass and a unit read: frames, blocks and the
+//! The decode under a forward pass and a pallet read: frames, blocks and the
 //! skippable frames between them, read in order from bytes the caller feeds,
 //! stopping at each place a decode could begin.
 //!
@@ -17,7 +17,7 @@
 //! stated size at its end mark — the content checksum only where the decode
 //! read the frame from its header, XXH32 of a part being no part of the
 //! whole's. The CRC-32 of the plaintext since the last [`Engine::cut`] is
-//! kept beside, what a unit's check is.
+//! kept beside, what a pallet's check is.
 
 use std::hash::Hasher as _;
 

@@ -3,17 +3,17 @@
 //! read.
 //!
 //! **A read behind the frontier is checked as the indexed source's piecewise
-//! arm checks a unit.** Inside a closed unit, one whose end the frontier has
-//! placed, it decodes that unit alone from its checkpoint, so its bytes are
-//! compared against the CRC-32 the unit recorded, or its members' trailers
+//! arm checks a pallet.** Inside a closed pallet, one whose end the frontier has
+//! placed, it decodes that pallet alone from its checkpoint, so its bytes are
+//! compared against the CRC-32 the pallet recorded, or its members' trailers
 //! where it is whole BGZF members, when the decode leaves it —
 //! reaching its end, giving way to a decode elsewhere, or as the run's reads
 //! complete — whichever provider its window was read through. Inside the open
-//! unit it is a forward decode resumed at the unit's checkpoint, whose bytes
+//! pallet it is a forward decode resumed at the pallet's checkpoint, whose bytes
 //! are the frontier's own, from the window the frontier began from, and
-//! checked where the frontier's are; it serves only while that unit is the
+//! checked where the frontier's are; it serves only while that pallet is the
 //! open one, a read once the frontier has closed it beginning the closed
-//! unit's decode at its checkpoint.
+//! pallet's decode at its checkpoint.
 
 use std::sync::Arc;
 
@@ -52,7 +52,7 @@ pub(crate) struct Pass {
     behind: Option<Inflating<Behind>>,
     /// What follows once the decode behind is left — set where a read it
     /// cannot serve, or the run's reads completing, leaves it, so a closed
-    /// unit it sits inside is decoded to its end and compared first.
+    /// pallet it sits inside is decoded to its end and compared first.
     leaving: Option<Leaving>,
     /// Where a skipped read's plaintext is thrown away.
     scratch: Vec<u8>,
@@ -63,10 +63,10 @@ pub(crate) struct Pass {
 
 /// A decode behind the frontier.
 enum Behind {
-    /// Inside a closed unit: that unit alone, decoded from its checkpoint and
+    /// Inside a closed pallet: that pallet alone, decoded from its checkpoint and
     /// compared as it ends.
-    Closed(pgdt_gzip_seek::UnitRead),
-    /// Inside the open unit: a forward decode resumed at its checkpoint.
+    Closed(pgdt_gzip_seek::PalletRead),
+    /// Inside the open pallet: a forward decode resumed at its checkpoint.
     Open(pgdt_gzip_seek::Forward),
 }
 
@@ -157,7 +157,7 @@ impl Pass {
             Ok(Filled::Full) => Ok(Served::Full),
             Ok(Filled::Needs(at)) => Ok(Served::Needs(at)),
             Ok(Filled::Waits) => Ok(Served::Waits),
-            Ok(Filled::UnitEnded) => unreachable!("the frontier is a forward pass"),
+            Ok(Filled::PalletEnded) => unreachable!("the frontier is a forward pass"),
             Err(e) => {
                 let decode = frontier.take().expect("the frontier was decoding");
                 *stopped = Some(decode.decode.pass.index());
@@ -167,8 +167,8 @@ impl Pass {
     }
 
     /// A read behind the frontier: the decode it was routed to left first
-    /// where it must be, and the next unit's decode begun wherever a closed
-    /// unit ends inside the read.
+    /// where it must be, and the next pallet's decode begun wherever a closed
+    /// pallet ends inside the read.
     fn serve_behind(
         &mut self,
         offset: u64,
@@ -189,11 +189,11 @@ impl Pass {
                         &mut self.scratch,
                         |_, _| Ok(()),
                     )? {
-                        Filled::UnitEnded => {}
+                        Filled::PalletEnded => {}
                         Filled::Needs(at) => return Ok(Served::Needs(at)),
                         Filled::Full | Filled::Ended | Filled::Waits => {
                             return Err(Error::Io(std::io::Error::other(
-                                "a gzip unit's decode stopped short of its check",
+                                "a gzip pallet's decode stopped short of its check",
                             )));
                         }
                     }
@@ -217,11 +217,11 @@ impl Pass {
                 Filled::Needs(at) => return Ok(Served::Needs(at)),
                 Filled::Ended => return Ok(Served::Ended),
                 Filled::Waits => unreachable!("only the frontier waits for a task"),
-                Filled::UnitEnded => {
+                Filled::PalletEnded => {
                     let Behind::Closed(read) = &decode.decode else {
-                        unreachable!("only a closed unit's decode ends at its unit's end")
+                        unreachable!("only a closed pallet's decode ends at its pallet's end")
                     };
-                    let next = read.task().unit() + 1;
+                    let next = read.task().pallet() + 1;
                     pgdt_core::internal::behind_crossed();
                     self.behind = None;
                     self.behind = Some(self.begin_behind(next)?);
@@ -231,7 +231,7 @@ impl Pass {
     }
 
     /// A decode behind the frontier begun at checkpoint `at`, its window read
-    /// through the pass's provider: the unit alone where the frontier has
+    /// through the pass's provider: the pallet alone where the frontier has
     /// closed it, a forward decode resumed there where it is the open one.
     ///
     /// **Begun with no decode behind held**: its caller drops the one it
@@ -245,7 +245,7 @@ impl Pass {
         if !window.is_empty() {
             self.windows.read_window(at, &mut window)?;
         }
-        let decode = match index.unit(at) {
+        let decode = match index.pallet(at) {
             Some(task) => Behind::Closed(task.begin(&window).map_err(gzip_error)?),
             None => {
                 let mut parts = checkpoints[..=at].to_vec();
@@ -275,7 +275,7 @@ impl Pass {
     }
 
     /// Whether the decode kept behind the frontier, if there is one, is a
-    /// closed unit's.
+    /// closed pallet's.
     #[cfg(test)]
     pub(super) fn behind_is_closed(&self) -> Option<bool> {
         self.behind.as_ref().map(|decode| matches!(decode.decode, Behind::Closed(_)))
@@ -292,30 +292,30 @@ impl CodecPass for Pass {
     /// a decode behind it otherwise — the one kept from an earlier read where
     /// it can continue there, or one begun at the last checkpoint at or
     /// before `offset` once the kept one has been left. A kept forward decode
-    /// is left once the frontier has closed the unit it stands in, so every
-    /// byte a closed unit hands out is compared.
+    /// is left once the frontier has closed the pallet it stands in, so every
+    /// byte a closed pallet hands out is compared.
     ///
     /// A read continuing the kept decode clears any mark to leave it: one
     /// left by a read, or by the run's reads completing, that was dropped or
     /// failed while it fetched for the drain is owed nothing now, and acting
-    /// on it would hand this read a later unit's bytes, or none. The kept
+    /// on it would hand this read a later pallet's bytes, or none. The kept
     /// decode's check is still compared when it is next left or reaches its
-    /// unit's end.
+    /// pallet's end.
     fn route(&mut self, offset: u64) -> Result<Route> {
         if offset >= self.frontier_position()? {
             return Ok(Route::Frontier);
         }
         let index = self.index();
         let checkpoints = index.checkpoints();
-        // Behind the frontier, an offset no closed unit holds is in the open
+        // Behind the frontier, an offset no closed pallet holds is in the open
         // one, which the last checkpoint begins.
-        let unit = index.unit_at(offset);
-        let closed = unit.is_some();
-        let at = unit.unwrap_or(checkpoints.len() - 1);
+        let pallet = index.pallet_at(offset);
+        let closed = pallet.is_some();
+        let at = pallet.unwrap_or(checkpoints.len() - 1);
         let begins = checkpoints[at].plaintext;
         // Continuing is never dearer than restarting where the kept decode
         // stands between the checkpoint and the offset, and is the same check
-        // where the unit it stands in is what it was begun as.
+        // where the pallet it stands in is what it was begun as.
         if self.behind.as_ref().is_some_and(|decode| {
             let position = decode.decode.position();
             position <= offset && position >= begins && decode.decode.serves_in(closed)
@@ -338,7 +338,7 @@ impl CodecPass for Pass {
         }
     }
 
-    /// Whether the decode behind sits inside a closed unit it has not been
+    /// Whether the decode behind sits inside a closed pallet it has not been
     /// decoded to the end of — the one thing the run's reads completing owes
     /// a check — marking it to be left, to no decode after it, if so.
     fn leave(&mut self) -> bool {
@@ -422,11 +422,11 @@ impl CodecPass for Pass {
 
     fn say_complete(&self, named: &str) {
         let index = self.ended.as_ref().expect("the frontier reached the end");
-        let (units, members) = (index.unit_count(), index.member_count());
+        let (pallets, members) = (index.pallet_count(), index.member_count());
         tracing::info!(
             source = %named,
             codec = %GZIP,
-            units,
+            pallets,
             members,
             "first pass complete, the index built",
         );
@@ -434,14 +434,14 @@ impl CodecPass for Pass {
 }
 
 impl Behind {
-    /// Whether this may go on serving inside a unit `closed` says the
-    /// frontier has or has not closed: a closed unit's decode always, a
-    /// forward decode only inside the open unit.
+    /// Whether this may go on serving inside a pallet `closed` says the
+    /// frontier has or has not closed: a closed pallet's decode always, a
+    /// forward decode only inside the open pallet.
     fn serves_in(&self, closed: bool) -> bool {
         matches!(self, Behind::Closed(_)) || !closed
     }
 
-    /// Whether this sits inside a closed unit not yet decoded to its end:
+    /// Whether this sits inside a closed pallet not yet decoded to its end:
     /// bytes may have gone out that its check has not compared.
     fn owes_check(&self) -> bool {
         matches!(self, Behind::Closed(read) if !read.is_finished())
@@ -463,8 +463,8 @@ impl Decode for Behind {
         }
     }
 
-    /// A closed unit's decode is fed no further than the unit's own
-    /// compressed extent, so its refusal of a unit running on past where the
+    /// A closed pallet's decode is fed no further than the pallet's own
+    /// compressed extent, so its refusal of a pallet running on past where the
     /// index says it ends is about the file, never about bytes over-supplied.
     fn input_end(&self, stored_size: u64) -> u64 {
         match self {
@@ -484,7 +484,7 @@ impl Decode for Behind {
         }
     }
 
-    fn unit_ended(&self) -> bool {
+    fn pallet_ended(&self) -> bool {
         matches!(self, Behind::Closed(read) if read.is_finished())
     }
 }

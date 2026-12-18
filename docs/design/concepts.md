@@ -29,15 +29,16 @@ Where a dump is and how its bytes are read: the read contract, the plain file,
 the compressed file pulled or fetched, the remote object
 ([`decisions.md`](decisions.md), "The compressed source and the cache").
 
-**The read vocabulary**, each term meaning this and nothing else. A **unit** is
-where a decode may begin: a checkpoint and the run of parcels to the next. A
-**checkpoint** is a unit's start and its window. A **parcel** is the run from
-one place the spacing owes to the next, which its own CRC-32 covers; a unit has
+**The read vocabulary**, each term meaning this and nothing else. A **pallet** is
+where a decode may begin: a checkpoint and the run of parcels to the next,
+decoded whole from its start; "unit" is never this. A
+**checkpoint** is a pallet's start and its window. A **parcel** is the run from
+one place the spacing owes to the next, which its own CRC-32 covers; a pallet has
 one or more, an `.xz` file's being its writer's block, one parcel. A **parcel
 start** (each leaf crate's `ParcelStart`) is a parcel's plaintext and
-compressed offsets and its CRC-32, for every parcel but a unit's first, whose
+compressed offsets and its CRC-32, for every parcel but a pallet's first, whose
 checkpoint holds them. The parcel cache, its path and its charge are named for
-what a reader holds, each slot a unit's parcels decoded together. A codec's own
+what a reader holds, each slot a pallet's parcels decoded together. A codec's own
 block keeps the word, named by its format where several codecs' meet: a
 deflate, lz4, zstd or `.xz` block.
 
@@ -76,7 +77,7 @@ deflate, lz4, zstd or `.xz` block.
   one forward pass of the codec's leaf crate, over a trait each codec's adapter
   implements (D306, D313).
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
-  `speculate/`, `find.rs`, `native/`, `chunk.rs`, `unit.rs`, `bgzf.rs`,
+  `speculate/`, `find.rs`, `native/`, `chunk.rs`, `pallet.rs`, `bgzf.rs`,
   `engine.rs`, `member.rs`, `framing.rs`, `check.rs`, `zlib.rs`, `error.rs`:
   a gzip file's positioned read, and a zlib stream's — its index of checkpoints, the forward pass that builds one and the
   parallel pass that builds the same one, the placement rule both apply, the
@@ -86,9 +87,9 @@ deflate, lz4, zstd or `.xz` block.
   headers, the search for where one may begin and the
   crate's own deflate decoder they run, which also walks a static block for
   where a checkpoint inside it goes, a chunk decoded by the engine from
-  its window, a unit decoded from
+  its window, a pallet decoded from
   its checkpoint, the BGZF walk, the decode under them, gzip's framing and
-  zlib's, the checks a unit carries and how two units' combine, and
+  zlib's, the checks a pallet carries and how two pallets' combine, and
   the inflater over the zlib API, whichever engine a feature names — a leaf beneath io, its API naming no `pg_dump`, as
   `pgdt-xz-seek` is the `.xz` one's, so the source over it is io's and the
   container's addressing its own (D68).
@@ -109,7 +110,7 @@ deflate, lz4, zstd or `.xz` block.
   ([`decisions/xz.md`](decisions/xz.md)).
 - **pgdt-zstd-seek** — `entropy.rs`, `carried.rs`, `dictionary.rs`,
   `ncount.rs`, `block.rs`, `walk/`, `frame.rs`, `ring.rs`, `engine/`,
-  `index.rs`, `forward.rs`, `seekable.rs`, `entries.rs`, `unit.rs`,
+  `index.rs`, `forward.rs`, `seekable.rs`, `entries.rs`, `pallet.rs`,
   `resume.rs`, `error.rs`: a zstd file's positioned read — what a frame carries across a
   block boundary and its encoding as a checkpoint's window, the dictionary a
   checkpoint becomes for libzstd, the FSE table description, the block
@@ -118,18 +119,18 @@ deflate, lz4, zstd or `.xz` block.
   the history a pass keeps, the decode under every read and what feeds it
   libzstd, the checkpoint index, the first pass placing it, the seekable
   format's seek table read as an index and its entries each frame is held
-  to by a unit decode or a pass, a unit decoded from its checkpoint, the resume itself and what a decode
+  to by a pallet decode or a pass, a pallet decoded from its checkpoint, the resume itself and what a decode
   holds — a leaf beneath io naming no `pg_dump`, as the other two are,
   licensed apart (D127, D283, D286, D287, D290, D292).
 - **pgdt-lz4-seek** — `frame.rs`, `engine.rs`, `index.rs`, `forward.rs`,
-  `unit.rs`, `error.rs`: an lz4 file's positioned read — the framing and
+  `pallet.rs`, `error.rs`: an lz4 file's positioned read — the framing and
   what a header states, the decode under every read stopping where one could
-  begin, the checkpoint index, the first pass placing it, a unit decoded from
+  begin, the checkpoint index, the first pass placing it, a pallet decoded from
   its checkpoint — a leaf beneath io naming no `pg_dump`, licensed apart
   (D127, D284).
 
 **Not in one place.** A first pass's decode behind its frontier — which
-decode serves a read, leaving a closed unit compared, the feed a decode steps
+decode serves a read, leaving a closed pallet compared, the feed a decode steps
 over — is written three times, gzip's in `deflate/first_pass/pass.rs` and
 `inflating.rs`, lz4's in `lz4/first_pass/pass.rs` and `feeding.rs`, and
 zstd's in `zstd/first_pass/pass.rs` and `feeding.rs`, the last two the same

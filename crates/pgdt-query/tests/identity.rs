@@ -59,7 +59,7 @@ struct Shifting {
     /// own error. `None` for a file of its whole length.
     cut: Option<u64>,
     /// Refuse [`ByteRangeSource::complete_reads`], as a compressed source
-    /// refuses where a unit its reads stopped inside fails its own check.
+    /// refuses where a pallet its reads stopped inside fails its own check.
     refusing: bool,
 }
 
@@ -167,7 +167,7 @@ impl ByteRangeSource for Shifting {
         let refusal = self.refusing.then(|| {
             Error::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "a unit fails its check",
+                "a pallet fails its check",
             ))
         });
         Box::pin(std::future::ready(refusal.map_or(Ok(()), Err)))

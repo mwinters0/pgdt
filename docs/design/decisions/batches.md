@@ -10,7 +10,7 @@ and `plan`.
 Every arm but a top-level `Utf8View` copies, and a batch's views pin the chunks they point into, so `max_source_span` is
 the one bound on what a batch in flight pins, an emitted one keeping its chunks for its consumer (`KD171`): `max_rows`
 and `max_bytes` count selected rows, which a filter makes sparse. A source retaining by partition is charged no span
-(`RetainedUnit`), unsound where a query's cut spans several units (`KD23`). Rejected: compacting views past a
+(`RetainedUnit`), unsound where a query's cut spans several pallets (`KD23`). Rejected: compacting views past a
 selectivity threshold. Evidence: `parallel-peak-rss`.
 
 ### D141 A long value is decoded once beside its line: a `bytea` into its column, an escaped text as its own block

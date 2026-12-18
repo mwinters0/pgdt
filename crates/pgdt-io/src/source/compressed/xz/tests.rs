@@ -39,11 +39,11 @@ fn the_seek_table_is_held_once_at_a_stated_cost_per_entry() {
     );
 }
 
-/// **The codec's units are the file's blocks**, as the arms read them: in
+/// **The codec's pallets are the file's blocks**, as the arms read them: in
 /// file order, tiling the plaintext, each compressed extent reaching its
 /// block's check, and the widest of them what a fetch of one makes.
 #[test]
-fn the_codecs_units_are_the_files_blocks() {
+fn the_codecs_pallets_are_the_files_blocks() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let file = DumpFile::open(compressed.path()).unwrap();
@@ -53,21 +53,21 @@ fn the_codecs_units_are_the_files_blocks() {
     assert_eq!(codec.name(), "xz");
     assert_eq!(codec.plaintext_size(), payload.len() as u64);
     assert_eq!(codec.compressed_size(), stored_size);
-    assert_eq!(codec.unit_count(), codec.table.block_count());
-    assert!(codec.unit_count() > 1, "{} blocks", codec.unit_count());
-    let units: Vec<_> = (0..codec.unit_count()).map(|i| codec.plaintext(i).unwrap()).collect();
-    assert_eq!(units.first().map(|u| u.start), Some(0));
-    assert!(units.windows(2).all(|w| w[0].end == w[1].start), "{units:?}");
-    assert_eq!(units.last().map(|u| u.end), Some(codec.plaintext_size()));
-    assert_eq!(codec.plaintext(codec.unit_count()), None);
-    assert_eq!(codec.units_in(4096..4097), 1..2);
-    let widest = (0..codec.unit_count())
+    assert_eq!(codec.pallet_count(), codec.table.block_count());
+    assert!(codec.pallet_count() > 1, "{} blocks", codec.pallet_count());
+    let pallets: Vec<_> = (0..codec.pallet_count()).map(|i| codec.plaintext(i).unwrap()).collect();
+    assert_eq!(pallets.first().map(|u| u.start), Some(0));
+    assert!(pallets.windows(2).all(|w| w[0].end == w[1].start), "{pallets:?}");
+    assert_eq!(pallets.last().map(|u| u.end), Some(codec.plaintext_size()));
+    assert_eq!(codec.plaintext(codec.pallet_count()), None);
+    assert_eq!(codec.pallets_in(4096..4097), 1..2);
+    let widest = (0..codec.pallet_count())
         .map(|i| codec.compressed(i).map(|c| c.end - c.start).unwrap())
         .max();
     assert_eq!(widest, Some(codec.widest_compressed()));
     assert!(codec.pulling_footprint() > codec.lending_footprint(), "the input chunk");
 
-    // A unit decoded whole is its plaintext, through the bridge.
+    // A pallet decoded whole is its plaintext, through the bridge.
     let mut out = vec![0u8; 4096];
     codec.decode(1, &file, &mut out).unwrap();
     assert_eq!(&out[..], &payload[4096..8192]);
@@ -75,7 +75,7 @@ fn the_codecs_units_are_the_files_blocks() {
 
 /// **A read of the dump failing through `pgdt_xz_seek` names the dump**, in the
 /// message its error displays: the payload the read carried, the path and
-/// what was being done to it — whether the footer walk or a unit's decode
+/// what was being done to it — whether the footer walk or a pallet's decode
 /// failed.
 #[test]
 fn a_failing_read_of_the_dump_names_it_through_the_codec() {

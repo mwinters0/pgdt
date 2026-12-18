@@ -112,25 +112,25 @@ fn a_flagless_resolution_on_every_root() {
 }
 
 /// **A shared pool lowers the recommended count at every allocation.** A
-/// parcel-path source's pool retains a unit for every slot but the one a
+/// parcel-path source's pool retains a pallet for every slot but the one a
 /// reader is filling, so the allowance buys fewer than a division by the
 /// per-reader charge says. Pinned at both ends: billing no pool would bind
-/// nowhere, billing two units a reader would over-bill.
+/// nowhere, billing two pallets a reader would over-bill.
 #[test]
 fn a_shared_pool_lowers_a_recommended_count_at_every_allocation() {
-    const UNIT: u64 = 24 << 20;
+    const PALLET: u64 = 24 << 20;
     const BLOCK_READER: u64 = 34 << 20;
-    let memory = Some(WorkerMemory::per_worker(BLOCK_READER).pooling(UNIT, POOL_DEPTH));
+    let memory = Some(WorkerMemory::per_worker(BLOCK_READER).pooling(PALLET, POOL_DEPTH));
 
     // 128 MiB after the reserve: a division calls it three readers, and the
-    // three units the pool retains beside one leave too little for a second.
+    // three pallets the pool retains beside one leave too little for a second.
     let tight = flagless("v1-limit", 24, memory).parallelism();
-    assert_eq!((tight.jobs(), tight.memory_bytes()), (1, Some(BLOCK_READER + 3 * UNIT)));
+    assert_eq!((tight.jobs(), tight.memory_bytes()), (1, Some(BLOCK_READER + 3 * PALLET)));
 
     // 1 GiB under the margin: a division says sixteen, the slot each reader
     // past the first takes makes it ten.
     let roomy = flagless("v2-limit", 24, memory).parallelism();
-    assert_eq!((roomy.jobs(), roomy.memory_bytes()), (10, Some(10 * BLOCK_READER + 9 * UNIT)));
+    assert_eq!((roomy.jobs(), roomy.memory_bytes()), (10, Some(10 * BLOCK_READER + 9 * PALLET)));
 }
 
 /// **A stated count is kept, with the budget the allowance affords beside

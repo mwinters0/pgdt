@@ -63,7 +63,7 @@ fn an_lz4_dump_reads_as_its_plaintext() {
         assert_eq!(info["compression"]["container"], "lz4", "{version}: {}", info["compression"]);
         let detail = run_ok(&["info", "--source", lz4_arg, "--detail"]);
         assert!(
-            detail.contains("compression: lz4 — 1 unit(s) in 1 frame(s), largest unit "),
+            detail.contains("compression: lz4 — 1 pallet(s) in 1 frame(s), largest pallet "),
             "{version}: {detail}"
         );
     }
@@ -87,7 +87,7 @@ fn stderr_ok(args: &[&str]) -> String {
 /// **An lz4 first pass says it ran, once, and that it reads serially**,
 /// however many workers are stated, its pass having no decode to run ahead
 /// (`docs/design/decisions.md`, "D64"): a cold `parse` says it started,
-/// naming the codec, and that it completed, naming the units and frames the
+/// naming the codec, and that it completed, naming the pallets and frames the
 /// index holds; a `parse` and an `info` over the complete cache it saved say
 /// nothing of it.
 #[test]
@@ -107,7 +107,7 @@ fn an_lz4_first_pass_is_announced_once_started_and_complete() {
         assert!(started[0].contains("codec=lz4"), "{jobs}: {stderr}");
         assert!(started[0].contains("reading serially while it builds the index"), "{stderr}");
         assert!(!started[0].contains("resum"), "a fresh pass resumes nothing: {stderr}");
-        assert!(complete[0].contains("units=1 frames=1"), "{jobs}: {stderr}");
+        assert!(complete[0].contains("pallets=1 frames=1"), "{jobs}: {stderr}");
         assert!(stderr.find("first pass started") < stderr.find("first pass complete"));
 
         for args in [["parse", "--source", lz4_arg], ["info", "--source", lz4_arg]] {

@@ -126,7 +126,7 @@ pub struct StreamIndex {
     pub entry: Option<Arc<EntryName>>,
     pub index: CompressionIndex,
     /// Each checkpoint's window, in checkpoint order; none for an index whose
-    /// units need none. A save states them, and a load hands them to the
+    /// pallets need none. A save states them, and a load hands them to the
     /// provider `index` then carries, leaving none here.
     pub windows: Vec<WindowPlace>,
 }
@@ -143,18 +143,18 @@ impl StreamIndex {
 /// The shape of the container a cache's offsets sit under, read off the
 /// persisted [`CompressionIndex`], each codec's terms mapped onto one shape:
 /// an `.xz` file's streams and blocks, a gzip file's members and an lz4 or
-/// zstd file's frames, the units between its checkpoints and their parcels.
+/// zstd file's frames, the pallets between its checkpoints and their parcels.
 ///
 /// Four numbers, each answering a question the user is otherwise sent to
-/// `xz --list` for. `max_block_uncompressed` is what a
-/// memory budget is compared against four times over, one reader's block
-/// beside the further blocks the pool keeps, plus the chunk buffer and the
-/// decoder's own working memory — so of any but small blocks it is most of the
+/// `xz --list` for. `largest_pallet` is what a
+/// memory budget is compared against four times over, one reader's pallet
+/// beside the further pallets the pool keeps, plus the chunk buffer and the
+/// decoder's own working memory — so of any but small pallets it is most of the
 /// read-buffer budget `--memory` has to leave when a query says the parcel path was declined, and
 /// that query's own note states the whole of it
-/// (`pgdt_query::PlanNoteKind::CompressedParcelPathDeclined`); `units` is how much
-/// seeking the file offers at all, and `parcels` how many checks a unit's
-/// decode makes as it passes, as many as `units` but where a first pass's
+/// (`pgdt_query::PlanNoteKind::CompressedParcelPathDeclined`); `pallets` is how much
+/// seeking the file offers at all, and `parcels` how many checks a pallet's
+/// decode makes as it passes, as many as `pallets` but where a first pass's
 /// budget kept a checkpoint's window out; `streams` is what explains a slow first
 /// command, a concatenated file costing one seek per stream to walk
 /// (`docs/design/decisions.md`, "D18").
@@ -170,9 +170,9 @@ pub struct CompressionShape {
     /// than an enum, being a name to print.
     pub container: &'static str,
     pub streams: usize,
-    pub units: usize,
+    pub pallets: usize,
     pub parcels: usize,
-    pub max_block_uncompressed: u64,
+    pub largest_pallet: u64,
 }
 
 impl CompressionShape {
@@ -190,9 +190,9 @@ impl CompressionShape {
         Self {
             container: index.codec(),
             streams,
-            units: index.unit_count(),
+            pallets: index.pallet_count(),
             parcels: index.parcel_count(),
-            max_block_uncompressed: index.largest_unit(),
+            largest_pallet: index.largest_pallet(),
         }
     }
 }

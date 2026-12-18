@@ -206,20 +206,20 @@ pub fn run_keeping(
     Ok(Pass { index, windows, snapshots, plaintext })
 }
 
-/// Every unit of `pass` decoded alone from its checkpoint, whole and fed in
+/// Every pallet of `pass` decoded alone from its checkpoint, whole and fed in
 /// pieces of `piece` bytes, is the plaintext's.
-pub fn check_units(file: &[u8], pass: &Pass, piece: usize) {
+pub fn check_pallets(file: &[u8], pass: &Pass, piece: usize) {
     let index = &pass.index;
-    for unit in 0..index.unit_count() {
-        let task = index.unit(unit).unwrap();
+    for pallet in 0..index.pallet_count() {
+        let task = index.pallet(pallet).unwrap();
         let (plain, packed) = (task.plaintext_range(), task.compressed_range());
         let expected = &pass.plaintext[plain.start as usize..plain.end as usize];
         let compressed = &file[packed.start as usize..packed.end as usize];
         let mut whole = vec![0u8; expected.len()];
-        task.decode(&pass.windows[unit], compressed, &mut whole).unwrap();
-        assert!(whole == expected, "unit {unit} decoded whole");
+        task.decode(&pass.windows[pallet], compressed, &mut whole).unwrap();
+        assert!(whole == expected, "pallet {pallet} decoded whole");
 
-        let mut read = task.begin(&pass.windows[unit]).unwrap();
+        let mut read = task.begin(&pass.windows[pallet]).unwrap();
         let (mut decoded, mut out) = (Vec::new(), vec![0u8; piece]);
         while !read.is_finished() {
             let at = (read.compressed_position() - packed.start) as usize;
@@ -227,7 +227,7 @@ pub fn check_units(file: &[u8], pass: &Pass, piece: usize) {
             let step = read.read(fed, &mut out).unwrap();
             decoded.extend_from_slice(&out[..step.produced]);
         }
-        assert!(decoded == expected, "unit {unit} decoded in pieces of {piece}");
+        assert!(decoded == expected, "pallet {pallet} decoded in pieces of {piece}");
     }
 }
 

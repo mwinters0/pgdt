@@ -12,7 +12,7 @@ publish.workspace = true
 # (`docs/design/decisions.md`, "D127").
 
 [dependencies]
-# Every unit's CRC-32, recorded by a first pass and compared by a unit decode:
+# Every pallet's CRC-32, recorded by a first pass and compared by a pallet decode:
 # the one `flate2` already links.
 crc32fast = "1.5.1"
 # The decoder: libzstd 1.5.7, through the safe wrapper the workspace's
@@ -35,7 +35,7 @@ zstd = { version = "0.14.0", default-features = false }
 # carrying them is rewritten by hand over its frames.
 zeekstd = "=0.6.2"
 # The compression context `zeekstd` takes, through which its frames declare a
-# window small enough that a few MiB coalesce into several units.
+# window small enough that a few MiB coalesce into several pallets.
 zstd-safe-7 = { package = "zstd-safe", version = "=7.3.0", default-features = false }
 
 [lints]

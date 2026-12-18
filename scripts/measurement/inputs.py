@@ -335,7 +335,7 @@ for _name, _codec, _suffix, _mib in (
 #: asserts of the generated file.
 ZSTD_LONG_UNITS = 6
 
-#: A `long` frame's units, `pgdt_zstd_seek::WINDOWS_A_UNIT` of its 128 MiB
+#: A `long` frame's units, `pgdt_zstd_seek::WINDOWS_A_PALLET` of its 128 MiB
 #: windows, in MiB: what `control_long`'s length is counted in.
 ZSTD_LONG_UNIT_MIB = 12 * 128
 

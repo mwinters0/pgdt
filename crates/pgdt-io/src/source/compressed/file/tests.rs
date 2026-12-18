@@ -78,14 +78,14 @@ fn an_xz_source_recommends_the_cores_it_was_given_capped_at_its_block_count() {
     let wide: Vec<u8> = (0..4096u32 * 512).map(|i| (i % 251) as u8).collect();
     let compressed = xz_compress(&wide, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    assert!(source.codec.unit_count() > cores, "{} blocks", source.codec.unit_count());
+    assert!(source.codec.pallet_count() > cores, "{} blocks", source.codec.pallet_count());
     assert_eq!(source.default_workers(), Recommendation::Workers(cores));
 
     // A handful of blocks: the *file* binds on any machine wider than it,
     // which is the half that was missing.
     let narrow = xz_compress(&xz_test_payload(), &["--block-size=4096"]);
     let source = CompressedFileSource::open(narrow.path()).unwrap();
-    let blocks = source.codec.unit_count();
+    let blocks = source.codec.pallet_count();
     assert!((2..64).contains(&blocks), "{blocks} blocks");
     assert_eq!(source.default_workers(), Recommendation::Workers(cores.min(blocks)));
     if cores > blocks {
@@ -149,11 +149,11 @@ async fn a_read_retains_the_block_it_landed_in() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     let cache = source.budget.parcels.clone().expect("4 KiB blocks are decoded whole");
-    assert!(cache.retention.lock().unwrap().units.is_empty());
+    assert!(cache.retention.lock().unwrap().pallets.is_empty());
 
     let first = source.read_range(100, 200).await.unwrap();
     assert_eq!(&first[..], &payload[100..300]);
-    let retained = cache.retention.lock().unwrap().units.clone();
+    let retained = cache.retention.lock().unwrap().pallets.clone();
     assert_eq!(retained.len(), 1, "one read, one block");
     let (index, block) = retained.into_iter().next().unwrap();
     assert_eq!(index, 0);
@@ -165,7 +165,7 @@ async fn a_read_retains_the_block_it_landed_in() {
     assert_eq!(Arc::strong_count(&block), 2, "the retention list and this handle");
     let second = source.read_range(1000, 500).await.unwrap();
     assert_eq!(&second[..], &payload[1000..1500]);
-    assert_eq!(cache.retention.lock().unwrap().units.len(), 1);
+    assert_eq!(cache.retention.lock().unwrap().pallets.len(), 1);
     assert_eq!(Arc::strong_count(&block), 3, "plus the view the second read handed back");
 }
 
@@ -183,15 +183,15 @@ async fn retention_is_bounded_by_the_pools_slot_count() {
     while offset < payload.len() as u64 {
         let len = 100.min(payload.len() as u64 - offset) as usize;
         source.read_range(offset, len).await.unwrap();
-        assert!(cache.retention.lock().unwrap().units.len() <= slots);
+        assert!(cache.retention.lock().unwrap().pallets.len() <= slots);
         offset += 4096;
     }
-    assert!(cache.retention.lock().unwrap().units.len() <= slots);
+    assert!(cache.retention.lock().unwrap().pallets.len() <= slots);
 }
 
 /// **The parcel arm takes none of the piecewise arm's locks**: with the live
 /// piecewise handle's mutex held by another thread outright, a parcel-path
-/// read — a cache miss as well as a hit — still answers. Naming a unit is
+/// read — a cache miss as well as a hit — still answers. Naming a pallet is
 /// arithmetic over the codec's index, so what this arm locks is its own
 /// retention list and never the live handle.
 #[tokio::test]
@@ -327,7 +327,7 @@ fn a_permitted_wait_never_reaches_the_parcel_pool() {
     };
     // One live view per slot, and both blocks are retained as well.
     let held = vec![read(0).unwrap(), read(4096).unwrap()];
-    assert_eq!(cache.retention.lock().unwrap().units.len(), 2);
+    assert_eq!(cache.retention.lock().unwrap().pallets.len(), 2);
 
     let (tx, rx) = std::sync::mpsc::channel();
     let (codec, blocks, file, chunks) = (
@@ -349,7 +349,7 @@ fn a_permitted_wait_never_reaches_the_parcel_pool() {
     drop(held);
 }
 
-/// Two read units, one permission, and it reaches one of them: the chunk
+/// Two read pallets, one permission, and it reaches one of them: the chunk
 /// pool takes what the loop granted and the parcel pool stays at
 /// `NeverWait`, its holder being the retention list rather than the loop.
 #[tokio::test]
@@ -467,7 +467,7 @@ async fn xz_source_reads_a_single_block_non_seekable_file() {
 /// list is not per worker: `parcel_decode_bytes` is that same shape
 /// evaluated at one reader — the gate's own number — and is strictly above
 /// the per-worker term, while past [`POOL_DEPTH`] readers every further
-/// reader adds a unit of list as well as its own term.
+/// reader adds a pallet of list as well as its own term.
 #[test]
 fn a_compressed_source_recommends_what_its_workers_hold() {
     assert_eq!(BareSource.default_worker_memory(), None);
@@ -479,16 +479,16 @@ fn a_compressed_source_recommends_what_its_workers_hold() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     let memory = source.default_worker_memory().expect("a parcel path to price");
-    let unit = source.budget.parcels.as_ref().expect("a parcel cache").unit as u64;
+    let pallet = source.budget.parcels.as_ref().expect("a parcel cache").pallet as u64;
     assert_eq!(source.parcel_decode_bytes(), Some(memory.at(1)));
     assert_eq!(
         memory.at(1),
-        memory.bytes_per_worker() + (POOL_DEPTH as u64 - 1) * unit,
+        memory.bytes_per_worker() + (POOL_DEPTH as u64 - 1) * pallet,
         "one reader leaves a retention list nobody else fills"
     );
     assert_eq!(
         memory.at(POOL_DEPTH + 2),
-        memory.bytes_per_worker() * (POOL_DEPTH as u64 + 2) + (POOL_DEPTH as u64 + 1) * unit,
+        memory.bytes_per_worker() * (POOL_DEPTH as u64 + 2) + (POOL_DEPTH as u64 + 1) * pallet,
         "past the pool's own depth each reader brings a slot of list with it"
     );
 }
@@ -564,19 +564,19 @@ async fn an_xz_source_advises_its_block_boundaries() {
     // own retention. The chunk term is the one a scan settles at, no read
     // loop having announced one here
     // ([`DecodeBudget::charged_chunk_bytes`]).
-    let unit = source.budget.parcels.as_ref().unwrap().unit as u64;
+    let pallet = source.budget.parcels.as_ref().unwrap().pallet as u64;
     assert_eq!(
         whole.partition_bytes(),
-        unit + crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64 + source.budget.decode_bytes
+        pallet + crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64 + source.budget.decode_bytes
     );
     assert_eq!(whole.worker_memory().bytes_per_worker(), whole.partition_bytes());
 
     // **And the gate is that same charge at one reader**: the per-reader
-    // term plus the `(POOL_DEPTH - 1)` units of retention list nobody else
+    // term plus the `(POOL_DEPTH - 1)` pallets of retention list nobody else
     // is there to take ([`WorkerMemory`]).
     assert_eq!(
         source.parcel_decode_bytes(),
-        Some(whole.partition_bytes() + (POOL_DEPTH as u64 - 1) * unit)
+        Some(whole.partition_bytes() + (POOL_DEPTH as u64 - 1) * pallet)
     );
     assert_eq!(source.parcel_decode_bytes(), Some(whole.worker_memory().at(1)));
 
@@ -588,11 +588,11 @@ async fn an_xz_source_advises_its_block_boundaries() {
 
 /// **The synchronous read answers what the async read answers, on either
 /// arm, on the thread that calls it** (`docs/design/decisions.md`, "D280"),
-/// over `.xz` and BGZF: inside one unit, straddling several, and empty, made
+/// over `.xz` and BGZF: inside one pallet, straddling several, and empty, made
 /// on a thread no runtime owns and then by the async read, and a range past
 /// the end refused alike, and the open-end read short at the end and empty
 /// past it, as the async one is. The piecewise arm's two reads share one live
-/// handle, so a unit a synchronous read left seated is the one the run's
+/// handle, so a pallet a synchronous read left seated is the one the run's
 /// reads complete.
 #[tokio::test]
 async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
@@ -634,7 +634,7 @@ async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
             assert_eq!(tail, source.read_at_most(end - 7, 100).await.unwrap(), "{budget:?}");
             assert_eq!(&tail[..], &payload[payload.len() - 7..], "{budget:?}");
             let seated = || source.live.lock().unwrap().is_some();
-            assert_eq!(seated(), budget.is_some(), "the piecewise arm seats a unit");
+            assert_eq!(seated(), budget.is_some(), "the piecewise arm seats a pallet");
             source.complete_reads().await.unwrap();
             assert!(!seated(), "{budget:?}");
         }

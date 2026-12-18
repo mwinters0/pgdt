@@ -94,20 +94,20 @@ pub enum PlanNoteKind {
         max_source_span: Option<u64>,
         memory_bytes: u64,
     },
-    /// The compressed source this query reads declined the block-decode
+    /// The compressed source this query reads declined the parcel
     /// path: the memory budget in force does not afford one parcel-path
-    /// reader, so it reads each unit — an `.xz` block, the span from one gzip
+    /// reader, so it reads each pallet — an `.xz` block, the span from one gzip
     /// checkpoint to the next — **in pieces**, through the *streaming
     /// decoder* this note and the manual name, one live forward decode behind
-    /// a mutex, and every **backward** read decodes forward from its unit's
+    /// a mutex, and every **backward** read decodes forward from its pallet's
     /// start (`docs/design/decisions.md`, "D15").
     /// Never a reason to refuse the query, though the forward mapping pass
     /// pays too: a declined source advises a single partition and so reads
     /// serially whatever `--jobs` says.
     ///
     /// `codec` names the container (`pgdt_io::CompressionIndex::codec`), whose
-    /// words the sentence speaks for `.xz` and gzip (`container_words`); `max_block_uncompressed` is the file's
-    /// largest unit, `block_count` says how much seeking the file would
+    /// words the sentence speaks for `.xz` and gzip (`container_words`); `largest_pallet` is the file's
+    /// largest pallet, `pallet_count` says how much seeking the file would
     /// otherwise offer, and `reader_bytes` is what the budget was compared
     /// against — stated by the source rather than derived here
     /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]).
@@ -116,8 +116,8 @@ pub enum PlanNoteKind {
     /// sibling above is not one (`docs/design/decisions.md`, "D19").
     CompressedParcelPathDeclined {
         codec: &'static str,
-        block_count: usize,
-        max_block_uncompressed: u64,
+        pallet_count: usize,
+        largest_pallet: u64,
         reader_bytes: u64,
         memory_bytes: u64,
     },
@@ -307,8 +307,8 @@ impl PlanNote {
 
     pub(super) fn compressed_parcel_path_declined(
         codec: &'static str,
-        block_count: usize,
-        max_block_uncompressed: u64,
+        pallet_count: usize,
+        largest_pallet: u64,
         reader_bytes: u64,
         memory_bytes: u64,
         allowance_raises: bool,
@@ -316,8 +316,8 @@ impl PlanNote {
         Self {
             kind: PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
-                block_count,
-                max_block_uncompressed,
+                pallet_count,
+                largest_pallet,
                 reader_bytes,
                 memory_bytes,
             },
@@ -499,19 +499,19 @@ impl Finding for PlanNote {
             },
             PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
-                block_count,
-                max_block_uncompressed,
+                pallet_count,
+                largest_pallet,
                 reader_bytes,
                 memory_bytes,
             } => {
-                let (source, unit) = container_words(codec);
+                let (source, pallet) = container_words(codec);
                 format!(
-                    "this {source} has {block_count} {unit}(s) to seek by, but its largest is \
-                     {max_block_uncompressed} byte(s) and a memory budget of {memory_bytes} \
+                    "this {source} has {pallet_count} {pallet}(s) to seek by, but its largest is \
+                     {largest_pallet} byte(s) and a memory budget of {memory_bytes} \
                      byte(s) leaves no room for one reader of it — so it is read through the \
-                     streaming decoder and every backward read decodes forward from its {unit}'s \
+                     streaming decoder and every backward read decodes forward from its {pallet}'s \
                      start; raise the memory budget to {reader_bytes} byte(s) or more to read it \
-                     a {unit} at a time"
+                     a {pallet} at a time"
                 )
             }
             PlanNoteKind::CompressedFirstPass { codec } => {
@@ -596,14 +596,14 @@ impl Finding for PlanNote {
 }
 
 /// How a sentence names a compressed source of `codec`
-/// (`pgdt_io::CompressionIndex::codec`), and what it calls the unit a reader
+/// (`pgdt_io::CompressionIndex::codec`), and what it calls the pallet a reader
 /// decodes whole: an `.xz` file's block, the span between two of a gzip
 /// file's checkpoints.
 fn container_words(codec: &str) -> (&'static str, &'static str) {
     match codec {
-        "gzip" => ("gzip source", "unit"),
+        "gzip" => ("gzip source", "pallet"),
         "xz" => (".xz source", "block"),
-        _ => ("compressed source", "unit"),
+        _ => ("compressed source", "pallet"),
     }
 }
 

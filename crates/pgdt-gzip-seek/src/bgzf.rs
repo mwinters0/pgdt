@@ -9,9 +9,9 @@
 //! plaintext it held. The plaintext's length is then exact, each `ISIZE`
 //! being whole rather than modulo 2³².
 //!
-//! **Members are coalesced into units** of at least the spacing, each unit
-//! beginning at a member start: a 64 KiB unit would make a caller's block
-//! cache and partition grain absurd. A unit of whole members needs no CRC-32
+//! **Members are coalesced into pallets** of at least the spacing, each pallet
+//! beginning at a member start: a 64 KiB pallet would make a caller's block
+//! cache and partition grain absurd. A pallet of whole members needs no CRC-32
 //! of its own, its members' trailers checking it as it is decoded. A
 //! [`Forward`](crate::Forward) pass over the file places the same checkpoints,
 //! so a caller with no reason to walk — one whose file arrives once, in
@@ -88,14 +88,14 @@ pub struct Walk {
     /// Whether the member before `pos` has yet to have its `ISIZE` read.
     owed: bool,
     checkpoints: Vec<Checkpoint>,
-    /// Members read so far, each a unit's or one coalesced into it.
+    /// Members read so far, each a pallet's or one coalesced into it.
     members: u64,
-    /// Plaintext of the unit being built, so far.
-    unit_plaintext: u64,
+    /// Plaintext of the pallet being built, so far.
+    pallet_plaintext: u64,
 }
 
 impl Walk {
-    /// A walk over a file of `size` bytes, coalescing its members into units
+    /// A walk over a file of `size` bytes, coalescing its members into pallets
     /// of at least `spacing` plaintext bytes.
     pub fn new(size: u64, spacing: NonZeroU64) -> Walk {
         Walk {
@@ -106,7 +106,7 @@ impl Walk {
             owed: false,
             checkpoints: Vec::new(),
             members: 0,
-            unit_plaintext: 0,
+            pallet_plaintext: 0,
         }
     }
 
@@ -154,7 +154,7 @@ impl Walk {
                     return Err(Error::NotBgzf { offset: member });
                 }
                 self.plaintext += u64::from(isize);
-                self.unit_plaintext += u64::from(isize);
+                self.pallet_plaintext += u64::from(isize);
                 self.owed = false;
             }
             if self.pos == self.size {
@@ -184,9 +184,9 @@ impl Walk {
             if self.pos + len > self.size {
                 return Err(Error::Truncated { offset: self.size });
             }
-            if self.checkpoints.is_empty() || self.unit_plaintext >= self.spacing.get() {
+            if self.checkpoints.is_empty() || self.pallet_plaintext >= self.spacing.get() {
                 self.checkpoints.push(Checkpoint::member(self.plaintext, self.pos));
-                self.unit_plaintext = 0;
+                self.pallet_plaintext = 0;
             }
             self.pos += len;
             self.members += 1;

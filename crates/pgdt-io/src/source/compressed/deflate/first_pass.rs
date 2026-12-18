@@ -64,16 +64,16 @@ const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;
 ///
 /// **What the frontier hands out is checked at the member's end**, as every
 /// byte of a single member is: its trailer is the only check the file carries,
-/// the units' own CRC-32s being recorded from the plaintext this pass decodes.
+/// the pallets' own CRC-32s being recorded from the plaintext this pass decodes.
 /// A pass stopped short of it has compared nothing, and a later pass resumed
 /// from its index compares the member's trailer against those recorded values
 /// combined, so a corrupted prefix is still refused at the end. **A read
-/// behind the frontier inside a closed unit is compared against that unit's
+/// behind the frontier inside a closed pallet is compared against that pallet's
 /// recorded CRC-32**, or its members' trailers where it is whole BGZF
-/// members, as the decode leaves the unit, or as the run's reads
-/// complete; one inside the open unit decodes the frontier's own bytes and is
-/// the frontier's to check, and is left once the frontier closes that unit,
-/// the next read there decoding the closed unit (`pass.rs`).
+/// members, as the decode leaves the pallet, or as the run's reads
+/// complete; one inside the open pallet decodes the frontier's own bytes and is
+/// the frontier's to check, and is left once the frontier closes that pallet,
+/// the next read there decoding the closed pallet (`pass.rs`).
 pub(crate) type GzipFirstPass = FirstPass<Pass>;
 
 impl FirstPass<Pass> {

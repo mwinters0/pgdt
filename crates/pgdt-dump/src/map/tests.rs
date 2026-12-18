@@ -1047,33 +1047,33 @@ fn gzip_indexed(plain: &[u8], level: u32) -> pgdt_io::CompressionIndex {
 
 /// **D19's gzip rule**: a member whose writer wrote a block of codes not
 /// static across more than twice the spacing has no seek structure, and is
-/// warned in gzip's words, naming the unit against the spacing and the
+/// warned in gzip's words, naming the pallet against the spacing and the
 /// remedy. One row repeated is a dynamic block of a few MiB from zlib, its
 /// longest match a symbol, more than twice this spacing — and the count
 /// says nothing of the writer.
 #[test]
-fn a_gzip_unit_wider_than_twice_its_spacing_is_warned_in_gzip_words() {
+fn a_gzip_pallet_wider_than_twice_its_spacing_is_warned_in_gzip_words() {
     let index = gzip_indexed(&one_row(16 << 20), 6);
     assert!(
-        index.largest_unit() > 2 * GZIP_SPACING,
-        "the writer must end no block for a spacing for this to mean anything: {} unit(s), the \
+        index.largest_pallet() > 2 * GZIP_SPACING,
+        "the writer must end no block for a spacing for this to mean anything: {} pallet(s), the \
          largest {}",
-        index.unit_count(),
-        index.largest_unit()
+        index.pallet_count(),
+        index.largest_pallet()
     );
     assert!(!index.is_seekable());
     let warned = non_seekable_compression_diagnostic(Some(&index)).expect("warned");
     let DiagnosticKind::NonSeekableCompressedSource {
-        container, block_count, largest_unit, ..
+        container, pallet_count, largest_pallet, ..
     } = warned.kind()
     else {
         panic!("{warned:?}");
     };
     assert_eq!(*container, CompressedContainer::Gzip { spacing: GZIP_SPACING });
-    assert_eq!((*block_count, *largest_unit), (index.unit_count(), index.largest_unit()));
+    assert_eq!((*pallet_count, *largest_pallet), (index.pallet_count(), index.largest_pallet()));
     let message = warned.message();
     assert!(message.starts_with("this gzip source has no seek structure"), "{message}");
-    assert!(message.contains(&format!("{largest_unit} byte(s)")), "{message}");
+    assert!(message.contains(&format!("{largest_pallet} byte(s)")), "{message}");
     assert!(message.contains(&format!("{GZIP_SPACING}-byte spacing")), "{message}");
     assert!(message.contains("`bgzip` or `gzip`"), "{message}");
     assert!(!message.contains(".xz"), "{message}");
@@ -1081,10 +1081,10 @@ fn a_gzip_unit_wider_than_twice_its_spacing_is_warned_in_gzip_words() {
 
 /// **D19's zstd rule**: a frame declaring an 8 MiB window spaces its
 /// checkpoints twelve windows apart, so a file under that spacing and over
-/// twice gzip's is one unit, warned in zstd's words, naming the spacing the
+/// twice gzip's is one pallet, warned in zstd's words, naming the spacing the
 /// window set and the seekable format as the remedy.
 #[test]
-fn a_zstd_unit_wider_than_twice_gzips_spacing_is_warned_in_zstd_words() {
+fn a_zstd_pallet_wider_than_twice_gzips_spacing_is_warned_in_zstd_words() {
     let plain = one_row((48 << 20) + 2);
     let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
     encoder.window_log(23).unwrap();
@@ -1093,7 +1093,7 @@ fn a_zstd_unit_wider_than_twice_gzips_spacing_is_warned_in_zstd_words() {
     let spacing = 12 * (8 << 20);
     let index =
         pgdt_io::CompressionIndex::Zstd(pgdt_io::internal::zstd_indexed_in_memory(&file, spacing));
-    assert!(index.largest_unit() > 48 << 20 && !index.is_seekable(), "twice gzip's 24 MiB");
+    assert!(index.largest_pallet() > 48 << 20 && !index.is_seekable(), "twice gzip's 24 MiB");
     let warned = non_seekable_compression_diagnostic(Some(&index)).expect("warned");
     let DiagnosticKind::NonSeekableCompressedSource { container, .. } = warned.kind() else {
         panic!("{warned:?}");
@@ -1105,21 +1105,21 @@ fn a_zstd_unit_wider_than_twice_gzips_spacing_is_warned_in_zstd_words() {
     assert!(message.contains("seekable format"), "{message}");
 }
 
-/// **Where a gzip file is not warned**: under the spacing, one unit by the
+/// **Where a gzip file is not warned**: under the spacing, one pallet by the
 /// reader's choice, whatever its writer; written at the default level, which
-/// ends a block every few tens of KB, its units at most a spacing and a block
+/// ends a block every few tens of KB, its pallets at most a spacing and a block
 /// wide; and at level 1 over zlib-rs, which ends no block before the final
 /// one, its one static block checkpointed inside.
 #[test]
 fn a_gzip_file_under_the_spacing_or_ending_its_blocks_is_not_warned() {
     let short = gzip_indexed(&copy_lines(GZIP_SPACING as usize / 2), 1);
-    assert_eq!(short.unit_count(), 1);
+    assert_eq!(short.pallet_count(), 1);
     assert!(short.is_seekable());
     assert_eq!(non_seekable_compression_diagnostic(Some(&short)), None);
 
     for level in [6, 1] {
         let ended = gzip_indexed(&copy_lines(4 << 20), level);
-        assert!(ended.unit_count() > 2 && ended.is_seekable(), "{}", ended.largest_unit());
+        assert!(ended.pallet_count() > 2 && ended.is_seekable(), "{}", ended.largest_pallet());
         assert_eq!(non_seekable_compression_diagnostic(Some(&ended)), None);
     }
 }

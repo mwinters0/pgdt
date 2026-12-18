@@ -78,13 +78,13 @@ impl BlockSources {
 /// `docs/design/decisions.md`, "D15").
 ///
 /// **Read off `partitions()`, not off a budget the caller would have to hand
-/// down**: a source holding a compression index with more than one unit and still
+/// down**: a source holding a compression index with more than one pallet and still
 /// advising a *single* partition over the whole of it has declined. What the
 /// source *is* asked for is the recourse the message names
 /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]). **Asked over the
 /// whole file**, since a query whose rows all sit inside one compressed block
 /// would be advised one partition on the parcel path too. `None` for every
-/// plain source, for a file with no more than one unit, for one with no seek
+/// plain source, for a file with no more than one pallet, for one with no seek
 /// structure by its codec's rule (`pgdt_io::CompressionIndex::is_seekable`),
 /// which is already `DiagnosticKind::NonSeekableCompressedSource`, so the two
 /// never fire together, and for an incomplete index, whose source is a first
@@ -94,7 +94,7 @@ fn compressed_parcel_path_declined(
     parallelism: Parallelism,
 ) -> Option<PlanNote> {
     let index = source.compression_index()?;
-    if !index.is_complete() || !index.is_seekable() || index.unit_count() < 2 {
+    if !index.is_complete() || !index.is_seekable() || index.pallet_count() < 2 {
         return None;
     }
     if source.partitions(0..index.uncompressed_size()).max_partitions() != Some(1) {
@@ -106,8 +106,8 @@ fn compressed_parcel_path_declined(
     let memory_bytes = parallelism.budget_bytes();
     Some(PlanNote::compressed_parcel_path_declined(
         index.codec(),
-        index.unit_count(),
-        index.largest_unit(),
+        index.pallet_count(),
+        index.largest_pallet(),
         // What a reader of this file would have held on the path it declined.
         // The fallback is unreachable, but nothing in the trait obliges the
         // two answers to agree.
@@ -193,10 +193,10 @@ fn compressed_first_pass(source: &dyn ByteRangeSource) -> Option<PlanNote> {
 ///
 /// Deficiency register: `deficiency: KD23` — the cut here is over a whole
 /// `Block` rather than through the leader's window, so a piece spans as
-/// many units as the region holds over the worker count and a held batch's
-/// `max_source_span` can pin several decoded blocks where
+/// many pallets as the region holds over the worker count and a held batch's
+/// `max_source_span` can pin several decoded pallets where
 /// [`pgdt_io::RetainedUnit::Partition`] bills one;
-/// `BOUNDARIED_PARTITION_UNITS` does not bound this path. **(c) unowned**;
+/// `BOUNDARIED_PARTITION_PALLETS` does not bound this path. **(c) unowned**;
 /// promoted by a phase taking up query-path memory, the repair reversing a
 /// recorded decision either way.
 pub(super) fn plan_partitions(

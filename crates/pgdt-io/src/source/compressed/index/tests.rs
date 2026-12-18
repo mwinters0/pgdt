@@ -15,7 +15,7 @@ fn indexes() -> Vec<CompressionIndex> {
 }
 
 /// `index` with every other checkpoint inside a frame or member a parcel start
-/// instead, as a pass whose budget kept none of their windows leaves it: units
+/// instead, as a pass whose budget kept none of their windows leaves it: pallets
 /// of several parcels.
 fn in_parcels(index: &CompressionIndex) -> CompressionIndex {
     let odd = |i: usize| i % 2 == 1;
@@ -102,14 +102,14 @@ fn in_parcels(index: &CompressionIndex) -> CompressionIndex {
 /// begins, one put over what is there already taking its place, its parcel
 /// starts with it; a tail past what is held, or of another codec's index, is
 /// put nowhere, and one with nothing ahead of it is no index. Two indexes whose
-/// units hold other parcel starts share nothing past them.
+/// pallets hold other parcel starts share nothing past them.
 #[test]
 fn an_index_s_tails_come_to_the_index() {
     let indexes: Vec<_> = indexes().into_iter().flat_map(|i| [in_parcels(&i), i]).collect();
     for pair in indexes.chunks(2) {
         let (parcelled, whole) = (&pair[0], &pair[1]);
         assert!(parcelled.parcel_count() == whole.parcel_count(), "{}", parcelled.codec());
-        assert!(parcelled.unit_count() < whole.unit_count(), "{}", parcelled.codec());
+        assert!(parcelled.pallet_count() < whole.pallet_count(), "{}", parcelled.codec());
         assert_eq!(IndexTail::shared(parcelled, whole), 0, "{}", parcelled.codec());
     }
     for (at, index) in indexes.iter().enumerate() {

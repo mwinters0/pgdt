@@ -9,8 +9,8 @@ use std::num::NonZeroU64;
 /// block boundary, or inside a static block before a symbol; for lz4 a
 /// block's header or a frame's start; for zstd a block boundary or a frame's
 /// start, twelve windows apart where that is wider (D286) — and a walk of BGZF members or a
-/// seek table's frames (D290) coalesces them into units cut so too: **the block `xz -T0` writes
-/// at its default preset**, so a unit is an ordinary `.xz` block's size for
+/// seek table's frames (D290) coalesces them into pallets cut so too: **the block `xz -T0` writes
+/// at its default preset**, so a pallet is an ordinary `.xz` block's size for
 /// the parcel cache, the partition grain and the resident bounds read off
 /// `.xz` (`docs/design/decisions.md`, "D113").
 ///

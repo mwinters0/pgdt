@@ -1,6 +1,6 @@
 //! A cache's windows as a load hands them out: each stream's index with the
 //! provider reading its windows out of the cache's file, by the places the
-//! stream's table states, as a unit's decode begins or an open resumes a first
+//! stream's table states, as a pallet's decode begins or an open resumes a first
 //! pass (`docs/design/decisions.md`, "D114").
 
 use std::sync::Arc;
@@ -29,7 +29,7 @@ pub(super) fn fits(stream: &StreamIndex, file_len: u64) -> bool {
 }
 
 /// `stream` reading its windows out of `file`, its table handed to the
-/// provider; one whose units need none is as it was decoded.
+/// provider; one whose pallets need none is as it was decoded.
 pub(super) fn attach(stream: StreamIndex, file: &Arc<WindowFile>) -> StreamIndex {
     let StreamIndex { entry, index, windows } = stream;
     let index = match index.window_count() {

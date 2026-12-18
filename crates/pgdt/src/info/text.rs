@@ -95,28 +95,28 @@ pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
 /// **Three numbers a user is otherwise sent to `xz --list` for**, which on a
 /// many-stream file walks every footer. `largest block` is the largest term of
 /// what `--memory`'s read-buffer budget has to clear for a query to read this
-/// file a block at a time — **four times over**, one reader's block beside the further
-/// blocks the pool keeps however few readers run, plus a read buffer and the
+/// file a pallet at a time — **four times over**, one reader's pallet beside the further
+/// pallets the pool keeps however few readers run, plus a read buffer and the
 /// decompressor's own working memory (`docs/design/decisions.md`, "D15").
 ///
-/// **In the container's own words**: a gzip, lz4 or zstd file's units are
+/// **In the container's own words**: a gzip, lz4 or zstd file's pallets are
 /// the spans between its checkpoints, and its streams its members or frames;
-/// a unit's parcels are said only where its first pass's budget left a
-/// checkpoint's window out, a unit being one parcel elsewhere.
+/// a pallet's parcels are said only where its first pass's budget left a
+/// checkpoint's window out, a pallet being one parcel elsewhere.
 fn compression_line(shape: &CompressionShape) -> String {
-    let (unit, stream) = match shape.container {
-        "gzip" => ("unit", "member"),
-        "lz4" | "zstd" => ("unit", "frame"),
+    let (pallet, stream) = match shape.container {
+        "gzip" => ("pallet", "member"),
+        "lz4" | "zstd" => ("pallet", "frame"),
         _ => ("block", "stream"),
     };
-    let parcels = match shape.parcels == shape.units {
+    let parcels = match shape.parcels == shape.pallets {
         true => String::new(),
         false => format!(" of {} parcel(s)", shape.parcels),
     };
     format!(
-        "compression: {} — {} {unit}(s){parcels} in {} {stream}(s), largest {unit} {} bytes \
+        "compression: {} — {} {pallet}(s){parcels} in {} {stream}(s), largest {pallet} {} bytes \
          uncompressed",
-        shape.container, shape.units, shape.streams, shape.max_block_uncompressed
+        shape.container, shape.pallets, shape.streams, shape.largest_pallet
     )
 }
 

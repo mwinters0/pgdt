@@ -1,7 +1,7 @@
 //! A seek table's entries as the seekable format lays them out: per frame, its
 //! compressed length, its plaintext length and, where the table carries them,
 //! the low 32 bits of its plaintext's XXH64, each little-endian
-//! (`docs/design/runtime-invariants.md`, "RT35"). A unit read from a seek
+//! (`docs/design/runtime-invariants.md`, "RT35"). A pallet read from a seek
 //! table carries its frames' entries as its window, so the table and a decode
 //! read them alike.
 

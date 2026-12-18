@@ -1,4 +1,4 @@
-//! The forward pass, the units its index makes and a pass resumed from it,
+//! The forward pass, the pallets its index makes and a pass resumed from it,
 //! each held to the plaintext and to libzstd's whole-stream decode: over
 //! libzstd's own frames at the levels and parameters a writer picks, over
 //! frames of every table mode written block by block, and over every framing
@@ -13,17 +13,17 @@ use std::num::NonZeroU64;
 
 use pgdt_zstd_seek::{Checkpoint, Forward, Index, Magic, Start, Table, spacing};
 use support::{
-    check_resumes, check_resumes_keeping, check_units, noise, pass, reference, run_keeping, sized,
-    skippable, streamed, text,
+    check_pallets, check_resumes, check_resumes_keeping, noise, pass, reference, run_keeping,
+    sized, skippable, streamed, text,
 };
 
 /// libzstd's streamed frames — `pg_dump`'s shape — at levels 1, 3 and 19,
 /// with and without a checksum, and `long`'s 128 MiB window: a pass is the
 /// plaintext and places a checkpoint at each multiple of the spacing, every
-/// unit decodes alone, and a pass resumed at any checkpoint builds the index
+/// pallet decodes alone, and a pass resumed at any checkpoint builds the index
 /// the whole pass built.
 #[test]
-fn libzstd_s_streamed_frames_are_indexed_and_every_unit_decodes_alone() {
+fn libzstd_s_streamed_frames_are_indexed_and_every_pallet_decodes_alone() {
     let plaintext = text(3_000_000, 1);
     for (level, long) in [(1, false), (3, false), (19, false), (3, true)] {
         for checksum in [false, true] {
@@ -39,7 +39,7 @@ fn libzstd_s_streamed_frames_are_indexed_and_every_unit_decodes_alone() {
                     .all(|c| matches!(c.start, Start::Block { .. }))
             );
             assert_eq!(whole.index.frame_count(), 1);
-            check_units(&file, &whole, 9_000);
+            check_pallets(&file, &whole, 9_000);
             check_resumes(&file, &whole);
         }
     }
@@ -59,20 +59,20 @@ fn a_pass_builds_one_index_however_it_is_fed() {
         assert!(cut.windows == whole.windows);
         assert!(cut.plaintext == plaintext);
     }
-    check_units(&file, &whole, 1);
+    check_pallets(&file, &whole, 1);
 }
 
 /// A checkpoint inside a frame carries the frame's last window of plaintext
 /// after its entropy, and the history is what its decode reads: the same
-/// unit handed zeros for its history fails its CRC-32 or its decode.
+/// pallet handed zeros for its history fails its CRC-32 or its decode.
 #[test]
 fn a_block_checkpoint_carries_its_window_and_needs_it() {
     let plaintext = text(2_000_000, 3);
     let file = streamed(&plaintext, 3, false, false);
     let whole = pass(&file, 300_000, file.len(), 1 << 20).unwrap();
     let mut misread = 0;
-    for unit in 1..whole.index.unit_count() {
-        let task = whole.index.unit(unit).unwrap();
+    for pallet in 1..whole.index.pallet_count() {
+        let task = whole.index.pallet(pallet).unwrap();
         let Start::Block { descriptor, entropy, history, .. } = task.checkpoint().start else {
             panic!("a checkpoint inside the frame");
         };
@@ -81,7 +81,7 @@ fn a_block_checkpoint_carries_its_window_and_needs_it() {
             (2 << 20, task.checkpoint().plaintext.min(2 << 20) as u32)
         );
         let start = task.checkpoint().plaintext as usize;
-        let window = &whole.windows[unit];
+        let window = &whole.windows[pallet];
         assert!(window[usize::from(entropy)..] == plaintext[start - history as usize..start]);
         let mut zeroed = window.clone();
         zeroed[usize::from(entropy)..].fill(0);
@@ -93,14 +93,14 @@ fn a_block_checkpoint_carries_its_window_and_needs_it() {
             misread += 1;
         }
     }
-    assert!(misread > 0, "no unit reached into its window");
+    assert!(misread > 0, "no pallet reached into its window");
 }
 
 /// Frames written block by block in every table mode — each repeat of a
 /// described, a predefined and an RLE table, every literals mode, the repeat
 /// offsets under every code — checkpointed at every block boundary whose
 /// resume is settled: each checkpoint carries exactly the state the builder
-/// recorded there, and every unit decodes alone. A boundary is passed over
+/// recorded there, and every pallet decodes alone. A boundary is passed over
 /// only where its state holds an RLE table the block after it leaves
 /// unsettled.
 #[test]
@@ -134,7 +134,7 @@ fn the_state_at_every_boundary_is_the_frame_s_own() {
                 None => {}
             }
         }
-        check_units(&file, &whole, 97);
+        check_pallets(&file, &whole, 97);
         check_resumes(&file, &whole);
     }
     assert!(placed_holding_rle > 0 && passed_over > 0, "{placed_holding_rle} {passed_over}");
@@ -200,7 +200,7 @@ fn random_frame(seed: u64) -> (Vec<u8>, Vec<frame::Boundary>) {
 /// Frames of every shape in one file: skippable frames before, between and
 /// after, a frame stating its size, an empty one, one of stored blocks and
 /// one carrying a checksum. Frames shorter than the spacing coalesce into
-/// units, a frame's start being a checkpoint only where the spacing owes
+/// pallets, a frame's start being a checkpoint only where the spacing owes
 /// one, before the skippable frames ahead of it.
 #[test]
 fn concatenated_frames_of_every_shape_are_one_index() {
@@ -219,7 +219,7 @@ fn concatenated_frames_of_every_shape_are_one_index() {
     let whole = pass(&file, 200_000, file.len(), 1 << 20).unwrap();
     assert!(whole.plaintext == plaintext);
     assert_eq!(whole.index.frame_count(), 5);
-    check_units(&file, &whole, 4_099);
+    check_pallets(&file, &whole, 4_099);
     check_resumes(&file, &whole);
 
     // A frame of one block, then one whose start the spacing owes a
@@ -233,12 +233,12 @@ fn concatenated_frames_of_every_shape_are_one_index() {
     assert_eq!(frame.map(|c| (c.offset, c.plaintext)), Some((skipped, 100_000)));
     let magic: [u8; 4] = file[skipped as usize..][..4].try_into().unwrap();
     assert_eq!(Magic::of(magic), Some(Magic::Skippable));
-    check_units(&file, &whole, 4_099);
+    check_pallets(&file, &whole, 4_099);
 }
 
 /// The spacing is twelve windows where that is past the caller's: `pg_dump`'s
 /// default 2 MiB window keeps a 24 MiB spacing, and `long`'s 128 MiB window
-/// makes 1.5 GiB units.
+/// makes 1.5 GiB pallets.
 #[test]
 fn the_spacing_is_twelve_windows_where_that_is_larger() {
     let base = std::num::NonZeroU64::new(24 << 20).unwrap();
@@ -267,12 +267,12 @@ fn an_index_survives_its_parts() {
     assert_eq!(index.largest_window(), Some(2 << 20));
 }
 
-/// **A checkpoint withdrawn stays a parcel start**: the unit before runs on
+/// **A checkpoint withdrawn stays a parcel start**: the pallet before runs on
 /// past it, a parcel's CRC-32 on each side, the next checkpoint is the one the
 /// whole pass places after it, and a pass resumed anywhere, withdrawing by the
 /// same rule, builds the same index.
 #[test]
-fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
+fn a_withdrawn_checkpoint_leaves_its_pallet_running_on() {
     const SPACING: u64 = 100_000;
     let file =
         [streamed(&text(900_000, 5), 3, true, false), sized(&text(900_000, 6), 1, false)].concat();
@@ -298,12 +298,12 @@ fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
         parcel_starts, withdrawn,
         "each withdrawn place a parcel start, checked as the whole pass checks it"
     );
-    let units: usize = (0..kept.index.unit_count())
-        .map(|u| kept.index.unit(u).unwrap().parcel_starts().len())
+    let pallets: usize = (0..kept.index.pallet_count())
+        .map(|u| kept.index.pallet(u).unwrap().parcel_starts().len())
         .sum();
-    assert_eq!(units, parcel_starts.len(), "every parcel start inside a unit");
+    assert_eq!(pallets, parcel_starts.len(), "every parcel start inside a pallet");
     assert_eq!(kept.index.frame_count(), whole.index.frame_count());
     assert!(kept.plaintext == whole.plaintext);
-    check_units(&file, &kept, 9_000);
+    check_pallets(&file, &kept, 9_000);
     check_resumes_keeping(&keep, &file, &kept);
 }

@@ -6,7 +6,7 @@
 //! blocks alone. A block's decode leans on nothing but its frame's descriptor
 //! and, where the frame's blocks are linked, the 64 KiB of plaintext before
 //! it, so an index of block headers and frame starts — [`Index`], a list of
-//! [`Checkpoint`]s — makes every span between two of them, a **unit**,
+//! [`Checkpoint`]s — makes every span between two of them, a **pallet**,
 //! decodable on its own.
 //!
 //! **A file states nothing about its own interior**, so its index is a
@@ -15,7 +15,7 @@
 //! of a spacing the caller chooses, and handing each checkpoint's window out
 //! as it goes.
 //!
-//! **Nothing here reads a file.** [`Forward::read`] and [`UnitRead::read`]
+//! **Nothing here reads a file.** [`Forward::read`] and [`PalletRead::read`]
 //! take the next compressed bytes and space for plaintext, start no thread
 //! and hold no borrow across calls, so a caller decodes on whatever thread
 //! and over whatever transport it has.
@@ -23,10 +23,10 @@
 //! **Every check there is, is compared.** The forward pass compares every check
 //! the writer left — a header's, each block's, each frame's stated content
 //! size, and its content checksum where it read the frame from its header — and
-//! records each parcel's own CRC-32 as it goes, a parcel being a unit or, where
+//! records each parcel's own CRC-32 as it goes, a parcel being a pallet or, where
 //! a checkpoint was withdrawn, the part of one up to its [`ParcelStart`]; a
-//! unit decode compares each parcel's CRC-32 as it ends, and the writer's
-//! checks it reads whole, before it reports itself finished; and a unit that
+//! pallet decode compares each parcel's CRC-32 as it ends, and the writer's
+//! checks it reads whole, before it reports itself finished; and a pallet that
 //! ends anywhere but where its index says is refused. A frame naming a
 //! dictionary is refused, nothing supplying one.
 //!
@@ -58,12 +58,12 @@
 //! }
 //! let index = pass.finish()?;
 //!
-//! // Any unit, decoded alone.
-//! let unit = index.unit(index.unit_count() - 1).unwrap();
-//! let range = unit.compressed_range();
-//! let mut decoded = vec![0u8; (unit.plaintext_range().end - unit.plaintext_range().start) as usize];
-//! unit.decode(&windows[unit.unit()], &file[range.start as usize..range.end as usize], &mut decoded)?;
-//! assert_eq!(decoded, plaintext[unit.plaintext_range().start as usize..]);
+//! // Any pallet, decoded alone.
+//! let pallet = index.pallet(index.pallet_count() - 1).unwrap();
+//! let range = pallet.compressed_range();
+//! let mut decoded = vec![0u8; (pallet.plaintext_range().end - pallet.plaintext_range().start) as usize];
+//! pallet.decode(&windows[pallet.pallet()], &file[range.start as usize..range.end as usize], &mut decoded)?;
+//! assert_eq!(decoded, plaintext[pallet.plaintext_range().start as usize..]);
 //! # Ok(())
 //! # }
 //! ```
@@ -79,7 +79,7 @@ mod error;
 mod forward;
 mod frame;
 mod index;
-mod unit;
+mod pallet;
 
 pub use error::{Error, Result};
 pub use forward::{Forward, ForwardStep};
@@ -87,5 +87,5 @@ pub use frame::{
     DECODER_BYTES_MAX, Descriptor, FRAME_MAGIC, HEADER_MAX, LEGACY_BLOCK, LEGACY_MAGIC, Magic,
     SKIPPABLE_MAGIC, WINDOW_SIZE,
 };
-pub use index::{Checkpoint, End, Index, ParcelStart, Size, Start, UnitTask};
-pub use unit::{Progress, UnitRead};
+pub use index::{Checkpoint, End, Index, PalletTask, ParcelStart, Size, Start};
+pub use pallet::{PalletRead, Progress};

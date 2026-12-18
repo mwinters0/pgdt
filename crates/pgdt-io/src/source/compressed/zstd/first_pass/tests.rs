@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::*;
 
-/// The spacing the tests place checkpoints at: a dozen units over the
+/// The spacing the tests place checkpoints at: a dozen pallets over the
 /// payload, each a few of its 128 KiB blocks.
 const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
 
@@ -108,7 +108,7 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
         };
         assert_eq!(at_least, payload.len() as u64 / 2, "{feed_name}");
         let partial = zstd_index_of(&pass);
-        assert!(!partial.is_complete() && partial.unit_count() >= 1, "{feed_name}");
+        assert!(!partial.is_complete() && partial.pallet_count() >= 1, "{feed_name}");
 
         let rest = scanned(&pass, half.len() as u64, 7919).await;
         assert!(rest[..] == payload[half.len()..], "{feed_name}");
@@ -120,10 +120,10 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
     }
 }
 
-/// **A read behind the frontier is the plaintext, from a closed unit's own
-/// decode or the open unit's forward one**: reads landing in units the
+/// **A read behind the frontier is the plaintext, from a closed pallet's own
+/// decode or the open pallet's forward one**: reads landing in pallets the
 /// frontier has closed, back and forth, decode each from its checkpoint and
-/// leave it compared; one inside the unit the frontier stands in resumes
+/// leave it compared; one inside the pallet the frontier stands in resumes
 /// there; and the frontier goes on from where it stood, building the same
 /// index.
 #[tokio::test]
@@ -135,8 +135,8 @@ async fn reads_behind_the_frontier_are_the_plaintext() {
         let ahead = payload.len() * 3 / 5;
         pass.read_range(0, ahead).await.unwrap();
         let partial = zstd_index_of(&pass);
-        let open = partial.unit_ranges().last().unwrap().end;
-        assert!(open < ahead as u64, "{feed_name}: the frontier has closed some units");
+        let open = partial.pallet_ranges().last().unwrap().end;
+        assert!(open < ahead as u64, "{feed_name}: the frontier has closed some pallets");
         for at in [10_000u64, open - 50_000, 300_000, open + 10, open - 5, 1] {
             let got = pass.read_range(at, 20_000).await.unwrap();
             let at = at as usize;
@@ -178,9 +178,9 @@ async fn a_read_from_behind_the_frontier_meeting_the_end_completes_the_index() {
 
 /// **An instrumented pass begins each decode behind its frontier holding
 /// none**, the decode it leaves dropped first (`Sizing::pass_bytes`): the
-/// first read behind begins one, a read moving to another closed unit
-/// begins one, and that read's decode run on past its unit's end into the
-/// open one begins the open unit's, three begun and none holding another,
+/// first read behind begins one, a read moving to another closed pallet
+/// begins one, and that read's decode run on past its pallet's end into the
+/// open one begins the open pallet's, three begun and none holding another,
 /// the last a crossing. Counted as differences, the reading being the
 /// process's.
 #[cfg(feature = "introspect")]
@@ -191,7 +191,7 @@ async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_non
     let (compressed, _) = zstd_indexed(&payload, SPACING.get());
     let pass = spaced("pulled", compressed.path());
     pass.read_range(0, payload.len() * 3 / 5).await.unwrap();
-    let open = zstd_index_of(&pass).unit_ranges().last().unwrap().end;
+    let open = zstd_index_of(&pass).pallet_ranges().last().unwrap().end;
     let before = behind_reading();
     for (at, len) in [(10_000u64, 20_000), (open - 50_000, 20_000), (open - 5, 20_000)] {
         let got = pass.read_range(at, len).await.unwrap();
@@ -217,7 +217,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
     let interrupted = spaced("pulled", compressed.path());
     interrupted.read_range(0, payload.len() / 2).await.unwrap();
     let saved = zstd_index_of(&interrupted);
-    let resumed_at = saved.unit_ranges().last().unwrap().end;
+    let resumed_at = saved.pallet_ranges().last().unwrap().end;
     assert!(resumed_at > 0, "the interrupted pass placed checkpoints");
     for feed_name in FEEDS {
         let bytes = std::fs::read(compressed.path()).unwrap();
@@ -500,7 +500,7 @@ async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
         assert!(floor.holds < decode - charged, "{name}: {floor:?}");
 
         // Reached by the frontier, and by a decode behind it reading on past
-        // it from the open unit.
+        // it from the open pallet.
         let mut least = None;
         for behind in [false, true] {
             let refusing = pass();
@@ -624,7 +624,7 @@ async fn a_resumed_pass_held_to_its_seek_table_checks_the_frames_after_it() {
     let (_file, interrupted) = held_pass("pulled", &bytes).await;
     interrupted.read_range(0, payload.len() / 2).await.unwrap();
     let saved = zstd_index_of(&interrupted);
-    let resumed_at = saved.unit_ranges().last().unwrap().end;
+    let resumed_at = saved.pallet_ranges().last().unwrap().end;
     assert!(resumed_at > 0 && (resumed_at as usize) < (frames - 1) * FRAME);
 
     let damaged = listing(&bytes, frames, Some(frames - 1), None);

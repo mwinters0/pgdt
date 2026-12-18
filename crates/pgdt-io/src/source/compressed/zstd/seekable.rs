@@ -4,7 +4,7 @@
 //! before any scan (`docs/design/decisions.md`, "D64", "D290", "D291").
 //!
 //! **The table is how a seekable file's index is found, nothing else**: a
-//! unit of whole frames ending at the first frame end at or past a multiple
+//! pallet of whole frames ending at the first frame end at or past a multiple
 //! of the spacing, its window the entries it spans, each frame held to its entry by the decode. A file whose table does
 //! not hold — a footer stating a layout the format has not, frames ending
 //! elsewhere than it begins, an entry a frame's header contradicts — is left
@@ -35,7 +35,7 @@ const HEAD_SPAN: u64 = INPUT_CHUNK;
 /// What reading a local zstd file's seek table found.
 pub(crate) enum Table {
     /// The file ends in a seek table, read as its index, the table riding
-    /// beside it as the provider its units' windows are read through.
+    /// beside it as the provider its pallets' windows are read through.
     Read(ZstdIndex),
     /// The file does not end in the seekable format's footer.
     Absent,
@@ -54,7 +54,7 @@ pub(crate) fn read_table(named: &str, file: &DumpFile, stored_size: u64) -> Resu
     read_table_spaced(named, file, stored_size, CHECKPOINT_SPACING)
 }
 
-/// [`read_table`] coalescing frames into units at the multiples of `base`.
+/// [`read_table`] coalescing frames into pallets at the multiples of `base`.
 pub(super) fn read_table_spaced(
     named: &str,
     file: &DumpFile,
@@ -102,7 +102,7 @@ pub(super) fn read_table_spaced(
     tracing::info!(
         source = %named,
         codec = %ZSTD,
-        units = index.unit_count(),
+        pallets = index.pallet_count(),
         frames = index.frame_count(),
         "zstd seek table read complete",
     );
@@ -246,7 +246,7 @@ fn too_long() -> Error {
     ))
 }
 
-/// A seekable file's windows, read from its table: each unit's entries, as
+/// A seekable file's windows, read from its table: each pallet's entries, as
 /// the file holds them, compressed as one is asked for, being a few bytes a
 /// frame. Held until a save puts them in the cache's file, beside an index nothing bills either (`KD26`).
 struct TableWindows {

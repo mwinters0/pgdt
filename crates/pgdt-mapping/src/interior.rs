@@ -255,7 +255,7 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// first terminator, so a dump whose blocks are far smaller than the window is
 /// read orders of magnitude over, worse at every worker added and reached with
 /// no flag typed (a local compressed source's default worker count is its
-/// cores, up to its units).
+/// cores, up to its pallets).
 /// **(c) unowned.** Neither the cut width nor this floor is the fix: it is for
 /// the leader to learn a region's extent before committing a window.
 ///
@@ -486,7 +486,7 @@ async fn run_region(
         while let Some(partition) = futures::StreamExt::next(&mut dispatched).await {
             // **A partition past the terminator read past the block**, where
             // the serial scanner stops at `\.`: its failure — a line past the
-            // bound, a corrupt unit, a failed fetch — is not the block's, and
+            // bound, a corrupt pallet, a failed fetch — is not the block's, and
             // what follows the block is the leader's to read and refuse. The
             // window is still drained to its end, and such a failure
             // discarded with everything else [`merge`] reads no further than.
@@ -569,15 +569,15 @@ async fn run_region(
 /// plain file is read [`pgdt_io::PartitionRead::Chunked`], so
 /// `pgdt_io`'s `BufferPool` pools every buffer a worker takes; a
 /// parcel-path file is read [`pgdt_io::PartitionRead::Whole`], whose
-/// *first* read of a piece is one of that source's own units at most,
+/// *first* read of a piece is one of that source's own pallets at most,
 /// capped by the line bound too; each
-/// continuation read is a chunk, so the unit bounds the whole piece only
+/// continuation read is a chunk, so the pallet bounds the whole piece only
 /// while a chunk is no larger, which nothing here enforces. Both halves are
 /// asserted rather than argued: [`no_read_a_worker_makes_exceeds_the_chunk_size`] and
-/// [`no_read_a_worker_makes_exceeds_the_stated_unit`].
+/// [`no_read_a_worker_makes_exceeds_the_stated_pallet`].
 ///
-/// **`Whole` is `min(piece, unit, line_bound)`, not the piece**, so a cut wider than one
-/// unit caps the body read at a unit rather than growing it with the width.
+/// **`Whole` is `min(piece, pallet, line_bound)`, not the piece**, so a cut wider than one
+/// pallet caps the body read at a pallet rather than growing it with the width.
 /// That bounds the buffer; it does not make a wider cut safe, which wants a
 /// read clipped to the next boundary (`docs/design/decisions.md`, "D8").
 ///
@@ -619,8 +619,8 @@ async fn scan_partition(
         done: false,
     });
     let mut want = match read {
-        PartitionRead::Whole { unit } => {
-            range.end.saturating_sub(range.start).min(unit).min(bound as u64).max(1)
+        PartitionRead::Whole { pallet } => {
+            range.end.saturating_sub(range.start).min(pallet).min(bound as u64).max(1)
         }
         PartitionRead::Chunked => reads.chunk,
     };

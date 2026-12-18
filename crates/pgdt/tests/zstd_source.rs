@@ -29,7 +29,7 @@ fn plaintext_beside(zstd: &Path) -> PathBuf {
 /// `query` through that cache answers the same again, and `info` describes
 /// what it describes — the container in zstd's words, and never warned
 /// non-seekable, a long frame's wide spacing holding the small dump in one
-/// unit.
+/// pallet.
 #[test]
 fn a_zstd_dump_reads_as_its_plaintext() {
     for version in COMPRESS_METHOD_VERSIONS {
@@ -73,7 +73,7 @@ fn a_zstd_dump_reads_as_its_plaintext() {
             assert_eq!(info["compression"]["container"], "zstd", "{at}: {}", info["compression"]);
             let detail = run_ok(&["info", "--source", zstd_arg, "--detail"]);
             assert!(
-                detail.contains("compression: zstd — 1 unit(s) in 1 frame(s), largest unit "),
+                detail.contains("compression: zstd — 1 pallet(s) in 1 frame(s), largest pallet "),
                 "{at}: {detail}"
             );
         }
@@ -98,7 +98,7 @@ fn stderr_ok(args: &[&str]) -> String {
 /// **A zstd first pass says it ran, once, and that it reads serially**,
 /// however many workers are stated, its pass having no decode to run ahead
 /// (`docs/design/decisions.md`, "D64"): a cold `parse` says it started,
-/// naming the codec, and that it completed, naming the units and frames the
+/// naming the codec, and that it completed, naming the pallets and frames the
 /// index holds; a `parse` and an `info` over the complete cache it saved say
 /// nothing of it.
 #[test]
@@ -118,7 +118,7 @@ fn a_zstd_first_pass_is_announced_once_started_and_complete() {
         assert!(started[0].contains("codec=zstd"), "{jobs}: {stderr}");
         assert!(started[0].contains("reading serially while it builds the index"), "{stderr}");
         assert!(!started[0].contains("resum"), "a fresh pass resumes nothing: {stderr}");
-        assert!(complete[0].contains("units=1 frames=1"), "{jobs}: {stderr}");
+        assert!(complete[0].contains("pallets=1 frames=1"), "{jobs}: {stderr}");
         assert!(stderr.find("first pass started") < stderr.find("first pass complete"));
 
         for args in [["parse", "--source", zstd_arg], ["info", "--source", zstd_arg]] {
@@ -284,7 +284,7 @@ fn non_seekable_warning(info: &serde_json::Value) -> Option<serde_json::Value> {
 /// plaintext**, at every major whose `pg_dump` writes zstd: its plaintext
 /// rewritten by `zeekstd` in 1 KiB frames answers a cold `query` as the
 /// decompressed file does; a cold `parse` says once that the table's read
-/// started and that it completed, naming the one unit and every frame
+/// started and that it completed, naming the one pallet and every frame
 /// `zeekstd`'s own reader lists, and runs no first pass; `info` describes
 /// what the plaintext's describes, in zstd's words with every frame counted
 /// and unwarned; and a `parse` and an `info` over its cache say nothing of
@@ -314,7 +314,7 @@ fn a_seekable_zstd_dump_is_indexed_from_its_table_and_reads_as_its_plaintext() {
         let (started, complete) = table_lines(&stderr);
         assert_eq!((started.len(), complete.len()), (1, 1), "{version}: {stderr}");
         assert!(started[0].contains("codec=zstd"), "{version}: {stderr}");
-        assert!(complete[0].contains(&format!("units=1 frames={frames}")), "{stderr}");
+        assert!(complete[0].contains(&format!("pallets=1 frames={frames}")), "{stderr}");
         assert!(!stderr.contains("first pass"), "a seekable file is not passed: {stderr}");
         for args in [["parse", "--source", zst_arg], ["info", "--source", zst_arg]] {
             let stderr = stderr_ok(&args);
@@ -334,7 +334,8 @@ fn a_seekable_zstd_dump_is_indexed_from_its_table_and_reads_as_its_plaintext() {
         assert!(non_seekable_warning(&info).is_none(), "{version}: {}", info["diagnostics"]);
         assert_eq!(info["compression"]["container"], "zstd", "{}", info["compression"]);
         let detail = run_ok(&["info", "--source", zst_arg, "--detail"]);
-        let shape = format!("compression: zstd — 1 unit(s) in {frames} frame(s), largest unit ");
+        let shape =
+            format!("compression: zstd — 1 pallet(s) in {frames} frame(s), largest pallet ");
         assert!(detail.contains(&shape), "{version}: {detail}");
 
         for table in ["public.widgets", "logs.events"] {
@@ -345,9 +346,9 @@ fn a_seekable_zstd_dump_is_indexed_from_its_table_and_reads_as_its_plaintext() {
     }
 }
 
-/// **A seekable zstd file whose units are too wide to seek inside is warned
+/// **A seekable zstd file whose pallets are too wide to seek inside is warned
 /// in its own words**, never told to become what it is: one 52 MiB frame is
-/// one unit wider than twice gzip's spacing, and `parse` warns that the table
+/// one pallet wider than twice gzip's spacing, and `parse` warns that the table
 /// is too coarse, naming smaller frames as the remedy and the seekable format
 /// nowhere. 2 MiB frames under an 8 MiB window are coalesced at gzip's spacing
 /// as any table's frames are, no window widening it, and are not warned
@@ -385,8 +386,8 @@ fn a_seekable_zstd_file_too_coarse_to_seek_by_is_warned_in_its_own_words() {
         let Some(warning) = non_seekable_warning(&info) else {
             assert!(!coarse, "{name}: {}", info["diagnostics"]);
             let detail = run_ok(&["info", "--source", zst_arg, "--detail"]);
-            let units = "compression: zstd — 3 unit(s) in 27 frame(s), largest unit ";
-            assert!(detail.contains(units), "{name}: coalesced at gzip's spacing: {detail}");
+            let pallets = "compression: zstd — 3 pallet(s) in 27 frame(s), largest pallet ";
+            assert!(detail.contains(pallets), "{name}: coalesced at gzip's spacing: {detail}");
             continue;
         };
         assert!(coarse, "{name}: {warning}");
@@ -394,6 +395,6 @@ fn a_seekable_zstd_file_too_coarse_to_seek_by_is_warned_in_its_own_words() {
         let container = &warning["container"]["Zstd"];
         assert_eq!(container["seek_table"], true, "{name}: {warning}");
         assert_eq!(container["spacing"], gzip_spacing, "{name}: gzip's: {warning}");
-        assert!(warning["largest_unit"].as_u64().unwrap() > 48 << 20, "{name}: {warning}");
+        assert!(warning["largest_pallet"].as_u64().unwrap() > 48 << 20, "{name}: {warning}");
     }
 }

@@ -1,4 +1,4 @@
-# P55 — A unit read a parcel at a time
+# P55 — A pallet read a parcel at a time
 
 Settled with the maintainer at its grilling. It opens with no sitting: its resident line compares two legs of one
 sitting, its charge is held as arithmetic, and `cache-written`'s table as it began is the reading before.
@@ -6,29 +6,29 @@ sitting, its charge is held as arithmetic, and `cache-written`'s table as it beg
 ## What it does, and why first
 
 One spacing sets two things: where a decode of a compressed stream may begin, and how much of it a reader holds
-decoded. A checkpoint ends a unit, a reader decodes a unit whole into a slot as long as the file's widest, and the
+decoded. A checkpoint ends a pallet, a reader decodes a pallet whole into a slot as long as the file's widest, and the
 budget ([`decisions.md`](decisions.md), "D319") leaving one checkpoint out widens every slot. So a smaller cache is
 bought with resident memory, and zstd, whose windows are large, makes a large cache at a spacing chosen for what a
 reader holds. P55 sets the two apart: **the number of checkpoints can be reduced, through the budget's settings,
 without what a run holds resident having to rise**, the maintainer's goal for it. It was split from P50 at that
-phase's grilling and comes ahead of it, as P54 did: P50's settled lines rest on a unit being what is held, and every
+phase's grilling and comes ahead of it, as P54 did: P50's settled lines rest on a pallet being what is held, and every
 zstd dump gains by this alone.
 
 ## Settled
 
-- **A unit is a run of parcels.** Every parcel's start is in the index, a unit's first included: its plaintext and
+- **A pallet is a run of parcels.** Every parcel's start is in the index, a pallet's first included: its plaintext and
   compressed offsets and its CRC-32, a checkpoint holding where a decode begins and its window and no check. A place
   the spacing owes whose window the budget does not afford stays as a parcel's start alone. A parcel is what a
-  slot holds, what a reader is charged, and what is checked before a row of it is served; a unit is where a decode
-  may begin. Where the budget leaves nothing out a parcel is a unit, as today, so for every codec but zstd the two are
+  slot holds, what a reader is charged, and what is checked before a row of it is served; a pallet is where a decode
+  may begin. Where the budget leaves nothing out a parcel is a pallet, as today, so for every codec but zstd the two are
   expected to stay one value, by no rule naming a codec.
-- **A reader inside a unit of several parcels keeps its decoder from one parcel to the next**, and a read landing
-  inside a unit, no decoder standing there, decodes from the unit's start: the budget's trade, a smaller cache for
+- **A reader inside a pallet of several parcels keeps its decoder from one parcel to the next**, and a read landing
+  inside a pallet, no decoder standing there, decodes from the pallet's start: the budget's trade, a smaller cache for
   more decoded before a row.
-- **Readers are cut apart at checkpoints carrying a window**, so wider units give a file fewer pieces.
+- **Readers are cut apart at checkpoints carrying a window**, so wider pallets give a file fewer pieces.
 - **The cache's format moves**, so koji's tar is parsed again before its cache is read
   ([`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md), "Both koji archives are kept").
-- *Rejected*: parcels cut anywhere with no check of their own, the unit's one check compared as a reader leaves it,
+- *Rejected*: parcels cut anywhere with no check of their own, the pallet's one check compared as a reader leaves it,
   rows already out, which D128 refused as a flipped bit giving wrong rows; no parcel at all, every reader of every
   codec a decoder and a chunk, which moves every codec's tested path and figure and loses the retained parcel that
   answers a read behind.
@@ -45,16 +45,16 @@ zstd dump gains by this alone.
   repeat query among them, the maintainer confirming the number. **10% is the target**: it was the maintainer's before this, and
   15% was chosen because one checkpoint left out widened every slot, which this phase removes. What a lower share
   still costs is the seek, a repeat query near twice the default's at a share leaving out half a zstd dump's places
-  (`cache-written`), which a unit read a parcel at a time should lower for a row in a unit's first parcels, unread.
+  (`cache-written`), which a pallet read a parcel at a time should lower for a row in a pallet's first parcels, unread.
 - **It reaches gzip, zstd and lz4**, the codecs a first pass places checkpoints in, **on the local arm and the fetched
-  one**, a fetched read taking a parcel's compressed extent where it took a unit's. **It leaves four things as they
+  one**, a fetched read taking a parcel's compressed extent where it took a pallet's. **It leaves four things as they
   are**:
   - `.xz`, whose blocks are its writer's and in which no pass places anything (`KD242`, unowned).
-  - A unit its writer made wide, a gzip writer's long dynamic deflate block or a zstd run with no place to stop: one wide
+  - A pallet its writer made wide, a gzip writer's long dynamic deflate block or a zstd run with no place to stop: one wide
     parcel, warned as today ("D19"), a parcel ending only where a checkpoint could have been.
   - The piecewise arm: a budget too small for one parcel is still read by one reader (`KD35`, unowned). The decoder a
     reader keeps here is what would close it, and a figure over the count is what it still owes.
-  - Windows holding only what the next unit refers to ("D319", "Reopens"): the other way to a smaller zstd cache, at
+  - Windows holding only what the next pallet refers to ("D319", "Reopens"): the other way to a smaller zstd cache, at
     no cost to a seek, and what to look at next if the default share still makes too large a cache.
 - **A reader keeps one decoder at most**, charged as the decode a reader is charged today, so no charge rises, and
   dropped as its reader parks or finishes. How a read finds it, by where it stands or through the reader's own
@@ -71,28 +71,28 @@ zstd dump gains by this alone.
 
 ## Where the new parts live
 
-No concept is added and nothing new crosses a crate: "The byte sources" widens by a unit's parcels
+No concept is added and nothing new crosses a crate: "The byte sources" widens by a pallet's parcels
 ([`concepts.md`](concepts.md)), each part beside its other half, "D68" untouched.
 
-- **A place kept without its window, a parcel's end and its check, and a unit's decode stopping at a parcel's end and
+- **A place kept without its window, a parcel's end and its check, and a pallet's decode stopping at a parcel's end and
   going on**: each codec's leaf crate, `pgdt-gzip-seek`, `pgdt-zstd-seek` and `pgdt-lz4-seek`, where its index, its
-  forward pass and its unit decode are. A leaf hears whether a place's window was kept, as it does today, and learns
+  forward pass and its pallet decode are. A leaf hears whether a place's window was kept, as it does today, and learns
   of no budget.
 - **Their persisted form; the parcel as what the codec trait answers; the parcel cache keyed by parcel, and its charge;
   a reader's kept decoder; both arms**: `pgdt-io`'s `source/compressed/`.
 - **zstd's two lengths**: `pgdt-zstd-seek`'s spacing rule, beside `pgdt-io`'s shipped spacing.
 - **The format's version**: `pgdt-model`'s root. `pgdt-dump`'s cache holds a place without a window already, a gzip
   member's start being one.
-- **What `info` and the manual say of a unit and a parcel**: `pgdt` and `docs/manual/`, the read buffers clearing the
-  largest parcel where they cleared the largest unit.
+- **What `info` and the manual say of a pallet and a parcel**: `pgdt` and `docs/manual/`, the read buffers clearing the
+  largest parcel where they cleared the largest pallet.
 
 ## What must pass
 
 Held by tests, for each of the three codecs, on the local arm and the fetched one:
 
-- A unit of several parcels gives the rows the same file gives with every checkpoint kept, at any count of readers.
+- A pallet of several parcels gives the rows the same file gives with every checkpoint kept, at any count of readers.
 - A damaged parcel is refused before a row of it is served.
-- A read landing inside a unit, a read behind, and two readers inside one unit each answer.
+- A read landing inside a pallet, a read behind, and two readers inside one pallet each answer.
 - **A file's charge is the same at any share**: the goal, held as arithmetic over the charge.
 - A zstd dump of large windows is charged parcels of the shipped spacing.
 - One index a file and a share, at any count of readers and from a resumed pass ("D128"), its parcels' ends in it.
@@ -100,7 +100,7 @@ Held by tests, for each of the three codecs, on the local arm and the fetched on
 Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing rules"):
 
 - `zstd-resident` gains a leg at a share that binds, holding resident inside the bounds the default share's leg
-  holds, and its `long` leg's parcel path falls from units to parcels. Each is judged against its bill, so neither
+  holds, and its `long` leg's parcel path falls from pallets to parcels. Each is judged against its bill, so neither
   waits on a reading from before.
 - `cache-written` taken again at more shares, its table as this phase began being the reading before: at the default
   share a repeat query no slower past small, and at 5% under the 1.9 times it reads today, or reading by parcel bought
@@ -117,29 +117,29 @@ Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing ru
 
 Read 2026-12-17, each to be read against the code again.
 
-- **A slot is as long as the file's widest unit, and every reader's charge is in those**: `n` readers are charged
-  `n` units, chunks and decodes and `max(4, n) - 1` units retained (`ParcelCache::worker_memory`,
+- **A slot is as long as the file's widest pallet, and every reader's charge is in those**: `n` readers are charged
+  `n` pallets, chunks and decodes and `max(4, n) - 1` pallets retained (`ParcelCache::worker_memory`,
   `WorkerMemory::at`), so one checkpoint left out anywhere doubles every slot, or declines the parcel path for one
   reader (`KD35`).
 - **A checkpoint the budget leaves out leaves nothing** (`Forward::withdraw`): no offset, no check. Its place was one a
   decode could stop at, and its compressed offset and the CRC-32 of the text before it were in hand.
 - **zstd's spacing is the larger of the shipped one and twelve of its first frame's windows**
-  (`pgdt_zstd_seek::spacing`, "D286"), so a `long` frame's unit, and slot, is twelve of its windows.
+  (`pgdt_zstd_seek::spacing`, "D286"), so a `long` frame's pallet, and slot, is twelve of its windows.
 - **The default share is 15%** (`CheckpointBudget::DEFAULT`); koji's tar keeps every one of its 31,155 checkpoints
   inside it, windows of 2 MiB each, its cache 9.4% of the dump.
 - **No read names its reader**, an offset and a length alone (`ByteRangeSource`); a local reader does keep one
   `BlockingRead` of its own (`ReaderThread`), which the compressed source answers with its one shared decode.
-- **No decode runs from one unit into the next**; each begins at a checkpoint, reading its stored window, a zstd one
-  loaded as a dictionary. A worker's first read of a piece is a unit whole, a slice; each after it a chunk, its last
-  landing in the next unit, which its neighbour decodes once for both.
+- **No decode runs from one pallet into the next**; each begins at a checkpoint, reading its stored window, a zstd one
+  loaded as a dictionary. A worker's first read of a piece is a pallet whole, a slice; each after it a chunk, its last
+  landing in the next pallet, which its neighbour decodes once for both.
 - **Reads go behind where a reader stood** for a parked reader's chunk, a held line read back, an `INSERT` run's
-  statement head and a back-fill, each answered by a retained unit on the parcel path and, piecewise, by reading the
-  unit out to its check and beginning it again.
-- **A fetched read takes a unit's whole compressed extent**, charged at the file's widest
-  (`FetchedCompressedSource`), so a wider unit raises a fetched reader's charge too.
+  statement head and a back-fill, each answered by a retained pallet on the parcel path and, piecewise, by reading the
+  pallet out to its check and beginning it again.
+- **A fetched read takes a pallet's whole compressed extent**, charged at the file's widest
+  (`FetchedCompressedSource`), so a wider pallet raises a fetched reader's charge too.
 - **What the record has read of it**: a share leaving out near half a zstd dump's checkpoints nearly doubles a repeat
-  query over it, each row's unit twice as wide and decoded whole (`cache-written`); a `long` frame's parcel path holds
-  four of its units at one reader (`zstd-resident`); no figure times the piecewise arm, `reserve` reading its resident
+  query over it, each row's pallet twice as wide and decoded whole (`cache-written`); a `long` frame's parcel path holds
+  four of its pallets at one reader (`zstd-resident`); no figure times the piecewise arm, `reserve` reading its resident
   alone; and `--checkpoint-budget` is classed as intent, not hardware (`every_numeric_flag_is_classified`), which
   holds only while it moves no reader's memory.
 
@@ -147,11 +147,11 @@ Read 2026-12-17, each to be read against the code again.
 
 | Slice | What it delivers |
 |---|---|
-| 55.1 | The index holds a unit's parcels: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying parcels and units. A unit still decoded whole, each parcel's check compared inside it |
-| 55.1.1 | Every parcel its own start: a checkpoint its window and no check, each parcel's offsets and CRC-32 in one list, a unit's first included, so a withdrawal drops a checkpoint alone; its persisted form |
+| 55.1 | The index holds a pallet's parcels: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying parcels and pallets. A pallet still decoded whole, each parcel's check compared inside it |
+| 55.1.1 | Every parcel its own start: a checkpoint its window and no check, each parcel's offsets and CRC-32 in one list, a pallet's first included, so a withdrawal drops a checkpoint alone; its persisted form |
 | 55.2 | zstd's two lengths: a parcel's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed |
-| 55.3 | A unit's decode stops at a parcel's end and goes on, in each leaf crate, held there against the unit decoded whole |
-| 55.4 | The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a unit, a read behind, two readers in one unit, and a file's charge the same at any share |
+| 55.3 | A pallet's decode stops at a parcel's end and goes on, in each leaf crate, held there against the pallet decoded whole |
+| 55.4 | The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share |
 | 55.5 | The fetched arm reads by parcel, a parcel's compressed extent fetched and charged |
 | 55.6 | The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent |
 | 55.7 | The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual |

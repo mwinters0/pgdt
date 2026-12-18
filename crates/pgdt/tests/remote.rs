@@ -1350,7 +1350,7 @@ async fn a_remote_bgzf_file_is_read_once_by_a_first_pass_that_builds_the_walk_s_
     };
     let walked = pgdt_io::CompressedFileSource::open(&local).unwrap().compression_index();
     assert_eq!(Some(CompressionIndex::Gzip(index.clone())), walked, "the walk's index");
-    assert!(index.member_count() > index.unit_count(), "{} members", index.member_count());
+    assert!(index.member_count() > index.pallet_count(), "{} members", index.member_count());
     assert_eq!(&source.read_range(100, 50).await.unwrap()[..], &expected[100..150]);
 
     let query = |source: &str| {
@@ -1569,7 +1569,7 @@ fn parse_and_query_over_a_remote_lz4_answer_what_the_local_file_answers() {
     let after_parse = oracle.request_count();
     let report = run_ok_in(&dir, &["info", "--source", &url, "--detail"]);
     assert!(report.contains("public.widgets"), "{report}");
-    assert!(report.contains("compression: lz4 — 1 unit(s) in 1 frame(s)"), "{report}");
+    assert!(report.contains("compression: lz4 — 1 pallet(s) in 1 frame(s)"), "{report}");
     assert_eq!(oracle.request_count() - after_parse, 1, "the origin probe, and nothing else");
 }
 
@@ -1666,7 +1666,7 @@ fn parse_and_query_over_a_remote_zstd_answer_what_the_local_file_answers() {
     let after_parse = oracle.request_count();
     let report = run_ok_in(&dir, &["info", "--source", &url, "--detail"]);
     assert!(report.contains("public.widgets"), "{report}");
-    assert!(report.contains("compression: zstd — 1 unit(s) in 1 frame(s)"), "{report}");
+    assert!(report.contains("compression: zstd — 1 pallet(s) in 1 frame(s)"), "{report}");
     assert_eq!(oracle.request_count() - after_parse, 1, "the origin probe, and nothing else");
 }
 
@@ -1682,7 +1682,7 @@ fn a_remote_seekable_zstd_file_is_passed_and_answers_what_its_table_read_answers
     // take: its first pass reads the frames once, skipping the table as any
     // skippable frame — `zeekstd`'s lists no checksum to hold the pass to, so
     // only its footer is read before — and answers what the local file, indexed off its table,
-    // answers — one unit of the same frames either way at this size, though
+    // answers — one pallet of the same frames either way at this size, though
     // the two indexes need not agree where a spacing falls inside a frame.
     let plaintext = common::zstd_plaintext(&zstd_dump_bytes("compress-zstd"));
     let bytes = common::zstd_seekable(&plaintext, 1024, None);
@@ -1713,7 +1713,7 @@ fn a_remote_seekable_zstd_file_is_passed_and_answers_what_its_table_read_answers
     assert!(out.status.success() && said.contains("zstd seek table read complete"), "{said}");
     assert!(!said.contains("first pass"), "{said}");
 
-    let shape = format!("compression: zstd — 1 unit(s) in {frames} frame(s)");
+    let shape = format!("compression: zstd — 1 pallet(s) in {frames} frame(s)");
     let remote = run_ok_in(&dir, &["info", "--source", &url, "--detail"]);
     assert!(remote.contains(&shape), "{remote}");
     let local = run_ok(&["info", "--source", local_arg, "--detail"]);

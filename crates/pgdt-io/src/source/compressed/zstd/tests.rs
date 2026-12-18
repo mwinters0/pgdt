@@ -12,7 +12,7 @@ use crate::{
 
 use super::*;
 
-/// The spacing the tests index at: a dozen units over the payload, each a
+/// The spacing the tests index at: a dozen pallets over the payload, each a
 /// few of its 128 KiB blocks.
 const SPACING: u64 = 200 * 1024;
 
@@ -38,11 +38,11 @@ impl Positioned for Lent {
     }
 }
 
-/// **The codec's units are the index's units**, as the arms read them: in
+/// **The codec's pallets are the index's pallets**, as the arms read them: in
 /// file order, tiling the plaintext, each decoded whole to its plaintext over
 /// a source that lends and over one that does not.
 #[test]
-fn the_codecs_units_are_the_indexs_units() {
+fn the_codecs_pallets_are_the_indexs_pallets() {
     let payload = zstd_test_payload();
     let (compressed, layout) = zstd_indexed(&payload, SPACING);
     let file = DumpFile::open(compressed.path()).unwrap();
@@ -53,30 +53,30 @@ fn the_codecs_units_are_the_indexs_units() {
     assert_eq!(codec.index(), CompressionIndex::Zstd(layout));
     assert_eq!(codec.plaintext_size(), payload.len() as u64);
     assert_eq!(codec.compressed_size(), stored_size);
-    assert!(codec.unit_count() > 2, "{} units", codec.unit_count());
-    let units: Vec<_> = (0..codec.unit_count()).map(|i| codec.plaintext(i).unwrap()).collect();
-    assert_eq!(units.first().map(|u| u.start), Some(0));
-    assert!(units.windows(2).all(|w| w[0].end == w[1].start), "{units:?}");
-    assert_eq!(units.last().map(|u| u.end), Some(codec.plaintext_size()));
+    assert!(codec.pallet_count() > 2, "{} pallets", codec.pallet_count());
+    let pallets: Vec<_> = (0..codec.pallet_count()).map(|i| codec.plaintext(i).unwrap()).collect();
+    assert_eq!(pallets.first().map(|u| u.start), Some(0));
+    assert!(pallets.windows(2).all(|w| w[0].end == w[1].start), "{pallets:?}");
+    assert_eq!(pallets.last().map(|u| u.end), Some(codec.plaintext_size()));
     let past_a_multiple = |u: &Range<u64>| u.end >= (u.start / SPACING + 1) * SPACING;
-    assert!(units[..units.len() - 1].iter().all(past_a_multiple), "{units:?}");
-    assert_eq!(codec.plaintext(codec.unit_count()), None);
-    assert_eq!(codec.units_in(units[1].start..units[1].start + 1), 1..2);
-    assert_eq!(codec.units_in(units[1].start - 1..units[2].start + 1), 0..3);
-    assert!(codec.units_in(codec.plaintext_size()..codec.plaintext_size() + 1).is_empty());
-    let largest = units.iter().map(|u| u.end - u.start).max();
-    assert_eq!(largest, Some(codec.largest_unit()));
+    assert!(pallets[..pallets.len() - 1].iter().all(past_a_multiple), "{pallets:?}");
+    assert_eq!(codec.plaintext(codec.pallet_count()), None);
+    assert_eq!(codec.pallets_in(pallets[1].start..pallets[1].start + 1), 1..2);
+    assert_eq!(codec.pallets_in(pallets[1].start - 1..pallets[2].start + 1), 0..3);
+    assert!(codec.pallets_in(codec.plaintext_size()..codec.plaintext_size() + 1).is_empty());
+    let largest = pallets.iter().map(|u| u.end - u.start).max();
+    assert_eq!(largest, Some(codec.largest_pallet()));
     assert!(codec.pulling_footprint() > codec.lending_footprint(), "the input chunk");
 
     let lent = Lent(std::fs::read(compressed.path()).unwrap());
-    for (unit, range) in units.iter().enumerate() {
+    for (pallet, range) in pallets.iter().enumerate() {
         let want = &payload[range.start as usize..range.end as usize];
         let mut out = vec![0u8; want.len()];
-        codec.decode(unit, &file, &mut out).unwrap();
-        assert!(out == want, "unit {unit}, pulled");
+        codec.decode(pallet, &file, &mut out).unwrap();
+        assert!(out == want, "pallet {pallet}, pulled");
         out.fill(0);
-        codec.decode(unit, &lent, &mut out).unwrap();
-        assert!(out == want, "unit {unit}, lent");
+        codec.decode(pallet, &lent, &mut out).unwrap();
+        assert!(out == want, "pallet {pallet}, lent");
     }
 }
 
@@ -106,25 +106,25 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     assert!(!refuses_index(&error), "{error}");
 }
 
-/// The payload's zstd file with one byte inside unit `unit`'s last block flipped,
+/// The payload's zstd file with one byte inside pallet `pallet`'s last block flipped,
 /// and the index of the intact file.
-fn damaged(unit: usize) -> (Vec<u8>, tempfile::NamedTempFile, ZstdIndex) {
+fn damaged(pallet: usize) -> (Vec<u8>, tempfile::NamedTempFile, ZstdIndex) {
     let payload = zstd_test_payload();
     let (compressed, layout) = zstd_indexed(&payload, SPACING);
-    let range = layout.task(unit).compressed_range();
+    let range = layout.task(pallet).compressed_range();
     let mut bytes = std::fs::read(compressed.path()).unwrap();
-    // Near the unit's end, so its first block, and a read of its first
+    // Near the pallet's end, so its first block, and a read of its first
     // bytes, decode before the damage is met.
     bytes[(range.end - 16) as usize] ^= 0x55;
     std::fs::write(compressed.path(), &bytes).unwrap();
     (payload, compressed, layout)
 }
 
-/// **A damaged unit is refused, never read as other bytes**: whichever check
-/// meets it first — the block decoder's, the unit's own CRC-32 or the
+/// **A damaged pallet is refused, never read as other bytes**: whichever check
+/// meets it first — the block decoder's, the pallet's own CRC-32 or the
 /// index's placement — the decode is a zstd codec error.
 #[test]
-fn a_damaged_unit_is_refused() {
+fn a_damaged_pallet_is_refused() {
     let (_, compressed, layout) = damaged(1);
     let file = DumpFile::open(compressed.path()).unwrap();
     let codec = ZstdCodec::over(layout, file.metadata().unwrap().len()).unwrap();
@@ -150,21 +150,21 @@ async fn arms(path: &std::path::Path, layout: &ZstdIndex) -> [Box<dyn ByteRangeS
 }
 
 /// **One file, every arm, one answer**: a zstd file read through its index
-/// is its plaintext on the local and the fetched arm, decoding whole units
+/// is its plaintext on the local and the fetched arm, decoding whole pallets
 /// where the budget holds one and in pieces where it does not — in reads
-/// that land inside a unit, straddle a checkpoint and span several, forward
+/// that land inside a pallet, straddle a checkpoint and span several, forward
 /// and back.
 #[tokio::test]
 async fn a_zstd_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     let payload = zstd_test_payload();
     let (compressed, layout) = zstd_indexed(&payload, SPACING);
-    let starts: Vec<u64> = layout.unit_ranges().map(|u| u.start).collect();
+    let starts: Vec<u64> = layout.pallet_ranges().map(|u| u.start).collect();
     for budget in [None, Some(1)] {
         for source in arms(compressed.path(), &layout).await {
             source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
             let partitions = source.partitions(0..payload.len() as u64).max_partitions();
             match budget {
-                None => assert!(partitions > Some(1), "whole units: {partitions:?}"),
+                None => assert!(partitions > Some(1), "whole pallets: {partitions:?}"),
                 Some(_) => assert_eq!(partitions, Some(1), "in pieces"),
             }
             assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
@@ -188,11 +188,11 @@ async fn a_zstd_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     }
 }
 
-/// **A unit a read stopped inside owes its check until the run ends**, on
+/// **A pallet a read stopped inside owes its check until the run ends**, on
 /// both piecewise arms: the bytes before a damaged byte go out before the
-/// unit can be checked, and `complete_reads` is what refuses it.
+/// pallet can be checked, and `complete_reads` is what refuses it.
 #[tokio::test]
-async fn a_unit_a_read_stopped_inside_is_compared_when_reads_complete() {
+async fn a_pallet_a_read_stopped_inside_is_compared_when_reads_complete() {
     let (payload, compressed, layout) = damaged(1);
     let start = layout.task(1).plaintext_range().start;
     for source in arms(compressed.path(), &layout).await {
@@ -200,7 +200,7 @@ async fn a_unit_a_read_stopped_inside_is_compared_when_reads_complete() {
         let at = start as usize;
         let got = source.read_range(start, 10).await.unwrap();
         assert_eq!(&got[..], &payload[at..at + 10]);
-        let error = source.complete_reads().await.expect_err("the unit's check");
+        let error = source.complete_reads().await.expect_err("the pallet's check");
         assert!(error.codec_cause::<pgdt_zstd_seek::Error>().is_some(), "{error}");
         source.complete_reads().await.unwrap();
     }
@@ -326,7 +326,7 @@ async fn a_first_frame_declaring_a_window_past_the_largest_is_refused_at_open() 
 /// **Frames concatenated are read by the one pass**, skippable frames
 /// between them: the index
 /// counts both, the shipped spacing kept from the first, and states the
-/// wider window of the two, which a unit decode is charged.
+/// wider window of the two, which a pallet decode is charged.
 #[tokio::test]
 async fn concatenated_frames_are_read_by_one_pass() {
     let payload = zstd_test_payload();
@@ -402,7 +402,7 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_zstd_seek_would
     assert!(refused.contains("fewer frames than its checkpoints show"), "{refused}");
 }
 
-/// **A seek table's index persists as its checkpoints too**: each unit's
+/// **A seek table's index persists as its checkpoints too**: each pallet's
 /// entry count and whether its entries carry checksums, read back as the
 /// same index (`docs/design/decisions.md`, "D290").
 #[cfg(feature = "serde")]
@@ -433,11 +433,11 @@ fn a_seek_table_s_index_reads_back_as_its_checkpoints() {
     assert_eq!((back.window_len(0), back.window_len(1)), (Some(36), Some(24)));
 }
 
-/// **A unit decode is charged what the widest window any frame declares
+/// **A pallet decode is charged what the widest window any frame declares
 /// makes one hold**, which a complete index states: `pg_dump`'s 2 MiB, three
 /// windows and the one read as it begins.
 #[test]
-fn a_unit_decode_is_charged_the_widest_window() {
+fn a_pallet_decode_is_charged_the_widest_window() {
     let payload = zstd_test_payload();
     let (compressed, layout) = zstd_indexed(&payload, SPACING);
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
@@ -479,11 +479,11 @@ fn a_zstd_index_answers_its_window_section() {
     }
 }
 
-/// **A unit wider than twice gzip's spacing is no seek structure**: a frame
+/// **A pallet wider than twice gzip's spacing is no seek structure**: a frame
 /// declaring an 8 MiB window spaces its checkpoints twelve windows apart, so
-/// a file under that spacing and over twice gzip's is one such unit.
+/// a file under that spacing and over twice gzip's is one such pallet.
 #[test]
-fn a_unit_wider_than_twice_gzips_spacing_is_no_seek_structure() {
+fn a_pallet_wider_than_twice_gzips_spacing_is_no_seek_structure() {
     let line = b"0123456789abcdef\n";
     let payload: Vec<u8> =
         line.iter().copied().cycle().take(2 * CHECKPOINT_SPACING.get() as usize + 1).collect();
@@ -493,7 +493,7 @@ fn a_unit_wider_than_twice_gzips_spacing_is_no_seek_structure() {
     let file = encoder.finish().unwrap();
     let spacing = pgdt_zstd_seek::spacing(CHECKPOINT_SPACING, 8 << 20).get();
     let layout = held::indexed_in_memory(&file, spacing);
-    assert_eq!(layout.unit_count(), 1);
+    assert_eq!(layout.pallet_count(), 1);
     assert!(!layout.is_seekable() && !CompressionIndex::Zstd(layout.clone()).is_seekable());
     let (_, narrow) = zstd_indexed(&zstd_test_payload(), SPACING);
     assert!(narrow.is_seekable());

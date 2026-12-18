@@ -1,5 +1,5 @@
 //! The instrument `pgdt-gzip-seek`'s figures time: one gzip file read through this
-//! crate on one thread, as a first pass or as every unit resumed alone, and
+//! crate on one thread, as a first pass or as every pallet resumed alone, and
 //! what was read printed.
 //!
 //! The `gzseek-backend` figure times it on each engine the crate builds over
@@ -16,19 +16,19 @@
 //!
 //! - **`forward`**: the first pass — [`pgdt_gzip_seek::Forward`] over the whole file,
 //!   a checkpoint at each multiple of `--spacing`, every member's CRC-32 and
-//!   `ISIZE` compared and each unit's CRC-32 recorded, and each checkpoint's
+//!   `ISIZE` compared and each pallet's CRC-32 recorded, and each checkpoint's
 //!   window copied out, as a caller writing them to its cache does.
-//! - **`units`**: that pass, then every unit of the index it built decoded
+//! - **`units`**: that pass, then every pallet of the index it built decoded
 //!   alone from its checkpoint and window, its compressed range read
-//!   positionally, each a fresh [`pgdt_gzip_seek::UnitTask::decode`] comparing the
-//!   unit's CRC-32. What a resumed unit decode costs is this shape's time
+//!   positionally, each a fresh [`pgdt_gzip_seek::PalletTask::decode`] comparing the
+//!   pallet's CRC-32. What a resumed pallet decode costs is this shape's time
 //!   less `forward`'s, both taken in one sitting.
-//! - **`starts`**: that pass, then every unit begun alone from its checkpoint
+//! - **`starts`**: that pass, then every pallet begun alone from its checkpoint
 //!   and window and fed until it produces its first plaintext byte, its first
 //!   compressed bytes read positionally. What a resume costs before it
 //!   decodes — a fresh inflate state, the window set, the bits primed, a
-//!   read — is this shape's time less `forward`'s, over the unit count; the
-//!   first block's header, which a whole unit decode reads anyway, is inside
+//!   read — is this shape's time less `forward`'s, over the pallet count; the
+//!   first block's header, which a whole pallet decode reads anyway, is inside
 //!   it, so it bounds that cost from above.
 //!
 //! # What it prints
@@ -38,10 +38,13 @@
 //! the shape's last stage produced, the whole file's in `forward` and `units`, which the
 //! harness holds to the file it is a compression of, so a short read cannot
 //! read as a fast one — the first pass's in `starts`, whose last stage
-//! produces a byte a unit; `units=`, the index's unit count; `windows=`, the
+//! produces a byte a pallet; `units=`, the index's pallet count; `windows=`, the
 //! bytes of every checkpoint's window, which a cache's windows
-//! holds each of compressed; and in `starts`, `started=`, the units begun and
+//! holds each of compressed; and in `starts`, `started=`, the pallets begun and
 //! brought to their first plaintext, which the harness holds to `units=`.
+//! The shape `units` and the key `units=` keep the old word for a pallet,
+//! being what the `gzseek-*` figures' stored readings are keyed by, until a
+//! sitting of those figures renames them with their keys.
 //! `--engine`
 //! alone prints the first and reads nothing, which is how the harness asks a
 //! build what it is before timing it.
@@ -70,7 +73,7 @@ const READ_BUFFER: usize = 1 << 20;
 /// Plaintext bytes asked of the first pass at a time.
 const OUT_BUFFER: usize = 1 << 20;
 
-/// Compressed bytes `starts` reads from a unit's start at a time: more than a
+/// Compressed bytes `starts` reads from a pallet's start at a time: more than a
 /// deflate block's header and its first symbol, so one read almost always
 /// suffices.
 const START_READ: usize = 4 << 10;
@@ -78,7 +81,7 @@ const START_READ: usize = 4 << 10;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
     Forward,
-    Units,
+    Pallets,
     Starts,
 }
 
@@ -102,7 +105,7 @@ fn parse_args() -> Result<Args, String> {
             "--shape" => {
                 shape = Some(match value.as_str() {
                     "forward" => Shape::Forward,
-                    "units" => Shape::Units,
+                    "units" => Shape::Pallets,
                     "starts" => Shape::Starts,
                     other => {
                         return Err(format!("--shape {other}: one of forward, units, starts"));
@@ -119,7 +122,7 @@ fn parse_args() -> Result<Args, String> {
     })
 }
 
-/// The first pass over `file`: its index, each unit's window, and the
+/// The first pass over `file`: its index, each pallet's window, and the
 /// plaintext it produced.
 fn first_pass(file: &mut File, spacing: NonZeroU64) -> Result<(Index, Vec<Vec<u8>>, u64), String> {
     let mut pass = Forward::new(Framing::Gzip, spacing).map_err(|e| e.to_string())?;
@@ -163,10 +166,11 @@ fn first_pass(file: &mut File, spacing: NonZeroU64) -> Result<(Index, Vec<Vec<u8
     Ok((index, windows, delivered))
 }
 
-/// Every unit of `index` decoded alone, its compressed range read from
+/// Every pallet of `index` decoded alone, its compressed range read from
 /// `file`: the plaintext they produced.
-fn every_unit(file: &File, index: &Index, windows: &[Vec<u8>]) -> Result<u64, String> {
-    let tasks: Vec<_> = (0..index.unit_count()).map(|i| index.unit(i).expect("a unit")).collect();
+fn every_pallet(file: &File, index: &Index, windows: &[Vec<u8>]) -> Result<u64, String> {
+    let tasks: Vec<_> =
+        (0..index.pallet_count()).map(|i| index.pallet(i).expect("a pallet")).collect();
     let len = |r: std::ops::Range<u64>| (r.end - r.start) as usize;
     let widest = tasks.iter().map(|t| len(t.compressed_range())).max().unwrap_or(0);
     let longest = tasks.iter().map(|t| len(t.plaintext_range())).max().unwrap_or(0);
@@ -177,7 +181,7 @@ fn every_unit(file: &File, index: &Index, windows: &[Vec<u8>]) -> Result<u64, St
         let compressed = &mut compressed[..len(range.clone())];
         file.read_exact_at(compressed, range.start).map_err(|e| e.to_string())?;
         let out = &mut out[..len(task.plaintext_range())];
-        task.decode(&windows[task.unit()], compressed, out).map_err(|e| e.to_string())?;
+        task.decode(&windows[task.pallet()], compressed, out).map_err(|e| e.to_string())?;
         if let Some(last) = out.last() {
             black_box(*last);
         }
@@ -186,14 +190,14 @@ fn every_unit(file: &File, index: &Index, windows: &[Vec<u8>]) -> Result<u64, St
     Ok(delivered)
 }
 
-/// Every unit of `index` begun alone and fed from its start in `file` until
+/// Every pallet of `index` begun alone and fed from its start in `file` until
 /// it produces its first plaintext byte: how many were.
 fn every_start(file: &File, index: &Index, windows: &[Vec<u8>]) -> Result<u64, String> {
     let mut compressed = vec![0u8; START_READ];
     let mut first = [0u8; 1];
     let mut started = 0u64;
-    for (unit, window) in windows.iter().enumerate().take(index.unit_count()) {
-        let task = index.unit(unit).expect("a unit");
+    for (pallet, window) in windows.iter().enumerate().take(index.pallet_count()) {
+        let task = index.pallet(pallet).expect("a pallet");
         let range = task.compressed_range();
         let mut read = task.begin(window).map_err(|e| e.to_string())?;
         let mut at = range.start;
@@ -212,7 +216,7 @@ fn every_start(file: &File, index: &Index, windows: &[Vec<u8>]) -> Result<u64, S
                 produced += step.produced;
             }
             if taken == 0 && produced == 0 && !read.is_finished() {
-                return Err(format!("unit {unit} took nothing of its bytes at {at}"));
+                return Err(format!("pallet {pallet} took nothing of its bytes at {at}"));
             }
             at += taken as u64;
         }
@@ -229,12 +233,12 @@ fn run(args: &Args) -> Result<(), String> {
     let mut started = None;
     match args.shape {
         Shape::Forward => {}
-        Shape::Units => delivered = every_unit(&file, &index, &windows)?,
+        Shape::Pallets => delivered = every_pallet(&file, &index, &windows)?,
         Shape::Starts => started = Some(every_start(&file, &index, &windows)?),
     }
     println!("engine={}", pgdt_gzip_seek::engine());
     println!("delivered={delivered}");
-    println!("units={}", index.unit_count());
+    println!("units={}", index.pallet_count());
     println!("windows={}", windows.iter().map(Vec::len).sum::<usize>());
     if let Some(started) = started {
         println!("started={started}");

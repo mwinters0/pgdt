@@ -14,16 +14,19 @@ const SPACING: u64 = 64 * 1024;
 const LEVELS: [u32; 4] = [0, 1, 6, 9];
 
 #[test]
-fn a_pass_yields_the_plaintext_and_checks_each_unit() {
+fn a_pass_yields_the_plaintext_and_checks_each_pallet() {
     let plaintext = payload(1_500_000, 7);
     for level in LEVELS {
         let pass = forward(&gzip(&plaintext, level), SPACING, 1 << 20, 1 << 20).unwrap();
         assert_eq!(pass.plaintext, plaintext, "level {level}");
         assert_eq!(pass.index.size(), Size::Exact(plaintext.len() as u64));
         let marks = plaintext.len() as u64 / SPACING;
-        assert!(pass.index.unit_count() as u64 > marks, "level {level} placed too few checkpoints");
-        for unit in 0..pass.index.unit_count() {
-            let task = pass.index.unit(unit).unwrap();
+        assert!(
+            pass.index.pallet_count() as u64 > marks,
+            "level {level} placed too few checkpoints"
+        );
+        for pallet in 0..pass.index.pallet_count() {
+            let task = pass.index.pallet(pallet).unwrap();
             let range = task.plaintext_range();
             let bytes = &plaintext[range.start as usize..range.end as usize];
             // Someone else's CRC-32, so the engine's is checked too.
@@ -32,7 +35,7 @@ fn a_pass_yields_the_plaintext_and_checks_each_unit() {
             assert_eq!(
                 task.checkpoint().check,
                 Some(Check::gzip(crc.sum())),
-                "level {level} unit {unit}"
+                "level {level} pallet {pallet}"
             );
         }
     }
@@ -226,7 +229,7 @@ fn a_resume_refuses_what_no_pass_left() {
 fn an_empty_member_and_an_empty_file() {
     let pass = forward(&gzip(b"", 6), SPACING, 4096, 4096).unwrap();
     assert_eq!(pass.index.size(), Size::Exact(0));
-    assert_eq!(pass.index.unit_count(), 1);
+    assert_eq!(pass.index.pallet_count(), 1);
     assert_eq!(forward(b"", SPACING, 4096, 4096).err(), Some(Error::Truncated { offset: 0 }));
 }
 
@@ -242,10 +245,10 @@ fn moved(part: &[u8], plaintext: usize, compressed: usize) -> Vec<Checkpoint> {
         .collect()
 }
 
-/// **BGZF members are coalesced wherever a unit begins at one**: the run
+/// **BGZF members are coalesced wherever a pallet begins at one**: the run
 /// before a plain member and the run after it each as a walk of the run alone
-/// places them, with no CRC-32; the plain member a unit of its own at its
-/// start, with the block boundaries the spacing owes, each unit's CRC-32
+/// places them, with no CRC-32; the plain member a pallet of its own at its
+/// start, with the block boundaries the spacing owes, each pallet's CRC-32
 /// recorded.
 #[test]
 fn bgzf_members_are_coalesced_on_both_sides_of_a_plain_member() {
@@ -293,7 +296,7 @@ fn a_file_opening_with_a_plain_member_coalesces_the_bgzf_members_after_it() {
 /// **A static block is checkpointed at the spacing**: zlib-rs's level 1
 /// writes one static block across nearly the whole member, and the pass stops
 /// inside it before the first symbol at or past each multiple — the final
-/// block's too, at a spacing finer than it — each checkpoint's unit decoding
+/// block's too, at a spacing finer than it — each checkpoint's pallet decoding
 /// alone, and a pass resumed at each but the last, or at a finer spacing at
 /// the first thirty-nine and the second and third from last, building the
 /// uninterrupted index.
@@ -322,20 +325,20 @@ fn a_static_block_is_checkpointed_at_the_spacing() {
         }
         // The first symbol at or past each mark: no symbol is longer than
         // 258 bytes.
-        let widest = (0..pass.index.unit_count())
-            .map(|unit| {
-                let range = pass.index.unit(unit).unwrap().plaintext_range();
+        let widest = (0..pass.index.pallet_count())
+            .map(|pallet| {
+                let range = pass.index.pallet(pallet).unwrap().plaintext_range();
                 range.end - range.start
             })
             .max();
         assert!(widest < Some(spacing + 258), "spacing {spacing}: {widest:?}");
-        for unit in 0..pass.index.unit_count() {
-            let task = pass.index.unit(unit).unwrap();
+        for pallet in 0..pass.index.pallet_count() {
+            let task = pass.index.pallet(pallet).unwrap();
             let range = task.plaintext_range();
             let mut out = vec![0u8; (range.end - range.start) as usize];
-            task.decode(&pass.windows[unit], slice(&file, task.compressed_range()), &mut out)
-                .unwrap_or_else(|e| panic!("spacing {spacing}, unit {unit}: {e}"));
-            assert!(out == slice(&plaintext, range), "spacing {spacing}, unit {unit}");
+            task.decode(&pass.windows[pallet], slice(&file, task.compressed_range()), &mut out)
+                .unwrap_or_else(|e| panic!("spacing {spacing}, pallet {pallet}: {e}"));
+            assert!(out == slice(&plaintext, range), "spacing {spacing}, pallet {pallet}");
         }
         let stops = if spacing == SPACING { 1..checkpoints.len() } else { 1..40 };
         for stop in stops.chain([checkpoints.len() - 2, checkpoints.len() - 1]) {
@@ -380,11 +383,12 @@ fn a_static_block_between_dynamic_ones_is_checkpointed_inside_it() {
     assert!(at(0..ab, false) && !at(0..ab, true), "level 6 ends blocks");
     assert!(at(ab + 1000..bc - 1000, true), "level 1's one static block, checkpointed inside");
     assert!(at(bc + 1000..bc + c.len(), false), "level 6 again");
-    for unit in 0..pass.index.unit_count() {
-        let task = pass.index.unit(unit).unwrap();
+    for pallet in 0..pass.index.pallet_count() {
+        let task = pass.index.pallet(pallet).unwrap();
         let range = task.plaintext_range();
         let mut out = vec![0u8; (range.end - range.start) as usize];
-        task.decode(&pass.windows[unit], slice(&file, task.compressed_range()), &mut out).unwrap();
-        assert!(out == slice(&pass.plaintext, range), "unit {unit}");
+        task.decode(&pass.windows[pallet], slice(&file, task.compressed_range()), &mut out)
+            .unwrap();
+        assert!(out == slice(&pass.plaintext, range), "pallet {pallet}");
     }
 }

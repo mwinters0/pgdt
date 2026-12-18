@@ -1,6 +1,6 @@
-//! What a pass and a unit decode refuse: every check a writer left, a
+//! What a pass and a pallet decode refuse: every check a writer left, a
 //! parcel's CRC-32, a frame naming a dictionary, a file that is not lz4, and a
-//! unit that ends, or meets a parcel start, elsewhere than its index says.
+//! pallet that ends, or meets a parcel start, elsewhere than its index says.
 
 mod support;
 
@@ -8,7 +8,7 @@ use std::num::NonZeroU64;
 
 use lz4_flex::frame::{BlockMode, BlockSize, FrameInfo};
 use pgdt_lz4_seek::{Checkpoint, Error, Forward, Index, ParcelStart, Start};
-use support::{Pass, check_units, frame, header, noise, pass, pg_dump_info, run_keeping, text};
+use support::{Pass, check_pallets, frame, header, noise, pass, pg_dump_info, run_keeping, text};
 
 /// Independent stored blocks of noise: a byte flipped in one changes its
 /// plaintext and nothing else.
@@ -69,25 +69,25 @@ fn a_frame_holding_other_than_its_stated_size_is_refused() {
     );
 }
 
-/// A unit decode compares the CRC-32 its pass recorded, so a byte changed
+/// A pallet decode compares the CRC-32 its pass recorded, so a byte changed
 /// since the pass is refused though the file carries no check of its own.
 #[test]
-fn a_unit_changed_since_its_pass_fails_its_crc() {
+fn a_pallet_changed_since_its_pass_fails_its_crc() {
     let (_, file) = stored(0);
     let whole = pass(&file, 50_000, file.len(), 1 << 20).unwrap();
-    check_units(&file, &whole, 7_000);
+    check_pallets(&file, &whole, 7_000);
     let mut changed = file.clone();
     flip(&mut changed, 140_000, false);
-    let unit = whole.index.unit_at(140_000).unwrap();
-    let task = whole.index.unit(unit).unwrap();
+    let pallet = whole.index.pallet_at(140_000).unwrap();
+    let task = whole.index.pallet(pallet).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     match task.decode(
-        &whole.windows[unit],
+        &whole.windows[pallet],
         &changed[range.start as usize..range.end as usize],
         &mut out,
     ) {
-        Err(Error::UnitCheck { plaintext, .. }) => {
+        Err(Error::PalletCheck { plaintext, .. }) => {
             assert_eq!(plaintext, task.plaintext_range().start)
         }
         other => panic!("{other:?}"),
@@ -95,7 +95,7 @@ fn a_unit_changed_since_its_pass_fails_its_crc() {
 }
 
 /// `file`'s pass at a spacing of 50,000, keeping a checkpoint at its start
-/// and none before plaintext 260,000: its first unit holds three parcel starts.
+/// and none before plaintext 260,000: its first pallet holds three parcel starts.
 fn in_parcels(file: &[u8]) -> Pass {
     let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 260_000;
     let begun = Forward::new(NonZeroU64::new(50_000).unwrap());
@@ -104,29 +104,29 @@ fn in_parcels(file: &[u8]) -> Pass {
         .unwrap()
 }
 
-/// **Each parcel of a unit is checked as it ends**: a byte changed in one
+/// **Each parcel of a pallet is checked as it ends**: a byte changed in one
 /// parcel is refused at that parcel's start, the parcels before it passed, and
-/// a unit of several parcels decodes as the file's whole pass did.
+/// a pallet of several parcels decodes as the file's whole pass did.
 #[test]
 fn a_parcel_changed_since_its_pass_fails_its_own_crc() {
     let (_, file) = stored(0);
     let kept = in_parcels(&file);
     let parcel_starts: Vec<u64> =
-        kept.index.unit(0).unwrap().parcel_starts().iter().map(|s| s.plaintext).collect();
+        kept.index.pallet(0).unwrap().parcel_starts().iter().map(|s| s.plaintext).collect();
     assert_eq!(parcel_starts, [65_536, 131_072, 196_608]);
-    check_units(&file, &kept, 7_000);
+    check_pallets(&file, &kept, 7_000);
     let mut changed = file.clone();
     flip(&mut changed, 140_000, false);
-    let task = kept.index.unit(0).unwrap();
+    let task = kept.index.pallet(0).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     match task.decode(&[], &changed[range.start as usize..range.end as usize], &mut out) {
-        Err(Error::UnitCheck { plaintext, .. }) => assert_eq!(plaintext, 131_072),
+        Err(Error::PalletCheck { plaintext, .. }) => assert_eq!(plaintext, 131_072),
         other => panic!("{other:?}"),
     }
 }
 
-/// A unit that does not meet a parcel start where its index places it is
+/// A pallet that does not meet a parcel start where its index places it is
 /// refused, as one that ends elsewhere is.
 #[test]
 fn a_parcel_start_the_decode_does_not_meet_is_refused() {
@@ -144,7 +144,7 @@ fn a_parcel_start_the_decode_does_not_meet_is_refused() {
         index.end(),
     )
     .unwrap();
-    let task = moved.unit(0).unwrap();
+    let task = moved.pallet(0).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     match task.decode(&[], &file[range.start as usize..range.end as usize], &mut out) {
@@ -179,10 +179,10 @@ fn what_is_not_a_frame_is_refused() {
     assert_eq!(pass(&trailing, 50_000, 100, 100).unwrap_err(), Error::NotLz4 { offset: at });
 }
 
-/// A unit ending elsewhere than its index says is refused, and a unit fed
+/// A pallet ending elsewhere than its index says is refused, and a pallet fed
 /// short of its end is truncated.
 #[test]
-fn a_unit_disagreeing_with_its_index_is_refused() {
+fn a_pallet_disagreeing_with_its_index_is_refused() {
     let (_, file) = stored(0);
     let whole = pass(&file, 50_000, file.len(), 1 << 20).unwrap();
     let mut moved: Vec<Checkpoint> = whole.index.checkpoints().to_vec();
@@ -190,7 +190,7 @@ fn a_unit_disagreeing_with_its_index_is_refused() {
     moved[2].plaintext += 1;
     let (largest, spacing) = (whole.index.largest_descriptor(), NonZeroU64::new(50_000).unwrap());
     let index = Index::from_parts(spacing, moved, vec![], 1, largest, whole.index.end()).unwrap();
-    let task = index.unit(1).unwrap();
+    let task = index.pallet(1).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     let compressed = &file[range.start as usize..range.end as usize];
@@ -198,7 +198,7 @@ fn a_unit_disagreeing_with_its_index_is_refused() {
         Err(Error::IndexMismatch { .. }) => {}
         other => panic!("{other:?}"),
     }
-    let task = whole.index.unit(1).unwrap();
+    let task = whole.index.pallet(1).unwrap();
     let range = task.compressed_range();
     let short = &file[range.start as usize..range.end as usize - 1];
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];

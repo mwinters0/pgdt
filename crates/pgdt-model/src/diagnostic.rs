@@ -178,27 +178,27 @@ pub enum DiagnosticKind {
     /// cache-only load, an incomplete one included.
     CacheOffline,
     /// A compressed source has no usable seek structure, so a read inside its
-    /// widest unit is reached by decoding from that unit's start — once for a
+    /// widest pallet is reached by decoding from that pallet's start — once for a
     /// forward scan, and again for each read behind where it stands. Never a
     /// reason to refuse the file (`docs/design/decisions.md`, "D19"). What
     /// counts as none is the container's rule ([`CompressedContainer`]): one
-    /// `.xz` block, a gzip or lz4 unit wider than twice its checkpoint spacing,
-    /// or a zstd unit wider than twice a gzip file's.
+    /// `.xz` block, a gzip or lz4 pallet wider than twice its checkpoint spacing,
+    /// or a zstd pallet wider than twice a gzip file's.
     ///
-    /// `block_count` is `CompressionIndex::unit_count()` and `largest_unit`
-    /// `CompressionIndex::largest_unit()`, plaintext bytes — the number a gzip,
+    /// `pallet_count` is `CompressionIndex::pallet_count()` and `largest_pallet`
+    /// `CompressionIndex::largest_pallet()`, plaintext bytes — the number a gzip,
     /// lz4 or zstd warning is raised on, and an `.xz` file's one block. Pushed once per
     /// complete index, by `pgdt_dump`'s `derived_diagnostics` wherever a whole
     /// map is finished or loaded, and by `pgdt_dump::preamble_only` for a
     /// preamble alone.
     ///
     /// `passed_over` is how many checkpoints a first pass left out for its
-    /// budget, whatever the container: where any were, the units are as wide as
+    /// budget, whatever the container: where any were, the pallets are as wide as
     /// the reader's budget makes them, not the writer.
     NonSeekableCompressedSource {
         container: CompressedContainer,
-        block_count: usize,
-        largest_unit: u64,
+        pallet_count: usize,
+        largest_pallet: u64,
         passed_over: u64,
     },
     /// A partition root's partitions' rows are written through it
@@ -278,22 +278,22 @@ pub enum CompressedContainer {
     /// `.xz`, whose blocks are its writer's: one block is no seek structure
     /// whatever its size.
     Xz,
-    /// gzip, whose units are the spans between checkpoints a reader placed at
+    /// gzip, whose pallets are the spans between checkpoints a reader placed at
     /// `spacing` plaintext bytes, each at the first place past it a decode
     /// resumes at — a deflate block boundary, or a static block's symbol: a
-    /// unit wider than twice the spacing, where no budget left a checkpoint out,
+    /// pallet wider than twice the spacing, where no budget left a checkpoint out,
     /// is a writer that coded a whole spacing in one dynamic block.
     Gzip { spacing: u64 },
-    /// lz4, every block of which a checkpoint can be placed at, so a unit wider
+    /// lz4, every block of which a checkpoint can be placed at, so a pallet wider
     /// than twice `spacing` is one a budget left checkpoints out of.
     Lz4 { spacing: u64 },
-    /// zstd, whose units are the spans between checkpoints a reader placed at
+    /// zstd, whose pallets are the spans between checkpoints a reader placed at
     /// `spacing` plaintext bytes — twelve of its first frame's declared
     /// windows where that is past gzip's spacing — each at the first place
-    /// past it a decode resumes at: a unit wider than twice gzip's spacing,
+    /// past it a decode resumes at: a pallet wider than twice gzip's spacing,
     /// where no budget left a checkpoint out, is a writer's large window, or a run of blocks holding an RLE table that
     /// no resume enters, and a rewrite into the seekable format seeks at
-    /// every frame. `seek_table` where the units are whole frames a seek
+    /// every frame. `seek_table` where the pallets are whole frames a seek
     /// table lists, coalesced to `spacing`, which no window widens: a frame
     /// near a spacing wide, which shorter frames divide.
     Zstd { spacing: u64, seek_table: bool },
@@ -347,70 +347,70 @@ impl Finding for Diagnostic {
                 .to_string(),
             DiagnosticKind::NonSeekableCompressedSource {
                 container,
-                block_count,
-                largest_unit,
+                pallet_count,
+                largest_pallet,
                 passed_over: passed_over @ 1..,
             } => format!(
                 "this {} source's cache holds few places a read can start at: its first pass left \
-                 out {passed_over} for the budget it kept them within, so its largest unit holds \
-                 {largest_unit} byte(s) of plaintext ({block_count} unit(s)) and every read inside \
-                 a unit decodes it from its start; remove the cache and parse the source again \
+                 out {passed_over} for the budget it kept them within, so its largest pallet holds \
+                 {largest_pallet} byte(s) of plaintext ({pallet_count} pallet(s)) and every read inside \
+                 a pallet decodes it from its start; remove the cache and parse the source again \
                  within a larger budget for random access",
                 container.codec()
             ),
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Lz4 { spacing },
-                block_count,
-                largest_unit,
+                pallet_count,
+                largest_pallet,
                 ..
             } => format!(
-                "this lz4 source has no seek structure: its largest unit holds {largest_unit} \
+                "this lz4 source has no seek structure: its largest pallet holds {largest_pallet} \
                  byte(s) of plaintext, more than twice the {spacing}-byte spacing its \
-                 checkpoints are placed at ({block_count} unit(s)) — every read inside that unit \
+                 checkpoints are placed at ({pallet_count} pallet(s)) — every read inside that pallet \
                  decodes it from its start"
             ),
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Xz,
-                block_count,
+                pallet_count,
                 ..
             } => format!(
-                "this .xz source has no seek structure ({block_count} block(s), one stream) — \
+                "this .xz source has no seek structure ({pallet_count} block(s), one stream) — \
                  a read behind another decodes it again from byte 0 unless its one block is \
                  held; recompress with `xz -T0` or `--block-size=<size>` for random access"
             ),
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Gzip { spacing },
-                block_count,
-                largest_unit,
+                pallet_count,
+                largest_pallet,
                 ..
             } => format!(
-                "this gzip source has no seek structure: its largest unit holds {largest_unit} \
+                "this gzip source has no seek structure: its largest pallet holds {largest_pallet} \
                  byte(s) of plaintext, more than twice the {spacing}-byte spacing its \
                  checkpoints are placed at, its writer having coded them in one dynamic deflate \
-                 block ({block_count} unit(s)) — every read inside that unit decodes it from its \
+                 block ({pallet_count} pallet(s)) — every read inside that pallet decodes it from its \
                  start; recompress with `bgzip` or `gzip` for random access"
             ),
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Zstd { spacing, seek_table: true },
-                block_count,
-                largest_unit,
+                pallet_count,
+                largest_pallet,
                 ..
             } => format!(
-                "this zstd source's seek table is too coarse to seek by: its largest unit holds \
-                 {largest_unit} byte(s) of plaintext ({block_count} unit(s)), each of whole \
+                "this zstd source's seek table is too coarse to seek by: its largest pallet holds \
+                 {largest_pallet} byte(s) of plaintext ({pallet_count} pallet(s)), each of whole \
                  frames its table lists, coalesced {spacing} bytes apart — every read inside a \
-                 unit decodes it from its start; rewrite it in smaller frames for random access"
+                 pallet decodes it from its start; rewrite it in smaller frames for random access"
             ),
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Zstd { spacing, seek_table: false },
-                block_count,
-                largest_unit,
+                pallet_count,
+                largest_pallet,
                 ..
             } => format!(
-                "this zstd source has no seek structure: its largest unit holds {largest_unit} \
-                 byte(s) of plaintext ({block_count} unit(s)), its checkpoints placed \
+                "this zstd source has no seek structure: its largest pallet holds {largest_pallet} \
+                 byte(s) of plaintext ({pallet_count} pallet(s)), its checkpoints placed \
                  {spacing} bytes apart after its first frame's window — every read inside a \
-                 unit decodes it from its start; rewrite it in zstd's seekable format \
+                 pallet decodes it from its start; rewrite it in zstd's seekable format \
                  (`t2sz`, `zeekstd`) for random access"
             ),
             DiagnosticKind::PartitionsThroughRoot {
@@ -583,8 +583,8 @@ pub trait DiagnosticExt {
     fn cache_offline() -> Self;
     fn non_seekable_compressed_source(
         container: CompressedContainer,
-        block_count: usize,
-        largest_unit: u64,
+        pallet_count: usize,
+        largest_pallet: u64,
         passed_over: u64,
     ) -> Self;
     fn cache_mtime_changed() -> Self;
@@ -639,16 +639,16 @@ impl DiagnosticExt for Diagnostic {
     /// D19's warning: usable as-is, so `Warning` rather than `Error`.
     fn non_seekable_compressed_source(
         container: CompressedContainer,
-        block_count: usize,
-        largest_unit: u64,
+        pallet_count: usize,
+        largest_pallet: u64,
         passed_over: u64,
     ) -> Self {
         Self {
             severity: Severity::Warning,
             kind: DiagnosticKind::NonSeekableCompressedSource {
                 container,
-                block_count,
-                largest_unit,
+                pallet_count,
+                largest_pallet,
                 passed_over,
             },
         }

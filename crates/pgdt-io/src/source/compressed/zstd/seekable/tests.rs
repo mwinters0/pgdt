@@ -7,8 +7,8 @@ use crate::{
 
 use super::*;
 
-/// The spacing the tests coalesce at: several frames a unit over the
-/// payload, and several units.
+/// The spacing the tests coalesce at: several frames a pallet over the
+/// payload, and several pallets.
 const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
 
 /// The plaintext a test's frames hold: a few dozen frames' worth.
@@ -29,10 +29,10 @@ fn flipped(file: &[u8], at: usize) -> tempfile::NamedTempFile {
 }
 
 /// **A seekable file's index is read off its table**, with and without each
-/// entry's checksum: complete, every unit beginning at a frame with the
-/// entries it spans as its window, read through the table, each unit but the
+/// entry's checksum: complete, every pallet beginning at a frame with the
+/// entries it spans as its window, read through the table, each pallet but the
 /// last ending at the first frame past a multiple of the spacing, every frame
-/// counted, and every unit read back as
+/// counted, and every pallet read back as
 /// its plaintext through the source the index opens — exact and parallel
 /// before any read, no pass run.
 #[tokio::test]
@@ -47,20 +47,27 @@ async fn a_seekable_file_s_index_is_read_from_its_table() {
         assert_eq!(index.uncompressed_size(), payload.len() as u64);
         assert_eq!(index.frame_count(), payload.len().div_ceil(FRAME) as u64);
         assert_eq!(index.largest_window(), Some(1024));
-        assert!(index.unit_count() > 2, "{} units", index.unit_count());
+        assert!(index.pallet_count() > 2, "{} pallets", index.pallet_count());
         let entry = if checksums { 12 } else { 8 };
-        let units: Vec<_> = index.unit_ranges().collect();
-        for (unit, range) in units.iter().enumerate() {
+        let pallets: Vec<_> = index.pallet_ranges().collect();
+        for (pallet, range) in pallets.iter().enumerate() {
             let frames = (range.end - range.start).div_ceil(FRAME as u64) as usize;
-            assert_eq!(index.window_len(unit), Some(frames * entry), "unit {unit}");
+            assert_eq!(index.window_len(pallet), Some(frames * entry), "pallet {pallet}");
             let mut window = vec![0u8; frames * entry];
-            index.read_window(unit, &mut window).unwrap();
+            index.read_window(pallet, &mut window).unwrap();
             let lengths =
                 window.chunks(entry).map(|e| u32::from_le_bytes(e[4..8].try_into().unwrap()));
-            assert_eq!(lengths.map(u64::from).sum::<u64>(), range.end - range.start, "unit {unit}");
-            if unit + 1 < units.len() {
+            assert_eq!(
+                lengths.map(u64::from).sum::<u64>(),
+                range.end - range.start,
+                "pallet {pallet}"
+            );
+            if pallet + 1 < pallets.len() {
                 let mark = (range.start / SPACING.get() + 1) * SPACING.get();
-                assert!(range.end >= mark && range.end - mark < FRAME as u64, "{unit}: {range:?}");
+                assert!(
+                    range.end >= mark && range.end - mark < FRAME as u64,
+                    "{pallet}: {range:?}"
+                );
             }
         }
 
@@ -68,9 +75,9 @@ async fn a_seekable_file_s_index_is_read_from_its_table() {
             CompressedFileSource::with_index(file.path(), CompressionIndex::Zstd(index.clone()))
                 .unwrap();
         assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
-        let workers = num_cpus().min(units.len());
+        let workers = num_cpus().min(pallets.len());
         assert!(matches!(source.default_workers(), Recommendation::Workers(n) if n == workers));
-        for range in units {
+        for range in pallets {
             let got =
                 source.read_range(range.start, (range.end - range.start) as usize).await.unwrap();
             assert!(got[..] == payload[range.start as usize..range.end as usize], "{range:?}");

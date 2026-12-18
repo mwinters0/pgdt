@@ -1,4 +1,4 @@
-//! What a resume, a pass, a unit decode or an index refuses, each failure in
+//! What a resume, a pass, a pallet decode or an index refuses, each failure in
 //! the file carrying the offset — compressed or plaintext, as its field
 //! says — that it names, but a seek table's and one libzstd reports.
 
@@ -46,7 +46,7 @@ pub enum Error {
     Block {
         /// Compressed offset of the block's header, or of the frame's end
         /// where libzstd refuses its checksum or reads the frame as going on:
-        /// in the file for a pass or a unit decode, counted from the
+        /// in the file for a pass or a pallet decode, counted from the
         /// checkpoint for a [`Resume`] fed directly.
         ///
         /// [`Resume`]: crate::Resume
@@ -114,8 +114,8 @@ pub enum Error {
     },
     /// A parcel's plaintext does not match the CRC-32 the index recorded for
     /// it.
-    UnitCheck {
-        /// Plaintext offset of the parcel: the unit's, or a parcel start's
+    PalletCheck {
+        /// Plaintext offset of the parcel: the pallet's, or a parcel start's
         /// inside it.
         plaintext: u64,
         /// The index's value.
@@ -123,13 +123,13 @@ pub enum Error {
         /// What the decode gives.
         computed: u32,
     },
-    /// The input ended inside a frame or a unit's compressed range, or held no
+    /// The input ended inside a frame or a pallet's compressed range, or held no
     /// frame at all.
     Truncated {
         /// Compressed offset the bytes ran out at.
         offset: u64,
     },
-    /// A unit decoded to something other than what its index says, or a block
+    /// A pallet decoded to something other than what its index says, or a block
     /// to another length than its walk read: a different length, an end at a
     /// different place in the file, or a frame wider than the index's
     /// largest window.
@@ -148,7 +148,7 @@ pub enum Error {
     /// A checkpoint's window is not the length its checkpoint states; one of
     /// that length whose entropy does not decode is [`Error::InvalidIndex`],
     /// and one whose tables or repeat offsets no dictionary takes is refused as
-    /// those are. One wrong in bytes that still load is refused by none: a unit's
+    /// those are. One wrong in bytes that still load is refused by none: a pallet's
     /// CRC-32 finds it where a match or a table reads them, and a pass resumed
     /// over it finds nothing.
     WindowLength {
@@ -216,7 +216,7 @@ impl fmt::Display for Error {
                 "the zstd frame at byte {offset} fails its seek table's checksum: \
                  listed {stored:#010x}, computed {computed:#010x}"
             ),
-            Error::UnitCheck { plaintext, stored, computed } => write!(
+            Error::PalletCheck { plaintext, stored, computed } => write!(
                 f,
                 "the parcel at plaintext byte {plaintext} fails its CRC-32: \
                  recorded {stored:#010x}, computed {computed:#010x}"

@@ -29,8 +29,8 @@ fn magic(bytes: &[u8]) -> Option<pgdt_lz4_seek::Magic> {
     pgdt_lz4_seek::Magic::of(bytes.get(..4)?.try_into().expect("four"))
 }
 
-/// Where an lz4 file's units sit — its checkpoints, each a frame's start or a
-/// block's header, the span from one to the next a unit — and where each
+/// Where an lz4 file's pallets sit — its checkpoints, each a frame's start or a
+/// block's header, the span from one to the next a pallet — and where each
 /// checkpoint's window is read from: [`CompressionIndex::Lz4`]'s layout.
 ///
 /// **Opaque**: `pgdt_lz4_seek`, whose index this wraps, is a leaf crate
@@ -39,14 +39,14 @@ fn magic(bytes: &[u8]) -> Option<pgdt_lz4_seek::Magic> {
 /// file's shape, through the methods below; what it persists is the
 /// checkpoints whole, under the `serde` feature.
 ///
-/// **A unit is a run of parcels**: a place a first pass's budget kept no window
-/// of stays as a parcel start inside its unit, its offsets and its parcel's
-/// CRC-32, which a unit decode compares as it passes it.
+/// **A pallet is a run of parcels**: a place a first pass's budget kept no window
+/// of stays as a parcel start inside its pallet, its offsets and its parcel's
+/// CRC-32, which a pallet decode compares as it passes it.
 ///
 /// **No window is held**: each checkpoint's offsets, CRC, window length and
 /// what its frame states, each parcel start's, the spacing, frame count and
-/// end, and the largest frame's descriptor, the last what a unit decode is
-/// charged (`docs/design/decisions.md`, "D285"). A unit decode inside a frame
+/// end, and the largest frame's descriptor, the last what a pallet decode is
+/// charged (`docs/design/decisions.md`, "D285"). A pallet decode inside a frame
 /// of linked blocks needs the plaintext before its checkpoint, which is read
 /// through the [`WindowProvider`] riding beside the checkpoints as that decode
 /// begins, so the index stays the size of its offsets. The provider is neither
@@ -82,29 +82,29 @@ impl Lz4Index {
     }
 
     /// Whether the file has seek structure (`docs/design/decisions.md`,
-    /// "D19"): no unit wider than twice the spacing, which only a budget's
+    /// "D19"): no pallet wider than twice the spacing, which only a budget's
     /// leaving checkpoints out makes one ("D319"), every block's header being a
     /// place a decode begins.
     pub fn is_seekable(&self) -> bool {
         let passed_over = self.spend.is_some_and(|spend| spend.passed_over > 0);
-        !passed_over || self.largest_unit() <= self.spacing().saturating_mul(2)
+        !passed_over || self.largest_pallet() <= self.spacing().saturating_mul(2)
     }
 
-    /// How many units can be decoded: every checkpoint's, but the last's while
+    /// How many pallets can be decoded: every checkpoint's, but the last's while
     /// the index is incomplete.
-    pub fn unit_count(&self) -> usize {
-        self.index.unit_count()
+    pub fn pallet_count(&self) -> usize {
+        self.index.pallet_count()
     }
 
-    /// How many parcels the decodable units hold: each unit one, and one more
+    /// How many parcels the decodable pallets hold: each pallet one, and one more
     /// for each parcel start inside it, a place its pass kept no window of.
     pub fn parcel_count(&self) -> usize {
-        self.unit_count() + self.index.parcel_starts().len()
+        self.pallet_count() + self.index.parcel_starts().len()
     }
 
     /// How many frames the file holds, as far as the index reaches: every
     /// one once complete, and before, each whose magic lies before its last
-    /// checkpoint — a unit of whole small frames holding many. Skippable
+    /// checkpoint — a pallet of whole small frames holding many. Skippable
     /// frames are not counted.
     pub fn frame_count(&self) -> u64 {
         self.index.frame_count()
@@ -115,16 +115,16 @@ impl Lz4Index {
         self.index.spacing().get()
     }
 
-    /// Each unit's plaintext range, in file order: adjacent, and together the
+    /// Each pallet's plaintext range, in file order: adjacent, and together the
     /// whole of [`Lz4Index::uncompressed_size`] once the index is complete.
-    pub fn unit_ranges(&self) -> impl ExactSizeIterator<Item = Range<u64>> + '_ {
-        (0..self.unit_count()).map(|unit| self.task(unit).plaintext_range())
+    pub fn pallet_ranges(&self) -> impl ExactSizeIterator<Item = Range<u64>> + '_ {
+        (0..self.pallet_count()).map(|pallet| self.task(pallet).plaintext_range())
     }
 
-    /// The largest unit's plaintext length, which is what a reader must hold
-    /// to decode any unit whole; zero for a file with none.
-    pub fn largest_unit(&self) -> u64 {
-        self.unit_ranges().map(|unit| unit.end - unit.start).max().unwrap_or(0)
+    /// The largest pallet's plaintext length, which is what a reader must hold
+    /// to decode any pallet whole; zero for a file with none.
+    pub fn largest_pallet(&self) -> u64 {
+        self.pallet_ranges().map(|pallet| pallet.end - pallet.start).max().unwrap_or(0)
     }
 
     /// The plaintext's length: the whole file's once complete, otherwise as
@@ -147,14 +147,14 @@ impl Lz4Index {
         self.spend
     }
 
-    /// How many checkpoints the index holds: one a unit, and an incomplete
+    /// How many checkpoints the index holds: one a pallet, and an incomplete
     /// index's last besides, which a pass resumes from.
     pub fn checkpoint_count(&self) -> usize {
         self.index.checkpoints().len()
     }
 
     /// The length of checkpoint `checkpoint`'s window, which a decode of the
-    /// unit it begins reads: zero between frames and in a frame whose blocks
+    /// pallet it begins reads: zero between frames and in a frame whose blocks
     /// are independent, its frame's history before it, up to 64 KiB,
     /// otherwise.
     pub fn window_len(&self, checkpoint: usize) -> Option<usize> {
@@ -211,9 +211,9 @@ impl Lz4Index {
         }
     }
 
-    /// Unit `unit`, which the caller has counted.
-    pub(crate) fn task(&self, unit: usize) -> pgdt_lz4_seek::UnitTask {
-        self.index.unit(unit).expect("a counted unit")
+    /// Pallet `pallet`, which the caller has counted.
+    pub(crate) fn task(&self, pallet: usize) -> pgdt_lz4_seek::PalletTask {
+        self.index.pallet(pallet).expect("a counted pallet")
     }
 }
 
@@ -240,7 +240,7 @@ impl std::fmt::Debug for Lz4Index {
 /// The persisted form: the parts `pgdt_lz4_seek::Index::from_parts` takes
 /// back, which validates their structure, so a cache damaged there is refused
 /// as undecodable rather than handed out as an index; a damaged CRC-32 is
-/// refused by its unit's decode.
+/// refused by its pallet's decode.
 #[cfg(feature = "serde")]
 pub(in crate::source::compressed) use persisted::Parts;
 
@@ -273,7 +273,7 @@ mod persisted {
         pub(in crate::source::compressed::lz4) crc: Option<u32>,
     }
 
-    /// A parcel start: a place inside a unit no window was kept of, and the
+    /// A parcel start: a place inside a pallet no window was kept of, and the
     /// CRC-32 of the parcel it begins.
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed::lz4) struct ParcelStart {
@@ -336,7 +336,7 @@ mod persisted {
 
     impl Parts {
         /// `index`'s checkpoints from `from` on, the parcel starts inside their
-        /// units, and what it states beside them.
+        /// pallets, and what it states beside them.
         pub(in crate::source::compressed) fn of(
             Lz4Index { index, spend, .. }: &Lz4Index,
             from: usize,

@@ -55,7 +55,7 @@ impl Found {
     /// header the hop would read, the member's own in every tar `pg_dump`
     /// writes (`docs/design/postgres-invariants.md`, I119). In a tar somebody
     /// made with another member ahead of it, a plan's cuts of a compressed file
-    /// fall inside its units, where each row is still one reader's.
+    /// fall inside its pallets, where each row is still one reader's.
     fn data(&self) -> u64 {
         match self.member.get() {
             Some(member) => member.data,
@@ -192,7 +192,7 @@ impl ByteRangeSource for MemberSource {
     }
 
     /// The file's over the member's bytes, its offsets the member's own
-    /// (`Found::data`): a compressed file's are its units' starts.
+    /// (`Found::data`): a compressed file's are its pallets' starts.
     fn partitions(&self, range: Range<u64>) -> Partitioning {
         let data = self.found.data();
         self.file.partitions(range.start + data..range.end + data).counted_from(data)

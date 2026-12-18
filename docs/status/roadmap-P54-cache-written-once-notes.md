@@ -47,7 +47,7 @@ the files' bytes are `crates/pgdt-dump/src/cache/file/layout.rs` and the journal
   placing one whether it was kept. A pass withdrawing one whose window its store refused would close
   `KD156`, a line a codec.
 - **`Partitioning::counted_from` moves a file's advice to a stretch of it**, the one place an arm
-  over part of a file takes its file's cuts. P50's entries answer their own units and need none.
+  over part of a file takes its file's cuts. P50's entries answer their own pallets and need none.
 - **A provider answers a window's stored form, and one place decompresses it**
   (`WindowProvider::stored_window`), so a window put in a cache's file from elsewhere is bytes never
   decoded. A seekable zstd file's are the one kind no pass places.
@@ -56,8 +56,8 @@ the files' bytes are `crates/pgdt-dump/src/cache/file/layout.rs` and the journal
 
 - **`a_kill_at_any_step_leaves_a_cache_that_loads` reads the files at every `step`** between two
   writes and halfway through each write to either: a new write owes a `step`.
-- **`a_compressed_tar_s_tables_are_cut_at_its_units`** (`crates/pgdt-query/tests/wrapped.rs`) is the
-  one test holding a member of several units.
+- **`a_compressed_tar_s_tables_are_cut_at_its_pallets`** (`crates/pgdt-query/tests/wrapped.rs`) is the
+  one test holding a member of several pallets.
 - **`cache-written` reads the bytes off a trace**, one parse under `strace`, and refuses what it
   cannot account for (`parse_trace`). Its inputs are `split`, `control`'s rows in 32 tables: over
   one `COPY` block no save falls partway.

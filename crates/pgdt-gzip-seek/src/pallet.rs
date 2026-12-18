@@ -1,14 +1,14 @@
-//! One unit decoded from its checkpoint: whole, or forward in pieces.
+//! One pallet decoded from its checkpoint: whole, or forward in pieces.
 //!
-//! A unit is decoded with no other unit's help: from a member start with no
+//! A pallet is decoded with no other pallet's help: from a member start with no
 //! history, or from inside a member with the window its checkpoint states —
 //! inside a static block, a static block's header primed ahead of its bit.
 //! Each of its parcels is checked by the CRC-32 its index recorded as the
 //! decode's plaintext reaches the parcel's end, at a parcel start or the
-//! unit's, the last before the decode reports itself finished, and by the
+//! pallet's, the last before the decode reports itself finished, and by the
 //! trailer of every member it holds whole. A parcel start is held to its
 //! plaintext and the CRC-32 of the parcel it ends alone, as an end before a
-//! symbol is (below), a parcel start being as often one. The unit must end
+//! symbol is (below), a parcel start being as often one. The pallet must end
 //! exactly where its index says, in plaintext and, at a block boundary or
 //! a member's end, in the compressed file alike, or the decode is refused as
 //! disagreeing with the index. One ending before a static block's symbol is
@@ -19,7 +19,7 @@
 use crate::check::Check;
 use crate::engine::{Engine, Event, Member};
 use crate::error::{Error, Result};
-use crate::index::{Start, UnitTask};
+use crate::index::{PalletTask, Start};
 
 /// What a step of a decode did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -30,17 +30,17 @@ pub struct Progress {
     pub produced: usize,
 }
 
-impl UnitTask {
-    /// Decode the whole unit into `out`, exactly its plaintext long, from
-    /// `compressed`, its [`UnitTask::compressed_range`]'s bytes (more after
-    /// them are left unread but where the unit ends before a static block's
+impl PalletTask {
+    /// Decode the whole pallet into `out`, exactly its plaintext long, from
+    /// `compressed`, its [`PalletTask::compressed_range`]'s bytes (more after
+    /// them are left unread but where the pallet ends before a static block's
     /// symbol, the inflater then reading on into it), with `window` its
     /// checkpoint's history.
     ///
     /// # Errors
     ///
     /// [`Error::BufferSize`] for an `out` of another length; then what
-    /// [`UnitTask::begin`] and [`UnitRead::read`] refuse.
+    /// [`PalletTask::begin`] and [`PalletRead::read`] refuse.
     pub fn decode(&self, window: &[u8], compressed: &[u8], out: &mut [u8]) -> Result<()> {
         let len = self.plaintext_range().end - self.plaintext_range().start;
         if out.len() as u64 != len {
@@ -56,13 +56,13 @@ impl UnitTask {
         Ok(())
     }
 
-    /// A forward-only decode of the unit, which the caller feeds.
+    /// A forward-only decode of the pallet, which the caller feeds.
     ///
     /// # Errors
     ///
     /// [`Error::WindowLength`] where `window` is not the length the
     /// checkpoint states.
-    pub fn begin(&self, window: &[u8]) -> Result<UnitRead> {
+    pub fn begin(&self, window: &[u8]) -> Result<PalletRead> {
         let start = self.start;
         if window.len() != start.window_len() {
             return Err(Error::WindowLength { expected: start.window_len(), given: window.len() });
@@ -86,29 +86,29 @@ impl UnitTask {
             }
         };
         let parcel = Parcel { plaintext: start.plaintext, check: start.check, next_start: 0 };
-        let mut read = UnitRead { task: self.clone(), engine, parcel, finished: false };
+        let mut read = PalletRead { task: self.clone(), engine, parcel, finished: false };
         read.pass_parcel_starts()?;
         read.settle()?;
         Ok(read)
     }
 }
 
-/// One unit, decoded forward by a caller that feeds it.
+/// One pallet, decoded forward by a caller that feeds it.
 ///
-/// Begun by [`UnitTask::begin`]. Each [`UnitRead::read`] takes the unit's
-/// compressed bytes from [`UnitRead::compressed_position`] on — as many as
+/// Begun by [`PalletTask::begin`]. Each [`PalletRead::read`] takes the pallet's
+/// compressed bytes from [`PalletRead::compressed_position`] on — as many as
 /// the caller has, a short supply meaning only that more will follow — and
 /// space for plaintext. It holds no borrow and is `Send`, so a handle begun on
 /// one thread can be fed on another.
-pub struct UnitRead {
-    task: UnitTask,
+pub struct PalletRead {
+    task: PalletTask,
     engine: Engine,
     parcel: Parcel,
     finished: bool,
 }
 
 /// The parcel a decode is in: where it began, the checks its index recorded —
-/// none in a unit of whole BGZF members — and which of the unit's parcel starts
+/// none in a pallet of whole BGZF members — and which of the pallet's parcel starts
 /// ends it.
 struct Parcel {
     plaintext: u64,
@@ -116,9 +116,9 @@ struct Parcel {
     next_start: usize,
 }
 
-impl UnitRead {
+impl PalletRead {
     /// The task this decode was begun from.
-    pub fn task(&self) -> &UnitTask {
+    pub fn task(&self) -> &PalletTask {
         &self.task
     }
 
@@ -132,20 +132,20 @@ impl UnitRead {
         self.engine.compressed_position()
     }
 
-    /// Whether the unit has been decoded to its end and checked.
+    /// Whether the pallet has been decoded to its end and checked.
     pub fn is_finished(&self) -> bool {
         self.finished
     }
 
-    /// Take compressed bytes from `input` and produce the unit's plaintext
+    /// Take compressed bytes from `input` and produce the pallet's plaintext
     /// into `out`.
     ///
     /// # Errors
     ///
     /// [`Error::Truncated`] where `input` is empty and the decode cannot go on
     /// without more; [`Error::BufferSize`] for an empty `out` while plaintext
-    /// remains; [`Error::IndexMismatch`] where the unit runs past or stops
-    /// short of where its index says it ends; [`Error::UnitCheck`] where a
+    /// remains; [`Error::IndexMismatch`] where the pallet runs past or stops
+    /// short of where its index says it ends; [`Error::PalletCheck`] where a
     /// parcel's CRC-32 does not match, and
     /// [`Error::MemberCheck`], [`Error::MemberLength`] and
     /// [`Error::StreamCheck`] where a check does not match; and the framing's
@@ -200,7 +200,7 @@ impl UnitRead {
             self.settle()?;
             if !step.progressed() {
                 if progress.consumed < input.len() {
-                    return Err(self.mismatch("the unit runs on past its plaintext"));
+                    return Err(self.mismatch("the pallet runs on past its plaintext"));
                 }
                 if progress == Progress::default() {
                     return Err(Error::Truncated { offset: self.engine.compressed_position() });
@@ -211,7 +211,7 @@ impl UnitRead {
         Ok(progress)
     }
 
-    /// Finish where the engine sits between members at the unit's end, and
+    /// Finish where the engine sits between members at the pallet's end, and
     /// refuse a decode that went past it.
     fn settle(&mut self) -> Result<()> {
         if !self.task.ends_at_member || !self.engine.is_between() {
@@ -223,7 +223,7 @@ impl UnitRead {
             return Ok(());
         }
         if at > end || self.engine.plaintext() != self.task.end_plaintext {
-            return Err(self.mismatch("the unit's members end elsewhere than its index says"));
+            return Err(self.mismatch("the pallet's members end elsewhere than its index says"));
         }
         self.finish()
     }
@@ -249,7 +249,7 @@ impl UnitRead {
         if let Some(stored) = self.parcel.check.map(|check| check.crc)
             && run.crc != stored
         {
-            return Err(Error::UnitCheck {
+            return Err(Error::PalletCheck {
                 plaintext: self.parcel.plaintext,
                 stored,
                 computed: run.crc,
@@ -260,7 +260,7 @@ impl UnitRead {
 
     fn finish(&mut self) -> Result<()> {
         if self.parcel.next_start < self.task.parcel_starts().len() {
-            return Err(self.mismatch("the unit ends before a parcel start its index places"));
+            return Err(self.mismatch("the pallet ends before a parcel start its index places"));
         }
         self.check(self.engine.run())?;
         self.finished = true;

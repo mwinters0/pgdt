@@ -20,7 +20,7 @@ use super::super::window::{KeptWindow, PlacedWindow, Spilling, WindowFile, Windo
 /// index's own term, which no charge bills (`KD26`). The keeper is first
 /// asked, or the pass's own file made, at the first window holding any bytes
 /// that the budget affords, so a pass that places none — a file under the spacing, or one resumed into
-/// its last unit — asks for none, and never at open: `info` and the DataFusion
+/// its last pallet — asks for none, and never at open: `info` and the DataFusion
 /// provider open a pass before refusing to scan, and an unwritable directory
 /// would refuse them too.
 pub(crate) struct PassWindows {

@@ -61,7 +61,7 @@ pub(crate) fn payload(len: usize, seed: u64) -> Vec<u8> {
 /// `bytes` as one gzip member, written by `flate2` at `level` over zlib-rs
 /// whatever a build selects (the workspace's `Cargo.toml`). Still no test
 /// assumes where its blocks end, which is the encoder's to choose: at level 1
-/// a sync flush ends none, so a test wanting units inside a member flushes at
+/// a sync flush ends none, so a test wanting pallets inside a member flushes at
 /// the default level.
 pub(crate) fn gzip(bytes: &[u8], level: u32) -> Vec<u8> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(level));

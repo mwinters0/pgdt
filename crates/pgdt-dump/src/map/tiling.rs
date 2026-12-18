@@ -39,9 +39,9 @@ fn over_cap(span: &Span) -> bool {
 /// every other run's one read is whole.
 ///
 /// Deficiency register: `deficiency: KD136` — over a fetched compressed
-/// source each run's read is a fetch of the whole unit holding it, after the
+/// source each run's read is a fetch of the whole pallet holding it, after the
 /// scan has already downloaded the object once: the object again where it is
-/// under one unit the parcel path no longer retains, the units holding its DDL
+/// under one pallet the parcel path no longer retains, the pallets holding its DDL
 /// where it is not. **(c)
 /// unowned**; promoted by a remote `parse` whose second download a user
 /// minds.
@@ -200,7 +200,7 @@ pub fn derived_diagnostics(
 /// its codec's rule (`pgdt_io::CompressionIndex::is_seekable`) — `None` when
 /// there is no compression layer at all (`index` is `None`), the index has
 /// seek structure, or it is a first pass's that has not reached the end,
-/// which says nothing yet of how wide its last unit is. A whole map's is
+/// which says nothing yet of how wide its last pallet is. A whole map's is
 /// [`derived_diagnostics`]'s; a preamble's alone is
 /// [`preamble_only`](crate::preamble::preamble_only)'s.
 pub fn non_seekable_compression_diagnostic(
@@ -223,8 +223,8 @@ pub fn non_seekable_compression_diagnostic(
     };
     Some(Diagnostic::non_seekable_compressed_source(
         container,
-        index.unit_count(),
-        index.largest_unit(),
+        index.pallet_count(),
+        index.largest_pallet(),
         index.window_spend().map_or(0, |spend| spend.passed_over),
     ))
 }

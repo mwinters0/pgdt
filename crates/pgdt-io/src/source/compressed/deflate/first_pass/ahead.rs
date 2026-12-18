@@ -10,11 +10,11 @@
 //! (`docs/design/decisions.md`, "D1").
 //!
 //! **A task reads what the frontier's feed reads.** On a local file each task
-//! is a `spawn_blocking` of its own reading the file positionally, as a unit
+//! is a `spawn_blocking` of its own reading the file positionally, as a pallet
 //! read is (`docs/design/decisions.md`, "D12"). On a fetched one it reads the
 //! pass's one download (the shell's `download.rs`), each piece fetched on the
 //! runtime and decoded on a `spawn_blocking`, as the fetched arm goes back to
-//! the runtime between units (`docs/design/decisions.md`, "D15"), and its
+//! the runtime between pallets (`docs/design/decisions.md`, "D15"), and its
 //! speculations are handed out no further ahead than the download holds.
 //!
 //! **A wait never rests on a thread the runtime has yet to give.** A pulled

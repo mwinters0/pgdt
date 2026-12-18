@@ -696,14 +696,14 @@ async fn a_single_block_xz_declines_to_be_split() {
 /// `DiagnosticKind::NonSeekableCompressedSource` instead, which is a property
 /// of the file and reaches a different channel.
 #[tokio::test]
-async fn a_budget_declined_parcel_path_announces_the_unit_to_budget_for() {
+async fn a_budget_declined_parcel_path_announces_the_pallet_to_budget_for() {
     let compressed = xz_compress(&edge_cases(), &["--block-size=512"]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
     let index = xz.compression_index().unwrap();
     assert!(index.is_seekable(), "the decline is only interesting on a file with blocks to lose");
 
     // A budget below one block, so no whole block can be held.
-    let budget = index.largest_unit() - 1;
+    let budget = index.largest_pallet() - 1;
     let replay = Parallelism::workers(4, budget);
     let plan =
         plan_of(xz.clone(), "public.widgets", ScanOptions::default(), Default::default(), replay)
@@ -714,13 +714,11 @@ async fn a_budget_declined_parcel_path_announces_the_unit_to_budget_for() {
         .find_map(|n| match &n.kind {
             PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
-                block_count,
-                max_block_uncompressed,
+                pallet_count,
+                largest_pallet,
                 reader_bytes,
                 memory_bytes,
-            } => {
-                Some((*codec, *block_count, *max_block_uncompressed, *reader_bytes, *memory_bytes))
-            }
+            } => Some((*codec, *pallet_count, *largest_pallet, *reader_bytes, *memory_bytes)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("{notes:?}"));
@@ -737,10 +735,10 @@ async fn a_budget_declined_parcel_path_announces_the_unit_to_budget_for() {
     // into, and the decoder's own retention. The assertion is a lower bound.
     let reader = xz.parcel_decode_bytes().expect("a compressed source states its parcel-path cost");
     assert!(
-        reader > 2 * index.largest_unit(),
+        reader > 2 * index.largest_pallet(),
         "the chunk and the decoder are inside it too, not just the two blocks: {reader}"
     );
-    assert_eq!(declined, ("xz", index.unit_count(), index.largest_unit(), reader, budget));
+    assert_eq!(declined, ("xz", index.pallet_count(), index.largest_pallet(), reader, budget));
 
     // The rows are unaffected — the fallback is slower on a backward read,
     // never a different answer.
@@ -885,16 +883,16 @@ async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
 }
 
 /// **A gzip decline speaks gzip's words**: a file indexed at a spacing its
-/// blocks end within, so every unit is seekable, read under a budget below
-/// one unit, is declined as an `.xz` file is, naming its units rather than
+/// blocks end within, so every pallet is seekable, read under a budget below
+/// one pallet, is declined as an `.xz` file is, naming its pallets rather than
 /// blocks.
 #[tokio::test]
-async fn a_gzip_decline_names_its_units() {
+async fn a_gzip_decline_names_its_pallets() {
     let dir = tempfile::tempdir().unwrap();
     let (plain, gz) = gzip_dump(dir.path(), 64 * 1024);
     let index = pgdt_io::internal::gzip_indexed_in_memory(&std::fs::read(&gz).unwrap(), 128 << 10);
-    assert!(index.unit_count() > 2 && index.is_seekable(), "{} units", index.unit_count());
-    let budget = index.largest_unit() - 1;
+    assert!(index.pallet_count() > 2 && index.is_seekable(), "{} pallets", index.pallet_count());
+    let budget = index.largest_pallet() - 1;
     let source = Arc::new(
         CompressedFileSource::with_index(&gz, pgdt_io::CompressionIndex::Gzip(index)).unwrap(),
     );
@@ -910,7 +908,7 @@ async fn a_gzip_decline_names_its_units() {
         .unwrap_or_else(|| panic!("{notes:?}"));
     let message = declined.message();
     assert!(message.starts_with("this gzip source has"), "{message}");
-    assert!(message.ends_with("to read it a unit at a time"), "{message}");
+    assert!(message.ends_with("to read it a pallet at a time"), "{message}");
     let expected = serial_rows(local(&plain), "public.large", QueryOptions::default()).await;
     assert_eq!(drained(&plan, 8192).await, expected);
 }

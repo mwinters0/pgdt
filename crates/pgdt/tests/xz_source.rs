@@ -133,7 +133,7 @@ fn seekable_xz_parses_to_the_same_index_as_plain() {
         "--block-size=512 splits this fixture: {shape}"
     );
     assert_eq!(shape["streams"], 1);
-    assert!(shape["max_block_uncompressed"].as_u64().unwrap() > 0, "{shape}");
+    assert!(shape["largest_pallet"].as_u64().unwrap() > 0, "{shape}");
 
     assert_eq!(plain_json["compression_index"], serde_json::Value::Null, "a plain file has none");
     let table = &xz_json["compression_index"]["Xz"];

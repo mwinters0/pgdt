@@ -1,5 +1,5 @@
 //! What a compressed file's codec answers the two arms: the `Codec` trait over
-//! its units, the forward-only `UnitRead` handle, the `Positioned` read a
+//! its pallets, the forward-only `PalletRead` handle, the `Positioned` read a
 //! decode pulls its compressed bytes through and the local dump it reads, the
 //! short read every arm and codec reports a read past the plaintext as, and
 //! the input chunk a decode pulls, which every codec placing checkpoints
@@ -14,15 +14,15 @@ use super::CompressionIndex;
 use crate::source::local::{OPEN_DUMP, READ_DUMP, dump_failure};
 
 /// How many compressed bytes a decode over a source that lends nothing pulls
-/// at a time, capped by its unit's compressed extent and charged as capped by
-/// the widest unit — and what a first pass's decode pulling its file reads a
+/// at a time, capped by its pallet's compressed extent and charged as capped by
+/// the widest pallet — and what a first pass's decode pulling its file reads a
 /// refill of, a fetched one's being its download piece's rest (`KD152`):
 /// `pgdt_xz_seek`'s own input chunk, so a gzip, lz4 or zstd reader is charged the
 /// input term an `.xz` one is, under the resident bounds read off `.xz`
 /// (`docs/design/decisions.md`, "D113").
 pub(super) const INPUT_CHUNK: u64 = 1 << 20;
 
-/// What a unit decode reads its compressed bytes through: a file pulled from,
+/// What a pallet decode reads its compressed bytes through: a file pulled from,
 /// or a window of bytes already fetched, in the file's own coordinates.
 ///
 /// **Fill-or-end**: a [`Positioned::read_at`] shorter than its buffer means
@@ -118,12 +118,12 @@ impl Positioned for DumpFile {
     }
 }
 
-/// One compressed file's units, as both arms read them: an `.xz` file's
+/// One compressed file's pallets, as both arms read them: an `.xz` file's
 /// blocks or the spans between a gzip file's checkpoints, numbered in file
 /// order.
 ///
-/// **What the arms need and nothing else** — each unit's plaintext and
-/// compressed ranges, the largest unit, what a decoder holds, a unit decoded
+/// **What the arms need and nothing else** — each pallet's plaintext and
+/// compressed ranges, the largest pallet, what a decoder holds, a pallet decoded
 /// whole out of a positioned source, and a forward-only handle over one — so
 /// the local arm and the fetched arm are each written once, and a codec is an
 /// implementation of this rather than a third and fourth source
@@ -142,19 +142,19 @@ pub(crate) trait Codec: Send + Sync {
     fn plaintext_size(&self) -> u64;
     /// The compressed file's length, as the index describes it.
     fn compressed_size(&self) -> u64;
-    /// How many units the file holds.
-    fn unit_count(&self) -> usize;
-    /// The units whose plaintext overlaps `range`, as an index range.
-    fn units_in(&self, range: Range<u64>) -> Range<usize>;
-    /// Unit `unit`'s plaintext range, `None` past the last.
-    fn plaintext(&self, unit: usize) -> Option<Range<u64>>;
-    /// Unit `unit`'s whole compressed extent — what a fetch must hold for a
+    /// How many pallets the file holds.
+    fn pallet_count(&self) -> usize;
+    /// The pallets whose plaintext overlaps `range`, as an index range.
+    fn pallets_in(&self, range: Range<u64>) -> Range<usize>;
+    /// Pallet `pallet`'s plaintext range, `None` past the last.
+    fn plaintext(&self, pallet: usize) -> Option<Range<u64>>;
+    /// Pallet `pallet`'s whole compressed extent — what a fetch must hold for a
     /// decode of it to reach its check — `None` past the last.
-    fn compressed(&self, unit: usize) -> Option<Range<u64>>;
-    /// The largest unit's plaintext length: what a reader must hold to decode
-    /// any unit whole, zero for a file with none.
-    fn largest_unit(&self) -> u64;
-    /// The largest unit's compressed extent: the widest window a fetch of one
+    fn compressed(&self, pallet: usize) -> Option<Range<u64>>;
+    /// The largest pallet's plaintext length: what a reader must hold to decode
+    /// any pallet whole, zero for a file with none.
+    fn largest_pallet(&self) -> u64;
+    /// The largest pallet's compressed extent: the widest window a fetch of one
     /// makes.
     fn widest_compressed(&self) -> u64;
     /// What one decode retains besides its output over a source that lends
@@ -163,27 +163,27 @@ pub(crate) trait Codec: Send + Sync {
     /// What one decode retains besides its output over a source that lends,
     /// so that no input buffer is built.
     fn lending_footprint(&self) -> u64;
-    /// Decode unit `unit` whole into `out`, exactly its plaintext long,
+    /// Decode pallet `pallet` whole into `out`, exactly its plaintext long,
     /// comparing its check before returning.
-    fn decode(&self, unit: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()>;
-    /// A forward-only handle at the start of unit `unit`.
-    fn begin(&self, unit: usize, source: &dyn Positioned) -> Result<Box<dyn UnitRead>>;
+    fn decode(&self, pallet: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()>;
+    /// A forward-only handle at the start of pallet `pallet`.
+    fn begin(&self, pallet: usize, source: &dyn Positioned) -> Result<Box<dyn PalletRead>>;
 }
 
-/// A forward-only decode of one unit, handed the source on every call rather
+/// A forward-only decode of one pallet, handed the source on every call rather
 /// than holding it, which is what lets the fetched arm keep its window beside
 /// the handle and the local arm its file in the source.
-pub(crate) trait UnitRead: Send {
+pub(crate) trait PalletRead: Send {
     /// The plaintext offset the next byte read comes from.
     fn position(&self) -> u64;
-    /// Whether the unit has been read to its end.
+    /// Whether the pallet has been read to its end.
     fn is_finished(&self) -> bool;
     /// Decode forward to plaintext offset `to`, discarding what lies before it.
     fn advance_to(&mut self, source: &dyn Positioned, to: u64) -> Result<()>;
     /// What the decoder produced into `out`, as soon as it produced any, zero
-    /// at the unit's end.
+    /// at the pallet's end.
     fn read(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize>;
-    /// Leave the unit, comparing its check — decoding its remainder where it
+    /// Leave the pallet, comparing its check — decoding its remainder where it
     /// carries one.
     fn complete(self: Box<Self>, source: &dyn Positioned) -> Result<()>;
 }

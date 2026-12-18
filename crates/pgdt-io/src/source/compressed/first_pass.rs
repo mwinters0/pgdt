@@ -21,7 +21,7 @@
 //! cache ([`CompressedFileSource`],
 //! [`FetchedCompressedSource`](crate::FetchedCompressedSource)), and every
 //! read, partitioning and worker recommendation is that source's from then on
-//! — so a cold `query`'s replay planned once the pass has ended reads units,
+//! — so a cold `query`'s replay planned once the pass has ended reads pallets,
 //! one planned before with one reader (`docs/design/decisions.md`, "D19").
 //!
 //! **No window is resident**: each is compressed as it is placed into the file of
@@ -947,7 +947,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
         self.fetched().and_then(|raw| raw.in_flight_unchecked())
     }
 
-    /// The index as far as the pass has got — its last unit open until the
+    /// The index as far as the pass has got — its last pallet open until the
     /// end — which a save persists and a later pass resumes from.
     ///
     /// Deficiency register: `deficiency: KD156` — a pass stopped by its
@@ -1038,7 +1038,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     }
 
     /// Leave the decode behind the frontier, comparing the check of a closed
-    /// unit it sits inside, and then the indexed source's, once there is one.
+    /// pallet it sits inside, and then the indexed source's, once there is one.
     ///
     /// Deficiency register: `deficiency: KD230` — over a local file it sends
     /// the leaving to the kept thread whether or not the pass has handed over,

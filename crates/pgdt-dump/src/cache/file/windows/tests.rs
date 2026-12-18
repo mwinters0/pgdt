@@ -148,7 +148,7 @@ async fn a_gzip_cache_holds_each_window_ahead_of_its_head() {
 /// **A save of an index loaded from another cache's file writes the same
 /// windows**, read through the loaded file's handle, which its removal leaves
 /// on the bytes it was loaded from; and a source opened on the loaded index
-/// reads the whole plaintext, every unit inside the member begun from a window
+/// reads the whole plaintext, every pallet inside the member begun from a window
 /// that file holds.
 #[tokio::test]
 async fn a_cache_saved_over_itself_keeps_its_windows_and_reads_its_file() {
@@ -341,7 +341,7 @@ async fn a_seekable_zstd_file_s_table_is_saved_as_its_windows() {
             window
         })
         .collect();
-    assert_eq!(windows.concat(), entries, "each unit's window its entries");
+    assert_eq!(windows.concat(), entries, "each pallet's window its entries");
     let (file, _) = cache_of(&dump, index.clone()).await;
     let path = dir.path().join("dump.sql.zst.pgdt");
     assert!(follows(&write(&path, &file), &stored_of(&index)), "the entries as windows");

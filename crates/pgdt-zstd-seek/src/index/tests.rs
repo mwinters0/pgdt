@@ -73,7 +73,7 @@ fn an_index_breaking_an_invariant_is_refused() {
     assert_eq!(refusal(vec![first(), late], None), "a frame beginning after its checkpoint");
     assert_eq!(
         refusal(vec![first(), Checkpoint::frame(1500, 300)], end),
-        "a unit carries no CRC-32"
+        "a pallet carries no CRC-32"
     );
     assert_eq!(
         refusal(vec![first(), block(5001, 300, streamed(), 2048)], end),
@@ -122,7 +122,7 @@ fn a_single_segment_s_window_is_its_size() {
 }
 
 /// A seek table's index is its own checkpoints alone, each spanning an entry
-/// and carrying no CRC-32, and complete; its units' windows are entries.
+/// and carrying no CRC-32, and complete; its pallets' windows are entries.
 #[test]
 fn a_seek_table_s_index_holds_its_own_checkpoints_alone() {
     let listed = |plaintext, offset, entries| Checkpoint {
@@ -136,7 +136,7 @@ fn a_seek_table_s_index_holds_its_own_checkpoints_alone() {
         Index::from_parts(SPACING, checkpoints, vec![], 2, Some(WINDOW), end)
     };
     let index = parts(vec![listed(0, 0, 3), listed(1500, 300, 1)], end).unwrap();
-    assert_eq!(index.unit(1).unwrap().window_len(), 12);
+    assert_eq!(index.pallet(1).unwrap().window_len(), 12);
     let refused = |reason| Err(Error::InvalidIndex { reason });
     assert_eq!(
         parts(vec![listed(0, 0, 3), listed(1500, 300, 1)], None),
@@ -144,11 +144,11 @@ fn a_seek_table_s_index_holds_its_own_checkpoints_alone() {
     );
     assert_eq!(
         parts(vec![listed(0, 0, 3), listed(1500, 300, 0)], end),
-        refused("a unit of no seek table entry")
+        refused("a pallet of no seek table entry")
     );
     assert_eq!(
         parts(vec![listed(0, 0, 3), Checkpoint { crc: Some(1), ..listed(1500, 300, 1) }], end),
-        refused("a seek table's unit carrying a CRC-32")
+        refused("a seek table's pallet carrying a CRC-32")
     );
     assert_eq!(
         parts(vec![first(), listed(1500, 300, 1)], end),
@@ -167,11 +167,11 @@ fn a_seek_table_s_index_holds_its_own_checkpoints_alone() {
     );
 }
 
-/// A parcel start lies strictly inside a decodable unit, in file order, with
-/// its parcel's CRC-32, and never in a seek table's index; a unit's task holds
+/// A parcel start lies strictly inside a decodable pallet, in file order, with
+/// its parcel's CRC-32, and never in a seek table's index; a pallet's task holds
 /// its own parcel starts alone.
 #[test]
-fn an_index_s_parcel_starts_lie_inside_its_units() {
+fn an_index_s_parcel_starts_lie_inside_its_pallets() {
     let second = Checkpoint { crc: Some(2), ..Checkpoint::frame(1500, 300) };
     let start = |plaintext, offset| ParcelStart { plaintext, offset, crc: Some(3) };
     let end = Some(End { plaintext: 5000, compressed: 900 });
@@ -180,8 +180,8 @@ fn an_index_s_parcel_starts_lie_inside_its_units() {
     };
     let refused = |reason| Err(Error::InvalidIndex { reason });
     let index = at(vec![start(1000, 200), start(2000, 400), start(3000, 500)], end).unwrap();
-    let parcel_starts = |unit| {
-        index.unit(unit).unwrap().parcel_starts().iter().map(|s| s.offset).collect::<Vec<_>>()
+    let parcel_starts = |pallet| {
+        index.pallet(pallet).unwrap().parcel_starts().iter().map(|s| s.offset).collect::<Vec<_>>()
     };
     assert_eq!((parcel_starts(0), parcel_starts(1)), (vec![200], vec![400, 500]));
     assert_eq!(
@@ -190,11 +190,11 @@ fn an_index_s_parcel_starts_lie_inside_its_units() {
     );
     assert_eq!(
         at(vec![start(1500, 300)], end),
-        refused("a parcel start at or before its unit's checkpoint")
+        refused("a parcel start at or before its pallet's checkpoint")
     );
-    assert_eq!(at(vec![start(1600, 200)], end), refused("a parcel start past its unit's end"));
-    assert_eq!(at(vec![start(2000, 900)], end), refused("a parcel start past its unit's end"));
-    assert_eq!(at(vec![start(2000, 400)], None), refused("a parcel start past its unit's end"));
+    assert_eq!(at(vec![start(1600, 200)], end), refused("a parcel start past its pallet's end"));
+    assert_eq!(at(vec![start(2000, 900)], end), refused("a parcel start past its pallet's end"));
+    assert_eq!(at(vec![start(2000, 400)], None), refused("a parcel start past its pallet's end"));
     let unchecked = ParcelStart { crc: None, ..start(1000, 200) };
     assert_eq!(at(vec![unchecked], end), refused("a parcel start carries no CRC-32"));
     let listed = |plaintext, offset| Checkpoint {

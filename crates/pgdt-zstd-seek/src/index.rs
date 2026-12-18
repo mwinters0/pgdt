@@ -1,4 +1,4 @@
-//! The index: a zstd file's checkpoints, and the units between them.
+//! The index: a zstd file's checkpoints, and the pallets between them.
 //!
 //! **One layout for every shape a zstd file takes**, as a gzip file's is
 //! (`docs/design/decisions.md`, "D128", "D286"). A checkpoint is a place a
@@ -6,16 +6,16 @@
 //! resumes at, and what it needs there — nothing between frames, and inside
 //! one the frame's descriptor and the state the frame carries across the
 //! block boundary: its entropy and its last plaintext, up to its window. The
-//! span from one checkpoint to the next is a **unit**, the thing a caller
+//! span from one checkpoint to the next is a **pallet**, the thing a caller
 //! decodes independently. A seekable-format file's index, read from its seek
 //! table rather than a pass, places its checkpoints between frames alone, and
-//! what each carries is the table's entries for the frames of its unit.
+//! what each carries is the table's entries for the frames of its pallet.
 //!
-//! **A unit is a run of parcels.** A place the spacing owed whose window its
+//! **A pallet is a run of parcels.** A place the spacing owed whose window its
 //! caller kept none of is a [`ParcelStart`]: no decode begins there, but a
-//! unit's decode passes it, comparing the CRC-32 of the plaintext since the
+//! pallet's decode passes it, comparing the CRC-32 of the plaintext since the
 //! place before it, so each parcel — the span from a place to the next — is
-//! checked as it ends (`docs/design/decisions.md`, "D320"). A unit no window
+//! checked as it ends (`docs/design/decisions.md`, "D320"). A pallet no window
 //! was left out of is one parcel, as is a seek table's.
 //!
 //! **No carried state is held here.** A checkpoint states the length of what
@@ -24,7 +24,7 @@
 //! them, so the index stays the size of its offsets.
 //!
 //! **An index is a shareable handle**: [`Index`] is a reference-counted value,
-//! so a clone is a count and never a copy, and a [`UnitTask`] carries what one
+//! so a clone is a count and never a copy, and a [`PalletTask`] carries what one
 //! decode needs by value, holding no index at all.
 
 use std::num::NonZeroU64;
@@ -43,13 +43,13 @@ pub enum Start {
     /// skippable frames before it.
     Frame,
     /// Between frames in a seekable-format file, an index read from its seek
-    /// table: the unit is `entries` of the table's entries, each a frame or
+    /// table: the pallet is `entries` of the table's entries, each a frame or
     /// a skippable frame, and its window those entries as the table holds
     /// them, so a decode holds each frame to its entry — its lengths, and its
     /// checksum where the table carries them (`docs/design/decisions.md`,
     /// "D290").
     Seekable {
-        /// How many of the table's entries the unit spans.
+        /// How many of the table's entries the pallet spans.
         entries: u32,
         /// Whether each entry carries its frame's checksum.
         checksums: bool,
@@ -79,13 +79,13 @@ pub struct Checkpoint {
     pub start: Start,
     /// The CRC-32 of the parcel this checkpoint begins, up to the next place —
     /// a checkpoint or a [`ParcelStart`] — or the file's end: a forward pass
-    /// records every parcel's, but the last unit's of an unfinished pass, which
+    /// records every parcel's, but the last pallet's of an unfinished pass, which
     /// has none yet; a seek table's index none, its frames checked by their
     /// entries.
     pub crc: Option<u32>,
 }
 
-/// A place the spacing owed whose window was not kept: inside a unit, where
+/// A place the spacing owed whose window was not kept: inside a pallet, where
 /// a decode of it checks the parcel before and goes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ParcelStart {
@@ -95,14 +95,14 @@ pub struct ParcelStart {
     /// the skippable frames before it begin, or a block's header.
     pub offset: u64,
     /// The CRC-32 of the parcel it begins, up to the next place or the file's
-    /// end: every parcel start an index holds has one, its unit having closed.
+    /// end: every parcel start an index holds has one, its pallet having closed.
     pub crc: Option<u32>,
 }
 
 impl Checkpoint {
     /// The window a decode from here needs, in bytes: the state the frame
     /// carries across the boundary, its entropy then its history; or the seek
-    /// table's entries for the unit's frames.
+    /// table's entries for the pallet's frames.
     pub fn window_len(&self) -> usize {
         match self.start {
             Start::Frame => 0,
@@ -176,10 +176,10 @@ impl Index {
     /// this crate builds holds: no checkpoint between frames at the file's
     /// start, offsets running backward, a descriptor no header states, a
     /// history other than its frame's last plaintext up to its window, an
-    /// entropy no encoding is the length of, a decodable unit with no CRC-32,
+    /// entropy no encoding is the length of, a decodable pallet with no CRC-32,
     /// fewer frames than its checkpoints show, or an end before the last
     /// checkpoint; a parcel start out of file order, at a checkpoint, past the
-    /// last decodable unit, in a seek table's index or with no CRC-32; a
+    /// last decodable pallet, in a seek table's index or with no CRC-32; a
     /// largest window where it counts no frame, none where it counts one, or
     /// one smaller than a block checkpoint's frame's; a seek table's checkpoint
     /// beside one of another kind, spanning no entry or carrying a CRC-32, or
@@ -231,7 +231,7 @@ impl Index {
             let decodable = i + 1 < checkpoints.len() || end.is_some();
             let listed = matches!(c.start, Start::Seekable { .. });
             if decodable && c.crc.is_none() && !listed {
-                return Err(invalid("a unit carries no CRC-32"));
+                return Err(invalid("a pallet carries no CRC-32"));
             }
         }
         let last = checkpoints.last().expect("not empty");
@@ -285,7 +285,7 @@ impl Index {
         &self.inner.checkpoints
     }
 
-    /// Every parcel start, in file order: each inside a decodable unit.
+    /// Every parcel start, in file order: each inside a decodable pallet.
     pub fn parcel_starts(&self) -> &[ParcelStart] {
         &self.inner.parcel_starts
     }
@@ -299,7 +299,7 @@ impl Index {
     }
 
     /// The largest window of the frames [`Index::frame_count`] counts: what
-    /// any unit decode of a complete index's file reaches back into at most,
+    /// any pallet decode of a complete index's file reaches back into at most,
     /// a wider frame refused as the index's contradiction; `None` where the
     /// index counts no frame.
     pub fn largest_window(&self) -> Option<u64> {
@@ -327,46 +327,46 @@ impl Index {
         }
     }
 
-    /// How many units can be decoded: every checkpoint's, but the last's
+    /// How many pallets can be decoded: every checkpoint's, but the last's
     /// while the index is incomplete, whose end is not yet known.
-    pub fn unit_count(&self) -> usize {
+    pub fn pallet_count(&self) -> usize {
         let n = self.inner.checkpoints.len();
         if self.is_complete() { n } else { n - 1 }
     }
 
-    /// The unit whose plaintext holds offset `plaintext`, `None` past the
-    /// decodable units.
-    pub fn unit_at(&self, plaintext: u64) -> Option<usize> {
+    /// The pallet whose plaintext holds offset `plaintext`, `None` past the
+    /// decodable pallets.
+    pub fn pallet_at(&self, plaintext: u64) -> Option<usize> {
         let checkpoints = &self.inner.checkpoints;
-        let unit = checkpoints.partition_point(|c| c.plaintext <= plaintext).checked_sub(1)?;
-        let task = self.unit(unit)?;
-        (plaintext < task.plaintext_range().end).then_some(unit)
+        let pallet = checkpoints.partition_point(|c| c.plaintext <= plaintext).checked_sub(1)?;
+        let task = self.pallet(pallet)?;
+        (plaintext < task.plaintext_range().end).then_some(pallet)
     }
 
-    /// Unit `unit`, as a task one decode can take; `None` past the decodable
-    /// units.
-    pub fn unit(&self, unit: usize) -> Option<UnitTask> {
-        if unit >= self.unit_count() {
+    /// Pallet `pallet`, as a task one decode can take; `None` past the decodable
+    /// pallets.
+    pub fn pallet(&self, pallet: usize) -> Option<PalletTask> {
+        if pallet >= self.pallet_count() {
             return None;
         }
         let checkpoints = &self.inner.checkpoints;
-        let (end_plaintext, end_offset, last) = match checkpoints.get(unit + 1) {
+        let (end_plaintext, end_offset, last) = match checkpoints.get(pallet + 1) {
             Some(next) => (next.plaintext, next.offset, false),
             None => {
-                let end = self.inner.end.expect("the last unit of a complete index");
+                let end = self.inner.end.expect("the last pallet of a complete index");
                 (end.plaintext, end.compressed, true)
             }
         };
-        // Every frame a decodable unit holds is one the index counts.
-        let largest = self.inner.largest.expect("an index with a decodable unit counts a frame");
-        let start = checkpoints[unit];
+        // Every frame a decodable pallet holds is one the index counts.
+        let largest = self.inner.largest.expect("an index with a decodable pallet counts a frame");
+        let start = checkpoints[pallet];
         let parcel_starts = &self.inner.parcel_starts;
         let first = parcel_starts.partition_point(|s| s.offset <= start.offset);
         let parcel_starts_in =
             first..first + parcel_starts[first..].partition_point(|s| s.offset < end_offset);
         let parcel_starts = Arc::clone(parcel_starts);
-        Some(UnitTask {
-            unit,
+        Some(PalletTask {
+            pallet,
             start,
             parcel_starts,
             parcel_starts_in,
@@ -379,7 +379,7 @@ impl Index {
 }
 
 /// Why `parcel_starts` break an invariant every index this crate builds holds,
-/// if they do: each lies strictly inside a decodable unit, in file order, and
+/// if they do: each lies strictly inside a decodable pallet, in file order, and
 /// carries its parcel's CRC-32.
 fn parcel_starts_hold(
     checkpoints: &[Checkpoint],
@@ -393,18 +393,18 @@ fn parcel_starts_hold(
         {
             return Err("parcel starts are not in file order");
         }
-        let unit = checkpoints.partition_point(|c| c.offset <= start.offset);
-        let before = &checkpoints[unit - 1];
+        let pallet = checkpoints.partition_point(|c| c.offset <= start.offset);
+        let before = &checkpoints[pallet - 1];
         if before.offset == start.offset || start.plaintext < before.plaintext {
-            return Err("a parcel start at or before its unit's checkpoint");
+            return Err("a parcel start at or before its pallet's checkpoint");
         }
-        let past = match (checkpoints.get(unit), end) {
+        let past = match (checkpoints.get(pallet), end) {
             (Some(next), _) => start.plaintext > next.plaintext,
             (None, Some(end)) => start.offset >= end.compressed || start.plaintext > end.plaintext,
             (None, None) => true,
         };
         if past {
-            return Err("a parcel start past its unit's end");
+            return Err("a parcel start past its pallet's end");
         }
         if start.crc.is_none() {
             return Err("a parcel start carries no CRC-32");
@@ -422,9 +422,11 @@ fn check_seekable(checkpoints: &[Checkpoint], complete: bool) -> Result<()> {
     }
     for c in checkpoints {
         match c.start {
-            Start::Seekable { entries: 0, .. } => return invalid("a unit of no seek table entry"),
+            Start::Seekable { entries: 0, .. } => {
+                return invalid("a pallet of no seek table entry");
+            }
             Start::Seekable { .. } if c.crc.is_some() => {
-                return invalid("a seek table's unit carrying a CRC-32");
+                return invalid("a seek table's pallet carrying a CRC-32");
             }
             Start::Seekable { .. } => {}
             _ => return invalid("a seek table's checkpoint beside one of another kind"),
@@ -446,45 +448,45 @@ fn frames_shown(checkpoints: &[Checkpoint], complete: bool) -> u64 {
     between.max(u64::from(inside))
 }
 
-/// One unit, as one decode takes it: `Send`, holding no index, and cloned
+/// One pallet, as one decode takes it: `Send`, holding no index, and cloned
 /// for the count of the parcel starts it shares with its index.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct UnitTask {
-    pub(crate) unit: usize,
+pub struct PalletTask {
+    pub(crate) pallet: usize,
     pub(crate) start: Checkpoint,
     parcel_starts: Arc<[ParcelStart]>,
     parcel_starts_in: Range<usize>,
     pub(crate) end_plaintext: u64,
     pub(crate) end_offset: u64,
-    /// The unit ends where the file does.
+    /// The pallet ends where the file does.
     pub(crate) last: bool,
     /// Its index's [`Index::largest_window`], past which a frame contradicts it.
     pub(crate) largest: u64,
 }
 
-impl UnitTask {
-    /// Which unit of its index this is.
-    pub fn unit(&self) -> usize {
-        self.unit
+impl PalletTask {
+    /// Which pallet of its index this is.
+    pub fn pallet(&self) -> usize {
+        self.pallet
     }
 
-    /// The checkpoint the unit begins at.
+    /// The checkpoint the pallet begins at.
     pub fn checkpoint(&self) -> Checkpoint {
         self.start
     }
 
-    /// The parcel starts inside the unit, in file order: where its parcels
+    /// The parcel starts inside the pallet, in file order: where its parcels
     /// after the first begin.
     pub fn parcel_starts(&self) -> &[ParcelStart] {
         &self.parcel_starts[self.parcel_starts_in.clone()]
     }
 
-    /// The plaintext the unit decodes to.
+    /// The plaintext the pallet decodes to.
     pub fn plaintext_range(&self) -> Range<u64> {
         self.start.plaintext..self.end_plaintext
     }
 
-    /// The compressed bytes a decode of the whole unit reads: from its
+    /// The compressed bytes a decode of the whole pallet reads: from its
     /// checkpoint to the next, or to the file's end.
     pub fn compressed_range(&self) -> Range<u64> {
         self.start.offset..self.end_offset

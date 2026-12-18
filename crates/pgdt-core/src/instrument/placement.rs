@@ -75,9 +75,9 @@ mod enabled {
         /// A positioned read of a plain file, the kernel copying from the page
         /// cache on the reading thread's CPU.
         Read,
-        /// A decode of a compressed unit, or of a part of one.
+        /// A decode of a compressed pallet, or of a part of one.
         Decode,
-        /// A copy into a chunk: out of decoded units, where a read straddles
+        /// A copy into a chunk: out of decoded pallets, where a read straddles
         /// them, or out of an archive entry's framed bytes.
         Copy,
         /// A fetched body, as the transport handed it over.

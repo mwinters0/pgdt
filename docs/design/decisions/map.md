@@ -257,14 +257,14 @@ then refusing the parse; a file whose `\.` decoded taken as whole, its codec's c
 
 ### D314 A tar's entry is read through its member, hopped to from where the last ended, its large objects one span where it ends whole
 `MemberSource` finds `<dumpId>.dat` from where the last entry's data ended, passing another member and a block of zeros
-as `_tarPositionTo` does (I120), and reads it as the file's bytes, cut as the file is, a compressed one at its units'
+as `_tarPositionTo` does (I120), and reads it as the file's bytes, cut as the file is, a compressed one at its pallets'
 starts. No place is stated, so D307's frontier finds each, `member_end` hopping header to header; the large objects, the
 last data (I119), take the rest as one span where the file ends in two blocks of zeros (`place_rest`), and are hopped to
 their listing where it does not. A tar whose first member is not `toc.dat` is refused (`ForeignTar`). Why: `pg_restore`
 reads no other (I120), and a header is a read an object. Rejected: every header read at the open, decoding a
 compressed tar whole for `info`; the chunk walk, one reader an entry; a header read to plan a query (I119). Code:
 `source/tar.rs`, `archive/tar.rs`, `Places::walk_to`. Evidence: `every_tar_s_rows_are_its_plain_twin_s`,
-`a_cut_tar_is_parsed_as_far_as_it_is_whole`, `a_compressed_tar_s_tables_are_cut_at_its_units`.
+`a_cut_tar_is_parsed_as_far_as_it_is_whole`, `a_compressed_tar_s_tables_are_cut_at_its_pallets`.
 
 ### D315 An archive's map over a file of no known length ends where the file is shown to run, and grows as reads show more
 Where the source's extent is open at the open, the map ends where the archive says the file runs, its table of contents

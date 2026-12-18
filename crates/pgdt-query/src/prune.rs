@@ -51,7 +51,7 @@ pub(crate) struct BlockPruning {
     /// read reports are its plan's, a header unlike the plan's is resolved
     /// again rather than refused, and a source changed under the read is
     /// caught at its end (`docs/design/decisions.md`, "D21"). Entering it
-    /// would decode, on a compressed source, the whole unit holding its
+    /// would decode, on a compressed source, the whole pallet holding its
     /// header for no row.
     pub(crate) kept: Vec<Range<u64>>,
     /// Groups the statistics list.

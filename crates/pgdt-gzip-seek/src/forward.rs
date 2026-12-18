@@ -9,8 +9,8 @@
 //! placed, with its window readable from [`Forward::window`] until the next
 //! step. A step that places a checkpoint returns at it. Every member's CRC-32
 //! and `ISIZE`, and a zlib stream's Adler-32, are compared as its trailer is
-//! read, a member's check being the combination of its units' (`check.rs`), so
-//! each unit's is recorded at no second pass over its bytes, and a pass
+//! read, a member's check being the combination of its pallets' (`check.rs`), so
+//! each pallet's is recorded at no second pass over its bytes, and a pass
 //! resumed inside a member compares its trailer too.
 
 use std::num::NonZeroU64;
@@ -19,8 +19,8 @@ use crate::engine::{Engine, Event, Stepped};
 use crate::error::{Error, Result};
 use crate::framing::Framing;
 use crate::index::{Checkpoint, End, Index, Size};
+use crate::pallet::Progress;
 use crate::placement::{Placement, Resumed};
-use crate::unit::Progress;
 use crate::zlib::WINDOW_SIZE;
 
 /// What a step of the forward pass did.
@@ -59,7 +59,7 @@ impl Forward {
     /// # Errors
     ///
     /// [`Error::InvalidIndex`] for a complete index, or one whose member
-    /// holding the last checkpoint has a unit with no checks — one no forward
+    /// holding the last checkpoint has a pallet with no checks — one no forward
     /// pass built; [`Error::WindowLength`] for a window of another length.
     pub fn resume(index: &Index, window: &[u8]) -> Result<Forward> {
         let (placement, resumed) = Placement::resume(index, window)?;
@@ -99,7 +99,7 @@ impl Forward {
     }
 
     /// **Take back the checkpoint the last step placed**, its caller keeping no
-    /// window of it: the unit before it runs on, and the next is owed at the
+    /// window of it: the pallet before it runs on, and the next is owed at the
     /// next multiple of the spacing, as though this one had been kept. So a
     /// caller deciding by the checkpoints and their windows alone still builds
     /// one index, whichever pass runs and wherever one resumes.
@@ -113,7 +113,7 @@ impl Forward {
         self.placement.withdraw();
     }
 
-    /// The index as far as the pass has got: its last checkpoint's unit open,
+    /// The index as far as the pass has got: its last checkpoint's pallet open,
     /// so that [`Forward::resume`] over it begins there.
     pub fn index(&self) -> Index {
         self.placement.index()
@@ -168,7 +168,7 @@ impl Forward {
                 self.window_len = self.engine.dictionary(&mut self.window);
                 Some(Checkpoint::symbol(plaintext, bit, self.window_len, last))
             }
-            // A unit of whole BGZF members is checked by their trailers.
+            // A pallet of whole BGZF members is checked by their trailers.
             Some(Event::MemberEnd) if self.placement.member_end_records_crc() => {
                 self.placement.close(self.engine.run());
                 None

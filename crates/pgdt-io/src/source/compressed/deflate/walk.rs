@@ -4,7 +4,7 @@
 //! scan (`docs/design/decisions.md`, "D64").
 //!
 //! **The walk is how a BGZF file's index is found, nothing else**: what it
-//! builds is the checkpoint list a first pass over the file builds, a unit of
+//! builds is the checkpoint list a first pass over the file builds, a pallet of
 //! whole members at least [`CHECKPOINT_SPACING`] long, every one a member start
 //! (`docs/design/decisions.md`, "D116"). It reads every part of the file, a
 //! member being at most 64 KiB, which locally buys a parallel first scan; a
@@ -51,7 +51,7 @@ pub(crate) fn walk_file(
     walk_file_spaced(named, file, stored_size, CHECKPOINT_SPACING)
 }
 
-/// [`walk_file`] coalescing into units of at least `spacing`.
+/// [`walk_file`] coalescing into pallets of at least `spacing`.
 fn walk_file_spaced(
     named: &str,
     file: &DumpFile,
@@ -102,7 +102,7 @@ impl<'a> Walking<'a> {
                 tracing::info!(
                     source = %self.named,
                     codec = %GZIP,
-                    units = index.unit_count(),
+                    pallets = index.pallet_count(),
                     members = index.member_count(),
                     "BGZF member walk complete",
                 );

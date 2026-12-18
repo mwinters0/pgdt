@@ -114,18 +114,19 @@ fn read(file: &[u8], base: u64) -> pgdt_zstd_seek::Result<(SeekTable, Index)> {
     Ok((table, index))
 }
 
-/// Every unit of `index` decoded alone, whole and fed `piece` bytes at a
+/// Every pallet of `index` decoded alone, whole and fed `piece` bytes at a
 /// time, is the plaintext's.
-fn check_units(file: &[u8], table: &SeekTable, index: &Index, plaintext: &[u8], piece: usize) {
-    for unit in 0..index.unit_count() {
-        let task = index.unit(unit).unwrap();
+fn check_pallets(file: &[u8], table: &SeekTable, index: &Index, plaintext: &[u8], piece: usize) {
+    for pallet in 0..index.pallet_count() {
+        let task = index.pallet(pallet).unwrap();
         let window = table.window(&task.checkpoint()).unwrap();
         let (plain, packed) = (task.plaintext_range(), task.compressed_range());
         let expected = &plaintext[plain.start as usize..plain.end as usize];
         let compressed = &file[packed.start as usize..packed.end as usize];
         let mut whole = vec![0u8; expected.len()];
-        task.decode(window, compressed, &mut whole).unwrap_or_else(|e| panic!("unit {unit}: {e}"));
-        assert!(whole == expected, "unit {unit} decoded whole");
+        task.decode(window, compressed, &mut whole)
+            .unwrap_or_else(|e| panic!("pallet {pallet}: {e}"));
+        assert!(whole == expected, "pallet {pallet} decoded whole");
 
         let mut read = task.begin(window).unwrap();
         let (mut decoded, mut out) = (Vec::new(), vec![0u8; piece]);
@@ -135,14 +136,19 @@ fn check_units(file: &[u8], table: &SeekTable, index: &Index, plaintext: &[u8], 
             let step = read.read(fed, &mut out).unwrap();
             decoded.extend_from_slice(&out[..step.produced]);
         }
-        assert!(decoded == expected, "unit {unit} decoded in pieces of {piece}");
+        assert!(decoded == expected, "pallet {pallet} decoded in pieces of {piece}");
     }
 }
 
-/// Unit `unit` of `index` decoded whole, as `check_units` does, for its
+/// Pallet `pallet` of `index` decoded whole, as `check_pallets` does, for its
 /// refusal.
-fn decode_unit(file: &[u8], table: &SeekTable, index: &Index, unit: usize) -> Result<(), Error> {
-    let task = index.unit(unit).unwrap();
+fn decode_pallet(
+    file: &[u8],
+    table: &SeekTable,
+    index: &Index,
+    pallet: usize,
+) -> Result<(), Error> {
+    let task = index.pallet(pallet).unwrap();
     let packed = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     let window = table.window(&task.checkpoint()).unwrap();
@@ -162,10 +168,10 @@ fn pass_frames(file: &[u8], spacing: u64) -> Vec<(u64, u64)> {
 
 /// `zeekstd`'s files, with and without each frame's own checksum, and the
 /// same frames under a table carrying checksums: the index read from the
-/// table is the one a pass places, every unit decodes alone, and the file is
+/// table is the one a pass places, every pallet decodes alone, and the file is
 /// what libzstd decodes it to.
 #[test]
-fn a_seek_table_s_index_is_a_pass_s_and_every_unit_decodes_alone() {
+fn a_seek_table_s_index_is_a_pass_s_and_every_pallet_decodes_alone() {
     let plaintext = text(1_200_000, 7);
     for checksum in [false, true] {
         let file = zeekstd_file(&plaintext, 50_000, checksum);
@@ -190,16 +196,16 @@ fn a_seek_table_s_index_is_a_pass_s_and_every_unit_decodes_alone() {
             let placed: Vec<_> =
                 index.checkpoints().iter().map(|c| (c.offset, c.plaintext)).collect();
             assert_eq!(placed, pass_frames(&file, 100_000));
-            assert_eq!(index.unit_count(), 12);
-            check_units(&file, &table, &index, &plaintext, 4_099);
+            assert_eq!(index.pallet_count(), 12);
+            check_pallets(&file, &table, &index, &plaintext, 4_099);
         }
     }
 }
 
 /// Skippable frames the table lists — at the file's start, between frames
-/// and after the last — begin the unit of the frame after them, or end the
+/// and after the last — begin the pallet of the frame after them, or end the
 /// last, as a pass places them; each is held to its entry. Where a multiple
-/// of the spacing falls inside a frame, the unit begins at the next frame.
+/// of the spacing falls inside a frame, the pallet begins at the next frame.
 #[test]
 fn skippable_frames_the_table_lists_sit_as_a_pass_places_them() {
     let plaintext = text(600_000, 8);
@@ -219,7 +225,7 @@ fn skippable_frames_the_table_lists_sit_as_a_pass_places_them() {
         assert_eq!((table.entry_count(), index.frame_count()), (12 + 3 + 2, 12));
         let placed: Vec<_> = index.checkpoints().iter().map(|c| (c.offset, c.plaintext)).collect();
         assert_eq!(placed, pass_frames(&file, 100_000));
-        check_units(&file, &table, &index, &plaintext, 1 << 20);
+        check_pallets(&file, &table, &index, &plaintext, 1 << 20);
     }
     let file = assemble(&listed, false);
     let (_, index) = read(&file, 120_000).unwrap();
@@ -243,9 +249,9 @@ fn a_frame_contradicting_its_entry_is_refused_by_its_decode() {
     *sum ^= 1;
     let file = assemble(&checksum, true);
     let (table, index) = read(&file, 1).unwrap();
-    assert!(decode_unit(&file, &table, &index, 4).is_ok());
+    assert!(decode_pallet(&file, &table, &index, 4).is_ok());
     assert!(matches!(
-        decode_unit(&file, &table, &index, 5),
+        decode_pallet(&file, &table, &index, 5),
         Err(Error::FrameCheck { offset, .. }) if offset == at(&checksum, 5)
     ));
 
@@ -258,9 +264,9 @@ fn a_frame_contradicting_its_entry_is_refused_by_its_decode() {
     }
     let file = assemble(&length, false);
     let (table, index) = read(&file, 1 << 30).unwrap();
-    assert_eq!(index.unit_count(), 1);
+    assert_eq!(index.pallet_count(), 1);
     assert!(matches!(
-        decode_unit(&file, &table, &index, 0),
+        decode_pallet(&file, &table, &index, 0),
         Err(Error::IndexMismatch {
             reason: "a frame of other lengths than its seek table lists",
             ..

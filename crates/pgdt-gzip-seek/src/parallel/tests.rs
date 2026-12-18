@@ -246,11 +246,11 @@ fn the_index_is_the_serial_pass_s_at_every_worker_count() {
 
 /// **A checkpoint withdrawn stays a parcel start**, the serial pass's and the
 /// parallel one's alike, at every worker count and resumed after any
-/// checkpoint kept: the unit before runs on past it, a parcel's checks on each
+/// checkpoint kept: the pallet before runs on past it, a parcel's checks on each
 /// side as the whole pass records them, and the next is the one the whole pass
 /// places.
 #[test]
-fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
+fn a_withdrawn_checkpoint_leaves_its_pallet_running_on() {
     const SPACING: u64 = 64 * 1024;
     let keep: Keep = &|c| (c.plaintext / SPACING).is_multiple_of(3);
     for (name, file) in files() {
@@ -278,12 +278,12 @@ fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
         let parcel_starts: Vec<_> =
             kept.index.parcel_starts().iter().map(|s| (s.plaintext, s.bit, s.check)).collect();
         assert_eq!(parcel_starts, withdrawn, "{name}");
-        for (unit, window) in kept.windows.iter().enumerate() {
-            let task = kept.index.unit(unit).unwrap();
+        for (pallet, window) in kept.windows.iter().enumerate() {
+            let task = kept.index.pallet(pallet).unwrap();
             let range = task.plaintext_range();
             let mut decoded = vec![0u8; (range.end - range.start) as usize];
             task.decode(window, slice(&file, task.compressed_range()), &mut decoded).unwrap();
-            assert!(decoded == slice(&kept.plaintext, range), "{name}, unit {unit}");
+            assert!(decoded == slice(&kept.plaintext, range), "{name}, pallet {pallet}");
         }
         let chunk = NonZeroU64::new(40 * 1024).unwrap();
         for driver in [Driver::Serial, Driver::Ahead, Driver::Lazily(3)] {

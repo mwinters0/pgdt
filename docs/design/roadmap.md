@@ -17,7 +17,7 @@ reused, including a struck phase's.
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P54 — a cache written once | Complete | [spec](roadmap-P54-cache-written-once.md), [notes](../status/roadmap-P54-cache-written-once-notes.md) |
-| P55 — a unit read a block at a time | **Current** | [roadmap-P55-blocks-in-units.md](roadmap-P55-blocks-in-units.md); [`STATUS.md`](../status/STATUS.md), "P55 progress" |
+| P55 — a pallet read a parcel at a time | **Current** | [roadmap-P55-blocks-in-units.md](roadmap-P55-blocks-in-units.md); [`STATUS.md`](../status/STATUS.md), "P55 progress" |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
@@ -198,7 +198,7 @@ Four bounds, and they are what keep this from being "take everything":
   second half in code: resident saturates at `WorkerMemory::at` of the
   announced count — its readers' own terms plus the parcel pool's retention
   list — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
-  free list, `KD111`'s unit), so budget above that is taken by nothing.
+  free list, `KD111`'s pallet), so budget above that is taken by nothing.
   Below it the bound is not the budget: where a stated `--jobs` outruns what
   the budget affords, the parcel pool's slot ceiling follows the announced count
   and resident passes the stated number (`KD21`). The first half is
@@ -761,7 +761,7 @@ Specified in [`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-onc
 learns appended in frames beside it, and a finished `parse` leaving one file. Split from P50 at its grilling and ahead
 of it: a cache holding an index for each entry is this one, and every compressed dump's parse gains by it alone.
 
-## P55 — A unit read a block at a time
+## P55 — A pallet read a parcel at a time
 
 Specified in [`roadmap-P55-blocks-in-units.md`](roadmap-P55-blocks-in-units.md), and current.
 
@@ -983,11 +983,11 @@ What it inherits:
   (`measurements.md`, `reserve`). A third, at `5629ecfa` and unpublished,
   holds every leg inside all three (`runs/measure-20261021T151351/`). The shortfall blocks nothing, the
   allocator's gate reading a kill alone (`measurements.md`, "The apparatus"),
-  so the unit mimalloc keeps there is this phase's, as is setting the bound
+  so the pallet mimalloc keeps there is this phase's, as is setting the bound
   under mimalloc; the diagnostic sitting attributed it to mimalloc
   and left its mechanism unconfirmed (`roadmap-P23-resident-reserve-inbox.md`,
-  "The unit mimalloc keeps of a 128 MiB block"). Part of that overrun was not
-  the allocator's: the program held a unit above its charge from two readers
+  "The pallet mimalloc keeps of a 128 MiB block"). Part of that overrun was not
+  the allocator's: the program held a pallet above its charge from two readers
   up on both builds, and now holds one at five readers on 128 MiB blocks alone
   (`KD111`), which this phase bills or removes.
 - **A branch already taken**: a remainder growing with the statistics volume
@@ -1248,14 +1248,14 @@ which is what makes the difference worth minding at the moment one is found.
 
 - **A parcel cache whose retention floor tracks the reader count.**
   `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, so the
-  cache holds up to four *units* however few readers there are — at 128 MiB
+  cache holds up to four *pallets* however few readers there are — at 128 MiB
   blocks that is roughly 512 MiB a compressed scan must be charged before it
   may decode a block at all, which is most of a small container and is what
   sends such a scan through the streaming decoder there (`decisions.md`, "I/O, memory and parallelism"). A floor that followed the count instead would charge far less at
   one and two readers. Reworking a pool's sizing rule needs evidence the
   charge's account does not produce. **The charge bills the pool honestly
-  already** — a reader holds one unit and the pool retains
-  `(POOL_DEPTH.max(jobs) − 1) × unit` beside it, which no per-reader term
+  already** — a reader holds one pallet and the pool retains
+  `(POOL_DEPTH.max(jobs) − 1) × pallet` beside it, which no per-reader term
   carries ([2026-09-12](../status/history/2026-09-12.md), "The charge
   over-bills the pool floor at every count"), and `pgdt_io::WorkerMemory` is the
   shape that bills it ([`decisions.md`](decisions.md), "I/O, memory and parallelism").

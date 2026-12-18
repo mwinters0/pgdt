@@ -12,7 +12,7 @@
 //! "D286"), but for a checkpoint its caller withdraws, which stays a
 //! [`ParcelStart`] and after which the next frame's start is taken though short
 //! of the next multiple ([`Forward::withdraw`]). Frames shorter than the
-//! spacing coalesce into one unit.
+//! spacing coalesce into one pallet.
 //!
 //! A resume is refused only where the state at its boundary holds a repeat
 //! offset past the frame's window, which a frame matching past it leaves
@@ -66,7 +66,7 @@ pub struct Forward {
     owed: bool,
     checkpoints: Vec<Checkpoint>,
     /// The checkpoints withdrawn, each a parcel start; those past the last
-    /// checkpoint are in its unit, which the index leaves out until it closes.
+    /// checkpoint are in its pallet, which the index leaves out until it closes.
     parcel_starts: Vec<ParcelStart>,
     window: Vec<u8>,
     /// Whether the pass has read a frame's header, which a file must hold.
@@ -111,7 +111,7 @@ impl Forward {
     /// uninterrupted pass builds.
     ///
     /// A pass resumed inside a frame cannot compare that frame's content
-    /// checksum, which covers plaintext an earlier pass decoded; each unit's
+    /// checksum, which covers plaintext an earlier pass decoded; each pallet's
     /// CRC-32 is recorded as before.
     ///
     /// # Errors
@@ -153,7 +153,7 @@ impl Forward {
     }
 
     /// **Hold each frame the pass reads from here on to `table`, its file's
-    /// seek table**, as a unit read from the table is: where it begins, its
+    /// seek table**, as a pallet read from the table is: where it begins, its
     /// lengths, and its plaintext's checksum where the table lists one, the
     /// frame failing that checksum refused ([`Error::FrameCheck`]) as its
     /// pass reaches its end. A place or a length the pass contradicts sets
@@ -196,7 +196,7 @@ impl Forward {
     }
 
     /// **Take back the checkpoint the last step placed**, its caller keeping no
-    /// window of it: it stays a [`ParcelStart`], the unit before it running on
+    /// window of it: it stays a [`ParcelStart`], the pallet before it running on
     /// past it, and the next is owed at the next multiple of the spacing, as
     /// though this one had been kept, or at the first place before it that
     /// carries no window. So a caller deciding by the checkpoints and their
@@ -220,7 +220,7 @@ impl Forward {
         self.owed = true;
     }
 
-    /// The index as far as the pass has got: its last checkpoint's unit open,
+    /// The index as far as the pass has got: its last checkpoint's pallet open,
     /// with no CRC-32 and no parcel start, so that [`Forward::resume`] over it
     /// begins there.
     pub fn index(&self) -> Index {

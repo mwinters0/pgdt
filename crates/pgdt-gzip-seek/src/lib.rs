@@ -5,9 +5,9 @@
 //! trailer checking it. A deflate stream can be resumed at any of its block
 //! boundaries given the bit it begins at and the 32 KiB of plaintext before it,
 //! so an index of such places — [`Index`], a list of [`Checkpoint`]s — makes
-//! every span between two of them, a **unit**, decodable on its own.
+//! every span between two of them, a **pallet**, decodable on its own.
 //!
-//! **A zlib stream is a file of one member** to a forward pass and a unit
+//! **A zlib stream is a file of one member** to a forward pass and a pallet
 //! decode ([`Framing::Zlib`]): its deflate data is indexed and resumed as a
 //! member's is, its header and trailer its own. A walk and a parallel pass
 //! read gzip's framing alone.
@@ -17,20 +17,20 @@
 //! that pass, placing a checkpoint at the first place a decode resumes at or
 //! after each multiple of a spacing the caller chooses — a block boundary, or
 //! inside a static block before one of its symbols — and at every member
-//! start but a BGZF member's joining a unit (below), and handing each
+//! start but a BGZF member's joining a pallet (below), and handing each
 //! checkpoint's window out as it goes. [`Parallel`] is the same
 //! pass with chunks of the file ahead of it found speculatively — a BGZF
 //! file's read off its members' headers — and decoded,
 //! on whatever threads the caller runs its [`ChunkTask`]s on, and it builds
 //! the same index whatever ran. A **BGZF** file states every
 //! member's length in its header, so [`Walk`] reads its index off the headers
-//! and trailers without decoding a byte, coalescing members into units of at
+//! and trailers without decoding a byte, coalescing members into pallets of at
 //! least the spacing — and a forward pass over one coalesces them alike,
 //! so a caller decoding the file anyway builds the same index without the
 //! walk's reads.
 //!
 //! **Nothing here reads a file.** Every type is driven by bytes the caller
-//! supplies — [`Forward::read`], [`Parallel::read`] and [`UnitRead::read`]
+//! supplies — [`Forward::read`], [`Parallel::read`] and [`PalletRead::read`]
 //! take the next compressed bytes and space for plaintext, a [`ChunkTask`]
 //! and a [`Walk`] say where they need bytes from and take them back — and
 //! none starts a thread, holds a borrow across calls, or has a lifetime, so a
@@ -38,11 +38,11 @@
 //!
 //! **Every byte handed out is checked.** The forward pass compares each
 //! member's CRC-32 and `ISIZE`, or a zlib stream's Adler-32, and records each
-//! unit's own [`Check`] as it goes, but a unit of whole BGZF members', which
+//! pallet's own [`Check`] as it goes, but a pallet of whole BGZF members', which
 //! their trailers check, so a pass resumed inside a member still compares its
-//! trailer; a unit decode compares the CRC-32 its index recorded, and the
+//! trailer; a pallet decode compares the CRC-32 its index recorded, and the
 //! trailer of every member it holds whole, before it reports itself finished;
-//! and a unit that ends anywhere but where its index says is refused — but
+//! and a pallet that ends anywhere but where its index says is refused — but
 //! inside a static block, where it is held to its plaintext length and CRC-32,
 //! the inflater's place in the file there unknown.
 //!
@@ -76,12 +76,12 @@
 //! }
 //! let index = pass.finish()?;
 //!
-//! // Any unit, decoded alone.
-//! let unit = index.unit(index.unit_count() - 1).unwrap();
-//! let range = unit.compressed_range();
-//! let mut decoded = vec![0u8; (unit.plaintext_range().end - unit.plaintext_range().start) as usize];
-//! unit.decode(&windows[unit.unit()], &file[range.start as usize..range.end as usize], &mut decoded)?;
-//! assert_eq!(decoded, plaintext[unit.plaintext_range().start as usize..]);
+//! // Any pallet, decoded alone.
+//! let pallet = index.pallet(index.pallet_count() - 1).unwrap();
+//! let range = pallet.compressed_range();
+//! let mut decoded = vec![0u8; (pallet.plaintext_range().end - pallet.plaintext_range().start) as usize];
+//! pallet.decode(&windows[pallet.pallet()], &file[range.start as usize..range.end as usize], &mut decoded)?;
+//! assert_eq!(decoded, plaintext[pallet.plaintext_range().start as usize..]);
 //! # Ok(())
 //! # }
 //! ```
@@ -110,12 +110,12 @@ mod framing;
 mod index;
 mod member;
 mod native;
+mod pallet;
 mod parallel;
 mod placement;
 mod speculate;
 #[cfg(test)]
 mod test_support;
-mod unit;
 mod zlib;
 
 pub use bgzf::{BGZF_HEADER_LEN, BGZF_MAX_PLAINTEXT, Request, Walk, WalkStep, bgzf_member_len};
@@ -123,9 +123,9 @@ pub use check::Check;
 pub use error::{Error, Result};
 pub use forward::{Forward, ForwardStep};
 pub use framing::Framing;
-pub use index::{Checkpoint, End, Index, ParcelStart, Size, Start, UnitTask};
+pub use index::{Checkpoint, End, Index, PalletTask, ParcelStart, Size, Start};
 pub use member::GZIP_MAGIC;
+pub use pallet::{PalletRead, Progress};
 pub use parallel::{ChunkDone, ChunkTask, Parallel, ParallelStep, TaskId};
 pub use speculate::SPECULATION_LIMIT;
-pub use unit::{Progress, UnitRead};
 pub use zlib::{DECODER_BYTES, WINDOW_SIZE, engine};

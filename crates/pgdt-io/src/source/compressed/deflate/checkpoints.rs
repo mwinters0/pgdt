@@ -1,5 +1,5 @@
 //! What the compression index names of gzip: its checkpoints as this crate
-//! hands them out, the provider a unit decode reads its window through, and
+//! hands them out, the provider a pallet decode reads its window through, and
 //! the magic and the BGZF header recognition reads — a leaf, so the index can
 //! name the layout without reaching the codec that decodes it.
 
@@ -11,8 +11,8 @@ pub(crate) use pgdt_gzip_seek::{BGZF_HEADER_LEN, GZIP_MAGIC};
 use super::super::WindowProvider;
 use super::super::budget::WindowSpend;
 
-/// Where a gzip file's units sit — its checkpoints, each a place a decode can
-/// begin, the span from one to the next a unit — and where each checkpoint's
+/// Where a gzip file's pallets sit — its checkpoints, each a place a decode can
+/// begin, the span from one to the next a pallet — and where each checkpoint's
 /// window is read from: [`CompressionIndex::Gzip`]'s layout.
 ///
 /// **Opaque**: `pgdt_gzip_seek`, whose index this wraps, is a leaf crate kept
@@ -21,12 +21,12 @@ use super::super::budget::WindowSpend;
 /// through the methods below; what it persists is the checkpoints whole,
 /// under the `serde` feature.
 ///
-/// **A unit is a run of parcels**: a place a first pass's budget kept no window
-/// of stays as a parcel start inside its unit, its offsets and its parcel's
-/// CRC-32, which a unit decode compares as it passes it.
+/// **A pallet is a run of parcels**: a place a first pass's budget kept no window
+/// of stays as a parcel start inside its pallet, its offsets and its parcel's
+/// CRC-32, which a pallet decode compares as it passes it.
 ///
 /// **No window is held**: each checkpoint's offsets, bit, kind, window length
-/// and CRC, each parcel start's, and the spacing, member count and end. A unit
+/// and CRC, each parcel start's, and the spacing, member count and end. A pallet
 /// decode inside a member needs the plaintext before its checkpoint, which is
 /// read through the [`WindowProvider`] riding beside the checkpoints as that
 /// decode begins, so the index stays the size of its offsets. The provider is
@@ -61,32 +61,32 @@ impl GzipIndex {
         self.index.is_complete()
     }
 
-    /// Whether the file has seek structure: no unit wider than twice the
+    /// Whether the file has seek structure: no pallet wider than twice the
     /// spacing (`docs/design/decisions.md`, "D19"). Only a writer that coded
     /// more than a spacing in one dynamic block, a member falsely headed as
     /// BGZF's, or a budget leaving checkpoints out ("D319") leaves a wider one, a static block being checkpointed inside,
-    /// so a file under the spacing — one unit by the reader's choice — has it.
+    /// so a file under the spacing — one pallet by the reader's choice — has it.
     /// A
-    /// unit is read correctly either way, by decoding from its start.
+    /// pallet is read correctly either way, by decoding from its start.
     pub fn is_seekable(&self) -> bool {
-        self.largest_unit() <= self.spacing().saturating_mul(2)
+        self.largest_pallet() <= self.spacing().saturating_mul(2)
     }
 
-    /// How many units can be decoded: every checkpoint's, but the last's while
+    /// How many pallets can be decoded: every checkpoint's, but the last's while
     /// the index is incomplete.
-    pub fn unit_count(&self) -> usize {
-        self.index.unit_count()
+    pub fn pallet_count(&self) -> usize {
+        self.index.pallet_count()
     }
 
-    /// How many parcels the decodable units hold: each unit one, and one more
+    /// How many parcels the decodable pallets hold: each pallet one, and one more
     /// for each parcel start inside it, a place its pass kept no window of.
     pub fn parcel_count(&self) -> usize {
-        self.unit_count() + self.index.parcel_starts().len()
+        self.pallet_count() + self.index.parcel_starts().len()
     }
 
     /// How many members the file holds, as far as the index reaches: every
     /// one once complete, and before, each beginning at or before its last
-    /// checkpoint — a unit of whole BGZF members holding many.
+    /// checkpoint — a pallet of whole BGZF members holding many.
     pub fn member_count(&self) -> usize {
         usize::try_from(self.index.member_count()).unwrap_or(usize::MAX)
     }
@@ -96,16 +96,16 @@ impl GzipIndex {
         self.index.spacing().get()
     }
 
-    /// Each unit's plaintext range, in file order: adjacent, and together the
+    /// Each pallet's plaintext range, in file order: adjacent, and together the
     /// whole of [`GzipIndex::uncompressed_size`] once the index is complete.
-    pub fn unit_ranges(&self) -> impl ExactSizeIterator<Item = Range<u64>> + '_ {
-        (0..self.unit_count()).map(|unit| self.task(unit).plaintext_range())
+    pub fn pallet_ranges(&self) -> impl ExactSizeIterator<Item = Range<u64>> + '_ {
+        (0..self.pallet_count()).map(|pallet| self.task(pallet).plaintext_range())
     }
 
-    /// The largest unit's plaintext length, which is what a reader must hold
-    /// to decode any unit whole; zero for a file with none.
-    pub fn largest_unit(&self) -> u64 {
-        self.unit_ranges().map(|unit| unit.end - unit.start).max().unwrap_or(0)
+    /// The largest pallet's plaintext length, which is what a reader must hold
+    /// to decode any pallet whole; zero for a file with none.
+    pub fn largest_pallet(&self) -> u64 {
+        self.pallet_ranges().map(|pallet| pallet.end - pallet.start).max().unwrap_or(0)
     }
 
     /// The plaintext's length: the whole file's once complete, otherwise as
@@ -128,14 +128,14 @@ impl GzipIndex {
         self.spend
     }
 
-    /// How many checkpoints the index holds: one a unit, and an incomplete
+    /// How many checkpoints the index holds: one a pallet, and an incomplete
     /// index's last besides, which a pass resumes from.
     pub fn checkpoint_count(&self) -> usize {
         self.index.checkpoints().len()
     }
 
     /// The length of checkpoint `checkpoint`'s window, which a decode of the
-    /// unit it begins reads: zero at a member start, its member's history
+    /// pallet it begins reads: zero at a member start, its member's history
     /// before it, up to 32 KiB, otherwise.
     pub fn window_len(&self, checkpoint: usize) -> Option<usize> {
         self.index.checkpoints().get(checkpoint).map(pgdt_gzip_seek::Checkpoint::window_len)
@@ -191,9 +191,9 @@ impl GzipIndex {
         }
     }
 
-    /// Unit `unit`, which the caller has counted.
-    pub(crate) fn task(&self, unit: usize) -> pgdt_gzip_seek::UnitTask {
-        self.index.unit(unit).expect("a counted unit")
+    /// Pallet `pallet`, which the caller has counted.
+    pub(crate) fn task(&self, pallet: usize) -> pgdt_gzip_seek::PalletTask {
+        self.index.pallet(pallet).expect("a counted pallet")
     }
 }
 
@@ -222,7 +222,7 @@ pub(in crate::source::compressed) use persisted::Parts;
 /// The persisted form: the parts `pgdt_gzip_seek::Index::from_parts` takes back,
 /// which validates their structure, so a cache damaged there is refused as
 /// undecodable rather than handed out as an index; a damaged CRC-32 is
-/// refused by its unit's decode. A gzip file's alone: it states no framing.
+/// refused by its pallet's decode. A gzip file's alone: it states no framing.
 /// The parts the cache persists, which the tests build damaged ones from.
 #[cfg(all(test, feature = "serde"))]
 pub(super) use persisted::{End, Point};
@@ -258,7 +258,7 @@ mod persisted {
         pub(in crate::source::compressed::deflate) crc: Option<u32>,
     }
 
-    /// A parcel start: a place inside a unit no window was kept of, and the
+    /// A parcel start: a place inside a pallet no window was kept of, and the
     /// CRC-32 of the parcel it begins.
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed::deflate) struct ParcelStart {
@@ -275,7 +275,7 @@ mod persisted {
 
     impl Parts {
         /// `index`'s checkpoints from `from` on, the parcel starts inside their
-        /// units, and what it states beside them.
+        /// pallets, and what it states beside them.
         pub(in crate::source::compressed) fn of(
             GzipIndex { index, spend, .. }: &GzipIndex,
             from: usize,

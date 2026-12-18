@@ -18,7 +18,7 @@ use crate::{
 use super::*;
 
 /// The spacing the tests place checkpoints at, short enough that the payload
-/// is several units.
+/// is several pallets.
 const SPACING: NonZeroU64 = NonZeroU64::new(32 * 1024).unwrap();
 
 /// The two feeds a pass reads through: the file pulled from, and the same
@@ -98,7 +98,7 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
         };
         assert_eq!(at_least, payload.len() as u64 / 2, "{feed_name}");
         let partial = gzip_index_of(&pass);
-        assert!(!partial.is_complete() && partial.unit_count() >= 1, "{feed_name}");
+        assert!(!partial.is_complete() && partial.pallet_count() >= 1, "{feed_name}");
 
         let rest = scanned(&pass, half.len() as u64, 7919).await;
         assert_eq!(&rest[..], &payload[half.len()..], "{feed_name}");
@@ -203,7 +203,7 @@ fn a_pass_s_failing_file_names_its_directory() {
 }
 
 /// **The pass hands over to the indexed source at the end**: its reads and
-/// partitioning are then the indexed source's, so a range is cut at unit
+/// partitioning are then the indexed source's, so a range is cut at pallet
 /// starts, a read anywhere answers the payload's bytes, and a read past the
 /// end is short where it may be and refused where it may not.
 #[tokio::test]
@@ -227,10 +227,10 @@ async fn a_finished_pass_reads_as_the_indexed_source() {
         let len = payload.len() as u64;
         let advice = pass.partitions(0..len);
         let crate::PartitionBoundaries::At(cuts) = advice.boundaries() else {
-            panic!("{feed_name}: the indexed source cuts at its units: {advice:?}");
+            panic!("{feed_name}: the indexed source cuts at its pallets: {advice:?}");
         };
-        let starts: Vec<u64> = expected.unit_ranges().map(|unit| unit.start).collect();
-        assert!(!cuts.is_empty(), "{feed_name}: the indexed source cuts at unit starts");
+        let starts: Vec<u64> = expected.pallet_ranges().map(|pallet| pallet.start).collect();
+        assert!(!cuts.is_empty(), "{feed_name}: the indexed source cuts at pallet starts");
         assert!(cuts.iter().all(|cut| starts.contains(cut)), "{feed_name}: {cuts:?}");
         let mid = len / 3;
         assert_eq!(&pass.read_range(mid, 100).await.unwrap()[..], &payload[mid as usize..][..100]);
@@ -240,11 +240,11 @@ async fn a_finished_pass_reads_as_the_indexed_source() {
 }
 
 /// **A read behind the frontier decodes from the last checkpoint at or
-/// before it** — inside a unit the pass has closed and inside the one it is
+/// before it** — inside a pallet the pass has closed and inside the one it is
 /// in — and leaves the frontier where it stood, so the pass then builds the
 /// same index. Its reads answer the payload's bytes, which a continued decode
-/// and a restarted one both do, across a closed unit's end and into the open
-/// unit, and every closed unit it leaves, or stops inside as the reads
+/// and a restarted one both do, across a closed pallet's end and into the open
+/// pallet, and every closed pallet it leaves, or stops inside as the reads
 /// complete, compares its check and passes.
 #[tokio::test]
 async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
@@ -262,16 +262,16 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
         .unwrap();
         let ahead = payload.len() * 2 / 3;
         pass.read_range(0, ahead).await.unwrap();
-        let open_unit = gzip_index_of(&pass).unit_ranges().last().unwrap().end;
-        let second = gzip_index_of(&pass).unit_ranges().nth(1).unwrap();
+        let open_pallet = gzip_index_of(&pass).pallet_ranges().last().unwrap().end;
+        let second = gzip_index_of(&pass).pallet_ranges().nth(1).unwrap();
         let across = second.end as usize - 50;
         for (from, len) in [
             (10, 5000),
             (5010, 3000),
-            (open_unit as usize + 7, 900),
+            (open_pallet as usize + 7, 900),
             (0, 64),
             (across, 100),
-            (open_unit as usize - 20, 40),
+            (open_pallet as usize - 20, 40),
             (second.start as usize + 3, 10),
         ] {
             let read = pass.read_range(from as u64, len).await.unwrap();
@@ -320,8 +320,8 @@ async fn a_read_from_behind_the_frontier_meeting_the_end_completes_the_index() {
 
 /// **An instrumented pass begins each decode behind its frontier holding
 /// none**, the decode it leaves dropped first (`Sizing::pass_bytes`): the
-/// first read behind begins one, a read moving to the second unit begins
-/// one, and one running on past that unit's end begins the next unit's,
+/// first read behind begins one, a read moving to the second pallet begins
+/// one, and one running on past that pallet's end begins the next pallet's,
 /// three begun and none holding another, the last a crossing. Counted as
 /// differences, the reading being the process's.
 #[cfg(feature = "introspect")]
@@ -340,7 +340,7 @@ async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_non
     )
     .unwrap();
     pass.read_range(0, payload.len() * 2 / 3).await.unwrap();
-    let second = gzip_index_of(&pass).unit_ranges().nth(1).unwrap();
+    let second = gzip_index_of(&pass).pallet_ranges().nth(1).unwrap();
     let before = behind_reading();
     for (from, len) in
         [(10, 5000), (second.start as usize + 3, 10), (second.end as usize - 50, 100)]
@@ -355,14 +355,14 @@ async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_non
     assert!(after.crossed > before.crossed, "{before:?} then {after:?}");
 }
 
-/// **A forward decode kept behind the frontier serves only while its unit is
-/// the open one**: a read inside the open unit keeps a forward decode, and
-/// once the frontier has closed that unit, the next read there, past where
-/// the kept decode stands, is served by a decode of the closed unit begun at
-/// its checkpoint, which compares the unit's CRC-32 as the reads complete. On
+/// **A forward decode kept behind the frontier serves only while its pallet is
+/// the open one**: a read inside the open pallet keeps a forward decode, and
+/// once the frontier has closed that pallet, the next read there, past where
+/// the kept decode stands, is served by a decode of the closed pallet begun at
+/// its checkpoint, which compares the pallet's CRC-32 as the reads complete. On
 /// both feeds.
 #[tokio::test]
-async fn a_kept_forward_decode_is_left_once_its_unit_closes() {
+async fn a_kept_forward_decode_is_left_once_its_pallet_closes() {
     let payload = gzip_test_payload();
     let (compressed, _) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
@@ -377,7 +377,7 @@ async fn a_kept_forward_decode_is_left_once_its_unit_closes() {
         .unwrap();
         let ahead = payload.len() * 2 / 3;
         pass.read_range(0, ahead).await.unwrap();
-        let open = gzip_index_of(&pass).unit_ranges().last().unwrap().end;
+        let open = gzip_index_of(&pass).pallet_ranges().last().unwrap().end;
         assert!(open + 300 <= ahead as u64, "{feed_name}: {open} against {ahead}");
 
         let read = pass.read_range(open + 7, 100).await.unwrap();
@@ -385,11 +385,11 @@ async fn a_kept_forward_decode_is_left_once_its_unit_closes() {
         assert_eq!(
             pass.lock().behind_is_closed(),
             Some(false),
-            "{feed_name}: inside the open unit"
+            "{feed_name}: inside the open pallet"
         );
 
         let mut frontier = ahead as u64;
-        while !gzip_index_of(&pass).unit_ranges().any(|unit| unit.start == open) {
+        while !gzip_index_of(&pass).pallet_ranges().any(|pallet| pallet.start == open) {
             frontier += pass.read_range(frontier, 4096).await.unwrap().len() as u64;
         }
 
@@ -448,11 +448,11 @@ impl ByteRangeSource for Stalling {
 
 /// **A read the kept decode continues is served from it, whatever was left
 /// marked by a run dropped while it fetched**: on the fetched feed, a read
-/// behind the frontier dropped at its first fetch keeps a closed unit's
-/// decode with nothing fed it; a read in the open unit, or the reads
+/// behind the frontier dropped at its first fetch keeps a closed pallet's
+/// decode with nothing fed it; a read in the open pallet, or the reads
 /// completing, dropped while that decode fetched to be drained, leaves it
 /// marked to be left; and a read the kept decode continues to answers the
-/// payload's bytes there, its unit's check passing as the reads complete.
+/// payload's bytes there, its pallet's check passing as the reads complete.
 #[tokio::test]
 async fn a_read_continuing_the_kept_decode_ignores_a_dropped_runs_leaving() {
     let payload = gzip_test_payload();
@@ -469,9 +469,9 @@ async fn a_read_continuing_the_kept_decode_ignores_a_dropped_runs_leaving() {
         )
         .unwrap();
         pass.read_range(0, payload.len() * 2 / 3).await.unwrap();
-        let units: Vec<_> = gzip_index_of(&pass).unit_ranges().collect();
-        assert!(units.len() >= 2, "{units:?}");
-        let (kept, open) = (units[1].clone(), units.last().unwrap().end);
+        let pallets: Vec<_> = gzip_index_of(&pass).pallet_ranges().collect();
+        assert!(pallets.len() >= 2, "{pallets:?}");
+        let (kept, open) = (pallets[1].clone(), pallets.last().unwrap().end);
 
         raw.drop_mid_fetch(pass.read_range(kept.start + 5, 10)).await;
         match dropped {
@@ -486,25 +486,25 @@ async fn a_read_continuing_the_kept_decode_ignores_a_dropped_runs_leaving() {
     }
 }
 
-/// A unit decode's refusal of a unit whose plaintext does not match the
+/// A pallet decode's refusal of a pallet whose plaintext does not match the
 /// CRC-32 its index recorded.
-fn is_unit_check(error: &Error) -> bool {
+fn is_pallet_check(error: &Error) -> bool {
     matches!(
         error.codec_cause::<pgdt_gzip_seek::Error>(),
-        Some(pgdt_gzip_seek::Error::UnitCheck { .. })
+        Some(pgdt_gzip_seek::Error::PalletCheck { .. })
     )
 }
 
-/// **A read behind the frontier inside a closed unit is checked against the
-/// CRC-32 that unit recorded**, whatever provider its window was read through:
-/// over a resumed index whose provider hands out a damaged window for a unit
-/// the earlier pass closed, a read leaving that unit is refused, one stopped
-/// inside it is refused as the reads complete — once, the unit being left —
+/// **A read behind the frontier inside a closed pallet is checked against the
+/// CRC-32 that pallet recorded**, whatever provider its window was read through:
+/// over a resumed index whose provider hands out a damaged window for a pallet
+/// the earlier pass closed, a read leaving that pallet is refused, one stopped
+/// inside it is refused as the reads complete — once, the pallet being left —
 /// and so is the read whose decode leaves it for another; while a read of an
-/// undamaged closed unit, and one inside the open unit, the frontier's own,
+/// undamaged closed pallet, and one inside the open pallet, the frontier's own,
 /// answer the payload's bytes. On both feeds.
 #[tokio::test]
-async fn a_read_behind_the_frontier_is_checked_against_its_units_crc() {
+async fn a_read_behind_the_frontier_is_checked_against_its_pallets_crc() {
     let payload = gzip_test_payload();
     let (compressed, _) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
@@ -518,16 +518,16 @@ async fn a_read_behind_the_frontier_is_checked_against_its_units_crc() {
     .unwrap();
     interrupted.read_range(0, payload.len() - 1000).await.unwrap();
     let saved = gzip_index_of(&interrupted);
-    let units: Vec<_> = saved.unit_ranges().collect();
-    assert!(units.len() >= 3, "{units:?}");
+    let pallets: Vec<_> = saved.pallet_ranges().collect();
+    assert!(pallets.len() >= 3, "{pallets:?}");
     let damaged = 1;
     let mut windows = windows_of(&saved);
-    assert!(!windows[damaged].is_empty(), "the damaged unit begins inside the member");
+    assert!(!windows[damaged].is_empty(), "the damaged pallet begins inside the member");
     windows[damaged].iter_mut().for_each(|byte| *byte ^= 0x55);
     let held = Arc::new(crate::source::compressed::window::HeldWindows(windows));
     let saved = saved.with_windows(held);
-    let unit = units[damaged].clone();
-    let open = units.last().unwrap().end as usize;
+    let pallet = pallets[damaged].clone();
+    let open = pallets.last().unwrap().end as usize;
     for feed_name in FEEDS {
         let resumed = || {
             GzipFirstPass::resumed(
@@ -541,24 +541,24 @@ async fn a_read_behind_the_frontier_is_checked_against_its_units_crc() {
         };
 
         let pass = resumed();
-        let error = pass.read_range(unit.start + 5, (unit.end - unit.start) as usize).await;
-        assert!(is_unit_check(&error.unwrap_err()), "{feed_name}: leaving the unit");
-        for (from, len) in [(10, 3000), (units[2].start as usize + 9, 500), (open + 11, 700)] {
+        let error = pass.read_range(pallet.start + 5, (pallet.end - pallet.start) as usize).await;
+        assert!(is_pallet_check(&error.unwrap_err()), "{feed_name}: leaving the pallet");
+        for (from, len) in [(10, 3000), (pallets[2].start as usize + 9, 500), (open + 11, 700)] {
             let read = pass.read_range(from as u64, len).await.unwrap();
             assert_eq!(&read[..], &payload[from..from + len], "{feed_name}: {from}+{len}");
         }
         pass.complete_reads().await.unwrap();
 
         let pass = resumed();
-        pass.read_range(unit.start + 5, 10).await.unwrap();
+        pass.read_range(pallet.start + 5, 10).await.unwrap();
         let error = pass.complete_reads().await.unwrap_err();
-        assert!(is_unit_check(&error), "{feed_name}: as the reads complete: {error}");
+        assert!(is_pallet_check(&error), "{feed_name}: as the reads complete: {error}");
         pass.complete_reads().await.unwrap();
 
         let pass = resumed();
-        pass.read_range(unit.start + 5, 10).await.unwrap();
+        pass.read_range(pallet.start + 5, 10).await.unwrap();
         let error = pass.read_range(0, 10).await.unwrap_err();
-        assert!(is_unit_check(&error), "{feed_name}: leaving it for another: {error}");
+        assert!(is_pallet_check(&error), "{feed_name}: leaving it for another: {error}");
         let read = pass.read_range(0, 10).await.unwrap();
         assert_eq!(&read[..], &payload[..10], "{feed_name}");
         let rest = scanned(&pass, open as u64, 4096).await;
@@ -588,7 +588,7 @@ async fn a_resumed_pass_builds_the_uninterrupted_index() {
         .unwrap();
         interrupted.read_range(0, stop).await.unwrap();
         let saved = gzip_index_of(&interrupted);
-        let last = saved.unit_ranges().last().map_or(0, |unit| unit.end);
+        let last = saved.pallet_ranges().last().map_or(0, |pallet| pallet.end);
         for feed_name in FEEDS {
             for from in [last.saturating_sub(50), last + 3] {
                 let resumed = GzipFirstPass::resumed(

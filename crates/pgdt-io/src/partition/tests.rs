@@ -88,7 +88,7 @@ fn a_source_that_declines_to_be_split_is_not() {
 }
 
 /// **Every partition the leader hands a worker covers at most
-/// [`BOUNDARIED_PARTITION_UNITS`] of a boundaried source's units**, whatever
+/// [`BOUNDARIED_PARTITION_PALLETS`] of a boundaried source's pallets**, whatever
 /// the charge says and whatever the worker count is — which is what makes
 /// the cut width a number somebody chose rather than a consequence of the
 /// memory charge.
@@ -97,7 +97,7 @@ fn a_source_that_declines_to_be_split_is_not() {
 /// memory charge and `run_region`'s cut size
 /// (`docs/design/decisions.md`, "D8").
 ///
-/// It walks the window loop rather than one window, a *mid-unit* start
+/// It walks the window loop rather than one window, a *mid-pallet* start
 /// being the case a single aligned window would never show. The advice is a
 /// parcel-path `.xz` source's: a boundary at every 4 KiB block start
 /// inside the range, and a charge of a block, a chunk and the decoder;
@@ -105,18 +105,20 @@ fn a_source_that_declines_to_be_split_is_not() {
 /// assert.
 #[test]
 fn a_boundaried_partition_spans_at_most_the_cut_width() {
-    const UNIT: u64 = 4096;
-    // Enough units that a window of `workers × BOUNDARIED_PARTITION_UNITS`
+    const PALLET: u64 = 4096;
+    // Enough pallets that a window of `workers × BOUNDARIED_PARTITION_PALLETS`
     // is satisfied out of the boundary list rather than running off the end
     // of the range, which is what makes the bound below bind.
-    let units = 8 * BOUNDARIED_PARTITION_UNITS as u64 + 4;
-    let size = units * UNIT;
-    let advice =
-        Partitioning::at((1..units).map(|i| i * UNIT).collect(), UNIT + (1 << 20) + (9 << 20));
-    // The charge is orders of magnitude above the 4 KiB unit here, so a
+    let pallets = 8 * BOUNDARIED_PARTITION_PALLETS as u64 + 4;
+    let size = pallets * PALLET;
+    let advice = Partitioning::at(
+        (1..pallets).map(|i| i * PALLET).collect(),
+        PALLET + (1 << 20) + (9 << 20),
+    );
+    // The charge is orders of magnitude above the 4 KiB pallet here, so a
     // window sized by it would swallow the whole range.
     assert!(advice.partition_bytes() > size, "the charge is not the cut size");
-    let covering = |piece: &Range<u64>| piece.start / UNIT..piece.end.div_ceil(UNIT);
+    let covering = |piece: &Range<u64>| piece.start / PALLET..piece.end.div_ceil(PALLET);
 
     for workers in [2usize, 3, 4, 8] {
         for start in [0u64, 1, 4095, 4096, 5000, 8192, 12287] {
@@ -132,9 +134,9 @@ fn a_boundaried_partition_spans_at_most_the_cut_width() {
             for piece in ranges {
                 let covering = covering(&piece);
                 assert!(
-                    covering.end - covering.start <= BOUNDARIED_PARTITION_UNITS as u64,
-                    "{piece:?} spans {} units at {workers} workers from {start}, \
-                         against a cut width of {BOUNDARIED_PARTITION_UNITS}",
+                    covering.end - covering.start <= BOUNDARIED_PARTITION_PALLETS as u64,
+                    "{piece:?} spans {} pallets at {workers} workers from {start}, \
+                         against a cut width of {BOUNDARIED_PARTITION_PALLETS}",
                     covering.end - covering.start
                 );
             }

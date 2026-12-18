@@ -50,7 +50,7 @@ pub(crate) const POOL_DEPTH: usize = 4;
 ///
 /// **A pool whose readers each hold one buffer while they read is that many
 /// deep**, [`POOL_DEPTH`] its floor ([`Seats::depth`]): a compressed source's
-/// parcel pool, one retained unit a reader, and a plain source's chunk pool,
+/// parcel pool, one retained pallet a reader, and a plain source's chunk pool,
 /// one chunk a reader scanning it, where a pool held at [`POOL_DEPTH`] would
 /// keep the readers past it waiting on a slot the budget paid for
 /// (`docs/design/decisions.md`, "D4", "D162").
@@ -172,8 +172,8 @@ pub(crate) struct BufferPool {
     /// ([`BufferPool::slots`]) and the memory the number a caller states.
     ///
     /// **It bounds the free list at or below its own slot size, and not above
-    /// it.** [`BufferPool::slots`] clamps to at least one, so a unit larger
-    /// than the budget still gets a slot at that unit's size; what keeps that
+    /// it.** [`BufferPool::slots`] clamps to at least one, so a pallet larger
+    /// than the budget still gets a slot at that pallet's size; what keeps that
     /// floor from making the budget a fiction is that a decoded xz block is
     /// refused *before* a slot is asked for ([`ParcelCache::affordable`](crate::source::compressed::parcels::ParcelCache::affordable)).
     ///
@@ -187,7 +187,7 @@ pub(crate) struct BufferPool {
     /// and a plain source's chunk pool (`LocalFileSource::hint_parallelism`).
     depth: AtomicUsize,
     /// How many of [`BufferPool::slots`] are held by a holder outside the free
-    /// list — `0` for every pool but [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s, whose retained units
+    /// list — `0` for every pool but [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s, whose retained pallets
     /// own slots of this pool's own unit ([`BufferPool::reserve`]).
     reserved: AtomicUsize,
     /// The read length a caller announced through
@@ -460,7 +460,7 @@ impl BufferPool {
     ///
     /// **It bounds the two lists and not a buffer a caller is still holding.**
     /// A [`PooledBuffer`] taken by [`BufferPool::obtain`] is on neither list
-    /// until it is released, and a [`ParcelCache`](crate::source::compressed::parcels::ParcelCache) unit evicted while a
+    /// until it is released, and a [`ParcelCache`](crate::source::compressed::parcels::ParcelCache) pallet evicted while a
     /// [`Bytes`](bytes::Bytes) still views it is on neither list at all — so what this
     /// answers is the pool's own retention, the quantity
     /// [`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion) divides (`docs/design/decisions.md`, "D4").
@@ -494,7 +494,7 @@ impl BufferPool {
 
     /// State how many slots a holder outside the free list is accounting for.
     ///
-    /// The only one is [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s retained list, whose units hold
+    /// The only one is [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s retained list, whose pallets hold
     /// [`PooledBuffer`]s of this pool's own slot size.
     ///
     /// `Relaxed` for the same reason [`BufferPool::hinted`] is: nothing is
@@ -573,7 +573,7 @@ impl PooledBuffer {
     }
 
     /// A write begins on the calling thread, where the buffer was taken on
-    /// another: a fetched unit's decode, handed to the blocking pool.
+    /// another: a fetched pallet's decode, handed to the blocking pool.
     #[cfg(feature = "introspect")]
     pub(super) fn begins(&mut self) {
         self.writing = Some(pgdt_core::internal::writing());

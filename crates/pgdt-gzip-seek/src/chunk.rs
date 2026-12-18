@@ -3,7 +3,7 @@
 //! block boundary or member start at or past where the speculation stopped.
 //!
 //! **This is the plaintext a taken chunk hands out**
-//! (`docs/design/decisions.md`, "D117"): the decode a unit is resumed with
+//! (`docs/design/decisions.md`, "D117"): the decode a pallet is resumed with
 //! (D112), begun from a window the pass supplies rather than one an index
 //! recorded, and run on whatever thread the caller has. It records the events
 //! an index is made of — each static block's start among them, where a

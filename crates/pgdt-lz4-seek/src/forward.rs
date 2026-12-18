@@ -6,14 +6,14 @@
 //! A checkpoint is placed at the file's start and at **the first place a decode
 //! can begin at or after each multiple of the spacing** in plaintext: a data
 //! block's header, or a frame's start — where the skippable frames before it
-//! begin, so no unit but the last ends holding one — so the same file and
+//! begin, so no pallet but the last ends holding one — so the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
 //! "D284"), but for a checkpoint its caller withdraws, which stays a
 //! [`ParcelStart`] and after which the next place needing no window is taken
 //! though short of the next multiple ([`Forward::withdraw`]). Frames shorter
-//! than the spacing coalesce into one unit, as BGZF members do. An end mark is
-//! no place a decode begins, a unit opening there holding nothing.
+//! than the spacing coalesce into one pallet, as BGZF members do. An end mark is
+//! no place a decode begins, a pallet opening there holding nothing.
 //!
 //! # What a step hands out
 //!
@@ -30,7 +30,7 @@ use crate::engine::{Engine, Event};
 use crate::error::{Error, Result};
 use crate::frame::Descriptor;
 use crate::index::{Checkpoint, End, Index, ParcelStart, Size, Start};
-use crate::unit::Progress;
+use crate::pallet::Progress;
 
 /// What a step of the forward pass did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub struct Forward {
     owed: bool,
     checkpoints: Vec<Checkpoint>,
     /// The checkpoints withdrawn, each a parcel start; those past the last
-    /// checkpoint are in its unit, which the index leaves out until it closes.
+    /// checkpoint are in its pallet, which the index leaves out until it closes.
     parcel_starts: Vec<ParcelStart>,
     window: Vec<u8>,
     /// Whether the pass has read inside a frame, which a file must hold one
@@ -98,7 +98,7 @@ impl Forward {
     /// uninterrupted pass builds.
     ///
     /// A pass resumed inside a frame cannot compare that frame's content
-    /// checksum, which covers plaintext an earlier pass decoded; each unit's
+    /// checksum, which covers plaintext an earlier pass decoded; each pallet's
     /// CRC-32 is recorded as before.
     ///
     /// # Errors
@@ -159,7 +159,7 @@ impl Forward {
     }
 
     /// **Take back the checkpoint the last step placed**, its caller keeping no
-    /// window of it: it stays a [`ParcelStart`], the unit before it running on
+    /// window of it: it stays a [`ParcelStart`], the pallet before it running on
     /// past it, and the next is owed at the next multiple of the spacing, as
     /// though this one had been kept, or at the first place before it that
     /// carries no window. So a caller deciding by the checkpoints and their
@@ -183,7 +183,7 @@ impl Forward {
         self.owed = true;
     }
 
-    /// The index as far as the pass has got: its last checkpoint's unit open,
+    /// The index as far as the pass has got: its last checkpoint's pallet open,
     /// with no CRC-32 and no parcel start, so that [`Forward::resume`] over it
     /// begins there.
     pub fn index(&self) -> Index {

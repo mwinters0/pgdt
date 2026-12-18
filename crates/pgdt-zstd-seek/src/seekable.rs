@@ -16,15 +16,15 @@
 //! bytes, [`SeekTable::head`]'s, which a decode's charge needs: the windows
 //! the frames declare (`docs/design/decisions.md`, "D287", "D290").
 //!
-//! **Frames coalesce into units** at the caller's spacing, a unit beginning
+//! **Frames coalesce into pallets** at the caller's spacing, a pallet beginning
 //! at the first frame's start at or after each multiple of it — at the
 //! skippable frames before that frame, as a pass's does. No window widens
-//! that spacing, as it does a pass's ([`spacing`](crate::spacing)): a unit begins at
+//! that spacing, as it does a pass's ([`spacing`](crate::spacing)): a pallet begins at
 //! a frame and stores no history (`docs/design/decisions.md`, "D290"). A pass
 //! begins one at the first block boundary instead, so the two place the same
 //! checkpoints only where each multiple falls on a frame's start, or inside a
-//! frame's last block, and no window widens the pass's; and a frame is a unit's least, so one wider than
-//! the spacing is a unit wider than it. A unit's window is its entries as the
+//! frame's last block, and no window widens the pass's; and a frame is a pallet's least, so one wider than
+//! the spacing is a pallet wider than it. A pallet's window is its entries as the
 //! table holds them, read back from [`SeekTable::window`], and a decode holds
 //! each frame to its entry: a table a decode contradicts is refused, never
 //! re-walked.
@@ -121,7 +121,7 @@ impl Footer {
 }
 
 /// A seekable file's table, read: where each entry's frame begins, and the
-/// entries as the table holds them, which a unit's window is.
+/// entries as the table holds them, which a pallet's window is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeekTable {
     footer: Footer,
@@ -182,7 +182,7 @@ impl SeekTable {
         Some(at..at + HEADER_MAX as u64)
     }
 
-    /// The file's index: its frames coalesced into units, `heads` the bytes
+    /// The file's index: its frames coalesced into pallets, `heads` the bytes
     /// [`SeekTable::head`] names for each entry, in order, from which each
     /// frame's window is read. Its spacing is `base`, whatever the windows:
     /// they enter only the charge ([`Index::largest_window`]).
@@ -255,7 +255,7 @@ impl SeekTable {
         Ok(Index::built(base, checkpoints, Vec::new(), count, largest, Some(end)))
     }
 
-    /// The window a decode of the unit `checkpoint` begins needs: its
+    /// The window a decode of the pallet `checkpoint` begins needs: its
     /// entries, as the table holds them. `None` for a checkpoint of another
     /// kind, or one at no entry's start, stating more entries than follow or
     /// other checksums than the table's.

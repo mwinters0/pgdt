@@ -1,4 +1,4 @@
-# P55.1 — The index holds a unit's parcels: notes
+# P55.1 — The index holds a pallet's parcels: notes
 
 What the next slices inherit. The decision is [`../design/decisions.md`](../design/decisions.md), "D320"; the cache's
 format is 133.
@@ -7,30 +7,30 @@ format is 133.
 
 - **A parcel start is each leaf crate's `ParcelStart`**: a plaintext offset, a compressed one (gzip's a bit) and the
   CRC-32 of the parcel it begins, gzip's as a `Check`. `Index::parcel_starts()` lists them in file order,
-  `UnitTask::parcel_starts()` a unit's own, and `Index::from_parts` takes them after the checkpoints. A checkpoint's own
-  CRC-32 is its unit's first parcel's.
-- **`UnitTask` is no longer `Copy`**: it carries the index's parcel starts as a shared slice, a clone a count, and
-  `UnitRead::task` answers a reference.
+  `PalletTask::parcel_starts()` a pallet's own, and `Index::from_parts` takes them after the checkpoints. A checkpoint's own
+  CRC-32 is its pallet's first parcel's.
+- **`PalletTask` is no longer `Copy`**: it carries the index's parcel starts as a shared slice, a clone a count, and
+  `PalletRead::task` answers a reference.
 - **`Forward::withdraw` keeps the place as a parcel start** in every pass, gzip's parallel one included (`Placement`),
-  and folds no CRC-32 back into the unit before: each pass already cut its check at every place it placed, kept or not,
+  and folds no CRC-32 back into the pallet before: each pass already cut its check at every place it placed, kept or not,
   so a parcel's check is the run since the last place. lz4's and zstd's engines have no `uncut`.
-- **An unfinished index holds no parcel start of its open unit**, and its last checkpoint no CRC-32, so
+- **An unfinished index holds no parcel start of its open pallet**, and its last checkpoint no CRC-32, so
   `Forward::index` after a withdrawal is the index before it, and a resume over it places those parcel starts again.
 - **gzip's resume combines its member's prefix over parcels**, a parcel start's check among them
   (`Index::member_prefix`), so a pass resumed inside a member with parcel starts before it still compares the member's
   trailer.
 - **The persisted parts carry the parcel starts**, each with its CRC-32, after the checkpoints; a tail (`IndexTail::of`)
   holds the parcel starts past its first checkpoint, and `IndexTail::shared` counts a checkpoint alike only with the
-  parcel starts of the unit it begins.
-- **`CompressionIndex::parcel_count`** is units plus parcel starts; `CompressionShape` carries `units` and `parcels`,
-  `info --json` both, and `info --detail`'s line names the parcels only where they differ from the units.
+  parcel starts of the pallet it begins.
+- **`CompressionIndex::parcel_count`** is pallets plus parcel starts; `CompressionShape` carries `pallets` and `parcels`,
+  `info --json` both, and `info --detail`'s line names the parcels only where they differ from the pallets.
 
-## How a unit's decode meets a parcel start
+## How a pallet's decode meets a parcel start
 
 - **lz4 and zstd hold a parcel start to where it is**: each place a decode could begin reports its compressed offset,
   and the parcel start must be met there at its plaintext, or the decode is refused as disagreeing with its index.
 - **gzip holds a parcel start to its plaintext and CRC-32 alone**, the output cut at each one's plaintext, as an end
-  before a static deflate block's symbol is (D118): a unit decode sets no mark, so it never stops at a symbol, and its
+  before a static deflate block's symbol is (D118): a pallet decode sets no mark, so it never stops at a symbol, and its
   compressed position there says nothing. 55.3's decode, stopping at a parcel's end, goes on with the same inflater and
   needs nothing of the parcel start's bit; the first to read one is 55.5, sizing a parcel's compressed extent by it.
 
@@ -38,4 +38,4 @@ format is 133.
 
 - **Only a binding share makes a parcel start**, and the default leaves no place out of the fixtures (D319):
   `a_cache_keeps_the_checkpoint_budget_it_was_begun_under` is the one end-to-end case, at `none`, where every place of
-  each codec's file is a parcel start and `info` says one unit of three parcels.
+  each codec's file is a parcel start and `info` says one pallet of three parcels.

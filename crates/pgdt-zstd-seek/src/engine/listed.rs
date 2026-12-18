@@ -1,10 +1,10 @@
 //! A decode held to a seek table's entries, each frame to its own: where it
 //! begins, its compressed and plaintext lengths, and its checksum where the
-//! table carries one — a unit read from a seek table's (`docs/design/decisions.md`,
+//! table carries one — a pallet read from a seek table's (`docs/design/decisions.md`,
 //! "D290"), and a forward pass told its file's table ("D292").
 //!
 //! A skippable frame past the entries is the seek table itself, which the
-//! file's last unit and a pass read through; a zstd frame there is one the
+//! file's last pallet and a pass read through; a zstd frame there is one the
 //! table does not list. **A pass is not resting on the table**, so where it
 //! finds an entry's place or lengths contradicted it sets the table aside
 //! rather than failing ([`Listed::sets_aside`]); a frame failing its listed
@@ -17,7 +17,7 @@ use twox_hash::XxHash64;
 use crate::entries::{self, Entry};
 use crate::error::{Error, Result};
 
-/// The entries a unit's frames are held to, and how far the decode has got.
+/// The entries a pallet's frames are held to, and how far the decode has got.
 pub(super) struct Listed {
     entries: Vec<Entry>,
     /// The entry the next frame is held to.

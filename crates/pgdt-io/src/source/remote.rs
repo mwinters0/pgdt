@@ -483,7 +483,7 @@ impl ByteRangeSource for RemoteSource {
 /// [`open_local`](super::origin::open_local)'s sibling, acting on the same
 /// [`Verdict`] over the probe's magic bytes and `known`.
 ///
-/// **A remote compressed file is decoded as a local one is**, unit by unit,
+/// **A remote compressed file is decoded as a local one is**, pallet by pallet,
 /// but through [`FetchedCompressedSource`] over the plain source rather than
 /// through [`CompressedFileSource`](crate::CompressedFileSource), which pulls
 /// from a file (`docs/design/decisions.md`, "D14" and "D18") — a gzip, lz4

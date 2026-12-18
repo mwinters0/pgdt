@@ -1,12 +1,12 @@
 //! How many decodes a compressed first pass began behind its frontier, how
 //! many of those it began while still holding the decode it left, and how
-//! many unit ends a decode behind the frontier crossed.
+//! many pallet ends a decode behind the frontier crossed.
 //!
 //! The second answers whether a run ever built a third decode a pass's
 //! charge leaves out: a pass is charged its frontier and one decode behind
 //! it, and drops the one it leaves before beginning the next (`pgdt-io`'s
 //! `Sizing::pass_bytes`), so it is zero. The third answers whether a run
-//! read between units behind its frontier, which the first cannot, counting
+//! read between pallets behind its frontier, which the first cannot, counting
 //! too whatever a scan's restart or a read landing elsewhere begins. Each
 //! codec's tests, and a resident reading of decodes behind the frontier,
 //! fail where the second is not zero, or where too few ends are crossed
@@ -18,9 +18,9 @@
 //!
 //! **Two hooks**: one called where a codec's pass begins a decode behind its
 //! frontier, before anything of the decode is built, so one that then fails
-//! is counted; one where a closed unit's decode reaches its unit's end inside
-//! a read and the read goes on into the next unit, before that unit's decode
-//! is begun. A closed unit decoded to its end only to compare its check, the
+//! is counted; one where a closed pallet's decode reaches its pallet's end inside
+//! a read and the read goes on into the next pallet, before that pallet's decode
+//! is begun. A closed pallet decoded to its end only to compare its check, the
 //! read having landed elsewhere, is no crossing. **The counts are the
 //! process's**, every pass and codec summed: a run reads one file. Nothing
 //! without the instrument: each hook compiles to nothing, and the reading is
@@ -37,8 +37,8 @@ pub fn behind_begun(holding: bool) {
     let _ = holding;
 }
 
-/// A read behind a first pass's frontier ran its closed unit's decode to the
-/// unit's end and goes on into the next unit. Nothing without the instrument.
+/// A read behind a first pass's frontier ran its closed pallet's decode to the
+/// pallet's end and goes on into the next pallet. Nothing without the instrument.
 #[inline]
 pub fn behind_crossed() {
     #[cfg(feature = "introspect")]
@@ -60,8 +60,8 @@ mod enabled {
         /// Of those, how many were begun with the decode they replace still
         /// held: each a moment three decodes were alive.
         pub holding: u64,
-        /// How many unit ends a read behind a frontier crossed, from a closed
-        /// unit into the next.
+        /// How many pallet ends a read behind a frontier crossed, from a closed
+        /// pallet into the next.
         pub crossed: u64,
     }
 

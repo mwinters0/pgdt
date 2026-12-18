@@ -175,7 +175,7 @@ class CacheWritten(unittest.TestCase):
 
     def test_a_cache_s_places_are_read_off_its_index(self):
         def doc(spend):
-            return json.dumps({"compression": {"blocks": 5}, "compression_index": {"Zstd": {"spend": spend}}})
+            return json.dumps({"compression": {"pallets": 5}, "compression_index": {"Zstd": {"spend": spend}}})
 
         got = cw.parse_info(doc({"budget": 1500, "stored": 900, "passed_over": 2}))
         self.assertEqual(got, cw.Placed(budget=1500, units=5, stored=900, passed_over=2))

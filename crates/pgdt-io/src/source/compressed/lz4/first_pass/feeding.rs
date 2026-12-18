@@ -8,12 +8,12 @@ use super::super::super::{INPUT_CHUNK, short_read};
 use super::super::lz4_error;
 
 /// What filling a read left its decode at: the pass's `Served`, and the end of
-/// a closed unit, past which the read goes on in the next unit's decode.
+/// a closed pallet, past which the read goes on in the next pallet's decode.
 pub(super) enum Filled {
     Full,
     Needs(u64),
     Ended,
-    UnitEnded,
+    PalletEnded,
 }
 
 /// One step of a decode, as [`Feeding::fill`] drives either kind.
@@ -34,8 +34,8 @@ pub(super) trait Decode {
     /// Where the compressed bytes this decode may be fed end.
     fn input_end(&self, stored_size: u64) -> u64;
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step>;
-    /// Whether it is a closed unit decoded to its end and compared.
-    fn unit_ended(&self) -> bool;
+    /// Whether it is a closed pallet decoded to its end and compared.
+    fn pallet_ended(&self) -> bool;
 }
 
 impl Decode for pgdt_lz4_seek::Forward {
@@ -58,7 +58,7 @@ impl Decode for pgdt_lz4_seek::Forward {
         Ok(Step { produced: step.progress.produced, checkpoint, moved })
     }
 
-    fn unit_ended(&self) -> bool {
+    fn pallet_ended(&self) -> bool {
         false
     }
 }
@@ -110,8 +110,8 @@ impl<D> Feeding<D> {
 impl<D: Decode> Feeding<D> {
     /// Decode on into `out[filled..]`, skipping the plaintext before
     /// `offset` through `scratch`, `placed` told of each checkpoint a forward
-    /// pass places and its compressed offset, and failing the read where it fails; a closed unit's
-    /// decode stops at the unit's end, compared.
+    /// pass places and its compressed offset, and failing the read where it fails; a closed pallet's
+    /// decode stops at the pallet's end, compared.
     ///
     /// **A decode is fed nothing only where its bytes are all taken**: an lz4
     /// decode gathers a piece arriving short across calls, so a step given
@@ -132,8 +132,8 @@ impl<D: Decode> Feeding<D> {
             if !skipping && *filled == out.len() {
                 return Ok(Filled::Full);
             }
-            if self.decode.unit_ended() {
-                return Ok(Filled::UnitEnded);
+            if self.decode.pallet_ended() {
+                return Ok(Filled::PalletEnded);
             }
             let at = self.decode.compressed_position();
             let limit = self.decode.input_end(stored_size);
@@ -165,8 +165,8 @@ impl<D: Decode> Feeding<D> {
                 placed(&mut self.decode, at)?;
             }
             if !step.moved {
-                if self.decode.unit_ended() {
-                    return Ok(Filled::UnitEnded);
+                if self.decode.pallet_ended() {
+                    return Ok(Filled::PalletEnded);
                 }
                 if reaches_end {
                     return Ok(Filled::Ended);

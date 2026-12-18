@@ -15,7 +15,7 @@ who resolved no arrangement, so silence means concurrency.
 A local plain file recommends a ceiling at `available_parallelism`, which a mapping pass probes from one (D201) and a
 query's replay, planned before it reads, takes at one (`ArrangementRequest::planned`): a run's pieces gain on solid
 state and lose on the HDD, where one reader is device-bound: no count suits all (D10), and a replay's sub-streams are
-held flat by `KD57` (D25). A local compressed one recommends it as a count capped at its units, a gzip first pass at its
+held flat by `KD57` (D25). A local compressed one recommends it as a count capped at its pallets, a gzip first pass at its
 chunks (`RT7`) and its affinity's physical cores (`RT27`); a fetched one, one: more connects to a third party unasked.
 Rejected: a plain count of one, a run read serially unasked (`KD9`); a plain count of the quota, a replay's too; a
 compressed ceiling, `.xz` dipping at two; a fetched first pass's cores, its tasks fetching no more; a first pass's
@@ -196,8 +196,8 @@ its span whole, admitting a line past the room, or the chunk alone, parking past
 
 ### D4 A budget is solved against a source's cost, never divided by it
 `WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`): the parcel pool's retention list is
-flat below `POOL_DEPTH` and a unit per reader above, which no scalar expresses. `BufferPool` is bounded in bytes,
-floored at one slot; a unit the budget cannot hold is refused, never shrunk (`ParcelCache::affordable`). A pool each of
+flat below `POOL_DEPTH` and a pallet per reader above, which no scalar expresses. `BufferPool` is bounded in bytes,
+floored at one slot; a pallet the budget cannot hold is refused, never shrunk (`ParcelCache::affordable`). A pool each of
 whose readers holds one buffer while it reads seats them (`Seats::depth`): a parcel pool and a plain source's chunk
 pool are `POOL_DEPTH` or the readers still reading deep, a compressed source's chunk pool `POOL_DEPTH`, its readers
 seated by the parcel pool. Rejected: a plain chunk pool held at `POOL_DEPTH`, its readers past four waiting on slots
@@ -246,11 +246,11 @@ The same file is worth cutting for extraction and not for discovery, so the call
 extent, which it never cuts, the scheduler's only refusal is a memory floor against the file's remainder, erring serial
 (`KD22`). Rejected: `Anywhere` as "stay serial".
 
-### D8 The cut is one unit wide, sized apart from the charge
-`BOUNDARIED_PARTITION_UNITS = 1`, and every source's cut (`window_end`) is sized apart from its charge
+### D8 The cut is one pallet wide, sized apart from the charge
+`BOUNDARIED_PARTITION_PALLETS = 1`, and every source's cut (`window_end`) is sized apart from its charge
 (`partition_bytes`), so a change to one cannot move the other: a plain file's piece is `PLAIN_PARTITION_CHUNKS` chunks,
 capping a tail read's re-read, and its reader is billed the one chunk it holds (`Partitioning::anywhere`). A wider cut
-amortised only a tail read's second decode of its successor's block, which a miss on a block in flight no longer costs
+amortised only a tail read's second decode of its successor's pallet, which a miss on a pallet in flight no longer costs
 (`ParcelCache::claim`), and it costs granularity. Rejected: a wider cut; deriving the width from the charge; a plain
 piece billed whole, which stopped its readers at the default budget over a bill nothing held. Evidence:
 `partition/tests.rs`, `parallel-scan-throughput`.

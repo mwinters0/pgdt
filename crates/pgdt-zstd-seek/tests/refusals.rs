@@ -1,4 +1,4 @@
-//! What a pass and a unit decode refuse, each by the error that names it,
+//! What a pass and a pallet decode refuse, each by the error that names it,
 //! and the boundaries a checkpoint is never placed at: where a resume's
 //! restated RLE table would outgrow its block, or nothing settles the table.
 
@@ -10,7 +10,7 @@ use pgdt_zstd_seek::{
     Checkpoint, Descriptor, Entropy, Error, Forward, Index, Resume, Start, Table, WINDOW_MAX,
 };
 use support::{
-    Pass, check_resumes, check_units, pass, reference, run, run_keeping, sized, streamed, text,
+    Pass, check_pallets, check_resumes, pass, reference, run, run_keeping, sized, streamed, text,
 };
 
 /// A frame header naming dictionary `id` in four bytes, its window 1 KiB.
@@ -103,11 +103,11 @@ fn a_frame_wider_than_the_passs_ceiling_is_refused_at_its_header() {
     }
 }
 
-/// **A unit decode refuses a frame declaring a window wider than its index's
+/// **A pallet decode refuses a frame declaring a window wider than its index's
 /// largest as the index's contradiction**, at that frame's header, the frame
 /// before it decoded: the largest is the window the decode is charged
 /// (`docs/design/decisions.md`, "D287"). The index stating the wide window
-/// reads the unit.
+/// reads the pallet.
 #[test]
 fn a_frame_wider_than_its_indexs_largest_is_refused_at_its_header() {
     let plaintext = text(300_000, 8);
@@ -119,7 +119,7 @@ fn a_frame_wider_than_its_indexs_largest_is_refused_at_its_header() {
     assert!(wide > narrow, "a long frame declares the wider window");
     let whole = pass(&file, 1 << 30, file.len(), 4096).unwrap();
     let index = &whole.index;
-    assert_eq!((index.unit_count(), index.largest_window()), (1, Some(wide)));
+    assert_eq!((index.pallet_count(), index.largest_window()), (1, Some(wide)));
     let stating = |largest| {
         let (spacing, checkpoints) = (index.spacing(), index.checkpoints().to_vec());
         pgdt_zstd_seek::Index::from_parts(
@@ -133,7 +133,7 @@ fn a_frame_wider_than_its_indexs_largest_is_refused_at_its_header() {
         .unwrap()
     };
     let decode = |index: pgdt_zstd_seek::Index, piece: usize| {
-        let mut read = index.unit(0).unwrap().begin(&[]).unwrap();
+        let mut read = index.pallet(0).unwrap().begin(&[]).unwrap();
         let (mut decoded, mut out) = (Vec::new(), vec![0u8; piece]);
         while !read.is_finished() {
             let at = read.compressed_position() as usize;
@@ -199,29 +199,29 @@ fn a_frame_s_own_checks_are_compared() {
     assert_eq!(refused, ours);
 }
 
-/// A unit whose stored bytes changed after its pass fails its CRC-32: a
+/// A pallet whose stored bytes changed after its pass fails its CRC-32: a
 /// stored block decodes to whatever it holds, so only the index's check sees
 /// it.
 #[test]
-fn a_unit_changed_since_its_pass_fails_its_check() {
+fn a_pallet_changed_since_its_pass_fails_its_check() {
     let plaintext: Vec<u8> = support::noise(400_000, 5);
     let file = streamed(&plaintext, 3, false, false);
     let whole = pass(&file, 100_000, file.len(), 1 << 20).unwrap();
-    let task = whole.index.unit(2).unwrap();
+    let task = whole.index.pallet(2).unwrap();
     let range = task.compressed_range();
     let mut changed = file[range.start as usize..range.end as usize].to_vec();
     changed[200] ^= 0x40;
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     let refused = task.decode(&whole.windows[2], &changed, &mut out).err();
     assert!(
-        matches!(refused, Some(Error::UnitCheck { plaintext, .. }) if plaintext == task.plaintext_range().start)
+        matches!(refused, Some(Error::PalletCheck { plaintext, .. }) if plaintext == task.plaintext_range().start)
     );
     let short = &whole.windows[2][..whole.windows[2].len() - 1];
     assert!(matches!(task.begin(short).err(), Some(Error::WindowLength { .. })));
 }
 
 /// A pass over `file` at a spacing of 100,000, keeping a checkpoint at its
-/// start and none before plaintext 300,000: its first unit holds parcel starts.
+/// start and none before plaintext 300,000: its first pallet holds parcel starts.
 fn in_parcels(file: &[u8]) -> Pass {
     let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 300_000;
     let begun = Forward::new(NonZeroU64::new(100_000).unwrap());
@@ -230,28 +230,28 @@ fn in_parcels(file: &[u8]) -> Pass {
         .unwrap()
 }
 
-/// **Each parcel of a unit is checked as it ends**: a byte changed in a
-/// parcel after a parcel start is refused there, and a unit of several parcels
+/// **Each parcel of a pallet is checked as it ends**: a byte changed in a
+/// parcel after a parcel start is refused there, and a pallet of several parcels
 /// decodes as the file's whole pass did.
 #[test]
 fn a_parcel_changed_since_its_pass_fails_its_own_check() {
     let file = streamed(&support::noise(400_000, 5), 3, false, false);
     let kept = in_parcels(&file);
-    check_units(&file, &kept, 7_000);
-    let task = kept.index.unit(0).unwrap();
-    let start = *task.parcel_starts().first().expect("a parcel start in the first unit");
+    check_pallets(&file, &kept, 7_000);
+    let task = kept.index.pallet(0).unwrap();
+    let start = *task.parcel_starts().first().expect("a parcel start in the first pallet");
     let range = task.compressed_range();
     let mut changed = file[range.start as usize..range.end as usize].to_vec();
     changed[(start.offset - range.start) as usize + 200] ^= 0x40;
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     let refused = task.decode(&[], &changed, &mut out).err();
     assert!(
-        matches!(refused, Some(Error::UnitCheck { plaintext, .. }) if plaintext == start.plaintext),
+        matches!(refused, Some(Error::PalletCheck { plaintext, .. }) if plaintext == start.plaintext),
         "{refused:?}"
     );
 }
 
-/// A unit that does not meet a parcel start where its index places it is
+/// A pallet that does not meet a parcel start where its index places it is
 /// refused, as one that ends elsewhere is.
 #[test]
 fn a_parcel_start_the_decode_does_not_meet_is_refused() {
@@ -269,7 +269,7 @@ fn a_parcel_start_the_decode_does_not_meet_is_refused() {
         index.end(),
     )
     .unwrap();
-    let task = moved.unit(0).unwrap();
+    let task = moved.pallet(0).unwrap();
     let range = task.compressed_range();
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     let refused = task.decode(&[], &file[range.start as usize..range.end as usize], &mut out);
@@ -316,7 +316,7 @@ fn holding_rle(literals: usize) -> (Vec<u8>, Vec<u8>) {
 /// block after it settles its resume: one carrying sequences that fits its
 /// frame's largest block restated, or the frame's last. Where the
 /// restatement would outgrow it — the third block is 1 KiB exactly — that
-/// boundary and the one before it are passed over, and every unit still
+/// boundary and the one before it are passed over, and every pallet still
 /// decodes.
 #[test]
 fn no_checkpoint_is_placed_where_its_resume_would_be_refused() {
@@ -347,7 +347,7 @@ fn no_checkpoint_is_placed_where_its_resume_would_be_refused() {
             let entropy = c.entropy(window).unwrap();
             assert_eq!(entropy.offsets, Table::Rle(2));
         }
-        check_units(&file, &whole, 7);
+        check_pallets(&file, &whole, 7);
         check_resumes(&file, &whole);
     }
 }
@@ -369,6 +369,6 @@ fn a_frame_smaller_than_any_window_resumes_inside() {
     assert_eq!(whole.plaintext, b"abcdef");
     let inside = whole.index.checkpoints()[1];
     assert!(matches!(inside.start, Start::Block { history: 3, .. }), "{inside:?}");
-    check_units(&file, &whole, 1);
+    check_pallets(&file, &whole, 1);
     check_resumes(&file, &whole);
 }

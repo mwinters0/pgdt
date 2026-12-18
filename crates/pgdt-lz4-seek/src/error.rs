@@ -71,8 +71,8 @@ pub enum Error {
     },
     /// A parcel's plaintext does not match the CRC-32 the index recorded for
     /// it.
-    UnitCheck {
-        /// Plaintext offset of the parcel: the unit's, or a parcel start's
+    PalletCheck {
+        /// Plaintext offset of the parcel: the pallet's, or a parcel start's
         /// inside it.
         plaintext: u64,
         /// The index's value.
@@ -80,13 +80,13 @@ pub enum Error {
         /// What the decode gives.
         computed: u32,
     },
-    /// The input ended inside a frame or a unit's compressed range, or held no
+    /// The input ended inside a frame or a pallet's compressed range, or held no
     /// frame at all.
     Truncated {
         /// Compressed offset the bytes ran out at.
         offset: u64,
     },
-    /// A unit decoded to something other than what its index says: a
+    /// A pallet decoded to something other than what its index says: a
     /// different length, or an end at a different place in the file.
     IndexMismatch {
         /// Plaintext offset the disagreement was found at.
@@ -144,7 +144,7 @@ impl fmt::Display for Error {
                 f,
                 "the lz4 frame ending at byte {offset} states {stated} bytes and holds {decoded}"
             ),
-            Error::UnitCheck { plaintext, stored, computed } => write!(
+            Error::PalletCheck { plaintext, stored, computed } => write!(
                 f,
                 "the parcel at plaintext byte {plaintext} fails its CRC-32: \
                  recorded {stored:#010x}, computed {computed:#010x}"

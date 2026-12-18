@@ -657,7 +657,7 @@ fn an_xz_parse_defaults_to_the_cores_its_blocks_cap_and_a_plain_one_to_the_cores
         .unwrap()
         .compression_index()
         .expect("a compressed source always has an index")
-        .unit_count();
+        .pallet_count();
     let cores = cpus.min(blocks);
     let cache_dir = tempfile::tempdir().unwrap();
 

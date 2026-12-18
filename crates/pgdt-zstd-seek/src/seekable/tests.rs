@@ -100,13 +100,13 @@ fn a_table_is_held_to_its_frame_and_to_the_frames_before_it() {
     );
 }
 
-/// Frames coalesce into units at the caller's spacing, a unit beginning at
+/// Frames coalesce into pallets at the caller's spacing, a pallet beginning at
 /// the skippable frames before its first frame and the last holding those
-/// after its last; each unit's window is its entries, and the charge the
+/// after its last; each pallet's window is its entries, and the charge the
 /// widest window any frame declares. No window widens the spacing, as twelve
 /// of them widen a pass's (`docs/design/decisions.md`, "D290").
 #[test]
-fn frames_coalesce_into_units_their_windows_their_entries() {
+fn frames_coalesce_into_pallets_their_windows_their_entries() {
     let entries = [
         (20, 0, Some(1)),
         (100, 7000, Some(2)),
@@ -123,23 +123,23 @@ fn frames_coalesce_into_units_their_windows_their_entries() {
     let index = seek.index(NonZeroU64::new(12_000).unwrap(), heads).unwrap();
     assert_eq!(index.spacing().get(), 12_000);
     assert_eq!((index.frame_count(), index.largest_window()), (5, Some(1 << 14)));
-    let units: Vec<_> =
+    let pallets: Vec<_> =
         index.checkpoints().iter().map(|c| (c.offset, c.plaintext, c.start, c.crc)).collect();
     let seekable = |entries| Start::Seekable { entries, checksums: true };
-    assert_eq!(units, vec![(0, 0, seekable(3), None), (220, 14_000, seekable(5), None)]);
+    assert_eq!(pallets, vec![(0, 0, seekable(3), None), (220, 14_000, seekable(5), None)]);
     let end = index.end().unwrap();
     assert_eq!((end.plaintext, end.compressed), (28_000, 560 + 8 + 8 * 12 + 9));
     let windows: Vec<_> = index.checkpoints().iter().map(|c| seek.window(c).unwrap()).collect();
     let tail = table(&entries, 0x80);
     assert_eq!(windows, [&tail[8..8 + 36], &tail[8 + 36..8 + 96]]);
-    assert_eq!(index.unit(1).unwrap().window_len(), 60);
+    assert_eq!(index.pallet(1).unwrap().window_len(), 60);
 
     let narrow = seek.index(NonZeroU64::new(1000).unwrap(), heads).unwrap();
     assert_eq!(narrow.spacing().get(), 1000, "twelve of the first frame's windows are 12 KiB");
-    let units: Vec<_> =
+    let pallets: Vec<_> =
         narrow.checkpoints().iter().map(|c| (c.offset, c.plaintext, c.start)).collect();
     let starts = [(0, 0, seekable(2)), (120, 7000, seekable(1)), (220, 14_000, seekable(2))];
-    assert_eq!(units, [&starts[..], &[(340, 21_000, seekable(3))]].concat());
+    assert_eq!(pallets, [&starts[..], &[(340, 21_000, seekable(3))]].concat());
 
     let wide = seek.index(NonZeroU64::new(1 << 20).unwrap(), heads).unwrap();
     assert_eq!(wide.checkpoints().len(), 1);

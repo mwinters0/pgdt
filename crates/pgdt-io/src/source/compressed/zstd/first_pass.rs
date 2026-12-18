@@ -58,13 +58,13 @@ const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 /// `pgdt_zstd_seek` its stated size at its end, where the frame carries
 /// them — of a frame a resumed pass began inside, its stated size alone —
 /// and each block decodes
-/// to the plaintext its walk read; each unit's CRC-32 is recorded from the
+/// to the plaintext its walk read; each pallet's CRC-32 is recorded from the
 /// plaintext this pass decodes. A frame
 /// carrying no check — every one `pg_dump` writes — has its first pass
 /// trusted, but where it is held to a seek table listing its checksum.
-/// **A read behind the frontier inside a closed unit is compared
-/// against that unit's recorded CRC-32** as the decode leaves the unit, or as
-/// the run's reads complete; one inside the open unit decodes the frontier's
+/// **A read behind the frontier inside a closed pallet is compared
+/// against that pallet's recorded CRC-32** as the decode leaves the pallet, or as
+/// the run's reads complete; one inside the open pallet decodes the frontier's
 /// own bytes and is the frontier's to check (`pass.rs`).
 pub(crate) type ZstdFirstPass = FirstPass<Pass>;
 

@@ -73,7 +73,7 @@ graph and D106.
 **Fact.** `pgdt_core::Error::Codec` carries `pgdt_xz_seek`'s error boxed for an
 `.xz` failure and `pgdt_gzip_seek`'s for a gzip one, naming the codec, and
 `Error::codec_cause::<E>()` downcasts it, so a caller distinguishing
-`InvalidTable` from `BlockCheckFailed`, or `UnitCheck` from `IndexMismatch`,
+`InvalidTable` from `BlockCheckFailed`, or `PalletCheck` from `IndexMismatch`,
 depends on that crate and names its type. The seek table is opaque (`pgdt_io::SeekTable`); this path is
 unweighed, and no embedder in the workspace reads it.
 

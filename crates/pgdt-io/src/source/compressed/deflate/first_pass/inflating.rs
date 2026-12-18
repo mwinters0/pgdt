@@ -9,12 +9,12 @@ use super::super::{INPUT_CHUNK, gzip_error};
 use super::ahead::Frontier;
 
 /// What filling a read left its decode at: the pass's `Served`, and the end of a
-/// closed unit, past which the read goes on in the next unit's decode.
+/// closed pallet, past which the read goes on in the next pallet's decode.
 pub(super) enum Filled {
     Full,
     Needs(u64),
     Ended,
-    UnitEnded,
+    PalletEnded,
     Waits,
 }
 
@@ -39,8 +39,8 @@ pub(super) trait Decode {
     /// Where the compressed bytes this decode may be fed end.
     fn input_end(&self, stored_size: u64) -> u64;
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step>;
-    /// Whether it is a closed unit decoded to its end and compared.
-    fn unit_ended(&self) -> bool;
+    /// Whether it is a closed pallet decoded to its end and compared.
+    fn pallet_ended(&self) -> bool;
     /// Whether a step can go on with no input held, so it is taken before
     /// any is read: the frontier's, which may hand out a chunk's plaintext.
     fn steps_without_input(&self) -> bool {
@@ -69,7 +69,7 @@ impl Decode for pgdt_gzip_seek::Forward {
         Ok(Step { progress: step.progress, checkpoint, needs_input, waits: false })
     }
 
-    fn unit_ended(&self) -> bool {
+    fn pallet_ended(&self) -> bool {
         false
     }
 }
@@ -96,7 +96,7 @@ impl Decode for Frontier {
         Ok(Step { progress: step.progress, checkpoint, needs_input, waits: waits.is_some() })
     }
 
-    fn unit_ended(&self) -> bool {
+    fn pallet_ended(&self) -> bool {
         false
     }
 
@@ -154,8 +154,8 @@ impl<D> Inflating<D> {
 impl<D: Decode> Inflating<D> {
     /// Decode on into `out[filled..]`, skipping the plaintext before
     /// `offset` through `scratch`, `placed` told of each checkpoint a forward
-    /// pass places and its compressed offset, and failing the read where it fails; a closed unit's
-    /// decode stops at the unit's end, compared.
+    /// pass places and its compressed offset, and failing the read where it fails; a closed pallet's
+    /// decode stops at the pallet's end, compared.
     pub(super) fn fill(
         &mut self,
         offset: u64,
@@ -171,8 +171,8 @@ impl<D: Decode> Inflating<D> {
             if !skipping && *filled == out.len() {
                 return Ok(Filled::Full);
             }
-            if self.decode.unit_ended() {
-                return Ok(Filled::UnitEnded);
+            if self.decode.pallet_ended() {
+                return Ok(Filled::PalletEnded);
             }
             let at = self.decode.compressed_position();
             let limit = self.decode.input_end(stored_size);
@@ -206,8 +206,8 @@ impl<D: Decode> Inflating<D> {
                 return Ok(Filled::Waits);
             }
             if step.needs_input {
-                if self.decode.unit_ended() {
-                    return Ok(Filled::UnitEnded);
+                if self.decode.pallet_ended() {
+                    return Ok(Filled::PalletEnded);
                 }
                 if reaches_end {
                     return Ok(Filled::Ended);

@@ -1,4 +1,4 @@
-//! The zstd adapter: the codec over `pgdt_zstd_seek`'s checkpoints, each unit
+//! The zstd adapter: the codec over `pgdt_zstd_seek`'s checkpoints, each pallet
 //! decoded from its checkpoint with the window its provider reads, and the
 //! bridge from a [`Positioned`] read to the bytes a `pgdt_zstd_seek` decode is
 //! fed — with its submodules, the serial first pass that finds a file's
@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use pgdt_core::{Error, Result};
 
-use super::{Codec, CompressionIndex, INPUT_CHUNK, Positioned, UnitRead, short_read};
+use super::{Codec, CompressionIndex, INPUT_CHUNK, PalletRead, Positioned, short_read};
 
 mod checkpoints;
 mod first_pass;
@@ -33,7 +33,7 @@ pub(crate) use self::stream::{ZstdStream, stream_bytes};
 const ZSTD: &str = "zstd";
 
 /// How many plaintext bytes a piecewise read throws away per decoder call
-/// while skipping to its first wanted byte, or draining a unit to its check:
+/// while skipping to its first wanted byte, or draining a pallet to its check:
 /// on the stack, as the other adapters' is.
 const SKIP_CHUNK: usize = 4096;
 
@@ -102,17 +102,17 @@ pub(super) fn refuses_index(error: &Error) -> bool {
     matches!(error.codec_cause(), Some(pgdt_zstd_seek::Error::InvalidIndex { .. }))
 }
 
-/// A zstd file's units as the compressed arms read them, each the span from
+/// A zstd file's pallets as the compressed arms read them, each the span from
 /// one checkpoint to the next.
 ///
 /// **The index and its window provider, and what is read off them once**: a
-/// [`pgdt_zstd_seek::UnitTask`] is `Copy` and holds no index, so naming a unit
-/// takes no lock, and a unit's window is read as its decode begins and
+/// [`pgdt_zstd_seek::PalletTask`] is `Copy` and holds no index, so naming a pallet
+/// takes no lock, and a pallet's window is read as its decode begins and
 /// dropped once the decode holds it.
 pub(super) struct ZstdCodec {
     layout: ZstdIndex,
     compressed_size: u64,
-    largest_unit: u64,
+    largest_pallet: u64,
     widest_compressed: u64,
     decoder_bytes: u64,
 }
@@ -124,7 +124,7 @@ impl ZstdCodec {
     ///
     /// An index that stops short of the file's end is refused as a caller's
     /// error rather than as another file's: only a first pass continues one,
-    /// which [`open`](crate::open) runs over it. So is one whose units begin
+    /// which [`open`](crate::open) runs over it. So is one whose pallets begin
     /// with a window and no provider to read it through.
     pub(super) fn over(layout: ZstdIndex, stored_size: u64) -> Result<Self> {
         let Some(compressed_size) = layout.compressed_size() else {
@@ -139,47 +139,49 @@ impl ZstdCodec {
                 reason: "the index ends elsewhere than the file does",
             }));
         }
-        let units = layout.unit_count();
-        if layout.windows.is_none() && (0..units).any(|unit| layout.window_len(unit) != Some(0)) {
+        let pallets = layout.pallet_count();
+        if layout.windows.is_none()
+            && (0..pallets).any(|pallet| layout.window_len(pallet) != Some(0))
+        {
             return Err(Error::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "a zstd index whose units begin with a window was handed in with no window \
+                "a zstd index whose pallets begin with a window was handed in with no window \
                  provider to read them through",
             )));
         }
-        let largest_unit = layout.largest_unit();
-        let widest_compressed = (0..units)
-            .map(|unit| {
-                let range = layout.task(unit).compressed_range();
+        let largest_pallet = layout.largest_pallet();
+        let widest_compressed = (0..pallets)
+            .map(|pallet| {
+                let range = layout.task(pallet).compressed_range();
                 range.end - range.start
             })
             .max()
             .unwrap_or(0);
-        // A unit decode is charged the widest window any frame declares,
+        // A pallet decode is charged the widest window any frame declares,
         // which a complete index states (`docs/design/decisions.md`, "D287").
         let largest = layout.index.largest_window().expect("a complete index counts a frame");
         let decoder_bytes = decoder_bytes(largest);
-        Ok(Self { layout, compressed_size, largest_unit, widest_compressed, decoder_bytes })
+        Ok(Self { layout, compressed_size, largest_pallet, widest_compressed, decoder_bytes })
     }
 
-    /// Unit `unit`'s task, or the short read past the last.
-    fn task(&self, unit: usize) -> Result<pgdt_zstd_seek::UnitTask> {
-        if unit >= self.layout.unit_count() {
+    /// Pallet `pallet`'s task, or the short read past the last.
+    fn task(&self, pallet: usize) -> Result<pgdt_zstd_seek::PalletTask> {
+        if pallet >= self.layout.pallet_count() {
             return Err(short_read());
         }
-        Ok(self.layout.task(unit))
+        Ok(self.layout.task(pallet))
     }
 
-    /// A forward decode of unit `unit`, begun with its window, which is read
+    /// A forward decode of pallet `pallet`, begun with its window, which is read
     /// here and dropped once the decode holds it.
-    fn read(&self, unit: usize) -> Result<ZstdRead> {
-        let task = self.task(unit)?;
+    fn read(&self, pallet: usize) -> Result<ZstdRead> {
+        let task = self.task(pallet)?;
         let mut window = vec![0u8; task.window_len()];
         if !window.is_empty() {
             let provider = self.layout.windows.as_ref().ok_or_else(|| {
-                Error::Io(std::io::Error::other("a zstd unit's window has no provider"))
+                Error::Io(std::io::Error::other("a zstd pallet's window has no provider"))
             })?;
-            provider.read_window(unit, &mut window)?;
+            provider.read_window(pallet, &mut window)?;
         }
         let read = task.begin(&window).map_err(zstd_error)?;
         let compressed = task.compressed_range();
@@ -209,36 +211,36 @@ impl Codec for ZstdCodec {
         self.compressed_size
     }
 
-    fn unit_count(&self) -> usize {
-        self.layout.unit_count()
+    fn pallet_count(&self) -> usize {
+        self.layout.pallet_count()
     }
 
-    /// The units from the last one beginning at or before `range.start` to
-    /// the last one beginning before `range.end` — so an empty unit at a
+    /// The pallets from the last one beginning at or before `range.start` to
+    /// the last one beginning before `range.end` — so an empty pallet at a
     /// frame boundary is never where a read begins.
-    fn units_in(&self, range: Range<u64>) -> Range<usize> {
-        let units = self.layout.unit_count();
+    fn pallets_in(&self, range: Range<u64>) -> Range<usize> {
+        let pallets = self.layout.pallet_count();
         if range.is_empty() || range.start >= self.plaintext_size() {
-            return units..units;
+            return pallets..pallets;
         }
-        let checkpoints = &self.layout.index.checkpoints()[..units];
+        let checkpoints = &self.layout.index.checkpoints()[..pallets];
         let first = checkpoints.partition_point(|c| c.plaintext <= range.start).saturating_sub(1);
         let end = checkpoints.partition_point(|c| c.plaintext < range.end);
         first..end.max(first)
     }
 
-    fn plaintext(&self, unit: usize) -> Option<Range<u64>> {
-        self.task(unit).ok().map(|task| task.plaintext_range())
+    fn plaintext(&self, pallet: usize) -> Option<Range<u64>> {
+        self.task(pallet).ok().map(|task| task.plaintext_range())
     }
 
-    /// From the unit's checkpoint to the next, or the file's end: what a fetch
+    /// From the pallet's checkpoint to the next, or the file's end: what a fetch
     /// must hold for its decode to reach every check its frames carry.
-    fn compressed(&self, unit: usize) -> Option<Range<u64>> {
-        self.task(unit).ok().map(|task| task.compressed_range())
+    fn compressed(&self, pallet: usize) -> Option<Range<u64>> {
+        self.task(pallet).ok().map(|task| task.compressed_range())
     }
 
-    fn largest_unit(&self) -> u64 {
-        self.largest_unit
+    fn largest_pallet(&self) -> u64 {
+        self.largest_pallet
     }
 
     fn widest_compressed(&self) -> u64 {
@@ -257,8 +259,8 @@ impl Codec for ZstdCodec {
         self.decoder_bytes
     }
 
-    fn decode(&self, unit: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()> {
-        let mut read = self.read(unit)?;
+    fn decode(&self, pallet: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()> {
+        let mut read = self.read(pallet)?;
         let mut filled = 0usize;
         while filled < out.len() {
             let got = read.produce(source, &mut out[filled..])?;
@@ -270,20 +272,20 @@ impl Codec for ZstdCodec {
         read.drain(source)
     }
 
-    fn begin(&self, unit: usize, _source: &dyn Positioned) -> Result<Box<dyn UnitRead>> {
-        Ok(Box::new(self.read(unit)?))
+    fn begin(&self, pallet: usize, _source: &dyn Positioned) -> Result<Box<dyn PalletRead>> {
+        Ok(Box::new(self.read(pallet)?))
     }
 }
 
-/// One `pgdt_zstd_seek::UnitRead`, fed from a [`Positioned`] read: out of the
+/// One `pgdt_zstd_seek::PalletRead`, fed from a [`Positioned`] read: out of the
 /// bytes a fetched window lends, or through a chunk pulled from a file.
 ///
-/// **Fed no further than the unit's own compressed extent**, so the decode's
-/// refusal of a unit running on past where its index says it ends is about
+/// **Fed no further than the pallet's own compressed extent**, so the decode's
+/// refusal of a pallet running on past where its index says it ends is about
 /// the file, never about bytes the feed over-supplied.
 struct ZstdRead {
-    read: pgdt_zstd_seek::UnitRead,
-    /// The unit's compressed extent.
+    read: pgdt_zstd_seek::PalletRead,
+    /// The pallet's compressed extent.
     compressed: Range<u64>,
     /// The pulled chunk, built on the first pull and only over a source that
     /// lends nothing.
@@ -295,10 +297,10 @@ struct ZstdRead {
 }
 
 impl ZstdRead {
-    /// One decoder call into `out`, fed the unit's bytes from where the decode
+    /// One decoder call into `out`, fed the pallet's bytes from where the decode
     /// has got to, answering how much plaintext it produced — possibly none,
     /// where the call read a header or gathered a block arriving in pieces.
-    /// Fed nothing only once the unit's bytes are all taken, where what is
+    /// Fed nothing only once the pallet's bytes are all taken, where what is
     /// left is plaintext a block decoded earlier.
     fn step(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
         let at = self.read.compressed_position();
@@ -313,8 +315,8 @@ impl ZstdRead {
             let held = at >= *input_at && at < *input_at + *input_len as u64;
             if !held {
                 if input.is_empty() {
-                    let unit = compressed.end - compressed.start;
-                    input.resize(usize::try_from(INPUT_CHUNK.min(unit)).unwrap_or(0), 0);
+                    let pallet = compressed.end - compressed.start;
+                    input.resize(usize::try_from(INPUT_CHUNK.min(pallet)).unwrap_or(0), 0);
                 }
                 let n = input.len().min(want);
                 *input_len = source.read_at(at, &mut input[..n])?;
@@ -328,8 +330,8 @@ impl ZstdRead {
         Ok(read.read(fed, out).map_err(zstd_error)?.produced)
     }
 
-    /// Decoder calls until one produces plaintext or the unit ends: the
-    /// [`UnitRead::read`] contract, zero meaning the end.
+    /// Decoder calls until one produces plaintext or the pallet ends: the
+    /// [`PalletRead::read`] contract, zero meaning the end.
     fn produce(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
         while !self.read.is_finished() {
             let produced = self.step(source, out)?;
@@ -340,7 +342,7 @@ impl ZstdRead {
         Ok(0)
     }
 
-    /// Decode the rest of the unit, discarding it, until its checks have been
+    /// Decode the rest of the pallet, discarding it, until its checks have been
     /// compared.
     fn drain(&mut self, source: &dyn Positioned) -> Result<()> {
         let mut skip = [0u8; SKIP_CHUNK];
@@ -351,7 +353,7 @@ impl ZstdRead {
     }
 }
 
-impl UnitRead for ZstdRead {
+impl PalletRead for ZstdRead {
     fn position(&self) -> u64 {
         self.read.position()
     }
@@ -375,7 +377,7 @@ impl UnitRead for ZstdRead {
         self.produce(source, out)
     }
 
-    /// Every zstd unit is checked once it is decoded to its end — a pass's
+    /// Every zstd pallet is checked once it is decoded to its end — a pass's
     /// by its CRC-32, a seek table's by its frames' entries — so leaving one
     /// always decodes its rest.
     fn complete(mut self: Box<Self>, source: &dyn Positioned) -> Result<()> {

@@ -46,7 +46,7 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// Text shaped like a `COPY` block's rows, long enough for several units.
+/// Text shaped like a `COPY` block's rows, long enough for several pallets.
 fn payload() -> Vec<u8> {
     (0..120_000u32)
         .flat_map(|i| {
@@ -62,7 +62,7 @@ fn one_decode_holds_no_more_than_the_stated_charge() {
     encoder.write_all(&plaintext).unwrap();
     let file = encoder.finish().unwrap();
 
-    // The first pass, every window kept, so a unit inside the member can be
+    // The first pass, every window kept, so a pallet inside the member can be
     // resumed with its history.
     let mut pass = Forward::new(Framing::Gzip, NonZeroU64::new(256 * 1024).unwrap()).unwrap();
     let (mut taken, mut out, mut windows) = (0, vec![0u8; 64 * 1024], Vec::new());
@@ -77,20 +77,20 @@ fn one_decode_holds_no_more_than_the_stated_charge() {
         }
     }
     let index = pass.finish().unwrap();
-    let unit = (0..index.unit_count())
-        .map(|i| index.unit(i).unwrap())
+    let pallet = (0..index.pallet_count())
+        .map(|i| index.pallet(i).unwrap())
         .find(|task| matches!(task.checkpoint().start, Start::Block { .. }))
-        .expect("a unit resumed inside the member, its writer ending blocks");
-    let range = unit.compressed_range();
+        .expect("a pallet resumed inside the member, its writer ending blocks");
+    let range = pallet.compressed_range();
     let compressed = &file[range.start as usize..range.end as usize];
-    let plain = unit.plaintext_range();
+    let plain = pallet.plaintext_range();
     let mut decoded = vec![0u8; (plain.end - plain.start) as usize];
-    let window = &windows[unit.unit()];
+    let window = &windows[pallet.pallet()];
 
     // Everything the caller hands the decode is held before the count starts.
     let before = LIVE.load(Ordering::SeqCst);
     PEAK.store(before, Ordering::SeqCst);
-    unit.decode(window, compressed, &mut decoded).unwrap();
+    pallet.decode(window, compressed, &mut decoded).unwrap();
     let held = PEAK.load(Ordering::SeqCst) - before;
 
     assert_eq!(decoded, plaintext[plain.start as usize..plain.end as usize]);

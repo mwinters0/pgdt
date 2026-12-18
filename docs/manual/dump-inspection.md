@@ -279,9 +279,10 @@ first command to read one reads it from start to end — its **first pass** —
 and records as it goes a place a later read can begin about every 24 MiB of
 the dump, with the 32 KiB of history a read starting there needs. The cache
 that command saves keeps them, and every command after it reads the file as
-an `.xz` file is read: in units between those places, by as many readers as
+an `.xz` file is read: in **pallets**, the runs between those places, each
+decoded whole from its start, by as many readers as
 `--jobs` and `--memory` buy, a backward read decoding only from the start of
-its unit. Run `parse` once and nothing after it pays the first pass again.
+its pallet. Run `parse` once and nothing after it pays the first pass again.
 
 ```
 $ pgdt parse --source mydump.sql.gz
@@ -292,7 +293,7 @@ $ pgdt parse --source mydump.sql.gz
 2026-10-29T15:00:33.226405076Z  INFO preamble scan complete bytes=1048576 reached_eof=false
 2026-10-29T15:00:33.228959979Z  INFO scan started bytes=at least 0 resumed_from=425 chunk_size=1048576 jobs=12 memory_bytes=1369381944
 2026-10-29T15:00:33.230314801Z  INFO scan arrangement jobs=1 asked=12 bound_by="source"
-2026-10-29T15:00:35.238747133Z  INFO first pass complete, the index built source=mydump.sql.gz codec=gzip units=128 members=1
+2026-10-29T15:00:35.238747133Z  INFO first pass complete, the index built source=mydump.sql.gz codec=gzip pallets=128 members=1
 2026-10-29T15:00:35.28700893Z  INFO scan complete bytes=3221227790 reached_eof=true
 ```
 
@@ -360,7 +361,7 @@ note: this gzip source has no complete index yet, so it is read with one reader,
 a read can begin falls where the writer ended a deflate block — or, inside a
 block coded with deflate's fixed codes, between any two of its symbols — so,
 a `--checkpoint-budget` aside (below), only a writer that coded more than the 24
-MiB spacing in one block of codes it chose itself can leave a unit wider than
+MiB spacing in one block of codes it chose itself can leave a pallet wider than
 twice that, which every read inside
 it decodes from its start — that, or a member whose header claims to be
 BGZF's while holding more than BGZF's 64 KiB. No zlib-family writer does, at any
@@ -369,19 +370,19 @@ end on:
 
 ```
 diagnostics:
-    [warning] this gzip source has no seek structure: its largest unit holds 67108864 byte(s) of plaintext, more than twice the 25165824-byte spacing its checkpoints are placed at, its writer having coded them in one dynamic deflate block (3 unit(s)) — every read inside that unit decodes it from its start; recompress with `bgzip` or `gzip` for random access
+    [warning] this gzip source has no seek structure: its largest pallet holds 67108864 byte(s) of plaintext, more than twice the 25165824-byte spacing its checkpoints are placed at, its writer having coded them in one dynamic deflate block (3 pallet(s)) — every read inside that pallet decodes it from its start; recompress with `bgzip` or `gzip` for random access
 ```
 
 **A BGZF file — what `bgzip` writes — states where each member ends**, so a
 local one needs no first pass: pgdt walks its members' headers when it opens
-it, gathering them into units of about 24 MiB, and reads it as an `.xz` file
+it, gathering them into pallets of about 24 MiB, and reads it as an `.xz` file
 from the first command, with its CPUs. The walk is said on stderr as the
 `.xz` seek-table walk is, and reads every header in the file once, so a cache
 saves it too:
 
 ```
 2026-10-29T15:01:12.363338492Z  INFO BGZF member walk started source=mydump.sql.bgz codec=gzip
-2026-10-29T15:01:13.890568826Z  INFO BGZF member walk complete source=mydump.sql.bgz codec=gzip units=128 members=49346
+2026-10-29T15:01:13.890568826Z  INFO BGZF member walk complete source=mydump.sql.bgz codec=gzip pallets=128 members=49346
 ```
 
 A file that opens as BGZF but whose chain of members does not hold — damaged,
@@ -391,21 +392,21 @@ file. A BGZF file read over HTTP is read by a first pass too (below).
 
 **Every gzip member carries a check, and it is checked.** The first pass holds
 each member to its CRC-32 and length as it decodes it, and records a checksum
-of each unit besides; every later read of a unit is held to that, or in a BGZF
+of each pallet besides; every later read of a pallet is held to that, or in a BGZF
 file to its members' own. A mismatch stops the run.
 
-`info --detail`'s compression line names a gzip file's units and members:
+`info --detail`'s compression line names a gzip file's pallets and members:
 
 ```
-compression: gzip — 128 unit(s) in 1 member(s), largest unit 25274047 bytes uncompressed
+compression: gzip — 128 pallet(s) in 1 member(s), largest pallet 25274047 bytes uncompressed
 ```
 
-`largest unit` is what the read buffers have to clear four times over, as
-`largest block` is for an `.xz` file; a gzip file's units being about 24 MiB,
+`largest pallet` is what the read buffers have to clear four times over, as
+`largest block` is for an `.xz` file; a gzip file's pallets being about 24 MiB,
 one reader of it asks a little less than a 24 MiB-block `.xz` file's, its
 decoder holding less. Where the first pass's budget left a checkpoint out
-(`--checkpoint-budget`, below), the line says how many parcels the units hold,
-`128 unit(s) of 160 parcel(s)`: a parcel is the run from one place the spacing
+(`--checkpoint-budget`, below), the line says how many parcels the pallets hold,
+`128 pallet(s) of 160 parcel(s)`: a parcel is the run from one place the spacing
 owes to the next, and each place left out still ends one, whose own check a
 read compares as it passes it.
 
@@ -413,7 +414,7 @@ read compares as it passes it.
 
 A zstd or lz4 file is read as a gzip file is (above): its first pass reads it
 from start to end and records the places a later read can begin, the cache
-keeps them, and every command after it reads the file in units between them,
+keeps them, and every command after it reads the file in pallets between them,
 with its CPUs. A `parse` stopped during the pass resumes from its last saved
 place, and a `query` that settles its table before the pass ends says so, both
 as for gzip. What differs:
@@ -425,14 +426,14 @@ so the pass decompresses on the one thread that scans, `--jobs` notwithstanding:
 ```
 $ pgdt parse --source mydump.sql.zst
 2026-12-11T07:59:07.866063519Z  INFO first pass started, reading serially while it builds the index source=mydump.sql.zst codec=zstd
-2026-12-11T07:59:08.637963688Z  INFO first pass complete, the index built source=mydump.sql.zst codec=zstd units=5 frames=1
+2026-12-11T07:59:08.637963688Z  INFO first pass complete, the index built source=mydump.sql.zst codec=zstd pallets=5 frames=1
 ```
 
 **A zstd file's places are as far apart as its window makes them.** A read
 beginning inside a zstd file needs the history the frame's header declares, its
 *window*, so pgdt places them every 24 MiB or every twelve windows, whichever is
 further. What `pg_dump --compress=zstd` writes declares a 2 MiB window, so its
-units are 24 MiB, as gzip's are; but the history it saves for each is the
+pallets are 24 MiB, as gzip's are; but the history it saves for each is the
 whole window, about a twelfth of the dump over all of them. Each is compressed
 as it is saved, which takes rows of text to between a quarter and a tenth, so
 the cache grows as the pass goes, by some 7 GB
@@ -446,21 +447,21 @@ independent, as the `lz4` tool writes them by default.
 on a `query` that runs the first pass: a share of the compressed dump's own
 size, `--checkpoint-budget 10%`, or `none`. Left unstated it is 15%. A place
 whose history would pass the share of the dump read so far is left out, and the
-unit before it runs on to the next, 24 MiB further, or twelve windows, or sooner
+pallet before it runs on to the next, 24 MiB further, or twelve windows, or sooner
 to a place needing no history, the place left out still ending a parcel whose
 check is compared as a read passes it: the cache
 is smaller, and a later `query` decodes more before the rows it wants and cuts
 the dump into fewer pieces. A larger share never places them closer than that
 spacing. `none` leaves out every place that needs any history, so a dump
-compressed as one stream is one unit, but an lz4 one of independent blocks. It bounds a gzip and an lz4 file's
+compressed as one stream is one pallet, but an lz4 one of independent blocks. It bounds a gzip and an lz4 file's
 history alike, whose own is far under it, and bears on no `.xz` file, nor on a
 local BGZF file or zstd file in the seekable format, whose places are their
-writers'. Where it leaves units wider than 48 MiB, `info` and `parse` say so once the
+writers'. Where it leaves pallets wider than 48 MiB, `info` and `parse` say so once the
 whole file is indexed:
 
 ```
 diagnostics:
-    [warning] this zstd source's cache holds few places a read can start at: its first pass left out 2 for the budget it kept them within, so its largest unit holds 63062226 byte(s) of plaintext (1 unit(s)) and every read inside a unit decodes it from its start; remove the cache and parse the source again within a larger budget for random access
+    [warning] this zstd source's cache holds few places a read can start at: its first pass left out 2 for the budget it kept them within, so its largest pallet holds 63062226 byte(s) of plaintext (1 pallet(s)) and every read inside a pallet decodes it from its start; remove the cache and parse the source again within a larger budget for random access
 ```
 
 A cache keeps the share it was begun under. A run stating another over it reads
@@ -469,11 +470,11 @@ the cache to place them again.
 
 **`pg_dump --compress=zstd:long` is slow to seek into, and pgdt says so.** Its
 window is 128 MiB, so its places are 1.5 GiB apart, and every read inside a
-unit decodes it from its start:
+pallet decodes it from its start:
 
 ```
 diagnostics:
-    [warning] this zstd source has no seek structure: its largest unit holds 102006512 byte(s) of plaintext (1 unit(s)), its checkpoints placed 1610612736 bytes apart after its first frame's window — every read inside a unit decodes it from its start; rewrite it in zstd's seekable format (`t2sz`, `zeekstd`) for random access
+    [warning] this zstd source has no seek structure: its largest pallet holds 102006512 byte(s) of plaintext (1 pallet(s)), its checkpoints placed 1610612736 bytes apart after its first frame's window — every read inside a pallet decodes it from its start; rewrite it in zstd's seekable format (`t2sz`, `zeekstd`) for random access
 ```
 
 It also costs memory a smaller allowance cannot give back: one decode of a
@@ -495,17 +496,17 @@ a frame of either codec that names a dictionary, which nothing could supply.
 **A seekable zstd file needs no first pass.** zstd's seekable format — what
 `t2sz` and `zeekstd` write — ends in a table of its frames, which pgdt reads
 when it opens a local file, with each frame's header, so the first command reads
-it with its CPUs. Its frames are gathered into units of about 24 MiB, a frame
+it with its CPUs. Its frames are gathered into pallets of about 24 MiB, a frame
 being the one place a read can begin, and the read is said on stderr as the
 BGZF walk is:
 
 ```
 2026-12-11T08:00:14.381050524Z  INFO zstd seek table read started source=mydump.sql.zst codec=zstd frames=98
-2026-12-11T08:00:14.38359552Z  INFO zstd seek table read complete source=mydump.sql.zst codec=zstd units=5 frames=98
+2026-12-11T08:00:14.38359552Z  INFO zstd seek table read complete source=mydump.sql.zst codec=zstd pallets=5 frames=98
 ```
 
 A table whose frames are too large to seek by — one wider than 24 MiB making a
-unit wider than 48 — is warned (`this zstd source's seek table is too coarse to seek by`), naming
+pallet wider than 48 — is warned (`this zstd source's seek table is too coarse to seek by`), naming
 smaller frames as the remedy. A table that does not hold is said at `WARN`
 (`zstd seek table set aside: …`), and the file read by a first pass like any
 zstd file, its checksums unapplied; but a frame header that pass would refuse —
@@ -517,13 +518,13 @@ the `zstd` and `lz4` tools write by default — is checked as the first pass
 decodes the frame, and one a seekable file's table lists for a frame as the
 frame is decoded; a mismatch stops the run. `pg_dump` writes none, so its zstd
 and lz4 output has nothing to check the first pass against; pgdt records a
-checksum of each unit as the pass decodes it, and every later read of the unit
+checksum of each pallet as the pass decodes it, and every later read of the pallet
 is held to that.
 
-`info --detail`'s compression line names a zstd or lz4 file's units and frames:
+`info --detail`'s compression line names a zstd or lz4 file's pallets and frames:
 
 ```
-compression: zstd — 5 unit(s) in 1 frame(s), largest unit 25165824 bytes uncompressed
+compression: zstd — 5 pallet(s) in 1 frame(s), largest pallet 25165824 bytes uncompressed
 ```
 
 ### Archives: `--format=custom`, `directory` and `tar`
@@ -736,10 +737,10 @@ is paid before the first row. Its scan is one reader and so, by default, is
 its decompression: state `--jobs` and that many workers decompress ahead of
 the scan, all from the same one download. **A BGZF file over HTTP is read by a
 first pass too, not walked**: the walk reads every part of the file, and the
-scan would then fetch it all a second time. Its first pass takes its units
+scan would then fetch it all a second time. Its first pass takes its pallets
 from its members' headers, so under a stated `--jobs` it decompresses in
 parallel as well. Either way, keep the cache the run writes, and later runs
-fetch only the units they read.
+fetch only the pallets they read.
 
 **A zstd or lz4 dump over HTTP is read by its first pass** too, one download,
 one reader. A seekable zstd file is passed rather than read from its table,
@@ -1223,7 +1224,7 @@ allowance that reads it, rounded up, every other holding as it was: the
 memory available on the machine, that it would take.
 
 The one place the read-buffer budget bites is compressed input — an `.xz`
-file, or a gzip file once its index is built, whose units are its blocks here;
+file, or a gzip file once its index is built, whose pallets are its blocks here;
 a gzip file's first pass is charged per worker instead (above, "gzip files:
 the first pass builds the index"). A compressed file is
 normally read a whole block at a
@@ -1304,7 +1305,7 @@ every allowance**, the allocator's 320 MiB beside it taking it below what the
 same allocation with more readers and less room. It never costs you the last reader: one worker runs at any allowance,
 however small, short of the one compressed input is refused at (below), and the budget reported is never more than that many workers
 would hold — though where the ceiling cannot hold even one reader of
-whole units, the file is read through the streaming decoder and holds far less than
+whole pallets, the file is read through the streaming decoder and holds far less than
 the budget reported. If you would rather have the readers than the headroom,
 state a larger `--memory`: the headroom is a share of whatever number is in
 force, so raising the number raises both.
@@ -2180,10 +2181,10 @@ carries these, which the text views state differently or leave out:
 
 - **Coverage as components**, not as the rendered percentage —
   `scanned_through` and `total_size`, so you compute whatever ratio you want.
-- **`compression`**, the container's shape — `container`, `streams`, `units`,
-  `parcels` and `max_block_uncompressed` — or `null` for a plain dump, a gzip
-  dump's members under `streams`, its units under `units` and their parcels
-  under `parcels`, as many as its units but where its first pass's budget left
+- **`compression`**, the container's shape — `container`, `streams`, `pallets`,
+  `parcels` and `largest_pallet` — or `null` for a plain dump, a gzip
+  dump's members under `streams`, its pallets under `pallets` and their parcels
+  under `parcels`, as many as its pallets but where its first pass's budget left
   a checkpoint out. The same numbers the text listing's `--detail` prints on
   one line.
 - **`resolution`**, one record per `COPY` block or `INSERT` run, with the

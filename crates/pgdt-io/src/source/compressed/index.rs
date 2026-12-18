@@ -20,7 +20,7 @@ use super::zstd::{ZSTD_HEADER_MAX, ZstdIndex, is_zstd};
 #[cfg(feature = "serde")]
 use super::{deflate, lz4, zstd};
 
-/// Where a compressed file's units sit, in its codec's own layout.
+/// Where a compressed file's pallets sit, in its codec's own layout.
 ///
 /// **An enum from its first variant**, so a match that assumes one codec fails
 /// to compile where another is added rather than going on assuming it. What an
@@ -49,13 +49,13 @@ impl CompressionIndex {
 
     /// Whether the file has seek structure, by its codec's rule
     /// (`docs/design/decisions.md`, "D19"): an `.xz` file more than one
-    /// block, its blocks being its writer's; a gzip file no unit wider than
+    /// block, its blocks being its writer's; a gzip file no pallet wider than
     /// twice its checkpoint spacing ([`GzipIndex::is_seekable`]); an lz4 file
     /// the same, which only a budget leaves it short of
-    /// ([`Lz4Index::is_seekable`]); a zstd file no unit wider than twice a gzip
+    /// ([`Lz4Index::is_seekable`]); a zstd file no pallet wider than twice a gzip
     /// file's spacing ([`ZstdIndex::is_seekable`]). A file
     /// without it is read
-    /// correctly, a read inside its widest unit decoding from that unit's
+    /// correctly, a read inside its widest pallet decoding from that pallet's
     /// start.
     pub fn is_seekable(&self) -> bool {
         match self {
@@ -78,21 +78,21 @@ impl CompressionIndex {
         }
     }
 
-    /// How many units — an `.xz` file's blocks, the spans between a gzip or
+    /// How many pallets — an `.xz` file's blocks, the spans between a gzip or
     /// lz4 or zstd file's checkpoints — the file holds.
-    pub fn unit_count(&self) -> usize {
+    pub fn pallet_count(&self) -> usize {
         match self {
             Self::Xz(table) => table.block_count(),
-            Self::Gzip(index) => index.unit_count(),
-            Self::Lz4(index) => index.unit_count(),
-            Self::Zstd(index) => index.unit_count(),
+            Self::Gzip(index) => index.pallet_count(),
+            Self::Lz4(index) => index.pallet_count(),
+            Self::Zstd(index) => index.pallet_count(),
         }
     }
 
-    /// How many parcels the units hold: a unit one, and one more for each
-    /// place inside it a first pass kept no window of — so as many as units
+    /// How many parcels the pallets hold: a pallet one, and one more for each
+    /// place inside it a first pass kept no window of — so as many as pallets
     /// where its budget left none out, and an `.xz` file's blocks, each a
-    /// unit of one parcel (`docs/design/decisions.md`, "D320").
+    /// pallet of one parcel (`docs/design/decisions.md`, "D320").
     pub fn parcel_count(&self) -> usize {
         match self {
             Self::Xz(table) => table.block_count(),
@@ -102,14 +102,14 @@ impl CompressionIndex {
         }
     }
 
-    /// The largest unit's plaintext length, which is what a reader must hold
-    /// to decode any unit whole; zero for a file with none.
-    pub fn largest_unit(&self) -> u64 {
+    /// The largest pallet's plaintext length, which is what a reader must hold
+    /// to decode any pallet whole; zero for a file with none.
+    pub fn largest_pallet(&self) -> u64 {
         match self {
             Self::Xz(table) => table.max_block_uncompressed(),
-            Self::Gzip(index) => index.largest_unit(),
-            Self::Lz4(index) => index.largest_unit(),
-            Self::Zstd(index) => index.largest_unit(),
+            Self::Gzip(index) => index.largest_pallet(),
+            Self::Lz4(index) => index.largest_pallet(),
+            Self::Zstd(index) => index.largest_pallet(),
         }
     }
 
@@ -126,7 +126,7 @@ impl CompressionIndex {
 
     /// How many checkpoints carry a window a cache keeps beside the index —
     /// a gzip, lz4 or zstd index's every checkpoint, an incomplete one's last
-    /// included — or `None` for an index whose units need none, an `.xz`
+    /// included — or `None` for an index whose pallets need none, an `.xz`
     /// table's (`docs/design/decisions.md`, "D114").
     pub fn window_count(&self) -> Option<usize> {
         match self {
@@ -195,7 +195,7 @@ impl CompressionIndex {
         }
     }
 
-    /// What the index's windows are read through, where its units need any
+    /// What the index's windows are read through, where its pallets need any
     /// and it carries one.
     pub fn window_provider(&self) -> Option<&Arc<dyn WindowProvider>> {
         match self {
@@ -206,7 +206,7 @@ impl CompressionIndex {
         }
     }
 
-    /// The same index, its windows read through `windows` where its units
+    /// The same index, its windows read through `windows` where its pallets
     /// need any: what a caller holding them attaches before handing a
     /// persisted index back.
     pub fn with_windows(self, windows: Arc<dyn WindowProvider>) -> Self {
@@ -262,8 +262,8 @@ impl IndexTail {
     }
 
     /// How many leading checkpoints `one` and `later`, the same index once it
-    /// had grown, state alike, each with the parcel starts inside the unit it
-    /// begins: every one `one` held but its last, whose unit had not closed.
+    /// had grown, state alike, each with the parcel starts inside the pallet it
+    /// begins: every one `one` held but its last, whose pallet had not closed.
     /// None of an `.xz` table's, which never grows.
     pub fn shared(one: &CompressionIndex, later: &CompressionIndex) -> usize {
         match (one, later) {
@@ -319,7 +319,7 @@ impl IndexTail {
 }
 
 /// How many leading checkpoints two indexes state alike, each with the parcel
-/// starts inside the unit it begins, each placed by `at` and `start_at`.
+/// starts inside the pallet it begins, each placed by `at` and `start_at`.
 #[cfg(feature = "serde")]
 fn alike<C: PartialEq, S: PartialEq>(
     one: (&[C], &[S]),
@@ -327,7 +327,7 @@ fn alike<C: PartialEq, S: PartialEq>(
     at: impl Fn(&C) -> u64,
     start_at: impl Fn(&S) -> u64,
 ) -> usize {
-    let unit = |checkpoints: &[C], parcel_starts: &[S], i: usize| {
+    let pallet = |checkpoints: &[C], parcel_starts: &[S], i: usize| {
         let from = parcel_starts.partition_point(|s| start_at(s) <= at(&checkpoints[i]));
         let to = checkpoints.get(i + 1).map_or(parcel_starts.len(), |next| {
             parcel_starts.partition_point(|s| start_at(s) < at(next))
@@ -335,7 +335,7 @@ fn alike<C: PartialEq, S: PartialEq>(
         from..to
     };
     let same = |i: usize| {
-        let (a, b) = (unit(one.0, one.1, i), unit(later.0, later.1, i));
+        let (a, b) = (pallet(one.0, one.1, i), pallet(later.0, later.1, i));
         one.0[i] == later.0[i] && one.1[a] == later.1[b]
     };
     (0..one.0.len().min(later.0.len())).take_while(|&i| same(i)).count()
@@ -343,7 +343,7 @@ fn alike<C: PartialEq, S: PartialEq>(
 
 /// A window asked of an `.xz` table.
 fn no_window() -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidInput, "an `.xz` table's units need no window")
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, "an `.xz` table's pallets need no window")
 }
 
 /// A compressed container this build reads, as its first bytes name it.

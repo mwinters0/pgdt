@@ -4,7 +4,7 @@
 //! places and as a pipe takes it, under gzip, `.xz`, zstd and lz4, cold — the
 //! archive met by the query's own scan — and over a complete map, read by one
 //! reader and by four; and one long enough to be cut among them cut where the
-//! compressed file's units start.
+//! compressed file's pallets start.
 
 mod common;
 
@@ -213,13 +213,13 @@ fn in_small_blocks(bytes: &[u8]) -> tempfile::NamedTempFile {
 }
 
 /// **A table of a compressed tar is cut among its readers where the file's
-/// units start**, a parse's and a query's alike, its member further into the
+/// pallets start**, a parse's and a query's alike, its member further into the
 /// tar than it is long for every one but the first: the pieces' first reads
 /// are at those starts, and the map and the rows are one reader's.
 #[tokio::test]
-async fn a_compressed_tar_s_tables_are_cut_at_its_units() {
+async fn a_compressed_tar_s_tables_are_cut_at_its_pallets() {
     let fixture = std::fs::read(tar_fixture(16, "edge_cases", "tar")).unwrap();
-    // Each table's rows over again until they cross several units.
+    // Each table's rows over again until they cross several pallets.
     let mut members = tar_members(&fixture);
     for (_, data) in members.iter_mut().filter(|(name, _)| name != "toc.dat") {
         let Some(end) = data.windows(3).rposition(|three| three == b"\\.\n") else { continue };
@@ -235,11 +235,13 @@ async fn a_compressed_tar_s_tables_are_cut_at_its_units() {
     let run = parsed(&source, 4).await;
     assert!(run.index == one, "a parse by four is one reader's");
 
-    let units: Vec<u64> = match source.compression_index() {
-        Some(CompressionIndex::Xz(table)) => table.block_ranges().map(|unit| unit.start).collect(),
+    let pallets: Vec<u64> = match source.compression_index() {
+        Some(CompressionIndex::Xz(table)) => {
+            table.block_ranges().map(|pallet| pallet.start).collect()
+        }
         other => panic!("{other:?}"),
     };
-    // Where each table's member's data lies, and the unit starts inside it.
+    // Where each table's member's data lies, and the pallet starts inside it.
     let (mut at, mut tables) = (0u64, Vec::new());
     let archive = one.archive.as_deref().unwrap();
     for (name, data) in &members {
@@ -247,10 +249,10 @@ async fn a_compressed_tar_s_tables_are_cut_at_its_units() {
         at = start + size.next_multiple_of(512);
         let entry = archive.entries.iter().find(|e| *name == format!("{}.dat", e.name.dump_id));
         if let Some(table) = entry.and_then(|entry| entry.name.table.clone()) {
-            let inside: Vec<u64> = units
+            let inside: Vec<u64> = pallets
                 .iter()
                 .copied()
-                .filter(|unit| (start + 1..start + size).contains(unit))
+                .filter(|pallet| (start + 1..start + size).contains(pallet))
                 .collect();
             if inside.len() > 8 {
                 tables.push((table, start > size, inside));
@@ -261,13 +263,13 @@ async fn a_compressed_tar_s_tables_are_cut_at_its_units() {
     assert!(further > 3, "{further} of {} tables", tables.len());
     let begun = |inside: &[u64]| {
         let reads = source.reads.lock().unwrap();
-        inside.iter().filter(|unit| reads.contains(unit)).count()
+        inside.iter().filter(|pallet| reads.contains(pallet)).count()
     };
-    // A window of four pieces begins three of them at a unit's start, and one
+    // A window of four pieces begins three of them at a pallet's start, and one
     // where the last window ended.
     for (table, _, inside) in &tables {
         let begun = begun(inside);
-        assert!(begun * 2 > inside.len(), "{table}: {begun} of {} units", inside.len());
+        assert!(begun * 2 > inside.len(), "{table}: {begun} of {} pallets", inside.len());
     }
 
     let tar = tempfile::NamedTempFile::new().unwrap();

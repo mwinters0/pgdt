@@ -76,8 +76,8 @@
 //! * **`first_pass_behind_begun` / `first_pass_behind_begun_holding` /
 //!   `first_pass_behind_crossed`** — how many decodes a compressed first
 //!   pass began behind its frontier, of those how many it began still
-//!   holding the decode it left, three decodes then alive, and how many unit
-//!   ends a read behind its frontier crossed from a closed unit into the next
+//!   holding the decode it left, three decodes then alive, and how many pallet
+//!   ends a read behind its frontier crossed from a closed pallet into the next
 //!   (`pgdt_core::instrument::BehindReading`). Written at zero too, so a
 //!   report that counts none is told apart from a build that cannot count.
 //! * **`blocks_*`** — where `PGDT_INTROSPECT_BLOCKS_FROM` states a size: each

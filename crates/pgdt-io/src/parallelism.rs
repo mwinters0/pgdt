@@ -22,25 +22,25 @@ use crate::memory::{DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, margin_allowance};
 /// `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, and
 /// `ParcelCache::slot` drains the retention list to `slots − 1` *before*
 /// obtaining the buffer a landed decode (`Decoding::land`, of a `ParcelCache::claim`) then pushes back onto it, so
-/// the pool holds `slots − 1` retained units beside the one unit each worker
-/// has in flight — unbounded in the block size, which is why
+/// the pool holds `slots − 1` retained pallets beside the one pallet each worker
+/// has in flight — unbounded in the pallet size, which is why
 /// [`MEMORY_RESERVE`] cannot absorb it.
 ///
 /// deficiency: KD111 — at 128 MiB blocks and five parcel-path readers, the
-/// process holds one unit more than this bills in two reps of three: Rust's
+/// process holds one pallet more than this bills in two reps of three: Rust's
 /// live high-water, counted in front of the allocator, sits within a few MiB
-/// of one block above the charge's Rust terms there, and in the third rep at
+/// of one pallet above the charge's Rust terms there, and in the third rep at
 /// them (`runs/measure-20261021T151351/`, `reserve`'s instrument tables). At
 /// four readers on 128 MiB blocks, and at every count from one reader to
-/// twenty-four on 24 MiB, it holds none. Nothing here names the unit. The one
+/// twenty-four on 24 MiB, it holds none. Nothing here names the pallet. The one
 /// read at every count from two readers up at `27593d2c` is gone; its
-/// candidate was a worker still holding its own block while its tail read
-/// decoded its successor's into a second slot, which a miss on a block in
+/// candidate was a worker still holding its own pallet while its tail read
+/// decoded its successor's into a second slot, which a miss on a pallet in
 /// flight no longer does
 /// (`ParcelCache::claim`). Being the program's, it is on every
 /// allocator, and in that re-take
 /// [`MEMORY_UNPOOLED_BOUND`](crate::internal::MEMORY_UNPOOLED_BOUND) absorbed it. **(b) owned by P23**: closing it
-/// means a re-take, and billing the unit here if it stays.
+/// means a re-take, and billing the pallet here if it stays.
 ///
 /// **A budget is solved against this, never divided by it**
 /// ([`WorkerMemory::affords`]).
@@ -196,7 +196,7 @@ impl WorkerMemory {
 ///
 /// **Three mechanisms read it, and only the third spawns.** `memory_bytes`
 /// sizes both pools in a source and decides whether a compressed source can
-/// afford to decode a whole block (`docs/design/decisions.md`, "D15"); `jobs`
+/// afford to decode a whole pallet (`docs/design/decisions.md`, "D15"); `jobs`
 /// sets the parcel pool's depth and a plain file's chunk pool's, `POOL_DEPTH`
 /// or the readers still reading if more, and — capped by what the bytes afford — how many
 /// sub-streams a partitioned replay is cut into
@@ -224,7 +224,7 @@ pub enum Parallelism {
         /// a resolved budget and not the resident allowance it was carved from
         /// ([`Arrangement::resolve`](crate::Arrangement::resolve)), which is the number a memory cgroup is
         /// denominated in. A worker count cannot be promised to either: what a
-        /// given count costs scales with the source's block size
+        /// given count costs scales with the source's pallet size
         /// ([`WorkerMemory::at`]).
         memory_bytes: u64,
     },
@@ -350,7 +350,7 @@ impl Parallelism {
     /// further over it than with nothing held, unless what is held is more
     /// than the budget can give up — its decodes it never gives up ("D288") —
     /// and a budget pushed below a
-    /// unit declines it (`docs/design/decisions.md`, "D4"). The cap is
+    /// pallet declines it (`docs/design/decisions.md`, "D4"). The cap is
     /// untouched, and with nothing held the budget is [`Parallelism::fit`]'s.
     ///
     /// **A replay's `span` is carved with its readers** ([`BatchSpan`]): the

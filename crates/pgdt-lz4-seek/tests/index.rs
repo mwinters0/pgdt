@@ -1,4 +1,4 @@
-//! The forward pass, the units its index makes and a pass resumed from it,
+//! The forward pass, the pallets its index makes and a pass resumed from it,
 //! each held to the plaintext and to `lz4_flex`'s whole-stream read, over
 //! every descriptor a header states and every framing a file takes.
 
@@ -9,17 +9,17 @@ use std::num::NonZeroU64;
 use lz4_flex::frame::{BlockMode, BlockSize, FrameInfo};
 use pgdt_lz4_seek::{Checkpoint, Descriptor, Error, Forward, Index, LEGACY_BLOCK, Magic, Start};
 use support::{
-    check_resumes, check_resumes_keeping, check_units, frame, legacy, noise, pass, pg_dump_info,
+    check_pallets, check_resumes, check_resumes_keeping, frame, legacy, noise, pass, pg_dump_info,
     reference, run_keeping, skippable, text,
 };
 
 /// Every descriptor a header can state: each block size, linked and
 /// independent blocks, with and without block checksums, a content checksum
 /// and a stated size. A pass is the plaintext and places checkpoints, every
-/// unit decodes alone, and a pass resumed at any checkpoint builds the index
+/// pallet decodes alone, and a pass resumed at any checkpoint builds the index
 /// the whole pass built.
 #[test]
-fn every_descriptor_is_indexed_and_every_unit_decodes_alone() {
+fn every_descriptor_is_indexed_and_every_pallet_decodes_alone() {
     let plaintext = text(700_000, 1);
     let sizes = [BlockSize::Max64KB, BlockSize::Max256KB, BlockSize::Max1MB, BlockSize::Max4MB];
     for (case, size) in sizes.into_iter().enumerate() {
@@ -38,7 +38,7 @@ fn every_descriptor_is_indexed_and_every_unit_decodes_alone() {
                 let placed = whole.index.checkpoints().len();
                 let blocks = plaintext.len().div_ceil(64 << 10 << (2 * case));
                 assert_eq!(placed, blocks.min(plaintext.len().div_ceil(50_000)), "{case} {mode:?}");
-                check_units(&file, &whole, 9_000);
+                check_pallets(&file, &whole, 9_000);
                 check_resumes(&file, &whole);
             }
         }
@@ -60,11 +60,11 @@ fn a_pass_builds_one_index_however_it_is_fed() {
         assert_eq!(cut.windows, whole.windows);
         assert!(cut.plaintext == plaintext);
     }
-    check_units(&file, &whole, 1);
+    check_pallets(&file, &whole, 1);
 }
 
 /// A linked block's checkpoint carries its frame's last 64 KiB, and the
-/// window is what its decode reads: some unit handed a window of zeros fails
+/// window is what its decode reads: some pallet handed a window of zeros fails
 /// its CRC-32 or its decode.
 #[test]
 fn a_linked_block_needs_its_window() {
@@ -72,11 +72,11 @@ fn a_linked_block_needs_its_window() {
     let file = frame(&plaintext, pg_dump_info());
     let whole = pass(&file, 100_000, file.len(), 1 << 20).unwrap();
     let mut misread = 0;
-    for unit in 1..whole.index.unit_count() {
-        let task = whole.index.unit(unit).unwrap();
+    for pallet in 1..whole.index.pallet_count() {
+        let task = whole.index.pallet(pallet).unwrap();
         assert!(matches!(task.checkpoint().start, Start::Block { window: 65_536, .. }));
         let start = task.checkpoint().plaintext as usize;
-        assert_eq!(whole.windows[unit], plaintext[start - 65_536..start]);
+        assert_eq!(whole.windows[pallet], plaintext[start - 65_536..start]);
         let range = task.compressed_range();
         let mut out =
             vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
@@ -85,13 +85,13 @@ fn a_linked_block_needs_its_window() {
             misread += 1;
         }
     }
-    assert!(misread > 0, "no unit reached into its window");
+    assert!(misread > 0, "no pallet reached into its window");
 }
 
 /// Frames of every kind in one file: skippable frames before, between and
 /// after, a legacy frame ended by the next frame's magic and one ended by a
 /// skippable frame's, an empty frame, independent and linked blocks. Frames
-/// shorter than the spacing coalesce into units, a frame's start being a
+/// shorter than the spacing coalesce into pallets, a frame's start being a
 /// checkpoint only where the spacing owes one, before the skippable frames
 /// ahead of it.
 #[test]
@@ -124,7 +124,7 @@ fn concatenated_frames_of_every_kind_are_one_index() {
     assert_eq!(whole.index.end().unwrap().compressed, file.len() as u64);
     assert_eq!(whole.index.frame_count(), 5, "two legacy, three framed, no skippable");
     assert_eq!(whole.index.largest_descriptor(), Some(Descriptor::LEGACY), "a legacy frame's");
-    check_units(&file, &whole, 50_000);
+    check_pallets(&file, &whole, 50_000);
     check_resumes(&file, &whole);
 
     let mut small = Vec::new();
@@ -141,9 +141,9 @@ fn concatenated_frames_of_every_kind_are_one_index() {
     assert!(coalesced.plaintext == plaintext);
     let checkpoints = coalesced.index.checkpoints();
     assert!(checkpoints.iter().all(|c| c.start == Start::Frame));
-    assert!(checkpoints.len() < 10, "frames coalesce into units of the spacing");
+    assert!(checkpoints.len() < 10, "frames coalesce into pallets of the spacing");
     assert_eq!(coalesced.index.frame_count(), 40);
-    check_units(&small, &coalesced, 4096);
+    check_pallets(&small, &coalesced, 4096);
     check_resumes(&small, &coalesced);
 }
 
@@ -186,7 +186,7 @@ fn only_a_legacy_frame_ends_with_the_file() {
     let file = legacy(&plaintext);
     let whole = pass(&file, 10_000, file.len(), 1 << 20).unwrap();
     assert!(whole.plaintext == plaintext);
-    check_units(&file, &whole, 1000);
+    check_pallets(&file, &whole, 1000);
 
     let file = frame(&plaintext, pg_dump_info());
     let cut = &file[..file.len() - 4];
@@ -221,16 +221,16 @@ fn every_framing_fed_a_byte_at_a_time_builds_one_index() {
         assert_eq!(cut.index, whole.index, "fed {input}, room {output}");
         assert!(cut.plaintext == whole.plaintext);
     }
-    check_units(&file, &whole, 1);
+    check_pallets(&file, &whole, 1);
     check_resumes(&file, &whole);
 }
 
-/// **A checkpoint withdrawn stays a parcel start**: the unit before runs on
+/// **A checkpoint withdrawn stays a parcel start**: the pallet before runs on
 /// past it, a parcel's CRC-32 on each side, the next checkpoint is the one the
 /// whole pass places after it, and a pass resumed anywhere, withdrawing by the
 /// same rule, builds the same index.
 #[test]
-fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
+fn a_withdrawn_checkpoint_leaves_its_pallet_running_on() {
     const SPACING: u64 = 100_000;
     let file = [frame(&text(900_000, 5), pg_dump_info()), frame(&text(900_000, 6), pg_dump_info())]
         .concat();
@@ -256,12 +256,12 @@ fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
         parcel_starts, withdrawn,
         "each withdrawn place a parcel start, checked as the whole pass checks it"
     );
-    let units: usize = (0..kept.index.unit_count())
-        .map(|u| kept.index.unit(u).unwrap().parcel_starts().len())
+    let pallets: usize = (0..kept.index.pallet_count())
+        .map(|u| kept.index.pallet(u).unwrap().parcel_starts().len())
         .sum();
-    assert_eq!(units, parcel_starts.len(), "every parcel start inside a unit");
+    assert_eq!(pallets, parcel_starts.len(), "every parcel start inside a pallet");
     assert_eq!(kept.index.frame_count(), whole.index.frame_count());
     assert!(kept.plaintext == whole.plaintext);
-    check_units(&file, &kept, 9_000);
+    check_pallets(&file, &kept, 9_000);
     check_resumes_keeping(&keep, &file, &kept);
 }

@@ -32,7 +32,7 @@ ZSTD_CONTEXT_BYTES = 256 * 1024
 #: each of its two blocks (`frame.rs`), mirrored.
 ZSTD_WILDCOPY_OVERLENGTH = 32
 
-#: `pgdt_zstd_seek::WINDOWS_A_UNIT`, mirrored: how many declared windows a
+#: `pgdt_zstd_seek::WINDOWS_A_PALLET`, mirrored: how many declared windows a
 #: pass's spacing is at least (`docs/design/decisions.md`, "D286").
 ZSTD_WINDOWS_A_UNIT = 12
 

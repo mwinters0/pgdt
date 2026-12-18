@@ -36,10 +36,10 @@ impl Recommends {
 
     /// A parcel-path source's shape: a per-worker charge, and the
     /// retention list the pool shares over a `depth`-slot pool.
-    fn block_reader(jobs: usize, per_worker: u64, unit: u64, depth: usize) -> Self {
+    fn block_reader(jobs: usize, per_worker: u64, pallet: u64, depth: usize) -> Self {
         Self {
             jobs: pgdt_io::Recommendation::Workers(jobs),
-            memory: Some(pgdt_io::WorkerMemory::per_worker(per_worker).pooling(unit, depth)),
+            memory: Some(pgdt_io::WorkerMemory::per_worker(per_worker).pooling(pallet, depth)),
         }
     }
 }
@@ -129,7 +129,7 @@ fn reserve() -> u64 {
 
 /// One reader's charge in the flat shape every source but the
 /// parcel-path one states; that shape is `BLOCK_READER` beside its
-/// unit.
+/// pallet.
 const READER: u64 = 58 << 20;
 
 /// **A discovered limit is what a flagless run resolves inside, on both
@@ -165,35 +165,35 @@ fn a_flagless_run_resolves_inside_a_discovered_limit_on_either_cgroup_version() 
 }
 
 /// **A shared pool lowers the recommended count at every allocation.** A
-/// parcel-path source's pool retains a unit for every slot but the one
+/// parcel-path source's pool retains a pallet for every slot but the one
 /// a reader is filling — `POOL_DEPTH - 1` below four readers and
 /// `jobs - 1` above — so the allowance buys fewer than a division by the
 /// per-reader charge would say. Pinned at both ends: billing no pool would
-/// bind nowhere, billing two units a reader would over-bill.
+/// bind nowhere, billing two pallets a reader would over-bill.
 #[test]
 fn a_shared_pool_lowers_a_recommended_count_at_every_allocation() {
     let flagless = ParallelArgs { jobs: None, memory: None };
-    const UNIT: u64 = 24 << 20;
+    const PALLET: u64 = 24 << 20;
     // What one reader of a 24 MiB-block dump holds: the block it is
     // decoding and then retains, the chunk buffer a straddling read is
     // assembled into, and the decoder.
     const BLOCK_READER: u64 = 34 << 20;
-    let source = || Recommends::block_reader(24, BLOCK_READER, UNIT, 4);
+    let source = || Recommends::block_reader(24, BLOCK_READER, PALLET, 4);
 
     // v1, a 512 MiB limit: 128 MiB after the reserve, which a division by
-    // the per-reader charge calls three readers. The three units the pool
+    // the per-reader charge calls three readers. The three pallets the pool
     // retains beside a single reader leave too little for a second, so one
     // is the honest answer.
     let tight = flagless.resolve_under(v1_limit(), &source()).unwrap();
     assert_eq!(tight.parallelism().jobs(), 1);
-    assert_eq!(tight.parallelism().memory_bytes(), Some(BLOCK_READER + 3 * UNIT));
+    assert_eq!(tight.parallelism().memory_bytes(), Some(BLOCK_READER + 3 * PALLET));
 
     // v2, a 1 GiB limit, once the reserve and the margin are both left. A
     // division says sixteen readers; the pool slot each of them past the
     // first also takes is what makes it ten.
     let roomy = flagless.resolve_under(v2_limit(), &source()).unwrap();
     assert_eq!(roomy.parallelism().jobs(), 10);
-    assert_eq!(roomy.parallelism().memory_bytes(), Some(10 * BLOCK_READER + 9 * UNIT));
+    assert_eq!(roomy.parallelism().memory_bytes(), Some(10 * BLOCK_READER + 9 * PALLET));
 }
 
 /// **No limit found leaves the source's recommendation standing**, capped

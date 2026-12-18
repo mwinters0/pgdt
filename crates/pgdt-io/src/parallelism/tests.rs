@@ -435,7 +435,7 @@ fn a_stated_budget_caps_the_worker_count_below_the_stated_jobs() {
 }
 
 /// **A shared pool is billed, so the budget is solved rather than
-/// divided.** The parcel pool retains a unit for every slot but the one a
+/// divided.** The parcel pool retains a pallet for every slot but the one a
 /// reader is filling — `POOL_DEPTH - 1` of them below four readers and
 /// `jobs - 1` above — which a per-worker charge does not carry.
 #[test]

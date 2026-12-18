@@ -109,7 +109,7 @@ def parse_info(text: str) -> Placed:
     spend = index["spend"]
     if spend is None:
         raise RuntimeError("the cache's places were placed by no first pass")
-    return Placed(spend["budget"], doc["compression"]["blocks"], spend["stored"], spend["passed_over"])
+    return Placed(spend["budget"], doc["compression"]["pallets"], spend["stored"], spend["passed_over"])
 
 
 @dataclass(frozen=True)

@@ -408,7 +408,7 @@ class ZstdResident(unittest.TestCase):
             "pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;",
             "const BLOCK_HELD: u64 = BLOCK_SIZE_MAX + HEADER_LEN as u64;",
             "const LIBZSTD_PAST_WINDOW: u64 = 2 * BLOCK_SIZE_MAX + 2 * 32;",
-            "pub const WINDOWS_A_UNIT: u64 = 12;",
+            "pub const WINDOWS_A_PALLET: u64 = 12;",
             "        .saturating_mul(3)\n"
             "        .saturating_add(3 * BLOCK_HELD)\n"
             "        .saturating_add(LIBZSTD_PAST_WINDOW)\n"

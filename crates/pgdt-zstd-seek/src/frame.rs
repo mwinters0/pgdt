@@ -169,13 +169,13 @@ impl Descriptor {
 /// How many of a file's first frame's declared windows a pass's checkpoint
 /// spacing is at least, the caller's being the larger where it is
 /// ([`spacing`]; `docs/design/decisions.md`, "D286").
-pub const WINDOWS_A_UNIT: u64 = 12;
+pub const WINDOWS_A_PALLET: u64 = 12;
 
 /// The spacing a pass over a file whose first frame declares `window`
-/// places checkpoints at: `base`, or [`WINDOWS_A_UNIT`] windows where that is
+/// places checkpoints at: `base`, or [`WINDOWS_A_PALLET`] windows where that is
 /// larger.
 pub fn spacing(base: std::num::NonZeroU64, window: u64) -> std::num::NonZeroU64 {
-    base.max(std::num::NonZeroU64::new(window.saturating_mul(WINDOWS_A_UNIT)).unwrap_or(base))
+    base.max(std::num::NonZeroU64::new(window.saturating_mul(WINDOWS_A_PALLET)).unwrap_or(base))
 }
 
 /// The first multiple of `spacing` past `plaintext`: where the next
@@ -203,7 +203,7 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 /// - a forward pass, libzstd's context and its buffer of the window and two
 ///   blocks, the block gathered for the walk, the history ring and the
 ///   window a checkpoint hands out;
-/// - a unit decode at a block checkpoint, the context and its buffer, the
+/// - a pallet decode at a block checkpoint, the context and its buffer, the
 ///   block gathered, and libzstd's copy of the dictionary built from the
 ///   checkpoint's window, that dictionary dropped once loaded; at a
 ///   checkpoint holding an RLE table, the block also gathered by the
@@ -226,10 +226,10 @@ pub(crate) const CONTEXT_BYTES: u64 = 256 * 1024;
 /// zstd pass's `resumed` and `begin_behind`), dropped as it returns, before
 /// any feed decodes into the buffer or the window handed out. No test reads
 /// that order; `zstd-resident`'s resumed pass is the reading of both, its
-/// frontier resumed at checkpoint 2 or later and its scan, restarted in unit
-/// 0, crossing that unit's end into unit 1, whose decode begins inside the
+/// frontier resumed at checkpoint 2 or later and its scan, restarted in pallet
+/// 0, crossing that pallet's end into pallet 1, whose decode begins inside the
 /// frame behind it. Its introspection twin refuses a sitting whose scan
-/// crosses no unit end there.
+/// crosses no pallet end there.
 pub fn decoder_bytes(window: u64) -> u64 {
     window
         .saturating_mul(3)

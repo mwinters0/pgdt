@@ -3,7 +3,7 @@
 //! the pass was stopped and resumed on the way.
 
 use super::*;
-use crate::index::UnitTask;
+use crate::index::PalletTask;
 use crate::test_support::{Pass, zlib};
 
 /// gzip's header is ten bytes as `flate2` writes it, and zlib's two.
@@ -21,15 +21,15 @@ fn check(bytes: &[u8]) -> Check {
     check
 }
 
-fn decode(pass: &Pass, task: &UnitTask, compressed: &[u8]) -> Result<Vec<u8>> {
+fn decode(pass: &Pass, task: &PalletTask, compressed: &[u8]) -> Result<Vec<u8>> {
     let range = task.plaintext_range();
     let mut out = vec![0u8; (range.end - range.start) as usize];
-    task.decode(&pass.windows[task.unit()], compressed, &mut out).map(|()| out)
+    task.decode(&pass.windows[task.pallet()], compressed, &mut out).map(|()| out)
 }
 
 /// **A zlib stream is indexed as the gzip member of the same deflate data
 /// is**, each checkpoint its header's difference earlier with the same window,
-/// each unit's CRC-32 the same and its Adler-32 beside it, and every unit
+/// each pallet's CRC-32 the same and its Adler-32 beside it, and every pallet
 /// decodes alone from exactly its range: at every level, a static block
 /// checkpointed inside up to the stream's last symbols, which four bytes of
 /// trailer follow.
@@ -60,12 +60,14 @@ fn a_stream_is_indexed_as_a_member_of_the_same_data_is() {
             .collect();
         assert_eq!(pass.index.checkpoints(), expected, "level {level}, spacing {spacing}");
         assert!(pass.windows == member.windows, "level {level}, spacing {spacing}");
-        for (unit, c) in expected.iter().enumerate() {
-            assert_eq!(c.check.unwrap().crc, member.index.checkpoints()[unit].check.unwrap().crc);
-            let task = pass.index.unit(unit).unwrap();
-            let out = decode(&pass, &task, slice(&file, task.compressed_range()))
-                .unwrap_or_else(|e| panic!("level {level}, spacing {spacing}, unit {unit}: {e}"));
-            assert!(out == slice(&plaintext, task.plaintext_range()), "level {level}, {unit}");
+        for (pallet, c) in expected.iter().enumerate() {
+            assert_eq!(c.check.unwrap().crc, member.index.checkpoints()[pallet].check.unwrap().crc);
+            let task = pass.index.pallet(pallet).unwrap();
+            let out =
+                decode(&pass, &task, slice(&file, task.compressed_range())).unwrap_or_else(|e| {
+                    panic!("level {level}, spacing {spacing}, pallet {pallet}: {e}")
+                });
+            assert!(out == slice(&plaintext, task.plaintext_range()), "level {level}, {pallet}");
         }
     }
 }
@@ -88,8 +90,8 @@ fn a_stream_s_index_is_one_whatever_the_buffers() {
 
 /// **A pass stopped at any checkpoint and resumed builds the uninterrupted
 /// index and still compares the trailer**: the Adler-32 of what earlier passes
-/// decoded comes from the units' alone, so a trailer damaged after the stop is
-/// refused, and so is a recorded Adler-32 that is not its unit's.
+/// decoded comes from the pallets' alone, so a trailer damaged after the stop is
+/// refused, and so is a recorded Adler-32 that is not its pallet's.
 #[test]
 fn a_resumed_pass_compares_the_whole_stream_s_adler() {
     let plaintext = payload(250_000, 127);
@@ -130,7 +132,7 @@ fn a_resumed_pass_compares_the_whole_stream_s_adler() {
 
 /// **What is not one whole zlib stream is refused by what is wrong**: cut
 /// anywhere, followed by anything, beginning as gzip does, or damaged; and a
-/// unit holding the stream whole compares its trailer with no check recorded.
+/// pallet holding the stream whole compares its trailer with no check recorded.
 #[test]
 fn what_is_not_one_whole_stream_is_refused() {
     let plaintext = payload(40_000, 131);
@@ -157,7 +159,7 @@ fn what_is_not_one_whole_stream_is_refused() {
     let unchecked = Checkpoint::member(0, 0);
     let (spacing, end) = (pass.index.spacing(), pass.index.end());
     let index = Index::from_parts(Framing::Zlib, spacing, vec![unchecked], vec![], 1, end).unwrap();
-    let task = index.unit(0).unwrap();
+    let task = index.pallet(0).unwrap();
     assert!(decode(&pass, &task, &file).unwrap() == plaintext);
     let mut trailer = file;
     *trailer.last_mut().unwrap() ^= 1;
@@ -165,9 +167,9 @@ fn what_is_not_one_whole_stream_is_refused() {
 }
 
 #[test]
-fn an_empty_stream_is_one_unit_of_nothing() {
+fn an_empty_stream_is_one_pallet_of_nothing() {
     let pass = stream(&zlib(b"", 6), SPACING, 4096, 4096).unwrap();
     assert_eq!(pass.index.size(), Size::Exact(0));
-    assert_eq!(pass.index.unit_count(), 1);
+    assert_eq!(pass.index.pallet_count(), 1);
     assert_eq!(pass.index.checkpoints()[0].check, Some(check(b"")));
 }

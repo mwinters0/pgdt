@@ -7,16 +7,16 @@ use std::ops::Range;
 
 use crate::parallelism::WorkerMemory;
 
-/// How many of a boundaried source's own units one partition covers
+/// How many of a boundaried source's own pallets one partition covers
 /// ([`Partitioning::window_end`], [`PartitionBoundaries::At`]) — **the cut
 /// width**. See `docs/design/decisions.md`, "D8".
 ///
-/// A worker reads one chunk past its piece's end, into the unit its successor
-/// owns, and a parcel-path source decodes that unit once for both
+/// A worker reads one chunk past its piece's end, into the pallet its successor
+/// owns, and a parcel-path source decodes that pallet once for both
 /// ([`ParcelCache::claim`](crate::source::compressed::parcels::ParcelCache::claim)), so a wider cut amortises nothing. It does not
 /// widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
-/// the piece — and it costs granularity, a window being `want × k` units wide.
-const BOUNDARIED_PARTITION_UNITS: usize = 1;
+/// the piece — and it costs granularity, a window being `want × k` pallets wide.
+const BOUNDARIED_PARTITION_PALLETS: usize = 1;
 
 /// Where a source is willing to be split. See `docs/design/decisions.md`,
 /// "D7".
@@ -68,13 +68,13 @@ pub enum RetainedUnit {
     /// adding the span would count the same bytes twice. A parcel-path
     /// source's answer.
     ///
-    /// **That rationale holds only where a partition is one unit wide, which
+    /// **That rationale holds only where a partition is one pallet wide, which
     /// the leader's window guarantees and a query's cut does not** — `KD23`.
     /// `pgdt_mapping::interior::run_region` sizes its window with
     /// [`Partitioning::window_end`] and is held to
-    /// `BOUNDARIED_PARTITION_UNITS`; `pgdt_query`'s `plan_partitions` cuts a
+    /// `BOUNDARIED_PARTITION_PALLETS`; `pgdt_query`'s `plan_partitions` cuts a
     /// whole `Block` into `min(workers, max_partitions)` pieces, so a
-    /// piece may span more units than `partition_bytes` charged for.
+    /// piece may span more pallets than `partition_bytes` charged for.
     Partition,
 }
 
@@ -96,27 +96,27 @@ pub enum PartitionRead {
     /// refuses to pool.
     #[default]
     Chunked,
-    /// One of the source's own `unit`s in a single call — the whole piece
-    /// where the piece is one unit, which is what
-    /// `BOUNDARIED_PARTITION_UNITS` makes it. A parcel-path source's
-    /// answer, where that read is a **zero-copy slice** of a block the worker
+    /// One of the source's own `pallet`s in a single call — the whole piece
+    /// where the piece is one pallet, which is what
+    /// `BOUNDARIED_PARTITION_PALLETS` makes it. A parcel-path source's
+    /// answer, where that read is a **zero-copy slice** of a pallet the worker
     /// was going to decode anyway, against one `ParcelCache::claim` per
     /// chunk on the chunked arm.
     ///
-    /// **The unit is what bounds the buffer, and it is the source's number
+    /// **The pallet is what bounds the buffer, and it is the source's number
     /// rather than the cut's.** `pgdt_mapping::interior::scan_partition` reads
-    /// `min(piece, unit)`, so at the shipped width — where a piece *is* one
-    /// unit — this is the piece exactly, and above it the buffer is capped at
-    /// one unit instead of growing with the width. It does not remove the
-    /// copy: the largest unit is a file-wide maximum, so a read starting on a
-    /// boundary can still cross into a smaller successor unit
+    /// `min(piece, pallet)`, so at the shipped width — where a piece *is* one
+    /// pallet — this is the piece exactly, and above it the buffer is capped at
+    /// one pallet instead of growing with the width. It does not remove the
+    /// copy: the largest pallet is a file-wide maximum, so a read starting on a
+    /// boundary can still cross into a smaller successor pallet
     /// (`docs/design/decisions.md`, "D8").
     Whole {
-        /// The source's own unit, in bytes — the decoded unit on the
-        /// parcel path, where `ParcelCache::unit`
-        /// is the codec's largest unit. Never zero: a source with no unit has
+        /// The source's own pallet, in bytes — the decoded pallet on the
+        /// parcel path, where `ParcelCache::pallet`
+        /// is the codec's largest pallet. Never zero: a source with no pallet has
         /// nothing to state and stays [`PartitionRead::Chunked`].
-        unit: u64,
+        pallet: u64,
     },
 }
 
@@ -250,7 +250,7 @@ impl Partitioning {
     /// holds while it scans, its window's pieces being
     /// `PLAIN_PARTITION_CHUNKS` of them apart from it
     /// ([`Partitioning::window_end`]). For a parcel-path compressed one it
-    /// is the parcel slot **once** — the unit being decoded is the unit the
+    /// is the parcel slot **once** — the pallet being decoded is the pallet the
     /// reader then retains — plus the chunk buffer a straddling read is
     /// assembled into, plus the decoder's own retention. The rest of the
     /// retention list is shared and is [`WorkerMemory`]'s second term.
@@ -291,7 +291,7 @@ impl Partitioning {
     /// holds chunk buffers, so what it is charged is a count of chunks — the
     /// one chunk a plain file and a compressed source's piecewise arm each
     /// charge. A [`PartitionRead::Whole`] reader holds
-    /// the source's own unit, a decoded block the chunk does not size, and a
+    /// the source's own pallet, a decoded pallet the chunk does not size, and a
     /// source charging nothing has no reader cost to lower.
     pub fn sized_by_read_chunk(&self) -> bool {
         matches!(self.read, PartitionRead::Chunked) && self.partition_bytes() > 0
@@ -321,16 +321,16 @@ impl Partitioning {
     ///   window is `want` pieces of the width the source stated beside its
     ///   charge ([`Partitioning::anywhere`]);
     /// - [`PartitionBoundaries::At`] ends the window at the
-    ///   **`want × ``BOUNDARIED_PARTITION_UNITS`-th boundary strictly past
-    ///   `start`**, so the window holds `want` pieces of that many units each
+    ///   **`want × ``BOUNDARIED_PARTITION_PALLETS`-th boundary strictly past
+    ///   `start`**, so the window holds `want` pieces of that many pallets each
     ///   and [`cut`]'s thinning picks every `k`-th boundary.
     ///   Fewer boundaries left is the region's tail: the window runs to
-    ///   `limit`, and thinning still cannot give a piece more than `k` units.
+    ///   `limit`, and thinning still cannot give a piece more than `k` pallets.
     ///
-    /// **Do not size the window at `want × unit`.** From a mid-block frontier
+    /// **Do not size the window at `want × pallet`.** From a mid-pallet frontier
     /// that window contains `want` boundaries, [`cut`] is asked
     /// for `want` pieces, and the thinning drops the first — putting two
-    /// blocks in the first piece. Hence "strictly past `start`" and the `× k`.
+    /// pallets in the first piece. Hence "strictly past `start`" and the `× k`.
     /// Asserted by `partition/tests.rs`'s
     /// `a_boundaried_partition_spans_at_most_the_cut_width`.
     pub fn window_end(&self, start: u64, want: usize, limit: u64) -> u64 {
@@ -343,7 +343,7 @@ impl Partitioning {
                 .iter()
                 .copied()
                 .filter(|&at| at > start && at < limit)
-                .nth(want.saturating_mul(BOUNDARIED_PARTITION_UNITS) - 1)
+                .nth(want.saturating_mul(BOUNDARIED_PARTITION_PALLETS) - 1)
                 .unwrap_or(limit),
         }
     }

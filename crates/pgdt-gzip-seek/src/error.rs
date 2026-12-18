@@ -75,8 +75,8 @@ pub enum Error {
     },
     /// A parcel's plaintext does not match the CRC-32 the index recorded for
     /// it.
-    UnitCheck {
-        /// Plaintext offset of the parcel: the unit's, or a parcel start's
+    PalletCheck {
+        /// Plaintext offset of the parcel: the pallet's, or a parcel start's
         /// inside it.
         plaintext: u64,
         /// The index's value.
@@ -84,13 +84,13 @@ pub enum Error {
         /// What the decode gives.
         computed: u32,
     },
-    /// The input ended inside a member or a unit's compressed range, or held
+    /// The input ended inside a member or a pallet's compressed range, or held
     /// no member at all.
     Truncated {
         /// Compressed offset the bytes ran out at.
         offset: u64,
     },
-    /// A unit decoded to something other than what its index says: a
+    /// A pallet decoded to something other than what its index says: a
     /// different length, or an end at a different place in the file.
     IndexMismatch {
         /// Plaintext offset the disagreement was found at.
@@ -116,7 +116,7 @@ pub enum Error {
     /// larger than a BGZF block holds.
     NotBgzf {
         /// Compressed offset of the member, or for an oversized plaintext of
-        /// the first member of the unit holding it.
+        /// the first member of the pallet holding it.
         offset: u64,
     },
     /// An output buffer that is not the length the call needs.
@@ -165,7 +165,7 @@ impl fmt::Display for Error {
                 f,
                 "zlib stream: Adler-32 {computed:08x} does not match its trailer's {stored:08x}"
             ),
-            Error::UnitCheck { plaintext, stored, computed } => write!(
+            Error::PalletCheck { plaintext, stored, computed } => write!(
                 f,
                 "parcel at plaintext offset {plaintext}: CRC-32 {computed:08x} does not match \
                  the index's {stored:08x}"

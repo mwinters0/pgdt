@@ -144,7 +144,7 @@ than reading as a phase nobody has sliced.
 
 - **KD23** — a `pgdt query` sub-stream can pin several decoded blocks where the
   budget bills one: a query partition is cut over a whole `Block` rather
-  than through the leader's window, so `BOUNDARIED_PARTITION_UNITS` does not
+  than through the leader's window, so `BOUNDARIED_PARTITION_PALLETS` does not
   bound it and a held batch's `max_source_span` reaches up to four of koji's 24
   MiB blocks. **(c) unowned**; promoted by a phase that takes up query-path
   memory, the repair reversing a recorded decision either way. Detail:
@@ -183,7 +183,7 @@ than reading as a phase nobody has sliced.
 - **KD35** — a budget too small for a decoded block is read serially: the
   piecewise arm advises one partition on both providers, where a decoder retains
   far less than the block it decodes and several would fit. What pins the count
-  at one is one forward-only live unit on each arm, the fetched arm's
+  at one is one forward-only live pallet on each arm, the fetched arm's
   statelessness spent to stop it re-decoding a block a scan sits inside.
   **(c) unowned**; promoted by a phase taking up compressed scan
   throughput, which is also what takes the figure. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
@@ -381,9 +381,9 @@ than reading as a phase nobody has sliced.
   reaching a user. Detail: `crates/pgdt-model/src/catalog.rs`.
 
 - **KD136** — a `parse` over a fetched compressed file reads each run of DDL
-  back after its scan through the indexed source, which fetches the unit
+  back after its scan through the indexed source, which fetches the pallet
   holding the run whole, so the object is downloaded again where it is under
-  one unit no longer retained, and the units holding its DDL where it is not. **(c) unowned**;
+  one pallet no longer retained, and the pallets holding its DDL where it is not. **(c) unowned**;
   promoted by a remote `parse` whose second download a user minds. Detail:
   `crates/pgdt-dump/src/map/tiling.rs`.
 
@@ -503,7 +503,7 @@ than reading as a phase nobody has sliced.
 
 - **KD171** — an emitted batch's views pin each whole read chunk or decoded
   block they point into while its consumer holds it, which no carve bills: a
-  reader is billed its in-flight span or unit, so `pgdt query`'s merge (`KD57`)
+  reader is billed its in-flight span or pallet, so `pgdt query`'s merge (`KD57`)
   or a DataFusion sort or join build holds source buffers beside the budget,
   DataFusion's pool charging them whole where an operator reserves. **(c)
   unowned**; promoted by a phase taking up query-path memory. Detail:
@@ -536,7 +536,7 @@ than reading as a phase nobody has sliced.
   a due save the end-of-file path's then fails to overwrite, before the text
   of its spans past the preamble is attached, or, text attached, by an
   interrupt in the end-of-file finish's fetch on a fetched gzip first pass;
-  its last unit is compared only when a later parse finishes the watch, and no
+  its last pallet is compared only when a later parse finishes the watch, and no
   later run attaches the text. **(c) unowned**; promoted by such a map
   reaching a user. Detail: `crates/pgdt-mapping/src/forward.rs`.
 

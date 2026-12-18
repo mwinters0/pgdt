@@ -133,16 +133,16 @@ fn a_plan_note_warns_where_the_budget_declined_what_was_asked() {
 }
 
 /// **A compressed source's notes speak its container's words**: an `.xz`
-/// file's blocks, a gzip file's units between checkpoints — the `.xz`
+/// file's blocks, a gzip file's pallets between checkpoints — the `.xz`
 /// sentence the manual quotes left as it is.
 #[test]
-fn a_compressed_note_names_its_container_and_its_unit() {
+fn a_compressed_note_names_its_container_and_its_pallet() {
     let xz = PlanNote::compressed_parcel_path_declined("xz", 9, 1, 2, 3, true).message();
     assert!(xz.starts_with("this .xz source has 9 block(s) to seek by"), "{xz}");
     assert!(xz.ends_with("to read it a block at a time"), "{xz}");
     let gzip = PlanNote::compressed_parcel_path_declined("gzip", 9, 1, 2, 3, true).message();
-    assert!(gzip.starts_with("this gzip source has 9 unit(s) to seek by"), "{gzip}");
-    assert!(gzip.contains("from its unit's start") && !gzip.contains("block"), "{gzip}");
+    assert!(gzip.starts_with("this gzip source has 9 pallet(s) to seek by"), "{gzip}");
+    assert!(gzip.contains("from its pallet's start") && !gzip.contains("block"), "{gzip}");
     let pass = PlanNote::compressed_first_pass("gzip");
     assert!(pass.message().starts_with("this gzip source has no complete index yet"));
     assert!(pass.levers.is_empty() && pass.budget_bytes().is_none());

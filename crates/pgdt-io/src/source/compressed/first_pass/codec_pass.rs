@@ -108,7 +108,7 @@ pub(crate) struct Sizing {
     /// skipping to its first wanted byte decodes into.
     ///
     /// **Two decodes, the frontier and one behind it**: a read moving to
-    /// another unit drops the decode it leaves before the next is begun
+    /// another pallet drops the decode it leaves before the next is begun
     /// (each `pass.rs`'s `begin_behind`), which an `introspect` build holds
     /// it to (`first_pass_behind_begun_holding`, counted zero by each codec's
     /// tests).

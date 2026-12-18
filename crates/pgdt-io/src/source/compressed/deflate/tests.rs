@@ -12,25 +12,25 @@ use crate::{
 
 use super::*;
 
-/// The spacing the tests index at: a few dozen units over the payload, each
+/// The spacing the tests index at: a few dozen pallets over the payload, each
 /// past several deflate blocks.
 const SPACING: u64 = 32 * 1024;
 
-/// **A unit of the spacing is declined whole-block decode under the
+/// **A pallet of the spacing is declined whole-block decode under the
 /// default budget, as an ordinary `.xz` block is** (`docs/design/
 /// decisions.md`, "D3", "D113"): a library caller stating no budget
-/// reads a single member's units piecewise. Asserted with no decoder
+/// reads a single member's pallets piecewise. Asserted with no decoder
 /// charged, so it holds whatever the inflater's footprint (D113).
 #[test]
-fn the_default_budget_declines_a_unit_of_the_spacing() {
-    let cache = ParcelCache::for_unit(CHECKPOINT_SPACING.get()).expect("a nonzero unit");
+fn the_default_budget_declines_a_pallet_of_the_spacing() {
+    let cache = ParcelCache::for_pallet(CHECKPOINT_SPACING.get()).expect("a nonzero pallet");
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
     assert!(!cache.affordable(chunk, 0, DEFAULT_MEMORY_BUDGET));
 }
 
 /// **The checkpoints are held at a stated cost per entry** — what is left of
 /// `KD26` for gzip, an index the size of its offsets: a checkpoint is its
-/// plaintext offset, its bit, its kind with its window's length and its unit's
+/// plaintext offset, its bit, its kind with its window's length and its pallet's
 /// checks, and a change to `pgdt_gzip_seek` growing it fails here rather than silently
 /// moving the account.
 #[test]
@@ -60,12 +60,12 @@ impl Positioned for Lent {
     }
 }
 
-/// **The codec's units are the index's units**, as the arms read them: in
+/// **The codec's pallets are the index's pallets**, as the arms read them: in
 /// file order, tiling the plaintext, each compressed extent reaching its
 /// checks, each decoded whole to its plaintext over a source that lends and
 /// over one that does not.
 #[test]
-fn the_codecs_units_are_the_indexs_units() {
+fn the_codecs_pallets_are_the_indexs_pallets() {
     let payload = gzip_test_payload();
     let (compressed, layout) = gzip_indexed(&payload, SPACING);
     let file = DumpFile::open(compressed.path()).unwrap();
@@ -76,34 +76,34 @@ fn the_codecs_units_are_the_indexs_units() {
     assert_eq!(codec.index(), CompressionIndex::Gzip(layout));
     assert_eq!(codec.plaintext_size(), payload.len() as u64);
     assert_eq!(codec.compressed_size(), stored_size);
-    assert!(codec.unit_count() > 2, "{} units", codec.unit_count());
-    let units: Vec<_> = (0..codec.unit_count()).map(|i| codec.plaintext(i).unwrap()).collect();
-    assert_eq!(units.first().map(|u| u.start), Some(0));
-    assert!(units.windows(2).all(|w| w[0].end == w[1].start), "{units:?}");
-    assert_eq!(units.last().map(|u| u.end), Some(codec.plaintext_size()));
-    assert!(units[..units.len() - 1].iter().all(|u| u.end - u.start >= SPACING), "{units:?}");
-    assert_eq!(codec.plaintext(codec.unit_count()), None);
-    assert_eq!(codec.units_in(units[1].start..units[1].start + 1), 1..2);
-    assert_eq!(codec.units_in(units[1].start - 1..units[2].start + 1), 0..3);
-    assert!(codec.units_in(codec.plaintext_size()..codec.plaintext_size() + 1).is_empty());
-    let widest = (0..codec.unit_count())
+    assert!(codec.pallet_count() > 2, "{} pallets", codec.pallet_count());
+    let pallets: Vec<_> = (0..codec.pallet_count()).map(|i| codec.plaintext(i).unwrap()).collect();
+    assert_eq!(pallets.first().map(|u| u.start), Some(0));
+    assert!(pallets.windows(2).all(|w| w[0].end == w[1].start), "{pallets:?}");
+    assert_eq!(pallets.last().map(|u| u.end), Some(codec.plaintext_size()));
+    assert!(pallets[..pallets.len() - 1].iter().all(|u| u.end - u.start >= SPACING), "{pallets:?}");
+    assert_eq!(codec.plaintext(codec.pallet_count()), None);
+    assert_eq!(codec.pallets_in(pallets[1].start..pallets[1].start + 1), 1..2);
+    assert_eq!(codec.pallets_in(pallets[1].start - 1..pallets[2].start + 1), 0..3);
+    assert!(codec.pallets_in(codec.plaintext_size()..codec.plaintext_size() + 1).is_empty());
+    let widest = (0..codec.pallet_count())
         .map(|i| codec.compressed(i).map(|c| c.end - c.start).unwrap())
         .max();
     assert_eq!(widest, Some(codec.widest_compressed()));
-    let largest = units.iter().map(|u| u.end - u.start).max();
-    assert_eq!(largest, Some(codec.largest_unit()));
+    let largest = pallets.iter().map(|u| u.end - u.start).max();
+    assert_eq!(largest, Some(codec.largest_pallet()));
     assert!(codec.pulling_footprint() > codec.lending_footprint(), "the input chunk");
 
-    // Every unit decoded whole, pulled from the file and fed from bytes lent.
+    // Every pallet decoded whole, pulled from the file and fed from bytes lent.
     let lent = Lent(std::fs::read(compressed.path()).unwrap());
-    for (unit, range) in units.iter().enumerate() {
+    for (pallet, range) in pallets.iter().enumerate() {
         let want = &payload[range.start as usize..range.end as usize];
         let mut out = vec![0u8; want.len()];
-        codec.decode(unit, &file, &mut out).unwrap();
-        assert_eq!(out, want, "unit {unit}, pulled");
+        codec.decode(pallet, &file, &mut out).unwrap();
+        assert_eq!(out, want, "pallet {pallet}, pulled");
         out.fill(0);
-        codec.decode(unit, &lent, &mut out).unwrap();
-        assert_eq!(out, want, "unit {unit}, lent");
+        codec.decode(pallet, &lent, &mut out).unwrap();
+        assert_eq!(out, want, "pallet {pallet}, lent");
     }
 }
 
@@ -138,23 +138,23 @@ fn an_index_for_another_file_is_refused_as_not_describing_it() {
     assert!(!refuses_index(&error), "{error}");
 }
 
-/// The payload's gzip file with one byte inside unit `unit`'s deflate data
+/// The payload's gzip file with one byte inside pallet `pallet`'s deflate data
 /// flipped, and the index of the intact file.
-fn damaged(unit: usize) -> (Vec<u8>, tempfile::NamedTempFile, GzipIndex) {
+fn damaged(pallet: usize) -> (Vec<u8>, tempfile::NamedTempFile, GzipIndex) {
     let payload = gzip_test_payload();
     let (compressed, layout) = gzip_indexed(&payload, SPACING);
-    let range = layout.task(unit).compressed_range();
+    let range = layout.task(pallet).compressed_range();
     let mut bytes = std::fs::read(compressed.path()).unwrap();
     bytes[((range.start + range.end) / 2) as usize] ^= 0x55;
     std::fs::write(compressed.path(), &bytes).unwrap();
     (payload, compressed, layout)
 }
 
-/// **A damaged unit is refused, never read as other bytes**: whichever check
-/// meets it first — the inflater's, the unit's own CRC-32 or the index's
+/// **A damaged pallet is refused, never read as other bytes**: whichever check
+/// meets it first — the inflater's, the pallet's own CRC-32 or the index's
 /// placement — the decode is a gzip codec error.
 #[test]
-fn a_damaged_unit_is_refused() {
+fn a_damaged_pallet_is_refused() {
     let (_, compressed, layout) = damaged(1);
     let file = DumpFile::open(compressed.path()).unwrap();
     let codec = DeflateCodec::over(layout, file.metadata().unwrap().len()).unwrap();
@@ -166,7 +166,7 @@ fn a_damaged_unit_is_refused() {
     codec.decode(0, &file, &mut vec![0u8; len]).unwrap();
 }
 
-/// **A read of the dump failing as a unit decodes names the dump**: the
+/// **A read of the dump failing as a pallet decodes names the dump**: the
 /// gzip adapter's `?` hands back the [`Error::File`] the read carried, so no
 /// codec's message stands between the user and the path.
 #[test]
@@ -196,14 +196,14 @@ async fn arms(path: &std::path::Path, layout: &GzipIndex) -> [Box<dyn ByteRangeS
 }
 
 /// **One file, every arm, one answer**: a gzip file read through its index is
-/// its plaintext on the local and the fetched arm, decoding whole units where
+/// its plaintext on the local and the fetched arm, decoding whole pallets where
 /// the budget holds one and in pieces where it does not — in reads that land
-/// inside a unit, straddle a checkpoint and span several, forward and back.
+/// inside a pallet, straddle a checkpoint and span several, forward and back.
 #[tokio::test]
 async fn a_gzip_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     let payload = gzip_test_payload();
     let (compressed, layout) = gzip_indexed(&payload, SPACING);
-    let starts: Vec<u64> = layout.unit_ranges().map(|u| u.start).collect();
+    let starts: Vec<u64> = layout.pallet_ranges().map(|u| u.start).collect();
     for budget in [None, Some(1)] {
         for source in arms(compressed.path(), &layout).await {
             source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
@@ -212,7 +212,7 @@ async fn a_gzip_file_read_through_its_index_is_its_plaintext_on_every_arm() {
             // (`docs/design/decisions.md`, "D73").
             let partitions = source.partitions(0..payload.len() as u64).max_partitions();
             match budget {
-                None => assert!(partitions > Some(1), "whole units: {partitions:?}"),
+                None => assert!(partitions > Some(1), "whole pallets: {partitions:?}"),
                 Some(_) => assert_eq!(partitions, Some(1), "in pieces"),
             }
             assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
@@ -240,11 +240,11 @@ async fn a_gzip_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     }
 }
 
-/// **A unit a read stopped inside owes its check until the run ends**, on
+/// **A pallet a read stopped inside owes its check until the run ends**, on
 /// both piecewise arms: the bytes before a damaged byte go out before the
-/// unit can be checked, and `complete_reads` is what refuses it.
+/// pallet can be checked, and `complete_reads` is what refuses it.
 #[tokio::test]
-async fn a_unit_a_read_stopped_inside_is_compared_when_reads_complete() {
+async fn a_pallet_a_read_stopped_inside_is_compared_when_reads_complete() {
     let (payload, compressed, layout) = damaged(1);
     let start = layout.task(1).plaintext_range().start;
     for source in arms(compressed.path(), &layout).await {
@@ -252,27 +252,27 @@ async fn a_unit_a_read_stopped_inside_is_compared_when_reads_complete() {
         let at = start as usize;
         let got = source.read_range(start, 10).await.unwrap();
         assert_eq!(&got[..], &payload[at..at + 10]);
-        let error = source.complete_reads().await.expect_err("the unit's check");
+        let error = source.complete_reads().await.expect_err("the pallet's check");
         assert!(error.codec_cause::<pgdt_gzip_seek::Error>().is_some(), "{error}");
         source.complete_reads().await.unwrap();
     }
 }
 
 /// **The parcel path cuts at checkpoints**: a source whose budget holds a
-/// unit advises partitions at the units' starts, as an `.xz` one does at its
+/// pallet advises partitions at the pallets' starts, as an `.xz` one does at its
 /// blocks'.
 #[tokio::test]
 async fn a_gzip_file_partitions_at_its_checkpoints() {
     let payload = gzip_test_payload();
     let (compressed, layout) = gzip_indexed(&payload, SPACING);
-    let starts: Vec<u64> = layout.unit_ranges().map(|u| u.start).collect();
+    let starts: Vec<u64> = layout.pallet_ranges().map(|u| u.start).collect();
     let source =
         CompressedFileSource::with_index(compressed.path(), CompressionIndex::Gzip(layout))
             .unwrap();
     source.hint_parallelism(Parallelism::workers(4, 64 << 20));
     let advice = source.partitions(0..payload.len() as u64);
     let crate::PartitionBoundaries::At(cuts) = advice.boundaries() else {
-        panic!("a parcel-path source cuts at its units: {advice:?}");
+        panic!("a parcel-path source cuts at its pallets: {advice:?}");
     };
     assert!(cuts.iter().all(|cut| starts.contains(cut)), "{cuts:?} against {starts:?}");
 }

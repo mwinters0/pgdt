@@ -58,7 +58,7 @@ pub struct QueryOptions {
     /// (`docs/design/decisions.md`, "D46").
     /// Defaults to 64 MiB, which no ordinary query reaches; `None` leaves a
     /// batch's span unbounded. What it bounds is the span rounded out to the
-    /// retained unit, so on a block-shaped source, whose unit can exceed the
+    /// retained unit, so on a parcel-path source, whose pallet can exceed the
     /// cap, this is a batch-size knob and not the bound.
     ///
     /// **It is a ceiling, not the span a partitioned replay uses.**

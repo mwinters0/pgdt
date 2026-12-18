@@ -39,7 +39,7 @@
 //! stated at all.
 //!
 //! **A compressed source is where `--jobs` changes which decode work happens**
-//! — whole units by several readers, one forward decode, or one forward pass
+//! — whole pallets by several readers, one forward decode, or one forward pass
 //! taking chunks decoded ahead of it — so it is where a
 //! determinism defect would live, and
 //! [`an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism`] runs the
@@ -417,7 +417,7 @@ async fn an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     let index = source.compression_index().expect("an `.xz` source has an index");
     source.hint_read_size(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
     let advice = source.partitions(0..index.uncompressed_size());
-    assert!(index.unit_count() > 8, "{} blocks", index.unit_count());
+    assert!(index.pallet_count() > 8, "{} blocks", index.pallet_count());
     assert!(
         index.uncompressed_size() - data_offset >= 2 * advice.partition_bytes(),
         "the generated dump no longer clears the leader's floor on `.xz`: {} data bytes \
@@ -463,7 +463,7 @@ fn dump_text(tables: usize, table_bytes: usize) -> String {
 /// A dump of `tables` tables of about `table_bytes` each ([`dump_text`]),
 /// compressed as one gzip member by `flate2`, flushed every 256 KiB so its
 /// deflate blocks end whatever backend `flate2` is built over — a member of
-/// many units at the shipped spacing.
+/// many pallets at the shipped spacing.
 fn gzip_dump_of(dir: &Path, tables: usize, table_bytes: usize) -> PathBuf {
     let plain = dump_text(tables, table_bytes);
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -471,7 +471,7 @@ fn gzip_dump_of(dir: &Path, tables: usize, table_bytes: usize) -> PathBuf {
         encoder.write_all(piece).unwrap();
         encoder.flush().unwrap();
     }
-    let path = dir.join("many_units.sql.gz");
+    let path = dir.join("many_pallets.sql.gz");
     std::fs::write(&path, encoder.finish().unwrap()).unwrap();
     path
 }
@@ -590,9 +590,9 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
     };
     let shape = saved.compression.expect("a gzip cache records its compression");
     assert!(
-        saved.is_complete() && shape.units > 2,
-        "{} units: {}",
-        shape.units,
+        saved.is_complete() && shape.pallets > 2,
+        "{} pallets: {}",
+        shape.pallets,
         serde_json::to_string(&saved.compression_index).unwrap()
     );
 
@@ -607,7 +607,7 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
             let cache = dir.path().join(format!("gz-resumed-{n}-{jobs}.pgdt"));
             let partial = interrupted_at(&dump, &cache, after).await;
             assert!(matches!(partial, CompressionIndex::Gzip(_)), "{partial:?}");
-            assert!(!partial.is_complete() && partial.unit_count() >= 1, "stopped at {after}");
+            assert!(!partial.is_complete() && partial.pallet_count() >= 1, "stopped at {after}");
             let got = cache_of(&dump, &cache, &["--jobs", jobs]);
             let leg = ["resumed", &after.to_string(), "--jobs", jobs];
             assert_same_cache(&got, &reference, &dump, &leg);
@@ -627,7 +627,7 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
 #[tokio::test]
 async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
     let dir = tempfile::tempdir().unwrap();
-    let dump = dir.path().join("many_units.sql.lz4");
+    let dump = dir.path().join("many_pallets.sql.lz4");
     std::fs::write(&dump, lz4_frame(dump_text(6, 10 << 20).as_bytes())).unwrap();
     let reference =
         serial_frame_cache_of(&dump, &dir.path().join("lz4-serial.pgdt"), &["--jobs", "1"]);
@@ -637,9 +637,9 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
     };
     let shape = saved.compression.expect("an lz4 cache records its compression");
     assert!(
-        saved.is_complete() && shape.container == "lz4" && shape.units > 2,
-        "{} units: {}",
-        shape.units,
+        saved.is_complete() && shape.container == "lz4" && shape.pallets > 2,
+        "{} pallets: {}",
+        shape.pallets,
         serde_json::to_string(&saved.compression_index).unwrap()
     );
 
@@ -654,7 +654,7 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
             let cache = dir.path().join(format!("lz4-resumed-{n}-{jobs}.pgdt"));
             let partial = interrupted_at(&dump, &cache, after).await;
             assert!(matches!(partial, CompressionIndex::Lz4(_)), "{partial:?}");
-            assert!(!partial.is_complete() && partial.unit_count() >= 1, "stopped at {after}");
+            assert!(!partial.is_complete() && partial.pallet_count() >= 1, "stopped at {after}");
             let got = serial_frame_cache_of(&dump, &cache, &["--jobs", jobs]);
             let leg = ["resumed", &after.to_string(), "--jobs", jobs];
             assert_same_cache(&got, &reference, &dump, &leg);
@@ -674,7 +674,7 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
 #[tokio::test]
 async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
     let dir = tempfile::tempdir().unwrap();
-    let dump = dir.path().join("many_units.sql.zst");
+    let dump = dir.path().join("many_pallets.sql.zst");
     std::fs::write(&dump, zstd_frame(dump_text(6, 10 << 20).as_bytes())).unwrap();
     let reference =
         serial_frame_cache_of(&dump, &dir.path().join("zstd-serial.pgdt"), &["--jobs", "1"]);
@@ -684,9 +684,9 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
     };
     let shape = saved.compression.expect("a zstd cache records its compression");
     assert!(
-        saved.is_complete() && shape.container == "zstd" && shape.units > 2,
-        "{} units: {}",
-        shape.units,
+        saved.is_complete() && shape.container == "zstd" && shape.pallets > 2,
+        "{} pallets: {}",
+        shape.pallets,
         serde_json::to_string(&saved.compression_index).unwrap()
     );
 
@@ -701,7 +701,7 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
             let cache = dir.path().join(format!("zstd-resumed-{n}-{jobs}.pgdt"));
             let partial = interrupted_at(&dump, &cache, after).await;
             assert!(matches!(partial, CompressionIndex::Zstd(_)), "{partial:?}");
-            assert!(!partial.is_complete() && partial.unit_count() >= 1, "stopped at {after}");
+            assert!(!partial.is_complete() && partial.pallet_count() >= 1, "stopped at {after}");
             let got = serial_frame_cache_of(&dump, &cache, &["--jobs", jobs]);
             let leg = ["resumed", &after.to_string(), "--jobs", jobs];
             assert_same_cache(&got, &reference, &dump, &leg);
@@ -711,8 +711,8 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
 
 /// **`--checkpoint-budget none` leaves out every place that takes any of the
 /// cache, and a cache keeps the budget it was begun under**: a gzip member, an
-/// lz4 frame and a zstd one are each one unit then, of the parcels the default
-/// makes units, warned as the budget's doing
+/// lz4 frame and a zstd one are each one pallet then, of the parcels the default
+/// makes pallets, warned as the budget's doing
 /// and not their writer's, and read what they read otherwise; and a `parse`
 /// stating it over a cache begun under the default says so and writes the cache
 /// the default does (`docs/design/decisions.md`, "D319").
@@ -721,7 +721,7 @@ async fn a_cache_keeps_the_checkpoint_budget_it_was_begun_under() {
     const NONE: [&str; 2] = ["--checkpoint-budget", "none"];
     let dir = tempfile::tempdir().unwrap();
     let text = dump_text(6, 10 << 20);
-    let (lz4, zstd) = (dir.path().join("units.sql.lz4"), dir.path().join("units.sql.zst"));
+    let (lz4, zstd) = (dir.path().join("pallets.sql.lz4"), dir.path().join("pallets.sql.zst"));
     std::fs::write(&lz4, lz4_frame(text.as_bytes())).unwrap();
     std::fs::write(&zstd, zstd_frame(text.as_bytes())).unwrap();
     for dump in [gzip_dump_of(dir.path(), 6, 10 << 20), lz4, zstd] {
@@ -748,9 +748,9 @@ async fn a_cache_keeps_the_checkpoint_budget_it_was_begun_under() {
             serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
         };
         // Every place the spacing owes is a parcel's end, kept or left out.
-        for (name, units, left_out) in [("default", 3, 0), ("none", 1, 2)] {
+        for (name, pallets, left_out) in [("default", 3, 0), ("none", 1, 2)] {
             let info = info(name);
-            assert_eq!(info["compression"]["units"], units, "{at}, {name}");
+            assert_eq!(info["compression"]["pallets"], pallets, "{at}, {name}");
             assert_eq!(info["compression"]["parcels"], 3, "{at}, {name}");
             let index = info["compression_index"].as_object().unwrap().values().next().unwrap();
             assert_eq!(index["spend"]["passed_over"], left_out, "{at}, {name}: {index}");
@@ -761,7 +761,7 @@ async fn a_cache_keeps_the_checkpoint_budget_it_was_begun_under() {
         }
         let expected = rows(&path("default"), &[]);
         assert!(expected.len() > 1 << 20, "{at}: {} bytes of rows", expected.len());
-        assert!(rows(&path("none"), &[]) == expected, "{at}: through one unit");
+        assert!(rows(&path("none"), &[]) == expected, "{at}: through one pallet");
         assert!(rows(&path("cold"), &NONE) == expected, "{at}: cold");
 
         interrupted_at(&dump, &path("resumed"), 45 << 20).await;
@@ -776,27 +776,27 @@ async fn a_cache_keeps_the_checkpoint_budget_it_was_begun_under() {
 
 /// **A BGZF dump writes the serial cache at every stated parallelism**, byte
 /// for byte, as an `.xz` one does: its index is walked at open, so the
-/// serial reference reads it forward unit by unit, the parallel legs decode
-/// whole units on several readers and cut at their boundaries, and the
-/// budget-starved leg, the library's ([`starved_cache_of`]), reads each unit
+/// serial reference reads it forward pallet by pallet, the parallel legs decode
+/// whole pallets on several readers and cut at their boundaries, and the
+/// budget-starved leg, the library's ([`starved_cache_of`]), reads each pallet
 /// in pieces through one live decode.
 ///
-/// The cut is asserted rather than assumed: the walk must find more units than
+/// The cut is asserted rather than assumed: the walk must find more pallets than
 /// one at the shipped spacing, each of whole members.
 #[tokio::test]
 async fn a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     let dir = tempfile::tempdir().unwrap();
     let mut writer = noodles_bgzf::io::Writer::new(Vec::new());
     writer.write_all(dump_text(6, 10 << 20).as_bytes()).unwrap();
-    let dump = dir.path().join("many_units.sql.bgz");
+    let dump = dir.path().join("many_pallets.sql.bgz");
     std::fs::write(&dump, writer.finish().unwrap()).unwrap();
 
     let source = CompressedFileSource::open(&dump).unwrap();
     let Some(CompressionIndex::Gzip(index)) = source.compression_index() else {
         panic!("a BGZF file opens over its walked gzip index");
     };
-    assert!(index.unit_count() > 2, "{} units", index.unit_count());
-    assert!(index.member_count() > 100 * index.unit_count(), "{} members", index.member_count());
+    assert!(index.pallet_count() > 2, "{} pallets", index.pallet_count());
+    assert!(index.member_count() > 100 * index.pallet_count(), "{} members", index.member_count());
 
     let reference = cache_of(&dump, &dir.path().join("bgz-serial.pgdt"), &["--jobs", "1"]);
     let legs: [&[&str]; 2] = [&[], &["--jobs", "8"]];
@@ -810,18 +810,18 @@ async fn a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism() {
 
 /// **A seekable zstd dump writes the serial cache at every stated
 /// parallelism**, byte for byte, as a BGZF one does: its index is read off
-/// its seek table at open, so the serial reference reads it forward unit by
-/// unit, the parallel legs decode whole units on several readers and cut at
+/// its seek table at open, so the serial reference reads it forward pallet by
+/// pallet, the parallel legs decode whole pallets on several readers and cut at
 /// their boundaries, and the budget-starved leg, the library's
-/// ([`starved_cache_of`]), reads each unit in pieces through one live decode.
+/// ([`starved_cache_of`]), reads each pallet in pieces through one live decode.
 ///
-/// The cut is asserted rather than assumed: the table must give more units
+/// The cut is asserted rather than assumed: the table must give more pallets
 /// than one at the shipped spacing, each of whole frames, as `zeekstd` wrote
 /// them.
 #[tokio::test]
 async fn a_seekable_zstd_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     let dir = tempfile::tempdir().unwrap();
-    let dump = dir.path().join("many_units.sql.zst");
+    let dump = dir.path().join("many_pallets.sql.zst");
     std::fs::write(&dump, zstd_seekable(dump_text(6, 10 << 20).as_bytes(), 2 << 20, None)).unwrap();
 
     let source = CompressedFileSource::open(&dump).unwrap();
@@ -829,8 +829,12 @@ async fn a_seekable_zstd_dump_writes_the_serial_cache_at_every_stated_parallelis
         panic!("a seekable zstd file opens over the index its table gives");
     };
     assert!(index.is_from_seek_table(), "read off its table, not passed");
-    assert!(index.unit_count() > 2, "{} units", index.unit_count());
-    assert!(index.frame_count() > 4 * index.unit_count() as u64, "{} frames", index.frame_count());
+    assert!(index.pallet_count() > 2, "{} pallets", index.pallet_count());
+    assert!(
+        index.frame_count() > 4 * index.pallet_count() as u64,
+        "{} frames",
+        index.frame_count()
+    );
 
     let reference = cache_of(&dump, &dir.path().join("zst-serial.pgdt"), &["--jobs", "1"]);
     let legs: [&[&str]; 2] = [&[], &["--jobs", "8"]];

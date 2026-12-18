@@ -1,4 +1,4 @@
-//! The gzip adapter: the codec over `pgdt_gzip_seek`'s checkpoints, each unit decoded
+//! The gzip adapter: the codec over `pgdt_gzip_seek`'s checkpoints, each pallet decoded
 //! from its checkpoint with the window its provider reads, the bridge from a
 //! [`Positioned`] read to the bytes a `pgdt_gzip_seek` decode is fed, and the
 //! plaintext spacing this crate hands `pgdt_gzip_seek` — with its submodules, the
@@ -16,7 +16,7 @@ use std::ops::Range;
 use pgdt_core::{Error, Result};
 
 use super::{
-    CHECKPOINT_SPACING, Codec, CompressionIndex, INPUT_CHUNK, Positioned, UnitRead, short_read,
+    CHECKPOINT_SPACING, Codec, CompressionIndex, INPUT_CHUNK, PalletRead, Positioned, short_read,
 };
 
 mod checkpoints;
@@ -38,7 +38,7 @@ pub(crate) use self::walk::{is_bgzf, walk_file};
 const GZIP: &str = "gzip";
 
 /// How many plaintext bytes a piecewise read throws away per decoder call
-/// while skipping to its first wanted byte, or draining a unit to its check:
+/// while skipping to its first wanted byte, or draining a pallet to its check:
 /// on the stack, as the `.xz` adapter's is.
 const SKIP_CHUNK: usize = 4096;
 
@@ -53,16 +53,16 @@ pub(super) fn refuses_index(error: &Error) -> bool {
     matches!(error.codec_cause(), Some(pgdt_gzip_seek::Error::InvalidIndex { .. }))
 }
 
-/// A gzip file's units as the compressed arms read them, each the span from
+/// A gzip file's pallets as the compressed arms read them, each the span from
 /// one checkpoint to the next.
 ///
-/// **The index and its window provider, and what is read off them once**: a [`pgdt_gzip_seek::UnitTask`]
-/// is `Copy` and holds no index, so naming a unit takes no lock, and a unit's
+/// **The index and its window provider, and what is read off them once**: a [`pgdt_gzip_seek::PalletTask`]
+/// is `Copy` and holds no index, so naming a pallet takes no lock, and a pallet's
 /// window is read as its decode begins and dropped once the inflater holds it.
 pub(super) struct DeflateCodec {
     layout: GzipIndex,
     compressed_size: u64,
-    largest_unit: u64,
+    largest_pallet: u64,
     widest_compressed: u64,
 }
 
@@ -73,7 +73,7 @@ impl DeflateCodec {
     ///
     /// An index that stops short of the file's end is refused as a caller's
     /// error rather than as another file's: only a first pass continues one,
-    /// which [`open`](crate::open) runs over it. So is one whose units begin
+    /// which [`open`](crate::open) runs over it. So is one whose pallets begin
     /// inside a member with no provider to read their windows through.
     pub(super) fn over(layout: GzipIndex, stored_size: u64) -> Result<Self> {
         let Some(compressed_size) = layout.compressed_size() else {
@@ -88,43 +88,45 @@ impl DeflateCodec {
                 reason: "the index ends elsewhere than the file does",
             }));
         }
-        let units = layout.unit_count();
-        if layout.windows.is_none() && (0..units).any(|unit| layout.window_len(unit) != Some(0)) {
+        let pallets = layout.pallet_count();
+        if layout.windows.is_none()
+            && (0..pallets).any(|pallet| layout.window_len(pallet) != Some(0))
+        {
             return Err(Error::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "a gzip index whose units begin inside a member was handed in with no window \
+                "a gzip index whose pallets begin inside a member was handed in with no window \
                  provider to read their windows through",
             )));
         }
-        let largest_unit = layout.largest_unit();
-        let widest_compressed = (0..units)
-            .map(|unit| {
-                let range = layout.task(unit).compressed_range();
+        let largest_pallet = layout.largest_pallet();
+        let widest_compressed = (0..pallets)
+            .map(|pallet| {
+                let range = layout.task(pallet).compressed_range();
                 range.end - range.start
             })
             .max()
             .unwrap_or(0);
-        Ok(Self { layout, compressed_size, largest_unit, widest_compressed })
+        Ok(Self { layout, compressed_size, largest_pallet, widest_compressed })
     }
 
-    /// Unit `unit`'s task, or the short read past the last.
-    fn task(&self, unit: usize) -> Result<pgdt_gzip_seek::UnitTask> {
-        if unit >= self.layout.unit_count() {
+    /// Pallet `pallet`'s task, or the short read past the last.
+    fn task(&self, pallet: usize) -> Result<pgdt_gzip_seek::PalletTask> {
+        if pallet >= self.layout.pallet_count() {
             return Err(short_read());
         }
-        Ok(self.layout.task(unit))
+        Ok(self.layout.task(pallet))
     }
 
-    /// A forward decode of unit `unit`, begun with its window, which is read
+    /// A forward decode of pallet `pallet`, begun with its window, which is read
     /// here and dropped once the inflater holds it.
-    fn read(&self, unit: usize) -> Result<DeflateRead> {
-        let task = self.task(unit)?;
+    fn read(&self, pallet: usize) -> Result<DeflateRead> {
+        let task = self.task(pallet)?;
         let mut window = vec![0u8; task.window_len()];
         if !window.is_empty() {
             let provider = self.layout.windows.as_ref().ok_or_else(|| {
-                Error::Io(std::io::Error::other("a gzip unit's window has no provider"))
+                Error::Io(std::io::Error::other("a gzip pallet's window has no provider"))
             })?;
-            provider.read_window(unit, &mut window)?;
+            provider.read_window(pallet, &mut window)?;
         }
         let read = task.begin(&window).map_err(gzip_error)?;
         let compressed = task.compressed_range();
@@ -154,37 +156,37 @@ impl Codec for DeflateCodec {
         self.compressed_size
     }
 
-    fn unit_count(&self) -> usize {
-        self.layout.unit_count()
+    fn pallet_count(&self) -> usize {
+        self.layout.pallet_count()
     }
 
-    /// The units from the last one beginning at or before `range.start` to
-    /// the last one beginning before `range.end` — so an empty unit at a
+    /// The pallets from the last one beginning at or before `range.start` to
+    /// the last one beginning before `range.end` — so an empty pallet at a
     /// member boundary is never where a read begins.
-    fn units_in(&self, range: Range<u64>) -> Range<usize> {
-        let units = self.layout.unit_count();
+    fn pallets_in(&self, range: Range<u64>) -> Range<usize> {
+        let pallets = self.layout.pallet_count();
         if range.is_empty() || range.start >= self.plaintext_size() {
-            return units..units;
+            return pallets..pallets;
         }
-        let checkpoints = &self.layout.index.checkpoints()[..units];
+        let checkpoints = &self.layout.index.checkpoints()[..pallets];
         let first = checkpoints.partition_point(|c| c.plaintext <= range.start).saturating_sub(1);
         let end = checkpoints.partition_point(|c| c.plaintext < range.end);
         first..end.max(first)
     }
 
-    fn plaintext(&self, unit: usize) -> Option<Range<u64>> {
-        self.task(unit).ok().map(|task| task.plaintext_range())
+    fn plaintext(&self, pallet: usize) -> Option<Range<u64>> {
+        self.task(pallet).ok().map(|task| task.plaintext_range())
     }
 
-    /// From the byte holding the unit's first bit to the one holding its
+    /// From the byte holding the pallet's first bit to the one holding its
     /// last, the trailers of the members it ends included: what a fetch must
     /// hold for its decode to reach every check.
-    fn compressed(&self, unit: usize) -> Option<Range<u64>> {
-        self.task(unit).ok().map(|task| task.compressed_range())
+    fn compressed(&self, pallet: usize) -> Option<Range<u64>> {
+        self.task(pallet).ok().map(|task| task.compressed_range())
     }
 
-    fn largest_unit(&self) -> u64 {
-        self.largest_unit
+    fn largest_pallet(&self) -> u64 {
+        self.largest_pallet
     }
 
     fn widest_compressed(&self) -> u64 {
@@ -203,8 +205,8 @@ impl Codec for DeflateCodec {
         pgdt_gzip_seek::DECODER_BYTES + pgdt_gzip_seek::WINDOW_SIZE as u64
     }
 
-    fn decode(&self, unit: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()> {
-        let mut read = self.read(unit)?;
+    fn decode(&self, pallet: usize, source: &dyn Positioned, out: &mut [u8]) -> Result<()> {
+        let mut read = self.read(pallet)?;
         let mut filled = 0usize;
         while filled < out.len() {
             let got = read.produce(source, &mut out[filled..])?;
@@ -216,20 +218,20 @@ impl Codec for DeflateCodec {
         read.drain(source)
     }
 
-    fn begin(&self, unit: usize, _source: &dyn Positioned) -> Result<Box<dyn UnitRead>> {
-        Ok(Box::new(self.read(unit)?))
+    fn begin(&self, pallet: usize, _source: &dyn Positioned) -> Result<Box<dyn PalletRead>> {
+        Ok(Box::new(self.read(pallet)?))
     }
 }
 
-/// One `pgdt_gzip_seek::UnitRead`, fed from a [`Positioned`] read: out of the bytes
+/// One `pgdt_gzip_seek::PalletRead`, fed from a [`Positioned`] read: out of the bytes
 /// a fetched window lends, or through a chunk pulled from a file.
 ///
-/// **Fed no further than the unit's own compressed extent**, so the decode's
-/// refusal of a unit running on past where its index says it ends is about the
+/// **Fed no further than the pallet's own compressed extent**, so the decode's
+/// refusal of a pallet running on past where its index says it ends is about the
 /// file, never about bytes the feed over-supplied.
 struct DeflateRead {
-    read: pgdt_gzip_seek::UnitRead,
-    /// The unit's compressed extent.
+    read: pgdt_gzip_seek::PalletRead,
+    /// The pallet's compressed extent.
     compressed: Range<u64>,
     /// The pulled chunk, built on the first pull and only over a source that
     /// lends nothing.
@@ -241,7 +243,7 @@ struct DeflateRead {
 }
 
 impl DeflateRead {
-    /// One decoder call into `out`, fed the unit's bytes from where the decode
+    /// One decoder call into `out`, fed the pallet's bytes from where the decode
     /// has got to, answering how much plaintext it produced — possibly none,
     /// where the call read framing or a block's end.
     fn step(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
@@ -257,8 +259,8 @@ impl DeflateRead {
             let held = at >= *input_at && at < *input_at + *input_len as u64;
             if !held {
                 if input.is_empty() {
-                    let unit = compressed.end - compressed.start;
-                    input.resize(usize::try_from(INPUT_CHUNK.min(unit)).unwrap_or(0), 0);
+                    let pallet = compressed.end - compressed.start;
+                    input.resize(usize::try_from(INPUT_CHUNK.min(pallet)).unwrap_or(0), 0);
                 }
                 let n = input.len().min(want);
                 *input_len = source.read_at(at, &mut input[..n])?;
@@ -269,8 +271,8 @@ impl DeflateRead {
         Ok(read.read(fed, out).map_err(gzip_error)?.produced)
     }
 
-    /// Decoder calls until one produces plaintext or the unit ends: the
-    /// [`UnitRead::read`] contract, zero meaning the end.
+    /// Decoder calls until one produces plaintext or the pallet ends: the
+    /// [`PalletRead::read`] contract, zero meaning the end.
     fn produce(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
         while !self.read.is_finished() {
             let produced = self.step(source, out)?;
@@ -281,7 +283,7 @@ impl DeflateRead {
         Ok(0)
     }
 
-    /// Decode the rest of the unit, discarding it, until its checks have been
+    /// Decode the rest of the pallet, discarding it, until its checks have been
     /// compared.
     fn drain(&mut self, source: &dyn Positioned) -> Result<()> {
         let mut skip = [0u8; SKIP_CHUNK];
@@ -292,7 +294,7 @@ impl DeflateRead {
     }
 }
 
-impl UnitRead for DeflateRead {
+impl PalletRead for DeflateRead {
     fn position(&self) -> u64 {
         self.read.position()
     }
@@ -316,7 +318,7 @@ impl UnitRead for DeflateRead {
         self.produce(source, out)
     }
 
-    /// Every gzip unit carries a check — its own CRC-32, or the trailers of
+    /// Every gzip pallet carries a check — its own CRC-32, or the trailers of
     /// the members it holds whole — so leaving one always decodes its rest.
     fn complete(mut self: Box<Self>, source: &dyn Positioned) -> Result<()> {
         self.drain(source)

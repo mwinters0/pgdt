@@ -482,7 +482,7 @@ async fn map_file_watched(
         // Before the save, so this save of a complete map is never written
         // from bytes that fail their own check ([`SourceWatch::finish`]): the
         // forward pass's end-of-file save finishes it too, and the back-fill
-        // re-reads only units a forward pass checked, but a map `KD178`
+        // re-reads only pallets a forward pass checked, but a map `KD178`
         // saved. An interrupted run
         // leaves the block it stopped inside for the resume to re-read.
         watch.finish(source).await?;

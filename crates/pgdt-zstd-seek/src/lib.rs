@@ -8,7 +8,7 @@
 //! reuses, the three sequence tables `Repeat_Mode` reuses, and the three
 //! repeat offsets. An index of frame starts and block boundaries — [`Index`],
 //! a list of [`Checkpoint`]s, each block boundary's state carried beside it
-//! — makes every span between two of them, a **unit**, decodable on its own.
+//! — makes every span between two of them, a **pallet**, decodable on its own.
 //!
 //! **A file states nothing about its own interior**, so its index is a
 //! by-product of decoding it once: [`Forward`] is that pass, a walker reading
@@ -23,24 +23,24 @@
 //! (`docs/design/decisions.md`, "D283"). Every byte of plaintext handed out
 //! is libzstd's; the framing, the walk and the index are this crate's.
 //!
-//! **Nothing here reads a file.** [`Forward::read`], [`UnitRead::read`] and
+//! **Nothing here reads a file.** [`Forward::read`], [`PalletRead::read`] and
 //! [`Resume::read`] take the next compressed bytes and space for plaintext,
 //! start no thread and hold no borrow across calls, so a caller decodes on
 //! whatever thread and over whatever transport it has.
 //!
 //! **A seekable-format file states its interior**: its last frame is a seek
 //! table listing every frame, so [`SeekTable`] reads its index without a
-//! pass, its frames coalesced into units at the caller's spacing, which no
+//! pass, its frames coalesced into pallets at the caller's spacing, which no
 //! window widens as it does a pass's.
 //!
 //! **Every byte handed out is checked.** libzstd compares a frame's content
 //! size and checksum where it reads the frame from its header; each block
 //! decodes to the plaintext its walk read; the forward pass records each
-//! parcel's CRC-32 — a unit's, or the part of one up to a [`ParcelStart`],
-//! where a checkpoint was withdrawn — and a unit decode compares each as the
-//! parcel ends, or a unit read from a seek table holds each frame to its
+//! parcel's CRC-32 — a pallet's, or the part of one up to a [`ParcelStart`],
+//! where a checkpoint was withdrawn — and a pallet decode compares each as the
+//! parcel ends, or a pallet read from a seek table holds each frame to its
 //! entry's lengths and checksum, as a pass told its file's table does; and a
-//! unit that ends anywhere but where its index says is refused. A frame naming
+//! pallet that ends anywhere but where its index says is refused. A frame naming
 //! a dictionary is refused, nothing supplying one.
 //!
 //! ```
@@ -66,12 +66,12 @@
 //! }
 //! let index = pass.finish()?;
 //!
-//! // Any unit, decoded alone.
-//! let unit = index.unit(index.unit_count() - 1).unwrap();
-//! let range = unit.compressed_range();
-//! let mut decoded = vec![0u8; (unit.plaintext_range().end - unit.plaintext_range().start) as usize];
-//! unit.decode(&windows[unit.unit()], &file[range.start as usize..range.end as usize], &mut decoded)?;
-//! assert_eq!(decoded, plaintext[unit.plaintext_range().start as usize..]);
+//! // Any pallet, decoded alone.
+//! let pallet = index.pallet(index.pallet_count() - 1).unwrap();
+//! let range = pallet.compressed_range();
+//! let mut decoded = vec![0u8; (pallet.plaintext_range().end - pallet.plaintext_range().start) as usize];
+//! pallet.decode(&windows[pallet.pallet()], &file[range.start as usize..range.end as usize], &mut decoded)?;
+//! assert_eq!(decoded, plaintext[pallet.plaintext_range().start as usize..]);
 //! # Ok(())
 //! # }
 //! ```
@@ -89,20 +89,20 @@ mod forward;
 mod frame;
 mod index;
 mod ncount;
+mod pallet;
 mod resume;
 mod ring;
 mod seekable;
-mod unit;
 mod walk;
 
 pub use entropy::{Entropy, REPEAT_OFFSETS_AT_START, Table};
 pub use error::{Error, Result};
 pub use forward::{Forward, ForwardStep};
 pub use frame::{
-    Descriptor, FRAME_MAGIC, HEADER_MAX, Magic, SKIPPABLE_MAGIC, WINDOW_MAX, WINDOWS_A_UNIT,
+    Descriptor, FRAME_MAGIC, HEADER_MAX, Magic, SKIPPABLE_MAGIC, WINDOW_MAX, WINDOWS_A_PALLET,
     decoder_bytes, spacing, window_bytes,
 };
-pub use index::{Checkpoint, End, Index, ParcelStart, Size, Start, UnitTask};
+pub use index::{Checkpoint, End, Index, PalletTask, ParcelStart, Size, Start};
+pub use pallet::PalletRead;
 pub use resume::{Progress, Resume};
 pub use seekable::{FOOTER_LEN, Footer, SEEKABLE_MAGIC, SeekTable};
-pub use unit::UnitRead;

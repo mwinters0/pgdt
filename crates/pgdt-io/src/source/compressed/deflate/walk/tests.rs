@@ -13,8 +13,8 @@ use crate::{
 
 use super::*;
 
-/// The spacing the tests coalesce at: several members a unit over the
-/// payload, and several units.
+/// The spacing the tests coalesce at: several members a pallet over the
+/// payload, and several pallets.
 const SPACING: NonZeroU64 = NonZeroU64::new(128 * 1024).unwrap();
 
 /// A payload of several hundred kilobytes, so BGZF writes it as a dozen or
@@ -32,10 +32,10 @@ fn walked(path: &std::path::Path, spacing: NonZeroU64) -> Option<GzipIndex> {
     walk_file_spaced(&named, &DumpFile::open(path).unwrap(), stored, spacing).unwrap()
 }
 
-/// **A BGZF file's index is read off its headers**: complete, every unit
-/// beginning at a member start with no window, units of at least the spacing
-/// but the last, every member counted though only those beginning a unit hold
-/// a checkpoint, and every unit read back as its plaintext through the source
+/// **A BGZF file's index is read off its headers**: complete, every pallet
+/// beginning at a member start with no window, pallets of at least the spacing
+/// but the last, every member counted though only those beginning a pallet hold
+/// a checkpoint, and every pallet read back as its plaintext through the source
 /// the index opens.
 #[tokio::test]
 async fn a_bgzf_file_is_walked_into_its_index() {
@@ -46,20 +46,20 @@ async fn a_bgzf_file_is_walked_into_its_index() {
 
     assert!(pulled.is_complete() && pulled.is_seekable());
     assert_eq!(pulled.uncompressed_size(), payload.len() as u64);
-    assert!(pulled.unit_count() > 2, "{} units", pulled.unit_count());
+    assert!(pulled.pallet_count() > 2, "{} pallets", pulled.pallet_count());
     assert_eq!(pulled.member_count(), every_member.checkpoint_count());
-    assert!(pulled.member_count() > pulled.unit_count());
-    let units: Vec<_> = pulled.unit_ranges().collect();
-    for (unit, range) in units.iter().enumerate() {
-        assert_eq!(pulled.window_len(unit), Some(0), "unit {unit} begins at a member");
-        if unit + 1 < units.len() {
-            assert!(range.end - range.start >= SPACING.get(), "unit {unit}: {range:?}");
+    assert!(pulled.member_count() > pulled.pallet_count());
+    let pallets: Vec<_> = pulled.pallet_ranges().collect();
+    for (pallet, range) in pallets.iter().enumerate() {
+        assert_eq!(pulled.window_len(pallet), Some(0), "pallet {pallet} begins at a member");
+        if pallet + 1 < pallets.len() {
+            assert!(range.end - range.start >= SPACING.get(), "pallet {pallet}: {range:?}");
         }
     }
 
     let source =
         CompressedFileSource::with_index(file.path(), CompressionIndex::Gzip(pulled)).unwrap();
-    for range in units {
+    for range in pallets {
         let got = source.read_range(range.start, (range.end - range.start) as usize).await.unwrap();
         assert!(got[..] == payload[range.start as usize..range.end as usize], "{range:?}");
     }
@@ -68,7 +68,7 @@ async fn a_bgzf_file_is_walked_into_its_index() {
 /// **A first pass over a BGZF file builds the walk's index**, on both feeds —
 /// the fetched arm's way to it, which reads the file once — and so does one
 /// stopped halfway and resumed from the index it had, on the other feed: the
-/// same units of whole members, every member counted, no window placed.
+/// same pallets of whole members, every member counted, no window placed.
 #[tokio::test]
 async fn a_first_pass_over_a_bgzf_file_builds_the_walk_s_index() {
     let payload = payload();
@@ -97,7 +97,7 @@ async fn a_first_pass_over_a_bgzf_file_builds_the_walk_s_index() {
             GzipFirstPass::spaced(named.clone(), feed(first), stored, SPACING, &store).unwrap();
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
         let partial = index_of(&pass);
-        assert!(!partial.is_complete() && partial.unit_count() >= 1, "{first}");
+        assert!(!partial.is_complete() && partial.pallet_count() >= 1, "{first}");
         assert!(partial.member_count() > partial.checkpoint_count(), "{first}: members counted");
         let resumed =
             GzipFirstPass::resumed(named.clone(), feed(then), stored, partial, &store).unwrap();

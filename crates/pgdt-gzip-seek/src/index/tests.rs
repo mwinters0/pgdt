@@ -60,7 +60,7 @@ fn parts_no_pass_builds_are_refused() {
     assert!(refused(inside, end));
 }
 
-/// **An index states one framing's checks**: a zlib stream's units each carry
+/// **An index states one framing's checks**: a zlib stream's pallets each carry
 /// an Adler-32 and are one member's, a gzip file's none.
 #[test]
 fn an_adler_32_is_a_zlib_stream_s_alone() {
@@ -87,57 +87,57 @@ fn an_adler_32_is_a_zlib_stream_s_alone() {
 }
 
 #[test]
-fn units_are_found_by_plaintext() {
+fn pallets_are_found_by_plaintext() {
     let index = pass_index();
     let total = match index.size() {
         Size::Exact(n) => n,
         Size::Open { .. } => panic!("a finished pass"),
     };
-    for unit in 0..index.unit_count() {
-        let range = index.unit(unit).unwrap().plaintext_range();
+    for pallet in 0..index.pallet_count() {
+        let range = index.pallet(pallet).unwrap().plaintext_range();
         if range.is_empty() {
             continue;
         }
-        assert_eq!(index.unit_at(range.start), Some(unit));
-        assert_eq!(index.unit_at(range.end - 1), Some(unit));
+        assert_eq!(index.pallet_at(range.start), Some(pallet));
+        assert_eq!(index.pallet_at(range.end - 1), Some(pallet));
     }
-    assert_eq!(index.unit_at(total), None);
-    assert_eq!(index.unit(index.unit_count()), None);
+    assert_eq!(index.pallet_at(total), None);
+    assert_eq!(index.pallet(index.pallet_count()), None);
 }
 
 #[test]
-fn an_unfinished_index_is_open_and_its_last_unit_undecodable() {
+fn an_unfinished_index_is_open_and_its_last_pallet_undecodable() {
     let index = pass_index();
     let checkpoints = index.checkpoints()[..4].to_vec();
     let mut open = checkpoints.clone();
     open[3].check = None;
     let partial = Index::from_parts(Framing::Gzip, spacing(40_000), open, vec![], 1, None).unwrap();
     assert_eq!(partial.size(), Size::Open { at_least: checkpoints[3].plaintext });
-    assert_eq!(partial.unit_count(), 3);
-    assert!(partial.unit(3).is_none());
-    assert_eq!(partial.unit(2), index.unit(2));
+    assert_eq!(partial.pallet_count(), 3);
+    assert!(partial.pallet(3).is_none());
+    assert_eq!(partial.pallet(2), index.pallet(2));
 }
 
 #[test]
-fn a_unit_s_compressed_range_reaches_the_byte_holding_its_last_bit() {
+fn a_pallet_s_compressed_range_reaches_the_byte_holding_its_last_bit() {
     let file = gzip(&payload(300_000, 89), 6);
     let index = forward(&file, 20_000, 1 << 20, 1 << 20).unwrap().index;
-    for unit in 0..index.unit_count() {
-        let task = index.unit(unit).unwrap();
+    for pallet in 0..index.pallet_count() {
+        let task = index.pallet(pallet).unwrap();
         let range = task.compressed_range();
         assert_eq!(range.start, task.checkpoint().bit / 8);
-        match index.checkpoints().get(unit + 1) {
+        match index.checkpoints().get(pallet + 1) {
             Some(next) => assert_eq!(range.end, next.bit.div_ceil(8)),
             None => assert_eq!(range.end, file.len() as u64),
         }
     }
 }
 
-/// A parcel start lies strictly inside a decodable unit that records checks, in
-/// file order, with its parcel's checks; a unit's task holds its own parcel
+/// A parcel start lies strictly inside a decodable pallet that records checks, in
+/// file order, with its parcel's checks; a pallet's task holds its own parcel
 /// starts alone.
 #[test]
-fn an_index_s_parcel_starts_lie_inside_its_units() {
+fn an_index_s_parcel_starts_lie_inside_its_pallets() {
     let end = Some(End { plaintext: 5000, compressed: 1000 });
     let check = Some(Check { crc: 1, adler: None });
     let first = Checkpoint { check, ..Checkpoint::member(0, 0) };
@@ -148,8 +148,9 @@ fn an_index_s_parcel_starts_lie_inside_its_units() {
     };
     let refused = |reason| Err(Error::InvalidIndex { reason });
     let index = at(vec![first, second], vec![start(1000, 2000), start(3000, 6000)], end).unwrap();
-    let parcel_starts =
-        |unit| index.unit(unit).unwrap().parcel_starts().iter().map(|s| s.bit).collect::<Vec<_>>();
+    let parcel_starts = |pallet| {
+        index.pallet(pallet).unwrap().parcel_starts().iter().map(|s| s.bit).collect::<Vec<_>>()
+    };
     assert_eq!((parcel_starts(0), parcel_starts(1)), (vec![2000], vec![6000]));
     let two = vec![first, second];
     assert_eq!(
@@ -158,25 +159,25 @@ fn an_index_s_parcel_starts_lie_inside_its_units() {
     );
     assert_eq!(
         at(two.clone(), vec![start(2000, 4000)], end),
-        refused("a parcel start at or before its unit's checkpoint")
+        refused("a parcel start at or before its pallet's checkpoint")
     );
     assert_eq!(
         at(two.clone(), vec![start(2500, 3000)], end),
-        refused("a parcel start past its unit's end")
+        refused("a parcel start past its pallet's end")
     );
     assert_eq!(
         at(two.clone(), vec![start(3000, 8000)], end),
-        refused("a parcel start past its unit's end")
+        refused("a parcel start past its pallet's end")
     );
     assert_eq!(
         at(two.clone(), vec![start(3000, 6000)], None),
-        refused("a parcel start past its unit's end")
+        refused("a parcel start past its pallet's end")
     );
     let unchecked = ParcelStart { check: None, ..start(1000, 2000) };
     assert_eq!(at(two, vec![unchecked], end), refused("a parcel start carries no checks"));
     let whole = vec![Checkpoint::member(0, 0)];
     assert_eq!(
         at(whole, vec![start(1000, 2000)], end),
-        refused("a parcel start in a unit of whole members")
+        refused("a parcel start in a pallet of whole members")
     );
 }

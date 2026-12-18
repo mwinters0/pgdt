@@ -274,7 +274,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_decodes_it_once() {
         let at = read * step;
         assert_eq!(&source.read_range(at as u64, step).await.unwrap()[..], &payload[at..at + step]);
     }
-    assert_eq!(source.unit_decodes_begun(), 1, "four forward reads, one decode");
+    assert_eq!(source.pallet_decodes_begun(), 1, "four forward reads, one decode");
 
     // Leaving the block and coming back is what costs one apiece, which
     // is the local arm's shape exactly.
@@ -284,7 +284,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_decodes_it_once() {
         &payload[second..second + step]
     );
     assert_eq!(&source.read_range(0, step).await.unwrap()[..], &payload[..step]);
-    assert_eq!(source.unit_decodes_begun(), 3, "one per block entered");
+    assert_eq!(source.pallet_decodes_begun(), 3, "one per block entered");
 }
 
 /// A read past the end of the uncompressed stream is the same
