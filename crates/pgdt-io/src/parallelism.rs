@@ -16,17 +16,17 @@ use crate::memory::{DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, margin_allowance};
 ///   [`Partitioning::partition_bytes`](crate::Partitioning::partition_bytes) states; and
 /// - a **shared pool**, `(pool_depth.max(workers) − 1) × pool_unit` — the
 ///   buffers a pool retains beside the one each worker is filling, which is
-///   the block pool's retention list and nothing every other source has.
+///   the parcel pool's retention list and nothing every other source has.
 ///
 /// **The pool term is arithmetic from `BufferPool`, not a safety margin.**
-/// `BufferPool::slots` clamps the block pool at `POOL_DEPTH` or the readers still reading, whichever is more, and
-/// `BlockCache::slot` drains the retention list to `slots − 1` *before*
-/// obtaining the buffer a landed decode (`Decoding::land`, of a `BlockCache::claim`) then pushes back onto it, so
+/// `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, and
+/// `ParcelCache::slot` drains the retention list to `slots − 1` *before*
+/// obtaining the buffer a landed decode (`Decoding::land`, of a `ParcelCache::claim`) then pushes back onto it, so
 /// the pool holds `slots − 1` retained units beside the one unit each worker
 /// has in flight — unbounded in the block size, which is why
 /// [`MEMORY_RESERVE`] cannot absorb it.
 ///
-/// deficiency: KD111 — at 128 MiB blocks and five block-decoding readers, the
+/// deficiency: KD111 — at 128 MiB blocks and five parcel-path readers, the
 /// process holds one unit more than this bills in two reps of three: Rust's
 /// live high-water, counted in front of the allocator, sits within a few MiB
 /// of one block above the charge's Rust terms there, and in the third rep at
@@ -37,7 +37,7 @@ use crate::memory::{DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, margin_allowance};
 /// candidate was a worker still holding its own block while its tail read
 /// decoded its successor's into a second slot, which a miss on a block in
 /// flight no longer does
-/// (`BlockCache::claim`). Being the program's, it is on every
+/// (`ParcelCache::claim`). Being the program's, it is on every
 /// allocator, and in that re-take
 /// [`MEMORY_UNPOOLED_BOUND`](crate::internal::MEMORY_UNPOOLED_BOUND) absorbed it. **(b) owned by P23**: closing it
 /// means a re-take, and billing the unit here if it stays.
@@ -59,7 +59,7 @@ pub struct WorkerMemory {
 
 impl WorkerMemory {
     /// A cost that is `per_worker` bytes a worker and nothing else — every
-    /// source's shape but the block-decoding one's.
+    /// source's shape but the parcel-path one's.
     pub const fn per_worker(per_worker: u64) -> Self {
         Self { per_worker, decoder: 0, pool_unit: 0, pool_depth: 0 }
     }
@@ -197,7 +197,7 @@ impl WorkerMemory {
 /// **Three mechanisms read it, and only the third spawns.** `memory_bytes`
 /// sizes both pools in a source and decides whether a compressed source can
 /// afford to decode a whole block (`docs/design/decisions.md`, "D15"); `jobs`
-/// sets the block pool's depth and a plain file's chunk pool's, `POOL_DEPTH`
+/// sets the parcel pool's depth and a plain file's chunk pool's, `POOL_DEPTH`
 /// or the readers still reading if more, and — capped by what the bytes afford — how many
 /// sub-streams a partitioned replay is cut into
 /// (`pgdt_query::Table::plan`), a ceiling rather than a request. The

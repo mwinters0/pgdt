@@ -123,7 +123,7 @@ fn the_count_answers_to_the_margin_and_not_to_the_recommendation() {
 /// floor is one worker at whatever the cap is, so a limit whose margin
 /// allowance is under one reader's charge still resolves that reader and
 /// still reports the budget it spends — which is what
-/// `BlockCache::affordable` reads, so the compressed block path is not
+/// `ParcelCache::affordable` reads, so the compressed parcel path is not
 /// declined by the margin at any limit.
 ///
 /// The arrangement needs a limit whose margin allowance falls under one
@@ -132,7 +132,7 @@ fn the_count_answers_to_the_margin_and_not_to_the_recommendation() {
 #[test]
 fn the_margin_never_takes_the_last_reader_or_the_budget_it_spends() {
     let root = FakeRoot::new();
-    // A limit whose margin allowance is under what one block-decoding
+    // A limit whose margin allowance is under what one parcel-path
     // reader of this file is charged, while its cap is above it.
     root.v2("/leaf").v2_limits("/leaf", Some(&(960u64 << 20).to_string()), None);
     let memory = WorkerMemory::per_worker(138 << 20).pooling(128 << 20, POOL_DEPTH);
@@ -435,7 +435,7 @@ fn a_stated_budget_caps_the_worker_count_below_the_stated_jobs() {
 }
 
 /// **A shared pool is billed, so the budget is solved rather than
-/// divided.** The block pool retains a unit for every slot but the one a
+/// divided.** The parcel pool retains a unit for every slot but the one a
 /// reader is filling — `POOL_DEPTH - 1` of them below four readers and
 /// `jobs - 1` above — which a per-worker charge does not carry.
 #[test]

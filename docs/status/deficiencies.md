@@ -128,12 +128,12 @@ than reading as a phase nobody has sliced.
   runs, a reorder buffer under the budget, and unordered output.
   Detail: `crates/pgdt-query/src/stream/merge.rs`.
 
-- **KD21** — the block pool's slot ceiling follows the worker count a caller
+- **KD21** — the parcel pool's slot ceiling follows the worker count a caller
   *announced* rather than the one delivered, so a `--jobs` well above what the
   read-buffer budget affords holds more than that budget — 1,280 MiB against
   1,024 at `--jobs 24` and a 1 GiB budget on a 128 MiB-block file.
-  **(c) unowned**; promoted by a phase reworking the block pool's sizing rule.
-  Detail: `crates/pgdt-io/src/source/compressed/blocks.rs`.
+  **(c) unowned**; promoted by a phase reworking the parcel pool's sizing rule.
+  Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
 - **KD22** — the leader cuts a window of up to `workers` partitions from a
   `COPY` block's start and drains every piece before merging, so a dump of
@@ -156,7 +156,7 @@ than reading as a phase nobody has sliced.
   flat in the count and never above the stated budget unless one chunk is. **(c) unowned**;
   promoted by a caller announcing a large chunk, or by a phase reworking
   `WorkerMemory`, which has no count-independent term to bill it with. Detail:
-  `crates/pgdt-io/src/source/compressed/blocks.rs`.
+  `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
   table, a gzip, lz4 or zstd index — the only
@@ -186,7 +186,7 @@ than reading as a phase nobody has sliced.
   at one is one forward-only live unit on each arm, the fetched arm's
   statelessness spent to stop it re-decoding a block a scan sits inside.
   **(c) unowned**; promoted by a phase taking up compressed scan
-  throughput, which is also what takes the figure. Detail: `crates/pgdt-io/src/source/compressed/blocks.rs`.
+  throughput, which is also what takes the figure. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
 - **KD36** — a fetched `.xz` file with no cached seek table is walked one
   request at a time, so a cold remote open costs four round trips per stream
@@ -360,8 +360,8 @@ than reading as a phase nobody has sliced.
   `MI_TRACK_VALGRIND` build of mimalloc run under valgrind, promoted by a
   question about the shipped heap neither answers. Detail: `crates/pgdt/src/alloc.rs`.
 
-- **KD111** — at 128 MiB blocks and five block-decoding readers, the program
-  holds one block unit more than `WorkerMemory`'s charge bills in two reps of
+- **KD111** — at 128 MiB blocks and five parcel-path readers, the program
+  holds one parcel slot more than `WorkerMemory`'s charge bills in two reps of
   three, on every allocator — half of `MEMORY_UNPOOLED_BOUND`; at four readers,
   and at every count on 24 MiB blocks, it holds none. Unattributed. **(b) owned
   by P23**, which re-takes it and bills what stays.

@@ -15,7 +15,7 @@
 //!
 //! # Why an example and not a `pgdt` flag
 //!
-//! The library decodes concurrently through its block path and the leader's
+//! The library decodes concurrently through its parcel path and the leader's
 //! workers, which put a budget, a pool and a scan's arrangement between the
 //! decoder and the clock. This binary reaches past the library to the
 //! decoder's own bulk entry point, so the figure is a property of the decoder

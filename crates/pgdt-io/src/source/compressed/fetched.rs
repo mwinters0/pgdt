@@ -19,8 +19,8 @@ use crate::partition::Partitioning;
 use crate::source::pool::PooledBuffer;
 use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
 
-use super::blocks::{BlockCache, Claim, DecodeBudget, DecodedBlock};
-use super::{Codec, CompressionIndex, LiveBlock, Positioned, codec_over, piece_of, short_read};
+use super::parcels::{Claim, DecodeBudget, DecodedUnit, ParcelCache};
+use super::{Codec, CompressionIndex, LiveUnit, Positioned, codec_over, piece_of, short_read};
 
 /// A `ByteRangeSource` decoding a compressed dump the bytes of which have to
 /// be **fetched** rather than pulled, whatever its codec
@@ -33,7 +33,7 @@ use super::{Codec, CompressionIndex, LiveBlock, Positioned, codec_over, piece_of
 /// nothing can `await` inside a decode, so this source fetches a unit's whole
 /// compressed extent first — the codec states it before the fetch — wraps it
 /// in a `Window` and decodes out of that. The plaintext side is unchanged:
-/// the same `BlockCache`, the same slot, the same zero-copy slice of a
+/// the same `ParcelCache`, the same slot, the same zero-copy slice of a
 /// decoded unit.
 ///
 /// **Two arms, and the budget picks between them.**
@@ -46,7 +46,7 @@ use super::{Codec, CompressionIndex, LiveBlock, Positioned, codec_over, piece_of
 ///   and comparing the unit's check when we complete it — so what is held is
 ///   the compressed window and the decoder, never the plaintext. This source
 ///   keeps the window and the handle together across reads so that a unit a
-///   scan sits inside is decoded once (D15, `HeldBlock`).
+///   scan sits inside is decoded once (D15, `HeldUnit`).
 ///
 /// **Leaving a unit completes it**, which is what compares its check, and a
 /// run's end leaves the unit its last read stopped inside
@@ -62,12 +62,12 @@ pub struct FetchedCompressedSource {
     codec: Arc<dyn Codec>,
     /// The unit the piecewise arm is reading — its fetched window and its
     /// live handle — or `None` where that arm has not run, its last read
-    /// failed inside the file but on the check of the unit it displaced, a block-arm read has run since, `complete_reads` has left it,
-    /// or a piecewise read has it ([`HeldBlock`]). Behind a `Mutex` because
+    /// failed inside the file but on the check of the unit it displaced, a parcel-arm read has run since, `complete_reads` has left it,
+    /// or a piecewise read has it ([`HeldUnit`]). Behind a `Mutex` because
     /// the handle goes forward only and one position cannot serve two readers,
     /// which is why that arm advises a single partition
-    /// ([`partition_advice`](super::blocks::partition_advice)).
-    held: Mutex<Option<HeldBlock>>,
+    /// ([`partition_advice`](super::parcels::partition_advice)).
+    held: Mutex<Option<HeldUnit>>,
     /// How many unit decodes the piecewise arm has begun. Absent without
     /// `introspect`, which is the build that asserts a unit a scan sits
     /// inside is decoded once (`pgdt_core::internal::DecodeCounter`).
@@ -132,19 +132,19 @@ impl FetchedCompressedSource {
 
     /// Unit `index`, from the retention list, from another reader's fetch
     /// and decode of it, or fetched and decoded whole into a slot of the
-    /// block pool ([`BlockCache::claim`]).
+    /// parcel pool ([`ParcelCache::claim`]).
     ///
     /// **A future dropped while it holds the claim gives the unit up**: the
     /// claim's `Drop` brings its flight down empty, so a reader waiting on it
     /// claims again, and a decode already handed to `spawn_blocking` runs on
     /// to a result nobody retains.
-    async fn block(&self, index: usize, cache: &Arc<BlockCache>) -> Result<Arc<DecodedBlock>> {
+    async fn unit(&self, index: usize, cache: &Arc<ParcelCache>) -> Result<Arc<DecodedUnit>> {
         let decoding = loop {
             match cache.claim(index) {
-                Claim::Hit(block) => return Ok(block),
+                Claim::Hit(unit) => return Ok(unit),
                 Claim::Wait(flight) => {
-                    if let Some(block) = flight.landed().await {
-                        return Ok(block);
+                    if let Some(unit) = flight.landed().await {
+                        return Ok(unit);
                     }
                 }
                 Claim::Decode(decoding) => break decoding,
@@ -167,7 +167,7 @@ impl FetchedCompressedSource {
         })
         .await
         .map_err(Error::join)??;
-        Ok(decoding.land(DecodedBlock { slot, len }))
+        Ok(decoding.land(DecodedUnit { slot, len }))
     }
 
     /// The plaintext offset unit `index` starts at.
@@ -177,12 +177,12 @@ impl FetchedCompressedSource {
 
     /// A read served by decoding whole units — the local source's loop over
     /// fetched windows, its own only because the fetch awaits; the slice and
-    /// the piece copy are [`DecodedBlock`]'s.
-    async fn read_by_blocks(
+    /// the piece copy are [`DecodedUnit`]'s.
+    async fn read_by_parcels(
         &self,
         offset: u64,
         len: usize,
-        cache: &Arc<BlockCache>,
+        cache: &Arc<ParcelCache>,
     ) -> Result<Bytes> {
         let end = offset.checked_add(len as u64).ok_or_else(short_read)?;
         let covering = self.codec.units_in(offset..end);
@@ -191,14 +191,14 @@ impl FetchedCompressedSource {
         }
         if covering.len() == 1 {
             let index = covering.start;
-            let block = self.block(index, cache).await?;
-            return block.slice(self.base(index)?, offset, len);
+            let unit = self.unit(index, cache).await?;
+            return unit.slice(self.base(index)?, offset, len);
         }
         let mut out = self.budget.pool.obtain(len);
         let mut covered = 0usize;
         for index in covering {
-            let block = self.block(index, cache).await?;
-            covered += block.copy_piece(self.base(index)?, offset, end, out.as_mut());
+            let unit = self.unit(index, cache).await?;
+            covered += unit.copy_piece(self.base(index)?, offset, end, out.as_mut());
         }
         if covered != len {
             return Err(short_read());
@@ -219,7 +219,7 @@ impl FetchedCompressedSource {
     /// never the unit's plaintext, which is the point.
     ///
     /// **The window and the handle are kept between reads together**
-    /// ([`HeldBlock`]), as the local twin keeps its handle ([`LiveBlock`]): a
+    /// ([`HeldUnit`]), as the local twin keeps its handle ([`LiveUnit`]): a
     /// forward scan inside one unit fetches *and* decodes that unit once
     /// rather than once per read (`docs/design/decisions.md`, "D15").
     pub(super) async fn read_in_pieces(&self, offset: u64, len: usize) -> Result<Bytes> {
@@ -232,7 +232,7 @@ impl FetchedCompressedSource {
         // Taken for this read's duration, so a concurrent read finds an empty
         // slot and begins a unit of its own rather than sharing this
         // position — which is what pins the arm to one partition
-        // ([`partition_advice`](super::blocks::partition_advice), `KD35`).
+        // ([`partition_advice`](super::parcels::partition_advice), `KD35`).
         let mut held = self.take_held();
         let mut covered = 0usize;
         for index in covering {
@@ -256,7 +256,7 @@ impl FetchedCompressedSource {
             };
             let codec = Arc::clone(&self.codec);
             let (returned, block, filled) =
-                tokio::task::spawn_blocking(move || -> Result<(PooledBuffer, HeldBlock, usize)> {
+                tokio::task::spawn_blocking(move || -> Result<(PooledBuffer, HeldUnit, usize)> {
                     let mut out = out;
                     // Each unit's piece heard as its own write, so the chunk
                     // names the last of them.
@@ -298,13 +298,13 @@ impl FetchedCompressedSource {
     }
 
     /// The retained unit, taken out of its slot.
-    fn take_held(&self) -> Option<HeldBlock> {
+    fn take_held(&self) -> Option<HeldUnit> {
         self.held.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     /// Leave `held`, if there is a unit, comparing its check — a decode, so
     /// off the runtime like every other one.
-    async fn leave(held: Option<HeldBlock>) -> Result<()> {
+    async fn leave(held: Option<HeldUnit>) -> Result<()> {
         let Some(leaving) = held else {
             return Ok(());
         };
@@ -318,7 +318,7 @@ impl FetchedCompressedSource {
     /// asserts a unit a forward scan sits inside is decoded once rather than
     /// once per read (`docs/design/decisions.md`, "D15").
     #[cfg(feature = "introspect")]
-    pub fn block_decodes_begun(&self) -> u64 {
+    pub fn unit_decodes_begun(&self) -> u64 {
         self.decodes.count()
     }
 }
@@ -401,7 +401,7 @@ impl Positioned for Window {
 /// The unit the fetched piecewise arm is reading: the compressed window it
 /// fetched, and the live handle decoding out of it.
 ///
-/// **It is [`LiveBlock`] with its source carried beside it.** The local arm's
+/// **It is [`LiveUnit`] with its source carried beside it.** The local arm's
 /// source is the file, held by the source itself and handed to each call;
 /// here the source is one unit's fetched extent, so the window travels with
 /// the handle and the pair is what a read keeps
@@ -411,14 +411,14 @@ impl Positioned for Window {
 /// charges** — the decoder plus this file's largest window — so the unit
 /// being left is completed and dropped before the next one's window is
 /// fetched.
-struct HeldBlock {
+struct HeldUnit {
     /// The unit's whole compressed extent, as fetched.
     window: Window,
     /// The handle decoding out of it.
-    live: LiveBlock,
+    live: LiveUnit,
 }
 
-impl HeldBlock {
+impl HeldUnit {
     /// Whether this handle can serve `from` out of unit `index`.
     fn seats(&self, index: usize, from: u64) -> bool {
         self.live.seats(index, from)
@@ -432,7 +432,7 @@ impl HeldBlock {
     /// Leave the unit, comparing its check — the call that verifies bytes
     /// this reader never held whole, and the reason it is not a knob.
     fn leave(self) -> Result<()> {
-        let HeldBlock { window, live } = self;
+        let HeldUnit { window, live } = self;
         live.leave(&window)
     }
 
@@ -454,18 +454,18 @@ impl HeldBlock {
 /// inside the blocking closure.
 struct Seat {
     window: Window,
-    live: Option<LiveBlock>,
+    live: Option<LiveUnit>,
 }
 
 impl Seat {
     /// The unit to read out of, beginning one where no handle came with the
     /// window.
-    fn seat(self, codec: &dyn Codec, index: usize) -> Result<HeldBlock> {
+    fn seat(self, codec: &dyn Codec, index: usize) -> Result<HeldUnit> {
         let live = match self.live {
             Some(live) => live,
-            None => LiveBlock::begin(codec, index, &self.window)?,
+            None => LiveUnit::begin(codec, index, &self.window)?,
         };
-        Ok(HeldBlock { window: self.window, live })
+        Ok(HeldUnit { window: self.window, live })
     }
 }
 
@@ -493,7 +493,7 @@ impl ByteRangeSource for FetchedCompressedSource {
             if len == 0 {
                 return Ok(Bytes::new());
             }
-            match self.budget.block_path().cloned() {
+            match self.budget.parcel_path().cloned() {
                 Some(cache) => {
                     // This arm holds a unit's plaintext beside the window it
                     // decoded from, so a unit the piecewise arm left behind
@@ -502,10 +502,10 @@ impl ByteRangeSource for FetchedCompressedSource {
                     // one retained (`docs/design/decisions.md`, "D15"). It is
                     // completed on the way out, its bytes having gone out
                     // before their check; the local arm leaves its live
-                    // handle seated in the same case ([`LiveBlock`]), holding
+                    // handle seated in the same case ([`LiveUnit`]), holding
                     // no window beside it, for the run's end to complete.
                     Self::leave(self.take_held()).await?;
-                    self.read_by_blocks(offset, len, &cache).await
+                    self.read_by_parcels(offset, len, &cache).await
                 }
                 None => self.read_in_pieces(offset, len).await,
             }
@@ -596,13 +596,13 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// `partition_advice`, as the local
     /// source's is: the cut points are a property of the file rather than of
     /// the transport, and reading them off the arm actually taken is what
-    /// keeps `pgdt_query`'s `compressed_block_path_declined` honest here.
+    /// keeps `pgdt_query`'s `compressed_parcel_path_declined` honest here.
     fn partitions(&self, range: Range<u64>) -> Partitioning {
         self.budget.partitions(&*self.codec, range)
     }
 
-    fn block_decode_bytes(&self) -> Option<u64> {
-        self.budget.block_decode_bytes()
+    fn parcel_decode_bytes(&self) -> Option<u64> {
+        self.budget.parcel_decode_bytes()
     }
 
     /// **One**, where the local twin recommends `min(cores, unit_count)` over
@@ -631,7 +631,7 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// does not reach it, nor the plain remote source's silence, which has no
     /// unit structure to charge for.
     fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        self.budget.block_worker_memory()
+        self.budget.parcel_worker_memory()
     }
 
     /// Leave the retained unit, if a piecewise read left one, comparing its

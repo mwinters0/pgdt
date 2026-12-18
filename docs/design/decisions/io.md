@@ -177,11 +177,11 @@ A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source s
 reading (`Seats`): a compressed source's block-pool depth and a plain source's chunk-pool depth are theirs (but
 `KD203`), retained blocks drained to one below it at the park, and any pool's free buffers over a lowered limit dropped
 then. Why: a ledger lending a parked reader's term needs its bytes gone now, not at the next decode. Rejected:
-re-announcing a smaller `Parallelism`, which moves the budget `block_path` and the cut read mid-run; a compressed
-source's chunk pool shrinking per reader, its depth flat in the count, its readers seated by the block pool (`KD24`); a
+re-announcing a smaller `Parallelism`, which moves the budget `parcel_path` and the cut read mid-run; a compressed
+source's chunk pool shrinking per reader, its depth flat in the count, its readers seated by the parcel pool (`KD24`); a
 count the pass sets, which concurrent parkers overwrite; giving up its carry, a line under its chunk term sitting in a
 buffer the per-worker term bills. Code: `DecodeBudget::hint_parked`, `LocalFileSource::hint_parked`,
-`BlockCache::give_back`. Evidence: `blocks/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
+`ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as
@@ -195,12 +195,12 @@ its span whole, admitting a line past the room, or the chunk alone, parking past
 `ledger/park.rs`, `draw_absorbed`, `replay`. Evidence: `ledger/tests.rs`, `tests/ledger.rs`.
 
 ### D4 A budget is solved against a source's cost, never divided by it
-`WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`): the block pool's retention list is
+`WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`): the parcel pool's retention list is
 flat below `POOL_DEPTH` and a unit per reader above, which no scalar expresses. `BufferPool` is bounded in bytes,
-floored at one slot; a unit the budget cannot hold is refused, never shrunk (`BlockCache::affordable`). A pool each of
-whose readers holds one buffer while it reads seats them (`Seats::depth`): a block pool and a plain source's chunk
+floored at one slot; a unit the budget cannot hold is refused, never shrunk (`ParcelCache::affordable`). A pool each of
+whose readers holds one buffer while it reads seats them (`Seats::depth`): a parcel pool and a plain source's chunk
 pool are `POOL_DEPTH` or the readers still reading deep, a compressed source's chunk pool `POOL_DEPTH`, its readers
-seated by the block pool. Rejected: a plain chunk pool held at `POOL_DEPTH`, its readers past four waiting on slots
+seated by the parcel pool. Rejected: a plain chunk pool held at `POOL_DEPTH`, its readers past four waiting on slots
 the budget affords (`measure.py --slot-recipe`); capping plain mapping readers at the slots, which builds that
 ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 
@@ -208,7 +208,7 @@ ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 `NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,
 around a `COPY` region and an `INSERT` run), restoring it on exit, and each top-level loop announces `NeverWait`
 (`announce_read_loop`), a dropped region's included: each leader worker holds one read, so a blocked one
-waits on a sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the block pool
+waits on a sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the parcel pool
 never waits whatever the loop said. Rejected: gating on `Parallelism`.
 
 ### D6 `ByteRangeSource` mirrors `object_store` and is dyn-compatible
@@ -251,7 +251,7 @@ extent, which it never cuts, the scheduler's only refusal is a memory floor agai
 (`partition_bytes`), so a change to one cannot move the other: a plain file's piece is `PLAIN_PARTITION_CHUNKS` chunks,
 capping a tail read's re-read, and its reader is billed the one chunk it holds (`Partitioning::anywhere`). A wider cut
 amortised only a tail read's second decode of its successor's block, which a miss on a block in flight no longer costs
-(`BlockCache::claim`), and it costs granularity. Rejected: a wider cut; deriving the width from the charge; a plain
+(`ParcelCache::claim`), and it costs granularity. Rejected: a wider cut; deriving the width from the charge; a plain
 piece billed whole, which stopped its readers at the default budget over a bill nothing held. Evidence:
 `partition/tests.rs`, `parallel-scan-throughput`.
 

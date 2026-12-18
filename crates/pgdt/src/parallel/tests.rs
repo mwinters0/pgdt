@@ -34,7 +34,7 @@ impl Recommends {
         Self { jobs, memory: Some(pgdt_io::WorkerMemory::per_worker(per_worker)) }
     }
 
-    /// A block-decoding source's shape: a per-worker charge, and the
+    /// A parcel-path source's shape: a per-worker charge, and the
     /// retention list the pool shares over a `depth`-slot pool.
     fn block_reader(jobs: usize, per_worker: u64, unit: u64, depth: usize) -> Self {
         Self {
@@ -128,7 +128,7 @@ fn reserve() -> u64 {
 }
 
 /// One reader's charge in the flat shape every source but the
-/// block-decoding one states; that shape is `BLOCK_READER` beside its
+/// parcel-path one states; that shape is `BLOCK_READER` beside its
 /// unit.
 const READER: u64 = 58 << 20;
 
@@ -165,7 +165,7 @@ fn a_flagless_run_resolves_inside_a_discovered_limit_on_either_cgroup_version() 
 }
 
 /// **A shared pool lowers the recommended count at every allocation.** A
-/// block-decoding source's pool retains a unit for every slot but the one
+/// parcel-path source's pool retains a unit for every slot but the one
 /// a reader is filling — `POOL_DEPTH - 1` below four readers and
 /// `jobs - 1` above — so the allowance buys fewer than a division by the
 /// per-reader charge would say. Pinned at both ends: billing no pool would

@@ -215,20 +215,20 @@ pub trait ByteRangeSource: Send + Sync {
         Partitioning::single(0)
     }
 
-    /// What reading this source's container a block at a time would cost at
+    /// What reading this source's container through its parcel path would cost at
     /// **one** reader, in bytes — the number a memory budget has to clear for
     /// that path to be taken at all, whether or not it was.
     ///
     /// One reader's charge *plus the retention list it leaves behind*, which
-    /// is the line `BlockCache::affordable` draws: a pool serving one reader
+    /// is the line `ParcelCache::affordable` draws: a pool serving one reader
     /// still holds `POOL_DEPTH` slots. `None` for a source with no such path
     /// to take: every source but a compressed one, and a compressed one with
-    /// no block unit, a gzip first pass's before its hand-over included.
+    /// no parcel slot, a gzip first pass's before its hand-over included.
     ///
     /// Whether the path was declined is read off
     /// [`ByteRangeSource::partitions`]; this is only the number the message
     /// needs. See `docs/design/decisions.md`, "D15".
-    fn block_decode_bytes(&self) -> Option<u64> {
+    fn parcel_decode_bytes(&self) -> Option<u64> {
         None
     }
 
@@ -266,7 +266,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// caller on [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET), capped at the discovered allowance
     /// less [`MEMORY_RESERVE`](crate::internal::MEMORY_RESERVE) where one was found. It is what keeps "no
     /// limit found" from meaning "serial", that constant declining an
-    /// ordinary `.xz`'s block-decoding reader (`docs/design/decisions.md`, "D3").
+    /// ordinary `.xz`'s parcel-path reader (`docs/design/decisions.md`, "D3").
     ///
     /// **The arrangement carves by it** ([`ArrangementRequest::of`](crate::ArrangementRequest::of)),
     /// solving the worker count and the budget against it, and a plan's notes
@@ -319,7 +319,7 @@ pub trait ByteRangeSource: Send + Sync {
     ///
     /// **A source applies it only where the loop is the holder**: a wait on a
     /// pool the source retains from blocks on a slot the loop could never
-    /// free, so [`CompressedFileSource`](crate::CompressedFileSource)'s block pool is left at
+    /// free, so [`CompressedFileSource`](crate::CompressedFileSource)'s parcel pool is left at
     /// [`WaitPolicy::NeverWait`] however a loop announces itself.
     ///
     /// **Advisory, and it defaults to doing nothing** — which is

@@ -317,7 +317,7 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_lz4_seek_would(
     let parts = pgdt_lz4_seek::Index::from_parts(
         layout.index.spacing(),
         layout.index.checkpoints().to_vec(),
-        layout.index.stops().to_vec(),
+        layout.index.parcel_starts().to_vec(),
         0,
         largest,
         layout.index.end(),

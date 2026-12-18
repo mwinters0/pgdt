@@ -196,11 +196,11 @@ Four bounds, and they are what keep this from being "take everything":
   and a narrow one with a great deal — so neither number may be chosen without
   the other. `pgdt_io`'s `worker_count` and `BufferPool::slots`' clamp are the
   second half in code: resident saturates at `WorkerMemory::at` of the
-  announced count — its readers' own terms plus the block pool's retention
+  announced count — its readers' own terms plus the parcel pool's retention
   list — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
   free list, `KD111`'s unit), so budget above that is taken by nothing.
   Below it the bound is not the budget: where a stated `--jobs` outruns what
-  the budget affords, the block pool's slot ceiling follows the announced count
+  the budget affords, the parcel pool's slot ceiling follows the announced count
   and resident passes the stated number (`KD21`). The first half is
   what a source's own recommendation owes — a count the file cannot supply
   work for must not be multiplied into a budget request.
@@ -1246,8 +1246,8 @@ no phase doc holds it, and nothing but acquiring a phase number takes an item
 out. An option left only in a phase spec or a slice notes doc does not survive,
 which is what makes the difference worth minding at the moment one is found.
 
-- **A block cache whose retention floor tracks the reader count.**
-  `BufferPool::slots` clamps the block pool at `POOL_DEPTH` or the readers still reading, whichever is more, so the
+- **A parcel cache whose retention floor tracks the reader count.**
+  `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, so the
   cache holds up to four *units* however few readers there are — at 128 MiB
   blocks that is roughly 512 MiB a compressed scan must be charged before it
   may decode a block at all, which is most of a small container and is what
@@ -1268,8 +1268,8 @@ which is what makes the difference worth minding at the moment one is found.
   reserve alone: four readers was 1.66× the streaming fallback and three 1.31×,
   but two readers was 6% slower than declining and one reader 3% slower
   ([2026-09-11](../status/history/2026-09-11.md), "`19.16` lands: 384 MiB").
-  **It timed an arrangement that no longer ships**: there a one-reader block path
-  held about 63 MiB, its budget leaving the block pool two slots, where the
+  **It timed an arrangement that no longer ships**: there a one-reader parcel path
+  held about 63 MiB, its budget leaving the parcel pool two slots, where the
   shipped charge counts all four ([`measurements.md`](measurements.md),
   "What a scan holds above the budget it was given"), and no reading times the
   shipped arrangement. One file, one limit and a probe rather than a figure; what

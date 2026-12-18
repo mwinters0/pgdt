@@ -379,7 +379,7 @@ async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
         unreachable!("claiming nothing is never a mismatch");
     };
     source.hint_read_size(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-    let reader = source.block_decode_bytes().expect("a compressed source states its block path");
+    let reader = source.parcel_decode_bytes().expect("a compressed source states its parcel path");
     assert!(reader > STARVED_BUDGET, "one block reader fits the starved budget: {reader}");
     let run = map_file(
         CacheMode::enabled(out).open_source(source).await.unwrap(),
@@ -590,9 +590,9 @@ async fn a_gzip_dump_writes_one_cache_however_its_first_pass_ran() {
     };
     let shape = saved.compression.expect("a gzip cache records its compression");
     assert!(
-        saved.is_complete() && shape.blocks > 2,
+        saved.is_complete() && shape.units > 2,
         "{} units: {}",
-        shape.blocks,
+        shape.units,
         serde_json::to_string(&saved.compression_index).unwrap()
     );
 
@@ -637,9 +637,9 @@ async fn an_lz4_dump_writes_one_cache_however_its_first_pass_ran() {
     };
     let shape = saved.compression.expect("an lz4 cache records its compression");
     assert!(
-        saved.is_complete() && shape.container == "lz4" && shape.blocks > 2,
+        saved.is_complete() && shape.container == "lz4" && shape.units > 2,
         "{} units: {}",
-        shape.blocks,
+        shape.units,
         serde_json::to_string(&saved.compression_index).unwrap()
     );
 
@@ -684,9 +684,9 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
     };
     let shape = saved.compression.expect("a zstd cache records its compression");
     assert!(
-        saved.is_complete() && shape.container == "zstd" && shape.blocks > 2,
+        saved.is_complete() && shape.container == "zstd" && shape.units > 2,
         "{} units: {}",
-        shape.blocks,
+        shape.units,
         serde_json::to_string(&saved.compression_index).unwrap()
     );
 
@@ -711,7 +711,7 @@ async fn a_zstd_dump_writes_one_cache_however_its_first_pass_ran() {
 
 /// **`--checkpoint-budget none` leaves out every place that takes any of the
 /// cache, and a cache keeps the budget it was begun under**: a gzip member, an
-/// lz4 frame and a zstd one are each one unit then, of the blocks the default
+/// lz4 frame and a zstd one are each one unit then, of the parcels the default
 /// makes units, warned as the budget's doing
 /// and not their writer's, and read what they read otherwise; and a `parse`
 /// stating it over a cache begun under the default says so and writes the cache
@@ -747,11 +747,11 @@ async fn a_cache_keeps_the_checkpoint_budget_it_was_begun_under() {
             assert!(output.status.success(), "{at}: {output:?}");
             serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
         };
-        // Every place the spacing owes is a block's end, kept or left out.
+        // Every place the spacing owes is a parcel's end, kept or left out.
         for (name, units, left_out) in [("default", 3, 0), ("none", 1, 2)] {
             let info = info(name);
             assert_eq!(info["compression"]["units"], units, "{at}, {name}");
-            assert_eq!(info["compression"]["blocks"], 3, "{at}, {name}");
+            assert_eq!(info["compression"]["parcels"], 3, "{at}, {name}");
             let index = info["compression_index"].as_object().unwrap().values().next().unwrap();
             assert_eq!(index["spend"]["passed_over"], left_out, "{at}, {name}: {index}");
             let warned = info["diagnostics"].as_array().unwrap().iter().any(|diagnostic| {

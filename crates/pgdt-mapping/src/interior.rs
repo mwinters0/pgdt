@@ -111,7 +111,7 @@ pub(crate) enum BoundBy {
     /// The source advises a single partition **over the whole file**, so it
     /// declines to be split at all — the shape a compressed source whose
     /// largest block the budget cannot hold reaches
-    /// ([`pgdt_io::ByteRangeSource::block_decode_bytes`]) — or cannot be cut
+    /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]) — or cannot be cut
     /// at all, its end not being known yet ([`scan_region`]).
     Source,
     /// The source would be split, and the caller's memory budget affords fewer
@@ -162,7 +162,7 @@ pub(crate) struct Shortfall {
     /// [`BoundBy::Budget`] it is what `asked` readers of the advice in force
     /// would hold ([`pgdt_io::Partitioning::worker_memory`]); under
     /// [`BoundBy::Source`], what one reader of the container path costs
-    /// ([`pgdt_io::ByteRangeSource::block_decode_bytes`]). `None` for a
+    /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]). `None` for a
     /// source with no such path to name.
     pub would_hold_bytes: Option<u64>,
 }
@@ -260,7 +260,7 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// the leader to learn a region's extent before committing a window.
 ///
 /// **That floor is a memory charge and not a span**, which is visible on a
-/// block-decoding source, where the charge covers a block unit, a chunk and the
+/// parcel-path source, where the charge covers a parcel slot, a chunk and the
 /// decoder: such a tail is left serial until it is worth more than one reader
 /// costs. Erring towards the serial scanner is the direction this bound is
 /// wanted in — the alternative admits readers the budget never granted.
@@ -335,7 +335,7 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
             asked: options.parallelism.jobs(),
             delivered: 1,
             bound_by: BoundBy::Source,
-            would_hold_bytes: source.block_decode_bytes(),
+            would_hold_bytes: source.parcel_decode_bytes(),
         });
         return (None, shortfall);
     };
@@ -375,9 +375,9 @@ pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future
 /// block (`docs/design/decisions.md`, "D64").
 ///
 /// **The source arm is asked about the whole file**, not about the region the
-/// leader stands on: a block-decoding source past its last boundary advises a
+/// leader stands on: a parcel-path source past its last boundary advises a
 /// single partition too. **Both numbers come off the source**
-/// ([`pgdt_io::ByteRangeSource::block_decode_bytes`]), so a second copy of
+/// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]), so a second copy of
 /// that arithmetic cannot part company with the first.
 fn shortfall(
     source: &dyn ByteRangeSource,
@@ -399,7 +399,7 @@ fn shortfall(
             asked,
             delivered: 1,
             bound_by: BoundBy::Source,
-            would_hold_bytes: source.block_decode_bytes(),
+            would_hold_bytes: source.parcel_decode_bytes(),
         });
     }
     (workers < asked).then(|| Shortfall {
@@ -417,11 +417,11 @@ fn shortfall(
 /// **A window is at most `workers` partitions wide**, so the memory the region holds
 /// at its peak is what the source said that many workers cost — the
 /// `WorkerMemory` `Parallelism::memory_bytes` was solved against to reach
-/// that count, a block pool's retention included — while no line outgrows its chunk, a worker's carried line
+/// that count, a parcel pool's retention included — while no line outgrows its chunk, a worker's carried line
 /// drawing on the run's ledger where one does (`docs/design/decisions.md`,
 /// "D157"). **Wide in the source's pieces, not in its charge**
 /// (`Partitioning::window_end`, and `docs/design/decisions.md`, "D8"): on a
-/// boundaried source the charge covers a block unit, a chunk and a decoder,
+/// boundaried source the charge covers a parcel slot, a chunk and a decoder,
 /// so sizing the window by it would offer `cut` more boundaries than there are
 /// workers; a source cut anywhere has no boundary to count, and its window is
 /// `workers` of the pieces it states beside its charge. `size` is where the file ends,
@@ -568,7 +568,7 @@ async fn run_region(
 /// ([`pgdt_io::PartitionRead`]). A
 /// plain file is read [`pgdt_io::PartitionRead::Chunked`], so
 /// `pgdt_io`'s `BufferPool` pools every buffer a worker takes; a
-/// block-decoding file is read [`pgdt_io::PartitionRead::Whole`], whose
+/// parcel-path file is read [`pgdt_io::PartitionRead::Whole`], whose
 /// *first* read of a piece is one of that source's own units at most,
 /// capped by the line bound too; each
 /// continuation read is a chunk, so the unit bounds the whole piece only

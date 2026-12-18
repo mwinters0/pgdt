@@ -4231,8 +4231,8 @@ merge holds that path flat
   sixteen.** The `.xz` `parse` column does so at no row, its two-worker cell
   reading 0.96× its one-worker one, where a fused worker's tail read no longer
   decodes its successor's block a second time but waits on the decode in
-  flight (`crates/pgdt-io/src/source/compressed/blocks.rs`,
-  `BlockCache::claim`). What holds the column is not attributed. A replay
+  flight (`crates/pgdt-io/src/source/compressed/parcels.rs`,
+  `ParcelCache::claim`). What holds the column is not attributed. A replay
   sub-stream's last chunk reads past its limit into its successor's bytes too
   (`crates/pgdt-query/src/stream/replay.rs`, `replay`). Nothing explains why
   the provider column gains so little past sixteen.
@@ -4494,7 +4494,7 @@ carries its own instead of the register's.
 
 **What a flagless scan resolves, and what it then holds.** Each cell is peak resident set, the worker count and budget the run itself reported, and what the *worst* rep left of the allocation — which is the number a cgroup's killer reads, where the median is context. Nothing is stated on these legs: the container's limit is the whole input, which is why it is the axis.
 
-**Each cell also names the path it ran**, because the two hold different things and a column mixing them is two series printed as one: a leg takes the block path only where the budget it resolved affords one block-decoding reader of that file — `BlockCache::affordable`, which charges that reader's share of the pool's retention list with it, so the line is 106.0 MiB at 24 MiB blocks and 522.0 MiB at 128 MiB blocks. A *streaming* cell is a reading of the fallback decoder and belongs to no fit and no charge below.
+**Each cell also names the path it ran**, because the two hold different things and a column mixing them is two series printed as one: a leg takes the block path only where the budget it resolved affords one block-decoding reader of that file — `ParcelCache::affordable`, which charges that reader's share of the pool's retention list with it, so the line is 106.0 MiB at 24 MiB blocks and 522.0 MiB at 128 MiB blocks. A *streaming* cell is a reading of the fallback decoder and belongs to no fit and no charge below.
 
 | Allocation | 24 MiB blocks | 128 MiB blocks |
 |---|---|---|
@@ -4529,7 +4529,7 @@ carries its own instead of the register's.
 - **24 MiB blocks**: outside the pool — fixed **57 MiB** (45–56), a reader **35.3 MiB** (35.5–36.2), over the 6 leg(s) it covers — `512m` at 1r, `544m` at 2r, `1g` at 10r, `1088m` at 11r, `1536m` at 17r, `2g` at 24r; residuals reach ±35 MiB
 - **128 MiB blocks**: outside the pool — fixed **-43 MiB** (-41–-73), a reader **208.2 MiB** (204.7–240.3), over the 4 leg(s) it covers — `1g` at 1r, `1088m` at 1r, `1536m` at 4r, `2g` at 5r; residuals reach ±52 MiB. `512m`, `544m` declined the block path and is not in the line
 
-**The charge against what was held**, cell by cell, which is the check this figure runs rather than a constant it searches for. The criterion has three lines and all of them are registered before the sitting: the unnamed remainder must be **non-negative**, a negative one being an over-bill — bytes the rule charged that nothing holds, and so a reader the allocation would have afforded — and it is read against two ceilings, which say different things. Above **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), the number `margin_allowance` predicts a count's resident with, the allocation still holds and the **bound** is wrong; above **`MEMORY_RESERVE`** (384.0 MiB), which is by construction what covers everything the charge does not bill, the **rule** is. The `Criterion` column names the band rather than saying only that a cell faulted, because the three are read differently: a cell in the `bound` band is a finding the sitting discharges itself, re-deriving the bound from these same remainders, while a cell above the reserve is an arrangement the discovery cannot keep inside its allocation and an over-bill is a charge nothing holds — neither of those two is apparatus scatter, and neither leaves the sitting anything to repair, so both refute the model. None of the three keeps the table out of this document. The middle column is the second term of that bill, reported apart because it is the one unbounded in the block size: `BufferPool::slots` clamps the block pool at `POOL_DEPTH.max(jobs)` with `POOL_DEPTH` = 4 and `BlockCache::slot` drains to one below it before taking the buffer `Decoding::land` pushes back, so the pool holds `(POOL_DEPTH.max(jobs) − 1) × unit` on top of the block each reader has in flight — billed at **every** count (`parallelism.rs`, `WorkerMemory`). What is left is what the charge does not bill, and this column does not name it: the instrument legs below attribute a remainder of their own, which is a different subtraction on a different build. A leg that declined the block path is absent, holding none of these terms; a censored one is absent too, its reading being a bound:
+**The charge against what was held**, cell by cell, which is the check this figure runs rather than a constant it searches for. The criterion has three lines and all of them are registered before the sitting: the unnamed remainder must be **non-negative**, a negative one being an over-bill — bytes the rule charged that nothing holds, and so a reader the allocation would have afforded — and it is read against two ceilings, which say different things. Above **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), the number `margin_allowance` predicts a count's resident with, the allocation still holds and the **bound** is wrong; above **`MEMORY_RESERVE`** (384.0 MiB), which is by construction what covers everything the charge does not bill, the **rule** is. The `Criterion` column names the band rather than saying only that a cell faulted, because the three are read differently: a cell in the `bound` band is a finding the sitting discharges itself, re-deriving the bound from these same remainders, while a cell above the reserve is an arrangement the discovery cannot keep inside its allocation and an over-bill is a charge nothing holds — neither of those two is apparatus scatter, and neither leaves the sitting anything to repair, so both refute the model. None of the three keeps the table out of this document. The middle column is the second term of that bill, reported apart because it is the one unbounded in the block size: `BufferPool::slots` clamps the block pool at `POOL_DEPTH.max(jobs)` with `POOL_DEPTH` = 4 and `ParcelCache::slot` drains to one below it before taking the buffer `Decoding::land` pushes back, so the pool holds `(POOL_DEPTH.max(jobs) − 1) × unit` on top of the block each reader has in flight — billed at **every** count (`parallelism.rs`, `WorkerMemory`). What is left is what the charge does not bill, and this column does not name it: the instrument legs below attribute a remainder of their own, which is a different subtraction on a different build. A leg that declined the block path is absent, holding none of these terms; a censored one is absent too, its reading being a bound:
 
 | Leg | Readers | Billed | of which pool list | Worst rep held | Unnamed | Criterion |
 |---|---|---|---|---|---|---|
@@ -4565,7 +4565,7 @@ The `bound` band is the one a sitting discharges itself, and each cell above is 
 
 What stands of the account is the counter's own line, which no allocator moves:
 
-**What the program itself held outside the block pool**, least squares over the 7 leg(s) that survived, the pool's retention list subtracted first because it is known before the sitting and bends the line at `POOL_DEPTH`: fixed **11 MiB**, a reader **26.0 MiB**. At the smallest arrangement in its own window — 1 reader(s) — it predicts 37 MiB against 26 MiB measured, a residual of 11 MiB. Against the charge: 26.0 MiB of Rust outside the pool plus the 8.0 MiB dictionary is **34.0 MiB** a reader, where `BlockCache::reader_bytes` bills 34.0 MiB a reader — 100% of it.
+**What the program itself held outside the block pool**, least squares over the 7 leg(s) that survived, the pool's retention list subtracted first because it is known before the sitting and bends the line at `POOL_DEPTH`: fixed **11 MiB**, a reader **26.0 MiB**. At the smallest arrangement in its own window — 1 reader(s) — it predicts 37 MiB against 26 MiB measured, a residual of 11 MiB. Against the charge: 26.0 MiB of Rust outside the pool plus the 8.0 MiB dictionary is **34.0 MiB** a reader, where `ParcelCache::reader_bytes` bills 34.0 MiB a reader — 100% of it.
 
 **The check, which is what makes the two instruments independent**: the black-box legs measure the same arrangement through `getrusage`, sharing no mechanism with the report above, so a term the process names has to show up in the sum the wrapper measures.
 
@@ -4595,7 +4595,7 @@ The same check against the shipped leg of each:
 | the reference — arenas uncapped | **128.73 MiB** (128.47–129.05) | — |
 | `MALLOC_ARENA_MAX=2` | **129.00 MiB** (128.92–129.45) | +276 KiB (+0%) |
 
-**What the block path costs against the streaming fallback**, one byte of budget apart in the same 512m allocation at `--jobs 24`: +95.86 MiB between the two, 3.9×. `BlockCache::affordable` compares the budget against what **one** reader costs — the per-reader term plus that one reader's share of the pool's retention list — so the pair straddles that comparison at 106.0 MiB and differs in nothing else. It is what an operator deciding whether to set `--memory` needs, and no other figure states it:
+**What the block path costs against the streaming fallback**, one byte of budget apart in the same 512m allocation at `--jobs 24`: +95.86 MiB between the two, 3.9×. `ParcelCache::affordable` compares the budget against what **one** reader costs — the per-reader term plus that one reader's share of the pool's retention list — so the pair straddles that comparison at 106.0 MiB and differs in nothing else. It is what an operator deciding whether to set `--memory` needs, and no other figure states it:
 
 | Leg | Peak RSS |
 |---|---|
@@ -4720,7 +4720,7 @@ rep holds besides the two units, nothing here says.
 finer than that.** A least-squares line over the seven instrument legs — all on
 24 MiB blocks — reads 26.0 MiB of Rust a reader outside the block pool, which
 with the 8.0 MiB `liblzma` dictionary is 34.0 MiB against the 34.0 MiB
-`BlockCache::reader_bytes` bills; both are printed to a tenth of a MiB, and the
+`ParcelCache::reader_bytes` bills; both are printed to a tenth of a MiB, and the
 line misses its one-reader leg by 11 MiB. It is a slope of what the program
 allocated, not of what was resident: the black-box lines above read 35.3 MiB a
 reader at 24 MiB blocks and 208.2 MiB at 128 MiB blocks, against 34.03 and
@@ -4877,10 +4877,10 @@ the first pass's chunk.
 heaptrack recording of the one-job leg
 (`runs/p15.18.3/heaptrack-gzrss-jobs-1-control_gz.txt`) puts
 the peak in one 25.27 MB block-path slot (`compressed/file.rs`,
-`read_by_blocks`), decoded after the pass hands over to the indexed source, by
+`read_by_parcels`), decoded after the pass hands over to the indexed source, by
 the read of the DDL spans after the data, in the last unit. The indexed source
 takes the block path only where a reader's charge for its unit fits the budget
-replayed on it (`BlockCache::affordable`): one reader's is the 102,987,776
+replayed on it (`ParcelCache::affordable`): one reader's is the 102,987,776
 bytes the BGZF leg's one-job bill states, which a first-pass worker's budget,
 114,115,162 bytes, affords. The slot is billed by the same budget, and no cell
 holds what it was charged.

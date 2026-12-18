@@ -95,7 +95,7 @@ pub enum PlanNoteKind {
         memory_bytes: u64,
     },
     /// The compressed source this query reads declined the block-decode
-    /// path: the memory budget in force does not afford one block-decoding
+    /// path: the memory budget in force does not afford one parcel-path
     /// reader, so it reads each unit — an `.xz` block, the span from one gzip
     /// checkpoint to the next — **in pieces**, through the *streaming
     /// decoder* this note and the manual name, one live forward decode behind
@@ -110,11 +110,11 @@ pub enum PlanNoteKind {
     /// largest unit, `block_count` says how much seeking the file would
     /// otherwise offer, and `reader_bytes` is what the budget was compared
     /// against — stated by the source rather than derived here
-    /// ([`pgdt_io::ByteRangeSource::block_decode_bytes`]).
+    /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]).
     ///
     /// **Not a [`pgdt_model::DiagnosticKind`]**, for the reason its
     /// sibling above is not one (`docs/design/decisions.md`, "D19").
-    CompressedBlockPathDeclined {
+    CompressedParcelPathDeclined {
         codec: &'static str,
         block_count: usize,
         max_block_uncompressed: u64,
@@ -305,7 +305,7 @@ impl PlanNote {
         Self { kind: PlanNoteKind::CompressedFirstPass { codec }, levers: Vec::new() }
     }
 
-    pub(super) fn compressed_block_path_declined(
+    pub(super) fn compressed_parcel_path_declined(
         codec: &'static str,
         block_count: usize,
         max_block_uncompressed: u64,
@@ -314,7 +314,7 @@ impl PlanNote {
         allowance_raises: bool,
     ) -> Self {
         Self {
-            kind: PlanNoteKind::CompressedBlockPathDeclined {
+            kind: PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
                 block_count,
                 max_block_uncompressed,
@@ -394,7 +394,7 @@ impl PlanNote {
     pub fn budget_bytes(&self) -> Option<u64> {
         match &self.kind {
             PlanNoteKind::ParallelismBudgetLimited { memory_bytes, .. }
-            | PlanNoteKind::CompressedBlockPathDeclined { memory_bytes, .. }
+            | PlanNoteKind::CompressedParcelPathDeclined { memory_bytes, .. }
             | PlanNoteKind::AllocationBelowFloor { memory_bytes, .. }
             | PlanNoteKind::BatchSpanNarrowed { memory_bytes, .. } => Some(*memory_bytes),
             PlanNoteKind::StatisticsPruned { .. }
@@ -451,7 +451,7 @@ impl Finding for PlanNote {
             | PlanNoteKind::BatchSpanNarrowed { .. }
             | PlanNoteKind::CompressedFirstPass { .. } => Severity::Info,
             PlanNoteKind::ParallelismBudgetLimited { .. }
-            | PlanNoteKind::CompressedBlockPathDeclined { .. }
+            | PlanNoteKind::CompressedParcelPathDeclined { .. }
             | PlanNoteKind::AllocationBelowFloor { .. }
             | PlanNoteKind::ReadAsNull { .. }
             | PlanNoteKind::HypertableRootRows { .. }
@@ -497,7 +497,7 @@ impl Finding for PlanNote {
                     self.budget_clause()
                 ),
             },
-            PlanNoteKind::CompressedBlockPathDeclined {
+            PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
                 block_count,
                 max_block_uncompressed,

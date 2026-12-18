@@ -16,7 +16,7 @@ fn runtime_root(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/runtime").join(name)
 }
 
-/// One reader's charge in the flat shape every source but the block-decoding
+/// One reader's charge in the flat shape every source but the parcel-path
 /// one states.
 const READER: u64 = 58 << 20;
 
@@ -112,7 +112,7 @@ fn a_flagless_resolution_on_every_root() {
 }
 
 /// **A shared pool lowers the recommended count at every allocation.** A
-/// block-decoding source's pool retains a unit for every slot but the one a
+/// parcel-path source's pool retains a unit for every slot but the one a
 /// reader is filling, so the allowance buys fewer than a division by the
 /// per-reader charge says. Pinned at both ends: billing no pool would bind
 /// nowhere, billing two units a reader would over-bill.

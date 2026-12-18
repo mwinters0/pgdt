@@ -198,8 +198,8 @@ impl ByteRangeSource for MemberSource {
         self.file.partitions(range.start + data..range.end + data).counted_from(data)
     }
 
-    fn block_decode_bytes(&self) -> Option<u64> {
-        self.file.block_decode_bytes()
+    fn parcel_decode_bytes(&self) -> Option<u64> {
+        self.file.parcel_decode_bytes()
     }
 
     fn default_workers(&self) -> Recommendation {

@@ -39,19 +39,19 @@ fn magic(bytes: &[u8]) -> Option<pgdt_lz4_seek::Magic> {
 /// file's shape, through the methods below; what it persists is the
 /// checkpoints whole, under the `serde` feature.
 ///
-/// **A unit is a run of blocks**: a place a first pass's budget kept no window
-/// of stays as a stop inside its unit, its offsets and its block's CRC-32,
-/// which a unit decode compares as it passes it.
+/// **A unit is a run of parcels**: a place a first pass's budget kept no window
+/// of stays as a parcel start inside its unit, its offsets and its parcel's
+/// CRC-32, which a unit decode compares as it passes it.
 ///
 /// **No window is held**: each checkpoint's offsets, CRC, window length and
-/// what its frame states, each stop's, the spacing, frame count and end, and the largest
-/// frame's descriptor, the last what a unit decode is charged (`docs/design/decisions.md`, "D285").
-/// A unit decode inside a frame of linked blocks needs the plaintext before
-/// its checkpoint, which is read through the [`WindowProvider`] riding
-/// beside the checkpoints as that decode begins, so the index stays the size
-/// of its offsets. The provider is neither persisted nor compared: two
-/// indexes are equal where they describe the same checkpoints, whoever keeps
-/// the windows.
+/// what its frame states, each parcel start's, the spacing, frame count and
+/// end, and the largest frame's descriptor, the last what a unit decode is
+/// charged (`docs/design/decisions.md`, "D285"). A unit decode inside a frame
+/// of linked blocks needs the plaintext before its checkpoint, which is read
+/// through the [`WindowProvider`] riding beside the checkpoints as that decode
+/// begins, so the index stays the size of its offsets. The provider is neither
+/// persisted nor compared: two indexes are equal where they describe the same
+/// checkpoints, whoever keeps the windows.
 ///
 /// [`CompressionIndex::Lz4`]: super::super::CompressionIndex::Lz4
 #[derive(Clone)]
@@ -96,10 +96,10 @@ impl Lz4Index {
         self.index.unit_count()
     }
 
-    /// How many blocks the decodable units hold: each unit one, and one more
-    /// for each stop inside it, a place its pass kept no window of.
-    pub fn block_count(&self) -> usize {
-        self.unit_count() + self.index.stops().len()
+    /// How many parcels the decodable units hold: each unit one, and one more
+    /// for each parcel start inside it, a place its pass kept no window of.
+    pub fn parcel_count(&self) -> usize {
+        self.unit_count() + self.index.parcel_starts().len()
     }
 
     /// How many frames the file holds, as far as the index reaches: every
@@ -256,7 +256,7 @@ mod persisted {
     pub(in crate::source::compressed) struct Parts {
         pub(in crate::source::compressed::lz4) spacing: NonZeroU64,
         pub(in crate::source::compressed::lz4) checkpoints: Vec<Point>,
-        pub(in crate::source::compressed::lz4) stops: Vec<Stop>,
+        pub(in crate::source::compressed::lz4) parcel_starts: Vec<ParcelStart>,
         pub(in crate::source::compressed::lz4) frames: u64,
         pub(in crate::source::compressed::lz4) largest: Option<Stated>,
         pub(in crate::source::compressed::lz4) end: Option<End>,
@@ -273,10 +273,10 @@ mod persisted {
         pub(in crate::source::compressed::lz4) crc: Option<u32>,
     }
 
-    /// A stop: a place inside a unit no window was kept of, and the CRC-32 of
-    /// the block it begins.
+    /// A parcel start: a place inside a unit no window was kept of, and the
+    /// CRC-32 of the parcel it begins.
     #[derive(Serialize, Deserialize)]
-    pub(in crate::source::compressed::lz4) struct Stop {
+    pub(in crate::source::compressed::lz4) struct ParcelStart {
         plaintext: u64,
         offset: u64,
         crc: u32,
@@ -335,8 +335,8 @@ mod persisted {
     }
 
     impl Parts {
-        /// `index`'s checkpoints from `from` on, the stops inside their units,
-        /// and what it states beside them.
+        /// `index`'s checkpoints from `from` on, the parcel starts inside their
+        /// units, and what it states beside them.
         pub(in crate::source::compressed) fn of(
             Lz4Index { index, spend, .. }: &Lz4Index,
             from: usize,
@@ -356,21 +356,21 @@ mod persisted {
                 })
                 .collect();
             let after = index.checkpoints().get(from).map_or(u64::MAX, |c| c.offset);
-            let stops = index
-                .stops()
+            let parcel_starts = index
+                .parcel_starts()
                 .iter()
                 .filter(|s| s.offset > after)
-                .map(|s| Stop {
+                .map(|s| ParcelStart {
                     plaintext: s.plaintext,
                     offset: s.offset,
-                    crc: s.crc.expect("an index's stop carries its CRC-32"),
+                    crc: s.crc.expect("an index's parcel start carries its CRC-32"),
                 })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
             Parts {
                 spacing: index.spacing(),
                 checkpoints,
-                stops,
+                parcel_starts,
                 frames: index.frame_count(),
                 largest: index.largest_descriptor().map(Stated::from),
                 end,
@@ -387,13 +387,13 @@ mod persisted {
                 return false;
             }
             let after = self.checkpoints.get(from).map_or(u64::MAX, |c| c.offset);
-            let mut stops = std::mem::take(&mut self.stops);
-            stops.retain(|s| s.offset < after);
-            stops.extend(later.stops);
+            let mut parcel_starts = std::mem::take(&mut self.parcel_starts);
+            parcel_starts.retain(|s| s.offset < after);
+            parcel_starts.extend(later.parcel_starts);
             let mut checkpoints = std::mem::take(&mut self.checkpoints);
             checkpoints.truncate(from);
             checkpoints.extend(later.checkpoints);
-            *self = Parts { checkpoints, stops, ..later };
+            *self = Parts { checkpoints, parcel_starts, ..later };
             true
         }
 
@@ -422,10 +422,10 @@ mod persisted {
             let end = self
                 .end
                 .map(|e| pgdt_lz4_seek::End { plaintext: e.plaintext, compressed: e.compressed });
-            let stops = self
-                .stops
+            let parcel_starts = self
+                .parcel_starts
                 .into_iter()
-                .map(|s| pgdt_lz4_seek::Stop {
+                .map(|s| pgdt_lz4_seek::ParcelStart {
                     plaintext: s.plaintext,
                     offset: s.offset,
                     crc: Some(s.crc),
@@ -435,7 +435,7 @@ mod persisted {
             let index = pgdt_lz4_seek::Index::from_parts(
                 self.spacing,
                 checkpoints,
-                stops,
+                parcel_starts,
                 self.frames,
                 largest,
                 end,

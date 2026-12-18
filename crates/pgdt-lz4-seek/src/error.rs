@@ -69,9 +69,11 @@ pub enum Error {
         /// What was decoded.
         decoded: u64,
     },
-    /// A block's plaintext does not match the CRC-32 the index recorded for it.
+    /// A parcel's plaintext does not match the CRC-32 the index recorded for
+    /// it.
     UnitCheck {
-        /// Plaintext offset of the block: the unit's, or a stop's inside it.
+        /// Plaintext offset of the parcel: the unit's, or a parcel start's
+        /// inside it.
         plaintext: u64,
         /// The index's value.
         stored: u32,
@@ -144,7 +146,7 @@ impl fmt::Display for Error {
             ),
             Error::UnitCheck { plaintext, stored, computed } => write!(
                 f,
-                "the block at plaintext byte {plaintext} fails its CRC-32: \
+                "the parcel at plaintext byte {plaintext} fails its CRC-32: \
                  recorded {stored:#010x}, computed {computed:#010x}"
             ),
             Error::Truncated { offset } => write!(f, "the lz4 input ends early, at byte {offset}"),

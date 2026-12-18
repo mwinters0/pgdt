@@ -246,7 +246,7 @@ READ = tuple(
         "source/pool",
         "source/remote",
         "source/compressed",
-        "source/compressed/blocks",
+        "source/compressed/parcels",
         "source/compressed/fetched",
         "source/compressed/file",
         "source/compressed/index",

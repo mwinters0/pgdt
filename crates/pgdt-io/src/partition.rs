@@ -11,9 +11,9 @@ use crate::parallelism::WorkerMemory;
 /// ([`Partitioning::window_end`], [`PartitionBoundaries::At`]) — **the cut
 /// width**. See `docs/design/decisions.md`, "D8".
 ///
-/// A worker reads one chunk past its piece's end, into the block its successor
-/// owns, and a block-decoding source decodes that block once for both
-/// ([`BlockCache::claim`](crate::source::compressed::blocks::BlockCache::claim)), so a wider cut amortises nothing. It does not
+/// A worker reads one chunk past its piece's end, into the unit its successor
+/// owns, and a parcel-path source decodes that unit once for both
+/// ([`ParcelCache::claim`](crate::source::compressed::parcels::ParcelCache::claim)), so a wider cut amortises nothing. It does not
 /// widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
 /// the piece — and it costs granularity, a window being `want × k` units wide.
 const BOUNDARIED_PARTITION_UNITS: usize = 1;
@@ -65,7 +65,7 @@ pub enum RetainedUnit {
     /// partition whatever the span cap says
     /// (`docs/design/decisions.md`, "D46"), and
     /// [`Partitioning::partition_bytes`] has already charged for it — so
-    /// adding the span would count the same bytes twice. A block-decoding
+    /// adding the span would count the same bytes twice. A parcel-path
     /// source's answer.
     ///
     /// **That rationale holds only where a partition is one unit wide, which
@@ -98,9 +98,9 @@ pub enum PartitionRead {
     Chunked,
     /// One of the source's own `unit`s in a single call — the whole piece
     /// where the piece is one unit, which is what
-    /// `BOUNDARIED_PARTITION_UNITS` makes it. A block-decoding source's
+    /// `BOUNDARIED_PARTITION_UNITS` makes it. A parcel-path source's
     /// answer, where that read is a **zero-copy slice** of a block the worker
-    /// was going to decode anyway, against one `BlockCache::claim` per
+    /// was going to decode anyway, against one `ParcelCache::claim` per
     /// chunk on the chunked arm.
     ///
     /// **The unit is what bounds the buffer, and it is the source's number
@@ -113,7 +113,7 @@ pub enum PartitionRead {
     /// (`docs/design/decisions.md`, "D8").
     Whole {
         /// The source's own unit, in bytes — the decoded unit on the
-        /// block-decoding path, where `BlockCache::unit`
+        /// parcel path, where `ParcelCache::unit`
         /// is the codec's largest unit. Never zero: a source with no unit has
         /// nothing to state and stays [`PartitionRead::Chunked`].
         unit: u64,
@@ -220,7 +220,7 @@ impl Partitioning {
 
     /// State that this source's pool retains `unit` bytes for every slot but
     /// the one a worker is filling, over a pool `depth` slots deep or one per
-    /// worker — the block pool's retention list, and nothing every other
+    /// worker — the parcel pool's retention list, and nothing every other
     /// source has ([`WorkerMemory`]).
     pub fn pooling(mut self, unit: u64, depth: usize) -> Self {
         self.memory = self.memory.pooling(unit, depth);
@@ -249,8 +249,8 @@ impl Partitioning {
     /// For a plain file that is **one read chunk**, the buffer a reader
     /// holds while it scans, its window's pieces being
     /// `PLAIN_PARTITION_CHUNKS` of them apart from it
-    /// ([`Partitioning::window_end`]). For a block-decoding compressed one it
-    /// is the block unit **once** — the block being decoded is the block the
+    /// ([`Partitioning::window_end`]). For a parcel-path compressed one it
+    /// is the parcel slot **once** — the unit being decoded is the unit the
     /// reader then retains — plus the chunk buffer a straddling read is
     /// assembled into, plus the decoder's own retention. The rest of the
     /// retention list is shared and is [`WorkerMemory`]'s second term.

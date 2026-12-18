@@ -275,7 +275,7 @@ impl ByteRangeSource for EntrySource {
         if self.decode.is_some() { whole.by_one_reader() } else { whole }
     }
 
-    fn block_decode_bytes(&self) -> Option<u64> {
+    fn parcel_decode_bytes(&self) -> Option<u64> {
         None
     }
 

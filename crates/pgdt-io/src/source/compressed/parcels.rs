@@ -1,5 +1,5 @@
-//! The decoded-block cache and the decode budget every compressed source
-//! reads through: a block decoded once into a pooled slot, sliced zero-copy or
+//! The parcel cache and the decode budget every compressed source
+//! reads through: a unit decoded once into a pooled slot, sliced zero-copy or
 //! copied into a read straddling it, what a decoder may hold beside it, and
 //! how a range may be cut given which of the two a read takes.
 
@@ -20,30 +20,30 @@ use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, Seats, budget_by
 
 use super::{Codec, piece_of, short_read};
 
-/// One block's plaintext, decoded whole into a pooled slot.
+/// One unit's plaintext, decoded whole into a pooled slot.
 ///
 /// The slot returns to its pool when the last [`Bytes`](bytes::Bytes) viewing it drops
 /// together with the retention list's own reference, which is what lets a
-/// read inside this block be a zero-copy slice rather than a copy
+/// read inside this unit be a zero-copy slice rather than a copy
 /// (`docs/design/decisions.md`, "D15").
-pub(super) struct DecodedBlock {
-    /// A slot sized to the file's *largest* block, so every block fits every
-    /// slot; `len` is what this block actually holds.
+pub(super) struct DecodedUnit {
+    /// A slot sized to the file's *largest* unit, so every unit fits every
+    /// slot; `len` is what this unit actually holds.
     pub(super) slot: PooledBuffer,
     pub(super) len: usize,
 }
 
-impl DecodedBlock {
-    /// This block's plaintext — the slot cut down to what the block holds.
+impl DecodedUnit {
+    /// This unit's plaintext — the slot cut down to what the unit holds.
     fn bytes(&self) -> &[u8] {
         &self.slot.as_ref()[..self.len]
     }
 
     /// The `len` bytes at uncompressed `offset`, a read lying inside this
-    /// block, whose first byte is at `base`: a **slice of the block**, so the
+    /// unit, whose first byte is at `base`: a **slice of the unit**, so the
     /// common case copies nothing.
     ///
-    /// The read's covering block is the one at or below `offset`, so the
+    /// The read's covering unit is the one at or below `offset`, so the
     /// checked subtraction is what keeps an index that says otherwise a refusal
     /// rather than a panic.
     pub(super) fn slice(self: Arc<Self>, base: u64, offset: u64, len: usize) -> Result<Bytes> {
@@ -54,13 +54,13 @@ impl DecodedBlock {
         if start + len > self.len {
             return Err(short_read());
         }
-        Ok(Bytes::from_owner(BlockView(self)).slice(start..start + len))
+        Ok(Bytes::from_owner(UnitView(self)).slice(start..start + len))
     }
 
-    /// Copy what this block, whose first byte is at `base`, answers of the
+    /// Copy what this unit, whose first byte is at `base`, answers of the
     /// read `offset..end` into `out`, the read's own buffer, and say how many
     /// bytes that was — none where the two do not overlap. A read straddling
-    /// a boundary is assembled from one call a covering block.
+    /// a boundary is assembled from one call a covering unit.
     pub(super) fn copy_piece(&self, base: u64, offset: u64, end: u64, out: &mut [u8]) -> usize {
         let Some((at, from, n)) = piece_of(base..base + self.len as u64, offset, end) else {
             return 0;
@@ -71,91 +71,91 @@ impl DecodedBlock {
     }
 }
 
-/// The owner behind a [`Bytes`] sliced out of a decoded block: a share of the
-/// block, so the slot outlives every view into it.
-struct BlockView(Arc<DecodedBlock>);
+/// The owner behind a [`Bytes`] sliced out of a decoded unit: a share of the
+/// unit, so the slot outlives every view into it.
+struct UnitView(Arc<DecodedUnit>);
 
-impl AsRef<[u8]> for BlockView {
+impl AsRef<[u8]> for UnitView {
     fn as_ref(&self) -> &[u8] {
         self.0.bytes()
     }
 }
 
-/// The block unit's pool, and the decoded blocks it is currently holding.
+/// The parcel slot's pool, and the decoded units it is currently holding.
 ///
 /// **This is the second pool a source with two read units takes**, not a
 /// second unit announced into the chunk pool: [`BufferPool::hinted`] is one
 /// value driving both [`BufferPool::keeps`] and [`BufferPool::slot_bytes`], so
 /// one pool serving both units is wrong for one of them either way.
 ///
-/// **Retention is what makes per-call block decode affordable**: a block
-/// decoded afresh per call would repeat the whole block's decode once per
-/// chunk inside it, where a retained block makes the next read a slice. The
+/// **Retention is what makes per-call unit decode affordable**: a unit
+/// decoded afresh per call would repeat the whole unit's decode once per
+/// chunk inside it, where a retained unit makes the next read a slice. The
 /// retained set is drained to [`BufferPool::slots`] less one before each
 /// decode takes its slot.
 ///
-/// **A retained block occupies a slot rather than adding to the free list**,
-/// eviction happening *before* a slot is taken ([`BlockCache::slot`]) so the
+/// **A retained unit occupies a slot rather than adding to the free list**,
+/// eviction happening *before* a slot is taken ([`ParcelCache::slot`]) so the
 /// evicted buffer is what the next decode reuses. **The retained list and the
 /// free list share one count** — this list reserves what it holds
 /// ([`BufferPool::reserve`]) — so one reader's ceiling is `slots * unit`, and
 /// `workers` readers decoding at once hold up to `slots − 1 + workers` units.
 ///
-/// **A block is decoded once however many readers miss on it together**
-/// ([`BlockCache::claim`]): a fused worker's tail read lands in the block its
-/// successor owns, so on the parallel path two misses on one block are the
+/// **A unit is decoded once however many readers miss on it together**
+/// ([`ParcelCache::claim`]): a fused worker's tail read lands in the unit its
+/// successor owns, so on the parallel path two misses on one unit are the
 /// common case rather than a race.
 ///
-/// *Rejected: retaining one block on the serial path.* A cap of one makes
-/// [`BlockCache::slot`] keep zero and drain before every decode, so any
-/// outstanding view forces a fresh allocation of the block unit.
-pub(crate) struct BlockCache {
+/// *Rejected: retaining one unit on the serial path.* A cap of one makes
+/// [`ParcelCache::slot`] keep zero and drain before every decode, so any
+/// outstanding view forces a fresh allocation of the parcel slot.
+pub(crate) struct ParcelCache {
     /// Slot size: the file's largest unit. Every slot fits every unit, a
     /// decode being handed its unit's own length of it, and it is what
     /// the pool is hinted with so a slot survives [`POOL_MAX_BYTES`](crate::source::pool::POOL_MAX_BYTES).
     pub(super) unit: usize,
     pub(super) pool: Arc<BufferPool>,
-    /// The retained blocks and the decodes in flight, under **one lock**.
+    /// The retained units and the decodes in flight, under **one lock**.
     pub(super) retention: Mutex<Retention>,
 }
 
-/// What [`BlockCache`] holds behind its lock.
+/// What [`ParcelCache`] holds behind its lock.
 ///
 /// **The decodes in flight sit under the retention list's own mutex**, so
 /// the one acquisition a lookup always took answers all three cases of
-/// [`BlockCache::claim`]: a read colliding with no other reader pays nothing
+/// [`ParcelCache::claim`]: a read colliding with no other reader pays nothing
 /// for the case where one does. *Rejected:* a map of its own, which puts a
 /// second lock in front of every miss.
 #[derive(Default)]
 pub(super) struct Retention {
-    /// Retained blocks by index, least-recently-used first.
-    pub(super) blocks: Vec<(usize, Arc<DecodedBlock>)>,
-    /// The blocks a reader is decoding now, one flight each. Never an index
-    /// [`Retention::blocks`] also holds: a claim decodes only what neither
+    /// Retained units by index, least-recently-used first.
+    pub(super) units: Vec<(usize, Arc<DecodedUnit>)>,
+    /// The units a reader is decoding now, one flight each. Never an index
+    /// [`Retention::units`] also holds: a claim decodes only what neither
     /// list has, and its landing moves it from this list to that one.
     decoding: Vec<(usize, Arc<Flight>)>,
 }
 
-/// What [`BlockCache::claim`] answers for one block.
+/// What [`ParcelCache::claim`] answers for one unit.
 pub(super) enum Claim<'a> {
     /// Retained, and promoted to most-recently-used.
-    Hit(Arc<DecodedBlock>),
+    Hit(Arc<DecodedUnit>),
     /// Another reader is decoding it. Wait on the flight rather than decode
     /// it a second time, and claim again if it comes down empty.
     Wait(Arc<Flight>),
     /// Neither retained nor in flight: the caller decodes it, into
-    /// [`BlockCache::slot`], and lands it.
+    /// [`ParcelCache::slot`], and lands it.
     Decode(Decoding<'a>),
 }
 
-/// One block a reader is decoding, which every other miss on it waits for.
+/// One unit a reader is decoding, which every other miss on it waits for.
 ///
-/// It comes down holding the block, or **empty** where its decoder failed or
+/// It comes down holding the unit, or **empty** where its decoder failed or
 /// was dropped — a fetched read's future cancelled mid-fetch included — and
 /// a waiter that sees it empty claims again, so one of them decodes. **An
 /// error is not handed to the waiters**: the failure is the decoder's, and a
 /// waiter that fails the same way does so on a decode of its own, which keeps
-/// the error unshared and the block never half-landed.
+/// the error unshared and the unit never half-landed.
 ///
 /// **Two ways to wait, because the two sources wait differently**: the local
 /// one blocks the thread its read already runs on, a reader's own or a
@@ -170,7 +170,7 @@ pub(super) struct Flight {
 
 enum Landing {
     Decoding,
-    Landed(Arc<DecodedBlock>),
+    Landed(Arc<DecodedUnit>),
     Abandoned,
 }
 
@@ -183,35 +183,35 @@ impl Flight {
         }
     }
 
-    /// Bring it down, holding `block` or empty, and wake every waiter.
-    fn land(&self, block: Option<Arc<DecodedBlock>>) {
-        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = match block {
-            Some(block) => Landing::Landed(block),
+    /// Bring it down, holding `unit` or empty, and wake every waiter.
+    fn land(&self, unit: Option<Arc<DecodedUnit>>) {
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = match unit {
+            Some(unit) => Landing::Landed(unit),
             None => Landing::Abandoned,
         };
         self.blocking.notify_all();
         self.awaiting.notify_waiters();
     }
 
-    /// `None` while the decode is running; once down, the block or `None`.
-    fn outcome(&self) -> Option<Option<Arc<DecodedBlock>>> {
+    /// `None` while the decode is running; once down, the unit or `None`.
+    fn outcome(&self) -> Option<Option<Arc<DecodedUnit>>> {
         match &*self.state.lock().unwrap_or_else(|e| e.into_inner()) {
             Landing::Decoding => None,
-            Landing::Landed(block) => Some(Some(Arc::clone(block))),
+            Landing::Landed(unit) => Some(Some(Arc::clone(unit))),
             Landing::Abandoned => Some(None),
         }
     }
 
-    /// The block once it is down, blocking this thread until then; `None`
+    /// The unit once it is down, blocking this thread until then; `None`
     /// where it came down empty and the caller claims again.
-    pub(super) fn wait(&self) -> Option<Arc<DecodedBlock>> {
+    pub(super) fn wait(&self) -> Option<Arc<DecodedUnit>> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             match &*state {
                 Landing::Decoding => {
                     state = self.blocking.wait(state).unwrap_or_else(|e| e.into_inner());
                 }
-                Landing::Landed(block) => return Some(Arc::clone(block)),
+                Landing::Landed(unit) => return Some(Arc::clone(unit)),
                 Landing::Abandoned => return None,
             }
         }
@@ -219,7 +219,7 @@ impl Flight {
 
     /// [`Flight::wait`], awaited. The notification is enabled *before* the
     /// state is read, so a landing between the two is not missed.
-    pub(super) async fn landed(&self) -> Option<Arc<DecodedBlock>> {
+    pub(super) async fn landed(&self) -> Option<Arc<DecodedUnit>> {
         loop {
             let notified = self.awaiting.notified();
             let mut notified = std::pin::pin!(notified);
@@ -232,39 +232,39 @@ impl Flight {
     }
 }
 
-/// The claim to decode one block ([`Claim::Decode`]). It is landed with the
-/// block ([`Decoding::land`]); dropped without landing — a failed decode, a
+/// The claim to decode one unit ([`Claim::Decode`]). It is landed with the
+/// unit ([`Decoding::land`]); dropped without landing — a failed decode, a
 /// cancelled future — it brings its flight down empty, so no waiter is left
 /// on a decode nobody is running.
 pub(super) struct Decoding<'a> {
-    cache: &'a BlockCache,
+    cache: &'a ParcelCache,
     index: usize,
     flight: Option<Arc<Flight>>,
 }
 
 impl Decoding<'_> {
-    /// Retain `block` as most-recently-used and hand it to every reader
-    /// waiting on it. [`BlockCache::slot`] has already made room, so nothing
+    /// Retain `unit` as most-recently-used and hand it to every reader
+    /// waiting on it. [`ParcelCache::slot`] has already made room, so nothing
     /// is evicted here.
-    pub(super) fn land(mut self, block: DecodedBlock) -> Arc<DecodedBlock> {
-        let block = Arc::new(block);
-        self.settle(Some(Arc::clone(&block)));
-        block
+    pub(super) fn land(mut self, unit: DecodedUnit) -> Arc<DecodedUnit> {
+        let unit = Arc::new(unit);
+        self.settle(Some(Arc::clone(&unit)));
+        unit
     }
 
-    fn settle(&mut self, block: Option<Arc<DecodedBlock>>) {
+    fn settle(&mut self, unit: Option<Arc<DecodedUnit>>) {
         let Some(flight) = self.flight.take() else {
             return;
         };
         {
             let mut retention = self.cache.retention.lock().unwrap_or_else(|e| e.into_inner());
             retention.decoding.retain(|(i, _)| *i != self.index);
-            if let Some(block) = &block {
-                retention.blocks.push((self.index, Arc::clone(block)));
-                self.cache.pool.reserve(retention.blocks.len());
+            if let Some(unit) = &unit {
+                retention.units.push((self.index, Arc::clone(unit)));
+                self.cache.pool.reserve(retention.units.len());
             }
         }
-        flight.land(block);
+        flight.land(unit);
     }
 }
 
@@ -274,57 +274,57 @@ impl Drop for Decoding<'_> {
     }
 }
 
-impl BlockCache {
+impl ParcelCache {
     /// The cache for a file whose largest unit is `unit` plaintext bytes, or
-    /// `None` where there is no block unit to build
-    /// one around: a file with no blocks at all, or a block longer than a
+    /// `None` where there is no parcel slot to build
+    /// one around: a file with no units at all, or a unit longer than a
     /// length on this target.
     ///
     /// **Whether the unit is *affordable* is a separate question and a later
-    /// one** ([`BlockCache::affordable`]): the answer depends on a budget the
+    /// one** ([`ParcelCache::affordable`]): the answer depends on a budget the
     /// caller has not stated yet at construction.
-    pub(super) fn for_unit(unit: u64) -> Option<BlockCache> {
+    pub(super) fn for_unit(unit: u64) -> Option<ParcelCache> {
         if unit == 0 {
             return None;
         }
         let unit = usize::try_from(unit).ok()?;
-        let pool = Arc::new(BufferPool::of_blocks());
+        let pool = Arc::new(BufferPool::of_parcels());
         pool.hint(unit);
-        Some(BlockCache { unit, pool, retention: Mutex::new(Retention::default()) })
+        Some(ParcelCache { unit, pool, retention: Mutex::new(Retention::default()) })
     }
 
     /// What **one concurrent reader** of this file holds while it decodes
-    /// whole blocks, in bytes: one block unit, the chunk buffer a straddling
+    /// whole units, in bytes: one parcel slot, the chunk buffer a straddling
     /// read is assembled into, and the decoder's own retention
     /// (`docs/design/decisions.md`, "D15").
     ///
-    /// **One unit, because the block a reader decodes *becomes* the block it
-    /// retains**: [`BlockCache::slot`] drains the retention list to
+    /// **One unit, because the unit a reader decodes *becomes* the unit it
+    /// retains**: [`ParcelCache::slot`] drains the retention list to
     /// `slots() - 1` before taking a slot, and [`Decoding::land`] pushes
-    /// that same buffer's block onto the list it just drained. The rest of the
+    /// that same buffer's unit onto the list it just drained. The rest of the
     /// list is `slots() - 1` units shared by every reader, and is
     /// [`WorkerMemory`]'s second term.
     ///
-    /// It is one number with three consumers — [`BlockCache::affordable`],
-    /// [`partition_advice`] and [`BlockCache::worker_memory`]. *Rejected:*
+    /// It is one number with three consumers — [`ParcelCache::affordable`],
+    /// [`partition_advice`] and [`ParcelCache::worker_memory`]. *Rejected:*
     /// two statements of the one cost, which is how a divisor comes to charge
     /// nothing for the decoder.
     pub(super) fn reader_bytes(&self, chunk_bytes: u64, decode_bytes: u64) -> u64 {
         (self.unit as u64).saturating_add(chunk_bytes).saturating_add(decode_bytes)
     }
 
-    /// What **the block path costs at `workers` concurrent readers**: the
+    /// What **the parcel path costs at `workers` concurrent readers**: the
     /// per-reader charge above, plus the retention list those readers share
     /// ([`WorkerMemory`]).
     ///
     /// **The shared term is `(POOL_DEPTH.max(workers) − 1) × unit`, and it is
     /// arithmetic from this pool rather than a measured term**: the free list
     /// and the retention list share the pool's slots
-    /// ([`BufferPool::reserve`]), and [`BlockCache::slot`] drains to
+    /// ([`BufferPool::reserve`]), and [`ParcelCache::slot`] drains to
     /// `slots - 1` before obtaining the buffer [`Decoding::land`] then
     /// pushes onto that same list, so the pool holds `slots - 1 + workers`
     /// units while each worker holds one unit at a time — a reader waiting on
-    /// another's decode holding none ([`BlockCache::claim`]). No test asserts
+    /// another's decode holding none ([`ParcelCache::claim`]). No test asserts
     /// that bound past one reader. *Rejected:* charging
     /// `2 × workers` plus a decaying floor
     /// (`docs/design/decisions.md`, "D4"; `parallel-peak-rss`).
@@ -334,7 +334,7 @@ impl BlockCache {
     }
 
     /// Whether `budget` admits one such reader — the line that decides between
-    /// block decode and the piecewise arm
+    /// unit decode and the piecewise arm
     /// (`docs/design/decisions.md`, "D15").
     ///
     /// **It is asked of *one* reader and charges that reader's share of the
@@ -342,14 +342,14 @@ impl BlockCache {
     /// [`POOL_DEPTH`] slots, so admitting the path on the per-reader charge
     /// alone would allow `(POOL_DEPTH − 1)` units the caller never granted.
     /// The chunk and the decoder come off the top, both being paid on the
-    /// streaming path too, so what a decline saves is the block slots.
+    /// streaming path too, so what a decline saves is the parcel slots.
     ///
     /// **It does not hold on the query path, and `KD23` is that defect.** A
     /// query partition is cut over a whole `Block` rather than through
     /// [`Partitioning::window_end`]'s window, so a held batch can pin several
-    /// units where this charges one. The decline it draws on a large-block
+    /// units where this charges one. The decline it draws on a large-unit
     /// file is accepted rather than worked around: it is reported
-    /// (`pgdt_query`'s `compressed_block_path_declined`), and a caller who
+    /// (`pgdt_query`'s `compressed_parcel_path_declined`), and a caller who
     /// wants the path back states a budget.
     ///
     /// *Rejected: a fixed refusal line beside a fixed budget*
@@ -365,15 +365,15 @@ impl BlockCache {
         self.worker_memory(chunk_bytes, decode_bytes).at(1) <= budget
     }
 
-    /// Block `index` retained, in flight, or this caller's to decode — one
+    /// Unit `index` retained, in flight, or this caller's to decode — one
     /// acquisition of the lock deciding which ([`Retention`]).
     pub(super) fn claim(&self, index: usize) -> Claim<'_> {
         let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(at) = retention.blocks.iter().position(|(i, _)| *i == index) {
-            let entry = retention.blocks.remove(at);
-            let block = Arc::clone(&entry.1);
-            retention.blocks.push(entry);
-            return Claim::Hit(block);
+        if let Some(at) = retention.units.iter().position(|(i, _)| *i == index) {
+            let entry = retention.units.remove(at);
+            let unit = Arc::clone(&entry.1);
+            retention.units.push(entry);
+            return Claim::Hit(unit);
         }
         if let Some((_, flight)) = retention.decoding.iter().find(|(i, _)| *i == index) {
             return Claim::Wait(Arc::clone(flight));
@@ -384,18 +384,18 @@ impl BlockCache {
     }
 
     /// A slot to decode into, after making room for it: least-recently-used
-    /// blocks are dropped down to one below the slot count *first*, so the
+    /// units are dropped down to one below the slot count *first*, so the
     /// buffer this take reuses is usually the one that eviction just released.
     ///
     /// **Eviction before acquisition is a reuse rule, not a progress
-    /// guarantee**: a retained block is normally also the block some reader is
+    /// guarantee**: a retained unit is normally also the unit some reader is
     /// holding a view into, so the drain may free no slot at all. That is why
-    /// the block pool is never granted a wait
+    /// the parcel pool is never granted a wait
     /// (`CompressedFileSource::hint_wait_policy`, and `docs/design/decisions.md`, "D5").
-    /// A block evicted while a [`Bytes`](bytes::Bytes) still views it stays alive until that
+    /// A unit evicted while a [`Bytes`](bytes::Bytes) still views it stays alive until that
     /// view drops.
     ///
-    /// **The reservation is lowered before the evicted blocks drop**, and the
+    /// **The reservation is lowered before the evicted units drop**, and the
     /// order is load-bearing: a release seeing the pre-eviction reservation
     /// would find no room and discard the very buffer this take is about to
     /// reuse.
@@ -404,24 +404,24 @@ impl BlockCache {
         self.pool.obtain(self.unit)
     }
 
-    /// Drop least-recently-used blocks down to one below the slot count —
+    /// Drop least-recently-used units down to one below the slot count —
     /// the drain a decode makes before it takes its slot, made **at once**
     /// where a reader parks, so its share of the list, counted and not its
-    /// own blocks, is returned when it parks rather than at the next decode
+    /// own units, is returned when it parks rather than at the next decode
     /// (`docs/design/decisions.md`, "D162").
     ///
     /// What a reader still views stays alive until its view drops, as with
-    /// any eviction; what is left is `slots − 1` retained blocks beside the
+    /// any eviction; what is left is `slots − 1` retained units beside the
     /// one each reader still reading holds. A decode in flight lands after
-    /// it, so the retained blocks can briefly stand past the drain, until the
+    /// it, so the retained units can briefly stand past the drain, until the
     /// next decode drains them.
     pub(super) fn give_back(&self) {
         let keep = self.pool.slots().saturating_sub(1);
         let evicted = {
             let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
-            let over = retention.blocks.len().saturating_sub(keep);
-            let evicted: Vec<_> = retention.blocks.drain(..over).collect();
-            self.pool.reserve(retention.blocks.len());
+            let over = retention.units.len().saturating_sub(keep);
+            let evicted: Vec<_> = retention.units.drain(..over).collect();
+            self.pool.reserve(retention.units.len());
             evicted
         };
         drop(evicted);
@@ -430,8 +430,8 @@ impl BlockCache {
 
 /// **The budget policy both compressed arms hold**: what the caller announced,
 /// the two pools that one number is divided between, and the answers derived
-/// from it — which arm a read takes ([`DecodeBudget::block_path`]), what a reader
-/// of this file costs ([`DecodeBudget::block_worker_memory`]), and how a range may
+/// from it — which arm a read takes ([`DecodeBudget::parcel_path`]), what a reader
+/// of this file costs ([`DecodeBudget::parcel_worker_memory`]), and how a range may
 /// be cut ([`DecodeBudget::partitions`]).
 ///
 /// **One value both sources hold, never a branch on the provider.** Nothing
@@ -441,13 +441,13 @@ impl BlockCache {
 /// policy stay right exactly until one of them is edited
 /// (`docs/design/decisions.md`, "D15").
 pub(crate) struct DecodeBudget {
-    /// The chunk unit: what a read spanning more than one block is assembled
+    /// The chunk unit: what a read spanning more than one unit is assembled
     /// into, and what a piecewise read fills.
     pub(super) pool: Arc<BufferPool>,
-    /// The block unit, or `None` where this file has no blocks to decode.
-    /// Present does not mean *taken*: [`DecodeBudget::block_path`] decides per
-    /// read, a block the caller's budget cannot hold being streamed.
-    pub(super) blocks: Option<Arc<BlockCache>>,
+    /// The parcel cache, or `None` where this file has no units to decode.
+    /// Present does not mean *taken*: [`DecodeBudget::parcel_path`] decides per
+    /// read, a unit the caller's budget cannot hold being streamed.
+    pub(super) parcels: Option<Arc<ParcelCache>>,
     /// What one decode of this file retains beyond the slot it writes into:
     /// the backend's own state, and whatever the *provider* holds while it
     /// decodes.
@@ -473,9 +473,9 @@ pub(crate) struct DecodeBudget {
     /// announcements.
     budget: AtomicUsize,
     /// The worker ceiling the caller stated, and how many of those readers
-    /// are parked now ([`DecodeBudget::hint_parked`]): the **block** pool's
+    /// are parked now ([`DecodeBudget::hint_parked`]): the **parcel** pool's
     /// depth is the readers still reading past [`POOL_DEPTH`], one retained
-    /// block per concurrent reader. The chunk pool's is not: a chunk buffer
+    /// unit per concurrent reader. The chunk pool's is not: a chunk buffer
     /// here is taken by one read and returned when its bytes are dropped, and
     /// keeps the replay path's depth.
     seats: Seats,
@@ -486,14 +486,14 @@ impl DecodeBudget {
     /// bytes, over the `decode_bytes` its
     /// provider states, `decoder_bytes` of them one decode's alone.
     ///
-    /// The block unit is sized from that unit or refused
-    /// ([`BlockCache::for_unit`]), and the budget is divided before this
+    /// The parcel slot is sized from that unit or refused
+    /// ([`ParcelCache::for_unit`]), and the budget is divided before this
     /// returns: a source is readable before anything is announced to it, so
     /// the two pools are split at construction rather than at the first hint.
     pub(super) fn over(largest_unit: u64, decode_bytes: u64, decoder_bytes: u64) -> Self {
         let budget = Self {
             pool: Arc::new(BufferPool::default()),
-            blocks: BlockCache::for_unit(largest_unit).map(Arc::new),
+            parcels: ParcelCache::for_unit(largest_unit).map(Arc::new),
             decode_bytes,
             decoder_bytes,
             budget: AtomicUsize::new(DEFAULT_MEMORY_BUDGET as usize),
@@ -506,7 +506,7 @@ impl DecodeBudget {
     /// Divide the stated budget between the two pools, **chunks first**.
     ///
     /// One stated number bounds the source, not each of its pools, so the
-    /// block pool is given what is left after the chunk pool's own ceiling
+    /// parcel pool is given what is left after the chunk pool's own ceiling
     /// (`BufferPool::held_bytes`), its slot count at its slot size — up to
     /// [`POOL_DEPTH`] slots, fewer where the budget affords fewer. Chunks
     /// come first because that pool is the one every read path uses and the
@@ -517,17 +517,17 @@ impl DecodeBudget {
     /// [`DecodeBudget::hint_parallelism`] may arrive in either order and a source
     /// that is never told either still holds a coherent split.
     ///
-    /// **The block pool's depth counts the readers still reading**: a parked
+    /// **The parcel pool's depth counts the readers still reading**: a parked
     /// one's share of the retention list is no longer kept for it
     /// ([`DecodeBudget::hint_parked`]).
     fn apportion(&self) {
         let budget = self.budget.load(Ordering::Relaxed);
         self.pool.set_limits(budget, POOL_DEPTH);
-        if let Some(blocks) = &self.blocks {
-            // One retained block per concurrent reader, and never fewer than
-            // the pool's own depth: a block pool of one drains before every
+        if let Some(parcels) = &self.parcels {
+            // One retained unit per concurrent reader, and never fewer than
+            // the pool's own depth: a parcel pool of one drains before every
             // decode, so it stops pooling exactly when a caller is holding a
-            // block. That argues for a shallower floor; this is
+            // unit. That argues for a shallower floor; this is
             // `POOL_DEPTH`'s, inherited.
             //
             // **The count seated is the one the caller *announced*, not the count
@@ -547,7 +547,7 @@ impl DecodeBudget {
             // still binds — so the ledger credits a park only the budget's
             // fall (`Terms`), nothing until the readers left reading are
             // fewer than it affords.
-            blocks
+            parcels
                 .pool
                 .set_limits(budget.saturating_sub(self.pool.held_bytes()), self.seats.depth());
         }
@@ -560,9 +560,9 @@ impl DecodeBudget {
     /// **The fallback is the chunk a scan settles at, not
     /// [`POOL_MAX_BYTES`](crate::source::pool::POOL_MAX_BYTES)**: an allowance is solved against this number by
     /// [`Parallelism::fit`] before the file is open, while the gate the count
-    /// then meets ([`BlockCache::affordable`]) is compared at the steady-state
+    /// then meets ([`ParcelCache::affordable`]) is compared at the steady-state
     /// slot (`docs/design/decisions.md`, "D4"). *Rejected:* moving the gate to
-    /// the recommendation instead, which would decline the block path on files
+    /// the recommendation instead, which would decline the parcel path on files
     /// that fit.
     ///
     /// **It is charged once a reader, and the chunk pool's free list beside it
@@ -582,8 +582,8 @@ impl DecodeBudget {
         }
     }
 
-    /// What concurrent block-decoding readers of this file would cost, whether
-    /// or not the budget admits one: [`BlockCache::worker_memory`] over this
+    /// What concurrent parcel-path readers of this file would cost, whether
+    /// or not the budget admits one: [`ParcelCache::worker_memory`] over this
     /// source's own chunk size ([`DecodeBudget::charged_chunk_bytes`]) and decoder
     /// charge — the per-reader charge and the retention list shared beside
     /// it, as one shape, the decoder's own footprint stated as the decode no
@@ -591,39 +591,39 @@ impl DecodeBudget {
     ///
     /// It composes the recommendation's shape
     /// ([`ByteRangeSource::default_worker_memory`](crate::ByteRangeSource::default_worker_memory)); the gate
-    /// ([`BlockCache::affordable`]) reads [`BlockCache::worker_memory`] itself
+    /// ([`ParcelCache::affordable`]) reads [`ParcelCache::worker_memory`] itself
     /// and the advice ([`partition_advice`]) builds the same shape from
-    /// [`BlockCache::reader_bytes`], which
+    /// [`ParcelCache::reader_bytes`], which
     /// `the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge`
     /// holds alike.
-    pub(super) fn block_worker_memory(&self) -> Option<WorkerMemory> {
-        let cache = self.blocks.as_ref()?;
+    pub(super) fn parcel_worker_memory(&self) -> Option<WorkerMemory> {
+        let cache = self.parcels.as_ref()?;
         let memory = cache.worker_memory(self.charged_chunk_bytes(), self.decode_bytes);
         Some(memory.decoding(self.decoder_bytes))
     }
 
-    /// The block-decode path, or `None` where a read goes through the
-    /// piecewise arm: no blocks at all, or a reader the caller's budget cannot
-    /// afford ([`BlockCache::affordable`]).
+    /// The parcel path, or `None` where a read goes through the
+    /// piecewise arm: no units at all, or a reader the caller's budget cannot
+    /// afford ([`ParcelCache::affordable`]).
     ///
     /// **The piecewise arm is not free of the budget either** — it holds the
     /// decoder, whatever its provider decodes out of, and the caller's chunk,
-    /// which is [`BlockCache::reader_bytes`] less the block unit. So what
+    /// which is [`ParcelCache::reader_bytes`] less the parcel slot. So what
     /// declining saves is the plaintext, and a budget below even that
     /// remainder is exceeded rather than honoured.
-    pub(super) fn block_path(&self) -> Option<&Arc<BlockCache>> {
+    pub(super) fn parcel_path(&self) -> Option<&Arc<ParcelCache>> {
         let budget = self.budget.load(Ordering::Relaxed) as u64;
         let chunk_bytes = self.charged_chunk_bytes();
-        self.blocks
+        self.parcels
             .as_ref()
             .filter(|cache| cache.affordable(chunk_bytes, self.decode_bytes, budget))
     }
 
-    /// [`DecodeBudget::block_worker_memory`] evaluated at one reader: one
-    /// statement of what the block path costs
-    /// ([`ByteRangeSource::block_decode_bytes`](crate::ByteRangeSource::block_decode_bytes)).
-    pub(super) fn block_decode_bytes(&self) -> Option<u64> {
-        Some(self.block_worker_memory()?.at(1))
+    /// [`DecodeBudget::parcel_worker_memory`] evaluated at one reader: one
+    /// statement of what the parcel path costs
+    /// ([`ByteRangeSource::parcel_decode_bytes`](crate::ByteRangeSource::parcel_decode_bytes)).
+    pub(super) fn parcel_decode_bytes(&self) -> Option<u64> {
+        Some(self.parcel_worker_memory()?.at(1))
     }
 
     /// How a range over `codec`'s file may be cut, read off the arm a read
@@ -635,7 +635,7 @@ impl DecodeBudget {
     pub(super) fn partitions(&self, codec: &dyn Codec, range: Range<u64>) -> Partitioning {
         partition_advice(
             || unit_starts_inside(codec, range),
-            self.block_path().map(|cache| &**cache),
+            self.parcel_path().map(|cache| &**cache),
             self.charged_chunk_bytes(),
             self.decode_bytes,
         )
@@ -650,13 +650,13 @@ impl DecodeBudget {
     }
 
     /// **One stated budget, divided between two read units.** The chunk pool
-    /// takes its own ceiling and the block pool takes the rest, so the number
+    /// takes its own ceiling and the parcel pool takes the rest, so the number
     /// a caller states bounds the source rather than each of its pools; the
-    /// worker count less those parked is the block pool's depth past
-    /// [`POOL_DEPTH`], one retained block per concurrent reader.
+    /// worker count less those parked is the parcel pool's depth past
+    /// [`POOL_DEPTH`], one retained unit per concurrent reader.
     ///
-    /// A budget too small for a whole block sends every read through the
-    /// piecewise arm ([`BlockCache::affordable`]) — the budget is honoured
+    /// A budget too small for a whole unit sends every read through the
+    /// piecewise arm ([`ParcelCache::affordable`]) — the budget is honoured
     /// rather than exceeded by a slot the pool floors at one.
     pub(super) fn hint_parallelism(&self, parallelism: Parallelism) {
         self.budget.store(budget_bytes(parallelism), Ordering::Relaxed);
@@ -666,14 +666,14 @@ impl DecodeBudget {
 
     /// **A reader parks, or a parked one resumes**
     /// ([`ByteRangeSource::hint_parked`](crate::ByteRangeSource::hint_parked)).
-    /// Parking takes it off the readers the block pool's depth counts, which
+    /// Parking takes it off the readers the parcel pool's depth counts, which
     /// moves that depth only above [`POOL_DEPTH`], and drops the
-    /// least-recently-used retained blocks over what the readers still
-    /// reading keep ([`BlockCache::give_back`]); resuming puts the
+    /// least-recently-used retained units over what the readers still
+    /// reading keep ([`ParcelCache::give_back`]); resuming puts the
     /// depth back, and the list regrows as decodes land.
     ///
     /// **Only the pools move**: the stated budget is untouched, so which arm
-    /// a read takes ([`DecodeBudget::block_path`]) and how a range is cut are
+    /// a read takes ([`DecodeBudget::parcel_path`]) and how a range is cut are
     /// what they were, a parked reader resuming into the arrangement it was
     /// carved in (`docs/design/decisions.md`, "D162"). The chunk pool keeps
     /// its depth, which no reader count sizes; a parked reader's chunk is the
@@ -681,14 +681,14 @@ impl DecodeBudget {
     pub(super) fn hint_parked(&self, parked: bool) {
         self.seats.park(parked);
         self.apportion();
-        if parked && let Some(blocks) = &self.blocks {
-            blocks.give_back();
+        if parked && let Some(parcels) = &self.parcels {
+            parcels.give_back();
         }
     }
 }
 
 /// The plaintext offsets at which a unit of `codec`'s file starts strictly
-/// inside `range`: where a block-decoding partition may be cut.
+/// inside `range`: where a parcel-path partition may be cut.
 fn unit_starts_inside(codec: &dyn Codec, range: Range<u64>) -> Vec<u64> {
     codec
         .units_in(range.clone())
@@ -701,19 +701,19 @@ fn unit_starts_inside(codec: &dyn Codec, range: Range<u64>) -> Vec<u64> {
 /// A compressed source's partitioning advice, read off the **read path it
 /// took** rather than off its index.
 ///
-/// Two answers, and which one applies is `blocks`:
+/// Two answers, and which one applies is `parcels`:
 ///
-/// **Block-decoding** — the boundaries are the unit starts `cuts` answers,
+/// **Parcel-path** — the boundaries are the unit starts `cuts` answers,
 /// so a partition is a whole number of units. A partition costs
-/// what one concurrent reader holds — [`BlockCache::reader_bytes`], the
-/// per-reader term of the [`BlockCache::worker_memory`] whose `at(1)`
-/// [`BlockCache::affordable`] compares a budget against.
+/// what one concurrent reader holds — [`ParcelCache::reader_bytes`], the
+/// per-reader term of the [`ParcelCache::worker_memory`] whose `at(1)`
+/// [`ParcelCache::affordable`] compares a budget against.
 ///
 /// **Piecewise** — one partition, whatever the index says: one live
 /// [`UnitRead`](super::UnitRead) goes forward only, so two workers on
 /// different partitions would each force the other's unit to be left and
 /// begun again. That is true of both providers: the local one holds one
-/// handle behind one mutex ([`LiveBlock`](super::LiveBlock)), and the fetched
+/// handle behind one mutex ([`LiveUnit`](super::LiveUnit)), and the fetched
 /// one takes its held unit for a read's duration, so a concurrent read begins
 /// a unit of its own (`docs/design/decisions.md`, "D15").
 ///
@@ -722,27 +722,27 @@ fn unit_starts_inside(codec: &dyn Codec, range: Range<u64>) -> Vec<u64> {
 /// assertable against a file that *does* have units.
 fn partition_advice(
     cuts: impl FnOnce() -> Vec<u64>,
-    blocks: Option<&BlockCache>,
+    parcels: Option<&ParcelCache>,
     chunk_bytes: u64,
     decode_bytes: u64,
 ) -> Partitioning {
-    let Some(cache) = blocks else {
+    let Some(cache) = parcels else {
         // **The piecewise arm charges the chunk buffer and not the
         // decoder**: the one partition makes the decoder a fixed cost of the
         // source rather than of a worker ([`Partitioning::partition_bytes`]).
         //
         // Deficiency register: `deficiency: KD35` — one partition is not
         // what the budget affords: a decoder retains far less than a decoded
-        // block, so several would fit where the blocks they decode do not,
+        // unit, so several would fit where the units they decode do not,
         // and the budget that sends a file down this arm is exactly the one
         // that would benefit. **What pins the count at one is not the
         // budget**: one live unit goes forward only on both providers — the
-        // local one's [`LiveBlock`] behind one mutex, the fetched one's held
+        // local one's [`LiveUnit`] behind one mutex, the fetched one's held
         // unit taken by a read — so two readers would force each other's
         // restarts. The
         // fetched arm's statelessness would have let it serve N partitions
         // for want of cut points alone, and was spent to stop it re-decoding
-        // a block a scan sits inside ([`HeldBlock`]) — this is where that
+        // a unit a scan sits inside ([`HeldUnit`]) — this is where that
         // option went. **(c) unowned**;
         // closing it means a handle per reader — which a `UnitRead` being
         // `Send` and borrowing nothing already allows — and a figure
@@ -751,7 +751,7 @@ fn partition_advice(
     };
     let at = cuts();
     // Three statements the piecewise arm above does not make, each
-    // because a read inside a decoded block is a zero-copy slice of it:
+    // because a read inside a decoded unit is a zero-copy slice of it:
     //
     // - **the retained unit is the partition, not the chunk**, so a caller
     //   adding its span allowance on top would count the partition's
@@ -760,11 +760,11 @@ fn partition_advice(
     //   at the shipped cut width is the whole piece
     //   ([`PartitionRead::Whole`]). The unit is `cache.unit`, read off the
     //   cache rather than recomputed and non-zero by
-    //   `BlockCache::for_unit`'s own guard;
-    // - **the block pool's retention list is stated beside the per-reader
+    //   `ParcelCache::for_unit`'s own guard;
+    // - **the parcel pool's retention list is stated beside the per-reader
     //   charge**, which is what lets `worker_count` solve
     //   for a count rather than divide by one
-    //   ([`BlockCache::worker_memory`]).
+    //   ([`ParcelCache::worker_memory`]).
     Partitioning::at(at, cache.reader_bytes(chunk_bytes, decode_bytes))
         .pooling(cache.unit as u64, POOL_DEPTH)
         .retaining(RetainedUnit::Partition)

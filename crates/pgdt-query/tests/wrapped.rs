@@ -166,8 +166,8 @@ impl ByteRangeSource for Recorded {
     fn partitions(&self, range: std::ops::Range<u64>) -> Partitioning {
         self.file.partitions(range)
     }
-    fn block_decode_bytes(&self) -> Option<u64> {
-        self.file.block_decode_bytes()
+    fn parcel_decode_bytes(&self) -> Option<u64> {
+        self.file.parcel_decode_bytes()
     }
     fn default_workers(&self) -> Recommendation {
         self.file.default_workers()

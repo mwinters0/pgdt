@@ -769,7 +769,7 @@ impl pgdt_io::ByteRangeSource for Recording {
 /// ([`a_worker_reads_a_line_longer_than_a_read_once`]). It is what keeps
 /// every buffer such a worker takes a *pooled* one (`pgdt_io`'s
 /// `BufferPool::keeps` admits the announced length and nothing longer). It
-/// is **not** source-agnostic: the block-decoding path reads a piece whole,
+/// is **not** source-agnostic: the parcel path reads a piece whole,
 /// where the bound that binds is the source's own unit
 /// ([`no_read_a_worker_makes_exceeds_the_stated_unit`]) — evidence
 /// `parallel-peak-rss`. The assertion is on the reads the leader issued, not
@@ -824,7 +824,7 @@ async fn no_read_a_worker_makes_exceeds_the_chunk_size() {
 /// is read on past its first read a chunk at a time, so what this asserts
 /// of the rest is `chunk_size`, not the unit; the fixture here runs a
 /// chunk far below the unit, which is the case it covers. It is
-/// what bounds the body buffer on the block-decoding path, where a
+/// what bounds the body buffer on the parcel path, where a
 /// `Whole` read is capped at `min(piece, unit)` and a cut is one unit wide
 /// (`pgdt_io`'s `BOUNDARIED_PARTITION_UNITS`, and
 /// `docs/design/decisions.md`, "D8"). Asserted over a **plain** file restated as

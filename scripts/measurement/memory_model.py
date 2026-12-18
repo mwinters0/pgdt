@@ -65,21 +65,21 @@ def reader_bytes(unit: int) -> int:
     it then retains — the chunk buffer a straddling read is assembled into, and
     the decoder's own retention.
 
-    `BlockCache::reader_bytes`, mirrored — the per-worker term of the charge
-    `BlockCache::affordable` compares a budget against, and what
+    `ParcelCache::reader_bytes`, mirrored — the per-worker term of the charge
+    `ParcelCache::affordable` compares a budget against, and what
     `partition_advice` charges a sub-stream. It is not the whole
     charge: `charge_bytes` adds the retention list the pool shares, which is
     `POOL_DEPTH - 1` units at one reader and `jobs - 1` above the depth.
 
     **It is one number and not two, at the default chunk every leg here runs
-    at.** `BlockCache::reader_bytes` takes its chunk term from
+    at.** `ParcelCache::reader_bytes` takes its chunk term from
     `DecodeBudget::charged_chunk_bytes`, which answers `SCAN_CHUNK_DEFAULT_SIZE_BYTES` whenever
     no read loop has announced a length — so the charge
     `CompressedFileSource::default_worker_memory` recommends against *before* the file is
-    open for reading and the charge `BlockCache::affordable` then compares a
+    open for reading and the charge `ParcelCache::affordable` then compares a
     budget to are the same charge. *Rejected:* charging the unannounced pool's
     `POOL_MAX_BYTES` ceiling — it runs the recommendation 7 MiB a reader high
-    and costs a reader at every allocation (`source/compressed/blocks.rs`, `charged_chunk_bytes`).
+    and costs a reader at every allocation (`source/compressed/parcels.rs`, `charged_chunk_bytes`).
     A flagless run's resolved budget is **never** this number times its count:
     the shared retention list is billed at every count,
     so a budget read off a run's own report carries `pool_bytes` besides, which
@@ -102,7 +102,7 @@ def reader_bytes(unit: int) -> int:
 #:
 #: It lives with the charge rather than with the other library mirrors because
 #: it is the second term of that charge: the block pool is sized
-#: `POOL_DEPTH.max(jobs)` and `BlockCache::slot` drains to one below it before
+#: `POOL_DEPTH.max(jobs)` and `ParcelCache::slot` drains to one below it before
 #: obtaining the buffer `retain` then pushes back, so the pool holds
 #: `(POOL_DEPTH.max(jobs) - 1) x unit` on top of the one unit each reader has in
 #: flight. That is `pool_bytes`, which the library bills as what the pool
@@ -243,17 +243,17 @@ def discovered_budget(limit: int) -> int:
     return max(0, limit - LIBRARY_MEMORY_RESERVE)
 
 
-def block_path_afforded(unit: int, budget: int) -> bool:
+def parcel_path_afforded(unit: int, budget: int) -> bool:
     """Whether `budget` admits **one** block-decoding reader of a file with
     `unit`-sized blocks — so whether a leg ran the block path or the streaming
     fallback.
 
-    `BlockCache::affordable`, mirrored: `worker_memory(..).at(1) <= budget`,
+    `ParcelCache::affordable`, mirrored: `worker_memory(..).at(1) <= budget`,
     which is `charge_bytes(unit, 1)` — the per-reader charge **plus the
     retention list that one reader leaves standing**, so the line is
     106.03 MiB at 24 MiB blocks and 522.03 at 128 — against 34.03 and 138.03 for
     the per-reader term alone. So `reader_bytes <= budget` is not this
-    comparison (`source/compressed/blocks.rs`, `BlockCache::affordable`).
+    comparison (`source/compressed/parcels.rs`, `ParcelCache::affordable`).
 
     **One function because the renderer asks the question at four places** — the
     flagless cell's own label, the fit's window, the model check's exclusion and

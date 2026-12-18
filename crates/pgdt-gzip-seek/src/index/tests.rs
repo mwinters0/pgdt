@@ -13,7 +13,7 @@ fn an_index_rebuilt_from_its_parts_is_the_same_index() {
         Framing::Gzip,
         index.spacing(),
         index.checkpoints().to_vec(),
-        index.stops().to_vec(),
+        index.parcel_starts().to_vec(),
         index.member_count(),
         index.end(),
     )
@@ -133,42 +133,50 @@ fn a_unit_s_compressed_range_reaches_the_byte_holding_its_last_bit() {
     }
 }
 
-/// A stop lies strictly inside a decodable unit that records checks, in file
-/// order, with its block's checks; a unit's task holds its own stops alone.
+/// A parcel start lies strictly inside a decodable unit that records checks, in
+/// file order, with its parcel's checks; a unit's task holds its own parcel
+/// starts alone.
 #[test]
-fn an_index_s_stops_lie_inside_its_units() {
+fn an_index_s_parcel_starts_lie_inside_its_units() {
     let end = Some(End { plaintext: 5000, compressed: 1000 });
     let check = Some(Check { crc: 1, adler: None });
     let first = Checkpoint { check, ..Checkpoint::member(0, 0) };
     let second = Checkpoint { check, ..Checkpoint::block(2000, 4000, 2000) };
-    let stop = |plaintext, bit| Stop { plaintext, bit, check };
-    let at = |checkpoints: Vec<Checkpoint>, stops: Vec<Stop>, end| {
-        Index::from_parts(Framing::Gzip, spacing(1000), checkpoints, stops, 1, end)
+    let start = |plaintext, bit| ParcelStart { plaintext, bit, check };
+    let at = |checkpoints: Vec<Checkpoint>, parcel_starts: Vec<ParcelStart>, end| {
+        Index::from_parts(Framing::Gzip, spacing(1000), checkpoints, parcel_starts, 1, end)
     };
     let refused = |reason| Err(Error::InvalidIndex { reason });
-    let index = at(vec![first, second], vec![stop(1000, 2000), stop(3000, 6000)], end).unwrap();
-    let stops = |unit| index.unit(unit).unwrap().stops().iter().map(|s| s.bit).collect::<Vec<_>>();
-    assert_eq!((stops(0), stops(1)), (vec![2000], vec![6000]));
+    let index = at(vec![first, second], vec![start(1000, 2000), start(3000, 6000)], end).unwrap();
+    let parcel_starts =
+        |unit| index.unit(unit).unwrap().parcel_starts().iter().map(|s| s.bit).collect::<Vec<_>>();
+    assert_eq!((parcel_starts(0), parcel_starts(1)), (vec![2000], vec![6000]));
     let two = vec![first, second];
     assert_eq!(
-        at(two.clone(), vec![stop(3000, 6000), stop(1000, 2000)], end),
-        refused("stops are not in file order")
+        at(two.clone(), vec![start(3000, 6000), start(1000, 2000)], end),
+        refused("parcel starts are not in file order")
     );
     assert_eq!(
-        at(two.clone(), vec![stop(2000, 4000)], end),
-        refused("a stop at or before its unit's checkpoint")
+        at(two.clone(), vec![start(2000, 4000)], end),
+        refused("a parcel start at or before its unit's checkpoint")
     );
-    assert_eq!(at(two.clone(), vec![stop(2500, 3000)], end), refused("a stop past its unit's end"));
-    assert_eq!(at(two.clone(), vec![stop(3000, 8000)], end), refused("a stop past its unit's end"));
     assert_eq!(
-        at(two.clone(), vec![stop(3000, 6000)], None),
-        refused("a stop past its unit's end")
+        at(two.clone(), vec![start(2500, 3000)], end),
+        refused("a parcel start past its unit's end")
     );
-    let unchecked = Stop { check: None, ..stop(1000, 2000) };
-    assert_eq!(at(two, vec![unchecked], end), refused("a stop carries no checks"));
+    assert_eq!(
+        at(two.clone(), vec![start(3000, 8000)], end),
+        refused("a parcel start past its unit's end")
+    );
+    assert_eq!(
+        at(two.clone(), vec![start(3000, 6000)], None),
+        refused("a parcel start past its unit's end")
+    );
+    let unchecked = ParcelStart { check: None, ..start(1000, 2000) };
+    assert_eq!(at(two, vec![unchecked], end), refused("a parcel start carries no checks"));
     let whole = vec![Checkpoint::member(0, 0)];
     assert_eq!(
-        at(whole, vec![stop(1000, 2000)], end),
-        refused("a stop in a unit of whole members")
+        at(whole, vec![start(1000, 2000)], end),
+        refused("a parcel start in a unit of whole members")
     );
 }

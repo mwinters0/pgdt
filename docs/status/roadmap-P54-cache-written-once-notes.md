@@ -83,7 +83,7 @@ the files' bytes are `crates/pgdt-dump/src/cache/file/layout.rs` and the journal
   small part of it: beside 54.3's binary, by hand, its save costs 2 to 4 ms
   (`runs/p54.7-probe/`). The same probe over a build of the sweep's commit would say what the rest
   is.
-- **The `long` frame's block path holds about a window less at one reader, and gzip's one-job cells 3
+- **The `long` frame's parcel path holds about a window less at one reader, and gzip's one-job cells 3
   to 6 MiB more**, between 54.4's sittings and those before, other commits lying between.
 
 ## Negative results

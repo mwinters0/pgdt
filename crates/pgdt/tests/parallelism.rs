@@ -4,7 +4,7 @@
 //!
 //! The library holds what the two numbers *mean*: `pgdt-io`'s pool tests drive
 //! the budget's split between a source's two read units, its floor, and the
-//! block-decode line it draws. What only the binary can say is that the flags
+//! parcel-path line it draws. What only the binary can say is that the flags
 //! reach `ScanOptions`/`QueryOptions` at all — a flag parsed and dropped on
 //! the floor leaves every one of those passing — and that neither number can
 //! change an answer.

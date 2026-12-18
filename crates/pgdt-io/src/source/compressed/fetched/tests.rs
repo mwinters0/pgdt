@@ -17,24 +17,24 @@ use crate::*;
 use super::*;
 
 /// **One mechanism, three ways of reaching it, one answer.** A forward scan
-/// over the same file read through the local whole-block arm, the local
+/// over the same file read through the local parcel arm, the local
 /// piecewise arm and the fetched window-fed arm must agree byte for byte:
 /// the source a block handle pulls from is the only difference between them
 /// (`docs/design/decisions.md`, "D15"), so a divergence
 /// surfaces here as a disagreement between two read paths over one byte
 /// stream rather than between two files.
 #[tokio::test]
-async fn the_two_piecewise_arms_and_the_block_arm_read_one_file_alike() {
+async fn the_two_piecewise_arms_and_the_parcel_arm_read_one_file_alike() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
 
     let whole = CompressedFileSource::open(compressed.path()).unwrap();
     let pieces = CompressedFileSource::open(compressed.path()).unwrap();
     pieces.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(whole.budget.block_path().is_some() && pieces.budget.block_path().is_none());
+    assert!(whole.budget.parcel_path().is_some() && pieces.budget.parcel_path().is_none());
     let (fetched, _) = fetched_xz(compressed.path()).await;
     fetched.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(fetched.budget.block_path().is_none(), "the window-fed twin of `pieces`");
+    assert!(fetched.budget.parcel_path().is_none(), "the window-fed twin of `pieces`");
 
     // Chunks that land inside one block, straddle a boundary and span
     // several, read forward as every real read loop here reads.
@@ -103,7 +103,7 @@ async fn a_block_a_read_stopped_inside_is_compared_when_reads_complete() {
 }
 
 /// **A raised budget does not leave the piecewise block unverified.** The
-/// fetched arm cannot keep a window beside the block arm's slots, so it
+/// fetched arm cannot keep a window beside the parcel arm's slots, so it
 /// completes the block there; the local arm leaves its handle seated, for
 /// the run's end to complete.
 #[tokio::test]
@@ -116,7 +116,7 @@ async fn a_block_left_behind_by_a_raised_budget_is_still_compared() {
     fetched.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
     fetched.read_range(4096, 100).await.unwrap();
     fetched.hint_parallelism(Parallelism::default());
-    assert!(fetched.budget.block_path().is_some());
+    assert!(fetched.budget.parcel_path().is_some());
     assert!(check_failed(fetched.read_range(0, 100).await));
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
@@ -242,10 +242,10 @@ async fn a_budget_too_small_for_a_block_reads_the_same_bytes_in_pieces() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (source, _) = fetched_xz(compressed.path()).await;
-    assert!(source.budget.block_path().is_some(), "the default budget holds a 4 KiB block");
+    assert!(source.budget.parcel_path().is_some(), "the default budget holds a 4 KiB block");
 
     source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(source.budget.block_path().is_none(), "a one-byte budget holds no block");
+    assert!(source.budget.parcel_path().is_none(), "a one-byte budget holds no block");
 
     assert_eq!(&source.read_range(100, 200).await.unwrap()[..], &payload[100..300]);
     assert_eq!(&source.read_range(4_000, 4_000).await.unwrap()[..], &payload[4_000..8_000]);
@@ -264,7 +264,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_decodes_it_once() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (source, _) = fetched_xz(compressed.path()).await;
     source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(source.budget.block_path().is_none(), "the piecewise arm, not the block cache");
+    assert!(source.budget.parcel_path().is_none(), "the piecewise arm, not the parcel cache");
     let table = seek_table_of(&source);
     let first = table.0.blocks[0].uncompressed_size as usize;
     let step = first / 8;
@@ -274,7 +274,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_decodes_it_once() {
         let at = read * step;
         assert_eq!(&source.read_range(at as u64, step).await.unwrap()[..], &payload[at..at + step]);
     }
-    assert_eq!(source.block_decodes_begun(), 1, "four forward reads, one decode");
+    assert_eq!(source.unit_decodes_begun(), 1, "four forward reads, one decode");
 
     // Leaving the block and coming back is what costs one apiece, which
     // is the local arm's shape exactly.
@@ -284,7 +284,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_decodes_it_once() {
         &payload[second..second + step]
     );
     assert_eq!(&source.read_range(0, step).await.unwrap()[..], &payload[..step]);
-    assert_eq!(source.block_decodes_begun(), 3, "one per block entered");
+    assert_eq!(source.unit_decodes_begun(), 3, "one per block entered");
 }
 
 /// A read past the end of the uncompressed stream is the same
@@ -371,8 +371,8 @@ async fn the_compressed_window_is_inside_the_charge() {
     assert!(widest > 0);
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
-    let fetched_charge = source.block_decode_bytes().unwrap();
-    let local_charge = local.block_decode_bytes().unwrap();
+    let fetched_charge = source.parcel_decode_bytes().unwrap();
+    let local_charge = local.parcel_decode_bytes().unwrap();
     // The local source's decoder charge carries an input chunk this one
     // never builds, so the two differ by the window less that chunk rather
     // than by the window alone.

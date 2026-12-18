@@ -1,13 +1,13 @@
 //! What a pass and a unit decode refuse: every check a writer left, a
-//! block's CRC-32, a frame naming a dictionary, a file that is not lz4, and a
-//! unit that ends, or meets a stop, elsewhere than its index says.
+//! parcel's CRC-32, a frame naming a dictionary, a file that is not lz4, and a
+//! unit that ends, or meets a parcel start, elsewhere than its index says.
 
 mod support;
 
 use std::num::NonZeroU64;
 
 use lz4_flex::frame::{BlockMode, BlockSize, FrameInfo};
-use pgdt_lz4_seek::{Checkpoint, Error, Forward, Index, Start, Stop};
+use pgdt_lz4_seek::{Checkpoint, Error, Forward, Index, ParcelStart, Start};
 use support::{Pass, check_units, frame, header, noise, pass, pg_dump_info, run_keeping, text};
 
 /// Independent stored blocks of noise: a byte flipped in one changes its
@@ -95,8 +95,8 @@ fn a_unit_changed_since_its_pass_fails_its_crc() {
 }
 
 /// `file`'s pass at a spacing of 50,000, keeping a checkpoint at its start
-/// and none before plaintext 260,000: its first unit holds three stops.
-fn stopped(file: &[u8]) -> Pass {
+/// and none before plaintext 260,000: its first unit holds three parcel starts.
+fn in_parcels(file: &[u8]) -> Pass {
     let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 260_000;
     let begun = Forward::new(NonZeroU64::new(50_000).unwrap());
     let snapshots = vec![begun.index()];
@@ -104,15 +104,16 @@ fn stopped(file: &[u8]) -> Pass {
         .unwrap()
 }
 
-/// **Each block of a unit is checked as it ends**: a byte changed in one
-/// block is refused at that block's start, the blocks before it passed, and a
-/// unit of several blocks decodes as the file's whole pass did.
+/// **Each parcel of a unit is checked as it ends**: a byte changed in one
+/// parcel is refused at that parcel's start, the parcels before it passed, and
+/// a unit of several parcels decodes as the file's whole pass did.
 #[test]
-fn a_block_changed_since_its_pass_fails_its_own_crc() {
+fn a_parcel_changed_since_its_pass_fails_its_own_crc() {
     let (_, file) = stored(0);
-    let kept = stopped(&file);
-    let stops: Vec<u64> = kept.index.unit(0).unwrap().stops().iter().map(|s| s.plaintext).collect();
-    assert_eq!(stops, [65_536, 131_072, 196_608]);
+    let kept = in_parcels(&file);
+    let parcel_starts: Vec<u64> =
+        kept.index.unit(0).unwrap().parcel_starts().iter().map(|s| s.plaintext).collect();
+    assert_eq!(parcel_starts, [65_536, 131_072, 196_608]);
     check_units(&file, &kept, 7_000);
     let mut changed = file.clone();
     flip(&mut changed, 140_000, false);
@@ -125,19 +126,19 @@ fn a_block_changed_since_its_pass_fails_its_own_crc() {
     }
 }
 
-/// A unit that does not meet a stop where its index places it is refused,
-/// as one that ends elsewhere is.
+/// A unit that does not meet a parcel start where its index places it is
+/// refused, as one that ends elsewhere is.
 #[test]
-fn a_stop_the_decode_does_not_meet_is_refused() {
+fn a_parcel_start_the_decode_does_not_meet_is_refused() {
     let (_, file) = stored(0);
-    let kept = stopped(&file);
+    let kept = in_parcels(&file);
     let index = &kept.index;
-    let mut stops: Vec<Stop> = index.stops().to_vec();
-    stops[1].offset += 1;
+    let mut parcel_starts: Vec<ParcelStart> = index.parcel_starts().to_vec();
+    parcel_starts[1].offset += 1;
     let moved = Index::from_parts(
         index.spacing(),
         index.checkpoints().to_vec(),
-        stops,
+        parcel_starts,
         index.frame_count(),
         index.largest_descriptor(),
         index.end(),

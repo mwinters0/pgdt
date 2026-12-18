@@ -13,7 +13,7 @@ from — go re-check the origin rather than trusting an entry that has aged.
 ## Every source sizes itself as the run's only source
 
 **Fact.** `DecodeBudget` apportions the whole stated budget to its own pools
-(`source/compressed/blocks.rs`), and an entry's source sets its own pool to that whole budget
+(`source/compressed/parcels.rs`), and an entry's source sets its own pool to that whole budget
 (`source/entry.rs`, `hint_parallelism`). A query's plan holds one source for each block it reads, an
 entry's its own, and announces the one parallelism to every one of them
 (`crates/pgdt-query/src/stream/replay/partition.rs`, `BlockSources`). A gzip first pass runs ahead the
@@ -26,7 +26,7 @@ entry's source answering one.
 sites, not observed.
 
 **Origin.** An architecture review at `ec20c8fd`, 2026-11-20, read against the code again at P50's grilling,
-2026-12-16. *Contingent on* `crates/pgdt-io/src/source/compressed/blocks.rs` and `source/entry.rs`.
+2026-12-16. *Contingent on* `crates/pgdt-io/src/source/compressed/parcels.rs` and `source/entry.rs`.
 
 ---
 

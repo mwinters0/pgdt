@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::memory::DEFAULT_MEMORY_BUDGET;
 use crate::source::compressed::DumpFile;
-use crate::source::compressed::blocks::BlockCache;
+use crate::source::compressed::parcels::ParcelCache;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressedFileSource, Extent, FetchedCompressedSource, KnownCompression,
@@ -23,7 +23,7 @@ const SPACING: u64 = 32 * 1024;
 /// charged, so it holds whatever the inflater's footprint (D113).
 #[test]
 fn the_default_budget_declines_a_unit_of_the_spacing() {
-    let cache = BlockCache::for_unit(CHECKPOINT_SPACING.get()).expect("a nonzero unit");
+    let cache = ParcelCache::for_unit(CHECKPOINT_SPACING.get()).expect("a nonzero unit");
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
     assert!(!cache.affordable(chunk, 0, DEFAULT_MEMORY_BUDGET));
 }
@@ -258,7 +258,7 @@ async fn a_unit_a_read_stopped_inside_is_compared_when_reads_complete() {
     }
 }
 
-/// **The block path cuts at checkpoints**: a source whose budget holds a
+/// **The parcel path cuts at checkpoints**: a source whose budget holds a
 /// unit advises partitions at the units' starts, as an `.xz` one does at its
 /// blocks'.
 #[tokio::test]
@@ -272,7 +272,7 @@ async fn a_gzip_file_partitions_at_its_checkpoints() {
     source.hint_parallelism(Parallelism::workers(4, 64 << 20));
     let advice = source.partitions(0..payload.len() as u64);
     let crate::PartitionBoundaries::At(cuts) = advice.boundaries() else {
-        panic!("a block-decoding source cuts at its units: {advice:?}");
+        panic!("a parcel-path source cuts at its units: {advice:?}");
     };
     assert!(cuts.iter().all(|cut| starts.contains(cut)), "{cuts:?} against {starts:?}");
 }
@@ -360,7 +360,7 @@ fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_gzip_seek_would
             symbol: None,
             crc: None,
         }],
-        stops: Vec::new(),
+        parcel_starts: Vec::new(),
         members: 1,
         end: Some(checkpoints::End { plaintext: 10, compressed: 20 }),
         spend: None,

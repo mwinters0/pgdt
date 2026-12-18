@@ -21,17 +21,17 @@ use super::super::budget::WindowSpend;
 /// through the methods below; what it persists is the checkpoints whole,
 /// under the `serde` feature.
 ///
-/// **A unit is a run of blocks**: a place a first pass's budget kept no window
-/// of stays as a stop inside its unit, its offsets and its block's CRC-32,
-/// which a unit decode compares as it passes it.
+/// **A unit is a run of parcels**: a place a first pass's budget kept no window
+/// of stays as a parcel start inside its unit, its offsets and its parcel's
+/// CRC-32, which a unit decode compares as it passes it.
 ///
 /// **No window is held**: each checkpoint's offsets, bit, kind, window length
-/// and CRC, each stop's, and the spacing, member count and end. A unit decode inside a
-/// member needs the plaintext before its checkpoint, which is read through the
-/// [`WindowProvider`] riding beside the checkpoints as that decode begins, so
-/// the index stays the size of its offsets. The provider is neither persisted
-/// nor compared: two indexes are equal where they describe the same
-/// checkpoints, whoever keeps the windows.
+/// and CRC, each parcel start's, and the spacing, member count and end. A unit
+/// decode inside a member needs the plaintext before its checkpoint, which is
+/// read through the [`WindowProvider`] riding beside the checkpoints as that
+/// decode begins, so the index stays the size of its offsets. The provider is
+/// neither persisted nor compared: two indexes are equal where they describe
+/// the same checkpoints, whoever keeps the windows.
 ///
 /// [`CompressionIndex::Gzip`]: super::super::CompressionIndex::Gzip
 #[derive(Clone)]
@@ -78,10 +78,10 @@ impl GzipIndex {
         self.index.unit_count()
     }
 
-    /// How many blocks the decodable units hold: each unit one, and one more
-    /// for each stop inside it, a place its pass kept no window of.
-    pub fn block_count(&self) -> usize {
-        self.unit_count() + self.index.stops().len()
+    /// How many parcels the decodable units hold: each unit one, and one more
+    /// for each parcel start inside it, a place its pass kept no window of.
+    pub fn parcel_count(&self) -> usize {
+        self.unit_count() + self.index.parcel_starts().len()
     }
 
     /// How many members the file holds, as far as the index reaches: every
@@ -239,7 +239,7 @@ mod persisted {
     pub(in crate::source::compressed) struct Parts {
         pub(in crate::source::compressed::deflate) spacing: NonZeroU64,
         pub(in crate::source::compressed::deflate) checkpoints: Vec<Point>,
-        pub(in crate::source::compressed::deflate) stops: Vec<Stop>,
+        pub(in crate::source::compressed::deflate) parcel_starts: Vec<ParcelStart>,
         pub(in crate::source::compressed::deflate) members: u64,
         pub(in crate::source::compressed::deflate) end: Option<End>,
         pub(in crate::source::compressed::deflate) spend: Option<WindowSpend>,
@@ -258,10 +258,10 @@ mod persisted {
         pub(in crate::source::compressed::deflate) crc: Option<u32>,
     }
 
-    /// A stop: a place inside a unit no window was kept of, and the CRC-32 of
-    /// the block it begins.
+    /// A parcel start: a place inside a unit no window was kept of, and the
+    /// CRC-32 of the parcel it begins.
     #[derive(Serialize, Deserialize)]
-    pub(in crate::source::compressed::deflate) struct Stop {
+    pub(in crate::source::compressed::deflate) struct ParcelStart {
         plaintext: u64,
         bit: u64,
         crc: u32,
@@ -274,8 +274,8 @@ mod persisted {
     }
 
     impl Parts {
-        /// `index`'s checkpoints from `from` on, the stops inside their units,
-        /// and what it states beside them.
+        /// `index`'s checkpoints from `from` on, the parcel starts inside their
+        /// units, and what it states beside them.
         pub(in crate::source::compressed) fn of(
             GzipIndex { index, spend, .. }: &GzipIndex,
             from: usize,
@@ -297,21 +297,21 @@ mod persisted {
                 })
                 .collect();
             let after = index.checkpoints().get(from).map_or(u64::MAX, |c| c.bit);
-            let stops = index
-                .stops()
+            let parcel_starts = index
+                .parcel_starts()
                 .iter()
                 .filter(|s| s.bit > after)
-                .map(|s| Stop {
+                .map(|s| ParcelStart {
                     plaintext: s.plaintext,
                     bit: s.bit,
-                    crc: s.check.expect("an index's stop carries its checks").crc,
+                    crc: s.check.expect("an index's parcel start carries its checks").crc,
                 })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
             Parts {
                 spacing: index.spacing(),
                 checkpoints,
-                stops,
+                parcel_starts,
                 members: index.member_count(),
                 end,
                 spend: *spend,
@@ -327,13 +327,13 @@ mod persisted {
                 return false;
             }
             let after = self.checkpoints.get(from).map_or(u64::MAX, |c| c.bit);
-            let mut stops = std::mem::take(&mut self.stops);
-            stops.retain(|s| s.bit < after);
-            stops.extend(later.stops);
+            let mut parcel_starts = std::mem::take(&mut self.parcel_starts);
+            parcel_starts.retain(|s| s.bit < after);
+            parcel_starts.extend(later.parcel_starts);
             let mut checkpoints = std::mem::take(&mut self.checkpoints);
             checkpoints.truncate(from);
             checkpoints.extend(later.checkpoints);
-            *self = Parts { checkpoints, stops, ..later };
+            *self = Parts { checkpoints, parcel_starts, ..later };
             true
         }
 
@@ -366,10 +366,10 @@ mod persisted {
             let end = self
                 .end
                 .map(|e| pgdt_gzip_seek::End { plaintext: e.plaintext, compressed: e.compressed });
-            let stops = self
-                .stops
+            let parcel_starts = self
+                .parcel_starts
                 .into_iter()
-                .map(|s| pgdt_gzip_seek::Stop {
+                .map(|s| pgdt_gzip_seek::ParcelStart {
                     plaintext: s.plaintext,
                     bit: s.bit,
                     check: Some(pgdt_gzip_seek::Check { crc: s.crc, adler: None }),
@@ -379,7 +379,7 @@ mod persisted {
                 pgdt_gzip_seek::Framing::Gzip,
                 self.spacing,
                 checkpoints,
-                stops,
+                parcel_starts,
                 self.members,
                 end,
             )

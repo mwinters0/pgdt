@@ -13,7 +13,7 @@
 //! interrupted, and whichever decode, on whichever thread, read each piece
 //! (`docs/design/decisions.md`, "D128") — but for a checkpoint the caller
 //! [withdraws](Placement::withdraw), keeping no window of it, which stays a
-//! [`Stop`] inside a unit running on to the next. A decode
+//! [`ParcelStart`] inside a unit running on to the next. A decode
 //! reports every block's end, and the rule checks each against the next
 //! multiple; inside a static block the decode walks to the mark
 //! ([`Placement::mark`]) and stops at the first symbol there, so a writer
@@ -36,7 +36,7 @@
 //! a member start reads the rule off that header alone
 //! (`docs/design/decisions.md`, "D116").
 //!
-//! What a block's CRC-32 is, and each checkpoint's window, are the decode's to
+//! What a parcel's CRC-32 is, and each checkpoint's window, are the decode's to
 //! supply, a decode cutting its checks at every place, kept or withdrawn: this
 //! module says only where the checkpoints go and which units record a CRC-32.
 
@@ -46,7 +46,7 @@ use crate::check::Check;
 use crate::engine::Member;
 use crate::error::{Error, Result};
 use crate::framing::Framing;
-use crate::index::{Checkpoint, End, Index, Start, Stop};
+use crate::index::{Checkpoint, End, Index, ParcelStart, Start};
 
 /// The placement rule's state over one pass.
 pub(crate) struct Placement {
@@ -55,9 +55,9 @@ pub(crate) struct Placement {
     /// The next multiple of the spacing a checkpoint is owed at.
     next_mark: u64,
     checkpoints: Vec<Checkpoint>,
-    /// The checkpoints withdrawn, each a stop; those past the last checkpoint
-    /// are in its unit, which the index leaves out until it closes.
-    stops: Vec<Stop>,
+    /// The checkpoints withdrawn, each a parcel start; those past the last
+    /// checkpoint are in its unit, which the index leaves out until it closes.
+    parcel_starts: Vec<ParcelStart>,
     /// Whether the member being read has a BGZF member's header: no block
     /// boundary inside one is a checkpoint, and its unit records no CRC-32.
     member_bgzf: bool,
@@ -99,7 +99,7 @@ impl Placement {
             spacing,
             next_mark: 0,
             checkpoints: Vec::new(),
-            stops: Vec::new(),
+            parcel_starts: Vec::new(),
             member_bgzf: false,
             unit_bgzf: false,
             deferred: None,
@@ -159,7 +159,7 @@ impl Placement {
             spacing: index.spacing(),
             next_mark: 0,
             checkpoints,
-            stops: index.stops().to_vec(),
+            parcel_starts: index.parcel_starts().to_vec(),
             // A checkpoint inside a member is one only a plain member has; a
             // member start is placed again, its header read again.
             member_bgzf: false,
@@ -234,13 +234,13 @@ impl Placement {
         !self.member_bgzf
     }
 
-    /// The block since the last place, kept or withdrawn, ends here, `check`
-    /// the checks of its plaintext: recorded on the last stop, where one lies
-    /// past the last checkpoint, or on that checkpoint.
+    /// The parcel since the last place, kept or withdrawn, ends here, `check`
+    /// the checks of its plaintext: recorded on the last parcel start, where
+    /// one lies past the last checkpoint, or on that checkpoint.
     pub(crate) fn close(&mut self, check: Check) {
         let checkpoint = self.checkpoints.last_mut().expect("a member began");
-        match self.stops.last_mut() {
-            Some(stop) if stop.bit > checkpoint.bit => stop.check = Some(check),
+        match self.parcel_starts.last_mut() {
+            Some(start) if start.bit > checkpoint.bit => start.check = Some(check),
             _ => checkpoint.check = Some(check),
         }
     }
@@ -256,19 +256,19 @@ impl Placement {
     }
 
     /// Take back the last checkpoint, placed inside a member and nothing read
-    /// since: it stays a stop, the unit before it running on past it, and the
-    /// next is owed where it would have been after this one.
+    /// since: it stays a parcel start, the unit before it running on past it,
+    /// and the next is owed where it would have been after this one.
     pub(crate) fn withdraw(&mut self) {
         let withdrawn = self.checkpoints.pop().expect("a checkpoint was placed");
         assert!(withdrawn.start != Start::Member, "a member's start needs no window");
         assert!(!self.checkpoints.is_empty(), "a member began");
         self.members_at_last = self.members_before;
         let (plaintext, bit) = (withdrawn.plaintext, withdrawn.bit);
-        self.stops.push(Stop { plaintext, bit, check: None });
+        self.parcel_starts.push(ParcelStart { plaintext, bit, check: None });
     }
 
     /// The index as far as the pass has got: its last checkpoint's unit open,
-    /// with no checks and no stop.
+    /// with no checks and no parcel start.
     pub(crate) fn index(&self) -> Index {
         let mut checkpoints = self.checkpoints.clone();
         let members = match self.replacing {
@@ -282,9 +282,9 @@ impl Placement {
             last.check = None;
             last.bit
         });
-        let closed = open.map_or(0, |open| self.stops.partition_point(|s| s.bit < open));
-        let stops = self.stops[..closed].to_vec();
-        Index::built(self.framing, self.spacing, checkpoints, stops, members, None)
+        let closed = open.map_or(0, |open| self.parcel_starts.partition_point(|s| s.bit < open));
+        let parcel_starts = self.parcel_starts[..closed].to_vec();
+        Index::built(self.framing, self.spacing, checkpoints, parcel_starts, members, None)
     }
 
     /// Whether a member start the pass began at is still to be placed: a pass
@@ -295,8 +295,15 @@ impl Placement {
 
     /// The complete index, the file ending at `end`.
     pub(crate) fn finish(self, end: End) -> Index {
-        let (checkpoints, stops) = (self.checkpoints, self.stops);
-        Index::built(self.framing, self.spacing, checkpoints, stops, self.members, Some(end))
+        let (checkpoints, parcel_starts) = (self.checkpoints, self.parcel_starts);
+        Index::built(
+            self.framing,
+            self.spacing,
+            checkpoints,
+            parcel_starts,
+            self.members,
+            Some(end),
+        )
     }
 
     /// Whether a member beginning at `plaintext` begins a unit before its

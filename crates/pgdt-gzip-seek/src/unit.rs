@@ -2,13 +2,14 @@
 //!
 //! A unit is decoded with no other unit's help: from a member start with no
 //! history, or from inside a member with the window its checkpoint states —
-//! inside a static block, a static block's header primed ahead of its bit. Each
-//! of its blocks is checked by the CRC-32 its index recorded as the decode's
-//! plaintext reaches the block's end, at a stop or the unit's, the last before
-//! the decode reports itself finished, and by the trailer of every member it
-//! holds whole. A stop is held to its plaintext and its block's CRC-32 alone,
-//! as an end before a symbol is (below), a stop being as often one. The unit
-//! must end exactly where its index says, in plaintext and, at a block boundary or
+//! inside a static block, a static block's header primed ahead of its bit.
+//! Each of its parcels is checked by the CRC-32 its index recorded as the
+//! decode's plaintext reaches the parcel's end, at a parcel start or the
+//! unit's, the last before the decode reports itself finished, and by the
+//! trailer of every member it holds whole. A parcel start is held to its
+//! plaintext and the CRC-32 of the parcel it ends alone, as an end before a
+//! symbol is (below), a parcel start being as often one. The unit must end
+//! exactly where its index says, in plaintext and, at a block boundary or
 //! a member's end, in the compressed file alike, or the decode is refused as
 //! disagreeing with the index. One ending before a static block's symbol is
 //! held to its plaintext length and its CRC-32: the inflater, stopped there by
@@ -84,9 +85,9 @@ impl UnitTask {
                 }
             }
         };
-        let block = Block { plaintext: start.plaintext, check: start.check, next_stop: 0 };
-        let mut read = UnitRead { task: self.clone(), engine, block, finished: false };
-        read.pass_stops()?;
+        let parcel = Parcel { plaintext: start.plaintext, check: start.check, next_start: 0 };
+        let mut read = UnitRead { task: self.clone(), engine, parcel, finished: false };
+        read.pass_parcel_starts()?;
         read.settle()?;
         Ok(read)
     }
@@ -102,17 +103,17 @@ impl UnitTask {
 pub struct UnitRead {
     task: UnitTask,
     engine: Engine,
-    block: Block,
+    parcel: Parcel,
     finished: bool,
 }
 
-/// The block a decode is in: where it began, the checks its index recorded —
-/// none in a unit of whole BGZF members — and which of the unit's stops ends
-/// it.
-struct Block {
+/// The parcel a decode is in: where it began, the checks its index recorded —
+/// none in a unit of whole BGZF members — and which of the unit's parcel starts
+/// ends it.
+struct Parcel {
     plaintext: u64,
     check: Option<Check>,
-    next_stop: usize,
+    next_start: usize,
 }
 
 impl UnitRead {
@@ -145,19 +146,19 @@ impl UnitRead {
     /// without more; [`Error::BufferSize`] for an empty `out` while plaintext
     /// remains; [`Error::IndexMismatch`] where the unit runs past or stops
     /// short of where its index says it ends; [`Error::UnitCheck`] where a
-    /// block's CRC-32 does not match, and
+    /// parcel's CRC-32 does not match, and
     /// [`Error::MemberCheck`], [`Error::MemberLength`] and
     /// [`Error::StreamCheck`] where a check does not match; and the framing's
     /// and the inflater's refusals.
     pub fn read(&mut self, input: &[u8], out: &mut [u8]) -> Result<Progress> {
         let mut progress = Progress::default();
         while !self.finished {
-            // Each stop is met as the plaintext reaches it, the output cut
-            // there.
+            // Each parcel start is met as the plaintext reaches it, the output
+            // cut there.
             let to = self
                 .task
-                .stops()
-                .get(self.block.next_stop)
+                .parcel_starts()
+                .get(self.parcel.next_start)
                 .map_or(self.task.end_plaintext, |s| s.plaintext);
             let left = to - self.engine.plaintext();
             if out.len() == progress.produced && left > 0 {
@@ -174,7 +175,7 @@ impl UnitRead {
             )?;
             progress.consumed += step.consumed;
             progress.produced += step.produced;
-            self.pass_stops()?;
+            self.pass_parcel_starts()?;
             // Held to its plaintext and CRC-32 alone, not to its compressed
             // end (`docs/design/decisions.md`, "D118").
             if self.task.ends_at_symbol && self.engine.plaintext() == self.task.end_plaintext {
@@ -227,29 +228,29 @@ impl UnitRead {
         self.finish()
     }
 
-    /// Check each block ending at a stop the plaintext has reached, and begin
-    /// the next.
-    fn pass_stops(&mut self) -> Result<()> {
-        while let Some(stop) = self.task.stops().get(self.block.next_stop).copied()
-            && self.engine.plaintext() == stop.plaintext
+    /// Check each parcel ending at a parcel start the plaintext has reached,
+    /// and begin the next.
+    fn pass_parcel_starts(&mut self) -> Result<()> {
+        while let Some(start) = self.task.parcel_starts().get(self.parcel.next_start).copied()
+            && self.engine.plaintext() == start.plaintext
         {
             self.check(self.engine.run())?;
             self.engine.cut();
-            let next_stop = self.block.next_stop + 1;
-            self.block = Block { plaintext: stop.plaintext, check: stop.check, next_stop };
+            let next_start = self.parcel.next_start + 1;
+            self.parcel = Parcel { plaintext: start.plaintext, check: start.check, next_start };
         }
         Ok(())
     }
 
-    /// Compare `run`, the checks of the block the decode is ending, with its
+    /// Compare `run`, the checks of the parcel the decode is ending, with its
     /// index's: its CRC-32 alone, an Adler-32 being the trailer's to be
     /// compared with.
     fn check(&self, run: Check) -> Result<()> {
-        if let Some(stored) = self.block.check.map(|check| check.crc)
+        if let Some(stored) = self.parcel.check.map(|check| check.crc)
             && run.crc != stored
         {
             return Err(Error::UnitCheck {
-                plaintext: self.block.plaintext,
+                plaintext: self.parcel.plaintext,
                 stored,
                 computed: run.crc,
             });
@@ -258,8 +259,8 @@ impl UnitRead {
     }
 
     fn finish(&mut self) -> Result<()> {
-        if self.block.next_stop < self.task.stops().len() {
-            return Err(self.mismatch("the unit ends before a stop its index places"));
+        if self.parcel.next_start < self.task.parcel_starts().len() {
+            return Err(self.mismatch("the unit ends before a parcel start its index places"));
         }
         self.check(self.engine.run())?;
         self.finished = true;

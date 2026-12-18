@@ -1320,7 +1320,7 @@ RESERVE_FLAGLESS = "parse-rss-discover-"
 #: The command-shape prefix of the **path step**: the same `parse` at a stated
 #: budget either side of what one block-decoding reader costs, so that block
 #: decode is afforded on one leg and declined on the other
-#: (`BlockCache::affordable`).
+#: (`ParcelCache::affordable`).
 #:
 #: A family of its own rather than two more entries in `RESERVE_BUDGETS`, whose
 #: four values are crossed with both arena settings and both sources: the step's
@@ -1340,7 +1340,7 @@ RESERVE_STEP_FAMILY = "parse-rss-step-"
 #: what `reader_bytes` and `pool_bytes` are functions of, and the renderer
 #: needs it to say which legs took the block path at all — `parse` emits no
 #: decline note, that being a `PlanNote` on a query's `TableStream`, so
-#: `block_path_afforded` over the run's own reported budget is what answers it.
+#: `parcel_path_afforded` over the run's own reported budget is what answers it.
 RESERVE_FLAGLESS_INPUTS: tuple[tuple[str, str, int], ...] = (
     ("control_xz", "24 MiB blocks", 24 << 20),
     ("control_xz128", "128 MiB blocks", 128 << 20),
@@ -1358,7 +1358,7 @@ RESERVE_FLAGLESS_INPUTS: tuple[tuple[str, str, int], ...] = (
 #: **512 MiB is the bottom of the range**, where the rule's own worst headroom
 #: is. The 128 MiB leg reads the streaming fallback there — 128 MiB granted
 #: against a 522.03 MiB line — and the 24 MiB leg takes the block path at one
-#: reader, which each cell says for itself (`block_path_afforded`). A fallback
+#: reader, which each cell says for itself (`parcel_path_afforded`). A fallback
 #: leg is still a leg the allocation has to hold. 1 GiB and 1.5 GiB put the
 #: middle of the curve in the fit rather than only its worst end; and 2 GiB is
 #: where the 24 MiB leg's count saturates at the source's own recommendation,
@@ -1408,13 +1408,13 @@ RESERVE_MECHANISM_UNIT = next(
 #: The path step's two stated budgets: exactly what one block-decoding reader of
 #: that file costs the budget rule, and **one byte less**.
 #:
-#: `block_path_afforded` is the comparison, so the pair straddles it and nothing
+#: `parcel_path_afforded` is the comparison, so the pair straddles it and nothing
 #: else differs between the two runs — which is what makes the difference
 #: between them the whole block path against the streaming fallback rather than
 #: a budget change with a path change inside it.
 #:
 #: **It is `charge_bytes(unit, 1)` and not `reader_bytes(unit)`**:
-#: `BlockCache::affordable` charges that one reader's share of the retention
+#: `ParcelCache::affordable` charges that one reader's share of the retention
 #: list, so a pair straddling the per-reader term alone would run the streaming
 #: decoder on *both* legs and publish their difference as the cost of a path
 #: neither took.
@@ -1728,9 +1728,9 @@ def _script(command: str) -> str:
         )
     if command.startswith(RESERVE_STEP_FAMILY):
         # The path step: a stated budget either side of `charge_bytes(unit, 1)`
-        # — what `BlockCache::affordable` charges one reader, pool list
+        # — what `ParcelCache::affordable` charges one reader, pool list
         # included, and not `reader_bytes` alone — one byte
-        # apart, so the two runs differ by whether `BlockCache::affordable`
+        # apart, so the two runs differ by whether `ParcelCache::affordable`
         # admits a block-decoding reader and by nothing else.
         budget = command.removeprefix(RESERVE_STEP_FAMILY)
         if not budget.isdigit() or int(budget) not in RESERVE_STEP_BUDGETS:

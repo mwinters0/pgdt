@@ -81,15 +81,15 @@ impl BlockSources {
 /// down**: a source holding a compression index with more than one unit and still
 /// advising a *single* partition over the whole of it has declined. What the
 /// source *is* asked for is the recourse the message names
-/// ([`pgdt_io::ByteRangeSource::block_decode_bytes`]). **Asked over the
+/// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]). **Asked over the
 /// whole file**, since a query whose rows all sit inside one compressed block
-/// would be advised one partition on the block path too. `None` for every
+/// would be advised one partition on the parcel path too. `None` for every
 /// plain source, for a file with no more than one unit, for one with no seek
 /// structure by its codec's rule (`pgdt_io::CompressionIndex::is_seekable`),
 /// which is already `DiagnosticKind::NonSeekableCompressedSource`, so the two
 /// never fire together, and for an incomplete index, whose source is a first
 /// pass advising one partition whatever the budget ([`compressed_first_pass`]).
-fn compressed_block_path_declined(
+fn compressed_parcel_path_declined(
     source: &dyn ByteRangeSource,
     parallelism: Parallelism,
 ) -> Option<PlanNote> {
@@ -104,14 +104,14 @@ fn compressed_block_path_declined(
     // reader against: a caller that stated no number leaves every pool on
     // this one.
     let memory_bytes = parallelism.budget_bytes();
-    Some(PlanNote::compressed_block_path_declined(
+    Some(PlanNote::compressed_parcel_path_declined(
         index.codec(),
         index.unit_count(),
         index.largest_unit(),
         // What a reader of this file would have held on the path it declined.
         // The fallback is unreachable, but nothing in the trait obliges the
         // two answers to agree.
-        source.block_decode_bytes().unwrap_or(0),
+        source.parcel_decode_bytes().unwrap_or(0),
         memory_bytes,
         Parallelism::allowance_raises_budget(source.default_worker_memory(), memory_bytes),
     ))
@@ -176,8 +176,8 @@ fn compressed_first_pass(source: &dyn ByteRangeSource) -> Option<PlanNote> {
 /// **The second return value is the plan's own notes: at most one naming why
 /// `workers` came up short of `parallelism.jobs()`, at most one naming a
 /// compressed source still building its index ([`compressed_first_pass`]) or
-/// else one that declined the block-decode path under this budget
-/// ([`compressed_block_path_declined`]), at most one naming a budget that
+/// else one that declined the parcel path under this budget
+/// ([`compressed_parcel_path_declined`]), at most one naming a budget that
 /// affords less than a single reader ([`PlanNoteKind::AllocationBelowFloor`](crate::stream::note::PlanNoteKind::AllocationBelowFloor)),
 /// and at most one naming a batch span narrowed below what the caller stated
 /// ([`PlanNoteKind::BatchSpanNarrowed`](crate::stream::note::PlanNoteKind::BatchSpanNarrowed)).**
@@ -265,7 +265,7 @@ pub(super) fn plan_partitions(
     // fact: how every read of this file is served, where the count below is
     // how many readers there are. The two never fire together.
     let mut notes: Vec<PlanNote> = compressed_first_pass(source)
-        .or_else(|| compressed_block_path_declined(source, parallelism))
+        .or_else(|| compressed_parcel_path_declined(source, parallelism))
         .into_iter()
         .collect();
     // **Below one reader's worth the floors decide**, and say so in this note,
@@ -418,8 +418,8 @@ fn charged_span(advice: &[Partitioning], max_source_span: Option<usize>) -> Opti
 /// announced with the chunk first, as [`plan_partitions`] announces its own
 /// arrangement before it asks: whether a compressed source decodes whole
 /// blocks is read off the budget it holds, and one reader of what it
-/// recommends is the block path's own price
-/// (`pgdt_io::ByteRangeSource::block_decode_bytes`), so a source with a block
+/// recommends is the parcel path's own price
+/// (`pgdt_io::ByteRangeSource::parcel_decode_bytes`), so a source with a block
 /// path states no span and one without, or a plain file, states it. A source
 /// recommending no cost is asked under the library's default.
 pub(in crate::stream) fn span_term(

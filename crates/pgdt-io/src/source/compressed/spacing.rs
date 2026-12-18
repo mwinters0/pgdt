@@ -11,7 +11,7 @@ use std::num::NonZeroU64;
 /// start, twelve windows apart where that is wider (D286) — and a walk of BGZF members or a
 /// seek table's frames (D290) coalesces them into units cut so too: **the block `xz -T0` writes
 /// at its default preset**, so a unit is an ordinary `.xz` block's size for
-/// the block cache, the partition grain and the resident bounds read off
+/// the parcel cache, the partition grain and the resident bounds read off
 /// `.xz` (`docs/design/decisions.md`, "D113").
 ///
 /// A shipped constant, never derived from the file: a first pass chooses it

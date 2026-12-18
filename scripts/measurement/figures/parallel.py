@@ -1160,7 +1160,7 @@ def run_parallel_peak_rss(session: Session) -> str:
 
     **Every row block-decodes, the one-job row included**: `--jobs 1` is
     `Parallelism::Serial` carrying the stated budget, which affords one reader
-    of either block size (`BlockCache::affordable`). So the baseline each row is
+    of either block size (`ParcelCache::affordable`). So the baseline each row is
     read against is a one-reader block path, and on the 128 MiB leg it already
     holds the pool's four slots.
 

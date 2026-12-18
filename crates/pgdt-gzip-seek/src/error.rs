@@ -73,9 +73,11 @@ pub enum Error {
         /// What the plaintext gives.
         computed: u32,
     },
-    /// A block's plaintext does not match the CRC-32 the index recorded for it.
+    /// A parcel's plaintext does not match the CRC-32 the index recorded for
+    /// it.
     UnitCheck {
-        /// Plaintext offset of the block: the unit's, or a stop's inside it.
+        /// Plaintext offset of the parcel: the unit's, or a parcel start's
+        /// inside it.
         plaintext: u64,
         /// The index's value.
         stored: u32,
@@ -165,7 +167,7 @@ impl fmt::Display for Error {
             ),
             Error::UnitCheck { plaintext, stored, computed } => write!(
                 f,
-                "block at plaintext offset {plaintext}: CRC-32 {computed:08x} does not match \
+                "parcel at plaintext offset {plaintext}: CRC-32 {computed:08x} does not match \
                  the index's {stored:08x}"
             ),
             Error::Truncated { offset } => write!(f, "gzip data ends early, at offset {offset}"),

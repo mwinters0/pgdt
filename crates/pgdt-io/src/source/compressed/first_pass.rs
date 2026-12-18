@@ -909,7 +909,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     }
 
     /// **The pass's own pool keeps its depth**, which no reader count sizes;
-    /// the count is kept for the indexed source, whose block pool's depth
+    /// the count is kept for the indexed source, whose parcel pool's depth
     /// follows it.
     fn hint_parked(&self, parked: bool) {
         self.hint(
@@ -982,8 +982,8 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
         }
     }
 
-    fn block_decode_bytes(&self) -> Option<u64> {
-        self.done.get().and_then(|done| done.block_decode_bytes())
+    fn parcel_decode_bytes(&self) -> Option<u64> {
+        self.done.get().and_then(|done| done.parcel_decode_bytes())
     }
 
     /// On a local file, the cores this process was given, no more of them

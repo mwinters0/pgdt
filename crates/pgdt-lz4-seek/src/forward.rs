@@ -3,17 +3,17 @@
 //!
 //! # Where a checkpoint goes is a function of the file alone
 //!
-//! A checkpoint is placed at the file's start and at **the first place a
-//! decode can begin at or after each multiple of the spacing** in plaintext:
-//! a data block's header, or a frame's start — where the skippable frames
-//! before it begin, so no unit but the last ends holding one — so the same file and
+//! A checkpoint is placed at the file's start and at **the first place a decode
+//! can begin at or after each multiple of the spacing** in plaintext: a data
+//! block's header, or a frame's start — where the skippable frames before it
+//! begin, so no unit but the last ends holding one — so the same file and
 //! spacing give the same index however the caller cuts its buffers, and
 //! wherever an earlier pass was interrupted (`docs/design/decisions.md`,
-//! "D284"), but for a checkpoint its caller withdraws, which stays a [`Stop`]
-//! and after which the next place needing no window is taken though short of
-//! the next multiple ([`Forward::withdraw`]). Frames shorter than the spacing coalesce into one
-//! unit, as BGZF members do. An end mark is no place a decode begins, a unit
-//! opening there holding nothing.
+//! "D284"), but for a checkpoint its caller withdraws, which stays a
+//! [`ParcelStart`] and after which the next place needing no window is taken
+//! though short of the next multiple ([`Forward::withdraw`]). Frames shorter
+//! than the spacing coalesce into one unit, as BGZF members do. An end mark is
+//! no place a decode begins, a unit opening there holding nothing.
 //!
 //! # What a step hands out
 //!
@@ -21,7 +21,7 @@
 //! placed, with its window readable from [`Forward::window`] until the next
 //! step. A step that places a checkpoint returns at it. Every check the
 //! writer left is compared as it is read, but the content checksum of a frame
-//! the pass resumed inside ([`Forward::resume`]), and each block's CRC-32
+//! the pass resumed inside ([`Forward::resume`]), and each parcel's CRC-32
 //! recorded as it closes, at the next place, kept or withdrawn.
 
 use std::num::NonZeroU64;
@@ -29,7 +29,7 @@ use std::num::NonZeroU64;
 use crate::engine::{Engine, Event};
 use crate::error::{Error, Result};
 use crate::frame::Descriptor;
-use crate::index::{Checkpoint, End, Index, Size, Start, Stop};
+use crate::index::{Checkpoint, End, Index, ParcelStart, Size, Start};
 use crate::unit::Progress;
 
 /// What a step of the forward pass did.
@@ -51,9 +51,9 @@ pub struct Forward {
     /// owed still, at the first place carrying no window.
     owed: bool,
     checkpoints: Vec<Checkpoint>,
-    /// The checkpoints withdrawn, each a stop; those past the last checkpoint
-    /// are in its unit, which the index leaves out until it closes.
-    stops: Vec<Stop>,
+    /// The checkpoints withdrawn, each a parcel start; those past the last
+    /// checkpoint are in its unit, which the index leaves out until it closes.
+    parcel_starts: Vec<ParcelStart>,
     window: Vec<u8>,
     /// Whether the pass has read inside a frame, which a file must hold one
     /// of.
@@ -82,7 +82,7 @@ impl Forward {
             next_mark: spacing.get(),
             owed: false,
             checkpoints: vec![Checkpoint::frame(0, 0)],
-            stops: Vec::new(),
+            parcel_starts: Vec::new(),
             window: Vec::new(),
             framed: false,
             frames: 0,
@@ -126,7 +126,7 @@ impl Forward {
             next_mark: mark_after(last.plaintext, index.spacing()),
             owed: false,
             checkpoints,
-            stops: index.stops().to_vec(),
+            parcel_starts: index.parcel_starts().to_vec(),
             window: Vec::new(),
             framed: matches!(last.start, Start::Block { .. }),
             frames: index.frame_count(),
@@ -159,11 +159,12 @@ impl Forward {
     }
 
     /// **Take back the checkpoint the last step placed**, its caller keeping no
-    /// window of it: it stays a [`Stop`], the unit before it running on past
-    /// it, and the next is owed at the next multiple of the spacing, as though
-    /// this one had been kept, or at the first place before it that carries no
-    /// window. So a caller deciding by the checkpoints and their windows alone
-    /// still builds one index, a resumed pass meeting this checkpoint again.
+    /// window of it: it stays a [`ParcelStart`], the unit before it running on
+    /// past it, and the next is owed at the next multiple of the spacing, as
+    /// though this one had been kept, or at the first place before it that
+    /// carries no window. So a caller deciding by the checkpoints and their
+    /// windows alone still builds one index, a resumed pass meeting this
+    /// checkpoint again.
     ///
     /// # Panics
     ///
@@ -174,7 +175,7 @@ impl Forward {
         (self.frames_placed, self.largest_placed) = before;
         let withdrawn = self.checkpoints.pop().expect("a checkpoint was placed");
         assert!(!self.checkpoints.is_empty(), "the file's start is never withdrawn");
-        self.stops.push(Stop {
+        self.parcel_starts.push(ParcelStart {
             plaintext: withdrawn.plaintext,
             offset: withdrawn.offset,
             crc: None,
@@ -183,18 +184,18 @@ impl Forward {
     }
 
     /// The index as far as the pass has got: its last checkpoint's unit open,
-    /// with no CRC-32 and no stop, so that [`Forward::resume`] over it begins
-    /// there.
+    /// with no CRC-32 and no parcel start, so that [`Forward::resume`] over it
+    /// begins there.
     pub fn index(&self) -> Index {
         let mut checkpoints = self.checkpoints.clone();
         let last = checkpoints.last_mut().expect("a checkpoint");
         last.crc = None;
-        let closed = self.stops.partition_point(|s| s.offset < last.offset);
-        let stops = self.stops[..closed].to_vec();
+        let closed = self.parcel_starts.partition_point(|s| s.offset < last.offset);
+        let parcel_starts = self.parcel_starts[..closed].to_vec();
         Index::built(
             self.spacing,
             checkpoints,
-            stops,
+            parcel_starts,
             self.frames_placed,
             self.largest_placed,
             None,
@@ -269,13 +270,14 @@ impl Forward {
         Some(checkpoint)
     }
 
-    /// Record the open block's CRC-32 on the place beginning it: the last
-    /// stop, where one lies past the last checkpoint, or that checkpoint.
+    /// Record the open parcel's CRC-32 on the place beginning it: the last
+    /// parcel start, where one lies past the last checkpoint, or that
+    /// checkpoint.
     fn close(&mut self) {
         let crc = Some(self.engine.cut());
         let checkpoint = self.checkpoints.last_mut().expect("a checkpoint");
-        match self.stops.last_mut() {
-            Some(stop) if stop.offset > checkpoint.offset => stop.crc = crc,
+        match self.parcel_starts.last_mut() {
+            Some(start) if start.offset > checkpoint.offset => start.crc = crc,
             _ => checkpoint.crc = crc,
         }
     }
@@ -293,8 +295,15 @@ impl Forward {
         }
         self.close();
         let end = End { plaintext: self.engine.plaintext(), compressed: self.engine.offset() };
-        let (checkpoints, stops) = (self.checkpoints, self.stops);
-        Ok(Index::built(self.spacing, checkpoints, stops, self.frames, self.largest, Some(end)))
+        let (checkpoints, parcel_starts) = (self.checkpoints, self.parcel_starts);
+        Ok(Index::built(
+            self.spacing,
+            checkpoints,
+            parcel_starts,
+            self.frames,
+            self.largest,
+            Some(end),
+        ))
     }
 }
 

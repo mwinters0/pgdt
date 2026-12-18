@@ -261,23 +261,23 @@ fn a_unit_of_whole_members_needs_no_crc_of_its_own() {
 }
 
 /// `file`'s pass at a spacing of 16 KiB, every checkpoint but every fourth
-/// inside a member withdrawn: units of several blocks.
-fn stopped(file: &[u8]) -> Pass {
+/// inside a member withdrawn: units of several parcels.
+fn in_parcels(file: &[u8]) -> Pass {
     let keep = |c: &Checkpoint| (c.plaintext / (16 * 1024)).is_multiple_of(4);
     let begun = Forward::new(Framing::Gzip, NonZeroU64::new(16 * 1024).unwrap()).unwrap();
     drive_keeping(&keep, begun, file, 1 << 20, 1 << 20, Vec::new(), None).unwrap()
 }
 
-/// **A unit of several blocks decodes as the file's whole pass did**, whole
-/// and in pieces, each block checked at its stop; and a byte changed in a
-/// block after a stop is refused at that stop, the blocks before it passed.
+/// **A unit of several parcels decodes as the file's whole pass did**, whole
+/// and in pieces, each parcel checked as it ends; and a byte changed in the
+/// parcel after a parcel start is refused there, the parcels before it passed.
 #[test]
-fn a_unit_of_several_blocks_is_checked_block_by_block() {
+fn a_unit_of_several_parcels_is_checked_parcel_by_parcel() {
     let plaintext = payload(900_000, 43);
     for level in [0, 1, 6] {
         let file = gzip(&plaintext, level);
-        let kept = stopped(&file);
-        assert!(!kept.index.stops().is_empty(), "level {level}");
+        let kept = in_parcels(&file);
+        assert!(!kept.index.parcel_starts().is_empty(), "level {level}");
         for unit in 0..kept.index.unit_count() {
             let task = kept.index.unit(unit).unwrap();
             let mut out = vec![0u8; plaintext_of(&kept, &task).len()];
@@ -296,14 +296,14 @@ fn a_unit_of_several_blocks_is_checked_block_by_block() {
     }
     // Stored blocks: a byte changed there changes the plaintext alone.
     let file = gzip(&plaintext, 0);
-    let kept = stopped(&file);
+    let kept = in_parcels(&file);
     let task = kept.index.unit(0).unwrap();
-    let stop = task.stops()[0];
+    let start = task.parcel_starts()[0];
     let mut changed = file.clone();
-    changed[(stop.bit / 8) as usize + 100] ^= 0x40;
+    changed[(start.bit / 8) as usize + 100] ^= 0x40;
     let mut out = vec![0u8; plaintext_of(&kept, &task).len()];
     match task.decode(&kept.windows[0], slice(&changed, task.compressed_range()), &mut out) {
-        Err(Error::UnitCheck { plaintext, .. }) => assert_eq!(plaintext, stop.plaintext),
+        Err(Error::UnitCheck { plaintext, .. }) => assert_eq!(plaintext, start.plaintext),
         other => panic!("{other:?}"),
     }
 }

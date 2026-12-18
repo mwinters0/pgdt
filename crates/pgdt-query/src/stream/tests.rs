@@ -60,8 +60,8 @@ fn the_count_note_says_whether_an_allowance_raises_its_budget() {
 fn a_note_quoting_a_budget_is_the_one_that_reports_it() {
     let memory_bytes = 64 << 20;
     let notes = [
-        PlanNote::compressed_block_path_declined("xz", 9, 1 << 20, 2 << 20, memory_bytes, true),
-        PlanNote::compressed_block_path_declined("gzip", 9, 1 << 20, 2 << 20, memory_bytes, true),
+        PlanNote::compressed_parcel_path_declined("xz", 9, 1 << 20, 2 << 20, memory_bytes, true),
+        PlanNote::compressed_parcel_path_declined("gzip", 9, 1 << 20, 2 << 20, memory_bytes, true),
         PlanNote::compressed_first_pass("gzip"),
         PlanNote::allocation_below_floor(8 << 20, memory_bytes, false, true),
         PlanNote::batch_span_narrowed(64 << 20, 1 << 20, 7, memory_bytes, false, true),
@@ -99,7 +99,7 @@ fn a_plan_note_warns_where_the_budget_declined_what_was_asked() {
     let memory_bytes = 64 << 20;
     let cases = [
         (
-            PlanNote::compressed_block_path_declined("gzip", 9, 1, 2, memory_bytes, true),
+            PlanNote::compressed_parcel_path_declined("gzip", 9, 1, 2, memory_bytes, true),
             Severity::Warning,
         ),
         (PlanNote::compressed_first_pass("gzip"), Severity::Info),
@@ -137,10 +137,10 @@ fn a_plan_note_warns_where_the_budget_declined_what_was_asked() {
 /// sentence the manual quotes left as it is.
 #[test]
 fn a_compressed_note_names_its_container_and_its_unit() {
-    let xz = PlanNote::compressed_block_path_declined("xz", 9, 1, 2, 3, true).message();
+    let xz = PlanNote::compressed_parcel_path_declined("xz", 9, 1, 2, 3, true).message();
     assert!(xz.starts_with("this .xz source has 9 block(s) to seek by"), "{xz}");
     assert!(xz.ends_with("to read it a block at a time"), "{xz}");
-    let gzip = PlanNote::compressed_block_path_declined("gzip", 9, 1, 2, 3, true).message();
+    let gzip = PlanNote::compressed_parcel_path_declined("gzip", 9, 1, 2, 3, true).message();
     assert!(gzip.starts_with("this gzip source has 9 unit(s) to seek by"), "{gzip}");
     assert!(gzip.contains("from its unit's start") && !gzip.contains("block"), "{gzip}");
     let pass = PlanNote::compressed_first_pass("gzip");

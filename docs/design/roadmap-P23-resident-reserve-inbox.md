@@ -37,7 +37,7 @@ on* mimalloc still exporting `mi_options_print_out`, and on
 
 **Fact.** At 128 MiB blocks in `-m 1536m` and `-m 2g`, the instrument build
 reads two terms above the charge. The program's live high-water exceeds
-Rust's share of `Billed` (a reader's block slot and chunk buffer plus the
+Rust's share of `Billed` (a reader's parcel slot and chunk buffer plus the
 pool's list; the decoder footprint is C's) by one unit from two readers up,
 on both builds, at `27593d2c`; at `5629ecfa` it does so at five readers alone,
 in two reps of three (`runs/measure-20261021T151351/`, `KD111`). Peak RSS less Rust's live high-water and glibc's is,
@@ -63,7 +63,7 @@ candidates are two:
   parse is its own `spawn_blocking` task but a mapping pass's piece's, both on
   one thread the piece keeps (`docs/design/decisions.md`, "D281"), and a block's last `Arc` drops on
   whichever task evicts it or ends a scan holding its
-  view (`source/compressed/blocks.rs`, `BlockCache::slot`, `claim`; `source/pool.rs`, `PooledBuffer`'s
+  view (`source/compressed/parcels.rs`, `ParcelCache::slot`, `claim`; `source/pool.rs`, `PooledBuffer`'s
   `Drop`); a
   straddling first read's chunk buffer, never pooled, likewise.
 
@@ -87,7 +87,7 @@ ships.
 
 **Origin.** The diagnostic sitting on the instrument build, 2026-10-05, at `27593d2c`
 ([`../status/history/2026-10-05.md`](../status/history/2026-10-05.md),
-"30.7's sitting"). *Contingent on* mimalloc 3.3.2 and the block cache's
+"30.7's sitting"). *Contingent on* mimalloc 3.3.2 and the parcel cache's
 eviction paths as they stand.
 
 ---
@@ -277,7 +277,7 @@ a charge the floor holds; a small container reads no gzip dump at all. The
 lower of the two sets the refusal's least allowance: the cap's near
 `MEMORY_RESERVE + RETAINED_BOUND` past one reader's charge, the margin's near
 720 MiB, so a large-block file's refusal ends near 720 MiB and a small-block
-one's below it; past it a large-block file reads, its block path declined
+one's below it; past it a large-block file reads, its parcel path declined
 (`runs/p18.5.3-decoder-floor/refused-tests.log`, `band-probe.txt`).
 
 **Why P23 cares.** D165's reopen already names P23 re-fitting

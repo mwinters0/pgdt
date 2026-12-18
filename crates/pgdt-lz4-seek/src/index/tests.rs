@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use super::{Checkpoint, End, Index, Start, Stop};
+use super::{Checkpoint, End, Index, ParcelStart, Start};
 use crate::error::Error;
 use crate::frame::Descriptor;
 
@@ -165,37 +165,38 @@ fn an_index_states_the_largest_descriptor_of_the_frames_it_counts() {
     assert_eq!(index.unwrap().largest_descriptor(), Some(Descriptor::LEGACY));
 }
 
-/// A stop lies strictly inside a decodable unit, in file order, with its
-/// block's CRC-32; a unit's task holds its own stops alone.
+/// A parcel start lies strictly inside a decodable unit, in file order, with
+/// its parcel's CRC-32; a unit's task holds its own parcel starts alone.
 #[test]
-fn an_index_s_stops_lie_inside_its_units() {
+fn an_index_s_parcel_starts_lie_inside_its_units() {
     let mut second = Checkpoint::frame(1500, 300);
     second.crc = Some(2);
-    let stop = |plaintext, offset| Stop { plaintext, offset, crc: Some(3) };
+    let start = |plaintext, offset| ParcelStart { plaintext, offset, crc: Some(3) };
     let end = Some(End { plaintext: 5000, compressed: 900 });
-    let at = |stops: Vec<Stop>, end| {
-        Index::from_parts(SPACING, vec![first(), second], stops, 2, Some(linked()), end)
+    let at = |parcel_starts: Vec<ParcelStart>, end| {
+        Index::from_parts(SPACING, vec![first(), second], parcel_starts, 2, Some(linked()), end)
     };
     let refused = |reason| Err(Error::InvalidIndex { reason });
-    let index = at(vec![stop(1000, 200), stop(2000, 400), stop(3000, 500)], end).unwrap();
-    let stops =
-        |unit| index.unit(unit).unwrap().stops().iter().map(|s| s.offset).collect::<Vec<_>>();
-    assert_eq!((stops(0), stops(1)), (vec![200], vec![400, 500]));
+    let index = at(vec![start(1000, 200), start(2000, 400), start(3000, 500)], end).unwrap();
+    let parcel_starts = |unit| {
+        index.unit(unit).unwrap().parcel_starts().iter().map(|s| s.offset).collect::<Vec<_>>()
+    };
+    assert_eq!((parcel_starts(0), parcel_starts(1)), (vec![200], vec![400, 500]));
     assert_eq!(
-        at(vec![stop(2000, 400), stop(1000, 200)], end),
-        refused("stops are not in file order")
+        at(vec![start(2000, 400), start(1000, 200)], end),
+        refused("parcel starts are not in file order")
     );
     assert_eq!(
-        at(vec![stop(1500, 300)], end),
-        refused("a stop at or before its unit's checkpoint")
+        at(vec![start(1500, 300)], end),
+        refused("a parcel start at or before its unit's checkpoint")
     );
     assert_eq!(
-        at(vec![stop(1400, 350)], end),
-        refused("a stop at or before its unit's checkpoint")
+        at(vec![start(1400, 350)], end),
+        refused("a parcel start at or before its unit's checkpoint")
     );
-    assert_eq!(at(vec![stop(1600, 200)], end), refused("a stop past its unit's end"));
-    assert_eq!(at(vec![stop(2000, 900)], end), refused("a stop past its unit's end"));
-    assert_eq!(at(vec![stop(2000, 400)], None), refused("a stop past its unit's end"));
-    let unchecked = Stop { crc: None, ..stop(1000, 200) };
-    assert_eq!(at(vec![unchecked], end), refused("a stop carries no CRC-32"));
+    assert_eq!(at(vec![start(1600, 200)], end), refused("a parcel start past its unit's end"));
+    assert_eq!(at(vec![start(2000, 900)], end), refused("a parcel start past its unit's end"));
+    assert_eq!(at(vec![start(2000, 400)], None), refused("a parcel start past its unit's end"));
+    let unchecked = ParcelStart { crc: None, ..start(1000, 200) };
+    assert_eq!(at(vec![unchecked], end), refused("a parcel start carries no CRC-32"));
 }

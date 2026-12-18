@@ -688,7 +688,7 @@ fn arrangement_lines(stderr: &str) -> Vec<&str> {
 /// source whose one decode the allowance cannot leave one reader is refused
 /// while the pass is carved, so no `scan started` line, no `scan arrangement`
 /// correction and no cache follow the refusal. The correction a source
-/// declining its block path draws is `pgdt_mapping`'s to pin, this fixture's
+/// declining its parcel path draws is `pgdt_mapping`'s to pin, this fixture's
 /// small blocks declining only in a sliver of allowances past the refusal
 /// (`docs/design/decisions.md`, "D64", "D288").
 #[test]

@@ -125,7 +125,7 @@ fn a_frame_wider_than_its_indexs_largest_is_refused_at_its_header() {
         pgdt_zstd_seek::Index::from_parts(
             spacing,
             checkpoints,
-            index.stops().to_vec(),
+            index.parcel_starts().to_vec(),
             index.frame_count(),
             Some(largest),
             index.end(),
@@ -221,8 +221,8 @@ fn a_unit_changed_since_its_pass_fails_its_check() {
 }
 
 /// A pass over `file` at a spacing of 100,000, keeping a checkpoint at its
-/// start and none before plaintext 300,000: its first unit holds stops.
-fn stopped(file: &[u8]) -> Pass {
+/// start and none before plaintext 300,000: its first unit holds parcel starts.
+fn in_parcels(file: &[u8]) -> Pass {
     let keep = |c: &Checkpoint| c.plaintext == 0 || c.plaintext >= 300_000;
     let begun = Forward::new(NonZeroU64::new(100_000).unwrap());
     let snapshots = vec![begun.index()];
@@ -230,40 +230,40 @@ fn stopped(file: &[u8]) -> Pass {
         .unwrap()
 }
 
-/// **Each block of a unit is checked as it ends**: a byte changed in a
-/// block after a stop is refused at that stop, and a unit of several blocks
+/// **Each parcel of a unit is checked as it ends**: a byte changed in a
+/// parcel after a parcel start is refused there, and a unit of several parcels
 /// decodes as the file's whole pass did.
 #[test]
-fn a_block_changed_since_its_pass_fails_its_own_check() {
+fn a_parcel_changed_since_its_pass_fails_its_own_check() {
     let file = streamed(&support::noise(400_000, 5), 3, false, false);
-    let kept = stopped(&file);
+    let kept = in_parcels(&file);
     check_units(&file, &kept, 7_000);
     let task = kept.index.unit(0).unwrap();
-    let stop = *task.stops().first().expect("a stop in the first unit");
+    let start = *task.parcel_starts().first().expect("a parcel start in the first unit");
     let range = task.compressed_range();
     let mut changed = file[range.start as usize..range.end as usize].to_vec();
-    changed[(stop.offset - range.start) as usize + 200] ^= 0x40;
+    changed[(start.offset - range.start) as usize + 200] ^= 0x40;
     let mut out = vec![0u8; (task.plaintext_range().end - task.plaintext_range().start) as usize];
     let refused = task.decode(&[], &changed, &mut out).err();
     assert!(
-        matches!(refused, Some(Error::UnitCheck { plaintext, .. }) if plaintext == stop.plaintext),
+        matches!(refused, Some(Error::UnitCheck { plaintext, .. }) if plaintext == start.plaintext),
         "{refused:?}"
     );
 }
 
-/// A unit that does not meet a stop where its index places it is refused,
-/// as one that ends elsewhere is.
+/// A unit that does not meet a parcel start where its index places it is
+/// refused, as one that ends elsewhere is.
 #[test]
-fn a_stop_the_decode_does_not_meet_is_refused() {
+fn a_parcel_start_the_decode_does_not_meet_is_refused() {
     let file = streamed(&support::noise(400_000, 5), 3, false, false);
-    let kept = stopped(&file);
+    let kept = in_parcels(&file);
     let index = &kept.index;
-    let mut stops = index.stops().to_vec();
-    stops[0].offset += 1;
+    let mut parcel_starts = index.parcel_starts().to_vec();
+    parcel_starts[0].offset += 1;
     let moved = Index::from_parts(
         index.spacing(),
         index.checkpoints().to_vec(),
-        stops,
+        parcel_starts,
         index.frame_count(),
         index.largest_window(),
         index.end(),

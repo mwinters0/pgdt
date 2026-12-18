@@ -89,7 +89,7 @@ pub(crate) struct ParallelArgs {
     /// three further blocks the pool keeps however few workers run — is read
     /// through the streaming decoder instead of being decoded a block at a
     /// time, which is correct but slower on backward reads. Raise this to buy
-    /// the block path back on a file written with large blocks (`xz -9 -T0`,
+    /// the parcel path back on a file written with large blocks (`xz -9 -T0`,
     /// `xz --block-size=`).
     ///
     /// **It is also what decides how many of `--jobs`' workers read at once**,
@@ -102,7 +102,7 @@ pub(crate) struct ParallelArgs {
     /// **On `query` the buffer budget covers two terms rather than one**:
     /// what a worker costs to read, plus the 64 MiB a sub-stream's held batch
     /// may pin — charged on a plain file, where a batch pins read buffers the
-    /// first term never counted, and not on a block-decoding `.xz`, whose
+    /// first term never counted, and not on a parcel-path `.xz`, whose
     /// first term already counts a decoded block. The workers are counted at
     /// a batch of one read chunk each, and the budget then grows toward the
     /// whole 64 MiB a batch as far as the allowance leaves room, so where it

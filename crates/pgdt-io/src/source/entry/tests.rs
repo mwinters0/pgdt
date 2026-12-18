@@ -392,6 +392,6 @@ async fn every_method_of_the_trait_is_answered() {
     assert_eq!(entry.partitions(0..10).partition_bytes(), 1 << 10);
     assert_eq!(entry.default_worker_memory().unwrap().bytes_per_worker(), 1 << 10);
     assert_eq!(entry.default_workers(), super::super::Recommendation::Workers(1));
-    assert!(entry.compression_index().is_none() && entry.block_decode_bytes().is_none());
+    assert!(entry.compression_index().is_none() && entry.parcel_decode_bytes().is_none());
     assert_eq!(file.heard.lock().unwrap().asked, forwarded);
 }

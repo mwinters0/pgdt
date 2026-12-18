@@ -15,7 +15,7 @@ and the cgroup limit (`crates/pgdt-io/src/memory.rs`, `available_memory_in`,
 take). On macOS each read fails into `Allowance::NoneFound`, which caps
 every flagless run at `DEFAULT_MEMORY_BUDGET` and shares it between the
 provider's scans ([`decisions.md`](decisions.md), "D11"), so an ordinary
-`.xz` streams rather than block-decoding.
+`.xz` streams rather than decoding whole blocks.
 Elsewhere the code compiles there: the I/O layer is `std::os::unix`,
 `namespace-init`'s ending signals are `target_os = "linux"` with an empty
 fallback, and `crates/pgdt/src/introspect.rs`'s glibc arms have a non-gnu stub. There

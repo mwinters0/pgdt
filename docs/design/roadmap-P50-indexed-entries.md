@@ -41,7 +41,7 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
   its reads ended go. A directory's file and a tar's member need none.
 - **What is indexed is an entry of rows.** A directory's compressed `toc.dat` and listings stay decoded whole at the
   open ("D313"), and large objects' data walked.
-- **The opened dump owns one budget, one chunk pool and one block cache**, every stream's source drawing from them, the
+- **The opened dump owns one budget, one chunk pool and one parcel cache**, every stream's source drawing from them, the
   file's own, an entry's, or an entry's inside a compressed file: a decoded unit is keyed by its stream and unit, and
   a stream's source owns its index and its stored bytes alone. Why: a query's plan holds a source for each block it
   reads and announces the whole parallelism to each, so entries read by the compressed source would each hold a block

@@ -165,7 +165,7 @@ def gzip_block_reader_bytes(unit: int) -> int:
     input chunk, every registered unit compressing past `GZIP_INPUT_CHUNK` so
     the chunk saturates its cap, as `XZ_DECODE_FOOTPRINT`'s does.
 
-    `BlockCache::reader_bytes` over `DeflateCodec::pulling_footprint`,
+    `ParcelCache::reader_bytes` over `DeflateCodec::pulling_footprint`,
     mirrored — `reader_bytes` with gzip's decoder in place of liblzma's."""
     return unit + memory_model.LIBRARY_CHUNK_BYTES + GZIP_DECODER_BYTES + GZIP_WINDOW_BYTES + GZIP_INPUT_CHUNK
 

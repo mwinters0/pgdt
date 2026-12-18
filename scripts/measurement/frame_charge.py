@@ -226,7 +226,7 @@ def frame_block_reader_bytes(unit: int, decode: int) -> int:
     the codec's `decode`, its lending footprint, and the input chunk, every
     registered unit compressing past `INPUT_CHUNK`.
 
-    `BlockCache::reader_bytes` over `pulling_footprint` (`zstd.rs`,
+    `ParcelCache::reader_bytes` over `pulling_footprint` (`zstd.rs`,
     `lz4.rs`), mirrored, as `gzip_charge.gzip_block_reader_bytes` is."""
     return unit + memory_model.LIBRARY_CHUNK_BYTES + decode + gzip_charge.GZIP_INPUT_CHUNK
 

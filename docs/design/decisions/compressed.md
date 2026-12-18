@@ -20,7 +20,7 @@ addressing layer".
 
 ### D15 A read decodes whole blocks and retains them; reading one in pieces is the fallback
 A read decodes whole units and retains them, LRU, where the caller's budget affords one reader and the retention list
-beside it, from file-wide inputs (`BlockCache::affordable`). Rejected: a fixed refusal line; keying on block count.
+beside it, from file-wide inputs (`ParcelCache::affordable`). Rejected: a fixed refusal line; keying on block count.
 Below that line a read goes through one live forward unit, the local arm's behind a mutex and the fetched arm's taken by
 its read, kept across reads so a forward scan continues, advising one partition (`KD35`); the fetched arm's window is
 charged, not booked unpooled. Both arms are written once over a `dyn Codec` and their own `Positioned` read, never one
@@ -107,16 +107,16 @@ stop (D118); a window's length foretold; its stored form held whole, unbilled; a
 windows holding only what the next unit reads. Code: `CheckpointBudget`, `PassWindows::place`, each `withdraw`.
 Evidence: `cache-written`, `a_pass_places_its_checkpoints_within_its_budget`.
 
-### D320 A place the budget leaves out stays a stop: a block's end, its CRC-32 recorded, no window kept
-A place the budget withdraws (D319) stays in the index, its offsets and the CRC-32 of the block it begins, a unit being
-a run of blocks, each compared as a decode passes its end. Stops are a list apart, a checkpoint being where a decode
-begins and readers part, so windows and a tail (D318) stay keyed by checkpoint. gzip's are held to plaintext and CRC-32
-alone, as often a static block's symbol (D118), no decode beginning at one. Rejected: a checkpoint flagged windowless,
-every window renumbered; one list of places, a window's number or none, each reader of checkpoints skipping the rest; a
-gzip stop at a block's start held to its bit, its kind persisted, refusing only our own pass's defect; one CRC-32 a
-unit, a changed byte found at its end, rows out (D128). Reopens: a decode placed by a gzip stop's bit. Code: each leaf
-crate's `Stop`, `Forward::withdraw`, `UnitRead`. Evidence: `a_withdrawn_checkpoint_leaves_its_unit_running_on`,
-`a_block_changed_since_its_pass_fails_its_own_crc`.
+### D320 A place the budget leaves out stays a parcel start: a parcel's end, its CRC-32 recorded, no window kept
+A place the budget withdraws (D319) stays in the index, its offsets and the CRC-32 of the parcel it begins, a unit being
+a run of parcels, each compared as a decode passes its end. Parcel starts are a list apart, a checkpoint being where a
+decode begins and readers part, so windows and a tail (D318) stay keyed by checkpoint. gzip's are held to plaintext and
+CRC-32 alone, as often a static block's symbol (D118), no decode beginning at one. Rejected: a checkpoint flagged
+windowless, every window renumbered; one list of places, a window's number or none, each reader of checkpoints skipping
+the rest; a gzip parcel start at a block's start held to its bit, its kind persisted, refusing only our own pass's
+defect; one CRC-32 a unit, a changed byte found at its end, rows out (D128). Reopens: a decode placed by a gzip parcel
+start's bit. Code: each leaf crate's `ParcelStart`, `Forward::withdraw`, `UnitRead`. Evidence:
+`a_withdrawn_checkpoint_leaves_its_unit_running_on`, `a_parcel_changed_since_its_pass_fails_its_own_crc`.
 
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not

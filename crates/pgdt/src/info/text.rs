@@ -101,20 +101,20 @@ pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
 ///
 /// **In the container's own words**: a gzip, lz4 or zstd file's units are
 /// the spans between its checkpoints, and its streams its members or frames;
-/// a unit's blocks are said only where its first pass's budget left a
-/// checkpoint's window out, a unit being one block elsewhere.
+/// a unit's parcels are said only where its first pass's budget left a
+/// checkpoint's window out, a unit being one parcel elsewhere.
 fn compression_line(shape: &CompressionShape) -> String {
     let (unit, stream) = match shape.container {
         "gzip" => ("unit", "member"),
         "lz4" | "zstd" => ("unit", "frame"),
         _ => ("block", "stream"),
     };
-    let blocks = match shape.blocks == shape.units {
+    let parcels = match shape.parcels == shape.units {
         true => String::new(),
-        false => format!(" of {} block(s)", shape.blocks),
+        false => format!(" of {} parcel(s)", shape.parcels),
     };
     format!(
-        "compression: {} — {} {unit}(s){blocks} in {} {stream}(s), largest {unit} {} bytes \
+        "compression: {} — {} {unit}(s){parcels} in {} {stream}(s), largest {unit} {} bytes \
          uncompressed",
         shape.container, shape.units, shape.streams, shape.max_block_uncompressed
     )

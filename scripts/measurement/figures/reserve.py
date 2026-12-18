@@ -245,7 +245,7 @@ def _reserve_mechanism_specs() -> list[tuple[str, runspec.RunSpec]]:
 
     The path step is the other exception and states a budget, because the thing
     under test is a comparison the environment cannot express:
-    `BlockCache::affordable` is read off the budget, so one byte either side of
+    `ParcelCache::affordable` is read off the budget, so one byte either side of
     the one-reader charge it compares against (`charge_bytes(unit, 1)`, which is
     `reader_bytes` plus the pool's retention list) is the only way to change the
     path and nothing else.
@@ -348,7 +348,7 @@ def _reserve_step_specs() -> list[runspec.RunSpec]:
             f"`--memory {memory_model.stated_allowance(budget)}`, block decode "
             + (
                 "afforded"
-                if memory_model.block_path_afforded(shapes.RESERVE_MECHANISM_UNIT, budget)
+                if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, budget)
                 else "declined"
             ),
             memory=RESERVE_MECHANISM_LIMIT,
@@ -417,7 +417,7 @@ def _depooled(
     **Only a block-path leg may be handed here.** A leg on the streaming
     fallback holds no block pool at all, so subtracting a retention list from it
     would invent a negative term; callers drop those legs from the line by name
-    (`block_path_afforded`), the way the flagless family always has.
+    (`parcel_path_afforded`), the way the flagless family always has.
     """
     return [(x, y - memory_model.pool_bytes(unit, int(x)) / config.MIB) for x, y in points]
 
@@ -707,7 +707,7 @@ def run_reserve(session: Session) -> str:
             head = (limit - worst) / limit * 100
             # Whether this leg took the block path at all is the budget
             # against what one reader of *this file* costs, which is
-            # `block_path_afforded` — `BlockCache::affordable` exactly. A
+            # `parcel_path_afforded` — `ParcelCache::affordable` exactly. A
             # declined leg is not on the line the fit is over, and the fit
             # leaves it out by name.
             #
@@ -716,11 +716,11 @@ def run_reserve(session: Session) -> str:
             # no block slots at all — so a column mixing them is two series
             # printed as one, and an unmarked cell cannot be told from a cell
             # nobody checked.
-            block_path = memory_model.block_path_afforded(unit, budget)
+            parcel_path = memory_model.parcel_path_afforded(unit, budget)
             cells.append(
                 f"{formatting.fmt_mib_median_spread(readings)} · {jobs}r, {formatting._fmt_budget_bytes(budget)} · "
                 f"head {head:.1f}%"
-                + (" · *block path*" if block_path else " · *streaming*")
+                + (" · *block path*" if parcel_path else " · *streaming*")
                 # A partly-censored leg's surviving reps are the ones that did
                 # not reach the ceiling, so its median understates and its worst
                 # is not the worst. Said in the cell, and kept out of the fit.
@@ -758,7 +758,7 @@ def run_reserve(session: Session) -> str:
                 )
                 continue
             jobs, budget = resolved(spec)
-            if not memory_model.block_path_afforded(unit, budget):
+            if not memory_model.parcel_path_afforded(unit, budget):
                 declined.append(token)
                 continue
             points.append((token, jobs, readings))
@@ -884,7 +884,7 @@ def run_reserve(session: Session) -> str:
             # A declined leg ran the streaming fallback, which holds none of
             # these terms. Excluded by what the leg *did*, read off its own
             # reported budget, rather than by which token it carries.
-            if not memory_model.block_path_afforded(unit, budget):
+            if not memory_model.parcel_path_afforded(unit, budget):
                 continue
             held = max(readings) * 1024
             billed, floor, unnamed = memory_model.charge_model(unit, jobs, held)
@@ -1223,7 +1223,7 @@ def run_reserve(session: Session) -> str:
     # registered limit declines at this block size today, which is what makes
     # this a guard rather than a filter.
     line_points = [
-        pt for pt in account_points if memory_model.block_path_afforded(shapes.RESERVE_MECHANISM_UNIT, pt[5])
+        pt for pt in account_points if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, pt[5])
     ]
     live_counts = {r for r, *_ in line_points}
     if len(live_counts) >= 2:
@@ -1286,7 +1286,7 @@ def run_reserve(session: Session) -> str:
             f" Against the charge: {live_per_reader:,.1f} MiB of Rust outside the pool plus "
             f"the {formatting._fmt_budget_bytes(memory_model.XZ_DICT_BYTES)} dictionary is "
             f"**{formatting._fmt_budget_bytes(measured_reader)}** a reader, where "
-            f"`BlockCache::reader_bytes` bills {formatting._fmt_budget_bytes(billed)} a reader — "
+            f"`ParcelCache::reader_bytes` bills {formatting._fmt_budget_bytes(billed)} a reader — "
             f"{measured_reader / billed * 100:.0f}% of it."
         )
     else:
@@ -1385,7 +1385,7 @@ def run_reserve(session: Session) -> str:
                 f"`--memory {memory_model.stated_allowance(budget)}` — {formatting._fmt_budget_bytes(budget)} of buffers"
                 + (
                     " — one reader afforded"
-                    if memory_model.block_path_afforded(shapes.RESERVE_MECHANISM_UNIT, budget)
+                    if memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, budget)
                     else " — **one byte short**, block decode declined"
                 ),
                 formatting.fmt_mib_median_spread(readings),
@@ -1504,7 +1504,7 @@ def run_reserve(session: Session) -> str:
         "which is why it is the axis.\n\n**Each cell also names the path it ran**, because the "
         "two hold different things and a column mixing them is two series printed as one: a leg "
         "takes the block path only where the budget it resolved affords one block-decoding "
-        "reader of that file — `BlockCache::affordable`, which charges that reader's share "
+        "reader of that file — `ParcelCache::affordable`, which charges that reader's share "
         "of the pool's retention list with it, so the line is "
         f"{formatting._fmt_budget_bytes(memory_model.charge_bytes(shapes.RESERVE_FLAGLESS_INPUTS[0][2], 1))} at "
         f"{shapes.RESERVE_FLAGLESS_INPUTS[0][1]} and "
@@ -1565,7 +1565,7 @@ def run_reserve(session: Session) -> str:
         "middle column is the "
         "second term of that bill, reported apart because it is the one unbounded in the block "
         "size: `BufferPool::slots` clamps the block pool at `POOL_DEPTH.max(jobs)` with "
-        f"`POOL_DEPTH` = {memory_model.LIBRARY_POOL_DEPTH} and `BlockCache::slot` drains to one below it "
+        f"`POOL_DEPTH` = {memory_model.LIBRARY_POOL_DEPTH} and `ParcelCache::slot` drains to one below it "
         "before taking the buffer `Decoding::land` pushes back, so the pool holds "
         "`(POOL_DEPTH.max(jobs) − 1) × unit` on top of the block each reader has in flight — "
         "billed at **every** count (`parallelism.rs`, `WorkerMemory`). What is left is what the charge "
@@ -1610,7 +1610,7 @@ def run_reserve(session: Session) -> str:
         + "\n\n**What the block path costs against the streaming fallback**, one byte of budget "
         f"apart in the same {RESERVE_MECHANISM_LIMIT} allocation at `--jobs {shapes.RESERVE_JOBS}`: "
         f"{formatting.fmt_rss_delta(step_medians[0] - step_medians[-1])} between the two, "
-        f"{step_medians[0] / max(step_medians[-1], 1):.1f}×. `BlockCache::affordable` compares "
+        f"{step_medians[0] / max(step_medians[-1], 1):.1f}×. `ParcelCache::affordable` compares "
         "the budget against what **one** reader costs — the per-reader term plus that one "
         "reader's share of the pool's retention list — so the pair straddles that "
         f"comparison at {formatting._fmt_budget_bytes(memory_model.charge_bytes(shapes.RESERVE_MECHANISM_UNIT, 1))} and differs "

@@ -29,11 +29,23 @@ Where a dump is and how its bytes are read: the read contract, the plain file,
 the compressed file pulled or fetched, the remote object
 ([`decisions.md`](decisions.md), "The compressed source and the cache").
 
+**The read vocabulary**, each term meaning this and nothing else. A **unit** is
+where a decode may begin: a checkpoint and the run of parcels to the next. A
+**checkpoint** is a unit's start and its window. A **parcel** is the run from
+one place the spacing owes to the next, which its own CRC-32 covers; a unit has
+one or more, an `.xz` file's being its writer's block, one parcel. A **parcel
+start** (each leaf crate's `ParcelStart`) is a parcel's plaintext and
+compressed offsets and its CRC-32, for every parcel but a unit's first, whose
+checkpoint holds them. The parcel cache, its path and its charge are named for
+what a reader holds, each slot a unit's parcels decoded together. A codec's own
+block keeps the word, named by its format where several codecs' meet: a
+deflate, lz4, zstd or `.xz` block.
+
 - **pgdt-io** — `source/`: the whole concept, below the parsers that read
   through it — the read contract with its arms nested under it, the buffer
   pool every arm but the remote one reads into, and under it the compressed
   layer: the codec trait both compressed arms are written once over, the arms,
-  the block cache and budget they share, the compression index, and each
+  the parcel cache and budget they share, the compression index, and each
   codec's adapter, the only modules naming its codec's crate — gzip's with
   the BGZF walk that reads a local BGZF file's index at open, and its first
   pass's decodes, which build any other's and run tasks ahead of the frontier

@@ -1,5 +1,5 @@
 //! The buffer pool every source but the remote one reads into — a source's
-//! chunk pool, and the block pool a block-decoding source decodes into — and
+//! chunk pool, and the parcel pool a parcel-path source decodes into — and
 //! the byte budget a caller's parallelism hands it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,7 +26,7 @@ use super::WaitPolicy;
 /// than only a read chunk.
 ///
 /// **It is also the floor under a stated worker count**, not a second number
-/// beside it ([`Seats::depth`]): a block pool of one makes eviction drain
+/// beside it ([`Seats::depth`]): a parcel pool of one makes eviction drain
 /// before every decode and stops pooling exactly when a caller is holding a
 /// block, and a plain chunk pool of fewer than the replay retains drops what
 /// it would reuse. Neither depth is measured against what block retention
@@ -50,7 +50,7 @@ pub(crate) const POOL_DEPTH: usize = 4;
 ///
 /// **A pool whose readers each hold one buffer while they read is that many
 /// deep**, [`POOL_DEPTH`] its floor ([`Seats::depth`]): a compressed source's
-/// block pool, one retained block a reader, and a plain source's chunk pool,
+/// parcel pool, one retained unit a reader, and a plain source's chunk pool,
 /// one chunk a reader scanning it, where a pool held at [`POOL_DEPTH`] would
 /// keep the readers past it waiting on a slot the budget paid for
 /// (`docs/design/decisions.md`, "D4", "D162").
@@ -163,10 +163,10 @@ pub(crate) struct BufferPool {
     returned: Condvar,
     /// What this pool may hold in free buffers at once, in bytes: for a chunk
     /// pool [`DEFAULT_MEMORY_BUDGET`] until a caller states one through
-    /// [`ByteRangeSource::hint_parallelism`](crate::ByteRangeSource::hint_parallelism), for a block pool what its
+    /// [`ByteRangeSource::hint_parallelism`](crate::ByteRangeSource::hint_parallelism), for a parcel pool what its
     /// source's chunk pool leaves of that (`DecodeBudget::apportion`).
     ///
-    /// **The pool is bounded in bytes because a block pool cannot be bounded
+    /// **The pool is bounded in bytes because a parcel pool cannot be bounded
     /// in slots** ([`POOL_DEPTH`] slots of a decoded xz block can be the whole
     /// of a small cgroup). The byte budget makes the count the consequence
     /// ([`BufferPool::slots`]) and the memory the number a caller states.
@@ -175,7 +175,7 @@ pub(crate) struct BufferPool {
     /// it.** [`BufferPool::slots`] clamps to at least one, so a unit larger
     /// than the budget still gets a slot at that unit's size; what keeps that
     /// floor from making the budget a fiction is that a decoded xz block is
-    /// refused *before* a slot is asked for ([`BlockCache::affordable`](crate::source::compressed::blocks::BlockCache::affordable)).
+    /// refused *before* a slot is asked for ([`ParcelCache::affordable`](crate::source::compressed::parcels::ParcelCache::affordable)).
     ///
     /// `Relaxed` for the same reason [`BufferPool::hinted`] is.
     budget: AtomicUsize,
@@ -183,11 +183,11 @@ pub(crate) struct BufferPool {
     /// [`POOL_DEPTH`], which a compressed source's chunk pool keeps whatever
     /// count is announced, and which a pool seating its readers raises to one
     /// slot per announced reader still reading above it ([`Seats::depth`]):
-    /// a block pool ([`DecodeBudget::apportion`](crate::source::compressed::blocks::DecodeBudget::apportion))
+    /// a parcel pool ([`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion))
     /// and a plain source's chunk pool (`LocalFileSource::hint_parallelism`).
     depth: AtomicUsize,
     /// How many of [`BufferPool::slots`] are held by a holder outside the free
-    /// list — `0` for every pool but [`BlockCache`](crate::source::compressed::blocks::BlockCache)'s, whose retained blocks
+    /// list — `0` for every pool but [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s, whose retained units
     /// own slots of this pool's own unit ([`BufferPool::reserve`]).
     reserved: AtomicUsize,
     /// The read length a caller announced through
@@ -253,12 +253,12 @@ impl Default for BufferPool {
 }
 
 impl BufferPool {
-    /// A block-decoding source's block pool: the default pool, but for the
+    /// A parcel-path source's parcel pool: the default pool, but for the
     /// kind an instrumented binary counts it under.
-    pub(super) fn of_blocks() -> Self {
+    pub(super) fn of_parcels() -> Self {
         #[cfg(feature = "introspect")]
         {
-            Self { role: pgdt_core::instrument::SlotPool::Block, ..Self::default() }
+            Self { role: pgdt_core::instrument::SlotPool::Parcel, ..Self::default() }
         }
         #[cfg(not(feature = "introspect"))]
         {
@@ -360,7 +360,7 @@ impl BufferPool {
     /// A caller pricing a *reader* and a pool sizing a *slot* want different
     /// answers to "nobody has said": the pool's own is [`POOL_MAX_BYTES`], and
     /// a charge divided into a memory allowance wants the chunk the scan is
-    /// about to announce ([`DecodeBudget::charged_chunk_bytes`](crate::source::compressed::blocks::DecodeBudget::charged_chunk_bytes)).
+    /// about to announce ([`DecodeBudget::charged_chunk_bytes`](crate::source::compressed::parcels::DecodeBudget::charged_chunk_bytes)).
     pub(super) fn announced_bytes(&self) -> Option<usize> {
         match self.hinted.load(Ordering::Relaxed) {
             0 => None,
@@ -446,7 +446,7 @@ impl BufferPool {
     /// The most this pool can hold at once, in bytes: its slot count at its
     /// own slot size, counting the free list and whatever a reserving holder
     /// retains **together** — the retained list once its holder has evicted
-    /// down to a lowered limit ([`BlockCache::give_back`](crate::source::compressed::blocks::BlockCache::give_back)).
+    /// down to a lowered limit ([`ParcelCache::give_back`](crate::source::compressed::parcels::ParcelCache::give_back)).
     ///
     /// **It is a true bound only because [`BufferPool::keeps`] refuses
     /// anything above a slot — the slot when the buffer came back, so a
@@ -454,16 +454,16 @@ impl BufferPool {
     /// taken — and [`BufferPool::reserve`] takes the retained
     /// blocks out of the free list's share — and only for one reader**: with
     /// several decoding at once the retention list outgrows its share by up to
-    /// their number ([`BlockCache::worker_memory`](crate::source::compressed::blocks::BlockCache::worker_memory)). This is what a source with
+    /// their number ([`ParcelCache::worker_memory`](crate::source::compressed::parcels::ParcelCache::worker_memory)). This is what a source with
     /// **two** read units subtracts before handing the remainder to the second
     /// pool.
     ///
     /// **It bounds the two lists and not a buffer a caller is still holding.**
     /// A [`PooledBuffer`] taken by [`BufferPool::obtain`] is on neither list
-    /// until it is released, and a [`BlockCache`](crate::source::compressed::blocks::BlockCache) block evicted while a
+    /// until it is released, and a [`ParcelCache`](crate::source::compressed::parcels::ParcelCache) unit evicted while a
     /// [`Bytes`](bytes::Bytes) still views it is on neither list at all — so what this
     /// answers is the pool's own retention, the quantity
-    /// [`DecodeBudget::apportion`](crate::source::compressed::blocks::DecodeBudget::apportion) divides (`docs/design/decisions.md`, "D4").
+    /// [`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion) divides (`docs/design/decisions.md`, "D4").
     pub(super) fn held_bytes(&self) -> usize {
         self.slots().saturating_mul(self.slot_bytes())
     }
@@ -494,7 +494,7 @@ impl BufferPool {
 
     /// State how many slots a holder outside the free list is accounting for.
     ///
-    /// The only one is [`BlockCache`](crate::source::compressed::blocks::BlockCache)'s retained list, whose blocks hold
+    /// The only one is [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s retained list, whose units hold
     /// [`PooledBuffer`]s of this pool's own slot size.
     ///
     /// `Relaxed` for the same reason [`BufferPool::hinted`] is: nothing is

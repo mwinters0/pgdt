@@ -70,7 +70,7 @@ fn the_free_list_holds_no_more_than_it_reports() {
 
 /// **A reservation comes out of the free list's share, not beside it.**
 /// The one holder that takes slots without leaving them on the free list
-/// is `BlockCache`'s retained list.
+/// is `ParcelCache`'s retained list.
 #[test]
 fn a_reservation_takes_the_free_list_share() {
     let chunk = 1 << 20;
@@ -200,10 +200,10 @@ fn a_permitted_wait_takes_a_slot_rather_than_allocating() {
 fn an_instrumented_wait_is_counted_under_its_pool() {
     use pgdt_core::instrument::{SlotPool, slot_reading};
     let unit = 1 << 20;
-    let pool = Arc::new(BufferPool::of_blocks());
+    let pool = Arc::new(BufferPool::of_parcels());
     pool.hint(unit);
     pool.set_limits(unit, POOL_DEPTH);
-    let before = slot_reading(SlotPool::Block);
+    let before = slot_reading(SlotPool::Parcel);
 
     drop(pool.obtain(unit));
     pool.set_policy(WaitPolicy::MayWait);
@@ -214,7 +214,7 @@ fn an_instrumented_wait_is_counted_under_its_pool() {
     drop(held);
     second.join().unwrap();
 
-    let after = slot_reading(SlotPool::Block);
+    let after = slot_reading(SlotPool::Parcel);
     assert!(after.uncharged > before.uncharged, "{after:?}");
     assert!(after.charged >= before.charged + 2, "{after:?}");
     assert!(after.waited > before.waited, "{after:?}");

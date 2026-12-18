@@ -2,7 +2,7 @@
 //! container format implements, the positioned read a unit decode pulls its
 //! compressed bytes through, the live piecewise decode, the piece of a read a
 //! unit answers and the short read — above the two arms, the local file
-//! pulled from and the transport fetched through, the block cache and budget
+//! pulled from and the transport fetched through, the parcel cache and budget
 //! they decode into, the compression index a cache persists, and each
 //! codec's adapter, holding only what touches its crate
 //! (`docs/design/decisions.md`, "D15").
@@ -11,7 +11,6 @@ use std::ops::Range;
 
 use pgdt_core::{Error, Result};
 
-pub(crate) mod blocks;
 mod budget;
 mod codec;
 mod deflate;
@@ -20,6 +19,7 @@ mod file;
 mod first_pass;
 mod index;
 mod lz4;
+pub(crate) mod parcels;
 mod spacing;
 mod stream;
 pub(crate) mod window;
@@ -66,7 +66,7 @@ pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
 ///
 /// **It is the state machine both piecewise arms run**, handed the
 /// [`Positioned`] a call reads through — the file [`CompressedFileSource`]
-/// pulls from, or a `HeldBlock`'s fetched window. What the two arms do not
+/// pulls from, or a `HeldUnit`'s fetched window. What the two arms do not
 /// share is the loop around it, their scheduling differing: the local one
 /// decodes a whole read on the one thread making it, the fetched one returns
 /// to the runtime between units to fetch the next window
@@ -81,7 +81,7 @@ pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
 /// ends ([`ByteRangeSource::complete_reads`](crate::ByteRangeSource::complete_reads)).
 /// A handle is dropped uncompleted only where its read failed or was
 /// cancelled, or with its source.
-struct LiveBlock {
+struct LiveUnit {
     /// Which unit the handle is decoding.
     index: usize,
     /// The handle. Forward-only, so it serves a read at or after
@@ -89,7 +89,7 @@ struct LiveBlock {
     read: Box<dyn UnitRead>,
 }
 
-impl LiveBlock {
+impl LiveUnit {
     /// Begin unit `index` out of `source`.
     fn begin(codec: &dyn Codec, index: usize, source: &dyn Positioned) -> Result<Self> {
         Ok(Self { index, read: codec.begin(index, source)? })
@@ -136,7 +136,7 @@ impl LiveBlock {
     /// same calls around an `await` instead
     /// ([`FetchedCompressedSource::read_in_pieces`]).
     fn serve(
-        live: &mut Option<LiveBlock>,
+        live: &mut Option<LiveUnit>,
         codec: &dyn Codec,
         index: usize,
         source: &dyn Positioned,
@@ -147,7 +147,7 @@ impl LiveBlock {
             if let Some(leaving) = live.take() {
                 leaving.leave(source)?;
             }
-            *live = Some(LiveBlock::begin(codec, index, source)?);
+            *live = Some(LiveUnit::begin(codec, index, source)?);
         }
         live.as_mut().expect("just seated").fill(source, from, out)
     }

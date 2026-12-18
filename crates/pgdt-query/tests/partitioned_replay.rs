@@ -585,7 +585,7 @@ async fn a_seekable_xz_splits_at_its_own_block_boundaries() {
     );
 }
 
-/// **The span term is charged per source, not universally.** A block-decoding
+/// **The span term is charged per source, not universally.** A parcel-path
 /// `.xz` retains by the *partition*: a batch holding views into a decoded
 /// block pins that block, which `partition_bytes` has already charged for, so
 /// adding `max_source_span` on top would count the same bytes twice
@@ -625,7 +625,7 @@ async fn a_block_shaped_source_is_not_charged_the_batch_span() {
     // the accounting when the terms of that charge move. It is announced the
     // chunk size the run will announce, that being one of the terms.
     xz.hint_read_size(ScanOptions::default().read.chunk_size_bytes);
-    let reader = xz.block_decode_bytes().expect("a compressed source states its block-path cost");
+    let reader = xz.parcel_decode_bytes().expect("a compressed source states its parcel-path cost");
     let budget = 4 * reader;
     let options = QueryOptions::default();
     let replay = Parallelism::workers(4, budget);
@@ -696,7 +696,7 @@ async fn a_single_block_xz_declines_to_be_split() {
 /// `DiagnosticKind::NonSeekableCompressedSource` instead, which is a property
 /// of the file and reaches a different channel.
 #[tokio::test]
-async fn a_budget_declined_block_path_announces_the_block_to_budget_for() {
+async fn a_budget_declined_parcel_path_announces_the_unit_to_budget_for() {
     let compressed = xz_compress(&edge_cases(), &["--block-size=512"]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
     let index = xz.compression_index().unwrap();
@@ -712,7 +712,7 @@ async fn a_budget_declined_block_path_announces_the_block_to_budget_for() {
     let declined = notes
         .iter()
         .find_map(|n| match &n.kind {
-            PlanNoteKind::CompressedBlockPathDeclined {
+            PlanNoteKind::CompressedParcelPathDeclined {
                 codec,
                 block_count,
                 max_block_uncompressed,
@@ -728,14 +728,14 @@ async fn a_budget_declined_block_path_announces_the_block_to_budget_for() {
     // allowance raises its budget, and the note lists that lever alone.
     let levers = notes
         .iter()
-        .find(|n| matches!(n.kind, PlanNoteKind::CompressedBlockPathDeclined { .. }))
+        .find(|n| matches!(n.kind, PlanNoteKind::CompressedParcelPathDeclined { .. }))
         .map(|n| n.levers.clone());
     assert_eq!(levers, Some(vec![PlanLever::LargerAllowance]), "{notes:?}");
     // The recourse the note names is the source's own number, not a multiple
     // this test re-derives: one reader's block with the retention list the
     // pool keeps beside it, the chunk buffer a straddling read is assembled
     // into, and the decoder's own retention. The assertion is a lower bound.
-    let reader = xz.block_decode_bytes().expect("a compressed source states its block-path cost");
+    let reader = xz.parcel_decode_bytes().expect("a compressed source states its parcel-path cost");
     assert!(
         reader > 2 * index.largest_unit(),
         "the chunk and the decoder are inside it too, not just the two blocks: {reader}"
@@ -754,9 +754,9 @@ async fn a_budget_declined_block_path_announces_the_block_to_budget_for() {
 /// to seek by at any budget, which is the file-level warning's case and not
 /// this one).
 #[tokio::test]
-async fn a_block_path_that_was_taken_is_silent() {
+async fn a_parcel_path_that_was_taken_is_silent() {
     let declines = |notes: &[pgdt_query::PlanNote]| {
-        notes.iter().any(|n| matches!(n.kind, PlanNoteKind::CompressedBlockPathDeclined { .. }))
+        notes.iter().any(|n| matches!(n.kind, PlanNoteKind::CompressedParcelPathDeclined { .. }))
     };
 
     let compressed = xz_compress(&edge_cases(), &["--block-size=512"]);
@@ -863,7 +863,7 @@ async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
     assert_eq!(severity, pgdt_model::Severity::Info);
     assert!(message.starts_with("this gzip source has no complete index yet"), "{message}");
     assert!(
-        !notes.iter().any(|n| matches!(n.kind, PlanNoteKind::CompressedBlockPathDeclined { .. })),
+        !notes.iter().any(|n| matches!(n.kind, PlanNoteKind::CompressedParcelPathDeclined { .. })),
         "{notes:?}"
     );
     assert_eq!(plan.len(), 1, "a first pass is one sub-stream");
@@ -904,7 +904,9 @@ async fn a_gzip_decline_names_its_units() {
     let notes = plan.plan_notes();
     let declined = notes
         .iter()
-        .find(|n| matches!(n.kind, PlanNoteKind::CompressedBlockPathDeclined { codec: "gzip", .. }))
+        .find(|n| {
+            matches!(n.kind, PlanNoteKind::CompressedParcelPathDeclined { codec: "gzip", .. })
+        })
         .unwrap_or_else(|| panic!("{notes:?}"));
     let message = declined.message();
     assert!(message.starts_with("this gzip source has"), "{message}");

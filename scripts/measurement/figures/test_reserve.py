@@ -469,7 +469,7 @@ class CensoredCells(unittest.TestCase):
                 # Above `charge_bytes(128 MiB, 1)` — 522.0 MiB — so every
                 # flagless leg of this fixture takes the block path and the fit
                 # below it has legs to cover. That line carries one reader's
-                # share of the pool's retention list (`block_path_afforded`).
+                # share of the pool's retention list (`parcel_path_afforded`).
                 "resolved_budget": str(memory_model.charge_bytes(128 << 20, 1) + (1 << 20)),
             }
             if spec.instrument:
@@ -756,7 +756,7 @@ class CensoredCells(unittest.TestCase):
         # reads the slope alone, so a secant keeps it. Both sides exclude the
         # pool's retention list, which is what makes them commensurable
         # (`_depooled`).
-        self.assertIn("`BlockCache::reader_bytes` bills", line)
+        self.assertIn("`ParcelCache::reader_bytes` bills", line)
         self.assertIn("outside the pool", line)
 
     def test_the_guard_is_above_the_arithmetic_floor_it_sits_on(self):

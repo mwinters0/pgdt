@@ -747,8 +747,8 @@ async fn xz_source_produces_the_same_index_and_cache_as_the_plain_file() {
             // reader learns what to raise a budget to without `xz --list`.
             let shape = compression.expect("an .xz source records its container's shape");
             assert_eq!(shape.container, "xz");
-            assert_eq!(shape.blocks, xz.compression_index().unwrap().unit_count());
-            assert_eq!(shape.units, shape.blocks, "an `.xz` file's blocks are its units");
+            assert_eq!(shape.parcels, xz.compression_index().unwrap().unit_count());
+            assert_eq!(shape.units, shape.parcels, "an `.xz` block is one unit, one parcel");
             let Some(CompressionIndex::Xz(table)) = xz.compression_index() else {
                 panic!("an `.xz` source's index is its seek table")
             };
@@ -757,7 +757,7 @@ async fn xz_source_produces_the_same_index_and_cache_as_the_plain_file() {
                 shape.max_block_uncompressed,
                 xz.compression_index().unwrap().largest_unit()
             );
-            assert!(shape.blocks > 1, "the --block-size=512 fixture is multi-block");
+            assert!(shape.parcels > 1, "the --block-size=512 fixture is multi-block");
         }
         other => panic!("a freshly saved cache must load, got {other:?}"),
     }

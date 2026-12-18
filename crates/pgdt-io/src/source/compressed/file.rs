@@ -20,12 +20,12 @@ use crate::source::{
     BlockingRead, ByteRangeSource, Extent, Recommendation, WaitPolicy, read_within,
 };
 
-use super::blocks::{BlockCache, Claim, DecodeBudget, DecodedBlock};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
+use super::parcels::{Claim, DecodeBudget, DecodedUnit, ParcelCache};
 use super::xz::XzCodec;
 use super::zstd::{Table, ZstdCodec, read_table};
 use super::{
-    Codec, CompressionIndex, DumpFile, Format, LiveBlock, Positioned, RECOGNITION_BYTES, Skippable,
+    Codec, CompressionIndex, DumpFile, Format, LiveUnit, Positioned, RECOGNITION_BYTES, Skippable,
     codec_over, piece_of, short_read,
 };
 
@@ -45,13 +45,13 @@ use super::{
 /// **Two arms, and the budget picks between them**, as the fetched source's do:
 ///
 /// - Where the stated budget holds a whole decoded unit, a read decodes the
-///   units it lands in into slots of its own `BlockCache` and slices the
+///   units it lands in into slots of its own `ParcelCache` and slices the
 ///   answer out of them. The codec names a unit from its index alone, so no
 ///   lock is held across a decode; what this arm does take is its own
-///   `BlockCache`'s retention list.
+///   `ParcelCache`'s retention list.
 /// - Where it does not, the unit is read **in pieces** through one live
 ///   handle, kept across reads so a forward scan continues rather than
-///   restarting (`LiveBlock`).
+///   restarting (`LiveUnit`).
 ///
 /// A whole-unit decode compares the check before it returns, and the
 /// piecewise arm compares it when it leaves the unit, or as the run ends for
@@ -68,8 +68,8 @@ pub struct CompressedFileSource {
     /// yet, its last decode failed or `complete_reads` has left it. Behind a
     /// `Mutex` because a handle goes forward only and one position cannot
     /// serve two readers — which is why that arm advises a single partition
-    /// ([`partition_advice`](super::blocks::partition_advice)).
-    live: Arc<Mutex<Option<LiveBlock>>>,
+    /// ([`partition_advice`](super::parcels::partition_advice)).
+    live: Arc<Mutex<Option<LiveUnit>>>,
     /// What the caller announced and everything derived from it: the two
     /// pools, which arm a read takes, and what a reader of this file costs.
     /// [`FetchedCompressedSource`](crate::FetchedCompressedSource) holds the
@@ -260,25 +260,25 @@ impl CompressedFileSource {
     }
 
     /// The unit at `index`, from the retention list, from another reader's
-    /// decode of it, or freshly decoded into a slot of the block pool
-    /// ([`BlockCache::claim`]).
+    /// decode of it, or freshly decoded into a slot of the parcel pool
+    /// ([`ParcelCache::claim`]).
     ///
     /// **A wait here blocks the thread**, which is the blocking one every read
     /// runs on: a `spawn_blocking`'s for
     /// [`CompressedFileSource::read_range`](ByteRangeSource::read_range), the
     /// caller's own for [`ByteRangeSource::blocking_read`].
-    fn block(
+    fn unit(
         index: usize,
-        cache: &BlockCache,
+        cache: &ParcelCache,
         codec: &dyn Codec,
         file: &DumpFile,
-    ) -> Result<Arc<DecodedBlock>> {
+    ) -> Result<Arc<DecodedUnit>> {
         let decoding = loop {
             match cache.claim(index) {
-                Claim::Hit(block) => return Ok(block),
+                Claim::Hit(unit) => return Ok(unit),
                 Claim::Wait(flight) => {
-                    if let Some(block) = flight.wait() {
-                        return Ok(block);
+                    if let Some(unit) = flight.wait() {
+                        return Ok(unit);
                     }
                 }
                 Claim::Decode(decoding) => break decoding,
@@ -295,19 +295,19 @@ impl CompressedFileSource {
         codec.decode(index, file, &mut slot.as_mut()[..len])?;
         #[cfg(feature = "introspect")]
         slot.wrote(len, pgdt_core::internal::Wrote::Decode);
-        Ok(decoding.land(DecodedBlock { slot, len }))
+        Ok(decoding.land(DecodedUnit { slot, len }))
     }
 
     /// A read served by decoding the units it lands in.
     ///
     /// A read inside one unit is a **slice of that unit**
-    /// ([`DecodedBlock::slice`]), so the common case copies nothing; one that
+    /// ([`DecodedUnit::slice`]), so the common case copies nothing; one that
     /// straddles a boundary is assembled into a chunk-pool buffer
-    /// ([`DecodedBlock::copy_piece`]), one covering unit held at a time.
-    pub(super) fn read_by_blocks(
+    /// ([`DecodedUnit::copy_piece`]), one covering unit held at a time.
+    pub(super) fn read_by_parcels(
         offset: u64,
         len: usize,
-        cache: &BlockCache,
+        cache: &ParcelCache,
         codec: &dyn Codec,
         file: &DumpFile,
         chunks: &Arc<BufferPool>,
@@ -320,15 +320,15 @@ impl CompressedFileSource {
         let base = |index| codec.plaintext(index).map(|unit| unit.start).ok_or_else(short_read);
         if covering.len() == 1 {
             let index = covering.start;
-            let block = Self::block(index, cache, codec, file)?;
+            let unit = Self::unit(index, cache, codec, file)?;
             // `units_in` answers the unit *covering* the start.
-            return block.slice(base(index)?, offset, len);
+            return unit.slice(base(index)?, offset, len);
         }
         let mut out = chunks.obtain(len);
         let mut covered = 0usize;
         for index in covering {
-            let block = Self::block(index, cache, codec, file)?;
-            covered += block.copy_piece(base(index)?, offset, end, out.as_mut());
+            let unit = Self::unit(index, cache, codec, file)?;
+            covered += unit.copy_piece(base(index)?, offset, end, out.as_mut());
         }
         if covered != len {
             return Err(short_read());
@@ -343,7 +343,7 @@ impl CompressedFileSource {
     /// decoder and whatever input it builds and never the plaintext.
     ///
     /// It is what a file whose largest unit does not fit the stated budget is
-    /// read through ([`BlockCache::affordable`]), where decoding a unit whole
+    /// read through ([`ParcelCache::affordable`]), where decoding a unit whole
     /// would allocate more than the caller allowed — up to the whole file, on
     /// a single-unit one — and it is the same mechanism
     /// [`FetchedCompressedSource::read_in_pieces`](crate::FetchedCompressedSource::read_in_pieces)
@@ -351,17 +351,17 @@ impl CompressedFileSource {
     /// (`docs/design/decisions.md`, "D15").
     ///
     /// **The handle is kept across reads**, which is what makes a forward scan
-    /// cost one decode of the file rather than one per read ([`LiveBlock`]).
+    /// cost one decode of the file rather than one per read ([`LiveUnit`]).
     /// The mutex is therefore held across the decode, and one position cannot
     /// serve two readers — the single partition
-    /// [`partition_advice`](super::blocks::partition_advice)'s other arm
+    /// [`partition_advice`](super::parcels::partition_advice)'s other arm
     /// advises.
     fn read_in_pieces(
         offset: u64,
         len: usize,
         codec: &dyn Codec,
         file: &DumpFile,
-        live: &Mutex<Option<LiveBlock>>,
+        live: &Mutex<Option<LiveUnit>>,
         chunks: &Arc<BufferPool>,
     ) -> Result<Bytes> {
         let end = offset.checked_add(len as u64).ok_or_else(short_read)?;
@@ -380,7 +380,7 @@ impl CompressedFileSource {
             // A failed decode leaves no state the next read can reason about,
             // so the handle is dropped rather than completed, there being
             // nothing to verify against.
-            let filled = match LiveBlock::serve(
+            let filled = match LiveUnit::serve(
                 &mut live,
                 codec,
                 index,
@@ -412,7 +412,7 @@ impl CompressedFileSource {
 struct FileRead {
     file: Arc<DumpFile>,
     codec: Arc<dyn Codec>,
-    live: Arc<Mutex<Option<LiveBlock>>>,
+    live: Arc<Mutex<Option<LiveUnit>>>,
     budget: Arc<DecodeBudget>,
 }
 
@@ -424,9 +424,9 @@ impl BlockingRead for FileRead {
             return Ok(Bytes::new());
         }
         let (codec, file, chunks) = (&*self.codec, &*self.file, &self.budget.pool);
-        match self.budget.block_path() {
+        match self.budget.parcel_path() {
             Some(cache) => {
-                CompressedFileSource::read_by_blocks(offset, len, cache, codec, file, chunks)
+                CompressedFileSource::read_by_parcels(offset, len, cache, codec, file, chunks)
             }
             None => {
                 CompressedFileSource::read_in_pieces(offset, len, codec, file, &self.live, chunks)
@@ -505,14 +505,14 @@ impl ByteRangeSource for CompressedFileSource {
     /// by one `read_range` and returned when its bytes are dropped, so a loop
     /// releasing each chunk before its next read holds one of them — which is
     /// the discipline
-    /// `BufferPool::obtain` documents. The **block** pool's holder is
-    /// `BlockCache`, which *retains*: it is the exempt class, exactly as the
+    /// `BufferPool::obtain` documents. The **parcel** pool's holder is
+    /// `ParcelCache`, which *retains*: it is the exempt class, exactly as the
     /// replay loop is, so it is left at [`WaitPolicy::NeverWait`] whatever a
     /// loop permits (`docs/design/decisions.md`, "D5").
     ///
-    /// A read that needs both takes the **chunk** slot first and the block
-    /// slot inside it (`CompressedFileSource::read_by_blocks`), never the
-    /// other way round, so a waiting reader holds no block slot at all.
+    /// A read that needs both takes the **chunk** slot first and the parcel
+    /// slot inside it (`CompressedFileSource::read_by_parcels`), never the
+    /// other way round, so a waiting reader holds no parcel slot at all.
     fn hint_wait_policy(&self, policy: WaitPolicy) {
         self.budget.pool.set_policy(policy);
     }
@@ -525,8 +525,8 @@ impl ByteRangeSource for CompressedFileSource {
         self.budget.partitions(&*self.codec, range)
     }
 
-    fn block_decode_bytes(&self) -> Option<u64> {
-        self.budget.block_decode_bytes()
+    fn parcel_decode_bytes(&self) -> Option<u64> {
+        self.budget.parcel_decode_bytes()
     }
 
     /// **The cores this process was given** — `available_parallelism()`, which
@@ -553,29 +553,29 @@ impl ByteRangeSource for CompressedFileSource {
         Recommendation::Workers(cores.min(self.codec.unit_count().max(1)))
     }
 
-    /// **What readers of this file hold**: `DecodeBudget::block_worker_memory`
-    /// — the per-reader charge plus the block pool's retention list, the shape
+    /// **What readers of this file hold**: `DecodeBudget::parcel_worker_memory`
+    /// — the per-reader charge plus the parcel pool's retention list, the shape
     /// `worker_count` and `Parallelism::fit` both solve
-    /// against to hand back a count. `None` where there is no block path to
+    /// against to hand back a count. `None` where there is no parcel path to
     /// buy — a file with no units, or one whose largest unit is not a length
     /// on this target — since the piecewise arm has no second worker to
     /// give at any budget.
     ///
     /// **It is charged at the chunk a scan settles at**
     /// (`DecodeBudget::charged_chunk_bytes`), which is what
-    /// `BlockCache::affordable` compares a budget against once the file is
+    /// `ParcelCache::affordable` compares a budget against once the file is
     /// open. *Rejected:* charging the unannounced pool's `POOL_MAX_BYTES`
     /// ceiling instead, which runs the recommendation high and resolves fewer
     /// readers than fit.
     fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        self.budget.block_worker_memory()
+        self.budget.parcel_worker_memory()
     }
 
     /// Leave the live piecewise unit, if a read left one seated, comparing
-    /// its check (`LiveBlock`). The whole-unit arm compares before a read
+    /// its check (`LiveUnit`). The whole-unit arm compares before a read
     /// returns, so this is the only unit whose bytes can have gone out
     /// unverified — seated by the piecewise arm, and still seated where a
-    /// raised budget moved later reads to the block arm.
+    /// raised budget moved later reads to the parcel arm.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             let file = Arc::clone(&self.file);

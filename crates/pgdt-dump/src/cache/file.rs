@@ -143,18 +143,18 @@ impl StreamIndex {
 /// The shape of the container a cache's offsets sit under, read off the
 /// persisted [`CompressionIndex`], each codec's terms mapped onto one shape:
 /// an `.xz` file's streams and blocks, a gzip file's members and an lz4 or
-/// zstd file's frames, the units between its checkpoints and their blocks.
+/// zstd file's frames, the units between its checkpoints and their parcels.
 ///
 /// Four numbers, each answering a question the user is otherwise sent to
 /// `xz --list` for. `max_block_uncompressed` is what a
 /// memory budget is compared against four times over, one reader's block
 /// beside the further blocks the pool keeps, plus the chunk buffer and the
 /// decoder's own working memory — so of any but small blocks it is most of the
-/// read-buffer budget `--memory` has to leave when a query says the block path was declined, and
+/// read-buffer budget `--memory` has to leave when a query says the parcel path was declined, and
 /// that query's own note states the whole of it
-/// (`pgdt_query::PlanNoteKind::CompressedBlockPathDeclined`); `units` is how much
-/// seeking the file offers at all, and `blocks` how many of them a unit's
-/// decode checks as it passes, as many as `units` but where a first pass's
+/// (`pgdt_query::PlanNoteKind::CompressedParcelPathDeclined`); `units` is how much
+/// seeking the file offers at all, and `parcels` how many checks a unit's
+/// decode makes as it passes, as many as `units` but where a first pass's
 /// budget kept a checkpoint's window out; `streams` is what explains a slow first
 /// command, a concatenated file costing one seek per stream to walk
 /// (`docs/design/decisions.md`, "D18").
@@ -163,7 +163,7 @@ impl StreamIndex {
 /// already carries, computed on load like the diagnostics beside it. It is a
 /// property of the *file*, which is why a cache answers it with no dump
 /// present, unlike a budget decline, which depends on the run and reaches a
-/// caller as `pgdt_query::PlanNoteKind::CompressedBlockPathDeclined`.
+/// caller as `pgdt_query::PlanNoteKind::CompressedParcelPathDeclined`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct CompressionShape {
     /// The container: `"xz"`, `"gzip"`, `"lz4"` or `"zstd"`. A word rather
@@ -171,7 +171,7 @@ pub struct CompressionShape {
     pub container: &'static str,
     pub streams: usize,
     pub units: usize,
-    pub blocks: usize,
+    pub parcels: usize,
     pub max_block_uncompressed: u64,
 }
 
@@ -191,7 +191,7 @@ impl CompressionShape {
             container: index.codec(),
             streams,
             units: index.unit_count(),
-            blocks: index.block_count(),
+            parcels: index.parcel_count(),
             max_block_uncompressed: index.largest_unit(),
         }
     }

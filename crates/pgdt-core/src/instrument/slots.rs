@@ -32,19 +32,19 @@ mod enabled {
         /// A source's read chunks: a plain file's whole pool, and a compressed
         /// source's chunk half.
         Chunk,
-        /// A block-decoding source's decoded blocks.
-        Block,
+        /// A parcel-path source's decoded units.
+        Parcel,
     }
 
     impl SlotPool {
         /// Every kind, in the order a report lists them.
-        pub const ALL: [SlotPool; 2] = [SlotPool::Chunk, SlotPool::Block];
+        pub const ALL: [SlotPool; 2] = [SlotPool::Chunk, SlotPool::Parcel];
 
         /// Its name in a report's keys.
         pub fn name(self) -> &'static str {
             match self {
                 SlotPool::Chunk => "chunk",
-                SlotPool::Block => "block",
+                SlotPool::Parcel => "parcel",
             }
         }
 
@@ -191,8 +191,8 @@ mod tests {
     #[test]
     fn a_wait_is_counted_with_its_peak_and_a_charge_with_its_span() {
         // One process-wide reading, so one test walks every transition, and
-        // over the block pool, which no other test in this crate touches.
-        let pool = SlotPool::Block;
+        // over the parcel pool, which no other test in this crate touches.
+        let pool = SlotPool::Parcel;
         assert_eq!(slot_reading(pool), SlotReading::default());
         slot_uncharged(pool);
         slot_charged(pool, 1, 4);

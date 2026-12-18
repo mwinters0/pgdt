@@ -244,9 +244,9 @@ fn the_index_is_the_serial_pass_s_at_every_worker_count() {
     }
 }
 
-/// **A checkpoint withdrawn stays a stop**, the serial pass's and the
+/// **A checkpoint withdrawn stays a parcel start**, the serial pass's and the
 /// parallel one's alike, at every worker count and resumed after any
-/// checkpoint kept: the unit before runs on past it, a block's checks on each
+/// checkpoint kept: the unit before runs on past it, a parcel's checks on each
 /// side as the whole pass records them, and the next is the one the whole pass
 /// places.
 #[test]
@@ -275,9 +275,9 @@ fn a_withdrawn_checkpoint_leaves_its_unit_running_on() {
             .filter(|c| c.start != Start::Member && !keep(c))
             .map(|c| (c.plaintext, c.bit, c.check))
             .collect();
-        let stops: Vec<_> =
-            kept.index.stops().iter().map(|s| (s.plaintext, s.bit, s.check)).collect();
-        assert_eq!(stops, withdrawn, "{name}");
+        let parcel_starts: Vec<_> =
+            kept.index.parcel_starts().iter().map(|s| (s.plaintext, s.bit, s.check)).collect();
+        assert_eq!(parcel_starts, withdrawn, "{name}");
         for (unit, window) in kept.windows.iter().enumerate() {
             let task = kept.index.unit(unit).unwrap();
             let range = task.plaintext_range();

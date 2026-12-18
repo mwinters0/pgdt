@@ -117,14 +117,14 @@ async fn xz_source_reads_forward_matching_plain_bytes() {
 /// A read at an offset behind an earlier one must serve the covering
 /// block rather than return the wrong bytes — the one path
 /// `LocalFileSource` never has. The default budget affords these blocks,
-/// so this is the block path; the piecewise arm's backward read is
-/// `a_budget_below_the_block_unit_reads_in_pieces_and_still_reads_the_same_bytes`'s.
+/// so this is the parcel path; the piecewise arm's backward read is
+/// `a_budget_below_the_parcel_slot_reads_in_pieces_and_still_reads_the_same_bytes`'s.
 #[tokio::test]
 async fn xz_source_seeks_backward_across_a_block_boundary() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    assert!(source.budget.block_path().is_some(), "4 KiB blocks fit the default budget");
+    assert!(source.budget.parcel_path().is_some(), "4 KiB blocks fit the default budget");
 
     // Walk forward past several block boundaries first, exactly like the
     // multi-chunk test above.
@@ -148,12 +148,12 @@ async fn a_read_retains_the_block_it_landed_in() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let cache = source.budget.blocks.clone().expect("4 KiB blocks are decoded whole");
-    assert!(cache.retention.lock().unwrap().blocks.is_empty());
+    let cache = source.budget.parcels.clone().expect("4 KiB blocks are decoded whole");
+    assert!(cache.retention.lock().unwrap().units.is_empty());
 
     let first = source.read_range(100, 200).await.unwrap();
     assert_eq!(&first[..], &payload[100..300]);
-    let retained = cache.retention.lock().unwrap().blocks.clone();
+    let retained = cache.retention.lock().unwrap().units.clone();
     assert_eq!(retained.len(), 1, "one read, one block");
     let (index, block) = retained.into_iter().next().unwrap();
     assert_eq!(index, 0);
@@ -165,7 +165,7 @@ async fn a_read_retains_the_block_it_landed_in() {
     assert_eq!(Arc::strong_count(&block), 2, "the retention list and this handle");
     let second = source.read_range(1000, 500).await.unwrap();
     assert_eq!(&second[..], &payload[1000..1500]);
-    assert_eq!(cache.retention.lock().unwrap().blocks.len(), 1);
+    assert_eq!(cache.retention.lock().unwrap().units.len(), 1);
     assert_eq!(Arc::strong_count(&block), 3, "plus the view the second read handed back");
 }
 
@@ -176,30 +176,30 @@ async fn retention_is_bounded_by_the_pools_slot_count() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let cache = source.budget.blocks.clone().unwrap();
+    let cache = source.budget.parcels.clone().unwrap();
     let slots = cache.pool.slots();
 
     let mut offset = 0u64;
     while offset < payload.len() as u64 {
         let len = 100.min(payload.len() as u64 - offset) as usize;
         source.read_range(offset, len).await.unwrap();
-        assert!(cache.retention.lock().unwrap().blocks.len() <= slots);
+        assert!(cache.retention.lock().unwrap().units.len() <= slots);
         offset += 4096;
     }
-    assert!(cache.retention.lock().unwrap().blocks.len() <= slots);
+    assert!(cache.retention.lock().unwrap().units.len() <= slots);
 }
 
-/// **The block arm takes none of the piecewise arm's locks**: with the live
-/// piecewise handle's mutex held by another thread outright, a block-path
+/// **The parcel arm takes none of the piecewise arm's locks**: with the live
+/// piecewise handle's mutex held by another thread outright, a parcel-path
 /// read — a cache miss as well as a hit — still answers. Naming a unit is
 /// arithmetic over the codec's index, so what this arm locks is its own
 /// retention list and never the live handle.
 #[tokio::test]
-async fn a_block_path_read_is_served_while_the_live_handle_is_held() {
+async fn a_parcel_path_read_is_served_while_the_live_handle_is_held() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    assert!(source.budget.block_path().is_some(), "4 KiB blocks fit the default budget");
+    assert!(source.budget.parcel_path().is_some(), "4 KiB blocks fit the default budget");
 
     // Warm the block one of the reads below lands in: 9_000..10_000 is
     // inside the 8_192..12_288 block.
@@ -228,7 +228,7 @@ async fn a_block_path_read_is_served_while_the_live_handle_is_held() {
 }
 
 /// Concurrent reads over different blocks all answer their own bytes, on
-/// **both** arms: the block path runs them at once, and the piecewise arm
+/// **both** arms: the parcel path runs them at once, and the piecewise arm
 /// serializes them behind one live handle whose position each read has to
 /// leave usable for the next.
 ///
@@ -243,7 +243,7 @@ async fn concurrent_reads_each_answer_their_own_bytes() {
     for budget in [None, Some(1)] {
         let source = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
         source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
-        assert_eq!(source.budget.block_path().is_none(), budget.is_some(), "{budget:?}");
+        assert_eq!(source.budget.parcel_path().is_none(), budget.is_some(), "{budget:?}");
 
         let mut tasks = Vec::new();
         for offset in (0..16_000u64).step_by(997) {
@@ -261,7 +261,7 @@ async fn concurrent_reads_each_answer_their_own_bytes() {
 }
 
 /// The stated budget bounds the **source**, not each of its pools: the
-/// chunk pool takes its own ceiling and the block pool takes what is left,
+/// chunk pool takes its own ceiling and the parcel pool takes what is left,
 /// and the two hints may arrive in either order because the split is
 /// re-derived from the stated number rather than composed incrementally.
 #[tokio::test]
@@ -269,7 +269,7 @@ async fn a_stated_budget_is_divided_between_the_two_pools() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let held = |source: &CompressedFileSource| {
-        let blocks = source.budget.blocks.as_ref().unwrap();
+        let blocks = source.budget.parcels.as_ref().unwrap();
         (source.budget.pool.held_bytes(), blocks.pool.held_bytes(), blocks.pool.slots())
     };
 
@@ -294,29 +294,29 @@ async fn a_stated_budget_is_divided_between_the_two_pools() {
 }
 
 /// **A retained block is storage, not a waiting holder, so no read loop's
-/// permission reaches the block pool** (`docs/design/decisions.md`,
+/// permission reaches the parcel pool** (`docs/design/decisions.md`,
 /// "D5"). Every retained block is also one some reader is holding a view
-/// into, so `BlockCache::slot`'s drain can free nothing the waiting reader
+/// into, so `ParcelCache::slot`'s drain can free nothing the waiting reader
 /// is not itself holding.
 ///
 /// The third read below is the one that would block: it runs on a detached
-/// thread against a bounded receive, so a pool that charges block slots
+/// thread against a bounded receive, so a pool that charges parcel slots
 /// fails this test rather than hanging the suite.
 #[test]
-fn a_permitted_wait_never_reaches_the_block_pool() {
+fn a_permitted_wait_never_reaches_the_parcel_pool() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     // 12 KiB: four chunk slots of the announced 1 KiB, and the 8 KiB left
-    // over is two 4 KiB block slots.
+    // over is two 4 KiB parcel slots.
     source.hint_read_size(1 << 10);
     source.hint_parallelism(Parallelism::workers(2, 12 << 10));
     source.hint_wait_policy(WaitPolicy::MayWait);
-    let cache = Arc::clone(source.budget.blocks.as_ref().expect("4 KiB blocks are decoded whole"));
-    assert_eq!(cache.pool.slots(), 2, "two block slots inside the stated budget");
+    let cache = Arc::clone(source.budget.parcels.as_ref().expect("4 KiB blocks are decoded whole"));
+    assert_eq!(cache.pool.slots(), 2, "two parcel slots inside the stated budget");
 
     let read = |offset: u64| {
-        CompressedFileSource::read_by_blocks(
+        CompressedFileSource::read_by_parcels(
             offset,
             100,
             &cache,
@@ -327,7 +327,7 @@ fn a_permitted_wait_never_reaches_the_block_pool() {
     };
     // One live view per slot, and both blocks are retained as well.
     let held = vec![read(0).unwrap(), read(4096).unwrap()];
-    assert_eq!(cache.retention.lock().unwrap().blocks.len(), 2);
+    assert_eq!(cache.retention.lock().unwrap().units.len(), 2);
 
     let (tx, rx) = std::sync::mpsc::channel();
     let (codec, blocks, file, chunks) = (
@@ -337,7 +337,8 @@ fn a_permitted_wait_never_reaches_the_block_pool() {
         Arc::clone(&source.budget.pool),
     );
     std::thread::spawn(move || {
-        let got = CompressedFileSource::read_by_blocks(8192, 100, &blocks, &*codec, &file, &chunks);
+        let got =
+            CompressedFileSource::read_by_parcels(8192, 100, &blocks, &*codec, &file, &chunks);
         let _ = tx.send(got.map(|bytes| bytes.to_vec()));
     });
     let third = rx
@@ -349,7 +350,7 @@ fn a_permitted_wait_never_reaches_the_block_pool() {
 }
 
 /// Two read units, one permission, and it reaches one of them: the chunk
-/// pool takes what the loop granted and the block pool stays at
+/// pool takes what the loop granted and the parcel pool stays at
 /// `NeverWait`, its holder being the retention list rather than the loop.
 #[tokio::test]
 async fn a_compressed_source_states_the_policy_to_its_chunk_pool_only() {
@@ -357,7 +358,7 @@ async fn a_compressed_source_states_the_policy_to_its_chunk_pool_only() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     let policies = |source: &CompressedFileSource| {
-        (source.budget.pool.policy(), source.budget.blocks.as_ref().unwrap().pool.policy())
+        (source.budget.pool.policy(), source.budget.parcels.as_ref().unwrap().pool.policy())
     };
     assert_eq!(policies(&source), (WaitPolicy::NeverWait, WaitPolicy::NeverWait));
     source.hint_wait_policy(WaitPolicy::MayWait);
@@ -365,7 +366,7 @@ async fn a_compressed_source_states_the_policy_to_its_chunk_pool_only() {
     source.hint_wait_policy(WaitPolicy::NeverWait);
     assert_eq!(policies(&source), (WaitPolicy::NeverWait, WaitPolicy::NeverWait));
 
-    // And the block path still reads correctly while a wait is permitted.
+    // And the parcel path still reads correctly while a wait is permitted.
     source.hint_wait_policy(WaitPolicy::MayWait);
     source.hint_read_size(1024);
     let got = source.read_range(0, 4096).await.unwrap();
@@ -376,18 +377,18 @@ async fn a_compressed_source_states_the_policy_to_its_chunk_pool_only() {
 /// piecewise arm, and the bytes are the same either way — the budget
 /// changes the path, never the answer.
 #[tokio::test]
-async fn a_budget_below_the_block_unit_reads_in_pieces_and_still_reads_the_same_bytes() {
+async fn a_budget_below_the_parcel_slot_reads_in_pieces_and_still_reads_the_same_bytes() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    assert!(source.budget.block_path().is_some(), "4 KiB blocks fit the default budget");
+    assert!(source.budget.parcel_path().is_some(), "4 KiB blocks fit the default budget");
 
     // Under a budget of one chunk buffer there is nothing left for a
     // block, so the source falls back — and says so through its own
     // partitioning advice as well.
     source.hint_read_size(1 << 20);
     source.hint_parallelism(Parallelism::workers(4, 1 << 20));
-    assert!(source.budget.block_path().is_none());
+    assert!(source.budget.parcel_path().is_none());
     assert_eq!(source.partitions(0..payload.len() as u64).max_partitions(), Some(1));
 
     let got = source.read_range(4000, 5000).await.unwrap();
@@ -398,7 +399,7 @@ async fn a_budget_below_the_block_unit_reads_in_pieces_and_still_reads_the_same_
     assert_eq!(&back[..], &payload[4100..4200]);
 
     source.hint_parallelism(Parallelism::default());
-    assert!(source.budget.block_path().is_some(), "the default budget takes it back");
+    assert!(source.budget.parcel_path().is_some(), "the default budget takes it back");
     let again = source.read_range(4000, 5000).await.unwrap();
     assert_eq!(&again[..], &payload[4000..9000]);
 }
@@ -414,7 +415,7 @@ async fn a_forward_piecewise_scan_continues_the_decode_it_has() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(source.budget.block_path().is_none());
+    assert!(source.budget.parcel_path().is_none());
 
     // Four reads inside the first 4 KiB block: the handle advances with
     // them and never leaves the block.
@@ -447,7 +448,7 @@ async fn xz_source_reads_a_single_block_non_seekable_file() {
     let table = seek_table_of(&source);
     assert_eq!(table.block_count(), 1);
     assert!(!table.is_seekable());
-    assert!(source.budget.block_path().is_some(), "the one block fits the default budget");
+    assert!(source.budget.parcel_path().is_some(), "the one block fits the default budget");
 
     let forward = source.read_range(10_000, 5000).await.unwrap();
     assert_eq!(&forward[..], &payload[10_000..15_000]);
@@ -462,8 +463,8 @@ async fn xz_source_reads_a_single_block_non_seekable_file() {
 /// source recommends its chunk a worker; a source stating nothing keeps the
 /// trait's silence.
 ///
-/// **A shape rather than a scalar**, because the block pool's retention
-/// list is not per worker: `block_decode_bytes` is that same shape
+/// **A shape rather than a scalar**, because the parcel pool's retention
+/// list is not per worker: `parcel_decode_bytes` is that same shape
 /// evaluated at one reader — the gate's own number — and is strictly above
 /// the per-worker term, while past [`POOL_DEPTH`] readers every further
 /// reader adds a unit of list as well as its own term.
@@ -477,9 +478,9 @@ fn a_compressed_source_recommends_what_its_workers_hold() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let memory = source.default_worker_memory().expect("a block path to price");
-    let unit = source.budget.blocks.as_ref().expect("a block cache").unit as u64;
-    assert_eq!(source.block_decode_bytes(), Some(memory.at(1)));
+    let memory = source.default_worker_memory().expect("a parcel path to price");
+    let unit = source.budget.parcels.as_ref().expect("a parcel cache").unit as u64;
+    assert_eq!(source.parcel_decode_bytes(), Some(memory.at(1)));
     assert_eq!(
         memory.at(1),
         memory.bytes_per_worker() + (POOL_DEPTH as u64 - 1) * unit,
@@ -508,7 +509,7 @@ fn the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let memory = source.default_worker_memory().expect("a block path to price");
+    let memory = source.default_worker_memory().expect("a parcel path to price");
 
     // Four readers' worth of allowance, as `Parallelism::fit` would spend
     // it, then the scan's own announcement and its charge.
@@ -530,7 +531,7 @@ fn the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge() {
     );
 }
 
-/// A block-decoding `.xz` advises its block boundaries, so a partition is
+/// A parcel-path `.xz` advises its block boundaries, so a partition is
 /// a whole number of blocks and no cut falls inside one.
 /// The boundaries are ascending and strictly inside the range: the block
 /// containing `range.start` begins at or before it, and is not a split.
@@ -557,13 +558,13 @@ async fn an_xz_source_advises_its_block_boundaries() {
     let one = source.partitions(from..from + 10);
     assert_eq!(one.max_partitions(), Some(1));
 
-    // A partition costs what one concurrent reader holds: one block slot
+    // A partition costs what one concurrent reader holds: one parcel slot
     // — the one being decoded, which is the one it then retains — the
     // chunk buffer a straddling read is assembled into, and the decoder's
     // own retention. The chunk term is the one a scan settles at, no read
     // loop having announced one here
     // ([`DecodeBudget::charged_chunk_bytes`]).
-    let unit = source.budget.blocks.as_ref().unwrap().unit as u64;
+    let unit = source.budget.parcels.as_ref().unwrap().unit as u64;
     assert_eq!(
         whole.partition_bytes(),
         unit + crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64 + source.budget.decode_bytes
@@ -574,10 +575,10 @@ async fn an_xz_source_advises_its_block_boundaries() {
     // term plus the `(POOL_DEPTH - 1)` units of retention list nobody else
     // is there to take ([`WorkerMemory`]).
     assert_eq!(
-        source.block_decode_bytes(),
+        source.parcel_decode_bytes(),
         Some(whole.partition_bytes() + (POOL_DEPTH as u64 - 1) * unit)
     );
-    assert_eq!(source.block_decode_bytes(), Some(whole.worker_memory().at(1)));
+    assert_eq!(source.parcel_decode_bytes(), Some(whole.worker_memory().at(1)));
 
     // And what a retained batch pins is that same block, which the line
     // above has already charged for — so a caller must not add its span
@@ -604,7 +605,7 @@ async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
         for budget in [None, Some(1)] {
             let source = CompressedFileSource::open(compressed.path()).unwrap();
             source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
-            assert_eq!(source.budget.block_path().is_none(), budget.is_some(), "{budget:?}");
+            assert_eq!(source.budget.parcel_path().is_none(), budget.is_some(), "{budget:?}");
             let read = source.blocking_read().expect("a local compressed file gives one");
             let answered =
                 std::thread::spawn(move || ranges.map(|(at, len)| read.read_range(at, len)))

@@ -128,13 +128,19 @@ fn seekable_xz_parses_to_the_same_index_as_plain() {
     assert_eq!(plain_json["compression"], serde_json::Value::Null, "a plain file has no container");
     let shape = xz_json["compression"].clone();
     assert_eq!(shape["container"], "xz");
-    assert!(shape["blocks"].as_u64().unwrap() > 1, "--block-size=512 splits this fixture: {shape}");
+    assert!(
+        shape["parcels"].as_u64().unwrap() > 1,
+        "--block-size=512 splits this fixture: {shape}"
+    );
     assert_eq!(shape["streams"], 1);
     assert!(shape["max_block_uncompressed"].as_u64().unwrap() > 0, "{shape}");
 
     assert_eq!(plain_json["compression_index"], serde_json::Value::Null, "a plain file has none");
     let table = &xz_json["compression_index"]["Xz"];
-    assert_eq!(table["blocks"].as_array().unwrap().len() as u64, shape["blocks"].as_u64().unwrap());
+    assert_eq!(
+        table["blocks"].as_array().unwrap().len() as u64,
+        shape["parcels"].as_u64().unwrap()
+    );
     assert_eq!(
         table["streams"].as_array().unwrap().len() as u64,
         shape["streams"].as_u64().unwrap()
@@ -240,7 +246,7 @@ fn non_seekable_xz_parses_to_the_same_index_plus_a_warning() {
     // The container's shape, its index and the recorded identity differ
     // too, and describe the file rather than the index — a single-block file
     // reports exactly that.
-    assert_eq!(xz_json["compression"]["blocks"], 1);
+    assert_eq!(xz_json["compression"]["parcels"], 1);
     for key in ["compression", "compression_index", "identity"] {
         plain_json.as_object_mut().unwrap().remove(key);
         xz_json.as_object_mut().unwrap().remove(key);

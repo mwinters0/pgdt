@@ -248,7 +248,7 @@ async fn the_source_declines_every_advisory_answer_it_has_no_reading_for() {
         "no block structure to cut at"
     );
     assert!(source.default_worker_memory().is_none(), "no per-worker recommendation");
-    assert!(source.block_decode_bytes().is_none(), "there is no block path to price");
+    assert!(source.parcel_decode_bytes().is_none(), "there is no parcel path to price");
     assert_eq!(source.partitions(0..size).max_partitions(), Some(1), "one partition");
     assert!(source.compression_index().is_none());
 }
@@ -1076,7 +1076,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_fetches_it_once() {
     );
     assert_eq!(fetches(mark), 1, "the next block is one more fetch");
 
-    // And this is the piecewise arm rather than the block cache: going back
+    // And this is the piecewise arm rather than the parcel cache: going back
     // fetches block 0 again, where a retained *block* would answer for free.
     let mark = oracle.requests().len();
     assert_eq!(&source.read_range(0, step).await.unwrap()[..], &plain[..step]);

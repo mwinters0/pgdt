@@ -123,7 +123,7 @@ pub use check::Check;
 pub use error::{Error, Result};
 pub use forward::{Forward, ForwardStep};
 pub use framing::Framing;
-pub use index::{Checkpoint, End, Index, Size, Start, Stop, UnitTask};
+pub use index::{Checkpoint, End, Index, ParcelStart, Size, Start, UnitTask};
 pub use member::GZIP_MAGIC;
 pub use parallel::{ChunkDone, ChunkTask, Parallel, ParallelStep, TaskId};
 pub use speculate::SPECULATION_LIMIT;

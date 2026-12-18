@@ -87,16 +87,16 @@ commits the same way, as the account their pairs must sum to.
 
 ## P55 progress
 
-A checkpoint's spacing set apart from the block a reader holds decoded
+A checkpoint's spacing set apart from the parcel a reader holds decoded
 ([`../design/roadmap-P55-blocks-in-units.md`](../design/roadmap-P55-blocks-in-units.md)). It opens with no sitting,
 55.4 is the first to rework the path every compressed read takes, and 55.7 waits on the maintainer.
 
-- [x] **55.1** The index holds a unit's blocks: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying blocks and units. A unit still decoded whole, each block's check compared inside it ([notes](roadmap-P55.1-unit-blocks-notes.md))
-- [ ] **55.1.1** Every block its own start: a checkpoint its window and no check, each block's offsets and CRC-32 in one list, a unit's first included, so a withdrawal drops a checkpoint alone; its persisted form
-- [ ] **55.2** zstd's two lengths: a block's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed
-- [ ] **55.3** A unit's decode stops at a block's end and goes on, in each leaf crate, held there against the unit decoded whole
-- [ ] **55.4** The local arm reads by block: the block cache keyed by block, the slot the largest block, a reader's kept decoder, the charge by block; the tests of rows, a damaged block, a read inside a unit, a read behind, two readers in one unit, and a file's charge the same at any share
-- [ ] **55.5** The fetched arm reads by block, a block's compressed extent fetched and charged
+- [x] **55.1** The index holds a unit's parcels: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying parcels and units. A unit still decoded whole, each parcel's check compared inside it ([notes](roadmap-P55.1-unit-blocks-notes.md))
+- [ ] **55.1.1** Every parcel its own start: a checkpoint its window and no check, each parcel's offsets and CRC-32 in one list, a unit's first included, so a withdrawal drops a checkpoint alone; its persisted form
+- [ ] **55.2** zstd's two lengths: a parcel's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed
+- [ ] **55.3** A unit's decode stops at a parcel's end and goes on, in each leaf crate, held there against the unit decoded whole
+- [ ] **55.4** The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a unit, a read behind, two readers in one unit, and a file's charge the same at any share
+- [ ] **55.5** The fetched arm reads by parcel, a parcel's compressed extent fetched and charged
 - [ ] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent
 - [ ] **55.7** The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual
 - [ ] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's
@@ -130,3 +130,14 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **M403's rename stopped where "block" means a unit, and at the apparatus.** The call: the parcel cache and what
+  `M403`'s row names were renamed, the cache's entry, the piecewise arm's live decode and the fetched arm's held window
+  took unit names (`DecodedUnit`, `LiveUnit`, `HeldUnit`), true while a slot holds a unit's parcels together, and two
+  things kept "block": the codec layer's older use of it for a unit (`max_block_uncompressed`, a field `info --json`
+  prints, `block_ranges`, the plan note's `block_count`, `Codec`'s and the `.xz`-era prose in `pgdt-io`), and the
+  measurement apparatus's "block path" and "block pool" (reading labels, `reserve`'s cells and `measurements.md`'s
+  figure prose), whose labels key readings already stored. Why: neither is a block as P55 meant it, the first is a
+  second rename of a field a person meets, and the second orphans stored readings from their figures unless each is
+  re-taken. Reconsidering: a pass renaming the codec layer's "block" to "unit", `max_block_uncompressed` included, and
+  the apparatus's labels renamed at each figure's next sitting.

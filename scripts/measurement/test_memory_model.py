@@ -413,16 +413,16 @@ class CompressedAccount(unittest.TestCase):
     # -- the path step -----------------------------------------------------
 
     def test_the_step_is_one_byte_either_side_of_what_a_reader_costs(self):
-        # `block_path_afforded` is the comparison, so the pair straddles it and
+        # `parcel_path_afforded` is the comparison, so the pair straddles it and
         # differs in nothing else. A wider gap would be a budget change with a
         # path change inside it — and a pair straddling `reader_bytes` instead
         # would run the streaming decoder on *both* legs, one reader's share of
-        # the pool's retention list being inside `BlockCache::affordable`.
+        # the pool's retention list being inside `ParcelCache::affordable`.
         afforded, declined = shapes.RESERVE_STEP_BUDGETS
         self.assertEqual(afforded, memory_model.charge_bytes(shapes.RESERVE_MECHANISM_UNIT, 1))
         self.assertEqual(declined, afforded - 1)
-        self.assertTrue(memory_model.block_path_afforded(shapes.RESERVE_MECHANISM_UNIT, afforded))
-        self.assertFalse(memory_model.block_path_afforded(shapes.RESERVE_MECHANISM_UNIT, declined))
+        self.assertTrue(memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, afforded))
+        self.assertFalse(memory_model.parcel_path_afforded(shapes.RESERVE_MECHANISM_UNIT, declined))
         self.assertGreater(afforded, memory_model.reader_bytes(shapes.RESERVE_MECHANISM_UNIT))
         for spec in reserve._reserve_step_specs():
             with self.subTest(leg=spec.label):
@@ -480,7 +480,7 @@ class CompressedAccount(unittest.TestCase):
     # -- the block-path line, mirrored -------------------------------------
 
     def test_the_path_line_is_the_charge_at_one_reader_not_the_reader_term(self):
-        # `BlockCache::affordable` compares the budget against what one reader
+        # `ParcelCache::affordable` compares the budget against what one reader
         # *costs the rule* — the per-reader term plus that one reader's share of
         # the pool's retention list. `reader_bytes` alone is a different line,
         # and at both registered block sizes the two are far apart, so a mirror
@@ -490,11 +490,11 @@ class CompressedAccount(unittest.TestCase):
             with self.subTest(unit=unit):
                 line = memory_model.charge_bytes(unit, 1)
                 self.assertEqual(line, memory_model.reader_bytes(unit) + 3 * unit)
-                self.assertTrue(memory_model.block_path_afforded(unit, line))
-                self.assertFalse(memory_model.block_path_afforded(unit, line - 1))
+                self.assertTrue(memory_model.parcel_path_afforded(unit, line))
+                self.assertFalse(memory_model.parcel_path_afforded(unit, line - 1))
                 # The number the old mirror compared against is now well inside
                 # the declined side.
-                self.assertFalse(memory_model.block_path_afforded(unit, memory_model.reader_bytes(unit)))
+                self.assertFalse(memory_model.parcel_path_afforded(unit, memory_model.reader_bytes(unit)))
 
     def test_the_path_line_is_the_comparison_the_library_makes(self):
         # Mirrored by hand on `QUERY_SUBSTREAM_CAP`'s argument, so the source is
@@ -522,7 +522,7 @@ class CompressedAccount(unittest.TestCase):
         # Five: the instrument account's line drops a declined leg
         # by the same question, because a leg holding no block pool has no
         # retention list for `_depooled` to subtract.
-        self.assertEqual(source.count("block_path_afforded("), 5)
+        self.assertEqual(source.count("parcel_path_afforded("), 5)
 
     def test_the_smallest_allocation_splits_the_two_inputs_across_the_line(self):
         # The CLI grants
@@ -534,7 +534,7 @@ class CompressedAccount(unittest.TestCase):
         self.assertEqual(token, "512m")
         granted = limit - memory_model.LIBRARY_MEMORY_RESERVE
         paths = {
-            label: memory_model.block_path_afforded(unit, granted)
+            label: memory_model.parcel_path_afforded(unit, granted)
             for _name, label, unit in shapes.RESERVE_FLAGLESS_INPUTS
         }
         self.assertEqual(paths, {"24 MiB blocks": True, "128 MiB blocks": False})
@@ -755,7 +755,7 @@ class CompressedAccount(unittest.TestCase):
         src = test_support.read_path_source()
         self.assertIn(
             "fn default_worker_memory(&self) -> Option<WorkerMemory> {\n"
-            "        self.budget.block_worker_memory()",
+            "        self.budget.parcel_worker_memory()",
             src,
         )
         self.assertIn(
