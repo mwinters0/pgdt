@@ -5,9 +5,9 @@ moved.
 
 ## What is there to build on
 
-- **`zstd-resident` reads `control_zst`'s parcel path again within 5%** (`shapes.ZRSS_SHARE`,
+- **`zstd-resident` reads `control_zst`'s parcel path again within 2%** (`shapes.ZRSS_SHARE`,
   `ZRSS_BINDING_SHARE`), at the default share's counts. The builder and the strict parse both state
-  `--checkpoint-budget 5%`. The sitting refuses the figure where a placing parse of that file within that share leaves
+  `--checkpoint-budget 2%`. The sitting refuses the figure where a placing parse of that file within that share leaves
   nothing out (`binding_problem`, through `cache_written.placement`, recorded once a sitting), and where any binding cell
   is billed other than the default cell at its count, byte for byte (`share_problems`).
 - **The `long` frame's parcel path is held to parcels** (`FrameTerms.parcel` beside `.pallet`): its cells run under
@@ -17,15 +17,15 @@ moved.
   "parcel path" and its prose "pallet"; `cache-written` records `pallets` and `parcels` where it recorded `units`, and
   its table gains a Parcels column. So neither figure's stored sitting renders any more, and both are re-taken whole.
 - **`cache-written` reads two more shares**, 8% and 2% (`shapes.REPEAT_SHARES`).
-- **What a run bills is a trial reading** (`runs/p55.6-probe/out.txt`, the shipped build at `27daa3ec`): `control_zst` at
-  5% keeps 75 pallets of its 129 parcels and is billed what the default share is billed at 1, 4 and 24 readers; the `long`
-  frame's 7 pallets hold 395 parcels, nothing left out at the default share, and its bills solve to a 24 MiB parcel.
-  `test_zstd_resident.STATED_BILLS` holds the mirror to them.
+- **What a run bills is a trial reading**, of the shipped build at `27daa3ec`, whose crates `HEAD` has not moved:
+  `control_zst` at 2% keeps 30 pallets of its 129 parcels, 21 of four and 9 of five, and is billed what the default share
+  is billed at 1, 4 and 24 readers, byte for byte (`runs/p55.6-probe-2pct/`, each leg's `info --json --detail` beside
+  it); the `long` frame's 7 pallets hold 395 parcels, nothing left out at the default share, and its bills solve to a
+  24 MiB parcel (`runs/p55.6-probe/out.txt`). `test_zstd_resident.STATED_BILLS` holds the mirror to them.
+- **`binding_problem` refuses a share that leaves nothing out, not one whose pallets hold no middle parcel**: the
+  placement records counts, not each pallet's width, so the middle is the probe's reading alone.
 
 ## The readings that remain
-
-**First, the binding leg moves to 2%** ([`history/2026-12-18.md`](history/2026-12-18.md), "55.6's legs reviewed"):
-`ZRSS_BINDING_SHARE`, the probe re-run at that share, and `STATED_BILLS` from it.
 
 Three sittings, each from the commit carrying this instrument, none from a tree with it uncommitted
 ([`../design/measurements.md`](../design/measurements.md), "A figure may be published outside the sweep"):

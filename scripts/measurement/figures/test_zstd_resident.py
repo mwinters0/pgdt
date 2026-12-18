@@ -46,8 +46,9 @@ class ZstdResident(unittest.TestCase):
     #: replay's `resolved the arrangement`, over `COLD_INPUT` as its generator
     #: writes it. The zstd files' parcel cells, the binding share's (`share`)
     #: among them, are `runs/p55.6-probe/out.txt`'s, built at `27daa3ec` over
-    #: the generated inputs: every bill at 5% the default's, and the `long`
-    #: frame's parcel 24 MiB exactly.
+    #: the generated inputs, the `long` frame's parcel 24 MiB exactly, and the
+    #: binding share's `runs/p55.6-probe-2pct/out.txt`'s, of the same build:
+    #: every bill at 2% the default's.
     STATED_BILLS: dict[tuple[str, str, int], int] = {
         ("control_zst", "pass", 1): 20_780_530,
         ("control_zst", "parcel", 1): 112_069_369,

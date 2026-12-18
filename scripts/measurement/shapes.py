@@ -272,9 +272,11 @@ ZRSS_LONG = "parse-zrss-long-"
 #: The checkpoint budget `ZRSS_SHARE`'s cache is placed within: one a default
 #: zstd frame's windows are well past (`cache-written`), so its pallets run
 #: past a parcel, which `zstd_resident.binding_problem` holds the sitting's
-#: own placement to. Any share that binds tests that a charge does not turn on
-#: the share, so none need bind at the default's.
-ZRSS_BINDING_SHARE = "5%"
+#: own placement to. Low enough that a pallet runs past two, so a reader starts
+#: in its middle: nothing checks that, `runs/p55.6-probe-2pct/` having read it.
+#: Any share that binds tests that a charge does not turn on the share, so none
+#: need bind at the default's.
+ZRSS_BINDING_SHARE = "2%"
 
 #: The `long-line-resident` figure's command family, `<family><pass>-<jobs>`:
 #: one pass over a cluster of long lines under the peak-resident wrapper, at a
