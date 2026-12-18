@@ -408,7 +408,9 @@ decoder holding less. Where the first pass's budget left a checkpoint out
 (`--checkpoint-budget`, below), the line says how many parcels the pallets hold,
 `128 pallet(s) of 160 parcel(s)`: a parcel is the run from one place the spacing
 owes to the next, and each place left out still ends one, whose own check a
-read compares as it passes it.
+read compares as it passes it. A local file's reader then holds a parcel at a
+time, about 24 MiB however wide its pallet, so it is the largest parcel the read
+buffers clear four times over; a file read over HTTP still holds a pallet.
 
 ### zstd and lz4 files
 

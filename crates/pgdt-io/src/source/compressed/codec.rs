@@ -120,11 +120,12 @@ impl Positioned for DumpFile {
 
 /// One compressed file's pallets, as both arms read them: an `.xz` file's
 /// blocks or the spans between a gzip file's checkpoints, numbered in file
-/// order.
+/// order, and the parcels they hold ([`Parcels`]).
 ///
 /// **What the arms need and nothing else** — each pallet's plaintext and
-/// compressed ranges, the largest pallet, what a decoder holds, a pallet decoded
-/// whole out of a positioned source, and a forward-only handle over one — so
+/// compressed ranges, the largest pallet, its parcels, what a decoder holds, a
+/// pallet decoded whole out of a positioned source, and a forward-only handle
+/// over one — so
 /// the local arm and the fetched arm are each written once, and a codec is an
 /// implementation of this rather than a third and fourth source
 /// (`docs/design/decisions.md`, "D15").
@@ -154,6 +155,9 @@ pub(crate) trait Codec: Send + Sync {
     /// The largest pallet's plaintext length: what a reader must hold to decode
     /// any pallet whole, zero for a file with none.
     fn largest_pallet(&self) -> u64;
+    /// The file's parcels: what the local arm decodes into a slot, a pallet's
+    /// one at a time (`docs/design/decisions.md`, "D322").
+    fn parcels(&self) -> &Parcels;
     /// The largest pallet's compressed extent: the widest window a fetch of one
     /// makes.
     fn widest_compressed(&self) -> u64;
@@ -178,6 +182,16 @@ pub(crate) trait PalletRead: Send {
     fn position(&self) -> u64;
     /// Whether the pallet has been read to its end.
     fn is_finished(&self) -> bool;
+    /// Which of the pallet's parcels the decode is in, counted from its
+    /// first, a parcel being left once it is checked; once finished, how many
+    /// it holds.
+    fn parcel(&self) -> usize;
+    /// Decode parcel `nth` of the pallet into `out`, exactly its plaintext
+    /// long, the parcels between here and it decoded, checked and discarded,
+    /// returning once parcel `nth` is checked: what the local arm's slot is
+    /// filled by (`docs/design/decisions.md`, "D321", "D322"). A decode
+    /// already past that parcel is the short read.
+    fn read_parcel(&mut self, source: &dyn Positioned, nth: usize, out: &mut [u8]) -> Result<()>;
     /// Decode forward to plaintext offset `to`, discarding what lies before it.
     fn advance_to(&mut self, source: &dyn Positioned, to: u64) -> Result<()>;
     /// What the decoder produced into `out`, as soon as it produced any, zero
@@ -186,6 +200,134 @@ pub(crate) trait PalletRead: Send {
     /// Leave the pallet, comparing its check — decoding its remainder where it
     /// carries one.
     fn complete(self: Box<Self>, source: &dyn Positioned) -> Result<()>;
+}
+
+/// What a codec's own forward decode answers that [`read_parcel`] is
+/// written over: one decoder call, and where the decode stands.
+pub(super) trait Steps {
+    /// Which of the pallet's parcels the decode is in ([`PalletRead::parcel`]).
+    fn parcel(&self) -> usize;
+    /// Whether the pallet is decoded to its end and checked.
+    fn finished(&self) -> bool;
+    /// One decoder call into `out`, answering the plaintext it produced —
+    /// none where it read framing or checked a parcel, and none past the end
+    /// of the parcel it is in, which an empty `out` may reach.
+    fn step(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize>;
+}
+
+/// How many plaintext bytes a parcel read throws away per decoder call while
+/// passing the parcels before the one it wants: on the stack, as the
+/// adapters' skip is.
+const PASSING_CHUNK: usize = 4096;
+
+/// [`PalletRead::read_parcel`] for a decode that stops at each parcel's end
+/// (`docs/design/decisions.md`, "D321"): decoder calls until the decode is in
+/// parcel `nth`, then into `out` until that parcel is checked and left, which
+/// must have filled it.
+pub(super) fn read_parcel(
+    read: &mut impl Steps,
+    source: &dyn Positioned,
+    nth: usize,
+    out: &mut [u8],
+) -> Result<()> {
+    let mut passing = [0u8; PASSING_CHUNK];
+    while read.parcel() < nth {
+        if read.finished() {
+            return Err(short_read());
+        }
+        read.step(source, &mut passing)?;
+    }
+    if read.parcel() != nth || read.finished() {
+        return Err(short_read());
+    }
+    let mut filled = 0usize;
+    while read.parcel() == nth && !read.finished() {
+        filled += read.step(source, &mut out[filled..])?;
+    }
+    if filled != out.len() {
+        return Err(short_read());
+    }
+    Ok(())
+}
+
+/// A file's parcels, numbered in file order across its pallets: each one's
+/// plaintext, the pallet holding it, and the largest — read off a complete
+/// index once, as the codec is built, an `.xz` file's blocks each a pallet of
+/// one parcel.
+///
+/// **A table beside the index rather than a walk of it per read**: a parcel's
+/// pallet is found by its number, which a plaintext offset cannot give where
+/// a parcel or a pallet is empty (`docs/design/decisions.md`, "D321"). It
+/// grows with the file, billed by no charge, as the index it is read off is
+/// (`KD26`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Parcels {
+    /// Each parcel's plaintext start, in file order, then the last one's end.
+    bounds: Vec<u64>,
+    /// Each pallet's first parcel, then how many parcels there are.
+    firsts: Vec<usize>,
+    largest: u64,
+}
+
+impl Parcels {
+    /// The parcels of `pallets`, each its plaintext range and its parcels'
+    /// plaintext starts, its own first among them.
+    pub(super) fn of<S>(pallets: impl Iterator<Item = (Range<u64>, S)>) -> Self
+    where
+        S: IntoIterator<Item = u64>,
+    {
+        let (mut bounds, mut firsts, mut end) = (Vec::new(), vec![0], 0);
+        for (pallet, starts) in pallets {
+            bounds.extend(starts);
+            firsts.push(bounds.len());
+            end = pallet.end;
+        }
+        bounds.push(end);
+        let largest = bounds.windows(2).map(|w| w[1].saturating_sub(w[0])).max().unwrap_or(0);
+        Self { bounds, firsts, largest }
+    }
+
+    /// How many parcels the file holds.
+    pub(super) fn count(&self) -> usize {
+        self.bounds.len() - 1
+    }
+
+    /// The largest parcel's plaintext length: the slot the local arm decodes
+    /// into, zero for a file with none.
+    pub(super) fn largest(&self) -> u64 {
+        self.largest
+    }
+
+    /// Parcel `parcel`'s plaintext range, `None` past the last.
+    pub(super) fn plaintext(&self, parcel: usize) -> Option<Range<u64>> {
+        Some(*self.bounds.get(parcel)?..*self.bounds.get(parcel + 1)?)
+    }
+
+    /// The parcels whose plaintext overlaps `range`, from the last beginning
+    /// at or before its start — so an empty parcel is never where a read
+    /// begins — to the last beginning before its end.
+    pub(super) fn within(&self, range: Range<u64>) -> Range<usize> {
+        let count = self.count();
+        let end = self.bounds[count];
+        if range.is_empty() || range.start >= end {
+            return count..count;
+        }
+        let starts = &self.bounds[..count];
+        let first = starts.partition_point(|s| *s <= range.start).saturating_sub(1);
+        let last = starts.partition_point(|s| *s < range.end);
+        first..last.max(first)
+    }
+
+    /// The pallet parcel `parcel` lies in, and which of its parcels it is.
+    pub(super) fn place(&self, parcel: usize) -> (usize, usize) {
+        let pallet = self.firsts.partition_point(|first| *first <= parcel) - 1;
+        (pallet, parcel - self.firsts[pallet])
+    }
+
+    /// How many parcels pallet `pallet` holds.
+    pub(super) fn in_pallet(&self, pallet: usize) -> usize {
+        self.firsts.get(pallet + 1).map_or(0, |next| next - self.firsts[pallet])
+    }
 }
 
 /// The error a read past the end of the plaintext is — of the kind a short
@@ -197,3 +339,6 @@ pub(crate) fn short_read() -> Error {
         "compressed stream ended before the requested range",
     ))
 }
+
+#[cfg(test)]
+mod tests;

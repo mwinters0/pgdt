@@ -294,8 +294,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// **Advisory, and it defaults to doing nothing.** What a source makes of
     /// the numbers is its own business — [`LocalFileSource`](crate::LocalFileSource) sizes its one
     /// free list, [`CompressedFileSource`](crate::CompressedFileSource) divides the budget between
-    /// its two read units and decides from it whether it can afford to decode
-    /// a whole pallet at all. A [`Parallelism`] that states no byte count leaves a source on
+    /// its two pools and decides from it whether it can afford to decode
+    /// a whole parcel at all. A [`Parallelism`] that states no byte count leaves a source on
     /// [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET).
     fn hint_parallelism(&self, _parallelism: Parallelism) {}
     /// **The floor of the run about to read**, announced once before its

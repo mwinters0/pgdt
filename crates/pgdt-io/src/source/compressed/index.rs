@@ -114,6 +114,19 @@ impl CompressionIndex {
         }
     }
 
+    /// The largest parcel's plaintext length, which is what a local reader
+    /// decodes into a slot, a pallet's parcels one at a time
+    /// (`docs/design/decisions.md`, "D322"): an `.xz` file's largest block,
+    /// each a pallet of one parcel; zero for a file with none.
+    pub fn largest_parcel(&self) -> u64 {
+        match self {
+            Self::Xz(table) => table.max_block_uncompressed(),
+            Self::Gzip(index) => index.largest_parcel(),
+            Self::Lz4(index) => index.largest_parcel(),
+            Self::Zstd(index) => index.largest_parcel(),
+        }
+    }
+
     /// The file's whole plaintext length — as far as the last checkpoint for
     /// a gzip, lz4 or zstd index that stops short of the file's end.
     pub fn uncompressed_size(&self) -> u64 {

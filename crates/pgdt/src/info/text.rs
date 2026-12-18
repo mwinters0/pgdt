@@ -97,7 +97,9 @@ pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
 /// what `--memory`'s read-buffer budget has to clear for a query to read this
 /// file a pallet at a time — **four times over**, one reader's pallet beside the further
 /// pallets the pool keeps however few readers run, plus a read buffer and the
-/// decompressor's own working memory (`docs/design/decisions.md`, "D15").
+/// decompressor's own working memory (`docs/design/decisions.md`, "D15"); a
+/// local file's reader holds its largest parcel in a pallet's place, where a
+/// pallet holds several ("D322").
 ///
 /// **In the container's own words**: a gzip, lz4 or zstd file's pallets are
 /// the spans between its checkpoints, and its streams its members or frames;

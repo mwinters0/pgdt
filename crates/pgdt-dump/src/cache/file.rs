@@ -147,9 +147,11 @@ impl StreamIndex {
 ///
 /// Four numbers, each answering a question the user is otherwise sent to
 /// `xz --list` for. `largest_pallet` is what a
-/// memory budget is compared against four times over, one reader's pallet
-/// beside the further pallets the pool keeps, plus the chunk buffer and the
-/// decoder's own working memory — so of any but small pallets it is most of the
+/// memory budget is compared against four times over where its pallets are one
+/// parcel each, one reader's beside the further ones the pool keeps, plus the
+/// chunk buffer and the decoder's own working memory — a local file's reader
+/// holding its largest parcel where a pallet holds several
+/// (`pgdt_io::CompressionIndex::largest_parcel`) — so of any but small pallets it is most of the
 /// read-buffer budget `--memory` has to leave when a query says the parcel path was declined, and
 /// that query's own note states the whole of it
 /// (`pgdt_query::PlanNoteKind::CompressedParcelPathDeclined`); `pallets` is how much

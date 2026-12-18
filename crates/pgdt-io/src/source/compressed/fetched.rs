@@ -19,7 +19,7 @@ use crate::partition::Partitioning;
 use crate::source::pool::PooledBuffer;
 use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
 
-use super::parcels::{Claim, DecodeBudget, DecodedPallet, ParcelCache};
+use super::parcels::{Claim, DecodeBudget, DecodedParcel, ParcelCache};
 use super::{Codec, CompressionIndex, LivePallet, Positioned, codec_over, piece_of, short_read};
 
 /// A `ByteRangeSource` decoding a compressed dump the bytes of which have to
@@ -32,15 +32,16 @@ use super::{Codec, CompressionIndex, LivePallet, Positioned, codec_over, piece_o
 /// stated where each lives. There a decode reads a file as it goes; here
 /// nothing can `await` inside a decode, so this source fetches a pallet's whole
 /// compressed extent first — the codec states it before the fetch — wraps it
-/// in a `Window` and decodes out of that. The plaintext side is unchanged:
-/// the same `ParcelCache`, the same slot, the same zero-copy slice of a
-/// decoded pallet.
+/// in a `Window` and decodes out of that. The plaintext side is the
+/// local source's but for what a slot holds: the same `ParcelCache`, the same
+/// zero-copy slice, of a pallet decoded whole where the local source decodes a
+/// parcel (`docs/design/decisions.md`, "D322").
 ///
 /// **Two arms, and the budget picks between them.**
 ///
 /// - Where the stated budget holds a whole decoded pallet, a read is served
-///   exactly as the local source's is: decode the pallet into a pooled slot,
-///   retain it, slice the answer out of it.
+///   as the local source's is: decode the pallet into a pooled slot, retain
+///   it, slice the answer out of it.
 /// - Where it does not, the pallet is read **in pieces** through a live handle
 ///   — skipped forward to the first wanted byte, filling the caller's buffer
 ///   and comparing the pallet's check when we complete it — so what is held is
@@ -113,6 +114,7 @@ impl FetchedCompressedSource {
         // is the falsification of [`MEMORY_UNPOOLED_BOUND`] rather than an
         // instance of it (`docs/design/decisions.md`, "D15").
         let decode_bytes = codec.lending_footprint().saturating_add(codec.widest_compressed());
+        // Its slot a pallet, decoded whole.
         let budget =
             DecodeBudget::over(codec.largest_pallet(), decode_bytes, codec.lending_footprint());
         Self { source, codec, held: Mutex::new(None), decodes: DecodeCounter::default(), budget }
@@ -138,7 +140,7 @@ impl FetchedCompressedSource {
     /// claim's `Drop` brings its flight down empty, so a reader waiting on it
     /// claims again, and a decode already handed to `spawn_blocking` runs on
     /// to a result nobody retains.
-    async fn pallet(&self, index: usize, cache: &Arc<ParcelCache>) -> Result<Arc<DecodedPallet>> {
+    async fn pallet(&self, index: usize, cache: &Arc<ParcelCache>) -> Result<Arc<DecodedParcel>> {
         let decoding = loop {
             match cache.claim(index) {
                 Claim::Hit(pallet) => return Ok(pallet),
@@ -167,7 +169,7 @@ impl FetchedCompressedSource {
         })
         .await
         .map_err(Error::join)??;
-        Ok(decoding.land(DecodedPallet { slot, len }))
+        Ok(decoding.land(DecodedParcel { slot, len }))
     }
 
     /// The plaintext offset pallet `index` starts at.
@@ -177,7 +179,7 @@ impl FetchedCompressedSource {
 
     /// A read served by decoding whole pallets — the local source's loop over
     /// fetched windows, its own only because the fetch awaits; the slice and
-    /// the piece copy are [`DecodedPallet`]'s.
+    /// the piece copy are [`DecodedParcel`]'s.
     async fn read_by_parcels(
         &self,
         offset: u64,

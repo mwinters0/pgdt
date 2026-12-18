@@ -669,19 +669,19 @@ pub(crate) struct Recording {
     /// The thread each synchronous read ran on, in order.
     pub(crate) threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
     /// When set, the advice is restated as
-    /// [`pgdt_io::PartitionRead::Whole`] at this pallet — the only way to
-    /// put a `Whole` piece *wider* than a pallet in front of the leader.
-    pallet: Option<u64>,
+    /// [`pgdt_io::PartitionRead::Whole`] at this parcel — the only way to
+    /// put a `Whole` piece *wider* than a parcel in front of the leader.
+    parcel: Option<u64>,
     /// Whether it gives its synchronous read, as the local file does, or
     /// declines it, as a fetched source does.
     pub(crate) blocking: bool,
 }
 
 impl Recording {
-    /// `inner`, recorded, its advice restated at `pallet` where one is given.
-    pub(crate) fn new(inner: LocalFileSource, pallet: Option<u64>) -> Self {
+    /// `inner`, recorded, its advice restated at `parcel` where one is given.
+    pub(crate) fn new(inner: LocalFileSource, parcel: Option<u64>) -> Self {
         let (reads, threads) = (Arc::default(), Arc::default());
-        Self { inner, reads, threads, pallet, blocking: true }
+        Self { inner, reads, threads, parcel, blocking: true }
     }
 
     /// The same, declining the synchronous read: a piece reads it on the
@@ -755,8 +755,8 @@ impl pgdt_io::ByteRangeSource for Recording {
     }
     fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
         let advice = self.inner.partitions(range);
-        match self.pallet {
-            Some(pallet) => advice.reading(PartitionRead::Whole { pallet }),
+        match self.parcel {
+            Some(parcel) => advice.reading(PartitionRead::Whole { parcel }),
             None => advice,
         }
     }
@@ -770,8 +770,8 @@ impl pgdt_io::ByteRangeSource for Recording {
 /// every buffer such a worker takes a *pooled* one (`pgdt_io`'s
 /// `BufferPool::keeps` admits the announced length and nothing longer). It
 /// is **not** source-agnostic: the parcel path reads a piece whole,
-/// where the bound that binds is the source's own pallet
-/// ([`no_read_a_worker_makes_exceeds_the_stated_pallet`]) — evidence
+/// where the bound that binds is the source's own parcel
+/// ([`no_read_a_worker_makes_exceeds_the_stated_parcel`]) — evidence
 /// `parallel-peak-rss`. The assertion is on the reads the leader issued, not
 /// on the advice, read on a piece's own thread or, a source declining that,
 /// on the runtime.
@@ -820,29 +820,29 @@ async fn no_read_a_worker_makes_exceeds_the_chunk_size() {
 }
 
 /// **No read a worker makes on a `PartitionRead::Whole` source exceeds the
-/// pallet that source stated**, for a piece one pallet covers. A longer piece
+/// parcel that source stated**, for a piece one parcel covers. A longer piece
 /// is read on past its first read a chunk at a time, so what this asserts
-/// of the rest is `chunk_size`, not the pallet; the fixture here runs a
-/// chunk far below the pallet, which is the case it covers. It is
+/// of the rest is `chunk_size`, not the parcel; the fixture here runs a
+/// chunk far below the parcel, which is the case it covers. It is
 /// what bounds the body buffer on the parcel path, where a
-/// `Whole` read is capped at `min(piece, pallet)` and a cut is one pallet wide
-/// (`pgdt_io`'s `BOUNDARIED_PARTITION_PALLETS`, and
+/// `Whole` read is capped at `min(piece, parcel)` and a cut is one parcel wide
+/// (`pgdt_io`'s `BOUNDARIED_PARTITION_PARCELS`, and
 /// `docs/design/decisions.md`, "D8"). Asserted over a **plain** file restated as
 /// `Whole`, because on the one source that says `Whole` today
-/// `min(piece, pallet)` is `piece` and the bound is vacuous.
+/// `min(piece, parcel)` is `piece` and the bound is vacuous.
 ///
 /// It does **not** assert that the read is poolable:
 /// `pgdt_io`'s `BufferPool::keeps` admits the announced chunk and nothing
 /// longer, at either width.
 #[tokio::test]
-async fn no_read_a_worker_makes_exceeds_the_stated_pallet() {
-    const PALLET: u64 = 24;
+async fn no_read_a_worker_makes_exceeds_the_stated_parcel() {
+    const PARCEL: u64 = 24;
     let path = edge_cases();
     let file = std::fs::read(&path).unwrap();
     let size = file.len() as u64;
     let blocks = reference(&file);
     let inner = LocalFileSource::open(&path).unwrap();
-    let source = Arc::new(Recording::new(inner, Some(PALLET)));
+    let source = Arc::new(Recording::new(inner, Some(PARCEL)));
     let mut scheduled_blocks = 0usize;
     let mut wide_pieces = 0usize;
     for block in &blocks {
@@ -863,28 +863,28 @@ async fn no_read_a_worker_makes_exceeds_the_stated_pallet() {
             if matches!(got.scan, RegionScan::Closed(_)) {
                 scheduled_blocks += 1;
             }
-            // The piece is wider than the stated pallet, so an unbounded
-            // `Whole` would read past `PALLET`: the assertion is not vacuous.
+            // The piece is wider than the stated parcel, so an unbounded
+            // `Whole` would read past `PARCEL`: the assertion is not vacuous.
             let advice = source.partitions(block.data_offset..size);
             let piece = advice.window_end(block.data_offset, 1, u64::MAX) - block.data_offset;
-            if piece > PALLET {
+            if piece > PARCEL {
                 wide_pieces += 1;
             }
             let reads = source.reads.lock().unwrap();
             assert!(!reads.is_empty(), "a scheduled region reads something");
-            // A piece's first read is a pallet at most and every later one a
+            // A piece's first read is a parcel at most and every later one a
             // chunk, which is below it here.
             for &(offset, len) in reads.iter() {
                 assert!(
-                    len as u64 <= PALLET,
+                    len as u64 <= PARCEL,
                     "the read at {offset} under {jobs} jobs is {len} bytes, past the \
-                     {PALLET}-byte pallet"
+                     {PARCEL}-byte parcel"
                 );
             }
         }
     }
     assert!(scheduled_blocks > 0, "no region was actually scheduled");
-    assert!(wide_pieces > 0, "no piece was wider than the stated pallet");
+    assert!(wide_pieces > 0, "no piece was wider than the stated parcel");
 }
 
 /// **Two ways to be declined, and neither is a branch on the source's
@@ -1267,7 +1267,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
     let entry =
         pgdt_core::EntryName { place: 2, dump_id: 9, kind: "TABLE DATA".into(), table: None };
     let header = Position::in_entry(Arc::new(entry), 0);
-    let reads_of = [PartitionRead::Chunked, PartitionRead::Whole { pallet: 1 << 20 }];
+    let reads_of = [PartitionRead::Chunked, PartitionRead::Whole { parcel: 1 << 20 }];
     let sources = [Arc::new(source), Arc::new(declining)];
     for (source, read) in sources.iter().flat_map(|s| reads_of.map(|r| (s, r))) {
         let file: Arc<dyn ByteRangeSource> = source.clone();

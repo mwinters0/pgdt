@@ -196,7 +196,7 @@ impl WorkerMemory {
 ///
 /// **Three mechanisms read it, and only the third spawns.** `memory_bytes`
 /// sizes both pools in a source and decides whether a compressed source can
-/// afford to decode a whole pallet (`docs/design/decisions.md`, "D15"); `jobs`
+/// afford to decode a whole parcel (`docs/design/decisions.md`, "D15"); `jobs`
 /// sets the parcel pool's depth and a plain file's chunk pool's, `POOL_DEPTH`
 /// or the readers still reading if more, and — capped by what the bytes afford — how many
 /// sub-streams a partitioned replay is cut into

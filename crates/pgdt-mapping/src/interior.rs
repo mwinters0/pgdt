@@ -569,15 +569,15 @@ async fn run_region(
 /// plain file is read [`pgdt_io::PartitionRead::Chunked`], so
 /// `pgdt_io`'s `BufferPool` pools every buffer a worker takes; a
 /// parcel-path file is read [`pgdt_io::PartitionRead::Whole`], whose
-/// *first* read of a piece is one of that source's own pallets at most,
+/// *first* read of a piece is one of that source's own parcels at most,
 /// capped by the line bound too; each
-/// continuation read is a chunk, so the pallet bounds the whole piece only
+/// continuation read is a chunk, so the parcel bounds the whole piece only
 /// while a chunk is no larger, which nothing here enforces. Both halves are
 /// asserted rather than argued: [`no_read_a_worker_makes_exceeds_the_chunk_size`] and
-/// [`no_read_a_worker_makes_exceeds_the_stated_pallet`].
+/// [`no_read_a_worker_makes_exceeds_the_stated_parcel`].
 ///
-/// **`Whole` is `min(piece, pallet, line_bound)`, not the piece**, so a cut wider than one
-/// pallet caps the body read at a pallet rather than growing it with the width.
+/// **`Whole` is `min(piece, parcel, line_bound)`, not the piece**, so a cut wider than one
+/// parcel caps the body read at a parcel rather than growing it with the width.
 /// That bounds the buffer; it does not make a wider cut safe, which wants a
 /// read clipped to the next boundary (`docs/design/decisions.md`, "D8").
 ///
@@ -619,8 +619,8 @@ async fn scan_partition(
         done: false,
     });
     let mut want = match read {
-        PartitionRead::Whole { pallet } => {
-            range.end.saturating_sub(range.start).min(pallet).min(bound as u64).max(1)
+        PartitionRead::Whole { parcel } => {
+            range.end.saturating_sub(range.start).min(parcel).min(bound as u64).max(1)
         }
         PartitionRead::Chunked => reads.chunk,
     };

@@ -506,7 +506,7 @@ class CompressedAccount(unittest.TestCase):
             "self.worker_memory(chunk_bytes, decode_bytes).at(1) <= budget",
             src,
         )
-        self.assertIn(".pooling(self.pallet as u64, POOL_DEPTH)", src)
+        self.assertIn(".pooling(self.parcel as u64, POOL_DEPTH)", src)
         self.assertIn(f"const POOL_DEPTH: usize = {memory_model.LIBRARY_POOL_DEPTH};", src)
 
     def test_the_renderer_asks_the_path_question_in_one_way_only(self):
@@ -775,7 +775,7 @@ class CompressedAccount(unittest.TestCase):
             ".saturating_mul(self.pool_unit)",
             src,
         )
-        self.assertIn(".pooling(self.pallet as u64, POOL_DEPTH)", src)
+        self.assertIn(".pooling(self.parcel as u64, POOL_DEPTH)", src)
 
     # -- the resolution, read back off the run -----------------------------
 

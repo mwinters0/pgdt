@@ -149,11 +149,11 @@ async fn a_read_retains_the_block_it_landed_in() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     let cache = source.budget.parcels.clone().expect("4 KiB blocks are decoded whole");
-    assert!(cache.retention.lock().unwrap().pallets.is_empty());
+    assert!(cache.retention.lock().unwrap().parcels.is_empty());
 
     let first = source.read_range(100, 200).await.unwrap();
     assert_eq!(&first[..], &payload[100..300]);
-    let retained = cache.retention.lock().unwrap().pallets.clone();
+    let retained = cache.retention.lock().unwrap().parcels.clone();
     assert_eq!(retained.len(), 1, "one read, one block");
     let (index, block) = retained.into_iter().next().unwrap();
     assert_eq!(index, 0);
@@ -165,7 +165,7 @@ async fn a_read_retains_the_block_it_landed_in() {
     assert_eq!(Arc::strong_count(&block), 2, "the retention list and this handle");
     let second = source.read_range(1000, 500).await.unwrap();
     assert_eq!(&second[..], &payload[1000..1500]);
-    assert_eq!(cache.retention.lock().unwrap().pallets.len(), 1);
+    assert_eq!(cache.retention.lock().unwrap().parcels.len(), 1);
     assert_eq!(Arc::strong_count(&block), 3, "plus the view the second read handed back");
 }
 
@@ -183,10 +183,10 @@ async fn retention_is_bounded_by_the_pools_slot_count() {
     while offset < payload.len() as u64 {
         let len = 100.min(payload.len() as u64 - offset) as usize;
         source.read_range(offset, len).await.unwrap();
-        assert!(cache.retention.lock().unwrap().pallets.len() <= slots);
+        assert!(cache.retention.lock().unwrap().parcels.len() <= slots);
         offset += 4096;
     }
-    assert!(cache.retention.lock().unwrap().pallets.len() <= slots);
+    assert!(cache.retention.lock().unwrap().parcels.len() <= slots);
 }
 
 /// **The parcel arm takes none of the piecewise arm's locks**: with the live
@@ -315,30 +315,16 @@ fn a_permitted_wait_never_reaches_the_parcel_pool() {
     let cache = Arc::clone(source.budget.parcels.as_ref().expect("4 KiB blocks are decoded whole"));
     assert_eq!(cache.pool.slots(), 2, "two parcel slots inside the stated budget");
 
-    let read = |offset: u64| {
-        CompressedFileSource::read_by_parcels(
-            offset,
-            100,
-            &cache,
-            &*source.codec,
-            &source.file,
-            &source.budget.pool,
-        )
-    };
+    let file_read = source.file_read();
+    let read = |offset: u64| CompressedFileSource::read_by_parcels(offset, 100, &file_read, &cache);
     // One live view per slot, and both blocks are retained as well.
     let held = vec![read(0).unwrap(), read(4096).unwrap()];
-    assert_eq!(cache.retention.lock().unwrap().pallets.len(), 2);
+    assert_eq!(cache.retention.lock().unwrap().parcels.len(), 2);
 
     let (tx, rx) = std::sync::mpsc::channel();
-    let (codec, blocks, file, chunks) = (
-        Arc::clone(&source.codec),
-        Arc::clone(&cache),
-        Arc::clone(&source.file),
-        Arc::clone(&source.budget.pool),
-    );
+    let (third_read, blocks) = (source.file_read(), Arc::clone(&cache));
     std::thread::spawn(move || {
-        let got =
-            CompressedFileSource::read_by_parcels(8192, 100, &blocks, &*codec, &file, &chunks);
+        let got = CompressedFileSource::read_by_parcels(8192, 100, &third_read, &blocks);
         let _ = tx.send(got.map(|bytes| bytes.to_vec()));
     });
     let third = rx
@@ -479,7 +465,7 @@ fn a_compressed_source_recommends_what_its_workers_hold() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     let memory = source.default_worker_memory().expect("a parcel path to price");
-    let pallet = source.budget.parcels.as_ref().expect("a parcel cache").pallet as u64;
+    let pallet = source.budget.parcels.as_ref().expect("a parcel cache").parcel as u64;
     assert_eq!(source.parcel_decode_bytes(), Some(memory.at(1)));
     assert_eq!(
         memory.at(1),
@@ -564,7 +550,7 @@ async fn an_xz_source_advises_its_block_boundaries() {
     // own retention. The chunk term is the one a scan settles at, no read
     // loop having announced one here
     // ([`DecodeBudget::charged_chunk_bytes`]).
-    let pallet = source.budget.parcels.as_ref().unwrap().pallet as u64;
+    let pallet = source.budget.parcels.as_ref().unwrap().parcel as u64;
     assert_eq!(
         whole.partition_bytes(),
         pallet + crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64 + source.budget.decode_bytes
@@ -640,3 +626,5 @@ async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
         }
     }
 }
+
+mod parcels;

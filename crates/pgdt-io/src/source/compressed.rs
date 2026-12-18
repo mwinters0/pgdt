@@ -48,7 +48,8 @@ pub use self::zstd::ZstdIndex;
 pub use self::zstd::held::indexed_in_memory as zstd_indexed_in_memory;
 
 use self::codec::INPUT_CHUNK;
-pub(crate) use self::codec::{Codec, DumpFile, PalletRead, Positioned, short_read};
+pub(crate) use self::codec::{Codec, DumpFile, PalletRead, Parcels, Positioned, short_read};
+use self::codec::{Steps, read_parcel};
 pub(crate) use self::deflate::{GzipFirstPass, is_bgzf};
 pub(crate) use self::first_pass::Feed;
 pub(crate) use self::lz4::Lz4FirstPass;

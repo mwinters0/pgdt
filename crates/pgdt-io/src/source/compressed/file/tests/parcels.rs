@@ -1,0 +1,286 @@
+//! The local arm reading by parcel: a pallet of several parcels gives the rows
+//! the same file gives with every checkpoint kept, whatever the reads and
+//! however many readers, and a file's charge is the same at any share
+//! (`docs/design/decisions.md`, "D322").
+
+use std::num::NonZeroU64;
+
+use super::super::super::parcels::DecodeBudget;
+use super::super::super::{Feed, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
+use crate::{CheckpointBudget, WindowStore};
+
+use super::*;
+
+/// The spacing these files' places are owed at: a dozen parcels or so over
+/// the payload.
+const SPACING: NonZeroU64 = NonZeroU64::new(200 * 1024).unwrap();
+
+/// One codec's file of one member or frame.
+struct Coded {
+    codec: &'static str,
+    file: tempfile::NamedTempFile,
+}
+
+impl Coded {
+    fn all(payload: &[u8]) -> Vec<Coded> {
+        vec![
+            Coded { codec: "gzip", file: gzip_compress(payload) },
+            Coded { codec: "lz4", file: lz4_indexed(payload, SPACING.get()).0 },
+            Coded { codec: "zstd", file: zstd_indexed(payload, SPACING.get()).0 },
+        ]
+    }
+
+    fn stored(&self) -> u64 {
+        std::fs::metadata(self.file.path()).unwrap().len()
+    }
+
+    /// The index a first pass at [`SPACING`] builds within `budget`, or with
+    /// every checkpoint kept.
+    async fn index(&self, budget: Option<CheckpointBudget>) -> CompressionIndex {
+        let store = match budget {
+            Some(budget) => WindowStore::default().budgeted(budget),
+            None => WindowStore::default().unbudgeted(),
+        };
+        let (named, stored) = (self.codec.to_string(), self.stored());
+        let feed = Feed::file(self.file.path()).unwrap();
+        let pass: Box<dyn ByteRangeSource> = match self.codec {
+            "gzip" => {
+                Box::new(GzipFirstPass::spaced(named, feed, stored, SPACING, &store).unwrap())
+            }
+            "lz4" => Box::new(Lz4FirstPass::spaced(named, feed, stored, SPACING, &store)),
+            _ => {
+                let spacing = pgdt_zstd_seek::Spacing::uniform(SPACING);
+                Box::new(ZstdFirstPass::spaced(named, feed, stored, spacing, 2 << 20, None, &store))
+            }
+        };
+        let mut at = 0;
+        loop {
+            let got = pass.read_at_most(at, 1 << 20).await.unwrap().len();
+            if got == 0 {
+                break;
+            }
+            at += got as u64;
+        }
+        pass.compression_index().unwrap()
+    }
+
+    /// The source over this file and `index`.
+    fn source(&self, index: CompressionIndex) -> CompressedFileSource {
+        CompressedFileSource::with_index(self.file.path(), index).unwrap()
+    }
+
+    /// The three indexes of this file: every checkpoint kept, half the
+    /// windows' share, and none but those needing no window.
+    async fn shares(&self) -> [(&'static str, CompressionIndex); 3] {
+        let every = self.index(None).await;
+        let stored = every.window_spend().unwrap().stored;
+        let half = CheckpointBudget::basis_points(
+            u32::try_from(stored * 10_000 / self.stored() / 2).unwrap(),
+        );
+        let half = self.index(Some(half)).await;
+        let none = self.index(Some(CheckpointBudget::NONE)).await;
+        [("every", every), ("half", half), ("none", none)]
+    }
+}
+
+/// Offsets every parcel boundary of `source` is near: each parcel's start
+/// and a byte either side.
+fn near_boundaries(source: &CompressedFileSource) -> Vec<u64> {
+    let parcels = source.codec.parcels();
+    (0..parcels.count())
+        .filter_map(|parcel| parcels.plaintext(parcel))
+        .flat_map(|parcel| [parcel.start.saturating_sub(1), parcel.start, parcel.start + 1])
+        .collect()
+}
+
+/// **A pallet of several parcels gives the bytes every checkpoint kept
+/// gives**, read forward a chunk at a time, backward from the end, and at
+/// each parcel's boundary, by one reader and by several at once; each share's
+/// index holds the same parcels, fewer pallets as its share narrows, and every
+/// read takes the parcel path.
+#[tokio::test]
+async fn a_pallet_of_several_parcels_reads_as_every_checkpoint_kept_reads() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        let shares = coded.shares().await;
+        let parcels = shares[0].1.parcel_count();
+        assert_eq!(shares[0].1.pallet_count(), parcels, "{}: every place kept", coded.codec);
+        assert_eq!(shares[2].1.pallet_count(), 1, "{}: one frame, one pallet", coded.codec);
+        for (share, index) in shares {
+            let what = format!("{} at {share}", coded.codec);
+            assert_eq!(index.parcel_count(), parcels, "{what}");
+            let source = coded.source(index);
+            assert!(source.budget.parcel_path().is_some(), "{what}");
+            let mut at = 0;
+            while at < payload.len() {
+                let got = source.read_at_most(at as u64, 70_001).await.unwrap();
+                assert!(got[..] == payload[at..(at + 70_001).min(payload.len())], "{what}: {at}");
+                at += got.len();
+            }
+            for at in (0..payload.len() - 3_000).step_by(90_001).rev() {
+                let got = source.read_range(at as u64, 3_000).await.unwrap();
+                assert!(got[..] == payload[at..at + 3_000], "{what}: back at {at}");
+            }
+            for at in near_boundaries(&source) {
+                let at = at.min(payload.len() as u64 - 10);
+                let got = source.read_range(at, 10).await.unwrap();
+                assert!(got[..] == payload[at as usize..at as usize + 10], "{what}: near {at}");
+            }
+
+            source.hint_parallelism(Parallelism::workers(4, 1 << 30));
+            let source = Arc::new(source);
+            let readers: Vec<_> = (0..4usize)
+                .map(|reader| {
+                    let (source, payload) = (Arc::clone(&source), payload.clone());
+                    let read = source.blocking_read().unwrap();
+                    std::thread::spawn(move || {
+                        let step = 37_003 + reader * 1_001;
+                        let mut at = reader * 11_000;
+                        while at + 5_000 < payload.len() {
+                            let got = read.read_range(at as u64, 5_000).unwrap();
+                            assert!(got[..] == payload[at..at + 5_000], "reader {reader} at {at}");
+                            at += step;
+                        }
+                        drop(source);
+                    })
+                })
+                .collect();
+            readers.into_iter().for_each(|reader| reader.join().unwrap());
+            assert!(source.standing.len() <= 4, "{what}: one decoder a reader at most");
+        }
+    }
+}
+
+/// **A read landing inside a pallet decodes from the pallet's start, and the
+/// decoder it leaves goes on to the next parcel**: one reader of a file of one
+/// pallet reads each parcel by one decode, its decoder standing between them,
+/// and a read behind, its parcel no longer retained, begins again and answers;
+/// the decoder is dropped as the pallet ends and as the run's reads complete.
+#[tokio::test]
+async fn a_read_inside_a_pallet_and_a_read_behind_each_answer() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        let codec = coded.codec;
+        let source = coded.source(coded.index(Some(CheckpointBudget::NONE)).await);
+        let parcels = source.codec.parcels().clone();
+        assert!(parcels.count() > POOL_DEPTH + 2, "{codec}: {}", parcels.count());
+        let inside = |parcel: usize| parcels.plaintext(parcel).unwrap().start + 17;
+
+        let third = inside(3);
+        let got = source.read_range(third, 100).await.unwrap();
+        assert!(got[..] == payload[third as usize..third as usize + 100], "{codec}");
+        assert_eq!(source.standing.len(), 1, "{codec}: the decoder stands at the fourth");
+        for parcel in 4..parcels.count() {
+            let at = inside(parcel);
+            let got = source.read_range(at, 10).await.unwrap();
+            assert!(got[..] == payload[at as usize..at as usize + 10], "{codec}: {parcel}");
+        }
+        assert_eq!(source.standing.len(), 0, "{codec}: the pallet is finished");
+        assert_eq!(source.standing.begun(), 1, "{codec}: one decode read them all");
+
+        let behind = inside(1);
+        let got = source.read_range(behind, 100).await.unwrap();
+        assert!(got[..] == payload[behind as usize..behind as usize + 100], "{codec}: behind");
+        assert_eq!(source.standing.len(), 1, "{codec}: begun again, standing at the third");
+        assert_eq!(source.standing.begun(), 2, "{codec}");
+        source.complete_reads().await.unwrap();
+        assert_eq!(source.standing.len(), 0, "{codec}: dropped as the reads complete");
+    }
+}
+
+/// **A parcel changed since its pass is refused before a byte of it is
+/// served**, the parcels of its pallet before it served, each checked.
+#[tokio::test]
+async fn a_damaged_parcel_is_refused_before_a_row_of_it_is_served() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        let codec = coded.codec;
+        let index = coded.index(Some(CheckpointBudget::NONE)).await;
+        let starts: Vec<(u64, u64)> = match &index {
+            CompressionIndex::Gzip(i) => {
+                i.index.parcel_starts().iter().map(|s| (s.plaintext, s.bit / 8)).collect()
+            }
+            CompressionIndex::Lz4(i) => {
+                i.index.parcel_starts().iter().map(|s| (s.plaintext, s.offset)).collect()
+            }
+            CompressionIndex::Zstd(i) => {
+                i.index.parcel_starts().iter().map(|s| (s.plaintext, s.offset)).collect()
+            }
+            CompressionIndex::Xz(_) => unreachable!("a first pass's index"),
+        };
+        let damaged = 5;
+        let (start, from) = starts[damaged];
+        let (end, to) = starts[damaged + 1];
+        let mut bytes = std::fs::read(coded.file.path()).unwrap();
+        let at = (from + (to - from) / 2) as usize;
+        bytes[at] ^= 0x5a;
+        let file = written(&bytes);
+        let source = CompressedFileSource::with_index(file.path(), index).unwrap();
+
+        let before = starts[damaged - 1].0;
+        let got = source.read_range(before, (start - before) as usize).await.unwrap();
+        assert!(got[..] == payload[before as usize..start as usize], "{codec}");
+        let refused = source.read_range(start + (end - start) / 2, 10).await;
+        assert!(refused.is_err(), "{codec}: a changed byte served");
+        let refused = source.read_range(start, 1).await;
+        assert!(refused.is_err(), "{codec}: its first byte served");
+    }
+}
+
+/// **A file's charge is the same at any share**: a reader is charged its
+/// largest parcel, which a share leaving checkpoints out does not widen, and
+/// a decode its input capped by the file, so what readers of a file hold, and
+/// where the parcel path is declined, is one answer whatever its pallets.
+#[tokio::test]
+async fn a_files_charge_is_the_same_at_any_share() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        let shares = coded.shares().await;
+        let charges: Vec<_> = shares
+            .into_iter()
+            .map(|(share, index)| {
+                let largest = (index.largest_pallet(), index.largest_parcel());
+                let source = coded.source(index);
+                let charge = (
+                    source.default_worker_memory(),
+                    source.parcel_decode_bytes(),
+                    source.partitions(0..payload.len() as u64).partition_bytes(),
+                );
+                (share, largest, charge)
+            })
+            .collect();
+        let codec = coded.codec;
+        assert!(charges[2].1.0 > charges[0].1.0, "{codec}: the pallet widens");
+        for (share, (_, parcel), charge) in &charges {
+            assert_eq!(*parcel, charges[0].1.1, "{codec} at {share}: the largest parcel");
+            assert_eq!(*charge, charges[0].2, "{codec} at {share}");
+        }
+    }
+}
+
+/// **A zstd dump of large windows is charged parcels of the shipped
+/// spacing**: its checkpoints twelve windows apart, its parcels at the
+/// spacing between them, the slot a reader decodes into is a parcel, and the
+/// file reads back.
+#[tokio::test]
+async fn a_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
+    let payload = zstd_test_payload();
+    let frame = zstd_frame(&payload);
+    let spacing = pgdt_zstd_seek::spacing(SPACING, SPACING.get() / 2);
+    assert!(spacing.checkpoint > spacing.parcel);
+    let index = super::super::super::zstd::held::indexed_spaced(&frame, spacing);
+    let file = written(&frame);
+    let source =
+        CompressedFileSource::with_index(file.path(), CompressionIndex::Zstd(index)).unwrap();
+    let (largest_parcel, largest_pallet) =
+        (source.codec.parcels().largest(), source.codec.largest_pallet());
+    assert!(largest_pallet > 4 * largest_parcel, "{largest_pallet} against {largest_parcel}");
+    let slot = source.budget.parcels.as_ref().unwrap().parcel as u64;
+    assert_eq!(slot, largest_parcel);
+    let (decode, decoder) = (source.budget.decode_bytes, source.codec.lending_footprint());
+    let by_pallet = DecodeBudget::over(largest_pallet, decode, decoder).parcel_decode_bytes();
+    let saved = by_pallet.unwrap() - source.parcel_decode_bytes().unwrap();
+    assert_eq!(saved, POOL_DEPTH as u64 * (largest_pallet - largest_parcel), "slots of a parcel");
+    let got = source.read_at_most(0, payload.len() + 1).await.unwrap();
+    assert!(got[..] == payload[..]);
+}

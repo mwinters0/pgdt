@@ -128,6 +128,17 @@ offset. Reopens: a gzip stop placed by a parcel start's bit (D320). Code: each l
 Evidence: `a_parcel_changed_since_its_pass_fails_its_own_crc`,
 `a_pallet_of_several_parcels_is_checked_parcel_by_parcel`.
 
+### D322 A local reader decodes a pallet a parcel at a time, a decoder standing between its parcels
+A local reader's slot is the file's largest parcel. A pallet of one is decoded whole; a parcel of one of several by the
+decoder standing furthest into its pallet before it, or one begun at the pallet's start, the parcels between checked and
+dropped (D321), the decoder then standing at the next, one a reader still reading at most, found by where it stands. A
+decode's input is charged capped by the file. Why: what a reader holds stays put as a share leaves checkpoints out, and a
+kept decoder is the decode a reader is already charged. Rejected: a decoder held by each reader's `BlockingRead`, which
+an async read lacks and a neighbour's tail read cannot hand on; landing the parcels passed, evicting what readers hold;
+input capped by the widest pallet, which a share widens. Reopens: reads behind a wide pallet's retained parcels, each
+decoding from its start. Code: `Standing`, `Parcels`. Evidence: `a_files_charge_is_the_same_at_any_share`,
+`a_read_inside_a_pallet_and_a_read_behind_each_answer`.
+
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not
 take, before the scan downloads it again; the first pass reads it once and coalesces members as the walk does, so a file

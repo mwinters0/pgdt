@@ -23,7 +23,7 @@ const SPACING: u64 = 32 * 1024;
 /// charged, so it holds whatever the inflater's footprint (D113).
 #[test]
 fn the_default_budget_declines_a_pallet_of_the_spacing() {
-    let cache = ParcelCache::for_pallet(CHECKPOINT_SPACING.get()).expect("a nonzero pallet");
+    let cache = ParcelCache::for_parcel(CHECKPOINT_SPACING.get()).expect("a nonzero pallet");
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
     assert!(!cache.affordable(chunk, 0, DEFAULT_MEMORY_BUDGET));
 }

@@ -68,13 +68,15 @@ pub enum RetainedUnit {
     /// adding the span would count the same bytes twice. A parcel-path
     /// source's answer.
     ///
-    /// **That rationale holds only where a partition is one pallet wide, which
-    /// the leader's window guarantees and a query's cut does not** — `KD23`.
+    /// **That rationale holds only where a partition is one parcel wide,
+    /// which the leader's window guarantees of a pallet of one parcel and a
+    /// query's cut does not** — `KD23`.
     /// `pgdt_mapping::interior::run_region` sizes its window with
     /// [`Partitioning::window_end`] and is held to
     /// `BOUNDARIED_PARTITION_PALLETS`; `pgdt_query`'s `plan_partitions` cuts a
     /// whole `Block` into `min(workers, max_partitions)` pieces, so a
-    /// piece may span more pallets than `partition_bytes` charged for.
+    /// piece may span more parcels than `partition_bytes` charged for, as a
+    /// pallet of several does.
     Partition,
 }
 
@@ -96,27 +98,28 @@ pub enum PartitionRead {
     /// refuses to pool.
     #[default]
     Chunked,
-    /// One of the source's own `pallet`s in a single call — the whole piece
-    /// where the piece is one pallet, which is what
-    /// `BOUNDARIED_PARTITION_PALLETS` makes it. A parcel-path source's
-    /// answer, where that read is a **zero-copy slice** of a pallet the worker
-    /// was going to decode anyway, against one `ParcelCache::claim` per
-    /// chunk on the chunked arm.
+    /// One of the source's own `parcel`s in a single call — the whole piece
+    /// where the piece is one pallet of one parcel, which is what
+    /// `BOUNDARIED_PARTITION_PALLETS` makes it where no checkpoint was left
+    /// out. A parcel-path source's answer, where that read is a **zero-copy
+    /// slice** of a parcel the worker was going to decode anyway, against one
+    /// `ParcelCache::claim` per chunk on the chunked arm.
     ///
-    /// **The pallet is what bounds the buffer, and it is the source's number
+    /// **The parcel is what bounds the buffer, and it is the source's number
     /// rather than the cut's.** `pgdt_mapping::interior::scan_partition` reads
-    /// `min(piece, pallet)`, so at the shipped width — where a piece *is* one
-    /// pallet — this is the piece exactly, and above it the buffer is capped at
-    /// one pallet instead of growing with the width. It does not remove the
-    /// copy: the largest pallet is a file-wide maximum, so a read starting on a
-    /// boundary can still cross into a smaller successor pallet
+    /// `min(piece, parcel)`, so at the shipped width — where a piece *is* one
+    /// parcel — this is the piece exactly, and above it the buffer is capped at
+    /// one parcel instead of growing with the width. It does not remove the
+    /// copy: the largest parcel is a file-wide maximum, so a read starting on a
+    /// boundary can still cross into a smaller successor parcel
     /// (`docs/design/decisions.md`, "D8").
     Whole {
-        /// The source's own pallet, in bytes — the decoded pallet on the
-        /// parcel path, where `ParcelCache::pallet`
-        /// is the codec's largest pallet. Never zero: a source with no pallet has
-        /// nothing to state and stays [`PartitionRead::Chunked`].
-        pallet: u64,
+        /// The source's own parcel, in bytes — the slot a parcel is decoded
+        /// into on the parcel path, `ParcelCache::parcel`: the codec's largest
+        /// parcel, or a fetched source's largest pallet. Never zero: a source
+        /// with no parcel has nothing to state and stays
+        /// [`PartitionRead::Chunked`].
+        parcel: u64,
     },
 }
 
@@ -291,7 +294,7 @@ impl Partitioning {
     /// holds chunk buffers, so what it is charged is a count of chunks — the
     /// one chunk a plain file and a compressed source's piecewise arm each
     /// charge. A [`PartitionRead::Whole`] reader holds
-    /// the source's own pallet, a decoded pallet the chunk does not size, and a
+    /// the source's own parcel, a decoded parcel the chunk does not size, and a
     /// source charging nothing has no reader cost to lower.
     pub fn sized_by_read_chunk(&self) -> bool {
         matches!(self.read, PartitionRead::Chunked) && self.partition_bytes() > 0

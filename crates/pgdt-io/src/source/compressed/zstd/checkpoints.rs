@@ -159,6 +159,25 @@ impl ZstdIndex {
         self.pallet_ranges().map(|pallet| pallet.end - pallet.start).max().unwrap_or(0)
     }
 
+    /// The largest parcel's plaintext length, which is what a local reader
+    /// decodes into a slot (`docs/design/decisions.md`, "D322"); zero for a
+    /// file with none.
+    pub fn largest_parcel(&self) -> u64 {
+        (0..self.pallet_count())
+            .map(|pallet| {
+                let task = self.task(pallet);
+                let (starts, end) = (task.parcel_starts(), task.plaintext_range().end);
+                (0..starts.len())
+                    .map(|k| {
+                        starts.get(k + 1).map_or(end, |next| next.plaintext) - starts[k].plaintext
+                    })
+                    .max()
+                    .unwrap_or(0)
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
     /// The plaintext's length: the whole file's once complete, otherwise as
     /// far as the last checkpoint.
     pub fn uncompressed_size(&self) -> u64 {

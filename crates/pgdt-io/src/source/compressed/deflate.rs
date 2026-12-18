@@ -16,7 +16,8 @@ use std::ops::Range;
 use pgdt_core::{Error, Result};
 
 use super::{
-    CHECKPOINT_SPACING, Codec, CompressionIndex, INPUT_CHUNK, PalletRead, Positioned, short_read,
+    CHECKPOINT_SPACING, Codec, CompressionIndex, INPUT_CHUNK, PalletRead, Parcels, Positioned,
+    Steps, read_parcel, short_read,
 };
 
 mod checkpoints;
@@ -64,6 +65,7 @@ pub(super) struct DeflateCodec {
     compressed_size: u64,
     largest_pallet: u64,
     widest_compressed: u64,
+    parcels: Parcels,
 }
 
 impl DeflateCodec {
@@ -106,7 +108,13 @@ impl DeflateCodec {
             })
             .max()
             .unwrap_or(0);
-        Ok(Self { layout, compressed_size, largest_pallet, widest_compressed })
+        let parcels = Parcels::of((0..pallets).map(|pallet| {
+            let task = layout.task(pallet);
+            let starts: Vec<u64> =
+                task.parcel_starts().iter().map(|start| start.plaintext).collect();
+            (task.plaintext_range(), starts)
+        }));
+        Ok(Self { layout, compressed_size, largest_pallet, widest_compressed, parcels })
     }
 
     /// Pallet `pallet`'s task, or the short read past the last.
@@ -133,9 +141,12 @@ impl DeflateCodec {
         Ok(DeflateRead { read, compressed, input: Vec::new(), input_at: 0, input_len: 0 })
     }
 
-    /// The input term a decode over a source that lends nothing holds.
+    /// The input term a decode over a source that lends nothing holds:
+    /// capped by the file rather than its widest pallet, which a first pass's
+    /// budget widens, so a file's charge is the same at any share
+    /// (`docs/design/decisions.md`, "D322").
     fn input_chunk(&self) -> u64 {
-        INPUT_CHUNK.min(self.widest_compressed)
+        INPUT_CHUNK.min(self.compressed_size)
     }
 }
 
@@ -191,6 +202,10 @@ impl Codec for DeflateCodec {
 
     fn widest_compressed(&self) -> u64 {
         self.widest_compressed
+    }
+
+    fn parcels(&self) -> &Parcels {
+        &self.parcels
     }
 
     /// The inflater, the window read as a decode begins, and the compressed
@@ -294,6 +309,20 @@ impl DeflateRead {
     }
 }
 
+impl Steps for DeflateRead {
+    fn parcel(&self) -> usize {
+        self.read.parcel()
+    }
+
+    fn finished(&self) -> bool {
+        self.read.is_finished()
+    }
+
+    fn step(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
+        DeflateRead::step(self, source, out)
+    }
+}
+
 impl PalletRead for DeflateRead {
     fn position(&self) -> u64 {
         self.read.position()
@@ -301,6 +330,14 @@ impl PalletRead for DeflateRead {
 
     fn is_finished(&self) -> bool {
         self.read.is_finished()
+    }
+
+    fn parcel(&self) -> usize {
+        self.read.parcel()
+    }
+
+    fn read_parcel(&mut self, source: &dyn Positioned, nth: usize, out: &mut [u8]) -> Result<()> {
+        read_parcel(self, source, nth, out)
     }
 
     fn advance_to(&mut self, source: &dyn Positioned, to: u64) -> Result<()> {

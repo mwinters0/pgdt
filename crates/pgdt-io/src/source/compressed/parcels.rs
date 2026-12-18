@@ -1,7 +1,8 @@
 //! The parcel cache and the decode budget every compressed source
-//! reads through: a pallet decoded once into a pooled slot, sliced zero-copy or
-//! copied into a read straddling it, what a decoder may hold beside it, and
-//! how a range may be cut given which of the two a read takes.
+//! reads through: a parcel decoded once into a pooled slot, sliced zero-copy or
+//! copied into a read straddling it, the decoders standing between a pallet's
+//! parcels, what a decoder may hold beside them, and how a range may be cut
+//! given which of the two arms a read takes.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,30 +21,35 @@ use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, Seats, budget_by
 
 use super::{Codec, piece_of, short_read};
 
-/// One pallet's plaintext, decoded whole into a pooled slot.
+mod standing;
+
+pub(super) use self::standing::Standing;
+
+/// One parcel's plaintext, decoded into a pooled slot — on the fetched arm,
+/// which decodes a pallet whole, a pallet's.
 ///
 /// The slot returns to its pool when the last [`Bytes`](bytes::Bytes) viewing it drops
 /// together with the retention list's own reference, which is what lets a
-/// read inside this pallet be a zero-copy slice rather than a copy
+/// read inside this parcel be a zero-copy slice rather than a copy
 /// (`docs/design/decisions.md`, "D15").
-pub(super) struct DecodedPallet {
-    /// A slot sized to the file's *largest* pallet, so every pallet fits every
-    /// slot; `len` is what this pallet actually holds.
+pub(super) struct DecodedParcel {
+    /// A slot sized to the file's *largest* parcel, so every parcel fits every
+    /// slot; `len` is what this parcel actually holds.
     pub(super) slot: PooledBuffer,
     pub(super) len: usize,
 }
 
-impl DecodedPallet {
-    /// This pallet's plaintext — the slot cut down to what the pallet holds.
+impl DecodedParcel {
+    /// This parcel's plaintext — the slot cut down to what the parcel holds.
     fn bytes(&self) -> &[u8] {
         &self.slot.as_ref()[..self.len]
     }
 
     /// The `len` bytes at uncompressed `offset`, a read lying inside this
-    /// pallet, whose first byte is at `base`: a **slice of the pallet**, so the
+    /// parcel, whose first byte is at `base`: a **slice of the parcel**, so the
     /// common case copies nothing.
     ///
-    /// The read's covering pallet is the one at or below `offset`, so the
+    /// The read's covering parcel is the one at or below `offset`, so the
     /// checked subtraction is what keeps an index that says otherwise a refusal
     /// rather than a panic.
     pub(super) fn slice(self: Arc<Self>, base: u64, offset: u64, len: usize) -> Result<Bytes> {
@@ -54,13 +60,13 @@ impl DecodedPallet {
         if start + len > self.len {
             return Err(short_read());
         }
-        Ok(Bytes::from_owner(PalletView(self)).slice(start..start + len))
+        Ok(Bytes::from_owner(ParcelView(self)).slice(start..start + len))
     }
 
-    /// Copy what this pallet, whose first byte is at `base`, answers of the
+    /// Copy what this parcel, whose first byte is at `base`, answers of the
     /// read `offset..end` into `out`, the read's own buffer, and say how many
     /// bytes that was — none where the two do not overlap. A read straddling
-    /// a boundary is assembled from one call a covering pallet.
+    /// a boundary is assembled from one call a covering parcel.
     pub(super) fn copy_piece(&self, base: u64, offset: u64, end: u64, out: &mut [u8]) -> usize {
         let Some((at, from, n)) = piece_of(base..base + self.len as u64, offset, end) else {
             return 0;
@@ -71,51 +77,54 @@ impl DecodedPallet {
     }
 }
 
-/// The owner behind a [`Bytes`] sliced out of a decoded pallet: a share of the
-/// pallet, so the slot outlives every view into it.
-struct PalletView(Arc<DecodedPallet>);
+/// The owner behind a [`Bytes`] sliced out of a decoded parcel: a share of the
+/// parcel, so the slot outlives every view into it.
+struct ParcelView(Arc<DecodedParcel>);
 
-impl AsRef<[u8]> for PalletView {
+impl AsRef<[u8]> for ParcelView {
     fn as_ref(&self) -> &[u8] {
         self.0.bytes()
     }
 }
 
-/// The parcel slot's pool, and the decoded pallets it is currently holding.
+/// The parcel slot's pool, and the decoded parcels it is currently holding,
+/// keyed by the file's parcel number — on the fetched arm, by pallet, each slot
+/// a pallet decoded whole (`FetchedCompressedSource`).
 ///
-/// **This is the second pool a source with two read pallets takes**, not a
-/// second pallet announced into the chunk pool: [`BufferPool::hinted`] is one
+/// **This is the second pool a source with two slot sizes takes**, not a
+/// second size announced into the chunk pool: [`BufferPool::hinted`] is one
 /// value driving both [`BufferPool::keeps`] and [`BufferPool::slot_bytes`], so
-/// one pool serving both pallets is wrong for one of them either way.
+/// one pool serving both sizes is wrong for one of them either way.
 ///
-/// **Retention is what makes per-call pallet decode affordable**: a pallet
-/// decoded afresh per call would repeat the whole pallet's decode once per
-/// chunk inside it, where a retained pallet makes the next read a slice. The
-/// retained set is drained to [`BufferPool::slots`] less one before each
-/// decode takes its slot.
+/// **Retention is what makes per-call parcel decode affordable**: a parcel
+/// decoded afresh per call would repeat its decode once per chunk inside it,
+/// where a retained parcel makes the next read a slice. The retained set is
+/// drained to [`BufferPool::slots`] less one before each decode takes its
+/// slot.
 ///
-/// **A retained pallet occupies a slot rather than adding to the free list**,
+/// **A retained parcel occupies a slot rather than adding to the free list**,
 /// eviction happening *before* a slot is taken ([`ParcelCache::slot`]) so the
 /// evicted buffer is what the next decode reuses. **The retained list and the
 /// free list share one count** — this list reserves what it holds
-/// ([`BufferPool::reserve`]) — so one reader's ceiling is `slots * pallet`, and
-/// `workers` readers decoding at once hold up to `slots − 1 + workers` pallets.
+/// ([`BufferPool::reserve`]) — so one reader's ceiling is `slots * parcel`, and
+/// `workers` readers decoding at once hold up to `slots − 1 + workers` parcels.
 ///
-/// **A pallet is decoded once however many readers miss on it together**
+/// **A parcel is decoded once however many readers miss on it together**
 /// ([`ParcelCache::claim`]): a fused worker's tail read lands in the pallet its
-/// successor owns, so on the parallel path two misses on one pallet are the
+/// successor owns, so on the parallel path two misses on one parcel are the
 /// common case rather than a race.
 ///
-/// *Rejected: retaining one pallet on the serial path.* A cap of one makes
+/// *Rejected: retaining one parcel on the serial path.* A cap of one makes
 /// [`ParcelCache::slot`] keep zero and drain before every decode, so any
 /// outstanding view forces a fresh allocation of the parcel slot.
 pub(crate) struct ParcelCache {
-    /// Slot size: the file's largest pallet. Every slot fits every pallet, a
-    /// decode being handed its pallet's own length of it, and it is what
-    /// the pool is hinted with so a slot survives [`POOL_MAX_BYTES`](crate::source::pool::POOL_MAX_BYTES).
-    pub(super) pallet: usize,
+    /// Slot size: the file's largest parcel, its largest pallet on the fetched
+    /// arm. Every slot fits every parcel, a decode being handed its parcel's
+    /// own length of it, and it is what the pool is hinted with so a slot
+    /// survives [`POOL_MAX_BYTES`](crate::source::pool::POOL_MAX_BYTES).
+    pub(super) parcel: usize,
     pub(super) pool: Arc<BufferPool>,
-    /// The retained pallets and the decodes in flight, under **one lock**.
+    /// The retained parcels and the decodes in flight, under **one lock**.
     pub(super) retention: Mutex<Retention>,
 }
 
@@ -128,18 +137,18 @@ pub(crate) struct ParcelCache {
 /// second lock in front of every miss.
 #[derive(Default)]
 pub(super) struct Retention {
-    /// Retained pallets by index, least-recently-used first.
-    pub(super) pallets: Vec<(usize, Arc<DecodedPallet>)>,
-    /// The pallets a reader is decoding now, one flight each. Never an index
-    /// [`Retention::pallets`] also holds: a claim decodes only what neither
+    /// Retained parcels by index, least-recently-used first.
+    pub(super) parcels: Vec<(usize, Arc<DecodedParcel>)>,
+    /// The parcels a reader is decoding now, one flight each. Never an index
+    /// [`Retention::parcels`] also holds: a claim decodes only what neither
     /// list has, and its landing moves it from this list to that one.
     decoding: Vec<(usize, Arc<Flight>)>,
 }
 
-/// What [`ParcelCache::claim`] answers for one pallet.
+/// What [`ParcelCache::claim`] answers for one parcel.
 pub(super) enum Claim<'a> {
     /// Retained, and promoted to most-recently-used.
-    Hit(Arc<DecodedPallet>),
+    Hit(Arc<DecodedParcel>),
     /// Another reader is decoding it. Wait on the flight rather than decode
     /// it a second time, and claim again if it comes down empty.
     Wait(Arc<Flight>),
@@ -148,14 +157,14 @@ pub(super) enum Claim<'a> {
     Decode(Decoding<'a>),
 }
 
-/// One pallet a reader is decoding, which every other miss on it waits for.
+/// One parcel a reader is decoding, which every other miss on it waits for.
 ///
-/// It comes down holding the pallet, or **empty** where its decoder failed or
+/// It comes down holding the parcel, or **empty** where its decoder failed or
 /// was dropped — a fetched read's future cancelled mid-fetch included — and
 /// a waiter that sees it empty claims again, so one of them decodes. **An
 /// error is not handed to the waiters**: the failure is the decoder's, and a
 /// waiter that fails the same way does so on a decode of its own, which keeps
-/// the error unshared and the pallet never half-landed.
+/// the error unshared and the parcel never half-landed.
 ///
 /// **Two ways to wait, because the two sources wait differently**: the local
 /// one blocks the thread its read already runs on, a reader's own or a
@@ -170,7 +179,7 @@ pub(super) struct Flight {
 
 enum Landing {
     Decoding,
-    Landed(Arc<DecodedPallet>),
+    Landed(Arc<DecodedParcel>),
     Abandoned,
 }
 
@@ -183,35 +192,35 @@ impl Flight {
         }
     }
 
-    /// Bring it down, holding `pallet` or empty, and wake every waiter.
-    fn land(&self, pallet: Option<Arc<DecodedPallet>>) {
-        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = match pallet {
-            Some(pallet) => Landing::Landed(pallet),
+    /// Bring it down, holding `parcel` or empty, and wake every waiter.
+    fn land(&self, parcel: Option<Arc<DecodedParcel>>) {
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = match parcel {
+            Some(parcel) => Landing::Landed(parcel),
             None => Landing::Abandoned,
         };
         self.blocking.notify_all();
         self.awaiting.notify_waiters();
     }
 
-    /// `None` while the decode is running; once down, the pallet or `None`.
-    fn outcome(&self) -> Option<Option<Arc<DecodedPallet>>> {
+    /// `None` while the decode is running; once down, the parcel or `None`.
+    fn outcome(&self) -> Option<Option<Arc<DecodedParcel>>> {
         match &*self.state.lock().unwrap_or_else(|e| e.into_inner()) {
             Landing::Decoding => None,
-            Landing::Landed(pallet) => Some(Some(Arc::clone(pallet))),
+            Landing::Landed(parcel) => Some(Some(Arc::clone(parcel))),
             Landing::Abandoned => Some(None),
         }
     }
 
-    /// The pallet once it is down, blocking this thread until then; `None`
+    /// The parcel once it is down, blocking this thread until then; `None`
     /// where it came down empty and the caller claims again.
-    pub(super) fn wait(&self) -> Option<Arc<DecodedPallet>> {
+    pub(super) fn wait(&self) -> Option<Arc<DecodedParcel>> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         loop {
             match &*state {
                 Landing::Decoding => {
                     state = self.blocking.wait(state).unwrap_or_else(|e| e.into_inner());
                 }
-                Landing::Landed(pallet) => return Some(Arc::clone(pallet)),
+                Landing::Landed(parcel) => return Some(Arc::clone(parcel)),
                 Landing::Abandoned => return None,
             }
         }
@@ -219,7 +228,7 @@ impl Flight {
 
     /// [`Flight::wait`], awaited. The notification is enabled *before* the
     /// state is read, so a landing between the two is not missed.
-    pub(super) async fn landed(&self) -> Option<Arc<DecodedPallet>> {
+    pub(super) async fn landed(&self) -> Option<Arc<DecodedParcel>> {
         loop {
             let notified = self.awaiting.notified();
             let mut notified = std::pin::pin!(notified);
@@ -232,8 +241,8 @@ impl Flight {
     }
 }
 
-/// The claim to decode one pallet ([`Claim::Decode`]). It is landed with the
-/// pallet ([`Decoding::land`]); dropped without landing — a failed decode, a
+/// The claim to decode one parcel ([`Claim::Decode`]). It is landed with the
+/// parcel ([`Decoding::land`]); dropped without landing — a failed decode, a
 /// cancelled future — it brings its flight down empty, so no waiter is left
 /// on a decode nobody is running.
 pub(super) struct Decoding<'a> {
@@ -243,28 +252,28 @@ pub(super) struct Decoding<'a> {
 }
 
 impl Decoding<'_> {
-    /// Retain `pallet` as most-recently-used and hand it to every reader
+    /// Retain `parcel` as most-recently-used and hand it to every reader
     /// waiting on it. [`ParcelCache::slot`] has already made room, so nothing
     /// is evicted here.
-    pub(super) fn land(mut self, pallet: DecodedPallet) -> Arc<DecodedPallet> {
-        let pallet = Arc::new(pallet);
-        self.settle(Some(Arc::clone(&pallet)));
-        pallet
+    pub(super) fn land(mut self, parcel: DecodedParcel) -> Arc<DecodedParcel> {
+        let parcel = Arc::new(parcel);
+        self.settle(Some(Arc::clone(&parcel)));
+        parcel
     }
 
-    fn settle(&mut self, pallet: Option<Arc<DecodedPallet>>) {
+    fn settle(&mut self, parcel: Option<Arc<DecodedParcel>>) {
         let Some(flight) = self.flight.take() else {
             return;
         };
         {
             let mut retention = self.cache.retention.lock().unwrap_or_else(|e| e.into_inner());
             retention.decoding.retain(|(i, _)| *i != self.index);
-            if let Some(pallet) = &pallet {
-                retention.pallets.push((self.index, Arc::clone(pallet)));
-                self.cache.pool.reserve(retention.pallets.len());
+            if let Some(parcel) = &parcel {
+                retention.parcels.push((self.index, Arc::clone(parcel)));
+                self.cache.pool.reserve(retention.parcels.len());
             }
         }
-        flight.land(pallet);
+        flight.land(parcel);
     }
 }
 
@@ -275,34 +284,35 @@ impl Drop for Decoding<'_> {
 }
 
 impl ParcelCache {
-    /// The cache for a file whose largest pallet is `pallet` plaintext bytes, or
+    /// The cache for a file whose largest parcel is `parcel` plaintext bytes, or
     /// `None` where there is no parcel slot to build
-    /// one around: a file with no pallets at all, or a pallet longer than a
+    /// one around: a file with no parcels at all, or a parcel longer than a
     /// length on this target.
     ///
-    /// **Whether the pallet is *affordable* is a separate question and a later
+    /// **Whether the parcel is *affordable* is a separate question and a later
     /// one** ([`ParcelCache::affordable`]): the answer depends on a budget the
     /// caller has not stated yet at construction.
-    pub(super) fn for_pallet(pallet: u64) -> Option<ParcelCache> {
-        if pallet == 0 {
+    pub(super) fn for_parcel(parcel: u64) -> Option<ParcelCache> {
+        if parcel == 0 {
             return None;
         }
-        let pallet = usize::try_from(pallet).ok()?;
+        let parcel = usize::try_from(parcel).ok()?;
         let pool = Arc::new(BufferPool::of_parcels());
-        pool.hint(pallet);
-        Some(ParcelCache { pallet, pool, retention: Mutex::new(Retention::default()) })
+        pool.hint(parcel);
+        Some(ParcelCache { parcel, pool, retention: Mutex::new(Retention::default()) })
     }
 
     /// What **one concurrent reader** of this file holds while it decodes
-    /// whole pallets, in bytes: one parcel slot, the chunk buffer a straddling
-    /// read is assembled into, and the decoder's own retention
-    /// (`docs/design/decisions.md`, "D15").
+    /// parcels, in bytes: one parcel slot, the chunk buffer a straddling read
+    /// is assembled into, and the decoder's own retention — the one decode a
+    /// reader keeps standing between a pallet's parcels ([`Standing`]), so no
+    /// term grows for keeping it (`docs/design/decisions.md`, "D15").
     ///
-    /// **One pallet, because the pallet a reader decodes *becomes* the pallet it
+    /// **One parcel, because the parcel a reader decodes *becomes* the parcel it
     /// retains**: [`ParcelCache::slot`] drains the retention list to
     /// `slots() - 1` before taking a slot, and [`Decoding::land`] pushes
-    /// that same buffer's pallet onto the list it just drained. The rest of the
-    /// list is `slots() - 1` pallets shared by every reader, and is
+    /// that same buffer's parcel onto the list it just drained. The rest of the
+    /// list is `slots() - 1` parcels shared by every reader, and is
     /// [`WorkerMemory`]'s second term.
     ///
     /// It is one number with three consumers — [`ParcelCache::affordable`],
@@ -310,51 +320,51 @@ impl ParcelCache {
     /// two statements of the one cost, which is how a divisor comes to charge
     /// nothing for the decoder.
     pub(super) fn reader_bytes(&self, chunk_bytes: u64, decode_bytes: u64) -> u64 {
-        (self.pallet as u64).saturating_add(chunk_bytes).saturating_add(decode_bytes)
+        (self.parcel as u64).saturating_add(chunk_bytes).saturating_add(decode_bytes)
     }
 
     /// What **the parcel path costs at `workers` concurrent readers**: the
     /// per-reader charge above, plus the retention list those readers share
     /// ([`WorkerMemory`]).
     ///
-    /// **The shared term is `(POOL_DEPTH.max(workers) − 1) × pallet`, and it is
+    /// **The shared term is `(POOL_DEPTH.max(workers) − 1) × parcel`, and it is
     /// arithmetic from this pool rather than a measured term**: the free list
     /// and the retention list share the pool's slots
     /// ([`BufferPool::reserve`]), and [`ParcelCache::slot`] drains to
     /// `slots - 1` before obtaining the buffer [`Decoding::land`] then
     /// pushes onto that same list, so the pool holds `slots - 1 + workers`
-    /// pallets while each worker holds one pallet at a time — a reader waiting on
+    /// parcels while each worker holds one parcel at a time — a reader waiting on
     /// another's decode holding none ([`ParcelCache::claim`]). No test asserts
     /// that bound past one reader. *Rejected:* charging
     /// `2 × workers` plus a decaying floor
     /// (`docs/design/decisions.md`, "D4"; `parallel-peak-rss`).
     fn worker_memory(&self, chunk_bytes: u64, decode_bytes: u64) -> WorkerMemory {
         WorkerMemory::per_worker(self.reader_bytes(chunk_bytes, decode_bytes))
-            .pooling(self.pallet as u64, POOL_DEPTH)
+            .pooling(self.parcel as u64, POOL_DEPTH)
     }
 
     /// Whether `budget` admits one such reader — the line that decides between
-    /// pallet decode and the piecewise arm
+    /// parcel decode and the piecewise arm
     /// (`docs/design/decisions.md`, "D15").
     ///
     /// **It is asked of *one* reader and charges that reader's share of the
     /// retention list with it**: a pool serving a single reader still holds
     /// [`POOL_DEPTH`] slots, so admitting the path on the per-reader charge
-    /// alone would allow `(POOL_DEPTH − 1)` pallets the caller never granted.
+    /// alone would allow `(POOL_DEPTH − 1)` parcels the caller never granted.
     /// The chunk and the decoder come off the top, both being paid on the
     /// streaming path too, so what a decline saves is the parcel slots.
     ///
     /// **It does not hold on the query path, and `KD23` is that defect.** A
     /// query partition is cut over a whole `Block` rather than through
     /// [`Partitioning::window_end`]'s window, so a held batch can pin several
-    /// pallets where this charges one. The decline it draws on a large-pallet
+    /// parcels where this charges one. The decline it draws on a large-parcel
     /// file is accepted rather than worked around: it is reported
     /// (`pgdt_query`'s `compressed_parcel_path_declined`), and a caller who
     /// wants the path back states a budget.
     ///
     /// *Rejected: a fixed refusal line beside a fixed budget*
     /// (`docs/design/decisions.md`, "D15"). Reading the line off the budget
-    /// makes the stated number true: a pallet the caller did not allow room for
+    /// makes the stated number true: a parcel the caller did not allow room for
     /// is never decoded whole.
     ///
     /// **What it declines is memory, not seekability**: a file written with
@@ -365,15 +375,15 @@ impl ParcelCache {
         self.worker_memory(chunk_bytes, decode_bytes).at(1) <= budget
     }
 
-    /// Pallet `index` retained, in flight, or this caller's to decode — one
+    /// Parcel `index` retained, in flight, or this caller's to decode — one
     /// acquisition of the lock deciding which ([`Retention`]).
     pub(super) fn claim(&self, index: usize) -> Claim<'_> {
         let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(at) = retention.pallets.iter().position(|(i, _)| *i == index) {
-            let entry = retention.pallets.remove(at);
-            let pallet = Arc::clone(&entry.1);
-            retention.pallets.push(entry);
-            return Claim::Hit(pallet);
+        if let Some(at) = retention.parcels.iter().position(|(i, _)| *i == index) {
+            let entry = retention.parcels.remove(at);
+            let parcel = Arc::clone(&entry.1);
+            retention.parcels.push(entry);
+            return Claim::Hit(parcel);
         }
         if let Some((_, flight)) = retention.decoding.iter().find(|(i, _)| *i == index) {
             return Claim::Wait(Arc::clone(flight));
@@ -384,44 +394,44 @@ impl ParcelCache {
     }
 
     /// A slot to decode into, after making room for it: least-recently-used
-    /// pallets are dropped down to one below the slot count *first*, so the
+    /// parcels are dropped down to one below the slot count *first*, so the
     /// buffer this take reuses is usually the one that eviction just released.
     ///
     /// **Eviction before acquisition is a reuse rule, not a progress
-    /// guarantee**: a retained pallet is normally also the pallet some reader is
+    /// guarantee**: a retained parcel is normally also the parcel some reader is
     /// holding a view into, so the drain may free no slot at all. That is why
     /// the parcel pool is never granted a wait
     /// (`CompressedFileSource::hint_wait_policy`, and `docs/design/decisions.md`, "D5").
-    /// A pallet evicted while a [`Bytes`](bytes::Bytes) still views it stays alive until that
+    /// A parcel evicted while a [`Bytes`](bytes::Bytes) still views it stays alive until that
     /// view drops.
     ///
-    /// **The reservation is lowered before the evicted pallets drop**, and the
+    /// **The reservation is lowered before the evicted parcels drop**, and the
     /// order is load-bearing: a release seeing the pre-eviction reservation
     /// would find no room and discard the very buffer this take is about to
     /// reuse.
     pub(super) fn slot(&self) -> PooledBuffer {
         self.give_back();
-        self.pool.obtain(self.pallet)
+        self.pool.obtain(self.parcel)
     }
 
-    /// Drop least-recently-used pallets down to one below the slot count —
+    /// Drop least-recently-used parcels down to one below the slot count —
     /// the drain a decode makes before it takes its slot, made **at once**
     /// where a reader parks, so its share of the list, counted and not its
-    /// own pallets, is returned when it parks rather than at the next decode
+    /// own parcels, is returned when it parks rather than at the next decode
     /// (`docs/design/decisions.md`, "D162").
     ///
     /// What a reader still views stays alive until its view drops, as with
-    /// any eviction; what is left is `slots − 1` retained pallets beside the
+    /// any eviction; what is left is `slots − 1` retained parcels beside the
     /// one each reader still reading holds. A decode in flight lands after
-    /// it, so the retained pallets can briefly stand past the drain, until the
+    /// it, so the retained parcels can briefly stand past the drain, until the
     /// next decode drains them.
     pub(super) fn give_back(&self) {
         let keep = self.pool.slots().saturating_sub(1);
         let evicted = {
             let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
-            let over = retention.pallets.len().saturating_sub(keep);
-            let evicted: Vec<_> = retention.pallets.drain(..over).collect();
-            self.pool.reserve(retention.pallets.len());
+            let over = retention.parcels.len().saturating_sub(keep);
+            let evicted: Vec<_> = retention.parcels.drain(..over).collect();
+            self.pool.reserve(retention.parcels.len());
             evicted
         };
         drop(evicted);
@@ -441,12 +451,12 @@ impl ParcelCache {
 /// policy stay right exactly until one of them is edited
 /// (`docs/design/decisions.md`, "D15").
 pub(crate) struct DecodeBudget {
-    /// The chunk pallet: what a read spanning more than one pallet is assembled
+    /// The chunk pool: what a read spanning more than one parcel is assembled
     /// into, and what a piecewise read fills.
     pub(super) pool: Arc<BufferPool>,
-    /// The parcel cache, or `None` where this file has no pallets to decode.
+    /// The parcel cache, or `None` where this file has no parcels to decode.
     /// Present does not mean *taken*: [`DecodeBudget::parcel_path`] decides per
-    /// read, a pallet the caller's budget cannot hold being streamed.
+    /// read, a parcel the caller's budget cannot hold being streamed.
     pub(super) parcels: Option<Arc<ParcelCache>>,
     /// What one decode of this file retains beyond the slot it writes into:
     /// the backend's own state, and whatever the *provider* holds while it
@@ -477,23 +487,26 @@ pub(crate) struct DecodeBudget {
     /// depth is the readers still reading past [`POOL_DEPTH`], one retained
     /// pallet per concurrent reader. The chunk pool's is not: a chunk buffer
     /// here is taken by one read and returned when its bytes are dropped, and
-    /// keeps the replay path's depth.
+    /// keeps the replay path's depth. The readers still reading are also how
+    /// many decoders may stand between a pallet's parcels
+    /// ([`DecodeBudget::readers`]).
     seats: Seats,
 }
 
 impl DecodeBudget {
-    /// The policy for a file whose largest pallet is `largest_pallet` plaintext
-    /// bytes, over the `decode_bytes` its
-    /// provider states, `decoder_bytes` of them one decode's alone.
+    /// The policy for a file whose parcel slot is `slot` plaintext bytes —
+    /// its largest parcel, a fetched one's largest pallet — over the
+    /// `decode_bytes` its provider states, `decoder_bytes` of them one
+    /// decode's alone.
     ///
-    /// The parcel slot is sized from that pallet or refused
-    /// ([`ParcelCache::for_pallet`]), and the budget is divided before this
+    /// The parcel slot is sized from that or refused
+    /// ([`ParcelCache::for_parcel`]), and the budget is divided before this
     /// returns: a source is readable before anything is announced to it, so
     /// the two pools are split at construction rather than at the first hint.
-    pub(super) fn over(largest_pallet: u64, decode_bytes: u64, decoder_bytes: u64) -> Self {
+    pub(super) fn over(slot: u64, decode_bytes: u64, decoder_bytes: u64) -> Self {
         let budget = Self {
             pool: Arc::new(BufferPool::default()),
-            parcels: ParcelCache::for_pallet(largest_pallet).map(Arc::new),
+            parcels: ParcelCache::for_parcel(slot).map(Arc::new),
             decode_bytes,
             decoder_bytes,
             budget: AtomicUsize::new(DEFAULT_MEMORY_BUDGET as usize),
@@ -524,10 +537,10 @@ impl DecodeBudget {
         let budget = self.budget.load(Ordering::Relaxed);
         self.pool.set_limits(budget, POOL_DEPTH);
         if let Some(parcels) = &self.parcels {
-            // One retained pallet per concurrent reader, and never fewer than
+            // One retained parcel per concurrent reader, and never fewer than
             // the pool's own depth: a parcel pool of one drains before every
             // decode, so it stops pooling exactly when a caller is holding a
-            // pallet. That argues for a shallower floor; this is
+            // parcel. That argues for a shallower floor; this is
             // `POOL_DEPTH`'s, inherited.
             //
             // **The count seated is the one the caller *announced*, not the count
@@ -603,7 +616,7 @@ impl DecodeBudget {
     }
 
     /// The parcel path, or `None` where a read goes through the
-    /// piecewise arm: no pallets at all, or a reader the caller's budget cannot
+    /// piecewise arm: no parcels at all, or a reader the caller's budget cannot
     /// afford ([`ParcelCache::affordable`]).
     ///
     /// **The piecewise arm is not free of the budget either** — it holds the
@@ -641,7 +654,7 @@ impl DecodeBudget {
         )
     }
 
-    /// The chunk pallet is announced to the chunk pool, and the split between
+    /// The chunk size is announced to the chunk pool, and the split between
     /// the two pools is re-derived: the chunk pool's share is its own ceiling,
     /// which this number is what sizes ([`DecodeBudget::apportion`]).
     pub(super) fn hint_read_size(&self, len: usize) {
@@ -649,13 +662,13 @@ impl DecodeBudget {
         self.apportion();
     }
 
-    /// **One stated budget, divided between two read pallets.** The chunk pool
+    /// **One stated budget, divided between two pools.** The chunk pool
     /// takes its own ceiling and the parcel pool takes the rest, so the number
     /// a caller states bounds the source rather than each of its pools; the
     /// worker count less those parked is the parcel pool's depth past
-    /// [`POOL_DEPTH`], one retained pallet per concurrent reader.
+    /// [`POOL_DEPTH`], one retained parcel per concurrent reader.
     ///
-    /// A budget too small for a whole pallet sends every read through the
+    /// A budget too small for a whole parcel sends every read through the
     /// piecewise arm ([`ParcelCache::affordable`]) — the budget is honoured
     /// rather than exceeded by a slot the pool floors at one.
     pub(super) fn hint_parallelism(&self, parallelism: Parallelism) {
@@ -668,8 +681,9 @@ impl DecodeBudget {
     /// ([`ByteRangeSource::hint_parked`](crate::ByteRangeSource::hint_parked)).
     /// Parking takes it off the readers the parcel pool's depth counts, which
     /// moves that depth only above [`POOL_DEPTH`], and drops the
-    /// least-recently-used retained pallets over what the readers still
-    /// reading keep ([`ParcelCache::give_back`]); resuming puts the
+    /// least-recently-used retained parcels over what the readers still
+    /// reading keep ([`ParcelCache::give_back`]), as its source drops the
+    /// decoders standing past them ([`Standing::trim`]); resuming puts the
     /// depth back, and the list regrows as decodes land.
     ///
     /// **Only the pools move**: the stated budget is untouched, so which arm
@@ -684,6 +698,14 @@ impl DecodeBudget {
         if parked && let Some(parcels) = &self.parcels {
             parcels.give_back();
         }
+    }
+
+    /// How many readers are still reading: the announced count less those
+    /// parked, and one at least — how many decoders may stand between a
+    /// pallet's parcels, each a reader's decode its charge already holds
+    /// ([`Standing`]).
+    pub(super) fn readers(&self) -> usize {
+        self.seats.reading()
     }
 }
 
@@ -704,7 +726,8 @@ fn pallet_starts_inside(codec: &dyn Codec, range: Range<u64>) -> Vec<u64> {
 /// Two answers, and which one applies is `parcels`:
 ///
 /// **Parcel-path** — the boundaries are the pallet starts `cuts` answers,
-/// so a partition is a whole number of pallets. A partition costs
+/// so a partition is a whole number of pallets, readers cut apart where a
+/// decode may begin and a pallet's parcels read by one. A partition costs
 /// what one concurrent reader holds — [`ParcelCache::reader_bytes`], the
 /// per-reader term of the [`ParcelCache::worker_memory`] whose `at(1)`
 /// [`ParcelCache::affordable`] compares a budget against.
@@ -733,7 +756,7 @@ fn partition_advice(
         //
         // Deficiency register: `deficiency: KD35` — one partition is not
         // what the budget affords: a decoder retains far less than a decoded
-        // pallet, so several would fit where the pallets they decode do not,
+        // parcel, so several would fit where the parcels they decode do not,
         // and the budget that sends a file down this arm is exactly the one
         // that would benefit. **What pins the count at one is not the
         // budget**: one live pallet goes forward only on both providers — the
@@ -744,31 +767,32 @@ fn partition_advice(
         // for want of cut points alone, and was spent to stop it re-decoding
         // a pallet a scan sits inside ([`HeldPallet`]) — this is where that
         // option went. **(c) unowned**;
-        // closing it means a handle per reader — which a `PalletRead` being
-        // `Send` and borrowing nothing already allows — and a figure
+        // closing it means a handle per reader — the decoder a parcel-path
+        // reader keeps standing ([`Standing`]) is one — and a figure
         // over the count, and the figure is the half this cannot skip.
         return Partitioning::single(chunk_bytes);
     };
     let at = cuts();
     // Three statements the piecewise arm above does not make, each
-    // because a read inside a decoded pallet is a zero-copy slice of it:
+    // because a read inside a decoded parcel is a zero-copy slice of it:
     //
-    // - **the retained pallet is the partition, not the chunk**, so a caller
+    // - **the retained parcel is the partition, not the chunk**, so a caller
     //   adding its span allowance on top would count the partition's
-    //   already-charged bytes twice ([`RetainedUnit`]);
-    // - **a worker reads one of this source's pallets in one call**, which
-    //   at the shipped cut width is the whole piece
-    //   ([`PartitionRead::Whole`]). The pallet is `cache.pallet`, read off the
+    //   already-charged bytes twice ([`RetainedUnit`]) — true where a
+    //   partition is one parcel, and `KD23` where it is several;
+    // - **a worker reads one of this source's parcels in one call**, which
+    //   at the shipped cut width is the whole piece of a pallet of one
+    //   ([`PartitionRead::Whole`]). The parcel is `cache.parcel`, read off the
     //   cache rather than recomputed and non-zero by
-    //   `ParcelCache::for_pallet`'s own guard;
+    //   `ParcelCache::for_parcel`'s own guard;
     // - **the parcel pool's retention list is stated beside the per-reader
     //   charge**, which is what lets `worker_count` solve
     //   for a count rather than divide by one
     //   ([`ParcelCache::worker_memory`]).
     Partitioning::at(at, cache.reader_bytes(chunk_bytes, decode_bytes))
-        .pooling(cache.pallet as u64, POOL_DEPTH)
+        .pooling(cache.parcel as u64, POOL_DEPTH)
         .retaining(RetainedUnit::Partition)
-        .reading(PartitionRead::Whole { pallet: cache.pallet as u64 })
+        .reading(PartitionRead::Whole { parcel: cache.parcel as u64 })
 }
 
 #[cfg(test)]

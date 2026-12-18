@@ -142,11 +142,11 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a phase taking up leader scheduling. Detail:
   `crates/pgdt-mapping/src/interior.rs`.
 
-- **KD23** — a `pgdt query` sub-stream can pin several decoded blocks where the
+- **KD23** — a `pgdt query` sub-stream can pin several decoded parcels where the
   budget bills one: a query partition is cut over a whole `Block` rather
   than through the leader's window, so `BOUNDARIED_PARTITION_PALLETS` does not
-  bound it and a held batch's `max_source_span` reaches up to four of koji's 24
-  MiB blocks. **(c) unowned**; promoted by a phase that takes up query-path
+  bound it, nor a pallet of several parcels, and a held batch's `max_source_span`
+  reaches up to four of koji's 24 MiB parcels. **(c) unowned**; promoted by a phase that takes up query-path
   memory, the repair reversing a recorded decision either way. Detail:
   `crates/pgdt-query/src/stream/replay/partition.rs`.
 
@@ -180,9 +180,9 @@ than reading as a phase nobody has sliced.
   P23**, whose remedy is a granularity derived from the dump's length. Detail:
   `crates/pgdt-mapping/src/statistics/gather/gatherer.rs`.
 
-- **KD35** — a budget too small for a decoded block is read serially: the
+- **KD35** — a budget too small for a decoded parcel is read serially: the
   piecewise arm advises one partition on both providers, where a decoder retains
-  far less than the block it decodes and several would fit. What pins the count
+  far less than the parcel it decodes and several would fit. What pins the count
   at one is one forward-only live pallet on each arm, the fetched arm's
   statelessness spent to stop it re-decoding a block a scan sits inside.
   **(c) unowned**; promoted by a phase taking up compressed scan

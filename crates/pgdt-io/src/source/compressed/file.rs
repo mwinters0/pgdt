@@ -1,5 +1,5 @@
-//! The compressed source over a local file: a pallet decoded whole where the
-//! budget holds it, piecewise past it.
+//! The compressed source over a local file: a parcel decoded into a slot where
+//! the budget holds one, piecewise past it.
 
 use std::future::Future;
 use std::num::NonZeroUsize;
@@ -21,7 +21,7 @@ use crate::source::{
 };
 
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
-use super::parcels::{Claim, DecodeBudget, DecodedPallet, ParcelCache};
+use super::parcels::{Claim, DecodeBudget, DecodedParcel, ParcelCache, Standing};
 use super::xz::XzCodec;
 use super::zstd::{Table, ZstdCodec, read_table};
 use super::{
@@ -44,23 +44,25 @@ use super::{
 ///
 /// **Two arms, and the budget picks between them**, as the fetched source's do:
 ///
-/// - Where the stated budget holds a whole decoded pallet, a read decodes the
-///   pallets it lands in into slots of its own `ParcelCache` and slices the
-///   answer out of them. The codec names a pallet from its index alone, so no
-///   lock is held across a decode; what this arm does take is its own
-///   `ParcelCache`'s retention list.
+/// - Where the stated budget holds a decoded parcel, a read decodes the
+///   parcels it lands in into slots of its own `ParcelCache` and slices the
+///   answer out of them, a pallet of several parcels decoded a parcel at a
+///   time by a decoder kept standing between them (`Standing`). The codec
+///   names a parcel from its index alone, so no lock is held across a
+///   decode; what this arm does take is its own `ParcelCache`'s retention
+///   list and the standing decoders' list.
 /// - Where it does not, the pallet is read **in pieces** through one live
 ///   handle, kept across reads so a forward scan continues rather than
 ///   restarting (`LivePallet`).
 ///
-/// A whole-pallet decode compares the check before it returns, and the
-/// piecewise arm compares it when it leaves the pallet, or as the run ends for
+/// A parcel's decode compares its check before it returns, and the piecewise
+/// arm compares a pallet's when it leaves the pallet, or as the run ends for
 /// the pallet a read left it inside ([`ByteRangeSource::complete_reads`]).
 pub struct CompressedFileSource {
     /// The file and its path, which a failing read names: `stat` and every
     /// decode share it.
     pub(super) file: Arc<DumpFile>,
-    /// The file's pallets and how to decode one — everything a decode needs
+    /// The file's pallets and parcels and how to decode one — everything a decode needs
     /// but the file's bytes, a gzip pallet's window read through the provider
     /// its index carries. It holds no source.
     pub(super) codec: Arc<dyn Codec>,
@@ -75,6 +77,9 @@ pub struct CompressedFileSource {
     /// [`FetchedCompressedSource`](crate::FetchedCompressedSource) holds the
     /// same value ([`DecodeBudget`]).
     pub(super) budget: Arc<DecodeBudget>,
+    /// The decoders standing between a pallet's parcels, one a reader still
+    /// reading at most ([`DecodeBudget::readers`]).
+    pub(super) standing: Arc<Standing>,
 }
 
 impl CompressedFileSource {
@@ -215,7 +220,9 @@ impl CompressedFileSource {
     }
 
     /// The one place the constructors agree: the budget policy is built over
-    /// the codec's largest pallet ([`DecodeBudget`]).
+    /// the codec's largest parcel ([`DecodeBudget`]), the slot a reader
+    /// decodes into, whatever its pallets' width (`docs/design/decisions.md`,
+    /// "D322").
     ///
     /// **The decoder charge includes the compressed input chunk because this
     /// source does not lend**: a file holds nothing, so every decode here
@@ -239,9 +246,10 @@ impl CompressedFileSource {
     // buys accuracy and no protection, the build having already happened; a
     // first pass's grows while the run reads.
     fn over(file: Arc<DumpFile>, codec: Arc<dyn Codec>) -> Self {
-        let (pallet, decoder) = (codec.largest_pallet(), codec.lending_footprint());
-        let budget = Arc::new(DecodeBudget::over(pallet, codec.pulling_footprint(), decoder));
-        Self { file, codec, live: Arc::new(Mutex::new(None)), budget }
+        let (parcel, decoder) = (codec.parcels().largest(), codec.lending_footprint());
+        let budget = Arc::new(DecodeBudget::over(parcel, codec.pulling_footprint(), decoder));
+        let (live, standing) = (Arc::new(Mutex::new(None)), Arc::new(Standing::default()));
+        Self { file, codec, live, budget, standing }
     }
 
     pub fn path(&self) -> &Path {
@@ -256,79 +264,84 @@ impl CompressedFileSource {
             codec: Arc::clone(&self.codec),
             live: Arc::clone(&self.live),
             budget: Arc::clone(&self.budget),
+            standing: Arc::clone(&self.standing),
         }
     }
 
-    /// The pallet at `index`, from the retention list, from another reader's
-    /// decode of it, or freshly decoded into a slot of the parcel pool
-    /// ([`ParcelCache::claim`]).
+    /// Parcel `index`, from the retention list, from another reader's decode
+    /// of it, or freshly decoded into a slot of the parcel pool
+    /// ([`ParcelCache::claim`]): a pallet of one parcel decoded whole, and a
+    /// parcel of a pallet of several by the decoder standing nearest before
+    /// it, or one begun at the pallet's start ([`Standing::decode`]).
     ///
     /// **A wait here blocks the thread**, which is the blocking one every read
     /// runs on: a `spawn_blocking`'s for
     /// [`CompressedFileSource::read_range`](ByteRangeSource::read_range), the
     /// caller's own for [`ByteRangeSource::blocking_read`].
-    fn pallet(
-        index: usize,
-        cache: &ParcelCache,
-        codec: &dyn Codec,
-        file: &DumpFile,
-    ) -> Result<Arc<DecodedPallet>> {
+    fn parcel(index: usize, read: &FileRead, cache: &ParcelCache) -> Result<Arc<DecodedParcel>> {
         let decoding = loop {
             match cache.claim(index) {
-                Claim::Hit(pallet) => return Ok(pallet),
+                Claim::Hit(parcel) => return Ok(parcel),
                 Claim::Wait(flight) => {
-                    if let Some(pallet) = flight.wait() {
-                        return Ok(pallet);
+                    if let Some(parcel) = flight.wait() {
+                        return Ok(parcel);
                     }
                 }
                 Claim::Decode(decoding) => break decoding,
             }
         };
-        let pallet = codec.plaintext(index).ok_or_else(short_read)?;
-        let len = usize::try_from(pallet.end - pallet.start).map_err(|_| short_read())?;
-        // A slot is the file's largest pallet, so `len` is never above it and a
+        let (codec, file) = (&*read.codec, &*read.file);
+        let parcels = codec.parcels();
+        let plaintext = parcels.plaintext(index).ok_or_else(short_read)?;
+        let len = usize::try_from(plaintext.end - plaintext.start).map_err(|_| short_read())?;
+        let (pallet, nth) = parcels.place(index);
+        // A slot is the file's largest parcel, so `len` is never above it and a
         // released slot is exactly the length the pool was hinted with.
         let mut slot = cache.slot();
         // A decode that fails drops its slot, which `Drop` releases to the
         // pool as the plain source's failed read does, and its claim, which
-        // leaves whoever was waiting on it to claim the pallet again.
-        codec.decode(index, file, &mut slot.as_mut()[..len])?;
+        // leaves whoever was waiting on it to claim the parcel again.
+        let out = &mut slot.as_mut()[..len];
+        match parcels.in_pallet(pallet) {
+            1 => codec.decode(pallet, file, out)?,
+            _ => read.standing.decode(codec, file, (pallet, nth), out, read.budget.readers())?,
+        }
         #[cfg(feature = "introspect")]
         slot.wrote(len, pgdt_core::internal::Wrote::Decode);
-        Ok(decoding.land(DecodedPallet { slot, len }))
+        Ok(decoding.land(DecodedParcel { slot, len }))
     }
 
-    /// A read served by decoding the pallets it lands in.
+    /// A read served by decoding the parcels it lands in.
     ///
-    /// A read inside one pallet is a **slice of that pallet**
-    /// ([`DecodedPallet::slice`]), so the common case copies nothing; one that
+    /// A read inside one parcel is a **slice of that parcel**
+    /// ([`DecodedParcel::slice`]), so the common case copies nothing; one that
     /// straddles a boundary is assembled into a chunk-pool buffer
-    /// ([`DecodedPallet::copy_piece`]), one covering pallet held at a time.
-    pub(super) fn read_by_parcels(
+    /// ([`DecodedParcel::copy_piece`]), one covering parcel held at a time.
+    fn read_by_parcels(
         offset: u64,
         len: usize,
+        read: &FileRead,
         cache: &ParcelCache,
-        codec: &dyn Codec,
-        file: &DumpFile,
-        chunks: &Arc<BufferPool>,
     ) -> Result<Bytes> {
         let end = offset.checked_add(len as u64).ok_or_else(short_read)?;
-        let covering = codec.pallets_in(offset..end);
+        let parcels = read.codec.parcels();
+        let covering = parcels.within(offset..end);
         if covering.is_empty() {
             return Err(short_read());
         }
-        let base = |index| codec.plaintext(index).map(|pallet| pallet.start).ok_or_else(short_read);
+        let base =
+            |index| parcels.plaintext(index).map(|parcel| parcel.start).ok_or_else(short_read);
         if covering.len() == 1 {
             let index = covering.start;
-            let pallet = Self::pallet(index, cache, codec, file)?;
-            // `pallets_in` answers the pallet *covering* the start.
-            return pallet.slice(base(index)?, offset, len);
+            let parcel = Self::parcel(index, read, cache)?;
+            // `within` answers the parcel *covering* the start.
+            return parcel.slice(base(index)?, offset, len);
         }
-        let mut out = chunks.obtain(len);
+        let mut out = read.budget.pool.obtain(len);
         let mut covered = 0usize;
         for index in covering {
-            let pallet = Self::pallet(index, cache, codec, file)?;
-            covered += pallet.copy_piece(base(index)?, offset, end, out.as_mut());
+            let parcel = Self::parcel(index, read, cache)?;
+            covered += parcel.copy_piece(base(index)?, offset, end, out.as_mut());
         }
         if covered != len {
             return Err(short_read());
@@ -338,14 +351,14 @@ impl CompressedFileSource {
         Ok(Bytes::from_owner(out).slice(..len))
     }
 
-    /// A read served **without holding a whole decoded pallet**: the covering
+    /// A read served **without holding a decoded parcel**: the covering
     /// pallets are read in pieces through one live handle, which holds the
     /// decoder and whatever input it builds and never the plaintext.
     ///
-    /// It is what a file whose largest pallet does not fit the stated budget is
-    /// read through ([`ParcelCache::affordable`]), where decoding a pallet whole
+    /// It is what a file whose largest parcel does not fit the stated budget is
+    /// read through ([`ParcelCache::affordable`]), where decoding a parcel whole
     /// would allocate more than the caller allowed — up to the whole file, on
-    /// a single-pallet one — and it is the same mechanism
+    /// a file of one parcel — and it is the same mechanism
     /// [`FetchedCompressedSource::read_in_pieces`](crate::FetchedCompressedSource::read_in_pieces)
     /// drives, with a file in place of a fetched window
     /// (`docs/design/decisions.md`, "D15").
@@ -406,7 +419,7 @@ impl CompressedFileSource {
     }
 }
 
-/// A read decoding the pallets it lands in, on the calling thread: the one body
+/// A read decoding the parcels it lands in, on the calling thread: the one body
 /// of this source's reads (`docs/design/decisions.md`, "D280"), taking the arm
 /// the budget picks as the read starts.
 struct FileRead {
@@ -414,20 +427,19 @@ struct FileRead {
     codec: Arc<dyn Codec>,
     live: Arc<Mutex<Option<LivePallet>>>,
     budget: Arc<DecodeBudget>,
+    standing: Arc<Standing>,
 }
 
 impl BlockingRead for FileRead {
     fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
-        // A zero-length read covers no pallets, so it is answered here rather
+        // A zero-length read covers no parcels, so it is answered here rather
         // than left to look like a read past the end.
         if len == 0 {
             return Ok(Bytes::new());
         }
         let (codec, file, chunks) = (&*self.codec, &*self.file, &self.budget.pool);
         match self.budget.parcel_path() {
-            Some(cache) => {
-                CompressedFileSource::read_by_parcels(offset, len, cache, codec, file, chunks)
-            }
+            Some(cache) => CompressedFileSource::read_by_parcels(offset, len, self, cache),
             None => {
                 CompressedFileSource::read_in_pieces(offset, len, codec, file, &self.live, chunks)
             }
@@ -497,8 +509,13 @@ impl ByteRangeSource for CompressedFileSource {
         self.budget.hint_parallelism(parallelism);
     }
 
+    /// A reader parking drops the decoders standing past those still
+    /// reading, as its share of the retained parcels goes (`Standing`).
     fn hint_parked(&self, parked: bool) {
         self.budget.hint_parked(parked);
+        if parked {
+            self.standing.trim(self.budget.readers());
+        }
     }
 
     /// **The permission reaches the chunk pool only.** A chunk buffer is taken
@@ -557,7 +574,7 @@ impl ByteRangeSource for CompressedFileSource {
     /// — the per-reader charge plus the parcel pool's retention list, the shape
     /// `worker_count` and `Parallelism::fit` both solve
     /// against to hand back a count. `None` where there is no parcel path to
-    /// buy — a file with no pallets, or one whose largest pallet is not a length
+    /// buy — a file with no parcels, or one whose largest parcel is not a length
     /// on this target — since the piecewise arm has no second worker to
     /// give at any budget.
     ///
@@ -572,15 +589,19 @@ impl ByteRangeSource for CompressedFileSource {
     }
 
     /// Leave the live piecewise pallet, if a read left one seated, comparing
-    /// its check (`LivePallet`). The whole-pallet arm compares before a read
-    /// returns, so this is the only pallet whose bytes can have gone out
+    /// its check (`LivePallet`). The parcel arm compares a parcel's before a
+    /// read returns, so this is the only pallet whose bytes can have gone out
     /// unverified — seated by the piecewise arm, and still seated where a
-    /// raised budget moved later reads to the parcel arm.
+    /// raised budget moved later reads to the parcel arm. The decoders
+    /// standing between parcels are dropped, every parcel they decoded
+    /// having been checked.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             let file = Arc::clone(&self.file);
             let live = Arc::clone(&self.live);
+            let standing = Arc::clone(&self.standing);
             tokio::task::spawn_blocking(move || {
+                standing.trim(0);
                 let leaving = live.lock().unwrap_or_else(|e| e.into_inner()).take();
                 leaving.map_or(Ok(()), |leaving| leaving.leave(&*file))
             })

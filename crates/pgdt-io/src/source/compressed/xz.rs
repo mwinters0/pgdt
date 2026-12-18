@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::{Codec, CompressionIndex, DumpFile, PalletRead, Positioned, short_read};
+use super::{Codec, CompressionIndex, DumpFile, PalletRead, Parcels, Positioned, short_read};
 
 mod table;
 
@@ -65,6 +65,8 @@ pub(super) struct XzCodec {
     /// read takes no lock and costs no second copy:
     /// `pgdt_xz_seek::Layout::index_shared` hands out the `Arc` the layout holds.
     table: Arc<pgdt_xz_seek::SeekTable>,
+    /// Each block a pallet of one parcel.
+    parcels: Parcels,
 }
 
 impl XzCodec {
@@ -80,7 +82,11 @@ impl XzCodec {
     pub(super) fn over(table: SeekTable, stored_size: u64) -> Result<Self> {
         let layout = pgdt_xz_seek::Builder::new().layout(table.0, stored_size).map_err(xz_error)?;
         let table = layout.index_shared();
-        Ok(Self { layout, table })
+        let parcels = Parcels::of(table.blocks.iter().map(|block| {
+            let range = block.uncompressed_range();
+            (range.clone(), [range.start])
+        }));
+        Ok(Self { layout, table, parcels })
     }
 
     /// Walk the stream footers of the local `.xz` file for its table, saying
@@ -149,6 +155,10 @@ impl Codec for XzCodec {
         self.table.blocks.iter().map(pgdt_xz_seek::BlockEntry::total_size).max().unwrap_or(0)
     }
 
+    fn parcels(&self) -> &Parcels {
+        &self.parcels
+    }
+
     /// `pgdt_xz_seek::Layout::decode_footprint`: the decoder and the compressed
     /// input chunk it builds over a source that lends nothing.
     fn pulling_footprint(&self) -> u64 {
@@ -209,6 +219,31 @@ impl PalletRead for XzRead {
 
     fn is_finished(&self) -> bool {
         self.0.is_finished()
+    }
+
+    /// A block is one parcel, left as its check is compared.
+    fn parcel(&self) -> usize {
+        usize::from(self.0.is_finished())
+    }
+
+    /// The block whole, its check compared on the call producing its last
+    /// byte, and a last call finding its end.
+    fn read_parcel(&mut self, source: &dyn Positioned, nth: usize, out: &mut [u8]) -> Result<()> {
+        if nth != 0 || self.0.position() != self.0.task().uncompressed_range().start {
+            return Err(short_read());
+        }
+        let mut filled = 0usize;
+        while filled < out.len() {
+            let got = self.0.read(&Bridge(source), &mut out[filled..]).map_err(xz_error)?;
+            if got == 0 {
+                return Err(short_read());
+            }
+            filled += got;
+        }
+        match self.0.read(&Bridge(source), &mut [0u8; 1]).map_err(xz_error)? {
+            0 => Ok(()),
+            _ => Err(short_read()),
+        }
     }
 
     fn advance_to(&mut self, source: &dyn Positioned, to: u64) -> Result<()> {

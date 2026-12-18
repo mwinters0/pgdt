@@ -104,8 +104,14 @@ impl Seats {
     /// The depth a pool seating them takes: [`POOL_DEPTH`] or the readers
     /// still reading, whichever is more.
     pub(super) fn depth(&self) -> usize {
+        POOL_DEPTH.max(self.reading())
+    }
+
+    /// The readers still reading: those announced less those parked, and
+    /// one at least.
+    pub(super) fn reading(&self) -> usize {
         let jobs = self.jobs.load(Ordering::Relaxed);
-        POOL_DEPTH.max(jobs.saturating_sub(self.parked.load(Ordering::Relaxed)))
+        jobs.saturating_sub(self.parked.load(Ordering::Relaxed)).max(1)
     }
 }
 
