@@ -16,8 +16,9 @@ zstd dump gains by this alone.
 
 ## Settled
 
-- **A unit is a run of blocks.** A place the spacing owes whose window the budget does not afford stays in the index
-  without its window: its plaintext and compressed offsets and the CRC-32 of the block before it. A block is what a
+- **A unit is a run of blocks.** Every block's start is in the index, a unit's first included: its plaintext and
+  compressed offsets and its CRC-32, a checkpoint holding where a decode begins and its window and no check. A place
+  the spacing owes whose window the budget does not afford stays as a block's start alone. A block is what a
   slot holds, what a reader is charged, and what is checked before a row of it is served; a unit is where a decode
   may begin. Where the budget leaves nothing out a block is a unit, as today, so for every codec but zstd the two are
   expected to stay one value, by no rule naming a codec.
@@ -147,6 +148,7 @@ Read 2026-12-17, each to be read against the code again.
 | Slice | What it delivers |
 |---|---|
 | 55.1 | The index holds a unit's blocks: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying blocks and units. A unit still decoded whole, each block's check compared inside it |
+| 55.1.1 | Every block its own start: a checkpoint its window and no check, each block's offsets and CRC-32 in one list, a unit's first included, so a withdrawal drops a checkpoint alone; its persisted form |
 | 55.2 | zstd's two lengths: a block's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed |
 | 55.3 | A unit's decode stops at a block's end and goes on, in each leaf crate, held there against the unit decoded whole |
 | 55.4 | The local arm reads by block: the block cache keyed by block, the slot the largest block, a reader's kept decoder, the charge by block; the tests of rows, a damaged block, a read inside a unit, a read behind, two readers in one unit, and a file's charge the same at any share |
@@ -158,7 +160,7 @@ Read 2026-12-17, each to be read against the code again.
 Each makes the next one's mistakes visible. 55.1 and 55.2 change what an index holds and nothing that reads one, so
 `info` shows a file's blocks before a reader depends on them. 55.3 is new and whole inside the leaf crates, each with
 its own oracle; 55.4 reworks the tested path every compressed read takes, and the two are two reviews. 55.5 is 55.4's
-shape on the other arm, once the first is held. 55.6 reads what 55.7 decides, and 55.7 waits on the maintainer, so a
-run with nobody in the room stops before it. The format's version moves at 55.1 and 55.2, and at 55.7 if a default
-moved is a change of what a cache holds. A slice changing what a person meets corrects the manual in the same change.
-If 55.1 swells, its seam is by codec.
+shape on the other arm, once the first is held. 55.6 reads what 55.7 decides, and 55.7 waits on the maintainer, so a run
+with nobody in the room stops before it. The format's version moves at 55.1, 55.1.1 and 55.2, and at 55.7 if a default
+moved is a change of what a cache holds. A slice changing what a person meets corrects the manual in the same change. If
+55.1 swells, its seam is by codec.

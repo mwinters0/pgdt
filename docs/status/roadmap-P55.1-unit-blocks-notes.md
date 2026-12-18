@@ -29,8 +29,8 @@ format is 133.
   stop must be met there at its plaintext, or the decode is refused as disagreeing with its index.
 - **gzip holds a stop to its plaintext and CRC-32 alone**, the output cut at each stop's plaintext, as an end before a
   static block's symbol is (D118): a unit decode sets no mark, so it never stops at a symbol, and its compressed
-  position there says nothing. 55.3, whose decode stops at a block's end and goes on, needs the decode to stand at the
-  stop's bit; for a symbol that is the walk the forward pass does, with the stop's plaintext as the mark.
+  position there says nothing. 55.3's decode, stopping at a block's end, goes on with the same inflater
+  and needs nothing of the stop's bit; the first to read one is 55.5, sizing a block's compressed extent by it.
 
 ## What is unread
 

@@ -92,6 +92,7 @@ A checkpoint's spacing set apart from the block a reader holds decoded
 55.4 is the first to rework the path every compressed read takes, and 55.7 waits on the maintainer.
 
 - [x] **55.1** The index holds a unit's blocks: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying blocks and units. A unit still decoded whole, each block's check compared inside it ([notes](roadmap-P55.1-unit-blocks-notes.md))
+- [ ] **55.1.1** Every block its own start: a checkpoint its window and no check, each block's offsets and CRC-32 in one list, a unit's first included, so a withdrawal drops a checkpoint alone; its persisted form
 - [ ] **55.2** zstd's two lengths: a block's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed
 - [ ] **55.3** A unit's decode stops at a block's end and goes on, in each leaf crate, held there against the unit decoded whole
 - [ ] **55.4** The local arm reads by block: the block cache keyed by block, the slot the largest block, a reader's kept decoder, the charge by block; the tests of rows, a damaged block, a read inside a unit, a read behind, two readers in one unit, and a file's charge the same at any share
@@ -129,10 +130,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A place the budget leaves out is a `Stop` in a list of its own, and gzip's is checked by plaintext and CRC-32
-  alone** (55.1, D320). The spec left the shape open. A list apart keeps every window, as the cache stores it, keyed
-  by checkpoint, where a checkpoint flagged windowless would renumber them all; a gzip unit decode sets no mark, so it
-  never halts at a static block's symbol and cannot hold a stop to its bit, which D118 already accepts at a unit's end.
-  Reconsidering changes 55.3: a decode that goes on from a stop in gzip must stand at its bit, so it walks to the
-  stop's plaintext as the forward pass does, whichever shape the stop takes.

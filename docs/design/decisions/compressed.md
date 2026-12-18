@@ -108,14 +108,15 @@ windows holding only what the next unit reads. Code: `CheckpointBudget`, `PassWi
 Evidence: `cache-written`, `a_pass_places_its_checkpoints_within_its_budget`.
 
 ### D320 A place the budget leaves out stays a stop: a block's end, its CRC-32 recorded, no window kept
-Each place the spacing owes and the budget withdraws (D319) stays in the index beside the checkpoints, its offsets and
-the CRC-32 of the block it begins, a unit being a run of blocks; a unit decode compares each block's as it passes its
-end, so a read held to one block has its check. Stops are a list apart, so windows, as a cache stores them, and a tail
-(D318) stay keyed by checkpoint; an unfinished index holds none of its open unit, which a resume places again. gzip's
-are held to plaintext and CRC-32 alone, a stop as often a static block's symbol (D118). Rejected: a checkpoint flagged
-windowless, every window renumbered; one CRC-32 a unit, a changed byte found at its end, rows out (D128). Reopens: a
-decode resuming at a stop. Code: each leaf crate's `Stop`, `Forward::withdraw`, `UnitRead`. Evidence:
-`a_withdrawn_checkpoint_leaves_its_unit_running_on`, `a_block_changed_since_its_pass_fails_its_own_crc`.
+A place the budget withdraws (D319) stays in the index, its offsets and the CRC-32 of the block it begins, a unit being
+a run of blocks, each compared as a decode passes its end. Stops are a list apart, a checkpoint being where a decode
+begins and readers part, so windows and a tail (D318) stay keyed by checkpoint. gzip's are held to plaintext and CRC-32
+alone, as often a static block's symbol (D118), no decode beginning at one. Rejected: a checkpoint flagged windowless,
+every window renumbered; one list of places, a window's number or none, each reader of checkpoints skipping the rest; a
+gzip stop at a block's start held to its bit, its kind persisted, refusing only our own pass's defect; one CRC-32 a
+unit, a changed byte found at its end, rows out (D128). Reopens: a decode placed by a gzip stop's bit. Code: each leaf
+crate's `Stop`, `Forward::withdraw`, `UnitRead`. Evidence: `a_withdrawn_checkpoint_leaves_its_unit_running_on`,
+`a_block_changed_since_its_pass_fails_its_own_crc`.
 
 ### D116 A forward pass coalesces BGZF members as the walk does, so a fetched BGZF file is read by a first pass
 A fetched source recommends one reader (D2), so a member walk would download the object for parallelism the run does not
