@@ -27,22 +27,22 @@ read made under one, and that planning registers none.
 
 ## What was read
 
-By hand, no figure (`runs/p55.4.3-two-20261219/`, `two.sh`, `two.txt`): two scans at once, the second gate, over
-`control` twice in one zstd file within 2%, four partitions each, against `c0435c83` in ten alternating pairs. **It
-holds**: the median paired change of wall is 8% faster and no pair is slower. The parcels decoded again on the way to
-the one wanted are 1 in each of three runs against 10 to 14, and the decodes begun 66 against 69 to 74.
+Both gates hold, and the figure is folded in:
 
-## The readings that remain
-
-The box waits on these alone:
-
-- **The first gate, one scan's instructions**: `cd scripts && uv run measure.py --count-pair 319d5489..<this slice's
-  commit>` and `--count-pair 61fe8c0e..319d5489`, 55.4.2's, some 40 minutes each, no hot path 3% or more up over the two.
-  Failing it, the slice goes to the maintainer. Each read loop, region and sub-stream registers once, so nothing here
-  runs a row or a chunk but two atomic loads where a compressed read chooses its arm and takes a decode.
-- **`zstd-resident`**, once, from the commit: `cd scripts && uv run measure.py --figure zstd-resident`, about an hour.
-  What it replaces in `measurements.md` and what it should show are
-  [`roadmap-P55.4.1-decoders-counted-notes.md`](roadmap-P55.4.1-decoders-counted-notes.md)'s, "The reading that remains".
+- **One scan's instructions, the first gate** (`runs/p55.4.3-readings-20261219-1205/`, `2-pair-55.4.3.log` and
+  `3-pair-55.4.2.log`): `--count-pair 319d5489..f95f5611` and 55.4.2's own, no hot path up by more than 0.002% over the
+  two. Two rows resolve as rises, both this slice's and neither past that: `query --schema-mode typed`, and the same over
+  `arrays`. Nothing here runs a row or a chunk but two atomic loads where a compressed read chooses its arm and takes a
+  decode, and these read a plain file, so a rise is codegen's or a registration's; neither was placed.
+- **Two scans at once, the second gate**, by hand, no figure (`runs/p55.4.3-two-20261219/`, `two.sh`, `two.txt`): over
+  `control` twice in one zstd file within 2%, four partitions each, against `c0435c83` in ten alternating pairs, the
+  median paired change of wall is 8% faster and no pair is slower. The parcels decoded again on the way to the one wanted
+  are 1 in each of three runs against 10 to 14, and the decodes begun 66 against 69 to 74.
+- **`zstd-resident`, at `f95f5611`**: every cell is billed what it was and inside `MEMORY_UNPOOLED_BOUND`, and no leg's
+  median wall is 3% past the last sitting's, which is no test of one. **The 2% cell at four readers did not fall**, as
+  capping the decoders was to make it
+  ([`roadmap-P55.4.1-decoders-counted-notes.md`](roadmap-P55.4.1-decoders-counted-notes.md), "What the figure says of
+  it"); 55.7's share rests on what is made of that ([`STATUS.md`](STATUS.md), "Decisions worth another look").
 
 ## What is unread
 

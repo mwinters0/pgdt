@@ -28,8 +28,7 @@ format moved and no charge did.
 - `a_replay_reads_each_block_through_its_own_source`: neither `span_term` nor `plan_partitions` announces a chunk, a
   budget or a floor to the file's source or a block's, and the replay announces each once.
 
-## The count that remains
+## What was counted
 
-55.4.3's first gate reads this slice against its own parent too, some 40 minutes and so handed off: `cd scripts && uv
-run measure.py --count-pair 61fe8c0e..<this slice's commit>`, beside 55.4.3's own. Nothing here runs a row or a chunk,
-a plan's questions being a few calls a block, so a resolved rise would be codegen's.
+`measure.py --count-pair 61fe8c0e..319d5489`, 55.4.3's first gate reading this slice against its own parent
+(`runs/p55.4.3-readings-20261219-1205/3-pair-55.4.2.log`): no row of fourteen resolved, none moved by more than 0.001%.

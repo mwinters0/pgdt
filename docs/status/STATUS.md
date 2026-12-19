@@ -98,7 +98,7 @@ A checkpoint's spacing set apart from the parcel a reader holds decoded
 - [x] **55.4** The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share ([notes](roadmap-P55.4-local-parcels-notes.md))
 - [x] **55.4.1** No more decoders alive than readers still reading: those standing between parcels trimmed to the readers less the decodes in a reader's hand, a pallet of one parcel's included, on either arm; held by a test that counts both ([notes](roadmap-P55.4.1-decoders-counted-notes.md))
 - [x] **55.4.2** Planning changes nothing in a source: the budget a range would be cut under is an argument of `partitions`, on every source, and neither `span_term` nor `plan_partitions` announces one ([notes](roadmap-P55.4.2-planning-announces-nothing-notes.md))
-- [ ] **55.4.3** A run registers its readers: its count and budget together, from its first read to its last reader's end, in `hint_parallelism`'s place and the count of reads past the last one announced with it; held to its two gates, and `zstd-resident` taken again. The registration is landed and two scans at once pass their gate; what remains is one scan's count and the figure alone ([notes](roadmap-P55.4.3-runs-registered-notes.md))
+- [x] **55.4.3** A run registers its readers: its count and budget together, from its first read to its last reader's end, in `hint_parallelism`'s place and the count of reads past the last one announced with it; held to its two gates, and `zstd-resident` taken again ([notes](roadmap-P55.4.3-runs-registered-notes.md))
 - [x] **55.5** The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged ([notes](roadmap-P55.5-fetched-parcels-notes.md))
 - [x] **55.5.1** The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk (`KD251`) ([notes](roadmap-P55.5.1-piecewise-parcels-notes.md))
 - [x] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent ([notes](roadmap-P55.6-figures-notes.md))
@@ -135,3 +135,14 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **Is 55.7 to set the share with four readers holding more resident within a binding share than at the default?** 55.4.1
+  was put ahead of 55.7 because decoders past one a reader were taken to be most of that excess. They are capped, and
+  `zstd-resident` at `f95f5611` reads the 2% cell at four readers no lower; by hand, most of the excess is about two more
+  parcels live at once and libzstd's arenas, the rest unattributed
+  ([`../design/measurements.md`](../design/measurements.md), "What a zstd or lz4 scan holds against its charge").
+  **The call**: 55.4.3 is ticked and the leg taken as holding, the spec asking that it stay inside its bounds, which every
+  rep does, on the default's bill to the byte. **Why not go on**: the parcels are billed, the default's readers seeming
+  to wait and so not to fill theirs, and at 10% this file leaves nothing out. **Reconsidering** puts a slice before 55.7 that
+  names the arenas' part and what the default's readers wait on, or holds 55.7's share to no rise in resident, which is
+  the phase's goal as worded and more than its timed line asks.

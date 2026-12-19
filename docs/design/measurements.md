@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **20 of the 42 figures below come from that sitting.** The other 22 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`bbe8cb92`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`d361a236`), `preamble-prepass` (`d361a236`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`6d62e0dc`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **20 of the 42 figures below come from that sitting.** The other 22 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`bbe8cb92`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`d361a236`), `preamble-prepass` (`d361a236`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`f95f5611`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -5194,26 +5194,26 @@ tmpfs, against the column's 5% and 25%; D295's `Reopens` is not met
 
 ## What a zstd or lz4 scan holds against its charge
 
-<!-- figure: zstd-resident — taken at `6d62e0dc` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure zstd-resident` -->
+<!-- figure: zstd-resident — taken at `f95f5611` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure zstd-resident` -->
 
 | Leg | Peak resident | Billed | of which pool list | Worst rep held | Unnamed | Criterion |
 |---|---|---|---|---|---|---|
-| zstd, level 3, first pass | **52.97 MiB** (52.65–54.58) | 19.8 MiB | — | 54.58 MiB | 34.8 MiB | met |
-| zstd, level 3, parcel path, 1j | **135.45 MiB** (134.50–135.91) | 106.9 MiB | 72.0 MiB | 135.91 MiB | 29.0 MiB | met |
-| zstd, level 3, parcel path, 4j | **212.94 MiB** (207.33–231.79) | 211.5 MiB | 72.0 MiB | 231.79 MiB | 20.3 MiB | met |
-| zstd, level 3, parcel path, 24j | **1362.61 MiB** (1359.37–1370.44) | 1389.1 MiB | 552.0 MiB | 1370.44 MiB | -18.6 MiB | **over-bill** |
-| zstd, level 3, parcel path within 2%, 1j | **135.43 MiB** (134.81–135.60) | 106.9 MiB | 72.0 MiB | 135.60 MiB | 28.7 MiB | met |
-| zstd, level 3, parcel path within 2%, 4j | **292.20 MiB** (289.04–292.50) | 211.5 MiB | 72.0 MiB | 292.50 MiB | 81.0 MiB | met |
-| zstd, level 3, parcel path within 2%, 24j | **1398.82 MiB** (1397.87–1408.31) | 1389.1 MiB | 552.0 MiB | 1408.31 MiB | 19.2 MiB | met |
-| zstd, level 3 `long`, first pass | **429.36 MiB** (429.18–433.75) | 1027.8 MiB | — | 433.75 MiB | -594.1 MiB | **over-bill** |
-| zstd, level 3 `long`, resumed pass | **934.21 MiB** (932.94–936.15) | 1027.8 MiB | — | 936.15 MiB | -91.7 MiB | **over-bill** |
-| zstd, level 3 `long`, parcel path, 1j | **643.57 MiB** (643.48–645.68) | 610.9 MiB | 72.0 MiB | 645.68 MiB | 34.8 MiB | met |
-| zstd, level 3 `long`, parcel path, 3j | **1439.54 MiB** (1431.55–1454.34) | 1688.6 MiB | 72.0 MiB | 1454.34 MiB | -234.3 MiB | **over-bill** |
-| lz4 CLI, 4 MiB blocks, first pass | **46.43 MiB** (45.02–46.60) | 34.5 MiB | — | 46.60 MiB | 12.1 MiB | met |
-| lz4 CLI, 4 MiB blocks, parcel path, 1j | **134.32 MiB** (134.17–136.12) | 106.1 MiB | 72.0 MiB | 136.12 MiB | 30.0 MiB | met |
-| lz4 CLI, 4 MiB blocks, parcel path, 4j | **215.35 MiB** (214.74–217.00) | 208.5 MiB | 72.0 MiB | 217.00 MiB | 8.5 MiB | met |
-| lz4 CLI, 4 MiB blocks, parcel path, 24j | **1291.12 MiB** (1289.03–1306.11) | 1371.0 MiB | 552.0 MiB | 1306.11 MiB | -64.9 MiB | **over-bill** |
-| zstd, level 3 `long`, a table behind, cold query | **944.28 MiB** (943.56–950.80) | 1091.8 MiB | — | 950.80 MiB | -141.0 MiB | **over-bill** |
+| zstd, level 3, first pass | **52.72 MiB** (52.64–52.75) | 19.8 MiB | — | 52.75 MiB | 32.9 MiB | met |
+| zstd, level 3, parcel path, 1j | **137.43 MiB** (135.10–137.73) | 106.9 MiB | 72.0 MiB | 137.73 MiB | 30.8 MiB | met |
+| zstd, level 3, parcel path, 4j | **213.79 MiB** (208.38–228.92) | 211.5 MiB | 72.0 MiB | 228.92 MiB | 17.4 MiB | met |
+| zstd, level 3, parcel path, 24j | **1364.75 MiB** (1349.05–1387.66) | 1389.1 MiB | 552.0 MiB | 1387.66 MiB | -1.4 MiB | **over-bill** |
+| zstd, level 3, parcel path within 2%, 1j | **135.66 MiB** (135.10–135.83) | 106.9 MiB | 72.0 MiB | 135.83 MiB | 29.0 MiB | met |
+| zstd, level 3, parcel path within 2%, 4j | **295.85 MiB** (284.12–332.93) | 211.5 MiB | 72.0 MiB | 332.93 MiB | 121.4 MiB | met |
+| zstd, level 3, parcel path within 2%, 24j | **1388.19 MiB** (1379.40–1408.95) | 1389.1 MiB | 552.0 MiB | 1408.95 MiB | 19.9 MiB | met |
+| zstd, level 3 `long`, first pass | **440.37 MiB** (429.34–442.34) | 1027.8 MiB | — | 442.34 MiB | -585.5 MiB | **over-bill** |
+| zstd, level 3 `long`, resumed pass | **934.64 MiB** (934.09–936.65) | 1027.8 MiB | — | 936.65 MiB | -91.2 MiB | **over-bill** |
+| zstd, level 3 `long`, parcel path, 1j | **645.68 MiB** (645.62–645.80) | 610.9 MiB | 72.0 MiB | 645.80 MiB | 34.9 MiB | met |
+| zstd, level 3 `long`, parcel path, 3j | **1496.10 MiB** (1383.98–1500.60) | 1688.6 MiB | 72.0 MiB | 1500.60 MiB | -188.0 MiB | **over-bill** |
+| lz4 CLI, 4 MiB blocks, first pass | **46.54 MiB** (46.27–46.85) | 34.5 MiB | — | 46.85 MiB | 12.3 MiB | met |
+| lz4 CLI, 4 MiB blocks, parcel path, 1j | **133.70 MiB** (133.45–133.91) | 106.1 MiB | 72.0 MiB | 133.91 MiB | 27.8 MiB | met |
+| lz4 CLI, 4 MiB blocks, parcel path, 4j | **213.28 MiB** (213.09–217.38) | 208.5 MiB | 72.0 MiB | 217.38 MiB | 8.9 MiB | met |
+| lz4 CLI, 4 MiB blocks, parcel path, 24j | **1297.22 MiB** (1293.79–1306.98) | 1371.0 MiB | 552.0 MiB | 1306.98 MiB | -64.0 MiB | **over-bill** |
+| zstd, level 3 `long`, a table behind, cold query | **957.05 MiB** (944.09–957.81) | 1091.8 MiB | — | 957.81 MiB | -134.0 MiB | **over-bill** |
 
 Each cell is the leg's peak resident set and its worst rep against the charge its run billed, read against `reserve`'s three lines: the unnamed remainder must be **non-negative** — a negative one is an over-bill — and is read against **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), above which the **bound** is wrong for these decoders, and **`MEMORY_RESERVE`** (384.0 MiB), above which the **rule** is. **A first pass** is a `parse` with no cache before it, at one worker, billed the pass with no pool; **a parcel cell** is a strict `parse` over the complete cache an untimed metadata-level `parse` wrote in the same container, every parcel re-read through the parcel cache, billed a reader its largest parcel, the scan's chunk and its decode, and the readers together the pool's retention list. **Within 2%** the builder placed its cache within that share of the dump (`--checkpoint-budget`), which left out 99 place(s) of `control_zst`'s, its 30 pallets holding 129 parcels, a reader decoding a pallet a parcel at a time; each of its cells was billed what the default share's cell at its count was, byte for byte. **The resumed pass** is the `long` frame's first pass again, over the cache 2 untimed builders of it left, each resuming the one before and sent `SIGTERM` once it had placed a window of its own, resuming at checkpoint 2, billed as a first pass is. An untimed run of it on the introspection build counted 1 (of 2 begun) pallet end(s) crossed behind its frontier, no decode begun while the one it left was held, of at least the 1 its scan crosses from the map's watermark in pallet 0 into pallet 1, a read behind the frontier stopping where the frontier stands. **The cold query** is a `query` of the first table of a `long` frame with a table behind it, with no cache before it and its plan reading one narrow field, `v_smallint`, so its reader holds a batch's lines: its settle is the frame's first pass, stopping at the table's end with the pass still open, and its replay reads the table again behind the pass's frontier, crossing 2 pallet end(s) there, billed one reader through the pass and the span its batch pins. An untimed run of it on the introspection build counted 2 (of 4 begun) pallet end(s) crossed behind the frontier, no decode begun while the one it left was held, of at least the 2 its table's geometry crosses. Every leg states `--memory 4697620480` in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows. Each bill is the one its run states, and every count is one the allowance affords.
 
@@ -5226,12 +5226,12 @@ The `long` frame's plaintext is `control_long`, 9.25 GiB, at least 6 whole palle
 
 **The model is refuted, and by these cells:**
 
-- **zstd, level 3, parcel path, 24j**: **over-billed by 18.6 MiB** — 24 reader(s) were charged 1389.1 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1370.4 MiB. The rule admitted fewer readers than the allocation affords.
-- **zstd, level 3 `long`, first pass**: **over-billed by 594.1 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 433.8 MiB. The rule admitted fewer readers than the allocation affords.
-- **zstd, level 3 `long`, resumed pass**: **over-billed by 91.7 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 936.2 MiB. The rule admitted fewer readers than the allocation affords.
-- **zstd, level 3 `long`, parcel path, 3j**: **over-billed by 234.3 MiB** — 3 reader(s) were charged 1688.6 MiB, of which 72.0 MiB is the pool's retention list, and the whole process held 1454.3 MiB. The rule admitted fewer readers than the allocation affords.
-- **lz4 CLI, 4 MiB blocks, parcel path, 24j**: **over-billed by 64.9 MiB** — 24 reader(s) were charged 1371.0 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1306.1 MiB. The rule admitted fewer readers than the allocation affords.
-- **zstd, level 3 `long`, a table behind, cold query**: **over-billed by 141.0 MiB** — 1 reader(s) were charged 1091.8 MiB, and the whole process held 950.8 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3, parcel path, 24j**: **over-billed by 1.4 MiB** — 24 reader(s) were charged 1389.1 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1387.7 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, first pass**: **over-billed by 585.5 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 442.3 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, resumed pass**: **over-billed by 91.2 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 936.7 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, parcel path, 3j**: **over-billed by 188.0 MiB** — 3 reader(s) were charged 1688.6 MiB, of which 72.0 MiB is the pool's retention list, and the whole process held 1500.6 MiB. The rule admitted fewer readers than the allocation affords.
+- **lz4 CLI, 4 MiB blocks, parcel path, 24j**: **over-billed by 64.0 MiB** — 24 reader(s) were charged 1371.0 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1307.0 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, a table behind, cold query**: **over-billed by 134.0 MiB** — 1 reader(s) were charged 1091.8 MiB, and the whole process held 957.8 MiB. The rule admitted fewer readers than the allocation affords.
 
 The `bound` band is the one a sitting discharges itself, and each cell above is in a band it is not: `over-bill`, where an over-bill is bytes the rule charged that nothing holds, so it admitted fewer readers than the allocation afforded. The table publishes all the same: a refutation is a reading of the library, and only a killed leg keeps a figure out of the document.
 
@@ -5239,75 +5239,75 @@ The `bound` band is the one a sitting discharges itself, and each cell above is 
 
 | File | Held a reader | Charged a reader | Against the charge |
 |---|---|---|---|
-| zstd, level 3, parcel path, `--jobs 4` → `24` | 56.9 MiB | 58.9 MiB | within it |
-| zstd, level 3, parcel path within 2%, `--jobs 4` → `24` | 55.8 MiB | 58.9 MiB | within it |
-| zstd, level 3 `long`, parcel path, `--jobs 1` → `3` | 404.3 MiB | 538.9 MiB | within it |
+| zstd, level 3, parcel path, `--jobs 4` → `24` | 57.9 MiB | 58.9 MiB | within it |
+| zstd, level 3, parcel path within 2%, `--jobs 4` → `24` | 53.8 MiB | 58.9 MiB | within it |
+| zstd, level 3 `long`, parcel path, `--jobs 1` → `3` | 427.4 MiB | 538.9 MiB | within it |
 | lz4 CLI, 4 MiB blocks, parcel path, `--jobs 4` → `24` | 54.5 MiB | 58.1 MiB | within it |
 
 Per-rep readings (peak RSS):
-- zstd, level 3, first pass: 54.58 MiB, 52.65 MiB, 52.97 MiB
-- zstd, level 3, parcel path, 1j: 135.45 MiB, 135.91 MiB, 134.50 MiB
-- zstd, level 3, parcel path, 4j: 212.94 MiB, 231.79 MiB, 207.33 MiB
-- zstd, level 3, parcel path, 24j: 1359.37 MiB, 1370.44 MiB, 1362.61 MiB
-- zstd, level 3, parcel path within 2%, 1j: 135.60 MiB, 135.43 MiB, 134.81 MiB
-- zstd, level 3, parcel path within 2%, 4j: 292.20 MiB, 292.50 MiB, 289.04 MiB
-- zstd, level 3, parcel path within 2%, 24j: 1397.87 MiB, 1398.82 MiB, 1408.31 MiB
-- zstd, level 3 `long`, first pass: 429.36 MiB, 429.18 MiB, 433.75 MiB
-- zstd, level 3 `long`, resumed pass: 932.94 MiB, 936.15 MiB, 934.21 MiB
-- zstd, level 3 `long`, parcel path, 1j: 643.48 MiB, 643.57 MiB, 645.68 MiB
-- zstd, level 3 `long`, parcel path, 3j: 1454.34 MiB, 1431.55 MiB, 1439.54 MiB
-- lz4 CLI, 4 MiB blocks, first pass: 46.43 MiB, 45.02 MiB, 46.60 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 1j: 136.12 MiB, 134.32 MiB, 134.17 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 4j: 217.00 MiB, 214.74 MiB, 215.35 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 24j: 1289.03 MiB, 1291.12 MiB, 1306.11 MiB
-- zstd, level 3 `long`, a table behind, cold query: 944.28 MiB, 950.80 MiB, 943.56 MiB
-- zstd, level 3, first pass, system: 31.95 MiB, 31.27 MiB, 29.84 MiB
-- zstd, level 3, parcel path, 1j, system: 120.31 MiB, 120.66 MiB, 119.98 MiB
-- zstd, level 3, parcel path, 4j, system: 307.92 MiB, 265.60 MiB, 260.16 MiB
-- zstd, level 3, parcel path, 24j, system: 1332.49 MiB, 1308.96 MiB, 1340.19 MiB
-- zstd, level 3, parcel path within 2%, 1j, system: 124.05 MiB, 123.07 MiB, 124.00 MiB
-- zstd, level 3, parcel path within 2%, 4j, system: 377.27 MiB, 399.16 MiB, 398.74 MiB
-- zstd, level 3, parcel path within 2%, 24j, system: 1532.52 MiB, 1534.01 MiB, 1422.91 MiB
-- zstd, level 3 `long`, first pass, system: 409.62 MiB, 409.38 MiB, 409.10 MiB
-- zstd, level 3 `long`, resumed pass, system: 789.37 MiB, 789.62 MiB, 790.11 MiB
-- zstd, level 3 `long`, parcel path, 1j, system: 500.26 MiB, 500.67 MiB, 500.53 MiB
-- zstd, level 3 `long`, parcel path, 3j, system: 1334.66 MiB, 1220.40 MiB, 1404.34 MiB
-- lz4 CLI, 4 MiB blocks, first pass, system: 32.69 MiB, 33.09 MiB, 32.81 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 1j, system: 121.00 MiB, 120.80 MiB, 121.35 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 4j, system: 295.83 MiB, 294.39 MiB, 270.68 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 24j, system: 1216.36 MiB, 1239.67 MiB, 1240.83 MiB
-- zstd, level 3 `long`, a table behind, cold query, system: 792.61 MiB, 792.04 MiB, 792.52 MiB
+- zstd, level 3, first pass: 52.64 MiB, 52.72 MiB, 52.75 MiB
+- zstd, level 3, parcel path, 1j: 137.43 MiB, 137.73 MiB, 135.10 MiB
+- zstd, level 3, parcel path, 4j: 228.92 MiB, 208.38 MiB, 213.79 MiB
+- zstd, level 3, parcel path, 24j: 1387.66 MiB, 1364.75 MiB, 1349.05 MiB
+- zstd, level 3, parcel path within 2%, 1j: 135.66 MiB, 135.10 MiB, 135.83 MiB
+- zstd, level 3, parcel path within 2%, 4j: 284.12 MiB, 332.93 MiB, 295.85 MiB
+- zstd, level 3, parcel path within 2%, 24j: 1388.19 MiB, 1408.95 MiB, 1379.40 MiB
+- zstd, level 3 `long`, first pass: 442.34 MiB, 440.37 MiB, 429.34 MiB
+- zstd, level 3 `long`, resumed pass: 934.09 MiB, 934.64 MiB, 936.65 MiB
+- zstd, level 3 `long`, parcel path, 1j: 645.62 MiB, 645.68 MiB, 645.80 MiB
+- zstd, level 3 `long`, parcel path, 3j: 1383.98 MiB, 1500.60 MiB, 1496.10 MiB
+- lz4 CLI, 4 MiB blocks, first pass: 46.85 MiB, 46.54 MiB, 46.27 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 1j: 133.45 MiB, 133.91 MiB, 133.70 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 4j: 213.09 MiB, 213.28 MiB, 217.38 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 24j: 1293.79 MiB, 1297.22 MiB, 1306.98 MiB
+- zstd, level 3 `long`, a table behind, cold query: 944.09 MiB, 957.81 MiB, 957.05 MiB
+- zstd, level 3, first pass, system: 29.54 MiB, 29.25 MiB, 29.71 MiB
+- zstd, level 3, parcel path, 1j, system: 120.52 MiB, 120.27 MiB, 120.27 MiB
+- zstd, level 3, parcel path, 4j, system: 233.59 MiB, 256.58 MiB, 260.93 MiB
+- zstd, level 3, parcel path, 24j, system: 1329.32 MiB, 1327.47 MiB, 1339.73 MiB
+- zstd, level 3, parcel path within 2%, 1j, system: 122.92 MiB, 122.90 MiB, 123.30 MiB
+- zstd, level 3, parcel path within 2%, 4j, system: 458.51 MiB, 389.43 MiB, 432.40 MiB
+- zstd, level 3, parcel path within 2%, 24j, system: 1455.12 MiB, 1479.55 MiB, 1531.11 MiB
+- zstd, level 3 `long`, first pass, system: 409.41 MiB, 409.70 MiB, 410.21 MiB
+- zstd, level 3 `long`, resumed pass, system: 789.09 MiB, 789.69 MiB, 789.72 MiB
+- zstd, level 3 `long`, parcel path, 1j, system: 500.54 MiB, 500.38 MiB, 500.46 MiB
+- zstd, level 3 `long`, parcel path, 3j, system: 1195.09 MiB, 1216.93 MiB, 1227.69 MiB
+- lz4 CLI, 4 MiB blocks, first pass, system: 31.36 MiB, 31.50 MiB, 33.21 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 1j, system: 120.88 MiB, 120.91 MiB, 121.41 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 4j, system: 269.43 MiB, 290.35 MiB, 246.12 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 24j, system: 1213.96 MiB, 1218.73 MiB, 1187.46 MiB
+- zstd, level 3 `long`, a table behind, cold query, system: 792.46 MiB, 792.30 MiB, 792.19 MiB
 
 **The gate.** Each leg is read again on the `system` build in the same sitting, the two differing by the allocator alone, and each cell is the worst surviving rep and what it left of the limit, or the kill. A leg fails where it is killed, its container being the contract under test.
 
 | Leg | Shipped build | `system` | Gate |
 |---|---|---|---|
-| zstd, level 3, first pass | 54.58 MiB · head 99.1% | 31.95 MiB · head 99.5% | passes |
-| zstd, level 3, parcel path, 1j | 135.91 MiB · head 97.8% | 120.66 MiB · head 98.0% | passes |
-| zstd, level 3, parcel path, 4j | 231.79 MiB · head 96.2% | 307.92 MiB · head 95.0% | passes |
-| zstd, level 3, parcel path, 24j | 1370.44 MiB · head 77.7% | 1340.19 MiB · head 78.2% | passes |
-| zstd, level 3, parcel path within 2%, 1j | 135.60 MiB · head 97.8% | 124.05 MiB · head 98.0% | passes |
-| zstd, level 3, parcel path within 2%, 4j | 292.50 MiB · head 95.2% | 399.16 MiB · head 93.5% | passes |
-| zstd, level 3, parcel path within 2%, 24j | 1408.31 MiB · head 77.1% | 1534.01 MiB · head 75.0% | passes |
-| zstd, level 3 `long`, first pass | 433.75 MiB · head 92.9% | 409.62 MiB · head 93.3% | passes |
-| zstd, level 3 `long`, resumed pass | 936.15 MiB · head 84.8% | 790.11 MiB · head 87.1% | passes |
-| zstd, level 3 `long`, parcel path, 1j | 645.68 MiB · head 89.5% | 500.67 MiB · head 91.9% | passes |
-| zstd, level 3 `long`, parcel path, 3j | 1454.34 MiB · head 76.3% | 1404.34 MiB · head 77.1% | passes |
-| lz4 CLI, 4 MiB blocks, first pass | 46.60 MiB · head 99.2% | 33.09 MiB · head 99.5% | passes |
-| lz4 CLI, 4 MiB blocks, parcel path, 1j | 136.12 MiB · head 97.8% | 121.35 MiB · head 98.0% | passes |
-| lz4 CLI, 4 MiB blocks, parcel path, 4j | 217.00 MiB · head 96.5% | 295.83 MiB · head 95.2% | passes |
-| lz4 CLI, 4 MiB blocks, parcel path, 24j | 1306.11 MiB · head 78.7% | 1240.83 MiB · head 79.8% | passes |
-| zstd, level 3 `long`, a table behind, cold query | 950.80 MiB · head 84.5% | 792.61 MiB · head 87.1% | passes |
+| zstd, level 3, first pass | 52.75 MiB · head 99.1% | 29.71 MiB · head 99.5% | passes |
+| zstd, level 3, parcel path, 1j | 137.73 MiB · head 97.8% | 120.52 MiB · head 98.0% | passes |
+| zstd, level 3, parcel path, 4j | 228.92 MiB · head 96.3% | 260.93 MiB · head 95.8% | passes |
+| zstd, level 3, parcel path, 24j | 1387.66 MiB · head 77.4% | 1339.73 MiB · head 78.2% | passes |
+| zstd, level 3, parcel path within 2%, 1j | 135.83 MiB · head 97.8% | 123.30 MiB · head 98.0% | passes |
+| zstd, level 3, parcel path within 2%, 4j | 332.93 MiB · head 94.6% | 458.51 MiB · head 92.5% | passes |
+| zstd, level 3, parcel path within 2%, 24j | 1408.95 MiB · head 77.1% | 1531.11 MiB · head 75.1% | passes |
+| zstd, level 3 `long`, first pass | 442.34 MiB · head 92.8% | 410.21 MiB · head 93.3% | passes |
+| zstd, level 3 `long`, resumed pass | 936.65 MiB · head 84.8% | 789.72 MiB · head 87.1% | passes |
+| zstd, level 3 `long`, parcel path, 1j | 645.80 MiB · head 89.5% | 500.54 MiB · head 91.9% | passes |
+| zstd, level 3 `long`, parcel path, 3j | 1500.60 MiB · head 75.6% | 1227.69 MiB · head 80.0% | passes |
+| lz4 CLI, 4 MiB blocks, first pass | 46.85 MiB · head 99.2% | 33.21 MiB · head 99.5% | passes |
+| lz4 CLI, 4 MiB blocks, parcel path, 1j | 133.91 MiB · head 97.8% | 121.41 MiB · head 98.0% | passes |
+| lz4 CLI, 4 MiB blocks, parcel path, 4j | 217.38 MiB · head 96.5% | 290.35 MiB · head 95.3% | passes |
+| lz4 CLI, 4 MiB blocks, parcel path, 24j | 1306.98 MiB · head 78.7% | 1218.73 MiB · head 80.2% | passes |
+| zstd, level 3 `long`, a table behind, cold query | 957.81 MiB · head 84.4% | 792.46 MiB · head 87.1% | passes |
 
 **The gate passes**: no leg failed on the shipped build alone.
 
-Apparatus over every run in this table: CPU stall ≤0.62%, I/O stall ≤20.30%, machine ≤18% busy, steal ≤0.00%, busiest core ≥3.55 GHz, ≤75°C.
+Apparatus over every run in this table: CPU stall ≤0.96%, I/O stall ≤42.91%, machine ≤18% busy, steal ≤0.00%, busiest core ≥3.55 GHz, ≤74°C.
 
 **`MEMORY_UNPOOLED_BOUND` carries over to zstd and lz4**
 ([`decisions.md`](decisions.md), "D3"), the hypothesis
 `measurement.figures.zstd_resident.run_zstd_resident`'s docstring names: no
-cell's remainder is past it. The largest is 81.0 MiB, the default level's parcel
-path at four readers within 2%, accounted for below. The bound needs no
+cell's remainder is past it. The largest is 121.4 MiB, the default level's parcel
+path at four readers within 2%, accounted for in part below. The bound needs no
 re-derivation for these decoders. **What
 compresses a window as it is placed is billed no term**
 ([`decisions.md`](decisions.md), "D114"), and every first pass is inside the
@@ -5318,51 +5318,49 @@ is the `long` frame's declared window, 128 MiB. A decode is billed four:
 `decoder_bytes`' three and the window its caller reads
 (`frame_charge.zstd_pallet_decode_bytes`). A first pass is billed two decodes,
 eight `W`. The process outside its decodes is the default-level first pass
-less its three 2 MiB windows: 48.58 MiB on the shipped build and 25.95 MiB on
+less its three 2 MiB windows: 46.75 MiB on the shipped build and 23.71 MiB on
 `system`, over the worst reps. Each multiple of `W` below is a worst rep less
 that base.
 
-- **The fresh `long` first pass holds its frontier's three windows**: 3.01 `W`
-  shipped, 3.00 `W` on `system`. A `parse` reads behind its frontier only in
+- **The fresh `long` first pass holds its frontier's three windows**: 3.09 `W`
+  shipped, 3.02 `W` on `system`. A `parse` reads behind its frontier only in
   its prepass over the preamble, and its peak holds no decode beside the
   frontier's. A frontier opening at the frame's start reads no window. So the
   second decode and that window, five of the eight billed windows, are
   unheld, which is the over-bill.
-- **The resumed pass holds 6.93 `W` shipped and 5.97 `W` on `system`**, inside
+- **The resumed pass holds 6.95 `W` shipped and 5.98 `W` on `system`**, inside
   the eight it is billed. Its frontier resumes inside the frame holding
   four windows, libzstd's copy of the one it resumed from among them. Its
   scan, restarted in pallet 0 behind the frontier, begins a second decode beside
   it and crosses into pallet 1, whose decode begins inside the frame too. The
-  introspection run's Rust heap peaked at 406,138,222 bytes, three windows and
-  3.3 MiB, and its process at 974,589,952
-  (`runs/measure-20261218T204820/instrument/` and its `raw.json`); the
+  introspection run's Rust heap peaked at 406,138,558 bytes, three windows and
+  3.3 MiB, and its process at 981,131,264
+  (`runs/measure-20261219T120944/instrument/` and its `raw.json`); the
   difference past the base, about four windows, is libzstd's, which allocates
   through C `malloc` and the counter does not see. This reading does not split
   the windows between the two decodes.
-- **The cold query holds 7.05 `W` shipped and 5.99 `W` on `system`**, inside
+- **The cold query holds 7.12 `W` shipped and 6.01 `W` on `system`**, inside
   the eight its two decodes are billed. Its count finds no decode begun while
   the one it left was held, so no third was. Its over-bill is the span
   and a window, less the process outside its decodes. The introspection run's
-  Rust heap peaked at 539,266,285 bytes, four windows and 2.3 MiB, so at that
+  Rust heap peaked at 539,266,693 bytes, four windows and 2.3 MiB, so at that
   peak the batch's lines held at most 2.3 MiB of `QUERY_SOURCE_SPAN`'s 64 MiB.
-  Its process peaked at 856,768,512 bytes: past the base, about two windows
+  Its process peaked at 857,006,080 bytes: past the base, about two windows
   more, libzstd's.
 - **The shipped build holds about one window more than `system`** on the resumed
-  pass, on the cold query and on the `long` parcel path at one reader, and not on
-  the fresh pass. The introspection run of the cold query, on mimalloc too, held
-  the window less, so no read needs it. This is unattributed: nothing here names
-  which allocation it is.
+  pass, on the cold query and on the `long` parcel path at one reader, about two at
+  three readers, and none on the fresh pass. The introspection run of the cold
+  query, on mimalloc too, held the window less, so no read needs it. This is
+  unattributed: nothing here names which allocation it is.
 - **The `long` parcel path at one reader holds four parcels and its decode**: its
   own and the three the pool retains, 96 MiB, where its pallets, twelve windows
-  wide, are 1.5 GiB each. The decode is 3.91 `W` shipped and 2.96 `W` on
+  wide, are 1.5 GiB each. The decode is 3.93 `W` shipped and 2.98 `W` on
   `system`, of the four it is billed.
-- **At three readers the sitting's reps held 9.86 `W` at most shipped and 9.64
+- **At three readers the sitting's reps held 10.23 `W` at most shipped and 8.28
   `W` on `system`**, past the base and the six parcels billed, of the twelve `W`
-  three decodes are billed. The `system` reps lie 184 MiB apart, more than a
-  window: what is held at the peak moves with how many decoders are alive, which
-  at this commit can pass three (below), so this cell's over-bill is its reps' and no bound.
+  three decodes are billed. Every rep is inside its bill on either allocator.
 - **At twenty-four readers the decode's terms outrun the base**, at the default
-  level and on the lz4 CLI's blocks alike. Each added reader held 2.0 MiB
+  level and on the lz4 CLI's blocks alike. Each added reader held 0.9 MiB
   (zstd) and 3.6 MiB (lz4) less than it was charged. Both cells are met at four
   readers. The candidates are the terms billed at their most. A zstd pallet
   decode is billed four windows, but once begun it holds libzstd's buffer,
@@ -5371,36 +5369,33 @@ that base.
   its 4 MiB stored block, which `control` stores in less. This reading names
   neither share.
 
-**Where pallets hold several parcels, this sitting's build holds more decoders
-alive than are billed**, one a reader, which the code no longer does
-([`decisions.md`](decisions.md), "D322") and the figure's next sitting reads. At
-`6d62e0dc` those standing between parcels are capped at the count of
-readers and none in a reader's hand is counted, and a reader's tail read into its
-neighbour's pallet leaves one there that its owner, already past that parcel,
-does not take. So `n` readers can hold 2`n` − 1. Counted by hand, no figure
-(`runs/p55.6-readings/`, its scripts over the sitting's inputs):
+**Within 2% four readers hold 82 MiB more than at the default share, by the
+medians, on one bill, and decoders past one a reader are not why.** The code keeps
+one a reader at most ([`decisions.md`](decisions.md), "D322"), and this cell holds no
+less than it did at `6d62e0dc`, whose build kept up to seven for four readers, then
+292.20 MiB. Read by hand on the introspection build at each commit, no figure, three
+runs a cell (`runs/p55.4.3-readings-20261219-1205/slots/`;
+`runs/p55.6-readings/slots.txt`), in MB:
 
-| File, share | Readers | Most decoders alive, three runs |
-|---|---|---|
-| `control_zst`, the default | 4, 24 | none standing: a pallet of one parcel is decoded whole |
-| `control_zst`, 2% | 4 | 7, 7, 7 |
-| `control_zst`, 2% | 24 | 28, 28, 28 |
-| `control_zst_long`, the default | 2 | 2, 2, 2 |
-| `control_zst_long`, the default | 3 | 4, 4, 5 |
+| Readers, share | Rust heap's peak, `6d62e0dc` | `f95f5611` | glibc's arenas at their most, `6d62e0dc` | `f95f5611` |
+|---|---|---|---|---|
+| 4, the default | 164–179 | 162–179 | 14–19 | 14–19 |
+| 4, 2% | 213–217 | 212–215 | 38 | 38 |
+| 24, the default | 1,196–1,205 | 1,184–1,197 | 109 | 109–113 |
+| 24, 2% | 1,235 | 1,235 | 137 | 118–123 |
 
-- **Within 2% four readers held 79 MiB more than at the default share, by the
-  medians, on one bill.** On the introspection build the Rust heap's peak was 34
-  to 53 MB higher, one or two parcels and the decoders' own buffers, the default's readers
-  never having the pool's seven parcels all live, and glibc's arenas, where
-  libzstd allocates, 33 to 38 MB against 14 to 19, the three decoders over the
-  count. Together that is most of the move; the rest is unattributed, between
-  what either allocator retains. The cell is inside the bound all the same, as is
-  the one at twenty-four.
-- **The `long` frame meets it at the default share**, each of its pallets holding
-  many parcels, and its decode is billed 512 MiB. The run of three readers that
-  held five decoders peaked at 1,838 MiB, 149 MiB past its bill, where the
-  sitting's worst rep is 234 MiB inside it: the sitting's reps did not meet the
-  case. At more readers the excess can reach `n` − 1 decodes, which no leg reads.
+- **At four readers about 46 MiB of the 76 the two shares' medians differ by there is
+  the Rust heap's peak**, about two parcels, the default's readers not having the
+  pool's seven all live at once, and **18 MiB is glibc's arenas**, where libzstd
+  allocates. That figure sums each arena's own most, so it bounds no count of
+  decoders alive at once. The 12 MiB left is unattributed, and so is why the arenas
+  stand where they did with fewer decoders alive: what would name it is each
+  arena's blocks at the peak.
+- **At twenty-four readers the arenas fell by 14 to 19 MB**, about the four decoders
+  past the readers that the build at `6d62e0dc` kept.
+- **The default's four readers wait where 2%'s do not**: their parse takes about a
+  third more wall on either allocator, which fits their holding fewer parcels at once.
+  Nothing here names what they wait on.
 
 **The lz4 parcel path's readers hold within their charge.** Each reader added
 between four and twenty-four held 54.5 MiB against the 58.1 MiB it was

@@ -15,14 +15,15 @@ format moved and no charge did.
 - **The tests count at the codec, not at the list** (`parcels/standing/tests.rs`): a codec wrapper counts each decoder
   made and freed. Two fail on 55.4's rule, and the two scans' on the announced count alone.
 
-## The reading that remains
+## What the figure says of it
 
-55.4.3 takes `zstd-resident`, once, from the commit carrying it: `cd scripts && uv run measure.py --figure zstd-resident`, about
-an hour, so handed off. Its section is replaced whole, and with it the hand prose after its table: "Where pallets hold
-several parcels, this sitting's build holds more decoders alive than are billed", its count table and two bullets, and
-the three-reader `long` cell's bullet, each describing `6d62e0dc`. What it should show is the 2% cell at four readers
-nearer the default share's, the decoders over the count having been most of the 79 MiB between them, and the `long`
-cell at three readers with no rep past its bill.
+`zstd-resident`, taken at `f95f5611` with 55.4.3 ([`../design/measurements.md`](../design/measurements.md), "What a zstd
+or lz4 scan holds against its charge"):
+
+- **The 2% cell at four readers did not fall with the decoders**, so those past the readers were not most of what it
+  holds over the default share's, as 55.6 had it. What it holds over is there, named in part.
+- **At twenty-four readers the cap shows**, in glibc's arenas on the introspection build, by about the four decoders.
+- **Every `long` rep at three readers is inside its bill**, on both allocators.
 
 ## What was counted
 
