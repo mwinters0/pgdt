@@ -12,14 +12,13 @@ format moved and no charge did.
   `InHand` through each fetch and blocking task, so a cancelled read's decode stays counted until it ends.
 - **The readers are those announced still reading and the most reads seen at once past them** (`Decoders::unannounced`),
   until a run's reads complete. A source keeps the last count announced, and two scans of one dump announce one each, so
-  the announced count alone left nothing standing between them. The call is under STATUS's "Decisions worth another
-  look".
+  the announced count alone left nothing standing between them. 55.4.3 registers each run's readers in its place.
 - **The tests count at the codec, not at the list** (`parcels/standing/tests.rs`): a codec wrapper counts each decoder
   made and freed. Two fail on 55.4's rule, and the two scans' on the announced count alone.
 
 ## The reading that remains
 
-`zstd-resident`, from the commit carrying this slice: `cd scripts && uv run measure.py --figure zstd-resident`, about
+55.4.3 takes `zstd-resident`, once, from the commit carrying it: `cd scripts && uv run measure.py --figure zstd-resident`, about
 an hour, so handed off. Its section is replaced whole, and with it the hand prose after its table: "Where pallets hold
 several parcels, this sitting's build holds more decoders alive than are billed", its count table and two bullets, and
 the three-reader `long` cell's bullet, each describing `6d62e0dc`. What it should show is the 2% cell at four readers

@@ -60,6 +60,18 @@ zstd dump gains by this alone.
 - **A reader keeps one decoder at most**, charged as the decode a reader is charged today, so no charge rises, and
   dropped as its reader parks or finishes. How a read finds it, by where it stands or through the reader's own
   `BlockingRead`, is its slice's.
+- **A run registers its readers with its source**, a run being one scan of a table by a query or one mapping pass: its
+  reader count and byte budget together, from its first read until its last reader ends, an error or a cancellation
+  included, paired as `ParkedReader` pairs a park, in place of `hint_parallelism`, which keeps the last count and budget
+  announced. Runs reading at once have their readers and bytes summed for the pools and the decoders; the parcel path is
+  taken where the largest single run's budget affords it. Planning registers nothing and asks with its budget as an
+  argument. As a run ends the source trims to what the runs left need, and after the last keeps four parcels at most and
+  no decoder; `complete_reads` still compares what it owes, and drops no other reader's decoder. The other hints stay
+  the last announced, a parse and a scan never overlapping in our front ends. The price: a small run beside a large one
+  may hold a reader's parcel and decoder past its own budget, and a query repeated after a wide scan may decode parcels
+  that scan had left. *Rejected*: each reader registering, a pass moving its count as it goes and budgets being carved a
+  run (`KD21` stays); the sum choosing the path, moving two runs onto one neither was planned for; 55.4.1's count of
+  reads seen at once past the last announced, which leaves the budget the last run's, for every reader.
 - **A cache is made at its share**, as today ("D319"): a pass resumed goes on at the share its index records and says
   so, and lowering the flag shrinks no cache, a smaller one being another parse. A command making a finished cache
   smaller is filed and not this phase's ([`roadmap.md`](roadmap.md), "Future — wanted, unscheduled").
@@ -79,6 +91,8 @@ No concept is added and nothing new crosses a crate: "The byte sources" widens b
   going on**: each codec's leaf crate, `pgdt-gzip-seek`, `pgdt-zstd-seek` and `pgdt-lz4-seek`, where its index, its
   forward pass and its pallet decode are. A leaf hears whether a place's window was kept, as it does today, and learns
   of no budget.
+- **A run's registration**: `pgdt-io`'s source trait and its pools' `Seats`, whose guard `pgdt-mapping`'s passes and
+  `pgdt-query`'s replay hold.
 - **Their persisted form; the parcel as what the codec trait answers; the parcel cache keyed by parcel, and its charge;
   a reader's kept decoder; both arms**: `pgdt-io`'s `source/compressed/`.
 - **zstd's two lengths**: `pgdt-zstd-seek`'s spacing rule, beside `pgdt-io`'s shipped spacing.
@@ -96,6 +110,9 @@ Held by tests, for each of the three codecs, on the local arm and the fetched on
 - A read landing inside a pallet, a read behind, and two readers inside one pallet each answer.
 - **A file's charge is the same at any share**: the goal, held as arithmetic over the charge.
 - A zstd dump of large windows is charged parcels of the shipped spacing.
+- Two runs reading one source at once each keep a decoder a reader, and no more; one run's end, or a partition's, drops
+  no decoder of another still reading; a run ended by an error or a cancellation is registered no longer; planning a
+  query moves nothing under a run reading.
 - One index a file and a share, at any count of readers and from a resumed pass ("D128"), its parcels' ends in it.
 
 Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing rules"):
@@ -109,6 +126,11 @@ Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing ru
 - A first pass no slower past small, and an `.xz` scan, which is left alone and reads through the same parcel cache:
   one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against this
   phase's parent commit, taken once, at the phase's end, and never after it.
+- A run registering its readers: one scan by `measure.py --count-pair`, 55.4.2 and 55.4.3 each against its own parent,
+  no hot path 3% or more up in instructions over the two; two scans at once by hand, no figure, against `c0435c83`, the
+  last commit to change code before them: `UNION ALL` over two tables of one dump in ten alternating pairs, the median
+  less than 3% slower, the parcels decoded counted beside it (`runs/p55.4.1-decoders/two.sh` is 55.4.1's). Failing
+  either, 55.4.3 stays unticked and goes to the maintainer. One scan's wall clock is 55.6.1's.
 - By hand, no figure: koji's tar parsed again at the default the phase sets, for its cache's size and its peak
   resident beside 54.9's (`runs/p54.9-koji-tar-20261217-1555/`), the cache P50 then reads.
 
@@ -153,11 +175,13 @@ Read 2026-12-17, each to be read against the code again.
 | 55.2 | zstd's two lengths: a parcel's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed |
 | 55.3 | A pallet's decode stops at a parcel's end and goes on, in each leaf crate, held there against the pallet decoded whole |
 | 55.4 | The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share |
-| 55.4.1 | No more decoders alive than readers still reading: those standing between parcels trimmed to the readers less the decodes in a reader's hand, a pallet of one parcel's included, on either arm; held by a test that counts both, and `zstd-resident` taken again |
+| 55.4.1 | No more decoders alive than readers still reading: those standing between parcels trimmed to the readers less the decodes in a reader's hand, a pallet of one parcel's included, on either arm; held by a test that counts both |
+| 55.4.2 | Planning changes nothing in a source: the budget a range would be cut under is an argument of `partitions`, on every source, and neither `span_term` nor `plan_partitions` announces one |
+| 55.4.3 | A run registers its readers: its count and budget together, from its first read to its last reader's end, in `hint_parallelism`'s place and the count of reads past the last one announced with it; held to its two gates, and `zstd-resident` taken again |
 | 55.5 | The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged |
 | 55.5.1 | The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk |
 | 55.6 | The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent |
-| 55.6.1 | The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.1: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still, a regression to repair before the phase wraps |
+| 55.6.1 | The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.3: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still, a regression to repair before the phase wraps |
 | 55.7 | The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual |
 | 55.8 | koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's |
 
@@ -167,8 +191,9 @@ its own oracle; 55.4 reworks the tested path every compressed read takes, and th
 shape on the other arm, once the first is held, and 55.5.1 its piecewise arm, which 55.5 left fetching a pallet
 (`../status/history/2026-12-18.md`, "55.5's piecewise window reviewed"). 55.4.1 is what 55.4 left of "A reader keeps one
 decoder at most", which 55.6's readings found, and lands before 55.7, whose share rests on what a run holds not rising
-(`../status/history/2026-12-19.md`, "55.6's decoders reviewed"). 55.6.1 follows it, so that one sitting covers both
-(`../status/history/2026-12-19.md`, "The `INSERT` parse reviewed"). 55.6 reads what 55.7 decides, and 55.7 waits on the
-maintainer, so a run with nobody in the room stops before it. The format's version moves at 55.1, 55.1.1 and 55.2, and
-at 55.7 if a default moved is a change of what a cache holds. A slice changing what a person meets corrects the manual
-in the same change. If 55.1 swells, its seam is by codec.
+(`../status/history/2026-12-19.md`, "55.6's decoders reviewed"). 55.4.2 and 55.4.3 give it a count to hold to, the
+asking settled before what is asked of changes ("55.4.1's count of readers grilled" there). 55.6.1 follows them, so that
+one sitting covers all three (`../status/history/2026-12-19.md`, "The `INSERT` parse reviewed"). 55.6 reads what 55.7
+decides, and 55.7 waits on the maintainer, so a run with nobody in the room stops before it. The format's version moves
+at 55.1, 55.1.1 and 55.2, and at 55.7 if a default moved is a change of what a cache holds. A slice changing what a
+person meets corrects the manual in the same change. If 55.1 swells, its seam is by codec.
