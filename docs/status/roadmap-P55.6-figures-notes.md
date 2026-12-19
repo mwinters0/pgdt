@@ -25,7 +25,8 @@ nothing: the tree at `6d62e0dc` against `807b824b`, 55.1's parent, each read by 
 
 - **The binding leg holds**: every cell billed the default's to the byte, every remainder non-negative and inside
   `MEMORY_UNPOOLED_BOUND`. **It is not the default's resident**: four readers hold more there, and go on doing so with
-  the decoders capped at one a reader (55.4.1), at `f95f5611`, where the published figure now stands.
+  the decoders capped at one a reader (55.4.1) and no first read crossing a parcel's end (55.4.4), at `f062fa87`, where
+  the published figure now stands.
 - **The `long` frame's parcel path falls from pallets to parcels**: one reader holds four parcels and a decode.
 - **A repeat query at 5% is under the 1.9 times it read**, and its cost at every share is the parcels its reads decode,
   from a pallet's start to the row's parcel (`runs/p55.6-readings/places.txt`).

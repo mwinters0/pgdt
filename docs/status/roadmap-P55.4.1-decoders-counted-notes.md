@@ -17,8 +17,9 @@ format moved and no charge did.
 
 ## What the figure says of it
 
-`zstd-resident`, taken at `f95f5611` with 55.4.3 ([`../design/measurements.md`](../design/measurements.md), "What a zstd
-or lz4 scan holds against its charge"):
+`zstd-resident`, read at `f95f5611` with 55.4.3 (`runs/measure-20261219T120944`), the published figure being a later
+sitting's ([`../design/measurements.md`](../design/measurements.md), "What a zstd or lz4 scan holds against its
+charge"):
 
 - **The 2% cell at four readers did not fall with the decoders**, so those past the readers were not most of what it
   holds over the default share's, as 55.6 had it. What it holds over is there, named in part.

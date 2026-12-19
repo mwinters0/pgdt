@@ -28,19 +28,19 @@ readers, and at four by about a parcel in two runs of three and by 10 MB in the 
 The numbers are in [`../design/measurements.md`](../design/measurements.md), "What a zstd or lz4 scan holds against its
 charge". Why one run in three at four readers falls short is unattributed, as it was with a first read of a chunk.
 
-## The reading that remains
+## What the figure says
 
-The box waits on this alone: **`zstd-resident`**, from the commit carrying this slice, `cd scripts && uv run measure.py
---figure zstd-resident`, about an hour, detached. Expected, stated before it:
+`zstd-resident`, taken at `f062fa87` and held to what was stated before it. The numbers are in
+[`../design/measurements.md`](../design/measurements.md), "What a zstd or lz4 scan holds against its charge".
 
-- **Every cell is billed what it was, byte for byte**, no charge having moved, and every remainder stays inside
-  `MEMORY_UNPOOLED_BOUND`. Either failing is this slice's to explain before its box is ticked.
-- **The cells whose pallets hold several parcels, read by several readers, hold up to a parcel less**: within 2% at four
-  and twenty-four readers, and the `long` frame's at three. Each cell's reps spread wider than a parcel at `f95f5611`,
-  so one that does not fall refutes nothing; the hand reading above is what says the buffer is gone.
-- **The one-reader cells stand**, a serial scan cutting no piece.
-- The hand prose under the figure in `measurements.md` is at `f95f5611` and `6d62e0dc`: what the sitting moves there is
-  corrected as it is folded in.
+- **Every cell is billed what it was at `f95f5611`, byte for byte**, on both builds, and every remainder is inside
+  `MEMORY_UNPOOLED_BOUND`.
+- **Within 2% the cell at four readers fell by about a parcel** on either allocator, its reps overlapping the last
+  sitting's. **At twenty-four it did not**, which refutes nothing, its reps spreading wider than a parcel.
+- **The `long` frame's cell at three readers fell by about five parcels on the shipped build and stood on `system`.** The
+  buffer gone is one parcel of it at most in each window; the rest is unattributed, and this slice claims none of it.
+- **The one-reader cells and the first passes stand.**
+- **No leg's median wall is 3% past the last sitting's**, which is no test of one.
 
 ## What is unread
 
