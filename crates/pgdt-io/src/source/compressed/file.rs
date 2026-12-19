@@ -78,8 +78,9 @@ pub struct CompressedFileSource {
     /// [`FetchedCompressedSource`](crate::FetchedCompressedSource) holds the
     /// same value ([`DecodeBudget`]).
     pub(super) budget: Arc<DecodeBudget>,
-    /// The decoders standing between a pallet's parcels, one a reader still
-    /// reading at most ([`DecodeBudget::readers`]).
+    /// The parcel path's decoders, standing between a pallet's parcels or in a
+    /// reader's hand, one a reader still reading at most
+    /// ([`DecodeBudget::standing`]).
     pub(super) standing: Arc<Standing>,
 }
 
@@ -249,7 +250,7 @@ impl CompressedFileSource {
     fn over(file: Arc<DumpFile>, codec: Arc<dyn Codec>) -> Self {
         let (parcel, decoder) = (codec.parcels().largest(), codec.lending_footprint());
         let budget = Arc::new(DecodeBudget::over(parcel, codec.pulling_footprint(), decoder));
-        let (live, standing) = (Arc::new(Mutex::new(None)), Arc::new(Standing::default()));
+        let (live, standing) = (Arc::new(Mutex::new(None)), budget.standing());
         Self { file, codec, live, budget, standing }
     }
 
@@ -273,7 +274,7 @@ impl CompressedFileSource {
     /// of it, or freshly decoded into a slot of the parcel pool
     /// ([`ParcelCache::claim`]): a pallet of one parcel decoded whole, and a
     /// parcel of a pallet of several by the decoder standing nearest before
-    /// it, or one begun at the pallet's start ([`Standing::decode`]).
+    /// it, or one begun at the pallet's start ([`Standing::take`]).
     ///
     /// **A wait here blocks the thread**, which is the blocking one every read
     /// runs on: a `spawn_blocking`'s for
@@ -303,10 +304,12 @@ impl CompressedFileSource {
         // pool as the plain source's failed read does, and its claim, which
         // leaves whoever was waiting on it to claim the parcel again.
         let out = &mut slot.as_mut()[..len];
+        let mut hand = read.standing.take(pallet, nth);
         match parcels.in_pallet(pallet) {
             1 => codec.decode(pallet, file, out)?,
-            _ => read.standing.decode(codec, file, (pallet, nth), out, read.budget.readers())?,
+            _ => hand.decoder(codec, file)?.read_parcel(file, nth, out)?,
         }
+        hand.stand();
         #[cfg(feature = "introspect")]
         slot.wrote(len, pgdt_core::internal::Wrote::Decode);
         Ok(decoding.land(DecodedParcel { slot, len }))
@@ -510,12 +513,12 @@ impl ByteRangeSource for CompressedFileSource {
         self.budget.hint_parallelism(parallelism);
     }
 
-    /// A reader parking drops the decoders standing past those still
-    /// reading, as its share of the retained parcels goes (`Standing`).
+    /// A reader parking drops the decoders standing over those still
+    /// reading, as its share of the retained parcels goes (`Standing::trim`).
     fn hint_parked(&self, parked: bool) {
         self.budget.hint_parked(parked);
         if parked {
-            self.standing.trim(self.budget.readers());
+            self.standing.trim();
         }
     }
 
@@ -602,7 +605,7 @@ impl ByteRangeSource for CompressedFileSource {
             let live = Arc::clone(&self.live);
             let standing = Arc::clone(&self.standing);
             tokio::task::spawn_blocking(move || {
-                standing.trim(0);
+                standing.clear();
                 let leaving = live.lock().unwrap_or_else(|e| e.into_inner()).take();
                 leaving.map_or(Ok(()), |leaving| leaving.leave(codec.parcels(), &*file))
             })

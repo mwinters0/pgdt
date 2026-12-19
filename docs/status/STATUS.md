@@ -96,7 +96,7 @@ A checkpoint's spacing set apart from the parcel a reader holds decoded
 - [x] **55.2** zstd's two lengths: a parcel's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed ([notes](roadmap-P55.2-two-lengths-notes.md))
 - [x] **55.3** A pallet's decode stops at a parcel's end and goes on, in each leaf crate, held there against the pallet decoded whole ([notes](roadmap-P55.3-parcel-stops-notes.md))
 - [x] **55.4** The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share ([notes](roadmap-P55.4-local-parcels-notes.md))
-- [ ] **55.4.1** No more decoders alive than readers still reading: those standing between parcels trimmed to the readers less the decodes in a reader's hand, a pallet of one parcel's included, on either arm; held by a test that counts both, and `zstd-resident` taken again
+- [ ] **55.4.1** No more decoders alive than readers still reading: those standing between parcels trimmed to the readers less the decodes in a reader's hand, a pallet of one parcel's included, on either arm; held by a test that counts both, and `zstd-resident` taken again. The rule and its tests are in; the figure remains, a sitting wanting a commit ([notes](roadmap-P55.4.1-decoders-counted-notes.md), "The reading that remains")
 - [x] **55.5** The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged ([notes](roadmap-P55.5-fetched-parcels-notes.md))
 - [x] **55.5.1** The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk (`KD251`) ([notes](roadmap-P55.5.1-piecewise-parcels-notes.md))
 - [x] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent ([notes](roadmap-P55.6-figures-notes.md))
@@ -133,3 +133,13 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
+
+- **55.4.1 counts reads at once past the readers announced as readers** (`Standing`, "D322"). Its row trims the decoders
+  standing to the readers less the decodes in hand, and the only count a source has is the last one announced. Two scans
+  of one dump each announce their own, so eight readers of two tables ran under a count of four, nothing could stand,
+  and every parcel decoded from its pallet's start. The cap is now that count plus the most reads seen at once past it
+  since a run's reads last completed. One scan never passes its count, so nothing the row is judged by moves; two scans
+  hold a decoder a reader, each billed its own.
+  **Reconsidering**: a source could instead be told each scan's readers as it starts and ends, a seat taken and given
+  back rather than a count stored. That would also deepen the parcel pool, whose retained parcels are still sized by the
+  last count (`Seats::depth`), at the price of changing what `hint_parallelism` means to every source.

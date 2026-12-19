@@ -3,14 +3,17 @@
 //! there rather than from the pallet's start (`docs/design/decisions.md`,
 //! "D322").
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use pgdt_core::Result;
 
+use crate::source::pool::Seats;
+
 use super::super::{Codec, PalletRead, Positioned};
 
-/// The decoders standing in their pallets between reads, least-recently-used
-/// first, **at most one a reader still reading**.
+/// A source's decoders on the parcel path: those standing in their pallets
+/// between reads, least-recently-used first, and how many are in a reader's
+/// hand ([`InHand`]), **together at most one a reader still reading**.
 ///
 /// **Found by where it stands, not by whose it was**: a read of parcel `n` of
 /// a pallet takes the decoder standing furthest into that pallet at or before
@@ -18,22 +21,56 @@ use super::super::{Codec, PalletRead, Positioned};
 /// its successor's pallet leaves the successor its decoder, and an async read,
 /// which keeps nothing of its own between calls, finds the one its last read
 /// left. **Both arms hold one**: the local arm decodes through it on its
-/// read's thread ([`Standing::decode`]); the fetched arm takes and stands its
-/// decoders around the fetches between parcels
-/// (`docs/design/decisions.md`, "D323"). *Rejected:* a decoder held by each reader's `BlockingRead`, which an
-/// async read does not have and a neighbour could not reach.
+/// read's thread, the fetched arm around the fetches between parcels
+/// (`docs/design/decisions.md`, "D323"). *Rejected:* a decoder held by each
+/// reader's `BlockingRead`, which an async read does not have and a neighbour
+/// could not reach.
 ///
-/// **Charged as the decode a reader is charged** (`DecodeBudget::readers`
-/// bounding how many stand), so keeping one raises no charge. Every parcel it
-/// decoded was checked before it was handed out, so one is dropped
-/// unfinished freely: as it finishes its pallet, as the readers still reading
-/// fall below those standing, and as a run's reads complete.
-#[derive(Default)]
+/// **Charged as the decode a reader is charged** ([`Seats::reading`] bounding
+/// how many there are), so keeping one raises no charge, and **every decode of
+/// the parcel path is counted**, a pallet of one parcel's included, which
+/// never stands: what may stand is the readers still reading less the decodes
+/// in hand, so a reader beginning one drops what stands over that first.
+/// Every parcel a standing decoder decoded was checked before it was handed
+/// out, so one is dropped unfinished freely.
+///
+/// **More reads at once than readers announced are that many more readers**,
+/// each scan of a dump announcing its own count and the last announced the one
+/// kept, where each is billed its own. They are counted from when they are seen
+/// until a run's reads complete. *Rejected:* the announced count alone, under
+/// which two scans at once leave nothing standing, every parcel decoded from
+/// its pallet's start.
 pub(in crate::source::compressed) struct Standing {
-    decoders: Mutex<Vec<Stand>>,
-    /// How many decoders were begun at a pallet's start.
+    decoders: Mutex<Decoders>,
+    /// The readers still reading, the count its source's budget announces.
+    seats: Arc<Seats>,
+    /// How many decodes were begun at a pallet's start.
     #[cfg(test)]
     begun: std::sync::atomic::AtomicUsize,
+}
+
+/// What [`Standing`] holds behind its lock.
+#[derive(Default)]
+struct Decoders {
+    standing: Vec<Stand>,
+    /// How many [`InHand`]s are out, each a decoder or room for one.
+    in_hand: usize,
+    /// The most decodes in hand past the readers announced, since a run's
+    /// reads last completed: the readers no announcement counts.
+    unannounced: usize,
+}
+
+impl Decoders {
+    /// Take out the least-recently-used decoders standing over the readers —
+    /// the `announced` still reading and those unannounced — less those in
+    /// hand, for the caller to drop outside the lock.
+    #[must_use]
+    fn surplus(&mut self, announced: usize) -> Vec<Stand> {
+        self.unannounced = self.unannounced.max(self.in_hand.saturating_sub(announced));
+        let keep = (announced + self.unannounced).saturating_sub(self.in_hand);
+        let over = self.standing.len().saturating_sub(keep);
+        self.standing.drain(..over).collect()
+    }
 }
 
 /// One decoder standing in pallet `pallet`, at the start of the parcel its
@@ -44,102 +81,143 @@ struct Stand {
 }
 
 impl Standing {
-    /// Decode parcel `nth` of pallet `pallet` into `out`, exactly its
-    /// plaintext long, checked before this returns: by the decoder standing
-    /// furthest into the pallet at or before that parcel, or by one begun at
-    /// the pallet's start, the parcels before it decoded, checked and
-    /// discarded. The decoder then stands at the next parcel, `readers` of
-    /// them at most, or is dropped where the pallet is finished.
-    ///
-    /// A decode that fails drops its decoder, there being no state the next
-    /// read can reason about.
-    pub(in crate::source::compressed) fn decode(
-        &self,
-        codec: &dyn Codec,
-        source: &dyn Positioned,
-        (pallet, nth): (usize, usize),
-        out: &mut [u8],
-        readers: usize,
-    ) -> Result<()> {
-        let mut read = match self.take(pallet, nth, readers) {
-            Some(read) => read,
-            None => codec.begin(pallet, source)?,
-        };
-        read.read_parcel(source, nth, out)?;
-        self.stand(pallet, read, readers);
-        Ok(())
+    /// None standing and none in hand, over the readers `seats` counts.
+    pub(super) fn over(seats: Arc<Seats>) -> Self {
+        Self {
+            decoders: Mutex::default(),
+            seats,
+            #[cfg(test)]
+            begun: std::sync::atomic::AtomicUsize::new(0),
+        }
     }
 
-    /// The decoder standing furthest into `pallet` at or before parcel `nth`,
-    /// taken from the list; or `None`, the caller to begin one at the
-    /// pallet's start, room made for it first, so a decoder begun beside every
-    /// reader's standing one stays inside the count of `readers`.
+    /// A decode of parcel `nth` of pallet `pallet`, in the caller's hand until
+    /// it is dropped or stands: the decoder standing furthest into the pallet
+    /// at or before that parcel, or room for one to begin at the pallet's
+    /// start, what stands over it dropped before this returns.
     pub(in crate::source::compressed) fn take(
-        &self,
+        self: &Arc<Self>,
         pallet: usize,
         nth: usize,
-        readers: usize,
-    ) -> Option<Box<dyn PalletRead>> {
-        let taken = {
+    ) -> InHand {
+        let (read, over) = {
             let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
-            decoders
+            let read = decoders
+                .standing
                 .iter()
                 .enumerate()
                 .filter(|(_, stand)| stand.pallet == pallet && stand.read.parcel() <= nth)
                 .max_by_key(|(_, stand)| stand.read.parcel())
                 .map(|(at, _)| at)
-                .map(|at| decoders.remove(at).read)
+                .map(|at| decoders.standing.remove(at).read);
+            decoders.in_hand += 1;
+            (read, decoders.surplus(self.seats.reading()))
         };
-        if taken.is_none() {
-            self.trim(readers.saturating_sub(1));
-            #[cfg(test)]
+        drop(over);
+        #[cfg(test)]
+        if read.is_none() {
             self.begun.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        taken
+        InHand { standing: Arc::clone(self), pallet, read, stands: false }
     }
 
-    /// Stand `read` in `pallet` as most-recently-used, dropping the
-    /// least-recently-used past `readers`; or drop it, where it has finished
-    /// its pallet.
-    pub(in crate::source::compressed) fn stand(
-        &self,
-        pallet: usize,
-        read: Box<dyn PalletRead>,
-        readers: usize,
-    ) {
-        if read.is_finished() {
-            return;
-        }
-        let dropped = {
+    /// Drop the least-recently-used decoders standing over the readers still
+    /// reading less the decodes in hand: as a reader parks
+    /// (`CompressedFileSource::hint_parked`).
+    ///
+    /// The count is read under the lock here and as a decode is taken and
+    /// given back, so a decoder standing as a reader parks is dropped by one
+    /// or the other.
+    pub(in crate::source::compressed) fn trim(&self) {
+        let over = {
             let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
-            decoders.push(Stand { pallet, read });
-            let over = decoders.len().saturating_sub(readers.max(1));
-            decoders.drain(..over).collect::<Vec<_>>()
+            decoders.surplus(self.seats.reading())
         };
-        drop(dropped);
+        drop(over);
     }
 
-    /// Drop the least-recently-used decoders down to `keep`: before a decoder
-    /// is begun, and as a reader parks (`CompressedFileSource::hint_parked`).
-    /// What is dropped is freed outside the lock.
-    pub(in crate::source::compressed) fn trim(&self, keep: usize) {
-        let dropped = {
+    /// Drop every decoder standing, as a run's reads complete, and count the
+    /// readers announced alone again.
+    pub(in crate::source::compressed) fn clear(&self) {
+        let standing = {
             let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
-            let over = decoders.len().saturating_sub(keep);
-            decoders.drain(..over).collect::<Vec<_>>()
+            decoders.unannounced = 0;
+            std::mem::take(&mut decoders.standing)
         };
-        drop(dropped);
+        drop(standing);
+    }
+
+    /// One decode out of hand, its decoder standing as most-recently-used
+    /// where it is `stand`.
+    fn give_back(&self, stand: Option<Stand>) {
+        let over = {
+            let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
+            decoders.in_hand -= 1;
+            decoders.standing.extend(stand);
+            decoders.surplus(self.seats.reading())
+        };
+        drop(over);
     }
 
     /// How many decoders stand now.
     #[cfg(test)]
     pub(in crate::source::compressed) fn len(&self) -> usize {
-        self.decoders.lock().unwrap_or_else(|e| e.into_inner()).len()
+        self.decoders.lock().unwrap_or_else(|e| e.into_inner()).standing.len()
     }
 
-    /// How many decoders were begun at a pallet's start.
+    /// How many decodes were begun at a pallet's start.
     #[cfg(test)]
     pub(in crate::source::compressed) fn begun(&self) -> usize {
         self.begun.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
+
+/// One decode in a reader's hand ([`Standing::take`]), counted from before its
+/// decoder is begun, or its window fetched, until after it is freed or stands.
+///
+/// **Dropped, it frees its decoder**: a decode that fails, or whose future is
+/// cancelled, leaves no state the next read can reason about.
+pub(in crate::source::compressed) struct InHand {
+    standing: Arc<Standing>,
+    pallet: usize,
+    read: Option<Box<dyn PalletRead>>,
+    /// Whether the decoder stands when this is dropped ([`InHand::stand`]).
+    stands: bool,
+}
+
+impl InHand {
+    /// The decoder, where one was standing or has begun.
+    pub(in crate::source::compressed) fn read(&self) -> Option<&dyn PalletRead> {
+        self.read.as_deref()
+    }
+
+    /// The decoder, begun at the pallet's start where none was standing.
+    pub(in crate::source::compressed) fn decoder(
+        &mut self,
+        codec: &dyn Codec,
+        source: &dyn Positioned,
+    ) -> Result<&mut dyn PalletRead> {
+        let read = match self.read.take() {
+            Some(read) => read,
+            None => codec.begin(self.pallet, source)?,
+        };
+        Ok(&mut **self.read.insert(read))
+    }
+
+    /// Stand the decoder in its pallet as most-recently-used, or drop it where
+    /// it has finished its pallet.
+    pub(in crate::source::compressed) fn stand(mut self) {
+        self.stands = true;
+    }
+}
+
+impl Drop for InHand {
+    fn drop(&mut self) {
+        // A decoder that does not stand is freed here, before it is uncounted.
+        let kept = self.read.take().filter(|read| self.stands && !read.is_finished());
+        self.standing.give_back(kept.map(|read| Stand { pallet: self.pallet, read }));
+    }
+}
+
+#[cfg(test)]
+mod tests;

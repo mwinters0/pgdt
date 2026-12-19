@@ -5360,7 +5360,7 @@ that base.
   `W` on `system`**, past the base and the six parcels billed, of the twelve `W`
   three decodes are billed. The `system` reps lie 184 MiB apart, more than a
   window: what is held at the peak moves with how many decoders are alive, which
-  can pass three (below), so this cell's over-bill is its reps' and no bound.
+  at this commit can pass three (below), so this cell's over-bill is its reps' and no bound.
 - **At twenty-four readers the decode's terms outrun the base**, at the default
   level and on the lz4 CLI's blocks alike. Each added reader held 2.0 MiB
   (zstd) and 3.6 MiB (lz4) less than it was charged. Both cells are met at four
@@ -5371,9 +5371,11 @@ that base.
   its 4 MiB stored block, which `control` stores in less. This reading names
   neither share.
 
-**Where pallets hold several parcels, more decoders are alive than are billed**,
-one a reader. `Standing` caps those standing between parcels at the count of
-readers and counts none in a reader's hand, and a reader's tail read into its
+**Where pallets hold several parcels, this sitting's build holds more decoders
+alive than are billed**, one a reader, which the code no longer does
+([`decisions.md`](decisions.md), "D322") and the figure's next sitting reads. At
+`6d62e0dc` those standing between parcels are capped at the count of
+readers and none in a reader's hand is counted, and a reader's tail read into its
 neighbour's pallet leaves one there that its owner, already past that parcel,
 does not take. So `n` readers can hold 2`n` − 1. Counted by hand, no figure
 (`runs/p55.6-readings/`, its scripts over the sitting's inputs):

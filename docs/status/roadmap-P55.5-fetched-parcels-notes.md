@@ -6,9 +6,9 @@ format moved.
 ## What is there to build on
 
 - **Both arms' parcel paths are one shape**: the slot the largest parcel, the parcel cache keyed by parcel, a pallet of
-  one decoded whole, a parcel of a pallet of several by a decoder standing in `Standing`, which both sources hold. The
-  local arm decodes through `Standing::decode`; the fetched one takes and stands its decoders around the fetches between
-  parcels (`FetchedCompressedSource::by_standing`), so `Standing::take` and `Standing::stand` are the shared contract.
+  one decoded whole, a parcel of a pallet of several by a decoder standing in `Standing`, which both sources hold.
+  `Standing::take` and `InHand::stand` are the shared contract, the fetched arm holding its decode through the fetches
+  between parcels (`FetchedCompressedSource::by_standing`).
 - **`Parcels` carries each parcel's compressed extent** (`Parcels::compressed`, `widest_compressed`), read off each
   codec's parcel starts as `ParcelMark`s: lz4's and zstd's from their offset to the next's, gzip's from its bit's byte
   less `STOP_LAG` to the next bit's byte rounded up, an `.xz` block's its whole extent. `Codec::widest_compressed` and

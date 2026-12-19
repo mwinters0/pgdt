@@ -23,7 +23,7 @@ use super::{Codec, piece_of, short_read};
 
 mod standing;
 
-pub(super) use self::standing::Standing;
+pub(super) use self::standing::{InHand, Standing};
 
 /// One parcel's plaintext, decoded into a pooled slot.
 ///
@@ -486,9 +486,8 @@ pub(crate) struct DecodeBudget {
     /// pallet per concurrent reader. The chunk pool's is not: a chunk buffer
     /// here is taken by one read and returned when its bytes are dropped, and
     /// keeps the replay path's depth. The readers still reading are also how
-    /// many decoders may stand between a pallet's parcels
-    /// ([`DecodeBudget::readers`]).
-    seats: Seats,
+    /// many decoders the parcel path may hold ([`DecodeBudget::standing`]).
+    seats: Arc<Seats>,
 }
 
 impl DecodeBudget {
@@ -507,7 +506,7 @@ impl DecodeBudget {
             decode_bytes,
             decoder_bytes,
             budget: AtomicUsize::new(DEFAULT_MEMORY_BUDGET as usize),
-            seats: Seats::default(),
+            seats: Arc::default(),
         };
         budget.apportion();
         budget
@@ -697,12 +696,12 @@ impl DecodeBudget {
         }
     }
 
-    /// How many readers are still reading: the announced count less those
-    /// parked, and one at least — how many decoders may stand between a
-    /// pallet's parcels, each a reader's decode its charge already holds
+    /// The decoders of the source this budget is of, none yet: one a reader
+    /// still reading at most — the announced count less those parked, and one
+    /// at least — each a reader's decode its charge already holds
     /// ([`Standing`]).
-    pub(super) fn readers(&self) -> usize {
-        self.seats.reading()
+    pub(super) fn standing(&self) -> Arc<Standing> {
+        Arc::new(Standing::over(Arc::clone(&self.seats)))
     }
 }
 

@@ -19,7 +19,7 @@ use crate::partition::Partitioning;
 use crate::source::pool::PooledBuffer;
 use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
 
-use super::parcels::{Claim, DecodeBudget, DecodedParcel, ParcelCache, Standing};
+use super::parcels::{Claim, DecodeBudget, DecodedParcel, InHand, ParcelCache, Standing};
 use super::{
     Codec, CompressionIndex, LivePallet, Parcels, Positioned, codec_over, piece_of, short_read,
 };
@@ -82,9 +82,9 @@ pub struct FetchedCompressedSource {
     /// value of: only the decoder charge inside it is this source's own
     /// ([`DecodeBudget`]).
     pub(super) budget: DecodeBudget,
-    /// The decoders standing between a pallet's parcels, one a reader still
-    /// reading at most ([`DecodeBudget::readers`]), as the local source's.
-    pub(super) standing: Standing,
+    /// The parcel path's decoders, one a reader still reading at most
+    /// ([`DecodeBudget::standing`]), as the local source's.
+    pub(super) standing: Arc<Standing>,
 }
 
 impl FetchedCompressedSource {
@@ -126,7 +126,7 @@ impl FetchedCompressedSource {
         let decode_bytes = decoder.saturating_add(parcels.widest_compressed());
         let budget = DecodeBudget::over(parcels.largest(), decode_bytes, decoder);
         let (held, decodes, standing) =
-            (Mutex::new(None), DecodeCounter::default(), Standing::default());
+            (Mutex::new(None), DecodeCounter::default(), budget.standing());
         Self { source, codec, held, decodes, budget, standing }
     }
 
@@ -172,6 +172,9 @@ impl FetchedCompressedSource {
         let plaintext = parcels.plaintext(index).ok_or_else(short_read)?;
         let len = usize::try_from(plaintext.end - plaintext.start).map_err(|_| short_read())?;
         let (pallet, nth) = parcels.place(index);
+        // Before the fetch, the window it decodes out of being part of the
+        // decode a reader is charged.
+        let hand = self.standing.take(pallet, nth);
         let slot = match parcels.in_pallet(pallet) {
             1 => {
                 let window = self.window(self.codec.compressed(pallet).ok_or_else(short_read)?);
@@ -184,6 +187,8 @@ impl FetchedCompressedSource {
                     #[cfg(feature = "introspect")]
                     slot.begins();
                     codec.decode(pallet, &window, &mut slot.as_mut()[..len])?;
+                    // The decode is over: its window freed, then out of hand.
+                    drop((window, hand));
                     #[cfg(feature = "introspect")]
                     slot.wrote(len, pgdt_core::internal::Wrote::Decode);
                     Ok(slot)
@@ -191,17 +196,16 @@ impl FetchedCompressedSource {
                 .await
                 .map_err(Error::join)??
             }
-            _ => self.by_standing((pallet, nth), index - nth, cache.slot(), len).await?,
+            _ => self.by_standing(hand, (nth, index - nth), cache.slot(), len).await?,
         };
         Ok(decoding.land(DecodedParcel { slot, len }))
     }
 
-    /// Parcel `nth` of pallet `pallet`, whose first is the file's parcel
-    /// `first`, decoded into `slot`, `len` long, checked before this returns:
-    /// by the decoder standing furthest into the pallet at or before it, or by
-    /// one begun at the pallet's start, each parcel before it passed out of a
-    /// window of its own; the decoder then stands at the next
-    /// ([`Standing`]).
+    /// Parcel `nth` of the pallet `hand` was taken for, whose first is the
+    /// file's parcel `first`, decoded into `slot`, `len` long, checked before
+    /// this returns: by the decoder in `hand`, or by one begun at the pallet's
+    /// start, each parcel before it passed out of a window of its own; the
+    /// decoder then stands at the next ([`Standing`]).
     ///
     /// **One parcel's window at a time**, fetched from where the decode stands
     /// to the parcel's end and dropped before the next is fetched, which is
@@ -210,53 +214,46 @@ impl FetchedCompressedSource {
     /// decoder, and its slot, which `Drop` releases to the pool.
     async fn by_standing(
         &self,
-        (pallet, nth): (usize, usize),
-        first: usize,
+        mut hand: InHand,
+        (nth, first): (usize, usize),
         slot: PooledBuffer,
         len: usize,
     ) -> Result<PooledBuffer> {
-        let readers = self.budget.readers();
         let parcels = self.codec.parcels();
-        let mut read = self.standing.take(pallet, nth, readers);
         let mut slot = Some(slot);
         loop {
-            let at = read.as_ref().map_or(0, |read| read.parcel());
+            let at = hand.read().map_or(0, |read| read.parcel());
             if at > nth {
                 return Err(short_read());
             }
             let extent = parcels.compressed(first + at).ok_or_else(short_read)?;
-            let from = match &read {
+            let from = match hand.read() {
                 Some(read) => read.compressed_position().ok_or_else(short_read)?,
                 None => extent.start,
             };
             let window = self.window(from.min(extent.end)..extent.end).await?;
-            let (codec, standing) = (Arc::clone(&self.codec), read.take());
+            let codec = Arc::clone(&self.codec);
             let filling = if at == nth { slot.take() } else { None };
-            let (decoder, filled) = tokio::task::spawn_blocking(move || {
-                let mut read = match standing {
-                    Some(read) => read,
-                    None => codec.begin(pallet, &window)?,
-                };
+            let (decoding, filled) = tokio::task::spawn_blocking(move || {
+                let read = hand.decoder(&*codec, &window)?;
                 let Some(mut slot) = filling else {
                     read.skip_parcel(&window)?;
-                    return Ok((read, None));
+                    return Ok((hand, None));
                 };
                 #[cfg(feature = "introspect")]
                 slot.begins();
                 read.read_parcel(&window, nth, &mut slot.as_mut()[..len])?;
                 #[cfg(feature = "introspect")]
                 slot.wrote(len, pgdt_core::internal::Wrote::Decode);
-                Ok::<_, Error>((read, Some(slot)))
+                Ok::<_, Error>((hand, Some(slot)))
             })
             .await
             .map_err(Error::join)??;
-            match filled {
-                Some(slot) => {
-                    self.standing.stand(pallet, decoder, readers);
-                    return Ok(slot);
-                }
-                None => read = Some(decoder),
+            if let Some(slot) = filled {
+                decoding.stand();
+                return Ok(slot);
             }
+            hand = decoding;
         }
     }
 
@@ -682,12 +679,12 @@ impl ByteRangeSource for FetchedCompressedSource {
         self.budget.hint_parallelism(parallelism);
     }
 
-    /// A reader parking drops the decoders standing past those still
-    /// reading, as the local source's does (`Standing`).
+    /// A reader parking drops the decoders standing over those still
+    /// reading, as the local source's does (`Standing::trim`).
     fn hint_parked(&self, parked: bool) {
         self.budget.hint_parked(parked);
         if parked {
-            self.standing.trim(self.budget.readers());
+            self.standing.trim();
         }
     }
 
@@ -790,7 +787,7 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// decoded having been checked.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            self.standing.trim(0);
+            self.standing.clear();
             self.leave(self.take_held()).await
         })
     }
