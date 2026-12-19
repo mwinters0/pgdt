@@ -153,6 +153,7 @@ Read 2026-12-17, each to be read against the code again.
 | 55.2 | zstd's two lengths: a parcel's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed |
 | 55.3 | A pallet's decode stops at a parcel's end and goes on, in each leaf crate, held there against the pallet decoded whole |
 | 55.4 | The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share |
+| 55.4.1 | No more decoders alive than readers still reading: those standing between parcels trimmed to the readers less the decodes in a reader's hand, a pallet of one parcel's included, on either arm; held by a test that counts both, and `zstd-resident` taken again |
 | 55.5 | The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged |
 | 55.5.1 | The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk |
 | 55.6 | The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent |
@@ -163,7 +164,9 @@ Each makes the next one's mistakes visible. 55.1 and 55.2 change what an index h
 `info` shows a file's parcels before a reader depends on them. 55.3 is new and whole inside the leaf crates, each with
 its own oracle; 55.4 reworks the tested path every compressed read takes, and the two are two reviews. 55.5 is 55.4's
 shape on the other arm, once the first is held, and 55.5.1 its piecewise arm, which 55.5 left fetching a pallet
-(`../status/history/2026-12-18.md`, "55.5's piecewise window reviewed"). 55.6 reads what 55.7 decides, and 55.7 waits on
-the maintainer, so a run with nobody in the room stops before it. The format's version moves at 55.1, 55.1.1 and 55.2,
-and at 55.7 if a default moved is a change of what a cache holds. A slice changing what a person meets corrects the
-manual in the same change. If 55.1 swells, its seam is by codec.
+(`../status/history/2026-12-18.md`, "55.5's piecewise window reviewed"). 55.4.1 is what 55.4 left of "A reader keeps one
+decoder at most", which 55.6's readings found, and lands before 55.7, whose share rests on what a run holds not rising
+(`../status/history/2026-12-19.md`, "55.6's decoders reviewed"). 55.6 reads what 55.7 decides, and 55.7 waits on the
+maintainer, so a run with nobody in the room stops before it. The format's version moves at 55.1, 55.1.1 and 55.2, and
+at 55.7 if a default moved is a change of what a cache holds. A slice changing what a person meets corrects the manual
+in the same change. If 55.1 swells, its seam is by codec.

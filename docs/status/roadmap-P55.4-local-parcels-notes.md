@@ -26,6 +26,6 @@ format moved.
 
 - **A held batch over a pallet of several parcels pins more than `RetainedUnit::Partition` bills**, as one across
   pallets does — `KD23`.
-- **No figure has read this path**: a reader's resident at a binding share is 55.6's `zstd-resident` leg, and the
-  repeat query's cost of decoding from a pallet's start is its `cache-written` reading. `Parcels` adds a term per parcel
-  beside the index, billed by nothing, as the index is (`KD26`).
+- **`Standing`'s cap counts no decoder in a reader's hand**, so more are alive than readers are billed, by a tail read's
+  left in a neighbour's pallet (`zstd-resident`). A read inside a wide pallet decodes to its parcel and stops
+  (`cache-written`). `Parcels` adds a term per parcel beside the index, billed by nothing, as the index is (`KD26`).

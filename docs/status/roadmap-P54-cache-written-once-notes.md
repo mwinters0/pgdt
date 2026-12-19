@@ -8,12 +8,12 @@ the files' bytes are `crates/pgdt-dump/src/cache/file/layout.rs` and the journal
 
 ## What is unread
 
-- **Four figures stand as 54.4 took them and are not taken again for this phase**, by the maintainer's
-  word: `gzip-first-pass`, `frame-first-pass`, `gzip-resident` and `zstd-resident`, each from before
+- **Three figures stand as 54.4 took them and are not taken again for this phase**, by the maintainer's
+  word: `gzip-first-pass`, `frame-first-pass` and `gzip-resident`, each from before
   the lock, the store, the journal and the budget. So two of the spec's timed lines are unread for
   the tree as it wrapped: a first pass no slower past small, a plain dump's parse with it
-  (`gzip-first-pass`'s plain legs), and the residents inside their bounds. A later phase's reading
-  that concerns is read against a build of an earlier commit.
+  (`gzip-first-pass`'s plain legs), and gzip's residents inside their bounds, zstd's and lz4's read by
+  55.6. A later phase's reading that concerns is read against a build of an earlier commit.
 - **What would read the phase's whole price** is a sitting of two builds, unpublishable:
   `measure.py --alone --baseline 9c1f0a97 --figure frame-first-pass,gzip-first-pass`, that commit
   being 54.1's parent, then `--separation` over it. Dry-run, not taken.

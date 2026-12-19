@@ -1,7 +1,7 @@
 # P55.6 — The figures: notes
 
-What the next round inherits. The instrument has landed and been repaired once; `cache-written` has been read and not
-folded in, the other two sittings not; no decision and no cache format moved.
+What the next slice inherits. Both published figures are taken and folded in, and the tree is read against the phase's
+parent in three sittings of two builds. No decision and no cache format moved.
 
 ## What is there to build on
 
@@ -11,48 +11,55 @@ folded in, the other two sittings not; no decision and no cache format moved.
   nothing out (`binding_problem`, through `cache_written.placement`, recorded once a sitting), and where any binding cell
   is billed other than the default cell at its count, byte for byte (`share_problems`).
 - **The `long` frame's parcel path is held to parcels** (`FrameTerms.parcel` beside `.pallet`): its cells run under
-  `GZPASS_BUDGET` in the figure's container, `ZRSS_LONG_BUDGET` and `ZRSS_LONG_MEMORY` gone, and
-  `long_parcels_problem` replaces `long_pallets_problem`.
-- **The `M404` renames are done for both figures**: `zstd-resident`'s family is `parse-zrss-parcel-`, its labels say
-  "parcel path" and its prose "pallet"; `cache-written` records `pallets` and `parcels` where it recorded `units`, and
-  its table gains a Parcels column. So neither figure's stored sitting renders any more, and both are re-taken whole.
+  `GZPASS_BUDGET` in the figure's container, and `long_parcels_problem` checks their bills.
+- **The `M404` renames are done for both published figures**, their sections replaced whole.
 - **`cache-written` reads two more shares**, 8% and 2% (`shapes.REPEAT_SHARES`).
-- **What a run bills is a trial reading**, of the shipped build at `27daa3ec`, whose crates `HEAD` has not moved:
-  `control_zst` at 2% keeps 30 pallets of its 129 parcels, 21 of four and 9 of five, and is billed what the default share
-  is billed at 1, 4 and 24 readers, byte for byte (`runs/p55.6-probe-2pct/`, each leg's `info --json --detail` beside
-  it); the `long` frame's 7 pallets hold 395 parcels, nothing left out at the default share, and its bills solve to a
-  24 MiB parcel (`runs/p55.6-probe/out.txt`). `test_zstd_resident.STATED_BILLS` holds the mirror to them.
 - **`binding_problem` refuses a share that leaves nothing out, not one whose pallets hold no middle parcel**: the
-  placement records counts, not each pallet's width, so the middle is the probe's reading alone.
+  placement records counts, not each pallet's width, so the middle is the probe's reading alone
+  (`runs/p55.6-probe-2pct/`).
 
-## The readings that remain
+## What was read, against the spec's timed lines
 
-**`cache-written` is taken, at `bbe8cb92`, and waits to be folded in**: `runs/measure-20261218T202406/tables.md`, exit 0,
-replacing its section whole. The repair below touches no path it declares, so it stays fresh. Its prose is re-read
-against the rows, not carried: the section has 5% double the default's plaintext, a pallet decoded whole, and this
-sitting's 5% row reads well under double. A read inside a pallet now stops at its parcel's end (55.3), which the
-fold-in accounts for, row by row against where each of the eight rows lies, before the prose says so.
+The published figures' are in [`../design/measurements.md`](../design/measurements.md). The two-build sittings publish
+nothing: the tree at `6d62e0dc` against `807b824b`, 55.1's parent, each read by `measure.py --separation`.
 
-**`zstd-resident`'s first sitting failed before its first reading**, at `binding_placement`: the placing parse's
-`pgdt info` wrote into a temp directory the container never mounted, named only by a redirection, which
-`contained.mounts` does not read (`runs/p55.6-sittings-20261218-2025/1-zstd-resident.log`). `cache_written`'s two
-container lines now mount `out` by name, `test_the_placing_parse_is_the_traced_one_untraced` holding both to it with
-a real directory; by hand, the placing parse of `control_zst` at 2% left out 99 places, 30 pallets of 129 parcels.
+- **The binding leg holds**: every cell billed the default's to the byte, every remainder non-negative and inside
+  `MEMORY_UNPOOLED_BOUND`. **It is not the default's resident**: four readers hold more there, part of it decoders past
+  one a reader, which a `long` dump meets at today's default share too. 55.4.1 repairs it and takes this
+  figure again, ahead of 55.7.
+- **The `long` frame's parcel path falls from pallets to parcels**: one reader holds four parcels and a decode.
+- **A repeat query at 5% is under the 1.9 times it read**, and its cost at every share is the parcels its reads decode,
+  from a pallet's start to the row's parcel (`runs/p55.6-readings/places.txt`).
+- **The default share's repeat query is no slower** (`runs/measure-20261219T043324`), nor 10%'s, which leaves nothing out
+  either; 5%'s and 2%'s separate faster, about a quarter less wall. 8%'s is marked past small, its reps overlapping:
+  counted, it runs 0.05% more instructions in no more cycles, so nothing the phase added explains the mark.
+- **No compressed first pass is slower past small**, none of `gzip-first-pass`'s or `frame-first-pass`'s cells
+  separating (`runs/measure-20261218T215344`), and no `.xz` cell of `parallel-scan-throughput` either, there or in its
+  re-take (`runs/measure-20261219T022435`).
+- **No cell separates the same way in both sittings**, the two that owed the re-take, the typed provider query over the
+  plain file at four workers, among them: the verdict is met.
 
-So two sittings remain, from the commit carrying the repair, none from a tree with it uncommitted
-([`../design/measurements.md`](../design/measurements.md), "A figure may be published outside the sweep"; any harness
-edit is under `session-drift`'s declared paths, so it makes a sitting dirty):
+## The `INSERT` parse is slower in both sittings, and the verdict does not see it
 
-```sh
-cd scripts && uv run measure.py --figure zstd-resident
-cd scripts && uv run measure.py --alone --baseline 807b824b --figure gzip-first-pass,frame-first-pass,parallel-scan-throughput
-cd scripts && uv run measure.py --separation ../runs/measure-<that sitting>
-```
+**`insert_run`'s plain parse leans slower warm in both**, which a test of one cell at a time passes: none of its cells
+separates in the first sitting, five do in the re-take, where chance gives 0.29 of its 73. No other input's walls lean so
+in both.
 
-`807b824b` is 55.1's parent, the phase's code parent by P54's precedent
-([`roadmap-P54-cache-written-once-notes.md`](roadmap-P54-cache-written-once-notes.md), "What is unread"). The third
-sitting is unpublishable and is read with `--separation`; `zstd-resident` and `cache-written` are published and folded
-in.
+| Over the five-rep pairs of every worker count | First sitting | Re-take |
+|---|---|---|
+| Warm wall, median paired change | +2.05%, 30 of 40 slower | +3.08%, 37 of 40 slower |
+| Warm user CPU | +1.46%, 33 of 40 | +2.86%, 38 of 40 |
+| Cold wall, NVMe | +0.26%, 28 of 40 | +1.29%, 34 of 40 |
+| Cold wall, SSD | +0.10%, 12 of 20 | +1.03%, 20 of 20 |
+| Cold wall, HDD | -1.88%, 7 of 20 | -0.80%, 6 of 20 |
+
+- **It is no added work**: the sittings' own two binaries run the parse in the same `instructions:u` to about one in
+  100,000, at one worker and at four (`runs/p55.6-insert-count-20261219/`, `count.sh`, `count.txt`, the binaries beside
+  them). Over those four reps a build the tree's cycles are 1.1% more at one worker and 0.4% fewer at four.
+- **So code layout is the likely cause, and it is not shown**: the test is a sitting with every function aligned
+  ([`../design/measurements.md`](../design/measurements.md), "The apparatus"), not taken, the rule asking it of a cell
+  separating twice. The re-take is no second opinion on this: both sittings time one pair of files, so a layout they
+  share repeats. Whether to take it is under STATUS's "Decisions worth another look".
 
 ## What is unread
 
@@ -60,3 +67,13 @@ in.
   published sitting still owes them (`M406`).
 - **Nothing reads a binding share over gzip or lz4**, whose windows fall under every share a figure states, nor over the
   fetched arm, every sitting here being local.
+- **A default share's readers wait where a narrower share's do not**: `zstd-resident`'s four-reader legs take about a
+  quarter less wall within 2% than at the default, on either allocator. No figure times that arrangement and nothing here
+  names why.
+
+## Negative results
+
+- **A redirection's target is no word `contained.mounts` reads**: a container writing a file only a redirection names
+  wants its directory mounted by name.
+- **Three reps do not read a peak that turns on which decoders meet**: the `long` frame's three-reader cell sat 234 MiB
+  inside its bill in the sitting and 149 MiB past it in one hand run of three (`runs/p55.6-readings/long.txt`).
