@@ -30,7 +30,7 @@ use pgdt_dump::internal::{
 };
 use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
-    BlockingRead, Holder, PartitionRead, Partitioning, WaitPolicy,
+    BlockingRead, Holder, Partitioning, WaitPolicy,
     internal::{ReaderThread, cut, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
@@ -483,8 +483,8 @@ async fn run_region(
             .enumerate()
             .map(|(i, range)| {
                 let entry = if i == 0 { entry } else { PieceEntry::Resync };
-                let (read, piece) = (advice.partition_read(), recorder.piece());
-                scan_partition(ctx, read, entry, (&header, range), size, piece)
+                let first = advice.partition_read().first(&range, ctx.options.chunk() as u64);
+                scan_partition(ctx, first, entry, (&header, range), size, recorder.piece())
             })
             .collect();
         // Each partition's recorder, and whether it read a terminator.
@@ -580,21 +580,16 @@ async fn run_region(
 /// has consumed the line that ends at or past its limit.
 ///
 /// **How the piece is read is the source's own statement**
-/// ([`pgdt_io::PartitionRead`]). A
-/// plain file is read [`pgdt_io::PartitionRead::Chunked`], so
+/// ([`pgdt_io::PartitionRead`]), `first` being what it makes the piece's
+/// first read, capped here by the line bound, and each read after it a chunk.
+/// A plain file is read [`pgdt_io::PartitionRead::Chunked`], so
 /// `pgdt_io`'s `BufferPool` pools every buffer a worker takes; a
-/// parcel-path file is read [`pgdt_io::PartitionRead::Whole`], whose
-/// *first* read of a piece is one of that source's own parcels at most,
-/// capped by the line bound too; each
-/// continuation read is a chunk, so the parcel bounds the whole piece only
-/// while a chunk is no larger, which nothing here enforces. Both halves are
+/// parcel-path file is read [`pgdt_io::PartitionRead::Whole`], a piece's
+/// first read ending where the parcel it begins in does, so it is a slice of
+/// that parcel however many the piece covers, and only a chunk is ever put
+/// together out of two (`docs/design/decisions.md`, "D325"). Both halves are
 /// asserted rather than argued: [`no_read_a_worker_makes_exceeds_the_chunk_size`] and
-/// [`no_read_a_worker_makes_exceeds_the_stated_parcel`].
-///
-/// **`Whole` is `min(piece, parcel, line_bound)`, not the piece**, so a cut wider than one
-/// parcel caps the body read at a parcel rather than growing it with the width.
-/// That bounds the buffer; it does not make a wider cut safe, which wants a
-/// read clipped to the next boundary (`docs/design/decisions.md`, "D8").
+/// [`no_read_a_worker_makes_past_a_chunk_crosses_a_parcels_end`].
 ///
 /// **Each read begins where the last ended**, so a piece reads each of its
 /// bytes once but where a draw waits, parks or gives up, reading again what
@@ -611,7 +606,7 @@ async fn run_region(
 /// (`docs/design/decisions.md`, "D5").
 async fn scan_partition(
     ctx: &ReadContext<'_>,
-    read: PartitionRead,
+    first: u64,
     entry: PieceEntry,
     (header, range): (&Position, Range<u64>),
     size: u64,
@@ -633,12 +628,7 @@ async fn scan_partition(
         at,
         done: false,
     });
-    let mut want = match read {
-        PartitionRead::Whole { parcel } => {
-            range.end.saturating_sub(range.start).min(parcel).min(bound as u64).max(1)
-        }
-        PartitionRead::Chunked => reads.chunk,
-    };
+    let mut want = first.min(bound as u64).max(1);
 
     // One thread for the piece's life, which reads each chunk and scans it,
     // the draw between them awaited here where it waits

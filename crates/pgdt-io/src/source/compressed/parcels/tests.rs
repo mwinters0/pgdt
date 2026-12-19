@@ -217,9 +217,12 @@ fn a_parcel_too_large_to_hold_refuses_the_parcel_path() {
 /// *does* have boundaries.
 #[test]
 fn a_streaming_fallback_source_advises_one_partition() {
-    let cuts = || vec![4096, 2 * 4096, 3 * 4096];
+    let starts = || {
+        let pallets = vec![4096, 2 * 4096, 3 * 4096];
+        Starts { parcels: pallets.clone(), pallets }
+    };
     let cache = cache_of(4096).expect("4 KiB blocks decode whole");
-    let decoding = partition_advice(cuts, Some(&cache), 1 << 20, 9 << 20);
+    let decoding = partition_advice(starts, Some(&cache), 1 << 20, 9 << 20);
     assert_eq!(decoding.max_partitions(), Some(4));
     assert_eq!(decoding.retained_unit(), RetainedUnit::Partition);
     assert_eq!(
@@ -228,7 +231,7 @@ fn a_streaming_fallback_source_advises_one_partition() {
         "one parcel slot, the chunk buffer, and the decoder's own retention"
     );
 
-    let streaming = partition_advice(cuts, None, 1 << 20, 9 << 20);
+    let streaming = partition_advice(starts, None, 1 << 20, 9 << 20);
     assert_eq!(streaming.max_partitions(), Some(1));
     assert_eq!(
         streaming.partition_bytes(),
@@ -243,10 +246,9 @@ fn a_streaming_fallback_source_advises_one_partition() {
     // **The read shape is stated apart from both of those**: a
     // parcel-path piece is read whole and copies nothing, while a
     // piecewise read is assembled into a chunk buffer whatever length is
-    // asked for. The parcel the parcel arm states is the file's own largest
-    // parcel rather than the piece.
-    assert_eq!(decoding.partition_read(), PartitionRead::Whole { parcel: 4096 });
-    assert_eq!(streaming.partition_read(), PartitionRead::Chunked);
+    // asked for.
+    assert_eq!(decoding.partition_read(), &PartitionRead::Whole { starts: starts().parcels });
+    assert_eq!(streaming.partition_read(), &PartitionRead::Chunked);
 }
 
 /// What `budget`'s parcel pool holds now: its retained blocks, and its free

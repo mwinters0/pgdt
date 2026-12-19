@@ -5,7 +5,9 @@
 
 use std::sync::atomic::AtomicU64;
 
-use super::super::super::file::tests::parcels::{Coded, SPACING};
+use super::super::super::file::tests::parcels::{
+    Coded, SPACING, first_reads_stay_in_their_parcels, of_either_length,
+};
 use super::super::super::parcels::DecodeBudget;
 use crate::CheckpointBudget;
 use crate::source::pool::POOL_DEPTH;
@@ -110,6 +112,24 @@ async fn a_fetched_pallet_of_several_parcels_reads_as_every_checkpoint_kept_read
             }
             assert!(source.standing.len() <= 4, "{what}: one decoder a reader at most");
             assert!(widest.load(Ordering::Relaxed) <= window, "{what}: a parcel's extent");
+        }
+    }
+}
+
+/// **No fetched piece's first read crosses a parcel's end**, as no local one's
+/// does, at any share ([`first_reads_stay_in_their_parcels`];
+/// `docs/design/decisions.md`, "D325").
+#[tokio::test]
+async fn a_fetched_pieces_first_read_ends_where_its_parcel_does() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        for (share, index) in of_either_length(&coded).await {
+            let what = format!("{} at {share}", coded.codec);
+            let (source, _) = fetched(coded.file.path(), index);
+            assert!(source.budget.parcel_path().is_some(), "{what}");
+            let parcels = source.codec.parcels();
+            let several = first_reads_stay_in_their_parcels(&source, parcels, &payload, &what);
+            assert_eq!(several.await > 0, share != "every", "{what}: a pallet of several parcels");
         }
     }
 }

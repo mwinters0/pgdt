@@ -269,6 +269,17 @@ granularity. Rejected: a wider cut; deriving the width from the charge; a plain 
 readers at the default budget over a bill nothing held. Reopens: the wait at a window's end (`KD252`), which a wider cut
 spreads over more parcels and this refusal did not weigh. Evidence: `partition/tests.rs`, `parallel-scan-throughput`.
 
+### D325 A piece's first read ends where the parcel it begins in does, so none is put together past a chunk
+A parcel-path source's advice carries where its parcels start beside where its pallets do (`PartitionRead::Whole`), and
+a `COPY` piece reads to the end of the parcel it begins in, then a chunk at a time. A window's first piece begins inside
+a parcel, and a read of the file's largest parcel's length from there crosses into the next wherever the piece covers
+several or the parcels differ, put together in a buffer that long which a reader is billed as a chunk. Rejected: billing
+that buffer, which charges every run for a copy none needs; a first read of a chunk, which puts every later read off the
+parcel's end and one out of two together at each; the parcel's end a method of the source, which each source reading
+through another must pass on and one that does not answers wrong in silence. An `INSERT` run's piece reads by chunks
+from its start, what it puts together the chunk it is billed. Code: `PartitionRead::first`, `scan_partition`. Evidence:
+`first_reads_stay_in_their_parcels`, `zstd-resident`.
+
 ### D10 mmap, `fadvise` and double-buffered readahead are refused
 Positioned reads on `spawn_blocking`, one chunk at a time, into pooled buffers. Refused: mmap, `fadvise` and
 double-buffered readahead, since a cold `COPY` scan already sits at the device's delivery on every device measured; mmap

@@ -5,6 +5,7 @@
 
 use std::num::NonZeroU64;
 
+use super::super::super::codec::Parcels;
 use super::super::super::parcels::DecodeBudget;
 use super::super::super::{Feed, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
 use crate::{CheckpointBudget, WindowStore};
@@ -40,6 +41,15 @@ impl Coded {
         &self,
         budget: Option<CheckpointBudget>,
     ) -> CompressionIndex {
+        self.index_spaced(budget, SPACING).await
+    }
+
+    /// [`Coded::index`], a first pass at `spacing` building it.
+    async fn index_spaced(
+        &self,
+        budget: Option<CheckpointBudget>,
+        spacing: NonZeroU64,
+    ) -> CompressionIndex {
         let store = match budget {
             Some(budget) => WindowStore::default().budgeted(budget),
             None => WindowStore::default().unbudgeted(),
@@ -48,11 +58,11 @@ impl Coded {
         let feed = Feed::file(self.file.path()).unwrap();
         let pass: Box<dyn ByteRangeSource> = match self.codec {
             "gzip" => {
-                Box::new(GzipFirstPass::spaced(named, feed, stored, SPACING, &store).unwrap())
+                Box::new(GzipFirstPass::spaced(named, feed, stored, spacing, &store).unwrap())
             }
-            "lz4" => Box::new(Lz4FirstPass::spaced(named, feed, stored, SPACING, &store)),
+            "lz4" => Box::new(Lz4FirstPass::spaced(named, feed, stored, spacing, &store)),
             _ => {
-                let spacing = pgdt_zstd_seek::Spacing::uniform(SPACING);
+                let spacing = pgdt_zstd_seek::Spacing::uniform(spacing);
                 Box::new(ZstdFirstPass::spaced(named, feed, stored, spacing, 2 << 20, None, &store))
             }
         };
@@ -86,6 +96,21 @@ impl Coded {
         let none = self.index(Some(CheckpointBudget::NONE)).await;
         [("every", every), ("half", half), ("none", none)]
     }
+}
+
+/// The three shares' indexes of `coded` at [`SPACING`], which no codec's
+/// blocks divide, so their parcels are of several lengths, and for lz4 and
+/// zstd one more of a single pallet at a spacing their blocks do: parcels of
+/// one length, but the file's last.
+pub(in crate::source::compressed) async fn of_either_length(
+    coded: &Coded,
+) -> Vec<(&'static str, CompressionIndex)> {
+    let mut indexes = Vec::from(coded.shares().await);
+    if coded.codec != "gzip" {
+        let even = NonZeroU64::new(256 * 1024).unwrap();
+        indexes.push(("even", coded.index_spaced(Some(CheckpointBudget::NONE), even).await));
+    }
+    indexes
 }
 
 /// Offsets every parcel boundary of `source` is near: each parcel's start
@@ -152,6 +177,67 @@ async fn a_pallet_of_several_parcels_reads_as_every_checkpoint_kept_reads() {
                 .collect();
             readers.into_iter().for_each(|reader| reader.join().unwrap());
             assert!(source.standing.len() <= 4, "{what}: one decoder a reader at most");
+        }
+    }
+}
+
+/// **Every piece's first read over `source`, of `parcels` and a file of
+/// `payload`, ends where the parcel it begins in does or where the piece does**,
+/// reads back, and so is a slice of one parcel, never put together — over the
+/// windows a leader cuts at several counts, from frontiers at each parcel's
+/// start and inside it. Answers how many of those pieces covered several
+/// parcels, the parcels of `what` being of one length where it is `even`
+/// ([`of_either_length`]).
+pub(in crate::source::compressed) async fn first_reads_stay_in_their_parcels(
+    source: &dyn ByteRangeSource,
+    parcels: &Parcels,
+    payload: &[u8],
+    what: &str,
+) -> usize {
+    let whole = (0..parcels.count() - 1).filter_map(|n| parcels.plaintext(n));
+    let one_length = whole.map(|p| p.end - p.start).all(|len| len == parcels.largest());
+    assert_eq!(one_length, what.ends_with("even"), "{what}: parcels of one length");
+    let size = payload.len() as u64;
+    let advice = source.partitions(0..size, 8, crate::DEFAULT_MEMORY_BUDGET);
+    let mut several = 0;
+    for parcel in (0..parcels.count()).filter_map(|n| parcels.plaintext(n)) {
+        let inside = parcel.start + (parcel.end - parcel.start) / 3;
+        for (from, want) in [(parcel.start, 1), (inside, 1), (inside, 3), (parcel.end - 1, 2)] {
+            let window = from..advice.window_end(from, want, size);
+            for piece in crate::partition::cut(window, &advice, want) {
+                let len = advice.partition_read().first(&piece, 8);
+                let end = piece.start + len;
+                let within = parcels.within(piece.start..end);
+                assert_eq!(within.len(), 1, "{what}: {piece:?} first read to {end}");
+                let own = parcels.plaintext(within.start).unwrap();
+                assert_eq!(end, own.end.min(piece.end), "{what}: {piece:?} reads its parcel out");
+                let got = source.read_range(piece.start, len as usize).await.unwrap();
+                assert!(
+                    got[..] == payload[piece.start as usize..end as usize],
+                    "{what}: {piece:?}"
+                );
+                several += usize::from(piece.end > own.end);
+            }
+        }
+    }
+    several
+}
+
+/// **No piece's first read crosses a parcel's end**, at any share, over
+/// parcels of one length and of several, in pieces of one parcel and of
+/// several ([`first_reads_stay_in_their_parcels`];
+/// `docs/design/decisions.md`, "D325").
+#[tokio::test]
+async fn a_local_pieces_first_read_ends_where_its_parcel_does() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        for (share, index) in of_either_length(&coded).await {
+            let what = format!("{} at {share}", coded.codec);
+            let source = coded.source(index);
+            assert!(source.budget.parcel_path().is_some(), "{what}");
+            let parcels = source.codec.parcels();
+            let several = first_reads_stay_in_their_parcels(&source, parcels, &payload, &what);
+            assert_eq!(several.await > 0, share != "every", "{what}: a pallet of several parcels");
         }
     }
 }

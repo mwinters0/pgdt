@@ -385,6 +385,15 @@ impl Parcels {
         first..last.max(first)
     }
 
+    /// Where the parcels strictly inside `range` start, ascending: where a
+    /// read that is to stay in one parcel ends.
+    pub(super) fn starts_inside(&self, range: &Range<u64>) -> &[u64] {
+        let starts = &self.bounds[..self.count()];
+        let from = starts.partition_point(|s| *s <= range.start);
+        let to = starts.partition_point(|s| *s < range.end);
+        &starts[from..to.max(from)]
+    }
+
     /// The pallet parcel `parcel` lies in, and which of its parcels it is.
     pub(super) fn place(&self, parcel: usize) -> (usize, usize) {
         let pallet = self.firsts.partition_point(|first| *first <= parcel) - 1;

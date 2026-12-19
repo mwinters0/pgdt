@@ -82,7 +82,7 @@ pub enum RetainedUnit {
 /// say what a reader *holds*: this says what shape its reads are, and a
 /// boundaried source's cut size must not follow the memory charge
 /// ([`Partitioning::window_end`], and `docs/design/decisions.md`, "D8").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PartitionRead {
     /// `ReadOptions::chunk_size_bytes` at a time, repeating until the piece is
     /// consumed. A plain file's answer, and **the default, for the reason
@@ -92,29 +92,35 @@ pub enum PartitionRead {
     /// refuses to pool.
     #[default]
     Chunked,
-    /// One of the source's own `parcel`s in a single call — the whole piece
+    /// To the end of the parcel the piece begins in, in a single call, and a
+    /// chunk at a time past it ([`PartitionRead::first`]) — the whole piece
     /// where the piece is one pallet of one parcel, which is what
     /// `BOUNDARIED_PARTITION_PALLETS` makes it where no checkpoint was left
     /// out. A parcel-path source's answer, where that read is a **zero-copy
     /// slice** of a parcel the worker was going to decode anyway, against one
     /// `ParcelCache::claim` per chunk on the chunked arm.
     ///
-    /// **The parcel is what bounds the buffer, and it is the source's number
-    /// rather than the cut's.** `pgdt_mapping::interior::scan_partition` reads
-    /// `min(piece, parcel)`, so at the shipped width — where a piece *is* one
-    /// parcel — this is the piece exactly, and above it the buffer is capped at
-    /// one parcel instead of growing with the width. It does not remove the
-    /// copy: the largest parcel is a file-wide maximum, so a read starting on a
-    /// boundary can still cross into a smaller successor parcel
-    /// (`docs/design/decisions.md`, "D8").
+    /// **The read ends where its parcel does, so it is never put together**: a
+    /// read crossing into the next parcel is assembled in a buffer of its own,
+    /// which at a parcel's length no charge holds
+    /// (`docs/design/decisions.md`, "D325").
     Whole {
-        /// The source's own parcel, in bytes — the slot a parcel is decoded
-        /// into on the parcel path, `ParcelCache::parcel`: the codec's largest
-        /// parcel. Never zero: a source
-        /// with no parcel has nothing to state and stays
-        /// [`PartitionRead::Chunked`].
-        parcel: u64,
+        /// Where the parcels strictly inside the range asked of start,
+        /// ascending, counted as [`PartitionBoundaries::At`]'s offsets are.
+        starts: Vec<u64>,
     },
+}
+
+impl PartitionRead {
+    /// How long the first read of `piece` is, each read after it being
+    /// `chunk` long: never past the parcel the piece begins in
+    /// ([`PartitionRead::Whole`]), nor, there, past the piece.
+    pub fn first(&self, piece: &Range<u64>, chunk: u64) -> u64 {
+        let Self::Whole { starts } = self else { return chunk };
+        let next = starts.partition_point(|start| *start <= piece.start);
+        let end = starts.get(next).map_or(piece.end, |start| piece.end.min(*start));
+        end.saturating_sub(piece.start)
+    }
 }
 
 /// A source's answer to [`ByteRangeSource::partitions`](crate::ByteRangeSource::partitions): where to split, what
@@ -181,6 +187,9 @@ impl Partitioning {
     pub(crate) fn counted_from(mut self, origin: u64) -> Self {
         if let PartitionBoundaries::At(offsets) = &mut self.boundaries {
             offsets.iter_mut().for_each(|offset| *offset -= origin);
+        }
+        if let PartitionRead::Whole { starts } = &mut self.read {
+            starts.iter_mut().for_each(|start| *start -= origin);
         }
         self
     }
@@ -277,8 +286,8 @@ impl Partitioning {
     /// How a worker should read one of these partitions — see
     /// [`PartitionRead`], and `pgdt_mapping::interior::run_region`, which is the
     /// one caller that reads it.
-    pub fn partition_read(&self) -> PartitionRead {
-        self.read
+    pub fn partition_read(&self) -> &PartitionRead {
+        &self.read
     }
 
     /// Whether a smaller read chunk makes one reader of this source cheaper —

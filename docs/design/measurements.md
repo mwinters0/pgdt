@@ -5404,11 +5404,15 @@ build and the Rust heap's peaks off the introspection build
   parcel a reader there and four or five within 2%: two readers at the default take
   nearly one's time. So the pool is a parcel short of its bill there, and a share that
   binds fills it.
-- **A piece's first read is as long as a parcel and a window's first piece starts inside
-  one**, so over a pallet of several parcels it crosses into the next and is put together
-  in a buffer as long as a parcel, billed as a chunk: one a window, counted. Cut to a
-  chunk, the 2% peak falls by a parcel at two and eight readers, and at four by 10 MB in
-  two runs of three and by about a parcel in the third, which is unattributed.
+- **There a piece's first read was as long as a parcel and a window's first piece starts
+  inside one**, so over a pallet of several parcels it crossed into the next and was put
+  together in a buffer as long as a parcel, billed as a chunk: one a window, counted. Cut
+  to a chunk, the 2% peak falls by a parcel at two and eight readers, and at four by 10 MB
+  in two runs of three and by about a parcel in the third, which is unattributed. **A
+  first read now ends where its parcel does** ([`decisions.md`](decisions.md), "D325"),
+  later than the table above: read by hand on the tree that did it, before its commit
+  (`runs/p55.4.4-first-read-20261219/`), the 2% peak's medians are 131, 184 and 393 MB at
+  two, four and eight readers, and the default's stand within 3 MB.
 - **What is left is unattributed**, glibc's arenas, where libzstd allocates, about 18 MiB
   of it at four readers. That reading sums each arena's own most, so it bounds no count of
   decoders alive at once; what would name it is each arena's blocks at the peak.

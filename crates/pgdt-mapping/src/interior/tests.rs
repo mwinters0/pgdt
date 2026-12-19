@@ -678,19 +678,20 @@ pub(crate) struct Recording {
     /// The thread each synchronous read ran on, in order.
     pub(crate) threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
     /// When set, the advice is restated as
-    /// [`pgdt_io::PartitionRead::Whole`] at this parcel — the only way to
-    /// put a `Whole` piece *wider* than a parcel in front of the leader.
-    parcel: Option<u64>,
+    /// [`pgdt_io::PartitionRead::Whole`] over parcels starting at these
+    /// offsets of the file, so a plain file's pieces, cut apart from them, are
+    /// of several parcels and begin inside one.
+    parcels: Option<Vec<u64>>,
     /// Whether it gives its synchronous read, as the local file does, or
     /// declines it, as a fetched source does.
     pub(crate) blocking: bool,
 }
 
 impl Recording {
-    /// `inner`, recorded, its advice restated at `parcel` where one is given.
-    pub(crate) fn new(inner: LocalFileSource, parcel: Option<u64>) -> Self {
+    /// `inner`, recorded, its advice restated over `parcels` where given.
+    pub(crate) fn new(inner: LocalFileSource, parcels: Option<Vec<u64>>) -> Self {
         let (reads, threads) = (Arc::default(), Arc::default());
-        Self { inner, reads, threads, parcel, blocking: true }
+        Self { inner, reads, threads, parcels, blocking: true }
     }
 
     /// The same, declining the synchronous read: a piece reads it on the
@@ -768,11 +769,11 @@ impl pgdt_io::ByteRangeSource for Recording {
         chunk: usize,
         budget: u64,
     ) -> pgdt_io::Partitioning {
-        let advice = self.inner.partitions(range, chunk, budget);
-        match self.parcel {
-            Some(parcel) => advice.reading(PartitionRead::Whole { parcel }),
-            None => advice,
-        }
+        let advice = self.inner.partitions(range.clone(), chunk, budget);
+        let Some(parcels) = &self.parcels else { return advice };
+        let inside = |start: &u64| *start > range.start && *start < range.end;
+        let starts = parcels.iter().copied().filter(inside).collect();
+        advice.reading(PartitionRead::Whole { starts })
     }
 }
 
@@ -783,9 +784,9 @@ impl pgdt_io::ByteRangeSource for Recording {
 /// ([`a_worker_reads_a_line_longer_than_a_read_once`]). It is what keeps
 /// every buffer such a worker takes a *pooled* one (`pgdt_io`'s
 /// `BufferPool::keeps` admits the announced length and nothing longer). It
-/// is **not** source-agnostic: the parcel path reads a piece whole,
-/// where the bound that binds is the source's own parcel
-/// ([`no_read_a_worker_makes_exceeds_the_stated_parcel`]) — evidence
+/// is **not** source-agnostic: the parcel path reads to a parcel's end in one
+/// read, which is a slice of it
+/// ([`no_read_a_worker_makes_past_a_chunk_crosses_a_parcels_end`]) — evidence
 /// `parallel-peak-rss`. The assertion is on the reads the leader issued, not
 /// on the advice, read on a piece's own thread or, a source declining that,
 /// on the runtime.
@@ -833,73 +834,77 @@ async fn no_read_a_worker_makes_exceeds_the_chunk_size() {
     assert!(scheduled_blocks > 0, "no region was actually scheduled");
 }
 
-/// **No read a worker makes on a `PartitionRead::Whole` source exceeds the
-/// parcel that source stated**, for a piece one parcel covers. A longer piece
-/// is read on past its first read a chunk at a time, so what this asserts
-/// of the rest is `chunk_size`, not the parcel; the fixture here runs a
-/// chunk far below the parcel, which is the case it covers. It is
-/// what bounds the body buffer on the parcel path, where a
-/// `Whole` read is capped at `min(piece, parcel)` and a cut is one parcel wide
-/// (`pgdt_io`'s `BOUNDARIED_PARTITION_PARCELS`, and
-/// `docs/design/decisions.md`, "D8"). Asserted over a **plain** file restated as
-/// `Whole`, because on the one source that says `Whole` today
-/// `min(piece, parcel)` is `piece` and the bound is vacuous.
-///
-/// It does **not** assert that the read is poolable:
-/// `pgdt_io`'s `BufferPool::keeps` admits the announced chunk and nothing
-/// longer, at either width.
+/// **No read a worker makes past a chunk crosses a parcel's end on a
+/// `PartitionRead::Whole` source**, for pieces of several parcels entered at
+/// a parcel's start or inside one, over parcels of one length and of several
+/// (`docs/design/decisions.md`, "D325"): a longer read is a piece's first, a
+/// slice of the parcel it begins in, and each after it a chunk, which may be
+/// put together out of two. The rows are the serial scanner's whatever the
+/// parcels. Asserted over a **plain** file restated as `Whole`, whose pieces
+/// are cut apart from any parcel; that a compressed source's advice ends a
+/// first read so is `pgdt_io`'s to assert, on each arm.
 #[tokio::test]
-async fn no_read_a_worker_makes_exceeds_the_stated_parcel() {
-    const PARCEL: u64 = 24;
+async fn no_read_a_worker_makes_past_a_chunk_crosses_a_parcels_end() {
     let path = edge_cases();
     let file = std::fs::read(&path).unwrap();
     let size = file.len() as u64;
     let blocks = reference(&file);
-    let inner = LocalFileSource::open(&path).unwrap();
-    let source = Arc::new(Recording::new(inner, Some(PARCEL)));
-    let mut scheduled_blocks = 0usize;
-    let mut wide_pieces = 0usize;
-    for block in &blocks {
-        for jobs in [2usize, 3, 8] {
-            source.reads.lock().unwrap().clear();
-            let options = scheduled(&source.inner, jobs);
-            let got = region(
-                &source,
-                &options,
-                &CancellationToken::new(),
-                block.header_offset,
-                block.data_offset,
-                block.columns,
-                size,
-            )
-            .await
-            .unwrap();
-            if matches!(got.scan, RegionScan::Closed(_)) {
-                scheduled_blocks += 1;
-            }
-            // The piece is wider than the stated parcel, so an unbounded
-            // `Whole` would read past `PARCEL`: the assertion is not vacuous.
-            let advice =
-                source.partitions(block.data_offset..size, 8, pgdt_io::DEFAULT_MEMORY_BUDGET);
-            let piece = advice.window_end(block.data_offset, 1, u64::MAX) - block.data_offset;
-            if piece > PARCEL {
-                wide_pieces += 1;
-            }
-            let reads = source.reads.lock().unwrap();
-            assert!(!reads.is_empty(), "a scheduled region reads something");
-            // A piece's first read is a parcel at most and every later one a
-            // chunk, which is below it here.
-            for &(offset, len) in reads.iter() {
-                assert!(
-                    len as u64 <= PARCEL,
-                    "the read at {offset} under {jobs} jobs is {len} bytes, past the \
-                     {PARCEL}-byte parcel"
-                );
+    let parcels_of = |lengths: &[u64]| -> Vec<u64> {
+        let ends = lengths.iter().cycle().scan(0, |at, length| {
+            *at += length;
+            Some(*at)
+        });
+        ends.take_while(|&at| at < size).collect()
+    };
+    for lengths in [&[24u64][..], &[11, 40, 3, 24, 17]] {
+        let starts = parcels_of(lengths);
+        let inner = LocalFileSource::open(&path).unwrap();
+        let source = Arc::new(Recording::new(inner, Some(starts.clone())));
+        let (mut closed, mut inside, mut cut_short) = (0usize, 0usize, 0usize);
+        for block in &blocks {
+            for jobs in [2usize, 3, 8] {
+                source.reads.lock().unwrap().clear();
+                let options = scheduled(&source.inner, jobs);
+                let got = region(
+                    &source,
+                    &options,
+                    &CancellationToken::new(),
+                    block.header_offset,
+                    block.data_offset,
+                    block.columns,
+                    size,
+                )
+                .await
+                .unwrap();
+                if let RegionScan::Closed(end) = &got.scan {
+                    closed += 1;
+                    assert_eq!(end.end_offset, block.end_offset, "{lengths:?}, {jobs} jobs");
+                    assert_eq!(
+                        end.row_count, block.interior.end.row_count,
+                        "{lengths:?}, {jobs} jobs"
+                    );
+                }
+                let reads = source.reads.lock().unwrap();
+                assert!(!reads.is_empty(), "a scheduled region reads something");
+                let longer = reads.iter().filter(|(_, len)| *len > options.read.chunk());
+                for &(offset, len) in longer {
+                    let end = offset + len as u64;
+                    let next = starts.partition_point(|&start| start <= offset);
+                    let next = starts.get(next).copied().unwrap_or(size);
+                    assert!(
+                        end <= next,
+                        "the read of {len} bytes at {offset} under {jobs} jobs crosses {next}, \
+                         where the next parcel starts"
+                    );
+                    inside += usize::from(!starts.contains(&offset));
+                    cut_short += usize::from(end == next);
+                }
             }
         }
+        assert!(closed > 0, "{lengths:?}: no region was actually scheduled");
+        assert!(inside > 0, "{lengths:?}: no piece was entered inside a parcel");
+        assert!(cut_short > 0, "{lengths:?}: no first read was ended by its parcel");
     }
-    assert!(scheduled_blocks > 0, "no region was actually scheduled");
-    assert!(wide_pieces > 0, "no piece was wider than the stated parcel");
 }
 
 /// **Two ways to be declined, and neither is a branch on the source's
@@ -1212,7 +1217,7 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
     let options = scheduled(&source.inner, 2);
     let (scans, _) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
-        PartitionRead::Chunked,
+        options.read.chunk() as u64,
         PieceEntry::RowStart,
         (&Position::in_file(0), data_offset..data_offset + 16),
         text.len() as u64,
@@ -1245,7 +1250,7 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
     let limit = start + 64;
     let (scans, _) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
-        PartitionRead::Chunked,
+        options.read.chunk() as u64,
         PieceEntry::Resync,
         (&Position::in_file(0), start..limit),
         text.len() as u64,
@@ -1279,9 +1284,10 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
     let entry =
         pgdt_core::EntryName { place: 2, dump_id: 9, kind: "TABLE DATA".into(), table: None };
     let header = Position::in_entry(Arc::new(entry), 0);
-    let reads_of = [PartitionRead::Chunked, PartitionRead::Whole { parcel: 1 << 20 }];
     let sources = [Arc::new(source), Arc::new(declining)];
-    for (source, read) in sources.iter().flat_map(|s| reads_of.map(|r| (s, r))) {
+    // A first read of a chunk, as a plain file's is, and one longer than the
+    // piece, as a parcel's is.
+    for (source, first) in sources.iter().flat_map(|s| [8, 1 << 20].map(|first| (s, first))) {
         let file: Arc<dyn ByteRangeSource> = source.clone();
         for (bound, refused) in [(LONG + 1, false), (LONG, true)] {
             let mut options = scheduled(&source.inner, 2);
@@ -1295,7 +1301,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
                     &CancellationToken::new(),
                     text.len() as u64,
                 ),
-                read,
+                first,
                 PieceEntry::RowStart,
                 (&header, data_offset..end),
                 text.len() as u64,
@@ -1304,14 +1310,21 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
             .await
             .map(|(scans, _)| scans.iter().map(|scan| scan.rows).sum::<u64>());
             match (scanned, refused) {
-                (Ok(rows), false) => assert_eq!(rows, 3, "{read:?} at {bound}"),
+                (Ok(rows), false) => assert_eq!(rows, 3, "a first read of {first} at {bound}"),
                 (Err(Error::LineTooLong { offset, table: None, bound: b }), true) if b == bound => {
-                    assert_eq!(offset, header.at(data_offset + 2), "{read:?} at {bound}");
+                    assert_eq!(
+                        offset,
+                        header.at(data_offset + 2),
+                        "a first read of {first} at {bound}"
+                    );
                 }
-                (other, _) => panic!("{read:?} at {bound}: {other:?}"),
+                (other, _) => panic!("a first read of {first} at {bound}: {other:?}"),
             }
             let reads = source.reads.lock().unwrap();
-            assert!(reads.iter().all(|&(_, len)| len <= bound), "{read:?} at {bound}: {reads:?}");
+            assert!(
+                reads.iter().all(|&(_, len)| len <= bound),
+                "a first read of {first} at {bound}: {reads:?}"
+            );
         }
     }
 }
@@ -1405,7 +1418,7 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
         let range = (&Position::in_file(0), block.data_offset..block.end_offset);
         let piece = scan_partition(
             &ctx,
-            PartitionRead::Chunked,
+            options.read.chunk() as u64,
             PieceEntry::RowStart,
             range,
             size,
@@ -1606,7 +1619,7 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
     let range = (&Position::in_file(0), data_offset..size - 4);
     let piece = scan_partition(
         &ctx,
-        PartitionRead::Chunked,
+        options.read.chunk() as u64,
         PieceEntry::RowStart,
         range,
         size,

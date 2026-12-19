@@ -658,7 +658,10 @@ impl DecodeBudget {
     ) -> Partitioning {
         let chunk_bytes = chunk as u64;
         partition_advice(
-            || pallet_starts_inside(codec, range),
+            || Starts {
+                parcels: codec.parcels().starts_inside(&range).to_vec(),
+                pallets: pallet_starts_inside(codec, range),
+            },
             self.parcel_path_under(chunk_bytes, budget).map(|cache| &**cache),
             chunk_bytes,
             self.decode_bytes,
@@ -745,12 +748,20 @@ fn pallet_starts_inside(codec: &dyn Codec, range: Range<u64>) -> Vec<u64> {
         .collect()
 }
 
+/// The plaintext offsets strictly inside a range asked of at which a file's
+/// pallets start, where it may be cut, and at which its parcels do, where a
+/// piece's first read ends.
+struct Starts {
+    pallets: Vec<u64>,
+    parcels: Vec<u64>,
+}
+
 /// A compressed source's partitioning advice, read off the **read path it
 /// took** rather than off its index.
 ///
 /// Two answers, and which one applies is `parcels`:
 ///
-/// **Parcel-path** — the boundaries are the pallet starts `cuts` answers,
+/// **Parcel-path** — the boundaries are the pallet starts `starts` answers,
 /// so a partition is a whole number of pallets, readers cut apart where a
 /// decode may begin and a pallet's parcels read by one. A partition costs
 /// what one concurrent reader holds — [`ParcelCache::reader_bytes`], the
@@ -765,11 +776,11 @@ fn pallet_starts_inside(codec: &dyn Codec, range: Range<u64>) -> Vec<u64> {
 /// one takes its held pallet for a read's duration, so a concurrent read begins
 /// a pallet of its own (`docs/design/decisions.md`, "D15").
 ///
-/// Taken as a free function over the pieces of state it reads, the cut
-/// points asked for only on the arm that cuts, so the piecewise arm is
+/// Taken as a free function over the pieces of state it reads, the starts
+/// asked for only on the arm that cuts, so the piecewise arm is
 /// assertable against a file that *does* have pallets.
 fn partition_advice(
-    cuts: impl FnOnce() -> Vec<u64>,
+    starts: impl FnOnce() -> Starts,
     parcels: Option<&ParcelCache>,
     chunk_bytes: u64,
     decode_bytes: u64,
@@ -799,7 +810,7 @@ fn partition_advice(
         // over the count, and the figure is the half this cannot skip.
         return Partitioning::single(chunk_bytes.saturating_add(decode_bytes));
     };
-    let at = cuts();
+    let Starts { pallets, parcels } = starts();
     // Three statements the piecewise arm above does not make, each
     // because a read inside a decoded parcel is a zero-copy slice of it:
     //
@@ -807,19 +818,17 @@ fn partition_advice(
     //   adding its span allowance on top would count the partition's
     //   already-charged bytes twice ([`RetainedUnit`]) — true where a
     //   partition is one parcel, and `KD23` where it is several;
-    // - **a worker reads one of this source's parcels in one call**, which
-    //   at the shipped cut width is the whole piece of a pallet of one
-    //   ([`PartitionRead::Whole`]). The parcel is `cache.parcel`, read off the
-    //   cache rather than recomputed and non-zero by
-    //   `ParcelCache::for_parcel`'s own guard;
+    // - **a worker reads to the end of the parcel its piece begins in, in one
+    //   call**, which at the shipped cut width is the whole piece of a pallet
+    //   of one ([`PartitionRead::Whole`]);
     // - **the parcel pool's retention list is stated beside the per-reader
     //   charge**, which is what lets `worker_count` solve
     //   for a count rather than divide by one
     //   ([`ParcelCache::worker_memory`]).
-    Partitioning::at(at, cache.reader_bytes(chunk_bytes, decode_bytes))
+    Partitioning::at(pallets, cache.reader_bytes(chunk_bytes, decode_bytes))
         .pooling(cache.parcel as u64, POOL_DEPTH)
         .retaining(RetainedUnit::Partition)
-        .reading(PartitionRead::Whole { parcel: cache.parcel as u64 })
+        .reading(PartitionRead::Whole { starts: parcels })
 }
 
 #[cfg(test)]

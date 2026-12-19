@@ -14,13 +14,13 @@ fn a_plain_window_is_its_pieces_times_the_worker_count_and_not_its_charge() {
     let (_file, source) = source_of(&[0u8; 64]);
     let advice = source.partitions(0..64, 8, DEFAULT_MEMORY_BUDGET);
     assert_eq!(
-        advice.partition_read(),
+        *advice.partition_read(),
         PartitionRead::Chunked,
         "a plain partition is read a chunk at a time, so every buffer is a pooled one"
     );
     assert_eq!(
         BareSource.partitions(0..1 << 30, 8, DEFAULT_MEMORY_BUDGET).partition_read(),
-        PartitionRead::Chunked,
+        &PartitionRead::Chunked,
         "and a source that has said nothing is read the conservative way"
     );
     assert_eq!(advice.partition_bytes(), 8, "a reader is billed its one chunk");
@@ -31,6 +31,36 @@ fn a_plain_window_is_its_pieces_times_the_worker_count_and_not_its_charge() {
     assert_eq!(advice.window_end(0, 3, 17), 17, "the limit binds");
     let charged = Partitioning::anywhere(64, 1 << 20);
     assert_eq!(charged.window_end(0, 2, u64::MAX), 128, "a charge moves no window");
+}
+
+/// **A piece's first read ends where the parcel it begins in does, or where
+/// the piece does**, whatever the parcels' lengths and however many the piece
+/// covers; a chunked source's is its chunk (`docs/design/decisions.md`,
+/// "D325"). Counted from a stretch's own origin, the parcels move with the
+/// cuts.
+#[test]
+fn a_pieces_first_read_ends_where_its_parcel_does() {
+    let read = PartitionRead::Whole { starts: vec![20, 40, 47, 90] };
+    for (piece, first) in [
+        (0..100, 20),
+        (7..100, 13),
+        (20..100, 20),
+        (39..100, 1),
+        (40..90, 7),
+        (46..90, 1),
+        (47..60, 13),
+        (91..100, 9),
+        (3..9, 6),
+    ] {
+        assert_eq!(read.first(&piece, 8), first, "{piece:?}");
+    }
+    assert_eq!(PartitionRead::Chunked.first(&(7..9), 8), 8, "a chunk, whatever the piece");
+
+    let advice =
+        Partitioning::at(vec![140], 1).reading(PartitionRead::Whole { starts: vec![120, 140] });
+    let counted = advice.counted_from(100);
+    assert_eq!(counted.boundaries(), &PartitionBoundaries::At(vec![40]));
+    assert_eq!(counted.partition_read(), &PartitionRead::Whole { starts: vec![20, 40] });
 }
 
 /// The two properties every cut has to have, whatever the source advised:

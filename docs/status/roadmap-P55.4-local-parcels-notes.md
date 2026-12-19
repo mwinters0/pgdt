@@ -19,8 +19,8 @@ format moved.
   parcel path (55.4.1).
 - **A decode's input term is capped by the file** (`input_chunk`, gzip's, lz4's and zstd's), so the charge does not
   move with the share; the buffer a decode builds is still capped by its pallet's compressed extent.
-- **`PartitionRead::Whole { parcel }`** is the field renamed; a worker's first read of a piece is a parcel, its
-  partitions still cut at pallet starts.
+- **A worker's partitions are still cut at pallet starts**; its first read of one ends where its parcel does
+  ([`roadmap-P55.4.4-first-read-notes.md`](roadmap-P55.4.4-first-read-notes.md)).
 
 ## What is unread, and what the next slices meet
 

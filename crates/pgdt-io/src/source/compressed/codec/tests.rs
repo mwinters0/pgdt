@@ -19,6 +19,9 @@ fn parcels_are_numbered_across_pallets_an_empty_one_never_first() {
     assert_eq!(parcels.within(100..101), 2..3, "the empty parcel is passed over");
     assert_eq!(parcels.within(50..350), 0..4);
     assert_eq!(parcels.within(400..401), 4..4, "past the end");
+    assert_eq!(parcels.starts_inside(&(0..400)), [100, 100, 300], "the file's own start is none");
+    assert_eq!(parcels.starts_inside(&(100..300)), [0u64; 0], "nor is either end of the range");
+    assert_eq!(parcels.starts_inside(&(400..500)), [0u64; 0], "nor the file's end");
     assert_eq!([0, 1, 2, 3].map(|n| parcels.place(n)), [(0, 0), (0, 1), (0, 2), (1, 0)]);
     assert_eq!([0, 1, 2].map(|p| parcels.in_pallet(p)), [3, 1, 0]);
     assert_eq!([0, 1, 2].map(|p| parcels.of_pallet(p)), [0..3, 3..4, 0..0]);

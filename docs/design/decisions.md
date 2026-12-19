@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D324 -->
+<!-- decision-watermark: D325 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -37,6 +37,7 @@ are `docs/process.md`, "The decision register".
 - **D281** One thread reads and scans a chunk: a reader's synchronous stretches are jobs on a thread it keeps
 - **D7** `partitions()` says where and at what cost, never whether
 - **D8** The cut is one pallet wide, sized apart from the charge
+- **D325** A piece's first read ends where the parcel it begins in does, so none is put together past a chunk
 - **D10** mmap, `fadvise` and double-buffered readahead are refused
 - **D11** Limit discovery takes a root; the seam is crate-private
 - **D12** Workers are `spawn_blocking`; no runtime flavour is imposed
