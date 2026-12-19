@@ -133,7 +133,8 @@ async fn advised(path: &Path, index: &DumpIndex) {
         let own = block_source(&opened.source, run.archive.as_deref(), &block.address.start());
         let own = own.unwrap();
         own.extent().await.unwrap();
-        assert_eq!(*own.partitions(0..1 << 20).boundaries(), PartitionBoundaries::Anywhere);
+        let advice = own.partitions(0..1 << 20, 1 << 10, pgdt_io::DEFAULT_MEMORY_BUDGET);
+        assert_eq!(*advice.boundaries(), PartitionBoundaries::Anywhere);
     }
 }
 

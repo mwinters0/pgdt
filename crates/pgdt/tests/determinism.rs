@@ -279,8 +279,8 @@ fn plain_piece_bytes(dir: &Path) -> u64 {
     let probe = dir.join("probe.bin");
     std::fs::write(&probe, b"x").unwrap();
     let source = LocalFileSource::open(&probe).unwrap();
-    source.hint_read_size(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-    let advice = source.partitions(0..1);
+    let advice =
+        source.partitions(0..1, SCAN_CHUNK_DEFAULT_SIZE_BYTES, pgdt_io::DEFAULT_MEMORY_BUDGET);
     let piece = advice.window_end(0, 1, u64::MAX);
     assert!(piece >= advice.partition_bytes(), "a piece narrower than the leader's floor");
     piece
@@ -378,8 +378,8 @@ async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
     .unwrap() else {
         unreachable!("claiming nothing is never a mismatch");
     };
-    source.hint_read_size(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-    let reader = source.parcel_decode_bytes().expect("a compressed source states its parcel path");
+    let reader = source.parcel_decode_bytes(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
+    let reader = reader.expect("a compressed source states its parcel path");
     assert!(reader > STARVED_BUDGET, "one block reader fits the starved budget: {reader}");
     let run = map_file(
         CacheMode::enabled(out).open_source(source).await.unwrap(),
@@ -415,8 +415,9 @@ async fn an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism() {
 
     let source = CompressedFileSource::open(&xz).unwrap();
     let index = source.compression_index().expect("an `.xz` source has an index");
-    source.hint_read_size(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-    let advice = source.partitions(0..index.uncompressed_size());
+    let whole = 0..index.uncompressed_size();
+    let advice =
+        source.partitions(whole, SCAN_CHUNK_DEFAULT_SIZE_BYTES, pgdt_io::DEFAULT_MEMORY_BUDGET);
     assert!(index.pallet_count() > 8, "{} blocks", index.pallet_count());
     assert!(
         index.uncompressed_size() - data_offset >= 2 * advice.partition_bytes(),
@@ -534,8 +535,13 @@ impl ByteRangeSource for StopAfter {
     fn compression_index(&self) -> Option<CompressionIndex> {
         self.inner.compression_index()
     }
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         self.inner.complete_reads()

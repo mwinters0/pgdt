@@ -828,7 +828,7 @@ const PARKED_TERM: u64 = 64 << 20;
 /// readers after it.
 fn parking(source: &dyn ByteRangeSource, jobs: usize, span: BatchSpan) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
-    let stated = ArrangementRequest { span, ..ArrangementRequest::of(source, Some(jobs)) };
+    let stated = ArrangementRequest { span, ..ArrangementRequest::of(source, CHUNK, Some(jobs)) };
     let room = Arrangement::resolve(&allowance, stated).unwrap().ledger().capacity().unwrap();
     let arrangement =
         Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated }).unwrap();
@@ -879,10 +879,10 @@ impl ByteRangeSource for Parks {
     }
     /// Forwarded, or the plan is never cut and no reader is later than
     /// another.
-    fn partitions(&self, range: std::ops::Range<u64>) -> Partitioning {
-        self.inner.partitions(range)
+    fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
+    fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
     }
     fn hint_parallelism(&self, parallelism: Parallelism) {
@@ -1006,7 +1006,7 @@ impl ByteRangeSource for Gated {
     ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
         Box::pin(async { Ok(None) })
     }
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
+    fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
     }
     fn hint_parked(&self, parked: bool) {

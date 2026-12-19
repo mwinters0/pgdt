@@ -308,10 +308,11 @@ async fn a_replay_s_job_ends_on_a_draw_that_waits() {
 
 /// **A replay reads each block through the block's own source**
 /// (`docs/design/decisions.md`, "D299"): where a plan's two blocks lie in two
-/// sources that are neither the file's, the plan tells each what its reads
-/// will be, one sub-stream going on from the first block to the second reads
-/// each in its own, telling it so once with the ledger's floor, every read on
-/// the thread it keeps, and the file's source is not read.
+/// sources that are neither the file's, one sub-stream going on from the first
+/// block to the second reads each in its own, telling it what its reads will
+/// be once with the ledger's floor, every read on the thread it keeps, and
+/// the file's source is not read. **Planning tells none of them anything**: a
+/// source may be reading for another run meanwhile ("D7").
 #[tokio::test]
 async fn a_replay_reads_each_block_through_its_own_source() {
     use futures::StreamExt;
@@ -356,8 +357,13 @@ async fn a_replay_reads_each_block_through_its_own_source() {
         CHUNK,
     );
     assert!(!groups.is_empty());
+    let span =
+        super::partition::span_term(&file, index.archive.as_deref(), &blocks, Some(64), CHUNK);
+    assert_eq!(span.unwrap(), pgdt_io::BatchSpan::new(CHUNK as u64, 64));
     for source in [&shared, &own[0], &own[1]] {
-        assert_eq!(*source.chunks.lock().unwrap(), [CHUNK], "planned");
+        assert!(source.chunks.lock().unwrap().is_empty(), "a plan announces no chunk");
+        assert_eq!(source.budgets.load(Relaxed), 0, "nor a budget");
+        assert_eq!(source.floors.load(Relaxed), 0, "nor a floor");
     }
 
     let plan = Arc::new(plan);
@@ -373,7 +379,8 @@ async fn a_replay_reads_each_block_through_its_own_source() {
         let threads = source.threads.lock().unwrap();
         assert!(threads.len() > 1, "{} reads", threads.len());
         read_on.extend(threads.iter().copied());
-        assert_eq!(*source.chunks.lock().unwrap(), [CHUNK, CHUNK], "planned, then read");
+        assert_eq!(*source.chunks.lock().unwrap(), [CHUNK], "told once, as it is read");
+        assert_eq!(source.budgets.load(Relaxed), 1);
         assert_eq!(source.floors.load(Relaxed), 1);
     }
     assert_eq!(read_on.len(), 1, "every read on one thread");
@@ -401,8 +408,10 @@ async fn idle_blocking_threads(threads: usize) {
 struct Recording {
     inner: pgdt_io::LocalFileSource,
     threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
-    /// The read sizes announced to it, each a read loop's or a plan's.
+    /// The read sizes announced to it, each a read loop's.
     chunks: Arc<std::sync::Mutex<Vec<usize>>>,
+    /// The budgets announced to it, counted.
+    budgets: Arc<std::sync::atomic::AtomicUsize>,
     /// The floors it was told of, each a replay's.
     floors: Arc<std::sync::atomic::AtomicUsize>,
     blocking: bool,
@@ -410,8 +419,9 @@ struct Recording {
 
 impl Recording {
     fn new(inner: pgdt_io::LocalFileSource, blocking: bool) -> Self {
-        let (threads, chunks, floors) = (Arc::default(), Arc::default(), Arc::default());
-        Self { inner, threads, chunks, floors, blocking }
+        let (threads, chunks) = (Arc::default(), Arc::default());
+        let (budgets, floors) = (Arc::default(), Arc::default());
+        Self { inner, threads, chunks, budgets, floors, blocking }
     }
 }
 
@@ -450,8 +460,13 @@ impl ByteRangeSource for Recording {
         let inner = self.inner.blocking_read().filter(|_| self.blocking)?;
         Some(Arc::new(RecordedRead { inner, threads: Arc::clone(&self.threads) }))
     }
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
     fn hint_read_size(&self, len: usize) {
         self.chunks.lock().unwrap().push(len);
@@ -461,6 +476,7 @@ impl ByteRangeSource for Recording {
         self.floors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     fn hint_parallelism(&self, parallelism: pgdt_io::Parallelism) {
+        self.budgets.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.inner.hint_parallelism(parallelism);
     }
     fn hint_wait_policy(&self, policy: pgdt_io::WaitPolicy) {

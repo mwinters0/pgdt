@@ -221,11 +221,15 @@ async fn a_finished_pass_reads_as_the_indexed_source() {
         )
         .unwrap();
         pass.hint_parallelism(crate::Parallelism::workers(4, 1 << 30));
-        let advice = pass.partitions(0..payload.len() as u64);
+        let advised = || {
+            let whole = 0..payload.len() as u64;
+            pass.partitions(whole, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 1 << 30)
+        };
+        let advice = advised();
         assert_eq!(advice.max_partitions(), Some(1), "{feed_name}: {advice:?}");
         scanned(&pass, 0, 1 << 20).await;
         let len = payload.len() as u64;
-        let advice = pass.partitions(0..len);
+        let advice = advised();
         let crate::PartitionBoundaries::At(cuts) = advice.boundaries() else {
             panic!("{feed_name}: the indexed source cuts at its pallets: {advice:?}");
         };

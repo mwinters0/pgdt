@@ -93,11 +93,11 @@ impl ByteRangeSource for EntryFileSource {
         None
     }
 
-    fn partitions(&self, range: Range<u64>) -> Partitioning {
-        self.file.partitions(range)
+    fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.file.partitions(range, chunk, budget)
     }
 
-    fn parcel_decode_bytes(&self) -> Option<u64> {
+    fn parcel_decode_bytes(&self, _chunk: usize) -> Option<u64> {
         None
     }
 
@@ -105,8 +105,8 @@ impl ByteRangeSource for EntryFileSource {
         self.archive.default_workers()
     }
 
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        self.archive.default_worker_memory()
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        self.archive.default_worker_memory(chunk)
     }
 
     fn hint_entry_decode(&self, decoder: u64) {

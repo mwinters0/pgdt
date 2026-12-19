@@ -1146,8 +1146,13 @@ impl pgdt_io::ByteRangeSource for Recording {
     }
 
     /// The file's own advice, without which a split query is one sub-stream.
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
 
     fn extent(

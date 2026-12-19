@@ -268,7 +268,7 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
     let cache = budget.parcels.as_ref().expect("a file with blocks");
     assert_eq!(cache.pool.slots(), 8, "one slot a reader, the budget affording them");
     let parcel_path = budget.parcel_path().is_some();
-    let parcel_decode_bytes = budget.parcel_decode_bytes();
+    let parcel_decode_bytes = budget.parcel_decode_bytes(1024);
     assert!(parcel_path);
 
     decode_through(&budget, 0, 12);
@@ -280,7 +280,7 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
     assert_eq!(retained, 4, "drained to one below the slots as the readers park");
     assert!(retained + free <= 5, "{retained} retained and {free} free past five slots");
     assert_eq!(budget.parcel_path().is_some(), parcel_path, "the arm a read takes stands");
-    assert_eq!(budget.parcel_decode_bytes(), parcel_decode_bytes, "and what a reader costs");
+    assert_eq!(budget.parcel_decode_bytes(1024), parcel_decode_bytes, "and what a reader costs");
 
     decode_through(&budget, 12, 6);
     let (retained, free) = held(&budget);

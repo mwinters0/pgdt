@@ -12,15 +12,14 @@ use super::*;
 #[test]
 fn a_plain_window_is_its_pieces_times_the_worker_count_and_not_its_charge() {
     let (_file, source) = source_of(&[0u8; 64]);
-    source.hint_read_size(8);
-    let advice = source.partitions(0..64);
+    let advice = source.partitions(0..64, 8, DEFAULT_MEMORY_BUDGET);
     assert_eq!(
         advice.partition_read(),
         PartitionRead::Chunked,
         "a plain partition is read a chunk at a time, so every buffer is a pooled one"
     );
     assert_eq!(
-        BareSource.partitions(0..1 << 30).partition_read(),
+        BareSource.partitions(0..1 << 30, 8, DEFAULT_MEMORY_BUDGET).partition_read(),
         PartitionRead::Chunked,
         "and a source that has said nothing is read the conservative way"
     );

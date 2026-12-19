@@ -96,8 +96,13 @@ impl ByteRangeSource for RecordingSource {
     /// source that declines is never cut — so a wrapper that stopped here would
     /// make the leader decline every region and quietly turn the test below
     /// into the serial path.
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
 
     fn hint_parallelism(&self, parallelism: Parallelism) {

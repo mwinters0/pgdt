@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use pgdt_dump::internal::block_source;
 use pgdt_io::{
-    BatchSpan, ByteRangeSource, Parallelism, Partitioning, RetainedUnit,
+    BatchSpan, ByteRangeSource, DEFAULT_MEMORY_BUDGET, Parallelism, Partitioning, RetainedUnit,
     internal::{cut, worker_count},
 };
 use pgdt_model::{Archive, Block, BlockId};
@@ -51,22 +51,15 @@ impl BlockSources {
         self.blocks.get(block).expect("a block read is one its plan was made over")
     }
 
-    /// Announce a replay's reads, `chunk` bytes each under `parallelism`, to
-    /// the file's and to each block's that is another.
-    fn announce(&self, chunk: usize, parallelism: Parallelism) {
-        let others = self.blocks.values().filter(|own| !Arc::ptr_eq(own, &self.file));
-        for source in std::iter::once(&self.file).chain(others) {
-            source.hint_read_size(chunk);
-            source.hint_parallelism(parallelism);
-        }
-    }
-
-    /// How each of `matches`, the plan's blocks, may be cut, as its own
-    /// source advises.
-    fn advice(&self, matches: &[Block]) -> Vec<Partitioning> {
+    /// How each of `matches`, the plan's blocks, may be cut for a replay
+    /// reading `chunk` bytes at a time under `budget`, as its own source
+    /// advises. Nothing is announced to one, a plan leaving the source as the
+    /// runs reading it have it (`docs/design/decisions.md`, "D7").
+    fn advice(&self, matches: &[Block], chunk: usize, budget: u64) -> Vec<Partitioning> {
         let of = |block: &Block| {
             let address = &block.address;
-            self.of(&address.id()).partitions(address.data_offset..address.end_offset)
+            let data = address.data_offset..address.end_offset;
+            self.of(&address.id()).partitions(data, chunk, budget)
         };
         matches.iter().map(of).collect()
     }
@@ -77,10 +70,10 @@ impl BlockSources {
 /// hold a whole block ([`pgdt_io::Partitioning`], and
 /// `docs/design/decisions.md`, "D15").
 ///
-/// **Read off `partitions()`, not off a budget the caller would have to hand
-/// down**: a source holding a compression index with more than one pallet and still
-/// advising a *single* partition over the whole of it has declined. What the
-/// source *is* asked for is the recourse the message names
+/// **Read off `partitions()`, asked under the plan's own chunk and
+/// budget**: a source holding a compression index with more than one pallet
+/// and still advising a *single* partition over the whole of it has declined.
+/// The recourse the message names is the source's to state too
 /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]). **Asked over the
 /// whole file**, since a query whose rows all sit inside one compressed block
 /// would be advised one partition on the parcel path too. `None` for every
@@ -91,19 +84,21 @@ impl BlockSources {
 /// pass advising one partition whatever the budget ([`compressed_first_pass`]).
 fn compressed_parcel_path_declined(
     source: &dyn ByteRangeSource,
+    chunk: usize,
     parallelism: Parallelism,
 ) -> Option<PlanNote> {
     let index = source.compression_index()?;
     if !index.is_complete() || !index.is_seekable() || index.pallet_count() < 2 {
         return None;
     }
-    if source.partitions(0..index.uncompressed_size()).max_partitions() != Some(1) {
-        return None;
-    }
-    // The budget actually in force, which is what the source compared its
-    // reader against: a caller that stated no number leaves every pool on
+    // The budget the replay will read under, which is what the source compares
+    // its reader against: a caller that stated no number leaves every pool on
     // this one.
     let memory_bytes = parallelism.budget_bytes();
+    let advice = source.partitions(0..index.uncompressed_size(), chunk, memory_bytes);
+    if advice.max_partitions() != Some(1) {
+        return None;
+    }
     Some(PlanNote::compressed_parcel_path_declined(
         index.codec(),
         index.pallet_count(),
@@ -111,9 +106,9 @@ fn compressed_parcel_path_declined(
         // What a reader of this file would have held on the path it declined.
         // The fallback is unreachable, but nothing in the trait obliges the
         // two answers to agree.
-        source.parcel_decode_bytes().unwrap_or(0),
+        source.parcel_decode_bytes(chunk).unwrap_or(0),
         memory_bytes,
-        Parallelism::allowance_raises_budget(source.default_worker_memory(), memory_bytes),
+        Parallelism::allowance_raises_budget(source.default_worker_memory(chunk), memory_bytes),
     ))
 }
 
@@ -209,20 +204,15 @@ pub(super) fn plan_partitions(
     max_source_span: Option<usize>,
     chunk_size: usize,
 ) -> (Vec<Vec<Segment>>, Vec<PlanNote>, Option<usize>, Vec<Partitioning>) {
-    // **Announced before the advice is asked for**, since a compressed source
-    // decides from the stated budget whether it can decode a whole block at
-    // all (`ByteRangeSource::partitions`): asking under the mapping pass's
-    // budget would plan against a read path the replay will not take. The
-    // read chunk goes first, as the replay loop announces it
-    // (`pgdt_dump::internal::announce_read_loop`): a source sizing a reader
-    // from its chunk prices this plan's own, not whatever chunk a read before
-    // it announced — none at all over a complete cache. Each sub-stream
-    // re-announces the same values, idempotently.
-    sources.announce(chunk_size, parallelism);
+    // **Asked under the chunk and the budget each sub-stream will announce
+    // before it reads** (`pgdt_dump::internal::announce_read_loop`), since a
+    // compressed source decides from them whether it can decode a whole block
+    // at all (`ByteRangeSource::partitions`), and a source sizing a reader from
+    // its chunk prices this plan's own.
     // A block's own advice is read once per block: the largest per-worker
     // charge among them decides the sub-stream count (`charge` below), the
     // widest footprint what the notes say.
-    let advice = sources.advice(matches);
+    let advice = sources.advice(matches, chunk_size, parallelism.budget_bytes());
     // What the arrangement was carved by, and what the notes say of the file.
     let source = sources.file().as_ref();
     let widest = advice.iter().max_by_key(|advice| advice.partition_bytes());
@@ -231,7 +221,7 @@ pub(super) fn plan_partitions(
     // it was carved by: both callers carve with this recommendation
     // (`pgdt_io::Arrangement::resolve`).
     let chunk_sized = widest.is_some_and(Partitioning::sized_by_read_chunk);
-    let recommended = source.default_worker_memory();
+    let recommended = source.default_worker_memory(chunk_size);
     let raises = |budget| Parallelism::allowance_raises_budget(recommended, budget);
     let stated_span = charged_span(&advice, max_source_span);
     // The charge the count is solved against: the largest per-worker footprint
@@ -267,7 +257,7 @@ pub(super) fn plan_partitions(
     // fact: how every read of this file is served, where the count below is
     // how many readers there are. The two never fire together.
     let mut notes: Vec<PlanNote> = compressed_first_pass(source)
-        .or_else(|| compressed_parcel_path_declined(source, parallelism))
+        .or_else(|| compressed_parcel_path_declined(source, chunk_size, parallelism))
         .into_iter()
         .collect();
     // **Below one reader's worth the floors decide**, and say so in this note,
@@ -411,19 +401,17 @@ fn charged_span(advice: &[Partitioning], max_source_span: Option<usize>) -> Opti
 
 /// **The span a replay of `matches` carves beside each reader's charge**
 /// (`pgdt_io::ArrangementRequest::span`): its floor the read chunk `chunk`
-/// the replay announces, or the span where that is stated below it, and its
+/// the replay will read by, or the span where that is stated below it, and its
 /// ceiling `max_source_span` — by [`charged_span`]'s rule, so nothing where
 /// every block's advice retains by the partition, and nothing where the
 /// caller left the span unbounded (`docs/design/decisions.md`, "D84").
 ///
-/// **The advice is asked under the source's one-reader recommendation**,
-/// announced with the chunk first, as [`plan_partitions`] announces its own
-/// arrangement before it asks: whether a compressed source decodes whole
-/// blocks is read off the budget it holds, and one reader of what it
-/// recommends is the parcel path's own price
-/// (`pgdt_io::ByteRangeSource::parcel_decode_bytes`), so a source with a block
-/// path states no span and one without, or a plain file, states it. A source
-/// recommending no cost is asked under the library's default.
+/// **The advice is asked under the source's one-reader recommendation**:
+/// whether a compressed source decodes whole blocks is read off the budget
+/// asked under, and one reader of what it recommends is the parcel path's own
+/// price (`pgdt_io::ByteRangeSource::parcel_decode_bytes`), so a source with a
+/// block path states no span and one without, or a plain file, states it. A
+/// source recommending no cost is asked under the library's default.
 pub(in crate::stream) fn span_term(
     file: &Arc<dyn ByteRangeSource>,
     archive: Option<&Archive>,
@@ -432,13 +420,9 @@ pub(in crate::stream) fn span_term(
     chunk: usize,
 ) -> pgdt_core::Result<BatchSpan> {
     let sources = BlockSources::new(file, archive, matches)?;
-    file.hint_read_size(chunk);
-    let one = file.default_worker_memory().filter(|memory| !memory.is_zero());
-    sources.announce(
-        chunk,
-        one.map_or_else(Parallelism::default, |memory| Parallelism::workers(1, memory.at(1))),
-    );
-    Ok(charged_span(&sources.advice(matches), max_source_span)
+    let one = file.default_worker_memory(chunk).filter(|memory| !memory.is_zero());
+    let budget = one.map_or(DEFAULT_MEMORY_BUDGET, |memory| memory.at(1));
+    Ok(charged_span(&sources.advice(matches, chunk, budget), max_source_span)
         .map_or_else(BatchSpan::default, |span| BatchSpan::new(chunk as u64, span as u64)))
 }
 

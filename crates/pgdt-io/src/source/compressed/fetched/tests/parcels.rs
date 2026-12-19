@@ -197,10 +197,12 @@ async fn a_fetched_files_charge_is_the_same_at_any_share() {
             .map(|(share, index)| {
                 let pallet = index.largest_pallet();
                 let (source, _) = fetched(coded.file.path(), index);
+                let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+                let whole = 0..payload.len() as u64;
                 let charge = (
-                    source.default_worker_memory(),
-                    source.parcel_decode_bytes(),
-                    source.partitions(0..payload.len() as u64).partition_bytes(),
+                    source.default_worker_memory(chunk),
+                    source.parcel_decode_bytes(chunk),
+                    source.partitions(whole, chunk, crate::DEFAULT_MEMORY_BUDGET).partition_bytes(),
                 );
                 (share, pallet, charge)
             })
@@ -239,7 +241,8 @@ async fn a_fetched_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     let decoder = codec.lending_footprint();
     assert_eq!(source.budget.decode_bytes, decoder + window, "the window a parcel's");
     let by_pallet = DecodeBudget::over(largest_pallet, decoder + pallet_window, decoder);
-    assert!(by_pallet.parcel_decode_bytes() > source.parcel_decode_bytes());
+    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+    assert!(by_pallet.parcel_decode_bytes(chunk) > source.parcel_decode_bytes(chunk));
     let got = source.read_at_most(0, payload.len() + 1).await.unwrap();
     assert!(got[..] == payload[..]);
     assert!(widest.load(Ordering::Relaxed) <= window, "a parcel's extent fetched");
@@ -345,7 +348,7 @@ async fn a_fetched_piecewise_read_checks_the_parcels_it_reads() {
 #[tokio::test]
 async fn the_piecewise_arm_is_charged_its_chunk_and_its_decode() {
     let payload = lz4_test_payload();
-    let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
+    let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     for coded in Coded::all(&payload) {
         let codec = coded.codec;
         let mut charges = Vec::new();
@@ -357,12 +360,12 @@ async fn the_piecewise_arm_is_charged_its_chunk_and_its_decode() {
             let whole = 0..payload.len() as u64;
             let charge = |budget: &DecodeBudget, advice: Partitioning| {
                 assert_eq!(advice.max_partitions(), Some(1), "{codec} at {share}");
-                assert_eq!(advice.partition_bytes(), chunk + budget.decode_bytes, "{codec}");
+                assert_eq!(advice.partition_bytes(), chunk as u64 + budget.decode_bytes, "{codec}");
                 advice.partition_bytes()
             };
             charges.push((
-                charge(&fetched.budget, fetched.partitions(whole.clone())),
-                charge(&local.budget, local.partitions(whole)),
+                charge(&fetched.budget, fetched.partitions(whole.clone(), chunk, 1)),
+                charge(&local.budget, local.partitions(whole, chunk, 1)),
             ));
         }
         assert!(charges.iter().all(|c| *c == charges[0]), "{codec}: {charges:?}");

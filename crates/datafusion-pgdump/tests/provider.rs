@@ -448,7 +448,7 @@ async fn the_resident_statistics_are_billed_and_lower_a_budget_the_margin_cannot
             granted,
             carve_estimate: true,
             span: BatchSpan::new(1 << 20, 64 << 20),
-            ..ArrangementRequest::recommended(4, source.default_worker_memory())
+            ..ArrangementRequest::recommended(4, source.default_worker_memory(1 << 20))
         };
         Arrangement::resolve(&Allowance::Stated(allowance), request)
             .unwrap()

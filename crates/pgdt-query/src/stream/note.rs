@@ -75,8 +75,8 @@ pub enum PlanNoteKind {
     /// where one recommending a cost, a plain file's chunk among them, is
     /// carved more by a larger one. The other is
     /// the read chunk (`pgdt_dump::ReadOptions::chunk_size_bytes`), which the
-    /// plan announces before asking the source's advice, which a source
-    /// cutting by it sizes `footprint` from, a fixed multiple of it
+    /// plan asks the source's advice at, which a source cutting by it sizes
+    /// `footprint` from, a fixed multiple of it
     /// (`pgdt_io::Partitioning::partition_bytes`), and which floors the
     /// span unless the span was stated below it (`pgdt_io::BatchSpan::derived`).
     /// The arm with no span names it with that condition; **the span arm

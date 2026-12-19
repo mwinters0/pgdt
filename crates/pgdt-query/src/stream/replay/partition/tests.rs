@@ -167,9 +167,8 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
             ..BlockRecord::default()
         }),
     };
-    // Nothing is read: the plan prices the chunk the source was last told.
+    // Nothing is read or announced: the plan prices its own chunk.
     let planned = |chunk: usize, parallelism, span| {
-        source.hint_read_size(chunk);
         let (_, notes, span, _) = plan_partitions(
             &BlockSources::new(&source, None, std::slice::from_ref(&block)).unwrap(),
             std::slice::from_ref(&block),
@@ -195,10 +194,9 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     let cap = pgdt_io::DEFAULT_MEMORY_BUDGET;
     assert_eq!(floor(2 * cap as usize, cap), vec![LargerAllowance, SmallerReadChunk]);
     // A larger allowance carves this source a larger budget.
-    source.hint_read_size(1 << 20);
     let request = pgdt_io::ArrangementRequest {
         span: pgdt_io::BatchSpan::new(1 << 20, 64 << 20),
-        ..pgdt_io::ArrangementRequest::recommended(48, source.default_worker_memory())
+        ..pgdt_io::ArrangementRequest::recommended(48, source.default_worker_memory(1 << 20))
     };
     let carved = |bytes| {
         let allowance = pgdt_io::Allowance::Stated(bytes);

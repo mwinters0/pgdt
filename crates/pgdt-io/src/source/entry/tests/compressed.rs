@@ -8,7 +8,7 @@ use flate2::write::{GzEncoder, ZlibEncoder};
 
 use super::*;
 use crate::test_support::{lz4_frame, zstd_frame};
-use crate::{Allowance, Arrangement, ArrangementRequest, Jobs, LocalFileSource};
+use crate::{Allowance, Arrangement, ArrangementRequest, LocalFileSource};
 
 const CODECS: [EntryCodec; 3] = [EntryCodec::Gzip, EntryCodec::Lz4, EntryCodec::Zstd];
 
@@ -226,7 +226,12 @@ async fn a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does() {
             let entry = EntrySource::in_file(Arc::new(local), named(7), codec);
             let first = entry.read_at_most(0, 100_000).await?;
             let rest = entry.read_at_most(100_000, 1 << 20).await?;
-            assert!(entry.partitions(0..10).is_one_readers(), "{codec:?}");
+            let advice = entry.partitions(
+                0..10,
+                SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+                crate::DEFAULT_MEMORY_BUDGET,
+            );
+            assert!(advice.is_one_readers(), "{codec:?}");
             Ok::<_, Error>([first, rest].concat())
         };
         assert!(read(&whole).await.unwrap() == plain, "{codec:?}");
@@ -285,16 +290,15 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
 
     let (_file, local) = source_of(b"#");
     let file: Arc<dyn ByteRangeSource> = Arc::new(local);
-    assert_eq!(file.default_worker_memory().unwrap().decoder(), 0);
+    assert_eq!(file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap().decoder(), 0);
     file.hint_entry_decode(wide);
     let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
-    let memory = file.default_worker_memory().unwrap();
+    let memory = file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap();
     assert_eq!((memory.bytes_per_worker(), memory.decoder()), (2 * chunk + wide, wide));
     assert_eq!(file.default_workers(), super::super::super::Recommendation::Workers(1));
     let entry = entry(file, 0, zstd);
-    assert_eq!(entry.default_worker_memory(), Some(memory));
-    entry.hint_read_size(1 << 10);
-    let advice = entry.partitions(0..10);
+    assert_eq!(entry.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES), Some(memory));
+    let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
     assert!(advice.max_partitions() == Some(1) && advice.is_one_readers());
     assert_eq!(advice.partition_bytes(), (2 << 10) + wide);
 }
@@ -310,8 +314,7 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
     let stream = EntrySource::new(Arc::clone(&file), 0, named(7), None);
     let wide = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
     file.hint_entry_decode(wide - 3 * (127 << 20));
-    let request =
-        ArrangementRequest { jobs: Jobs::Stated(1), ..ArrangementRequest::of(&*file, None) };
+    let request = ArrangementRequest::of(&*file, SCAN_CHUNK_DEFAULT_SIZE_BYTES, Some(1));
     let reads = async |allowance: u64| {
         let arrangement = Arrangement::resolve(&Allowance::Stated(allowance), request).unwrap();
         let entry = entry(Arc::clone(&file), 0, EntryCodec::Zstd);
@@ -335,5 +338,5 @@ fn a_local_file_takes_the_hint_of_its_archive() {
     let (file, _) = source_of(b"#");
     let file = LocalFileSource::open(file.path()).unwrap();
     file.hint_entry_decode(5);
-    assert_eq!(file.default_worker_memory().unwrap().decoder(), 5);
+    assert_eq!(file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap().decoder(), 5);
 }

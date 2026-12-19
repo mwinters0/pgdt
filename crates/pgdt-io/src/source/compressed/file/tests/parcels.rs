@@ -297,10 +297,12 @@ async fn a_files_charge_is_the_same_at_any_share() {
             .map(|(share, index)| {
                 let largest = (index.largest_pallet(), index.largest_parcel());
                 let source = coded.source(index);
+                let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+                let whole = 0..payload.len() as u64;
                 let charge = (
-                    source.default_worker_memory(),
-                    source.parcel_decode_bytes(),
-                    source.partitions(0..payload.len() as u64).partition_bytes(),
+                    source.default_worker_memory(chunk),
+                    source.parcel_decode_bytes(chunk),
+                    source.partitions(whole, chunk, crate::DEFAULT_MEMORY_BUDGET).partition_bytes(),
                 );
                 (share, largest, charge)
             })
@@ -334,8 +336,9 @@ async fn a_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     let slot = source.budget.parcels.as_ref().unwrap().parcel as u64;
     assert_eq!(slot, largest_parcel);
     let (decode, decoder) = (source.budget.decode_bytes, source.codec.lending_footprint());
-    let by_pallet = DecodeBudget::over(largest_pallet, decode, decoder).parcel_decode_bytes();
-    let saved = by_pallet.unwrap() - source.parcel_decode_bytes().unwrap();
+    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+    let by_pallet = DecodeBudget::over(largest_pallet, decode, decoder).parcel_decode_bytes(chunk);
+    let saved = by_pallet.unwrap() - source.parcel_decode_bytes(chunk).unwrap();
     assert_eq!(saved, POOL_DEPTH as u64 * (largest_pallet - largest_parcel), "slots of a parcel");
     let got = source.read_at_most(0, payload.len() + 1).await.unwrap();
     assert!(got[..] == payload[..]);

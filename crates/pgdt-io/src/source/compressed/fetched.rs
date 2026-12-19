@@ -743,12 +743,12 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// source's is: the cut points are a property of the file rather than of
     /// the transport, and reading them off the arm actually taken is what
     /// keeps `pgdt_query`'s `compressed_parcel_path_declined` honest here.
-    fn partitions(&self, range: Range<u64>) -> Partitioning {
-        self.budget.partitions(&*self.codec, range)
+    fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.budget.partitions(&*self.codec, range, chunk, budget)
     }
 
-    fn parcel_decode_bytes(&self) -> Option<u64> {
-        self.budget.parcel_decode_bytes()
+    fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
+        self.budget.parcel_decode_bytes(chunk)
     }
 
     /// **One**, where the local twin recommends `min(cores, pallet_count)` over
@@ -776,8 +776,8 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// rather than about concurrency, so D2's one worker for a fetched source
     /// does not reach it, nor the plain remote source's silence, which has no
     /// pallet structure to charge for.
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        self.budget.parcel_worker_memory()
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        self.budget.parcel_worker_memory(chunk)
     }
 
     /// Leave the retained pallet, if a piecewise read left one, checking what

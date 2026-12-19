@@ -144,8 +144,8 @@ impl ByteRangeSource for Shifting {
         self.inner.hint_read_size(len);
     }
 
-    fn partitions(&self, range: std::ops::Range<u64>) -> Partitioning {
-        self.inner.partitions(range)
+    fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
 
     fn hint_parallelism(&self, parallelism: Parallelism) {

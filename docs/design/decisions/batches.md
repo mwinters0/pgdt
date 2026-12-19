@@ -57,7 +57,7 @@ Evidence: `tests/ledger.rs`.
 
 ### D84 The batch span is carved with the readers, at its floor, and spent before the count is cut
 `max_source_span` is a ceiling: a replay's carve holds it beside each reader's charge (`ArrangementRequest::span`,
-`Table::span_charge`), the count solved at its floor, the announced read chunk (`ReadOptions::chunk_size_bytes`, the
+`Table::span_charge`), the count solved at its floor, the read chunk (`ReadOptions::chunk_size_bytes`, the
 unit a batch pins) or a span stated below it, the budget rising toward the stated span at that count within the cap and
 the margin; the replay derives the span it charges from that budget and its count (`BatchSpan::derived`), never below
 the floor, and its sub-streams read under it. A source retaining by the partition carves none. Rejected: a third flag

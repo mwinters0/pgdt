@@ -975,15 +975,15 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// the two is not told it is below one reader's floor. **(c) unowned**;
     /// promoted by a reading of a cold `.gz`, `.lz4` or `.zst` query's resident under
     /// a tight `--memory`.
-    fn partitions(&self, range: Range<u64>) -> Partitioning {
+    fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         match self.done.get() {
-            Some(done) => done.partitions(range),
+            Some(done) => done.partitions(range, chunk, budget),
             None => Partitioning::single(self.sizing.reader_bytes),
         }
     }
 
-    fn parcel_decode_bytes(&self) -> Option<u64> {
-        self.done.get().and_then(|done| done.parcel_decode_bytes())
+    fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
+        self.done.get().and_then(|done| done.parcel_decode_bytes(chunk))
     }
 
     /// On a local file, the cores this process was given, no more of them
@@ -1027,9 +1027,9 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// frame's window the over-bill decides how many readers an allowance
     /// admits. **(c) unowned**; promoted by a phase
     /// reworking how a serial pass is charged.
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         if let Some(done) = self.done.get() {
-            return done.default_worker_memory();
+            return done.default_worker_memory(chunk);
         }
         let (pass, task) = self.charges();
         let ahead = self.sizing.chunks > 1;

@@ -189,7 +189,14 @@ async fn a_member_of_a_compressed_tar_is_cut_at_its_own_offsets() {
             seek_table_of(file.as_ref()).block_ranges().map(|pallet| pallet.start).collect();
         let start = 1024 + 512 + ahead.len() as u64;
         let member = MemberSource::new(file, start, named(7, true));
-        let cuts = |range: std::ops::Range<u64>| match member.partitions(range).boundaries() {
+        let advised = |range| {
+            member.partitions(
+                range,
+                crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+                crate::DEFAULT_MEMORY_BUDGET,
+            )
+        };
+        let cuts = |range: std::ops::Range<u64>| match advised(range).boundaries() {
             PartitionBoundaries::At(cuts) => cuts.clone(),
             PartitionBoundaries::Anywhere => panic!("a compressed file is cut at its pallets"),
         };
@@ -232,7 +239,9 @@ async fn every_method_of_the_trait_is_the_file_s() {
     let stored = file.stored_size().await.unwrap();
     let member = MemberSource::new(Arc::clone(&file), 520, named(7, true));
     assert_eq!(member.stored_size().await.unwrap(), stored);
-    assert_eq!(*member.partitions(0..9).boundaries(), PartitionBoundaries::Anywhere);
+    let advice =
+        member.partitions(0..9, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, crate::DEFAULT_MEMORY_BUDGET);
+    assert_eq!(*advice.boundaries(), PartitionBoundaries::Anywhere);
     assert_eq!(member.default_workers(), file.default_workers());
     member.hint_entry_decode(1);
     assert_eq!(file.default_workers(), Recommendation::Workers(1));

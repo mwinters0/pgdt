@@ -91,7 +91,9 @@ impl EntrySource {
 
     fn over(file: Arc<dyn ByteRangeSource>, entry: Entry, codec: Option<EntryCodec>) -> Self {
         let decode = codec.map(|codec| {
-            let charged = file.default_worker_memory().map_or(0, WorkerMemory::decoder);
+            // Its decode alone, the same at every chunk.
+            let memory = file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
+            let charged = memory.map_or(0, WorkerMemory::decoder);
             Arc::new(Decode::new(codec, charged))
         });
         let (pool, seats) = (Arc::new(BufferPool::default()), Seats::default());
@@ -270,12 +272,12 @@ impl ByteRangeSource for EntrySource {
 
     /// One, a reader starting further on walking everything before it, and a
     /// compressed entry's all one reader's, each more decoding it all again.
-    fn partitions(&self, _range: Range<u64>) -> Partitioning {
-        let whole = Partitioning::single(self.reader_bytes(self.pool.slot_bytes()));
+    fn partitions(&self, _range: Range<u64>, chunk: usize, _budget: u64) -> Partitioning {
+        let whole = Partitioning::single(self.reader_bytes(chunk));
         if self.decode.is_some() { whole.by_one_reader() } else { whole }
     }
 
-    fn parcel_decode_bytes(&self) -> Option<u64> {
+    fn parcel_decode_bytes(&self, _chunk: usize) -> Option<u64> {
         None
     }
 
@@ -284,8 +286,7 @@ impl ByteRangeSource for EntrySource {
     }
 
     /// A chunk, as a plain file's reader holds, and what a decode adds.
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        let chunk = self.pool.announced_bytes().unwrap_or(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         let decoder = self.decode.as_ref().map_or(0, |decode| decode.charged());
         Some(WorkerMemory::per_worker(self.reader_bytes(chunk)).decoding(decoder))
     }

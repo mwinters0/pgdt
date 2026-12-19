@@ -352,6 +352,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         ("pg_dump's", zstd_frame(&payload), CHECKPOINT_SPACING.get(), 2u64 << 20),
         ("8 MiB, then 32 MiB", concatenated, 12 * (8 << 20), 8 << 20),
     ];
+    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     for (name, bytes, spacing, window) in cases {
         let file = written(&bytes);
         let stored = bytes.len() as u64;
@@ -365,7 +366,8 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
             &WindowStore::nameless_in("").unbudgeted(),
         )
         .unwrap();
-        let charged = fresh.partitions(0..payload.len() as u64).partition_bytes();
+        let advice = fresh.partitions(0..payload.len() as u64, chunk, crate::DEFAULT_MEMORY_BUDGET);
+        let charged = advice.partition_bytes();
         assert_eq!(charged, sizing(window).reader_bytes, "{name}");
         assert!(charged > 3 * window, "{name}: three windows a decode");
         let read = fresh.read_at_most(0, payload.len() + 1).await.unwrap();
@@ -396,7 +398,8 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         &WindowStore::nameless_in("").unbudgeted(),
     )
     .unwrap();
-    let charged = resumed.partitions(0..payload.len() as u64).partition_bytes();
+    let advice = resumed.partitions(0..payload.len() as u64, chunk, crate::DEFAULT_MEMORY_BUDGET);
+    let charged = advice.partition_bytes();
     assert_eq!(charged, sizing(2 << 20).reader_bytes, "the header's, the index counting none");
     let read = resumed.read_at_most(0, payload.len() + 1).await.unwrap();
     assert!(read[..] == payload[..], "resumed at the file's start");
@@ -432,7 +435,7 @@ fn a_long_windows_pass_is_refused_under_an_allowance_below_its_decode() {
             &WindowStore::nameless_in("").unbudgeted(),
         )
         .unwrap();
-        let request = ArrangementRequest::of(&pass, None);
+        let request = ArrangementRequest::of(&pass, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, None);
         let memory = request.worker_memory.expect("a pass states its charge");
         assert_eq!(memory.decoder(), sizing(window).decoder_bytes, "{name}: the frontier's decode");
         let resolved = Arrangement::resolve(&allowance, request);
@@ -491,7 +494,7 @@ async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
             )
             .unwrap()
         };
-        let request = ArrangementRequest::of(&pass(), None);
+        let request = ArrangementRequest::of(&pass(), crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, None);
         assert_eq!(request.worker_memory.map(|memory| memory.decoder()), Some(charged), "{name}");
         // The least allowance whose floor holds the first frame's decode.
         let starved = Arrangement::resolve(&Allowance::Stated(1 << 20), request).unwrap_err();

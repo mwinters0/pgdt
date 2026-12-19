@@ -281,10 +281,10 @@ impl ByteRangeSource for Parks {
     }
     /// Forwarded, or the leader declines every region and no reader is
     /// ever later than another.
-    fn partitions(&self, range: std::ops::Range<u64>) -> Partitioning {
-        self.inner.partitions(range)
+    fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
+    fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
     }
     fn hint_parallelism(&self, parallelism: Parallelism) {
@@ -305,7 +305,7 @@ impl ByteRangeSource for Parks {
 /// the room, so the earliest, alone, parks the readers after it.
 fn parking(source: &dyn ByteRangeSource, jobs: usize) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
-    let stated = ArrangementRequest::of(source, Some(jobs));
+    let stated = ArrangementRequest::of(source, pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES, Some(jobs));
     let room = Arrangement::resolve(&allowance, stated).unwrap().ledger().capacity().unwrap();
     let arrangement =
         Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated }).unwrap();

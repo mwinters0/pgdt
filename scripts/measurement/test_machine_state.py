@@ -546,7 +546,10 @@ class Stops(unittest.TestCase):
 
     def test_sigterm_restores_the_governor(self):
         # The whole path in its own process: pinned, stopped by SIGTERM while
-        # blocked, and the governor file holds the old value afterwards.
+        # blocked, and the governor file holds the old value afterwards. It
+        # blocks in short sleeps: a signal landing once the interpreter has
+        # looked for one and before the sleep's system call interrupts
+        # nothing, and is handled only as that sleep ends.
         child = (
             "import sys, time\n"
             "from pathlib import Path\n"
@@ -557,7 +560,7 @@ class Stops(unittest.TestCase):
             "machine_state.ExitOnSignals().__enter__()\n"
             "pin.__enter__()\n"
             "print('pinned', flush=True)\n"
-            "time.sleep(60)\n"
+            "while True: time.sleep(0.05)\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

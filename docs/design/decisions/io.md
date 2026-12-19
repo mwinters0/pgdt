@@ -244,7 +244,10 @@ Evidence: the readers' `…_on_one_thread` and `…_ends_on_a_draw_that_waits` t
 ### D7 `partitions()` says where and at what cost, never whether
 The same file is worth cutting for extraction and not for discovery, so the caller decides. Past a region of open
 extent, which it never cuts, the scheduler's only refusal is a memory floor against the file's remainder, erring serial
-(`KD22`). Rejected: `Anywhere` as "stay serial".
+(`KD22`). It is asked at a chunk and under a budget, as what a reader costs is at a chunk, and answers for those,
+announcing nothing: a plan is made while another run reads the source. Rejected: `Anywhere` as "stay serial"; a plan
+announcing its terms before it asks, which resizes that run's pools and moves the arm its reads take. Evidence:
+`a_plans_question_is_answered_under_its_own_terms_and_moves_no_pool`.
 
 ### D8 The cut is one pallet wide, sized apart from the charge
 `BOUNDARIED_PARTITION_PALLETS = 1`, and every source's cut (`window_end`) is sized apart from its charge

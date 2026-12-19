@@ -215,11 +215,17 @@ async fn a_gzip_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     let starts: Vec<u64> = layout.pallet_ranges().map(|u| u.start).collect();
     for budget in [None, Some(1)] {
         for source in arms(compressed.path(), &layout).await {
-            source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
+            let parallelism = Parallelism::Serial { memory_bytes: budget };
+            source.hint_parallelism(parallelism);
             // The arm under test, asserted through the trait the planner
             // reads, the piecewise arm advising one partition
             // (`docs/design/decisions.md`, "D73").
-            let partitions = source.partitions(0..payload.len() as u64).max_partitions();
+            let advice = source.partitions(
+                0..payload.len() as u64,
+                crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+                parallelism.budget_bytes(),
+            );
+            let partitions = advice.max_partitions();
             match budget {
                 None => assert!(partitions > Some(1), "whole pallets: {partitions:?}"),
                 Some(_) => assert_eq!(partitions, Some(1), "in pieces"),
@@ -278,8 +284,8 @@ async fn a_gzip_file_partitions_at_its_checkpoints() {
     let source =
         CompressedFileSource::with_index(compressed.path(), CompressionIndex::Gzip(layout))
             .unwrap();
-    source.hint_parallelism(Parallelism::workers(4, 64 << 20));
-    let advice = source.partitions(0..payload.len() as u64);
+    let advice =
+        source.partitions(0..payload.len() as u64, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 64 << 20);
     let crate::PartitionBoundaries::At(cuts) = advice.boundaries() else {
         panic!("a parcel-path source cuts at its pallets: {advice:?}");
     };

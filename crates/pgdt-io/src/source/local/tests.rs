@@ -157,18 +157,19 @@ fn a_source_states_the_wait_policy_to_its_pool() {
 /// A plain file prefers no split point to another, a window's piece is
 /// [`PLAIN_PARTITION_CHUNKS`] read chunks wide, and a reader is billed one
 /// chunk — the caller's own announced number where it announced one, so both
-/// scale with the unit the pool sizes a slot by, and a multiple never passes
+/// scale with the chunk asked of, and a multiple never passes
 /// the ceiling above which a released buffer stops being kept.
 ///
 /// **What a piece is a multiple of, and where the multiple stops, are two
-/// rules and both are asserted**: a hint under the ceiling multiplies, one
+/// rules and both are asserted**: a chunk under the ceiling multiplies, one
 /// that would carry the product past it is capped, and one already at or past
 /// it is a piece on its own. **The charge follows neither**: it is the chunk
 /// at every size (`docs/design/decisions.md`, "D8").
 #[test]
 fn a_plain_file_advises_anywhere_at_several_chunks_a_piece_and_one_a_reader() {
     let (_file, source) = source_of(b"0123456789abcdef");
-    let advice = source.partitions(0..16);
+    let advised = |chunk| source.partitions(0..16, chunk, crate::DEFAULT_MEMORY_BUDGET);
+    let advice = advised(POOL_MAX_BYTES);
     assert_eq!(advice.boundaries(), &PartitionBoundaries::Anywhere);
     assert_eq!(advice.max_partitions(), None);
     assert_eq!(
@@ -176,21 +177,17 @@ fn a_plain_file_advises_anywhere_at_several_chunks_a_piece_and_one_a_reader() {
         RetainedUnit::ReadChunk,
         "a batch pins the chunks it was read into, which partition_bytes has not charged"
     );
-    let piece = |source: &LocalFileSource| source.partitions(0..16).window_end(0, 1, u64::MAX);
-    // Nothing announced: the slot size is the ceiling, the multiple capped
-    // back to it, and a reader billed a slot.
-    assert_eq!(piece(&source), POOL_MAX_BYTES as u64);
-    assert_eq!(advice.partition_bytes(), POOL_MAX_BYTES as u64);
+    let piece = |chunk| advised(chunk).window_end(0, 1, u64::MAX);
 
     for (chunk, want) in [
         (64 << 10, (PLAIN_PARTITION_CHUNKS as u64) * (64 << 10)),
         (4 << 20, POOL_MAX_BYTES as u64),
+        (POOL_MAX_BYTES, POOL_MAX_BYTES as u64),
         (16 << 20, 16 << 20),
     ] {
-        source.hint_read_size(chunk);
-        assert_eq!(piece(&source), want, "the piece at a {chunk}-byte chunk");
+        assert_eq!(piece(chunk), want, "the piece at a {chunk}-byte chunk");
         assert_eq!(
-            source.partitions(0..16).partition_bytes(),
+            advised(chunk).partition_bytes(),
             chunk as u64,
             "a reader is billed the one chunk it holds, whatever the piece"
         );
@@ -207,28 +204,27 @@ fn a_plain_file_advises_anywhere_at_several_chunks_a_piece_and_one_a_reader() {
 fn a_shipped_plain_piece_is_eight_whole_chunks() {
     let file = tempfile::NamedTempFile::new().unwrap();
     let source = LocalFileSource::open(file.path()).unwrap();
-    source.hint_read_size(crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES);
+    let shipped = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     assert_eq!(
-        source.partitions(0..16).window_end(0, 1, u64::MAX),
-        (PLAIN_PARTITION_CHUNKS as u64) * (crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64),
+        source.partitions(0..16, shipped, crate::DEFAULT_MEMORY_BUDGET).window_end(0, 1, u64::MAX),
+        (PLAIN_PARTITION_CHUNKS as u64) * (shipped as u64),
         "the shipped chunk size must yield a whole multiple, uncapped"
     );
 }
 
-/// **A plain reader is recommended the one chunk it holds**: the shipped
-/// chunk before a read loop announces one, the chunk a loop announced after,
-/// and the charge its advice bills then, so the count an allowance is solved
-/// for is the count the cut meets (`docs/design/decisions.md`, "D4", "D83").
+/// **A plain reader is recommended the one chunk it holds**: the chunk asked
+/// of, whatever chunk a read loop announced, and the charge its advice bills
+/// at it, so the count an allowance is solved for is the count the cut meets
+/// (`docs/design/decisions.md`, "D4", "D7", "D83").
 #[test]
 fn a_plain_source_recommends_the_chunk_a_reader_holds() {
     let (_file, source) = source_of(b"0123456789abcdef");
-    let shipped = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
-    assert_eq!(source.default_worker_memory(), Some(WorkerMemory::per_worker(shipped)));
-    for chunk in [64 << 10, 16 << 20] {
-        source.hint_read_size(chunk);
-        let memory = source.default_worker_memory().expect("a cost to carve");
+    source.hint_read_size(4 << 10);
+    for chunk in [64 << 10, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 16 << 20] {
+        let memory = source.default_worker_memory(chunk).expect("a cost to carve");
         assert_eq!(memory, WorkerMemory::per_worker(chunk as u64));
-        assert_eq!(memory, source.partitions(0..16).worker_memory(), "the charge the cut meets");
+        let advice = source.partitions(0..16, chunk, crate::DEFAULT_MEMORY_BUDGET);
+        assert_eq!(memory, advice.worker_memory(), "the charge the cut meets");
     }
 }
 

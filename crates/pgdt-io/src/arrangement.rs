@@ -205,26 +205,26 @@ impl ArrangementRequest {
         }
     }
 
-    /// What `source` recommends to a mapping pass, with `stated` in place of
-    /// its worker count where somebody stated one — the source's answer is used
-    /// only where none was (`docs/design/decisions.md`, "D64") — and a ceiling it
+    /// What `source` recommends to a mapping pass reading `chunk` bytes at a
+    /// time, with `stated` in place of its worker count where somebody stated
+    /// one — the source's answer is used only where none was (`docs/design/decisions.md`, "D64") — and a ceiling it
     /// recommends asked as [`Jobs::Ceiling`], which the pass's interior split
     /// probes ("D201").
-    pub fn of(source: &dyn ByteRangeSource, stated: Option<usize>) -> Self {
+    pub fn of(source: &dyn ByteRangeSource, chunk: usize, stated: Option<usize>) -> Self {
         let jobs = match (stated, source.default_workers()) {
             (Some(jobs), _) => Jobs::Stated(jobs),
             (None, Recommendation::Workers(jobs)) => Jobs::Recommended(jobs),
             (None, Recommendation::Ceiling(jobs)) => Jobs::Ceiling(jobs),
         };
-        Self { jobs, ..Self::recommended(1, source.default_worker_memory()) }
+        Self { jobs, ..Self::recommended(1, source.default_worker_memory(chunk)) }
     }
 
     /// **What `source` recommends to a reader planning its cut before it
     /// reads** — a query's replay, which no probe steers: [`Self::of`], a
     /// ceiling taken at its floor, one worker recommended
     /// (`docs/design/decisions.md`, "D2", "D201").
-    pub fn planned(source: &dyn ByteRangeSource, stated: Option<usize>) -> Self {
-        let request = Self::of(source, stated);
+    pub fn planned(source: &dyn ByteRangeSource, chunk: usize, stated: Option<usize>) -> Self {
+        let request = Self::of(source, chunk, stated);
         match request.jobs {
             Jobs::Ceiling(_) => Self { jobs: Jobs::Recommended(1), ..request },
             Jobs::Stated(_) | Jobs::Recommended(_) => request,

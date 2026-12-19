@@ -375,7 +375,8 @@ async fn a_budget_below_the_parcel_slot_reads_in_pieces_and_still_reads_the_same
     source.hint_read_size(1 << 20);
     source.hint_parallelism(Parallelism::workers(4, 1 << 20));
     assert!(source.budget.parcel_path().is_none());
-    assert_eq!(source.partitions(0..payload.len() as u64).max_partitions(), Some(1));
+    let advice = source.partitions(0..payload.len() as u64, 1 << 20, 1 << 20);
+    assert_eq!(advice.max_partitions(), Some(1));
 
     let got = source.read_range(4000, 5000).await.unwrap();
     assert_eq!(&got[..], &payload[4000..9000]);
@@ -388,6 +389,39 @@ async fn a_budget_below_the_parcel_slot_reads_in_pieces_and_still_reads_the_same
     assert!(source.budget.parcel_path().is_some(), "the default budget takes it back");
     let again = source.read_range(4000, 5000).await.unwrap();
     assert_eq!(&again[..], &payload[4000..9000]);
+}
+
+/// **A source asked how a range may be cut answers for the chunk and the
+/// budget asked of, and is left as it was**: a plan made while another run
+/// reads the file moves neither its pools nor the arm its reads take
+/// (`docs/design/decisions.md`, "D7").
+#[test]
+fn a_plans_question_is_answered_under_its_own_terms_and_moves_no_pool() {
+    let payload = xz_test_payload();
+    let compressed = xz_compress(&payload, &["--block-size=4096"]);
+    let source = CompressedFileSource::open(compressed.path()).unwrap();
+    let state = || {
+        let parcels = source.budget.parcels.as_ref().unwrap();
+        let pools = [&source.budget.pool, &parcels.pool].map(|p| (p.slots(), p.held_bytes()));
+        (pools, source.budget.parcel_path().is_some())
+    };
+    let whole = || 0..payload.len() as u64;
+    for (budget, by_parcel) in [(32 << 20, true), (1, false)] {
+        source.hint_read_size(1 << 20);
+        source.hint_parallelism(Parallelism::workers(8, budget));
+        let announced = state();
+        assert_eq!(announced.1, by_parcel, "the arm a run reading under {budget} takes");
+
+        let roomy = source.partitions(whole(), 64 << 10, 1 << 30);
+        assert!(roomy.max_partitions() > Some(1), "asked under room for a parcel: {roomy:?}");
+        let cost = source.default_worker_memory(64 << 10).unwrap();
+        assert_eq!(roomy.worker_memory(), cost.decoding(0), "priced at the chunk asked of");
+        assert_eq!(source.parcel_decode_bytes(64 << 10), Some(cost.at(1)));
+        // One byte short of one reader's parcel path, whatever is announced.
+        let short = source.partitions(whole(), 64 << 10, cost.at(1) - 1);
+        assert_eq!(short.max_partitions(), Some(1));
+        assert_eq!(state(), announced, "announced {budget}: nothing moved");
+    }
 }
 
 /// **The live handle is what keeps a forward scan linear.** A scan that
@@ -456,17 +490,18 @@ async fn xz_source_reads_a_single_block_non_seekable_file() {
 /// reader adds a pallet of list as well as its own term.
 #[test]
 fn a_compressed_source_recommends_what_its_workers_hold() {
-    assert_eq!(BareSource.default_worker_memory(), None);
+    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+    assert_eq!(BareSource.default_worker_memory(chunk), None);
     let (_file, plain) = source_of(b"0123456789abcdef");
-    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
-    assert_eq!(plain.default_worker_memory(), Some(WorkerMemory::per_worker(chunk)));
+    let one = WorkerMemory::per_worker(chunk as u64);
+    assert_eq!(plain.default_worker_memory(chunk), Some(one));
 
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let memory = source.default_worker_memory().expect("a parcel path to price");
+    let memory = source.default_worker_memory(chunk).expect("a parcel path to price");
     let pallet = source.budget.parcels.as_ref().expect("a parcel cache").parcel as u64;
-    assert_eq!(source.parcel_decode_bytes(), Some(memory.at(1)));
+    assert_eq!(source.parcel_decode_bytes(chunk), Some(memory.at(1)));
     assert_eq!(
         memory.at(1),
         memory.bytes_per_worker() + (POOL_DEPTH as u64 - 1) * pallet,
@@ -479,14 +514,10 @@ fn a_compressed_source_recommends_what_its_workers_hold() {
     );
 }
 
-/// **The charge an allowance is solved against before the file is open is
-/// the charge the resulting count then meets.** `Parallelism::fit` solves
-/// a cap against `default_worker_memory` with nothing announced;
-/// `crate::parallelism::worker_count` solves the budget that produced against
-/// `partitions().worker_memory()` once the scan has announced its chunk.
-/// Charged at the pool ceiling instead of the default chunk, the first
-/// would sit above the second and resolve fewer readers than the scan
-/// admits.
+/// **The charge an allowance is solved against is the charge the resulting
+/// count then meets.** `Parallelism::fit` solves a cap against
+/// `default_worker_memory`; `crate::parallelism::worker_count` solves the
+/// budget that produced against `partitions().worker_memory()`, at one chunk.
 ///
 /// Asserted end to end rather than by comparing two accessors: what has to
 /// agree is the *resolution* and the *scan*.
@@ -495,17 +526,16 @@ fn the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let memory = source.default_worker_memory().expect("a parcel path to price");
+    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+    let memory = source.default_worker_memory(chunk).expect("a parcel path to price");
 
     // Four readers' worth of allowance, as `Parallelism::fit` would spend
-    // it, then the scan's own announcement and its charge.
+    // it, then the charge of the scan it is carved for.
     let (jobs, budget) =
         Parallelism::fit(24, Some(memory), memory.at(4), None, 0, BatchSpan::default());
     assert_eq!(jobs, 4);
     let parallelism = Parallelism::workers(jobs, budget);
-    source.hint_read_size(crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES);
-    source.hint_parallelism(parallelism);
-    let advice = source.partitions(0..payload.len() as u64);
+    let advice = source.partitions(0..payload.len() as u64, chunk, budget);
     // The advice states no decode of its own: what no floor shrinks is the
     // carve's to know, not the cut's ("D288").
     let shape = memory.decoding(0);
@@ -530,41 +560,38 @@ async fn an_xz_source_advises_its_block_boundaries() {
     let starts: Vec<u64> = table.block_ranges().map(|r| r.start).collect();
     assert!(starts.len() > 2, "this test needs several blocks, got {}", starts.len());
 
-    let whole = source.partitions(0..payload.len() as u64);
+    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+    let advised = |range| source.partitions(range, chunk, crate::DEFAULT_MEMORY_BUDGET);
+    let whole = advised(0..payload.len() as u64);
     assert_eq!(whole.boundaries(), &PartitionBoundaries::At(starts[1..].to_vec()));
     assert_eq!(whole.max_partitions(), Some(starts.len()));
 
     // A range opening inside a block: that block's own start is behind
     // `range.start` and is not offered as a split.
     let from = starts[1] + 10;
-    let inner = source.partitions(from..payload.len() as u64);
+    let inner = advised(from..payload.len() as u64);
     assert_eq!(inner.boundaries(), &PartitionBoundaries::At(starts[2..].to_vec()));
 
     // A range inside one block has nothing to split at.
-    let one = source.partitions(from..from + 10);
+    let one = advised(from..from + 10);
     assert_eq!(one.max_partitions(), Some(1));
 
     // A partition costs what one concurrent reader holds: one parcel slot
     // — the one being decoded, which is the one it then retains — the
     // chunk buffer a straddling read is assembled into, and the decoder's
-    // own retention. The chunk term is the one a scan settles at, no read
-    // loop having announced one here
-    // ([`DecodeBudget::charged_chunk_bytes`]).
+    // own retention.
     let pallet = source.budget.parcels.as_ref().unwrap().parcel as u64;
-    assert_eq!(
-        whole.partition_bytes(),
-        pallet + crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64 + source.budget.decode_bytes
-    );
+    assert_eq!(whole.partition_bytes(), pallet + chunk as u64 + source.budget.decode_bytes);
     assert_eq!(whole.worker_memory().bytes_per_worker(), whole.partition_bytes());
 
     // **And the gate is that same charge at one reader**: the per-reader
     // term plus the `(POOL_DEPTH - 1)` pallets of retention list nobody else
     // is there to take ([`WorkerMemory`]).
     assert_eq!(
-        source.parcel_decode_bytes(),
+        source.parcel_decode_bytes(chunk),
         Some(whole.partition_bytes() + (POOL_DEPTH as u64 - 1) * pallet)
     );
-    assert_eq!(source.parcel_decode_bytes(), Some(whole.worker_memory().at(1)));
+    assert_eq!(source.parcel_decode_bytes(chunk), Some(whole.worker_memory().at(1)));
 
     // And what a retained batch pins is that same block, which the line
     // above has already charged for — so a caller must not add its span

@@ -816,8 +816,13 @@ impl ByteRangeSource for CancelsPast {
         self.inner.hint_read_size(len);
     }
 
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
 
     fn hint_parallelism(&self, parallelism: Parallelism) {
@@ -887,8 +892,13 @@ impl ByteRangeSource for Drops {
         self.inner.hint_read_size(len);
     }
 
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
 
     fn hint_parallelism(&self, parallelism: Parallelism) {
@@ -1020,8 +1030,13 @@ impl ByteRangeSource for FailsOutOfOrder {
         self.inner.hint_read_size(len);
     }
 
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
 
     fn hint_parallelism(&self, parallelism: Parallelism) {

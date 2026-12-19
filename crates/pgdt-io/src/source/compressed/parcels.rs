@@ -562,17 +562,16 @@ impl DecodeBudget {
         }
     }
 
-    /// The chunk slot every one of a source's charges is stated against: the
-    /// length a read loop announced ([`ByteRangeSource::hint_read_size`](crate::ByteRangeSource::hint_read_size)), or
-    /// [`crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES`] where none has yet.
+    /// The chunk the arm a read takes is decided at
+    /// ([`DecodeBudget::parcel_path`]): the length a read loop announced
+    /// ([`ByteRangeSource::hint_read_size`](crate::ByteRangeSource::hint_read_size)), or
+    /// [`crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES`] where none has yet. What a
+    /// plan prices it at is the chunk its question states
+    /// (`docs/design/decisions.md`, "D7").
     ///
     /// **The fallback is the chunk a scan settles at, not
-    /// [`POOL_MAX_BYTES`](crate::source::pool::POOL_MAX_BYTES)**: an allowance is solved against this number by
-    /// [`Parallelism::fit`] before the file is open, while the gate the count
-    /// then meets ([`ParcelCache::affordable`]) is compared at the steady-state
-    /// slot (`docs/design/decisions.md`, "D4"). *Rejected:* moving the gate to
-    /// the recommendation instead, which would decline the parcel path on files
-    /// that fit.
+    /// [`POOL_MAX_BYTES`](crate::source::pool::POOL_MAX_BYTES)**, which would decline the
+    /// parcel path on files that fit (`docs/design/decisions.md`, "D4").
     ///
     /// **It is charged once a reader, and the chunk pool's free list beside it
     /// is charged nowhere** (`docs/design/decisions.md`, "D4").
@@ -591,9 +590,9 @@ impl DecodeBudget {
         }
     }
 
-    /// What concurrent parcel-path readers of this file would cost, whether
-    /// or not the budget admits one: [`ParcelCache::worker_memory`] over this
-    /// source's own chunk size ([`DecodeBudget::charged_chunk_bytes`]) and decoder
+    /// What concurrent parcel-path readers of this file, each reading `chunk`
+    /// bytes at a time, would cost, whether or not the budget admits one:
+    /// [`ParcelCache::worker_memory`] over that chunk and this source's decoder
     /// charge — the per-reader charge and the retention list shared beside
     /// it, as one shape, the decoder's own footprint stated as the decode no
     /// floor shrinks (`docs/design/decisions.md`, "D288").
@@ -605,9 +604,9 @@ impl DecodeBudget {
     /// [`ParcelCache::reader_bytes`], which
     /// `the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge`
     /// holds alike.
-    pub(super) fn parcel_worker_memory(&self) -> Option<WorkerMemory> {
+    pub(super) fn parcel_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         let cache = self.parcels.as_ref()?;
-        let memory = cache.worker_memory(self.charged_chunk_bytes(), self.decode_bytes);
+        let memory = cache.worker_memory(chunk as u64, self.decode_bytes);
         Some(memory.decoding(self.decoder_bytes))
     }
 
@@ -622,7 +621,12 @@ impl DecodeBudget {
     /// remainder is exceeded rather than honoured.
     pub(super) fn parcel_path(&self) -> Option<&Arc<ParcelCache>> {
         let budget = self.budget.load(Ordering::Relaxed) as u64;
-        let chunk_bytes = self.charged_chunk_bytes();
+        self.parcel_path_under(self.charged_chunk_bytes(), budget)
+    }
+
+    /// [`DecodeBudget::parcel_path`] as a run reading `chunk_bytes` at a time
+    /// under `budget` would find it, once it has announced both.
+    fn parcel_path_under(&self, chunk_bytes: u64, budget: u64) -> Option<&Arc<ParcelCache>> {
         self.parcels
             .as_ref()
             .filter(|cache| cache.affordable(chunk_bytes, self.decode_bytes, budget))
@@ -631,21 +635,29 @@ impl DecodeBudget {
     /// [`DecodeBudget::parcel_worker_memory`] evaluated at one reader: one
     /// statement of what the parcel path costs
     /// ([`ByteRangeSource::parcel_decode_bytes`](crate::ByteRangeSource::parcel_decode_bytes)).
-    pub(super) fn parcel_decode_bytes(&self) -> Option<u64> {
-        Some(self.parcel_worker_memory()?.at(1))
+    pub(super) fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
+        Some(self.parcel_worker_memory(chunk)?.at(1))
     }
 
     /// How a range over `codec`'s file may be cut, read off the arm a read
-    /// would actually take ([`partition_advice`]).
+    /// would actually take in a run reading `chunk` bytes at a time under
+    /// `budget` ([`partition_advice`]), moving neither pool.
     ///
     /// The codec is passed in rather than held: the cut points are a property
     /// of the file, which each source already holds, and what this policy
     /// decides is which arm they are priced for.
-    pub(super) fn partitions(&self, codec: &dyn Codec, range: Range<u64>) -> Partitioning {
+    pub(super) fn partitions(
+        &self,
+        codec: &dyn Codec,
+        range: Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> Partitioning {
+        let chunk_bytes = chunk as u64;
         partition_advice(
             || pallet_starts_inside(codec, range),
-            self.parcel_path().map(|cache| &**cache),
-            self.charged_chunk_bytes(),
+            self.parcel_path_under(chunk_bytes, budget).map(|cache| &**cache),
+            chunk_bytes,
             self.decode_bytes,
         )
     }

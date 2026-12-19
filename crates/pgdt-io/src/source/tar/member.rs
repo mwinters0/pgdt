@@ -193,21 +193,22 @@ impl ByteRangeSource for MemberSource {
 
     /// The file's over the member's bytes, its offsets the member's own
     /// (`Found::data`): a compressed file's are its pallets' starts.
-    fn partitions(&self, range: Range<u64>) -> Partitioning {
+    fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         let data = self.found.data();
-        self.file.partitions(range.start + data..range.end + data).counted_from(data)
+        let range = range.start + data..range.end + data;
+        self.file.partitions(range, chunk, budget).counted_from(data)
     }
 
-    fn parcel_decode_bytes(&self) -> Option<u64> {
-        self.file.parcel_decode_bytes()
+    fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
+        self.file.parcel_decode_bytes(chunk)
     }
 
     fn default_workers(&self) -> Recommendation {
         self.file.default_workers()
     }
 
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        self.file.default_worker_memory()
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        self.file.default_worker_memory(chunk)
     }
 
     fn hint_entry_decode(&self, decoder: u64) {

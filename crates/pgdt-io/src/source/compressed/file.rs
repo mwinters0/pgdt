@@ -542,12 +542,12 @@ impl ByteRangeSource for CompressedFileSource {
         Some(self.codec.index())
     }
 
-    fn partitions(&self, range: Range<u64>) -> Partitioning {
-        self.budget.partitions(&*self.codec, range)
+    fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.budget.partitions(&*self.codec, range, chunk, budget)
     }
 
-    fn parcel_decode_bytes(&self) -> Option<u64> {
-        self.budget.parcel_decode_bytes()
+    fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
+        self.budget.parcel_decode_bytes(chunk)
     }
 
     /// **The cores this process was given** — `available_parallelism()`, which
@@ -582,14 +582,11 @@ impl ByteRangeSource for CompressedFileSource {
     /// on this target — since the piecewise arm has no second worker to
     /// give at any budget.
     ///
-    /// **It is charged at the chunk a scan settles at**
-    /// (`DecodeBudget::charged_chunk_bytes`), which is what
-    /// `ParcelCache::affordable` compares a budget against once the file is
-    /// open. *Rejected:* charging the unannounced pool's `POOL_MAX_BYTES`
-    /// ceiling instead, which runs the recommendation high and resolves fewer
-    /// readers than fit.
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        self.budget.parcel_worker_memory()
+    /// **It is charged at the chunk the caller will read by**, which is what
+    /// `ParcelCache::affordable` compares a budget against once the loop has
+    /// announced it.
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        self.budget.parcel_worker_memory(chunk)
     }
 
     /// Leave the live piecewise pallet, if a read left one seated, checking

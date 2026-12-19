@@ -164,8 +164,8 @@ impl ByteRangeSource for Delayed {
     fn compression_index(&self) -> Option<CompressionIndex> {
         self.inner.compression_index()
     }
-    fn partitions(&self, range: Range<u64>) -> Partitioning {
-        self.inner.partitions(range)
+    fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
     fn hint_parallelism(&self, parallelism: Parallelism) {
         self.pace.announced.store(parallelism.jobs(), Ordering::Relaxed);

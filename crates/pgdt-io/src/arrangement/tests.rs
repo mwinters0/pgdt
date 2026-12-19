@@ -191,8 +191,8 @@ fn lowered_request(memory: Option<WorkerMemory>) -> ArrangementRequest {
 /// for what a worker holds.
 #[test]
 fn a_request_asks_the_source_only_for_what_was_not_stated() {
-    assert_eq!(ArrangementRequest::of(&BareSource, None).jobs, Jobs::Recommended(1));
-    let stated = ArrangementRequest::of(&BareSource, Some(6));
+    assert_eq!(ArrangementRequest::of(&BareSource, 1 << 10, None).jobs, Jobs::Recommended(1));
+    let stated = ArrangementRequest::of(&BareSource, 1 << 10, Some(6));
     assert_eq!(stated.jobs, Jobs::Stated(6));
     assert_eq!(stated, ArrangementRequest { jobs: Jobs::Stated(6), ..lowered_request(None) });
 }

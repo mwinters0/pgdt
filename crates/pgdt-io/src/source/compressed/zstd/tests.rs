@@ -162,8 +162,14 @@ async fn a_zstd_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     let starts: Vec<u64> = layout.pallet_ranges().map(|u| u.start).collect();
     for budget in [None, Some(1)] {
         for source in arms(compressed.path(), &layout).await {
-            source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
-            let partitions = source.partitions(0..payload.len() as u64).max_partitions();
+            let parallelism = Parallelism::Serial { memory_bytes: budget };
+            source.hint_parallelism(parallelism);
+            let advice = source.partitions(
+                0..payload.len() as u64,
+                crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+                parallelism.budget_bytes(),
+            );
+            let partitions = advice.max_partitions();
             match budget {
                 None => assert!(partitions > Some(1), "whole pallets: {partitions:?}"),
                 Some(_) => assert_eq!(partitions, Some(1), "in pieces"),

@@ -330,16 +330,18 @@ pub(crate) fn arrange(
 /// ([`Shortfall`]).
 fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Option<Shortfall>) {
     let (source, options) = (ctx.source.as_ref(), &ctx.scan);
+    let chunk = options.read.chunk();
     let Some(size) = ctx.extent.exact() else {
         let shortfall = (options.parallelism.jobs() > 1).then(|| Shortfall {
             asked: options.parallelism.jobs(),
             delivered: 1,
             bound_by: BoundBy::Source,
-            would_hold_bytes: source.parcel_decode_bytes(),
+            would_hold_bytes: source.parcel_decode_bytes(chunk),
         });
         return (None, shortfall);
     };
-    let advice = source.partitions(data_offset..size);
+    let budget = options.parallelism.budget_bytes();
+    let advice = source.partitions(data_offset..size, chunk, budget);
     let partition_bytes = advice.partition_bytes();
     let workers = worker_count(options.parallelism, advice.worker_memory());
     // Whether this region could hold one of the source's own partitions — the
@@ -393,13 +395,14 @@ fn shortfall(
     // The source's refusal is reported ahead of the budget's, and the two are
     // routinely both true: a budget too small for one block of a compressed
     // file also affords one reader of the streaming advice it falls back to.
-    if advice.max_partitions() == Some(1) && source.partitions(0..size).max_partitions() == Some(1)
-    {
+    let (chunk, budget) = (options.read.chunk(), options.parallelism.budget_bytes());
+    let uncut = || source.partitions(0..size, chunk, budget).max_partitions() == Some(1);
+    if advice.max_partitions() == Some(1) && uncut() {
         return Some(Shortfall {
             asked,
             delivered: 1,
             bound_by: BoundBy::Source,
-            would_hold_bytes: source.parcel_decode_bytes(),
+            would_hold_bytes: source.parcel_decode_bytes(chunk),
         });
     }
     (workers < asked).then(|| Shortfall {

@@ -231,11 +231,11 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
         Held::Loaded(loaded) => loaded.index.statistics_heap_bytes(),
         Held::Missing | Held::Disabled | Held::Replacing(_) => 0,
     };
-    // The read chunk is announced before the pass is carved, a source
-    // pricing its readers by the chunk it will be read in (D4).
-    source.hint_read_size(read.options().chunk());
-    let parallel =
-        stated.resolve(source.as_ref(), cached_statistics).map_err(|e| refusal(e, &origin))?;
+    // The pass is carved at the chunk it will read by, a source pricing its
+    // readers by it (D4).
+    let parallel = stated
+        .resolve(source.as_ref(), read.options().chunk(), cached_statistics)
+        .map_err(|e| refusal(e, &origin))?;
     parallel.announce();
     // Once, before the pass starts, as `query` says its replay's.
     if let Some(below) = parallel.below_one_reader() {

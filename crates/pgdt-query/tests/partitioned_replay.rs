@@ -94,20 +94,17 @@ async fn drained(plan: &TablePartitions, max_rows: usize) -> Rows {
 }
 
 /// What one concurrent reader costs `source` resident at the chunk size the
-/// query announces — the first term of the sub-stream divisor
+/// query reads by — the first term of the sub-stream divisor
 /// (`docs/design/decisions.md`, "D4").
 ///
 /// **Asked of the source rather than restated as a chunk count.** What a
 /// plain file bills a reader is the library's to choose, so a test that
 /// spelled it out would be asserting the constant rather than the arithmetic
-/// that divides by it. The read size is
-/// announced first because the answer scales with it, exactly as the mapping
-/// pass announces it before the plan is made — and it is the caller's own
-/// `ReadOptions::chunk_size_bytes`, for the reason the span's floor is
-/// (`docs/design/decisions.md`, "D84").
+/// that divides by it. The answer scales with the read chunk, which is the
+/// caller's own `ReadOptions::chunk_size_bytes`, for the reason the span's
+/// floor is (`docs/design/decisions.md`, "D84").
 fn partition_unit(source: &LocalFileSource, scan: &ScanOptions) -> u64 {
-    source.hint_read_size(scan.read.chunk_size_bytes);
-    source.partitions(0..1).partition_bytes()
+    source.partitions(0..1, scan.read.chunk(), scan.parallelism.budget_bytes()).partition_bytes()
 }
 
 /// Every row `jobs` sub-streams yield, drained one after another in the order
@@ -622,10 +619,11 @@ async fn a_block_shaped_source_is_not_charged_the_batch_span() {
     );
     // **The budget is four of the compressed source's own reader charges**,
     // read off the source rather than restated here, so this stays a test of
-    // the accounting when the terms of that charge move. It is announced the
-    // chunk size the run will announce, that being one of the terms.
-    xz.hint_read_size(ScanOptions::default().read.chunk_size_bytes);
-    let reader = xz.parcel_decode_bytes().expect("a compressed source states its parcel-path cost");
+    // the accounting when the terms of that charge move. It is asked at the
+    // chunk the run will read by, that being one of the terms.
+    let chunk = ScanOptions::default().read.chunk();
+    let reader =
+        xz.parcel_decode_bytes(chunk).expect("a compressed source states its parcel-path cost");
     let budget = 4 * reader;
     let options = QueryOptions::default();
     let replay = Parallelism::workers(4, budget);
@@ -733,7 +731,9 @@ async fn a_budget_declined_parcel_path_announces_the_pallet_to_budget_for() {
     // this test re-derives: one reader's block with the retention list the
     // pool keeps beside it, the chunk buffer a straddling read is assembled
     // into, and the decoder's own retention. The assertion is a lower bound.
-    let reader = xz.parcel_decode_bytes().expect("a compressed source states its parcel-path cost");
+    let chunk = ScanOptions::default().read.chunk();
+    let reader =
+        xz.parcel_decode_bytes(chunk).expect("a compressed source states its parcel-path cost");
     assert!(
         reader > 2 * index.largest_pallet(),
         "the chunk and the decoder are inside it too, not just the two blocks: {reader}"
@@ -1046,9 +1046,9 @@ async fn the_span_floors_at_the_announced_chunk_not_the_shipped_one() {
 }
 
 /// **A plan over a complete cache prices its readers at its own chunk**: the
-/// plan announces the chunk it reads in before asking the source's advice, so
-/// a source nothing has read yet — a cache's, opened with no mapping pass —
-/// sizes a reader from that chunk rather than from its pool's ceiling. The
+/// plan asks the source's advice at the chunk it reads in, so a source
+/// nothing has read yet — a cache's, opened with no mapping pass — sizes a
+/// reader from that chunk rather than from its pool's ceiling. The
 /// note at the shipped chunk advises a smaller one, and planned again at that
 /// smaller one over the same, still unread, source the budget seats seven of
 /// the eight sub-streams; priced at the ceiling it seats one.
@@ -1229,8 +1229,13 @@ impl ByteRangeSource for Recording {
     fn hint_parallelism(&self, parallelism: Parallelism) {
         self.inner.hint_parallelism(parallelism);
     }
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
 }
 

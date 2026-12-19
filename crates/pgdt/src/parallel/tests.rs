@@ -2,7 +2,7 @@ use super::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use pgdt_io::MemoryLimit;
+use pgdt_io::{MemoryLimit, SCAN_CHUNK_DEFAULT_SIZE_BYTES as CHUNK};
 
 /// A source recommending whatever it is built with, so that
 /// [`ParallelArgs::resolve`]'s two halves — ask the source, or honour the
@@ -75,7 +75,7 @@ impl ByteRangeSource for Recommends {
     fn default_workers(&self) -> pgdt_io::Recommendation {
         self.jobs
     }
-    fn default_worker_memory(&self) -> Option<pgdt_io::WorkerMemory> {
+    fn default_worker_memory(&self, _chunk: usize) -> Option<pgdt_io::WorkerMemory> {
         self.memory
     }
 }
@@ -347,12 +347,12 @@ fn a_cache_s_statistics_lower_the_count_and_then_the_budget() {
     let limited = v2_limit();
     let flagless = ParallelArgs { jobs: None, memory: None };
     assert_eq!(
-        flagless.found(limited.clone()).resolve(&reader, 0).unwrap().parallelism().jobs(),
+        flagless.found(limited.clone()).resolve(&reader, CHUNK, 0).unwrap().parallelism().jobs(),
         9
     );
     // Two readers' worth held: the 563.2 MiB ceiling less 116 MiB affords
     // seven, and the room seven leave absorbs the holding whole.
-    let holding = flagless.found(limited.clone()).resolve(&reader, 2 * READER).unwrap();
+    let holding = flagless.found(limited.clone()).resolve(&reader, CHUNK, 2 * READER).unwrap();
     assert_eq!(holding.parallelism().jobs(), 7);
     assert_eq!(holding.parallelism().memory_bytes(), Some(7 * READER));
 
@@ -360,7 +360,7 @@ fn a_cache_s_statistics_lower_the_count_and_then_the_budget() {
     let unlimited = no_limit();
     let stated = ParallelArgs { jobs: None, memory: Some(allowance) };
     assert_eq!(
-        stated.found(unlimited.clone()).resolve(&reader, 2 * READER).unwrap().parallelism(),
+        stated.found(unlimited.clone()).resolve(&reader, CHUNK, 2 * READER).unwrap().parallelism(),
         holding.parallelism(),
         "the same number stated is the same carving"
     );
@@ -370,12 +370,16 @@ fn a_cache_s_statistics_lower_the_count_and_then_the_budget() {
     // statistics allowance is then exactly what the cache holds.
     let plain = Recommends::jobs(1);
     let budget = pgdt_io::DEFAULT_MEMORY_BUDGET;
-    let room =
-        stated.found(unlimited.clone()).resolve(&plain, 0).unwrap().statistics_allowance().unwrap();
-    let absorbed = stated.found(unlimited.clone()).resolve(&plain, room).unwrap();
+    let room = stated
+        .found(unlimited.clone())
+        .resolve(&plain, CHUNK, 0)
+        .unwrap()
+        .statistics_allowance()
+        .unwrap();
+    let absorbed = stated.found(unlimited.clone()).resolve(&plain, CHUNK, room).unwrap();
     assert_eq!(absorbed.parallelism().memory_bytes(), Some(budget));
     let short = 16 << 20;
-    let squeezed = stated.found(unlimited.clone()).resolve(&plain, room + short).unwrap();
+    let squeezed = stated.found(unlimited.clone()).resolve(&plain, CHUNK, room + short).unwrap();
     assert_eq!(squeezed.parallelism().memory_bytes(), Some(budget - short));
     assert_eq!(squeezed.statistics_allowance(), Some(room + short));
 }
@@ -393,16 +397,20 @@ fn a_query_s_passes_are_each_carved_around_what_they_hold() {
     let stated = ParallelArgs { jobs: None, memory: Some(1 << 30) };
     let unlimited = no_limit();
     for discovered in [flagless.found(limited.clone()), stated.found(unlimited.clone())] {
-        let holding = discovered.resolve_pass(&reader, 2 * READER).unwrap().resolved.parallelism();
-        assert_eq!(holding, discovered.resolve(&reader, 2 * READER).unwrap().parallelism());
+        let holding =
+            discovered.resolve_pass(&reader, CHUNK, 2 * READER).unwrap().resolved.parallelism();
+        assert_eq!(holding, discovered.resolve(&reader, CHUNK, 2 * READER).unwrap().parallelism());
         assert_eq!(holding.jobs(), 7);
-        let bare = discovered.resolve_pass(&reader, 0).unwrap().resolved.parallelism();
-        assert_eq!(bare, discovered.resolve(&reader, 0).unwrap().parallelism());
+        let bare = discovered.resolve_pass(&reader, CHUNK, 0).unwrap().resolved.parallelism();
+        assert_eq!(bare, discovered.resolve(&reader, CHUNK, 0).unwrap().parallelism());
         assert_eq!(bare.jobs(), 9);
     }
     // A stated count is never lowered, so only its budget can differ.
     let typed = ParallelArgs { jobs: Some(9), memory: None }.found(limited);
-    assert_eq!(typed.resolve_pass(&reader, 2 * READER).unwrap().resolved.parallelism().jobs(), 9);
+    assert_eq!(
+        typed.resolve_pass(&reader, CHUNK, 2 * READER).unwrap().resolved.parallelism().jobs(),
+        9
+    );
 }
 
 /// What `emit` says, in the format `pgdt` installs.
@@ -445,12 +453,12 @@ fn the_mapping_span_carries_the_holding() {
     let flagless = ParallelArgs { jobs: None, memory: None }.found(limited.clone());
     let typed = ParallelArgs { jobs: Some(9), memory: None }.found(limited);
     for discovered in [&flagless, &typed] {
-        let pass = discovered.resolve_pass(&reader, held).unwrap();
+        let pass = discovered.resolve_pass(&reader, CHUNK, held).unwrap();
         let line =
             rendered(|| pass.mapping_span().in_scope(|| tracing::info!(jobs = 7, "scan started")));
         assert!(line.contains(&format!("mapping{{held_bytes={held}}}: scan started")), "{line}");
     }
-    let pass = flagless.resolve_pass(&reader, 0).unwrap();
+    let pass = flagless.resolve_pass(&reader, CHUNK, 0).unwrap();
     let none =
         rendered(|| pass.mapping_span().in_scope(|| tracing::info!(jobs = 7, "scan started")));
     assert!(!none.contains("mapping"), "{none}");
@@ -465,12 +473,12 @@ fn the_replay_s_line_names_the_statistics_it_holds() {
     let reader = Recommends::reader(24, READER);
     let flagless = ParallelArgs { jobs: None, memory: None }.found(v2_limit());
     let held = 2 * READER;
-    let holding = flagless.resolve_pass(&reader, held).unwrap();
+    let holding = flagless.resolve_pass(&reader, CHUNK, held).unwrap();
     let line = rendered(|| holding.announce_replay());
     assert!(line.contains("resolved the arrangement"), "{line}");
     assert!(line.contains("lowered from 24"), "{line}");
     assert!(line.contains(&format!("held_bytes={held}")), "{line}");
-    let bare = flagless.resolve_pass(&reader, 0).unwrap();
+    let bare = flagless.resolve_pass(&reader, CHUNK, 0).unwrap();
     let line = rendered(|| bare.announce_replay());
     assert!(!line.contains("held_bytes"), "{line}");
     assert_eq!(line, rendered(|| bare.resolved.announce()));
@@ -485,17 +493,19 @@ fn the_replay_s_line_names_the_statistics_it_holds() {
 fn the_replay_carves_its_longest_line_and_names_it() {
     let reader = Recommends::reader(24, READER);
     let flagless = ParallelArgs { jobs: None, memory: None }.found(v2_limit());
-    let bare = flagless.resolve_replay(&reader, 0, Carve::default()).unwrap();
+    let bare = flagless.resolve_replay(&reader, CHUNK, 0, Carve::default()).unwrap();
     let room = bare.resolved.arrangement().ledger().capacity().unwrap();
     let line = room + 1;
-    let lined = flagless.resolve_replay(&reader, 0, Carve { line, ..Carve::default() }).unwrap();
+    let lined =
+        flagless.resolve_replay(&reader, CHUNK, 0, Carve { line, ..Carve::default() }).unwrap();
     assert!(lined.resolved.arrangement().ledger().capacity().unwrap() >= line);
     assert!(lined.resolved.parallelism().jobs() < bare.resolved.parallelism().jobs());
     let said = rendered(|| lined.announce_replay());
     assert!(said.contains(&format!("line_bytes={line}")), "{said}");
     assert!(!said.contains("held_bytes"), "{said}");
-    let both =
-        flagless.resolve_replay(&reader, READER, Carve { line, ..Carve::default() }).unwrap();
+    let both = flagless
+        .resolve_replay(&reader, CHUNK, READER, Carve { line, ..Carve::default() })
+        .unwrap();
     let said = rendered(|| both.announce_replay());
     assert!(said.contains(&format!("held_bytes={READER} line_bytes={line}")), "{said}");
     assert!(!said.contains("reader_bytes"), "{said}");
@@ -504,7 +514,7 @@ fn the_replay_carves_its_longest_line_and_names_it() {
     // Each reader's term of a run beside the line lowers the count again,
     // and is named as `reader_bytes=` (`docs/design/decisions.md`, "D190").
     let run = Carve { line, reader: READER, ..Carve::default() };
-    let readers = flagless.resolve_replay(&reader, 0, run).unwrap();
+    let readers = flagless.resolve_replay(&reader, CHUNK, 0, run).unwrap();
     assert!(readers.resolved.parallelism().jobs() < lined.resolved.parallelism().jobs());
     let said = rendered(|| readers.announce_replay());
     assert!(said.contains(&format!("line_bytes={line} reader_bytes={READER}")), "{said}");
@@ -804,10 +814,12 @@ fn a_run_bills_what_the_allocator_retains() {
     let allowance = limit(8 << 30, "/sys/fs/cgroup/pgdt/memory.max");
     let reader = Recommends::reader(24, READER);
     let billed = Discovered { args: &flagless, found: allowance.clone(), retained: RETAINED_BOUND }
-        .resolve(&reader, 0)
+        .resolve(&reader, CHUNK, 0)
         .unwrap();
-    let request =
-        ArrangementRequest { retained: RETAINED_BOUND, ..ArrangementRequest::of(&reader, None) };
+    let request = ArrangementRequest {
+        retained: RETAINED_BOUND,
+        ..ArrangementRequest::of(&reader, CHUNK, None)
+    };
     let library = Arrangement::resolve(&allowance, request).unwrap();
     assert_eq!(billed.parallelism(), library.parallelism());
     let ledger = |arrangement: &Arrangement| {
@@ -831,30 +843,30 @@ fn a_ceiling_reaches_a_mapping_pass_and_a_replay_takes_its_floor() {
     let flagless = ParallelArgs { jobs: None, memory: None };
     let found = flagless.found(no_limit());
 
-    let parse = found.resolve(&source, 0).unwrap();
+    let parse = found.resolve(&source, CHUNK, 0).unwrap();
     assert!(parse.arrangement().probes());
     assert_eq!(parse.parallelism().jobs(), 24);
     assert_eq!(parse.jobs_display(), "24 (recommended by the source)");
-    let pass = found.resolve_pass(&source, 0).unwrap();
+    let pass = found.resolve_pass(&source, CHUNK, 0).unwrap();
     assert!(pass.resolved.arrangement().probes());
     assert_eq!(pass.resolved.parallelism().jobs(), 24);
 
-    let replay = found.resolve_replay(&source, 0, Carve::default()).unwrap();
+    let replay = found.resolve_replay(&source, CHUNK, 0, Carve::default()).unwrap();
     assert!(!replay.resolved.arrangement().probes());
     assert_eq!(replay.resolved.parallelism().jobs(), 1);
     assert_eq!(replay.resolved.jobs_display(), "1 (recommended by the source)");
 
     // The ceiling is lowered to what the allowance affords, as a count is.
     let cramped = ParallelArgs { jobs: None, memory: Some(reserve() + (4 << 20)) };
-    let lowered = cramped.found(no_limit()).resolve(&source, 0).unwrap();
+    let lowered = cramped.found(no_limit()).resolve(&source, CHUNK, 0).unwrap();
     assert!(lowered.arrangement().probes());
     assert!(lowered.parallelism().jobs() < 24, "{:?}", lowered.parallelism());
 
     let stated = ParallelArgs { jobs: Some(4), memory: None };
     let found = stated.found(no_limit());
     for resolved in [
-        found.resolve(&source, 0).unwrap(),
-        found.resolve_replay(&source, 0, Carve::default()).unwrap().resolved,
+        found.resolve(&source, CHUNK, 0).unwrap(),
+        found.resolve_replay(&source, CHUNK, 0, Carve::default()).unwrap().resolved,
     ] {
         assert!(!resolved.arrangement().probes());
         assert_eq!(resolved.parallelism().jobs(), 4);

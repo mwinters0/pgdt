@@ -119,7 +119,8 @@ async fn an_entry_s_file_reads_its_own_bytes_and_the_archive_answers_for_it() {
     assert_eq!(entry.stored_size().await.unwrap(), 18);
     assert!(entry.directory().is_some());
     let anywhere = crate::PartitionBoundaries::Anywhere;
-    assert_eq!(*entry.partitions(0..10).boundaries(), anywhere);
+    let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
+    assert_eq!(*advice.boundaries(), anywhere);
     assert!(matches!(entry.default_workers(), Recommendation::Ceiling(_)));
     entry.hint_entry_decode(1);
     assert_eq!(archive.default_workers(), Recommendation::Workers(1));

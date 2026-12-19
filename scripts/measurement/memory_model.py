@@ -71,20 +71,16 @@ def reader_bytes(parcel: int) -> int:
     charge: `charge_bytes` adds the retention list the pool shares, which is
     `POOL_DEPTH - 1` parcels at one reader and `jobs - 1` above the depth.
 
-    **It is one number and not two, at the default chunk every leg here runs
-    at.** `ParcelCache::reader_bytes` takes its chunk term from
-    `DecodeBudget::charged_chunk_bytes`, which answers `SCAN_CHUNK_DEFAULT_SIZE_BYTES` whenever
-    no read loop has announced a length — so the charge
-    `CompressedFileSource::default_worker_memory` recommends against *before* the file is
-    open for reading and the charge `ParcelCache::affordable` then compares a
-    budget to are the same charge. *Rejected:* charging the unannounced pool's
-    `POOL_MAX_BYTES` ceiling — it runs the recommendation 7 MiB a reader high
-    and costs a reader at every allocation (`source/compressed/parcels.rs`, `charged_chunk_bytes`).
+    **It is one number and not two**: `ParcelCache::reader_bytes` takes its
+    chunk term from the chunk the question states, the one the run then reads
+    by, so the charge `CompressedFileSource::default_worker_memory` recommends
+    against and the charge `ParcelCache::affordable` compares a budget to are
+    the same charge (`docs/design/decisions.md`, "D7"). Every leg here runs at
+    the default chunk.
     A flagless run's resolved budget is **never** this number times its count:
     the shared retention list is billed at every count,
     so a budget read off a run's own report carries `pool_bytes` besides, which
-    is what `charge_bytes` states. It splits again only for a caller that states
-    a `--chunk-size` other than the default, which no leg of this figure does.
+    is what `charge_bytes` states.
 
     **Hand-computed, on `QUERY_SUBSTREAM_CAP`'s argument.** A Python
     reimplementation of the library's arithmetic is a second authority that goes

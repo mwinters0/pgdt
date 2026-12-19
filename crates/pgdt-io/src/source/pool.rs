@@ -363,10 +363,10 @@ impl BufferPool {
     /// state [`BufferPool::slot_bytes`] reads, with the absence still an
     /// absence.
     ///
-    /// A caller pricing a *reader* and a pool sizing a *slot* want different
+    /// A read choosing its *arm* and a pool sizing a *slot* want different
     /// answers to "nobody has said": the pool's own is [`POOL_MAX_BYTES`], and
-    /// a charge divided into a memory allowance wants the chunk the scan is
-    /// about to announce ([`DecodeBudget::charged_chunk_bytes`](crate::source::compressed::parcels::DecodeBudget::charged_chunk_bytes)).
+    /// the arm's is the chunk a scan settles at
+    /// ([`DecodeBudget::charged_chunk_bytes`](crate::source::compressed::parcels::DecodeBudget::charged_chunk_bytes)).
     pub(super) fn announced_bytes(&self) -> Option<usize> {
         match self.hinted.load(Ordering::Relaxed) {
             0 => None,

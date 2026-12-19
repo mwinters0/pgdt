@@ -201,7 +201,17 @@ pub trait ByteRangeSource: Send + Sync {
         None
     }
     /// How this source would like `range` split across concurrent readers,
-    /// and what one of those readers costs it resident.
+    /// each reading `chunk` bytes at a time and the run of them holding
+    /// `budget` bytes at most, and what one of those readers costs it
+    /// resident.
+    ///
+    /// **Both are the question's, never what was announced**
+    /// ([`ByteRangeSource::hint_read_size`],
+    /// [`ByteRangeSource::hint_parallelism`]): a plan asks under the terms it
+    /// will read in and leaves the source, which another run may be reading,
+    /// as it was. The answer holds for a run announcing those terms, a
+    /// compressed source's read taking its parcel path by what is announced
+    /// (`docs/design/decisions.md`, "D7").
     ///
     /// **Advisory, and the caller never learns what is underneath**: a local
     /// file answers "anywhere, a few chunks a piece, one a reader" and a compressed one
@@ -211,13 +221,14 @@ pub trait ByteRangeSource: Send + Sync {
     /// **The default declines to advise**: one partition, at no stated cost.
     /// It answers where and at what cost, never whether — the caller decides
     /// on its own whether to make a cut (`docs/design/decisions.md`, "D7").
-    fn partitions(&self, _range: Range<u64>) -> Partitioning {
+    fn partitions(&self, _range: Range<u64>, _chunk: usize, _budget: u64) -> Partitioning {
         Partitioning::single(0)
     }
 
-    /// What reading this source's container through its parcel path would cost at
-    /// **one** reader, in bytes — the number a memory budget has to clear for
-    /// that path to be taken at all, whether or not it was.
+    /// What reading this source's container through its parcel path, `chunk`
+    /// bytes at a time, would cost at **one** reader, in bytes — the number a
+    /// memory budget has to clear for that path to be taken at all, whether or
+    /// not it was.
     ///
     /// One reader's charge *plus the retention list it leaves behind*, which
     /// is the line `ParcelCache::affordable` draws: a pool serving one reader
@@ -228,7 +239,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// Whether the path was declined is read off
     /// [`ByteRangeSource::partitions`]; this is only the number the message
     /// needs. See `docs/design/decisions.md`, "D15".
-    fn parcel_decode_bytes(&self) -> Option<u64> {
+    fn parcel_decode_bytes(&self, _chunk: usize) -> Option<u64> {
         None
     }
 
@@ -254,9 +265,10 @@ pub trait ByteRangeSource: Send + Sync {
         Recommendation::Workers(1)
     }
 
-    /// What the workers of this source hold, where the caller has stated no
-    /// budget of its own — a **recommendation**, never a bound, and the budget
-    /// sibling of [`ByteRangeSource::default_workers`].
+    /// What the workers of this source hold, each reading `chunk` bytes at a
+    /// time, where the caller has stated no budget of its own — a
+    /// **recommendation**, never a bound, and the budget sibling of
+    /// [`ByteRangeSource::default_workers`].
     ///
     /// **It is per worker rather than a total**: the only count a source knows
     /// is its own, so multiplying is the caller's
@@ -273,7 +285,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// read it to say whether a larger allowance would raise a budget.
     /// It is a [`WorkerMemory`] rather than a scalar because one source's cost
     /// is not linear in the count (`docs/design/decisions.md`, "D4").
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
+    fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         None
     }
     /// **What a reader of the archive this file holds must hold to decode one

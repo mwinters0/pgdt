@@ -388,10 +388,11 @@ async fn every_method_of_the_trait_is_answered() {
     entry.hint_wait_policy(WaitPolicy::MayWait);
     entry.hint_parked(true);
     entry.hint_parked(false);
-    assert_eq!(entry.partitions(0..10).max_partitions(), Some(1));
-    assert_eq!(entry.partitions(0..10).partition_bytes(), 1 << 10);
-    assert_eq!(entry.default_worker_memory().unwrap().bytes_per_worker(), 1 << 10);
+    let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
+    assert_eq!(advice.max_partitions(), Some(1));
+    assert_eq!(advice.partition_bytes(), 1 << 10);
+    assert_eq!(entry.default_worker_memory(1 << 10).unwrap().bytes_per_worker(), 1 << 10);
     assert_eq!(entry.default_workers(), super::super::Recommendation::Workers(1));
-    assert!(entry.compression_index().is_none() && entry.parcel_decode_bytes().is_none());
+    assert!(entry.compression_index().is_none() && entry.parcel_decode_bytes(1 << 10).is_none());
     assert_eq!(file.heard.lock().unwrap().asked, forwarded);
 }

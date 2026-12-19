@@ -123,7 +123,7 @@ impl ParallelArgs {
     /// retention, as [`ParallelArgs::found`].
     #[cfg(test)]
     fn resolve(&self, source: &dyn ByteRangeSource) -> pgdt_core::Result<Resolved> {
-        self.found(Allowance::discover()).resolve(source, 0)
+        self.found(Allowance::discover()).resolve(source, pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 0)
     }
 
     /// [`ParallelArgs::resolve`] as though discovery had found `found`: no
@@ -136,7 +136,7 @@ impl ParallelArgs {
         found: Allowance,
         source: &dyn ByteRangeSource,
     ) -> pgdt_core::Result<Resolved> {
-        self.found(found).resolve(source, 0)
+        self.found(found).resolve(source, pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 0)
     }
 
     /// The half of the resolution that needs no dump: the flags as typed, and
@@ -264,12 +264,16 @@ impl Discovered<'_> {
     /// **A source whose one decode the allowance cannot leave one reader is
     /// refused here**, before a pass reads a byte (`pgdt_io::Arrangement::resolve`;
     /// `docs/design/decisions.md`, "D288").
+    ///
+    /// `chunk` is the read chunk the pass reads by, which a source prices its
+    /// readers at (`docs/design/decisions.md`, "D4", "D7").
     pub(crate) fn resolve(
         &self,
         source: &dyn ByteRangeSource,
+        chunk: usize,
         held: u64,
     ) -> pgdt_core::Result<Resolved> {
-        let request = ArrangementRequest::of(source, self.args.jobs);
+        let request = ArrangementRequest::of(source, chunk, self.args.jobs);
         self.resolve_carving(request, held, Carve::default())
     }
 
@@ -320,9 +324,11 @@ impl Discovered<'_> {
     pub(crate) fn resolve_pass(
         &self,
         source: &dyn ByteRangeSource,
+        chunk: usize,
         held: u64,
     ) -> pgdt_core::Result<QueryPass> {
-        Ok(QueryPass { resolved: self.resolve(source, held)?, held, carve: Carve::default() })
+        let resolved = self.resolve(source, chunk, held)?;
+        Ok(QueryPass { resolved, held, carve: Carve::default() })
     }
 
     /// **`query`'s replay**, carved as [`Discovered::resolve_pass`] carves a
@@ -339,10 +345,11 @@ impl Discovered<'_> {
     pub(crate) fn resolve_replay(
         &self,
         source: &dyn ByteRangeSource,
+        chunk: usize,
         held: u64,
         carve: Carve,
     ) -> pgdt_core::Result<QueryPass> {
-        let request = ArrangementRequest::planned(source, self.args.jobs);
+        let request = ArrangementRequest::planned(source, chunk, self.args.jobs);
         Ok(QueryPass { resolved: self.resolve_carving(request, held, carve)?, held, carve })
     }
 }

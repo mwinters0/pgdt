@@ -278,11 +278,11 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
         Held::Loaded(loaded) => loaded.index.statistics_heap_bytes(),
         Held::Missing | Held::Disabled | Held::Replacing(_) => 0,
     };
-    // The read chunk is announced before the pass is carved, a source
-    // pricing its readers by the chunk it will be read in (D4).
-    opened.source.hint_read_size(read.options().chunk());
+    // Each pass is carved at the chunk it will read by, a source pricing its
+    // readers by it (D4).
+    let chunk = read.options().chunk();
     let mapping = stated
-        .resolve_pass(opened.source.as_ref(), cached_statistics)
+        .resolve_pass(opened.source.as_ref(), chunk, cached_statistics)
         .map_err(|e| refusal(e, &origin))?;
     // The refusals a query can raise that want more than the
     // library's own words: those about the source gain its name, and
@@ -337,7 +337,8 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
     let span = settled.span_charge(read.options(), &query_options).map_err(&report)?;
     let held = statistics_held(&settled);
     let carve = Carve { line, reader, span };
-    let replay = stated.resolve_replay(settled.source().as_ref(), held, carve).map_err(&report)?;
+    let replay =
+        stated.resolve_replay(settled.source().as_ref(), chunk, held, carve).map_err(&report)?;
     replay.announce_replay();
     let replay = replay.resolved;
     // Partitioned, not serial: `Parallelism::Serial` — `--jobs 1` — is

@@ -18,10 +18,7 @@ use crate::parallelism::{Parallelism, WorkerMemory};
 use crate::partition::Partitioning;
 
 use super::pool::{BufferPool, POOL_MAX_BYTES, Seats, budget_bytes};
-use super::{
-    BlockingRead, ByteRangeSource, Extent, Recommendation, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-    WaitPolicy, read_within,
-};
+use super::{BlockingRead, ByteRangeSource, Extent, Recommendation, WaitPolicy, read_within};
 
 /// How many read chunks one piece of a plain file's window covers
 /// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
@@ -196,10 +193,9 @@ impl ByteRangeSource for LocalFileSource {
     /// chunk a reader.** A positioned read costs the same at every offset, so
     /// nothing about this source prefers one split point to another.
     ///
-    /// The unit both are stated in is the pool's own slot size — the length a
-    /// read loop announced, or the ceiling where none has
-    /// (`BufferPool::slot_bytes`) — so a chunk already at or past
-    /// `POOL_MAX_BYTES` is a piece on its own.
+    /// The unit both are stated in is the `chunk` asked of, so one already at
+    /// or past `POOL_MAX_BYTES` is a piece on its own. The budget moves
+    /// neither.
     ///
     /// **The charge is what a reader holds, and the cut is sized apart from
     /// it** (`docs/design/decisions.md`, "D8").
@@ -209,8 +205,7 @@ impl ByteRangeSource for LocalFileSource {
     /// at the fewest where the budget holds them ([`LocalFileSource::hint_parallelism`]), and
     /// [`Partitioning::partition_bytes`] bills that chunk
     /// (`docs/design/decisions.md`, "D4").
-    fn partitions(&self, _range: Range<u64>) -> Partitioning {
-        let chunk = self.pool.slot_bytes();
+    fn partitions(&self, _range: Range<u64>, chunk: usize, _budget: u64) -> Partitioning {
         let piece = chunk.saturating_mul(PLAIN_PARTITION_CHUNKS).min(POOL_MAX_BYTES).max(chunk);
         Partitioning::anywhere(piece as u64, chunk as u64)
     }
@@ -233,10 +228,7 @@ impl ByteRangeSource for LocalFileSource {
         Recommendation::Ceiling(cpus)
     }
 
-    /// **What a reader holds: the one chunk it reads**, the chunk a read loop
-    /// announced or, before one has, the chunk a scan settles at — the
-    /// fallback a compressed source prices its readers by, an allowance being
-    /// carved before the file's first read (`DecodeBudget::charged_chunk_bytes`).
+    /// **What a reader holds: the one chunk it reads.**
     /// So an allowance carves a plain budget as it carves a compressed one,
     /// and a parked reader is credited the chunk its seat gives back
     /// (`docs/design/decisions.md`, "D4", "D83", "D162"); a replay's batch is
@@ -245,8 +237,8 @@ impl ByteRangeSource for LocalFileSource {
     /// **Of an archive whose entries are compressed, what a reader of one
     /// holds**: its decode, which no floor shrinks ("D288"), and the last
     /// chunk it kept beside the one it reads ([`EntrySource`](crate::EntrySource)).
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        let chunk = self.pool.announced_bytes().unwrap_or(SCAN_CHUNK_DEFAULT_SIZE_BYTES) as u64;
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        let chunk = chunk as u64;
         Some(match self.entry_decode.load(Ordering::Relaxed) {
             0 => WorkerMemory::per_worker(chunk),
             decoder => WorkerMemory::per_worker(2 * chunk + decoder).decoding(decoder),

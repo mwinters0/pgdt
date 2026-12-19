@@ -324,7 +324,8 @@ fn scan_started_names_the_default_memory_budget_when_none_was_stated() {
         .find(|l| l.contains("started"))
         .unwrap_or_else(|| panic!("no main \"scan started\" line: {stderr}"));
     let source = pgdt_io::LocalFileSource::open(plain_dump()).unwrap();
-    let request = pgdt_io::ArrangementRequest::of(&source, None);
+    let request =
+        pgdt_io::ArrangementRequest::of(&source, pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES, None);
     let found = pgdt_io::Allowance::discover();
     let parallelism = pgdt_io::Arrangement::resolve(&found, request).unwrap().parallelism();
     assert!(started.contains(&format!("jobs={}", parallelism.jobs())), "{started}");

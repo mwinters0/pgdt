@@ -163,17 +163,17 @@ impl ByteRangeSource for Recorded {
     fn compression_index(&self) -> Option<CompressionIndex> {
         self.file.compression_index()
     }
-    fn partitions(&self, range: std::ops::Range<u64>) -> Partitioning {
-        self.file.partitions(range)
+    fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.file.partitions(range, chunk, budget)
     }
-    fn parcel_decode_bytes(&self) -> Option<u64> {
-        self.file.parcel_decode_bytes()
+    fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
+        self.file.parcel_decode_bytes(chunk)
     }
     fn default_workers(&self) -> Recommendation {
         self.file.default_workers()
     }
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        self.file.default_worker_memory()
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        self.file.default_worker_memory(chunk)
     }
     fn hint_read_size(&self, len: usize) {
         self.file.hint_read_size(len);

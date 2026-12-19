@@ -34,7 +34,7 @@ async fn rows(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) -> Vec<Vec<u8>
 async fn announced(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) -> u64 {
     file.hint_entry_decode(0);
     announce_entry_decode(file, index).await;
-    file.default_worker_memory().unwrap().decoder()
+    file.default_worker_memory(1 << 10).unwrap().decoder()
 }
 
 /// **The header's method decodes nothing**: an archive stating another reads

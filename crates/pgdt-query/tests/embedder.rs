@@ -65,11 +65,12 @@ fn copied(dir: &Path) -> PathBuf {
 async fn map(path: &Path, jobs: usize) -> Dump {
     let origin = Origin::local(path);
     let opened = CacheMode::resolve(&origin, None).open(&origin).await.unwrap();
-    let request = ArrangementRequest::of(opened.source.as_ref(), Some(jobs));
+    let read = ReadOptions::default();
+    let request = ArrangementRequest::of(opened.source.as_ref(), read.chunk(), Some(jobs));
     let arrangement = Arrangement::resolve(&Allowance::Stated(ALLOWANCE), request).unwrap();
     let run = map_file(
         opened,
-        ReadOptions::default(),
+        read,
         &arrangement,
         PostgresInvalidValues::default(),
         &StatisticsRequest::DATA,
@@ -224,7 +225,7 @@ async fn a_projection_and_a_filter_stream_four_ways() {
     let line_charge = table.line_charge(read, &blue_past_900()).unwrap();
     let reader_charge = table.reader_charge(read, &blue_past_900()).unwrap();
     let arranged = |jobs| {
-        let request = ArrangementRequest::of(dump.source().as_ref(), Some(jobs));
+        let request = ArrangementRequest::of(dump.source().as_ref(), read.chunk(), Some(jobs));
         let request = ArrangementRequest { line_charge, reader_charge, ..request };
         Arrangement::resolve(&Allowance::Stated(ALLOWANCE), request).unwrap()
     };

@@ -166,8 +166,8 @@ impl ByteRangeSource for DirectorySource {
         self.contents.default_workers()
     }
 
-    fn default_worker_memory(&self) -> Option<WorkerMemory> {
-        self.contents.default_worker_memory()
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        self.contents.default_worker_memory(chunk)
     }
 
     fn hint_entry_decode(&self, decoder: u64) {

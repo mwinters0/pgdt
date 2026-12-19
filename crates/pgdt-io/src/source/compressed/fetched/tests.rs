@@ -371,8 +371,9 @@ async fn the_compressed_window_is_inside_the_charge() {
     assert!(widest > 0);
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
-    let fetched_charge = source.parcel_decode_bytes().unwrap();
-    let local_charge = local.parcel_decode_bytes().unwrap();
+    let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+    let fetched_charge = source.parcel_decode_bytes(chunk).unwrap();
+    let local_charge = local.parcel_decode_bytes(chunk).unwrap();
     // The local source's decoder charge carries an input chunk this one
     // never builds, so the two differ by the window less that chunk rather
     // than by the window alone.

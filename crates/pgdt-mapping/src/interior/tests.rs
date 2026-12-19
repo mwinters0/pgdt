@@ -428,7 +428,7 @@ async fn region_recorded<S: ByteRangeSource + 'static>(
 /// A dump fixture is kilobytes and the source's own piece is several read
 /// chunks (`pgdt_io`'s `PLAIN_PARTITION_CHUNKS`), so at the shipped chunk
 /// size every block here sits inside one window's first piece and the
-/// scheduler gains nothing. Announcing 8 bytes as the read size makes the
+/// scheduler gains nothing. Reading 8 bytes at a time makes the
 /// source advise 64-byte pieces, each reader billed its 8-byte chunk, which
 /// is what exercises the window loop, the tail read and a line carried
 /// across a worker's reads at all. **It is bounded above by the smallest
@@ -585,8 +585,13 @@ impl pgdt_io::ByteRangeSource for ShortPool {
     fn hint_read_size(&self, len: usize) {
         self.inner.hint_read_size(len);
     }
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        self.inner.partitions(range)
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
     }
     fn hint_parallelism(&self, parallelism: Parallelism) {
         let memory = parallelism.memory_bytes().unwrap_or(pgdt_io::DEFAULT_MEMORY_BUDGET);
@@ -753,8 +758,13 @@ impl pgdt_io::ByteRangeSource for Recording {
     fn hint_read_size(&self, len: usize) {
         self.inner.hint_read_size(len);
     }
-    fn partitions(&self, range: std::ops::Range<u64>) -> pgdt_io::Partitioning {
-        let advice = self.inner.partitions(range);
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        let advice = self.inner.partitions(range, chunk, budget);
         match self.parcel {
             Some(parcel) => advice.reading(PartitionRead::Whole { parcel }),
             None => advice,
@@ -865,7 +875,8 @@ async fn no_read_a_worker_makes_exceeds_the_stated_parcel() {
             }
             // The piece is wider than the stated parcel, so an unbounded
             // `Whole` would read past `PARCEL`: the assertion is not vacuous.
-            let advice = source.partitions(block.data_offset..size);
+            let advice =
+                source.partitions(block.data_offset..size, 8, pgdt_io::DEFAULT_MEMORY_BUDGET);
             let piece = advice.window_end(block.data_offset, 1, u64::MAX) - block.data_offset;
             if piece > PARCEL {
                 wide_pieces += 1;
@@ -918,7 +929,6 @@ async fn a_region_too_small_to_cut_is_left_to_the_serial_scanner() {
         parallelism: Parallelism::workers(8, pgdt_io::DEFAULT_MEMORY_BUDGET),
         ..ScanOptions::default()
     };
-    source.hint_read_size(shipped.read.chunk_size_bytes);
     let got = region(
         &source,
         &shipped,
@@ -968,10 +978,9 @@ async fn a_budget_affording_fewer_readers_than_asked_for_answers_a_shortfall() {
     let size = file.len() as u64;
     let block = &reference(&file)[0];
     let source = Arc::new(LocalFileSource::open(&path).unwrap());
-    source.hint_read_size(8);
-    // `scheduled` announces an 8-byte chunk, so a reader is billed 8 bytes,
+    // `scheduled` reads 8 bytes at a time, so a reader is billed 8 bytes,
     // and a 16-byte budget buys two readers where four were asked for.
-    let advice = source.partitions(block.data_offset..size);
+    let advice = source.partitions(block.data_offset..size, 8, pgdt_io::DEFAULT_MEMORY_BUDGET);
     assert_eq!(advice.partition_bytes(), 8, "the fixture's own reader charge moved");
 
     let options = ScanOptions { parallelism: Parallelism::workers(4, 16), ..scheduled(&source, 4) };
@@ -1074,7 +1083,6 @@ async fn an_arrangement_that_delivers_what_was_asked_answers_no_shortfall() {
         parallelism: Parallelism::workers(8, pgdt_io::DEFAULT_MEMORY_BUDGET),
         ..ScanOptions::default()
     };
-    source.hint_read_size(shipped.read.chunk_size_bytes);
     let got = region(
         &source,
         &shipped,
