@@ -42,7 +42,8 @@ Both gates hold, and the figure is folded in:
   median wall is 3% past the last sitting's, which is no test of one. **The 2% cell at four readers did not fall**, as
   capping the decoders was to make it
   ([`roadmap-P55.4.1-decoders-counted-notes.md`](roadmap-P55.4.1-decoders-counted-notes.md), "What the figure says of
-  it"); 55.7's share rests on what is made of that ([`STATUS.md`](STATUS.md), "Decisions worth another look").
+  it"); what 55.7 is held to given that is the spec's
+  ([`../design/roadmap-P55-blocks-in-units.md`](../design/roadmap-P55-blocks-in-units.md), "What must pass").
 
 ## What is unread
 

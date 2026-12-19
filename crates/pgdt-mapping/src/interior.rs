@@ -436,6 +436,18 @@ fn shortfall(
 /// where the pass's count is fixed, the probe measuring and never steering,
 /// and the width its climb keeps where the count is a ceiling
 /// ([`width`]; `docs/design/decisions.md`, "D201").
+///
+/// Deficiency register: `deficiency: KD252` — a window's last piece reads on
+/// past its limit to end its line, into the next window's first pallet, which
+/// on a parcel-path source it decodes a parcel of with every sibling finished
+/// and the next window not yet cut. So a window lasts about two decodes and a
+/// scan where each reader does one of each, and the fewer parcels a piece
+/// holds the larger that share. An `INSERT` run's windows (`run`) are cut and
+/// drained alike. **(b) owned by P50**, whose indexed entries are split the
+/// same way. Candidates, none tried: the last piece leaving its unfinished
+/// line to the next window's first, a piece of several pallets
+/// (`docs/design/decisions.md`, "D8"), the next window's pieces begun before
+/// this one drains ("D52").
 async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,

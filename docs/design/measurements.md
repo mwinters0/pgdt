@@ -4232,7 +4232,8 @@ merge holds that path flat
   reading 0.96× its one-worker one, where a fused worker's tail read no longer
   decodes its successor's block a second time but waits on the decode in
   flight (`crates/pgdt-io/src/source/compressed/parcels.rs`,
-  `ParcelCache::claim`). What holds the column is not attributed. A replay
+  `ParcelCache::claim`). The wait at each window's end (`KD252`) would hold the
+  column to this shape, and is read by hand over zstd alone, never over `.xz`. A replay
   sub-stream's last chunk reads past its limit into its successor's bytes too
   (`crates/pgdt-query/src/stream/replay.rs`, `replay`). Nothing explains why
   the provider column gains so little past sixteen.
@@ -5384,18 +5385,33 @@ runs a cell (`runs/p55.4.3-readings-20261219-1205/slots/`;
 | 24, the default | 1,196–1,205 | 1,184–1,197 | 109 | 109–113 |
 | 24, 2% | 1,235 | 1,235 | 137 | 118–123 |
 
-- **At four readers about 46 MiB of the 76 the two shares' medians differ by there is
-  the Rust heap's peak**, about two parcels, the default's readers not having the
-  pool's seven all live at once, and **18 MiB is glibc's arenas**, where libzstd
-  allocates. That figure sums each arena's own most, so it bounds no count of
-  decoders alive at once. The 12 MiB left is unattributed, and so is why the arenas
-  stand where they did with fewer decoders alive: what would name it is each
-  arena's blocks at the peak.
 - **At twenty-four readers the arenas fell by 14 to 19 MB**, about the four decoders
   past the readers that the build at `6d62e0dc` kept.
-- **The default's four readers wait where 2%'s do not**: their parse takes about a
-  third more wall on either allocator, which fits their holding fewer parcels at once.
-  Nothing here names what they wait on.
+
+**Two parcels are most of the rest, one billed and one not.** Read by hand at
+`f95f5611` at more counts, no figure, three runs a cell, the walls off a release
+build and the Rust heap's peaks off the introspection build
+(`runs/dwal-55.7-share-20261219/`, its predictions in `README.txt`), medians:
+
+| Readers | Wall, default | Wall, 2% | Heap's peak, default | Heap's peak, 2% | 2%, a piece's first read cut to a chunk |
+|---|---|---|---|---|---|
+| 1 | 9.94 s | 9.88 s | 106 MB | 106 MB | — |
+| 2 | 8.93 s | 5.97 s | 105 MB | 157 MB | 132 MB |
+| 4 | 5.12 s | 3.74 s | 164 MB | 215 MB | 206 MB |
+| 8 | 2.82 s | 2.10 s | 374 MB | 419 MB | 395 MB |
+
+- **The default's readers wait at each window's end** (`KD252`), a window being one
+  parcel a reader there and four or five within 2%: two readers at the default take
+  nearly one's time. So the pool is a parcel short of its bill there, and a share that
+  binds fills it.
+- **A piece's first read is as long as a parcel and a window's first piece starts inside
+  one**, so over a pallet of several parcels it crosses into the next and is put together
+  in a buffer as long as a parcel, billed as a chunk: one a window, counted. Cut to a
+  chunk, the 2% peak falls by a parcel at two and eight readers, and at four by 10 MB in
+  two runs of three and by about a parcel in the third, which is unattributed.
+- **What is left is unattributed**, glibc's arenas, where libzstd allocates, about 18 MiB
+  of it at four readers. That reading sums each arena's own most, so it bounds no count of
+  decoders alive at once; what would name it is each arena's blocks at the peak.
 
 **The lz4 parcel path's readers hold within their charge.** Each reader added
 between four and twenty-four held 54.5 MiB against the 58.1 MiB it was

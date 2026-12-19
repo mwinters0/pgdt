@@ -13,8 +13,9 @@ use crate::parallelism::WorkerMemory;
 ///
 /// A worker reads one chunk past its piece's end, into the pallet its successor
 /// owns, and a parcel-path source decodes that pallet once for both
-/// ([`ParcelCache::claim`](crate::source::compressed::parcels::ParcelCache::claim)), so a wider cut amortises nothing. It does not
-/// widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
+/// ([`ParcelCache::claim`](crate::source::compressed::parcels::ParcelCache::claim)), so a wider cut saves no decode of it.
+/// What it would spread is the wait of a window's other readers while its last
+/// piece decodes there alone (`KD252`). It does not widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
 /// the piece — and it costs granularity, a window being `want × k` pallets wide.
 const BOUNDARIED_PARTITION_PALLETS: usize = 1;
 

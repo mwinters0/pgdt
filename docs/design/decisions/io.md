@@ -264,10 +264,10 @@ announcing its terms before it asks, which resizes that run's pools and moves th
 `BOUNDARIED_PARTITION_PALLETS = 1`, and every source's cut (`window_end`) is sized apart from its charge
 (`partition_bytes`), so a change to one cannot move the other: a plain file's piece is `PLAIN_PARTITION_CHUNKS` chunks,
 capping a tail read's re-read, and its reader is billed the one chunk it holds (`Partitioning::anywhere`). A wider cut
-amortised only a tail read's second decode of its successor's pallet, which a miss on a pallet in flight no longer costs
-(`ParcelCache::claim`), and it costs granularity. Rejected: a wider cut; deriving the width from the charge; a plain
-piece billed whole, which stopped its readers at the default budget over a bill nothing held. Evidence:
-`partition/tests.rs`, `parallel-scan-throughput`.
+saves no decode of a tail read's parcel, a miss on one in flight costing none (`ParcelCache::claim`), and costs
+granularity. Rejected: a wider cut; deriving the width from the charge; a plain piece billed whole, which stopped its
+readers at the default budget over a bill nothing held. Reopens: the wait at a window's end (`KD252`), which a wider cut
+spreads over more parcels and this refusal did not weigh. Evidence: `partition/tests.rs`, `parallel-scan-throughput`.
 
 ### D10 mmap, `fadvise` and double-buffered readahead are refused
 Positioned reads on `spawn_blocking`, one chunk at a time, into pooled buffers. Refused: mmap, `fadvise` and

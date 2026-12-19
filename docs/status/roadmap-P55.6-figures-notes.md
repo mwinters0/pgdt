@@ -58,7 +58,7 @@ in both.
 - **So code layout is the likely cause, and it is not shown**: the test is a sitting with every function aligned
   ([`../design/measurements.md`](../design/measurements.md), "The apparatus"), not taken, the rule asking it of a cell
   separating twice. The re-take is no second opinion on this: both sittings time one pair of files, so a layout they
-  share repeats. 55.6.1 takes it, after 55.4.1.
+  share repeats. 55.6.1 takes it, after 55.4.4.
 
 ## What is unread
 
@@ -66,9 +66,6 @@ in both.
   published sitting still owes them (`M406`).
 - **Nothing reads a binding share over gzip or lz4**, whose windows fall under every share a figure states, nor over the
   fetched arm, every sitting here being local.
-- **A default share's readers wait where a narrower share's do not**: `zstd-resident`'s four-reader legs take about a
-  quarter less wall within 2% than at the default, on either allocator. No figure times that arrangement and nothing here
-  names why.
 
 ## Negative results
 
