@@ -157,6 +157,7 @@ Read 2026-12-17, each to be read against the code again.
 | 55.5 | The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged |
 | 55.5.1 | The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk |
 | 55.6 | The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent |
+| 55.6.1 | The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.1: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still, a regression to repair before the phase wraps |
 | 55.7 | The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual |
 | 55.8 | koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's |
 
@@ -166,7 +167,8 @@ its own oracle; 55.4 reworks the tested path every compressed read takes, and th
 shape on the other arm, once the first is held, and 55.5.1 its piecewise arm, which 55.5 left fetching a pallet
 (`../status/history/2026-12-18.md`, "55.5's piecewise window reviewed"). 55.4.1 is what 55.4 left of "A reader keeps one
 decoder at most", which 55.6's readings found, and lands before 55.7, whose share rests on what a run holds not rising
-(`../status/history/2026-12-19.md`, "55.6's decoders reviewed"). 55.6 reads what 55.7 decides, and 55.7 waits on the
+(`../status/history/2026-12-19.md`, "55.6's decoders reviewed"). 55.6.1 follows it, so that one sitting covers both
+(`../status/history/2026-12-19.md`, "The `INSERT` parse reviewed"). 55.6 reads what 55.7 decides, and 55.7 waits on the
 maintainer, so a run with nobody in the room stops before it. The format's version moves at 55.1, 55.1.1 and 55.2, and
 at 55.7 if a default moved is a change of what a cache holds. A slice changing what a person meets corrects the manual
 in the same change. If 55.1 swells, its seam is by codec.

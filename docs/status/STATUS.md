@@ -100,6 +100,7 @@ A checkpoint's spacing set apart from the parcel a reader holds decoded
 - [x] **55.5** The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged ([notes](roadmap-P55.5-fetched-parcels-notes.md))
 - [x] **55.5.1** The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk (`KD251`) ([notes](roadmap-P55.5.1-piecewise-parcels-notes.md))
 - [x] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent ([notes](roadmap-P55.6-figures-notes.md))
+- [ ] **55.6.1** The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.1: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still, a regression to repair before the phase wraps
 - [ ] **55.7** The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual
 - [ ] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's
 
@@ -132,14 +133,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **55.6 is ticked over an `INSERT` parse that reads slower than before the phase.** Warm, over a plain file, its
-  median paired change is +2.05% in the first two-build sitting and +3.08% in the re-take, across every worker count,
-  and five of its cells separate slower in the re-take alone. *The call*: ticked, and nothing remedied. *Why*: the rule's
-  verdict is a cell separating in both sittings, and none does; both builds run that parse in the same number of
-  instructions, so the phase added no work to it and code layout is the likely cause. *What reconsidering changes*: that
-  cause is inferred. `measure.py --alone --baseline 807b824b --aligned --figure parallel-scan-throughput`, over two hours
-  with nothing else running, would show it or refute it, and a refutation makes this a regression to repair before P55
-  wraps. Taken after 55.4.1 it prices that slice too. Not taking it accepts the 2–3% on this parse unexplained
-  ([notes](roadmap-P55.6-figures-notes.md), "The `INSERT` parse is slower in both sittings, and the verdict does not
-  see it").

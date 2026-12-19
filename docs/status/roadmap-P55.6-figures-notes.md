@@ -59,7 +59,7 @@ in both.
 - **So code layout is the likely cause, and it is not shown**: the test is a sitting with every function aligned
   ([`../design/measurements.md`](../design/measurements.md), "The apparatus"), not taken, the rule asking it of a cell
   separating twice. The re-take is no second opinion on this: both sittings time one pair of files, so a layout they
-  share repeats. Whether to take it is under STATUS's "Decisions worth another look".
+  share repeats. 55.6.1 takes it, after 55.4.1.
 
 ## What is unread
 
