@@ -8,7 +8,8 @@ use pgdt_core::ArchiveRefusal;
 
 use super::walk::{FRAMED_READ, entry_end, large_objects_end};
 use super::*;
-use crate::test_support::source_of;
+use crate::Parallelism;
+use crate::test_support::{read_under, source_of};
 
 mod compressed;
 
@@ -384,7 +385,7 @@ async fn every_method_of_the_trait_is_answered() {
     assert_eq!(asked, forwarded);
     // The rest are the entry's own, the file hearing none of them.
     entry.hint_read_size(1 << 10);
-    entry.hint_parallelism(Parallelism::workers(3, 1 << 20));
+    read_under(&entry, Parallelism::workers(3, 1 << 20));
     entry.hint_wait_policy(WaitPolicy::MayWait);
     entry.hint_parked(true);
     entry.hint_parked(false);

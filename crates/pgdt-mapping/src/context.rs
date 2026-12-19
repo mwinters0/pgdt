@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use pgdt_core::Result;
-use pgdt_dump::ScanOptions;
+use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheWriter, SourceWatch};
 use pgdt_dump::internal::{announce_read_loop, block_source};
-use pgdt_io::{ByteRangeSource, Extent, Ledger};
+use pgdt_io::{ByteRangeSource, Extent, Ledger, ReadingRun, RegisteredRun};
 use pgdt_model::{Archive, BlockStart, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
@@ -16,11 +16,13 @@ use crate::interior::width::Width;
 use crate::statistics::account::StatisticsAccount;
 use crate::statistics::request::StatisticsRequest;
 
-/// What every reader of a pass reads under: the source, the read options
-/// and parallelism, the run's ledger, which each reader draws a line held
-/// past its chunk from (`docs/design/decisions.md`, "D157"), the caller's ask
-/// that it stop (`docs/design/decisions.md`, "D26"), where what they read
-/// ends, where the source has said so, and the pass's window width.
+/// What every reader of a pass reads under: the source, the read options, the
+/// pass as a run, of the parallelism it was carved
+/// (`docs/design/decisions.md`, "D324"), the run's ledger, which each reader
+/// draws a line held past its chunk from (`docs/design/decisions.md`, "D157"),
+/// the caller's ask that it stop (`docs/design/decisions.md`, "D26"), where
+/// what they read ends, where the source has said so, and the pass's window
+/// width.
 ///
 /// **The half of a [`PassContext`] a read needs**, apart because a block read
 /// again outside a pass ([`backfill_one`](crate::internal::backfill_one)) reads
@@ -34,9 +36,11 @@ pub struct ReadContext<'a> {
     /// none and until a map is read over (`PassContext::within`): where each entry holding a block lies
     /// ([`block_source`]).
     pub archive: Option<&'a Archive>,
-    /// The chunk every read loop reads with, and the concurrency the leader
-    /// may use.
-    pub scan: ScanOptions,
+    /// The chunk every read loop reads with.
+    pub options: ReadOptions,
+    /// The pass, which every read loop registers with the source it reads,
+    /// and the concurrency the leader may use.
+    pub run: ReadingRun,
     /// The run's ledger.
     pub ledger: &'a Ledger,
     /// The caller's ask that the pass stop, polled once per chunk, leader
@@ -65,24 +69,25 @@ impl<'a> ReadContext<'a> {
 
     /// **This context reading a block through `own`, the block's source**
     /// ([`Self::block_source`]): as it stands
-    /// where that is the source it reads, which its pass announced its reads
-    /// to and found the end of, and otherwise `own` announced to as that one
-    /// was, its floor and the caller's cancel with it, and read to the end it
-    /// states.
+    /// where that is the source it reads, which its pass is registered with
+    /// and found the end of, and otherwise `own` told what that one was, its
+    /// floor and the caller's cancel with it, and read to the end it states,
+    /// the pass registered with it until the second answer is dropped.
     pub(crate) async fn over<'b>(
         &self,
         own: &'b Arc<dyn ByteRangeSource>,
-    ) -> Result<ReadContext<'b>>
+    ) -> Result<(ReadContext<'b>, Option<RegisteredRun<'b>>)>
     where
         'a: 'b,
     {
         if Arc::ptr_eq(own, self.source) {
-            return Ok(*self);
+            return Ok((*self, None));
         }
-        announce_read_loop(own.as_ref(), self.scan.read, self.scan.parallelism);
+        let registered = announce_read_loop(own.as_ref(), self.options, &self.run);
         own.hint_floor(self.ledger.run_floor());
         own.hint_cancellation(self.cancel.clone());
-        Ok(ReadContext { source: own, extent: own.extent().await?, ..*self })
+        let extent = own.extent().await?;
+        Ok((ReadContext { source: own, extent, ..*self }, Some(registered)))
     }
 }
 

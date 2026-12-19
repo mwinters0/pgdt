@@ -2,7 +2,6 @@ use std::sync::Mutex;
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use pgdt_dump::ReadOptions;
 use pgdt_io::{Parallelism, RunFloor};
 
 use super::*;
@@ -11,7 +10,7 @@ use super::*;
 #[derive(Debug, PartialEq)]
 enum Told {
     Chunk(usize),
-    Parallelism(Parallelism),
+    Run(ReadingRun, bool),
     Floor(bool),
     Cancellation,
 }
@@ -45,8 +44,8 @@ impl ByteRangeSource for Announced {
     fn hint_read_size(&self, len: usize) {
         self.tell(Told::Chunk(len));
     }
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.tell(Told::Parallelism(parallelism));
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.tell(Told::Run(run, reading));
     }
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.tell(Told::Floor(floor.is_some()));
@@ -58,38 +57,41 @@ impl ByteRangeSource for Announced {
 
 /// **A block's own source is read as the file's is** (`docs/design/decisions.md`,
 /// "D299"): one that is another than the pass's is told what its reads will be
-/// and read to its own end, and the pass's own is the context as it stands,
-/// told nothing twice.
+/// and read to its own end, the pass registered with it while it is read, and
+/// the pass's own is the context as it stands, told nothing twice.
 #[tokio::test]
 async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
     let (file, entry) = (Announced::new(1000), Announced::new(70));
     let (shared, own): (Arc<dyn ByteRangeSource>, Arc<dyn ByteRangeSource>) =
         (file.clone(), entry.clone());
-    let parallelism = Parallelism::workers(3, 1 << 20);
-    let scan = ScanOptions { read: ReadOptions::default().with_chunk_size(16), parallelism };
+    let run = ReadingRun::new(Parallelism::workers(3, 1 << 20));
     let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
     let width = crate::interior::width::Width::fixed();
     let ctx = ReadContext {
         source: &shared,
         archive: None,
-        scan,
+        options: ReadOptions::default().with_chunk_size(16),
+        run,
         ledger: &ledger,
         cancel: &cancel,
         extent: Extent::Exact(1000),
         width: &width,
     };
 
-    let same = ctx.over(&shared).await.unwrap();
+    let (same, registered) = ctx.over(&shared).await.unwrap();
+    assert!(registered.is_none(), "registered by the pass");
     assert!(Arc::ptr_eq(same.source, &shared));
     assert_eq!(same.extent, Extent::Exact(1000));
     assert_eq!(*file.told.lock().unwrap(), []);
 
-    let over = ctx.over(&own).await.unwrap();
+    let (over, registered) = ctx.over(&own).await.unwrap();
     assert!(Arc::ptr_eq(over.source, &own));
     assert_eq!(over.extent, Extent::Exact(70));
     let floor = Told::Floor(ledger.run_floor().is_some());
     assert_eq!(
         *entry.told.lock().unwrap(),
-        [Told::Chunk(16), Told::Parallelism(parallelism), floor, Told::Cancellation]
+        [Told::Chunk(16), Told::Run(run, true), floor, Told::Cancellation]
     );
+    drop(registered);
+    assert_eq!(entry.told.lock().unwrap().last(), Some(&Told::Run(run, false)));
 }

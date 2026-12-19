@@ -170,8 +170,8 @@ impl Frontier {
 
     /// Let `tasks` run ahead at once, each reading what `lift` reads, of
     /// `stored_size` bytes, on `runtime`: the count, and a fetched download's
-    /// room with it, set at each read, so they follow the parallelism
-    /// announced last; what the tasks read and the runtime they run on, at
+    /// room with it, set at each read, so they follow the runs
+    /// registered then; what the tasks read and the runtime they run on, at
     /// the first lift with any. None is the serial pass.
     pub(super) fn lift(&mut self, lift: &Lift) {
         #[cfg(any(feature = "http", test))]

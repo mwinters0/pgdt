@@ -24,7 +24,7 @@ use pgdt_dump::cache::{
     CacheMode, CacheStatus, LoadedCache, OriginMatch, SourceWatch, StrictIdentity, WeakIdentity,
 };
 use pgdt_dump::{ReadOptions, ScanOptions, cache, preamble_only};
-use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism, Partitioning};
+use pgdt_io::{ByteRangeSource, LocalFileSource, Partitioning, ReadingRun};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::DiagnosticKind;
@@ -148,8 +148,8 @@ impl ByteRangeSource for Shifting {
         self.inner.partitions(range, chunk, budget)
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
 
     fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {

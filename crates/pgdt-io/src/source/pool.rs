@@ -1,12 +1,10 @@
 //! The buffer pool every source but the remote one reads into — a source's
-//! chunk pool, and the parcel pool a parcel-path source decodes into — and
-//! the byte budget a caller's parallelism hands it.
+//! chunk pool, and the parcel pool a parcel-path source decodes into.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::memory::DEFAULT_MEMORY_BUDGET;
-use crate::parallelism::Parallelism;
 
 use super::WaitPolicy;
 
@@ -20,13 +18,13 @@ use super::WaitPolicy;
 /// does not cover (`KD54`).
 ///
 /// **It is a compressed source's chunk pool's ceiling on the slot count, and
-/// a plain one's floor under the readers it seats (`Seats::depth`); the
+/// a plain one's floor under the readers it seats (`Seats::depth`, `runs`); the
 /// stated budget lowers it**
 /// where a slot is large; the two together are what make a slot able to hold a decoded xz block rather
 /// than only a read chunk.
 ///
 /// **It is also the floor under a stated worker count**, not a second number
-/// beside it ([`Seats::depth`]): a parcel pool of one makes eviction drain
+/// beside it (`Seats::depth`): a parcel pool of one makes eviction drain
 /// before every decode and stops pooling exactly when a caller is holding a
 /// block, and a plain chunk pool of fewer than the replay retains drops what
 /// it would reuse. Neither depth is measured against what block retention
@@ -43,77 +41,6 @@ use super::WaitPolicy;
 // phase taking up query-path memory, the fix being a depth that follows what
 // a batch retains, which the budget then has to bill (`KD24`).
 pub(crate) const POOL_DEPTH: usize = 4;
-
-/// The readers a pool seats: those its source was announced
-/// ([`ByteRangeSource::hint_parallelism`](crate::ByteRangeSource::hint_parallelism)),
-/// less those parked now ([`ByteRangeSource::hint_parked`](crate::ByteRangeSource::hint_parked)).
-///
-/// **A pool whose readers each hold one buffer while they read is that many
-/// deep**, [`POOL_DEPTH`] its floor ([`Seats::depth`]): a compressed source's
-/// parcel pool, one retained pallet a reader, and a plain source's chunk pool,
-/// one chunk a reader scanning it, where a pool held at [`POOL_DEPTH`] would
-/// keep the readers past it waiting on a slot the budget paid for
-/// (`docs/design/decisions.md`, "D4", "D162").
-///
-/// The two counts are stored apart and read without a lock, as
-/// [`BufferPool::set_limits`]'s two numbers are: a park racing an
-/// announcement can seat one reader stale, which costs a wait or a kept
-/// buffer and never a hang, the floor being at least one slot and every
-/// charged buffer coming back.
-#[derive(Debug)]
-pub(super) struct Seats {
-    /// The readers announced — one until a count is.
-    jobs: AtomicUsize,
-    /// How many of them are parked now.
-    parked: AtomicUsize,
-}
-
-impl Default for Seats {
-    fn default() -> Self {
-        Self { jobs: AtomicUsize::new(1), parked: AtomicUsize::new(0) }
-    }
-}
-
-impl Seats {
-    /// The readers a caller's [`Parallelism`] announces. **A mapping pass
-    /// announces the count it was asked** (`interior::granting_wait`), so
-    /// where its budget delivers fewer workers the pool seats more than read:
-    /// slack a reader never charges, never a wait.
-    pub(super) fn announce(&self, parallelism: Parallelism) {
-        self.jobs.store(parallelism.jobs(), Ordering::Relaxed);
-    }
-
-    /// One reader parks (`true`) or a parked one resumes (`false`); a resume
-    /// past every park counts nothing.
-    pub(super) fn park(&self, parked: bool) {
-        match parked {
-            true => self.parked.fetch_add(1, Ordering::Relaxed),
-            false => self
-                .parked
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)))
-                .unwrap_or(0),
-        };
-    }
-
-    /// How many are parked now.
-    #[cfg(test)]
-    pub(super) fn parked(&self) -> usize {
-        self.parked.load(Ordering::Relaxed)
-    }
-
-    /// The depth a pool seating them takes: [`POOL_DEPTH`] or the readers
-    /// still reading, whichever is more.
-    pub(super) fn depth(&self) -> usize {
-        POOL_DEPTH.max(self.reading())
-    }
-
-    /// The readers still reading: those announced less those parked, and
-    /// one at least.
-    pub(super) fn reading(&self) -> usize {
-        let jobs = self.jobs.load(Ordering::Relaxed);
-        jobs.saturating_sub(self.parked.load(Ordering::Relaxed)).max(1)
-    }
-}
 
 /// The largest buffer worth keeping, in bytes, for a length nobody has
 /// announced as a read size.
@@ -168,8 +95,9 @@ pub(crate) struct BufferPool {
     /// waiter meets it at the next return or ceiling.
     returned: Condvar,
     /// What this pool may hold in free buffers at once, in bytes: for a chunk
-    /// pool [`DEFAULT_MEMORY_BUDGET`] until a caller states one through
-    /// [`ByteRangeSource::hint_parallelism`](crate::ByteRangeSource::hint_parallelism), for a parcel pool what its
+    /// pool what the runs reading its source may hold together, or
+    /// [`DEFAULT_MEMORY_BUDGET`] while none is registered
+    /// ([`ByteRangeSource::hint_run`](crate::ByteRangeSource::hint_run)), for a parcel pool what its
     /// source's chunk pool leaves of that (`DecodeBudget::apportion`).
     ///
     /// **The pool is bounded in bytes because a parcel pool cannot be bounded
@@ -186,11 +114,11 @@ pub(crate) struct BufferPool {
     /// `Relaxed` for the same reason [`BufferPool::hinted`] is.
     budget: AtomicUsize,
     /// The ceiling on the free list in slots, whatever the budget affords:
-    /// [`POOL_DEPTH`], which a compressed source's chunk pool keeps whatever
-    /// count is announced, and which a pool seating its readers raises to one
-    /// slot per announced reader still reading above it ([`Seats::depth`]):
+    /// [`POOL_DEPTH`], which a compressed source's chunk pool keeps however
+    /// many readers read, and which a pool seating its readers raises to one
+    /// slot per reader still reading above it (`Seats::depth`):
     /// a parcel pool ([`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion))
-    /// and a plain source's chunk pool (`LocalFileSource::hint_parallelism`).
+    /// and a plain source's chunk pool (`LocalFileSource::hint_run`).
     depth: AtomicUsize,
     /// How many of [`BufferPool::slots`] are held by a holder outside the free
     /// list — `0` for every pool but [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s, whose retained pallets
@@ -611,17 +539,6 @@ impl Drop for PooledBuffer {
             self.pool.release(buf, self.charged);
         }
     }
-}
-
-/// The byte budget a caller's [`Parallelism`] states, as a `usize`, falling
-/// back to [`DEFAULT_MEMORY_BUDGET`] where it states none — which is
-/// [`Parallelism::default`], and also a `u64` too large to be a length on this
-/// target, where the default is the smaller and therefore the safe answer.
-pub(super) fn budget_bytes(parallelism: Parallelism) -> usize {
-    parallelism
-        .memory_bytes()
-        .and_then(|bytes| usize::try_from(bytes).ok())
-        .unwrap_or(DEFAULT_MEMORY_BUDGET as usize)
 }
 
 #[cfg(test)]

@@ -11,8 +11,8 @@ use pgdt_core::internal::statistics_loaded;
 use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::cache::{CacheWriter, Opened, SourceWatch};
 use pgdt_dump::internal::{Prepass, announce_read_loop, scan_preamble};
-use pgdt_dump::{ReadOptions, ScanOptions, attach_text};
-use pgdt_io::{Arrangement, ByteRangeSource, Ledger};
+use pgdt_dump::{ReadOptions, attach_text};
+use pgdt_io::{Arrangement, ByteRangeSource, Ledger, ReadingRun};
 use pgdt_mapping::internal::{
     MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward, read_unread,
     reread_rows, splice,
@@ -97,14 +97,14 @@ impl Table {
         // Before the first read: a source whose decode the file sizes as it
         // reads checks it against the pass's floor (`docs/design/decisions.md`, "D289").
         source.hint_floor(arrangement.ledger().run_floor());
-        let scan = ScanOptions { read, parallelism: arrangement.parallelism() };
         let ledger = arrangement.ledger().clone();
         let width = Width::of(arrangement);
         let pass = ColdPass {
             source: &source,
             watch: &watch,
             writer: &writer,
-            scan,
+            options: read,
+            run: ReadingRun::new(arrangement.parallelism()),
             ledger,
             cancel,
             width: &width,
@@ -128,13 +128,14 @@ impl Table {
 }
 
 /// What the pass reads under: the open's source, watch and writer, the
-/// caller's read options, parallelism and token, and the ledger its readers
+/// caller's read options and token, the run it is, and the ledger its readers
 /// draw a line held past its chunk from, the caller's arrangement's.
 struct ColdPass<'a> {
     source: &'a Arc<dyn ByteRangeSource>,
     watch: &'a SourceWatch,
     writer: &'a CacheWriter,
-    scan: ScanOptions,
+    options: ReadOptions,
+    run: ReadingRun,
     ledger: Ledger,
     cancel: &'a CancellationToken,
     /// The pass's window width (`docs/design/decisions.md`, "D201").
@@ -167,11 +168,15 @@ impl ColdPass<'_> {
             .as_ref()
             .and_then(|m| m.databases.first())
             .is_some_and(|db| db.preamble_complete);
+        // The pass is one run from its first read, each read loop registering
+        // it again; one that reads nothing, its map settling the table, is
+        // registered nowhere, a plan being made by it.
+        let _registered = (!first_db_preamble_known).then(|| self.run.register(source));
         if !first_db_preamble_known {
             // The prepass's spans are kept, not discarded: they tile
             // `[0, preamble_end)`, which is the prefix `map_forward` splices
             // its own output onto.
-            match scan_preamble(source, &self.scan).await? {
+            match scan_preamble(source, self.options, &self.run).await? {
                 Prepass::Preamble(preamble) => {
                     index.metadata = Some(Arc::new(preamble.metadata));
                     // Asked again: a source whose end was open at the start may
@@ -210,7 +215,8 @@ impl ColdPass<'_> {
             read: ReadContext {
                 source: self.source,
                 archive: None,
-                scan: self.scan,
+                options: self.options,
+                run: self.run,
                 ledger: &self.ledger,
                 cancel: self.cancel,
                 extent: source_extent,
@@ -290,7 +296,7 @@ impl ColdPass<'_> {
             blocks = lacking.len(),
             "table mapped at the metadata level: reading its rows again for this query's census",
         );
-        announce_read_loop(self.source.as_ref(), self.scan.read, self.scan.parallelism);
+        let _registered = announce_read_loop(self.source.as_ref(), self.options, &self.run);
         let mut arrangement_reported = false;
         for at in lacking {
             let path = self.writer.path();

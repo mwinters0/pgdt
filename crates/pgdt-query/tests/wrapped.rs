@@ -22,7 +22,7 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{
     ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, LocalFileSource, Origin,
-    Parallelism, Partitioning, Recommendation, WorkerMemory,
+    Partitioning, ReadingRun, Recommendation, WorkerMemory,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
@@ -178,8 +178,8 @@ impl ByteRangeSource for Recorded {
     fn hint_read_size(&self, len: usize) {
         self.file.hint_read_size(len);
     }
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.file.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.file.hint_run(run, reading);
     }
 }
 

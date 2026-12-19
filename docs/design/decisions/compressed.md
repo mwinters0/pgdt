@@ -132,12 +132,12 @@ Evidence: `a_parcel_changed_since_its_pass_fails_its_own_crc`,
 A local reader's slot is the file's largest parcel. A pallet of one is decoded whole; a parcel of one of several by the
 decoder standing furthest into its pallet before it, or one begun at the pallet's start, the parcels between checked and
 dropped (D321), the decoder then standing at the next, found by where it stands. Those standing and every decode in
-hand, a pallet of one's too, are one a reader still reading at most, reads at once past the count announced, two scans',
-each a reader. A decode's input is charged capped by the file. Why: what a reader holds stays put as a share leaves
-checkpoints out, its decoder already charged. Rejected: a decoder held by each reader's `BlockingRead`, which an async
-read lacks and a neighbour cannot reach; landing the parcels passed, evicting what readers hold; input capped by the
-widest pallet, which a share widens. Reopens: reads behind a wide pallet's retained parcels. Code: `Standing`,
-`Parcels`. Evidence: `a_files_charge_is_the_same_at_any_share`, `standing/tests.rs`.
+hand, a pallet of one's too, are one a reader still reading at most, the readers those of every run registered (D324). A
+decode's input is charged capped by the file. Why: what a reader holds stays put as a share leaves checkpoints out, its
+decoder already charged. Rejected: a decoder held by each reader's `BlockingRead`, which an async read lacks and a
+neighbour cannot reach; landing the parcels passed, evicting what readers hold; input capped by the widest pallet, which
+a share widens. Reopens: reads behind a wide pallet's retained parcels. Code: `Standing`, `Parcels`. Evidence:
+`a_files_charge_is_the_same_at_any_share`, `standing/tests.rs`.
 
 ### D323 A fetched reader fetches a parcel's compressed extent, a decoder standing between its parcels
 The fetched arm's parcel path is the local one's (D322) with a fetch between parcels: a decoder, standing or begun at

@@ -16,8 +16,8 @@ format moved and no charge did.
   once as the archive opens (`hint_entry_decode`).
 - **What a source is told, only a read loop tells it** (`announce_read_loop`, and the replay's floor beside it):
   `BlockSources::announce` is gone, and `pgdt`'s announcement of the chunk ahead of each carve with it. A sub-stream
-  announces to the file and to each block's own source as it starts on it, so 55.4.3 registers a run there and in the
-  mapping passes' loops, and has no plan to exempt.
+  announces to the file and to each block's own source as it starts on it, which is where 55.4.3 registers a run, and in
+  the mapping passes' loops.
 - **A mapping pass asks under its own `ScanOptions`** (`interior.rs`, `arranged` and `shortfall`), the terms it
   announced.
 

@@ -17,15 +17,16 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{EntryName, Error, Result};
 
 use crate::ledger::RunFloor;
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
 use self::decode::{Decode, decode_bytes};
 use self::walk::Entry;
 use super::compressed::ZSTD_HEADER_MAX;
-use super::pool::{BufferPool, Seats, budget_bytes};
+use super::pool::BufferPool;
+use super::runs::Seats;
 use super::{
-    BlockingRead, ByteRangeSource, EntryCodec, Extent, RemoteIdentity,
+    BlockingRead, ByteRangeSource, EntryCodec, Extent, ReadingRun, RemoteIdentity,
     SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
 };
 
@@ -296,10 +297,21 @@ impl ByteRangeSource for EntrySource {
         self.file.hint_entry_decode(decoder);
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.pool.reserve(0);
-        self.seats.announce(parallelism);
-        self.pool.set_limits(budget_bytes(parallelism), self.seats.depth());
+    /// **The last run's end gives back all its readers left here**, the decode
+    /// and the chunks, until another registers, an entry being one of many a
+    /// run goes through. It compares nothing: a read meeting the entry's end
+    /// has, and one stopped short of it would have the rest to decode, as a
+    /// first pass would. The file the entry lies in hears the run from its
+    /// reader, not from here.
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.seats.hear(run, reading, || {
+            let read = self.seats.reading() > 0;
+            if let Some(decode) = self.decode.as_ref().filter(|_| !read) {
+                decode.drop_live();
+            }
+            self.pool.reserve(if read { 0 } else { usize::MAX });
+            self.pool.set_limits(self.seats.bytes(), self.seats.depth());
+        });
     }
 
     /// Its decode hears it too, which its stream may size as it is read.
@@ -320,8 +332,7 @@ impl ByteRangeSource for EntrySource {
         if let Some(decode) = self.decode.as_ref().filter(|_| parked) {
             decode.drop_live();
         }
-        self.seats.park(parked);
-        self.pool.set_depth(self.seats.depth());
+        self.seats.park(parked, || self.pool.set_depth(self.seats.depth()));
     }
 
     fn hint_cancellation(&self, cancel: CancellationToken) {
@@ -344,17 +355,8 @@ impl ByteRangeSource for EntrySource {
         self.file.in_flight_unchecked()
     }
 
-    /// **Gives back all a reader left here**, its decode and its chunks, until
-    /// a read loop announces itself again, an entry being one of many a run
-    /// goes through. It compares nothing: a read meeting the entry's end has,
-    /// and one stopped short of it would have the rest to decode, as a first
-    /// pass would.
+    /// The file's: an entry's own checks are compared as a read meets its end.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        if let Some(decode) = &self.decode {
-            decode.drop_live();
-        }
-        self.pool.reserve(usize::MAX);
-        self.pool.set_depth(self.seats.depth());
         self.file.complete_reads()
     }
 }

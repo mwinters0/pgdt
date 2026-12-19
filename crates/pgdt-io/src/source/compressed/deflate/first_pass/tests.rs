@@ -220,7 +220,7 @@ async fn a_finished_pass_reads_as_the_indexed_source() {
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
-        pass.hint_parallelism(crate::Parallelism::workers(4, 1 << 30));
+        read_under(&pass, crate::Parallelism::workers(4, 1 << 30));
         let advised = || {
             let whole = 0..payload.len() as u64;
             pass.partitions(whole, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 1 << 30)
@@ -746,7 +746,7 @@ async fn a_pass_inflates_ahead_on_either_feed_and_builds_the_serial_index() {
                 _ => 1,
             };
             assert_eq!(pass.default_workers(), Recommendation::Workers(recommended), "{what}");
-            pass.hint_parallelism(lifted(jobs));
+            read_under(&pass, lifted(jobs));
             assert_eq!(pass.ahead_tasks(), jobs - 1, "{what}");
 
             let most = scanned(&pass, 0, 7919).await;
@@ -816,7 +816,7 @@ async fn a_fetched_pass_downloads_the_object_once_with_tasks_ahead() {
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
-        pass.hint_parallelism(lifted(jobs));
+        read_under(&pass, lifted(jobs));
         let most = payload.len() * 3 / 4;
         let mut got = pass.read_range(0, most).await.unwrap().to_vec();
         got.extend_from_slice(&scanned(&pass, most as u64, 7919).await);
@@ -907,7 +907,7 @@ async fn a_lifted_frontier_takes_the_chunks_its_tasks_decoded() {
                     &WindowStore::default().unbudgeted(),
                 )
                 .unwrap();
-                pass.hint_parallelism(lifted(jobs));
+                read_under(&pass, lifted(jobs));
                 let (mut got, most) = (Vec::new(), payload.len() * 3 / 4);
                 let ready = read_until_a_decode_is_ready(&pass, &mut got, most).await;
                 assert!(ready, "{what}: no decode landed ahead of the frontier");
@@ -945,7 +945,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
                 &WindowStore::default().unbudgeted(),
             )
             .unwrap();
-            interrupted.hint_parallelism(lifted(4));
+            read_under(&interrupted, lifted(4));
             interrupted.read_range(0, stop).await.unwrap();
             let saved = gzip_index_of(&interrupted);
             let resumed = GzipFirstPass::resumed_chunked(
@@ -957,7 +957,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
                 &WindowStore::default().unbudgeted(),
             )
             .unwrap();
-            resumed.hint_parallelism(lifted(4));
+            read_under(&resumed, lifted(4));
             let rest = scanned(&resumed, 0, 6007).await;
             assert_eq!(rest, payload, "{what}");
             let built = gzip_index_of(&resumed);
@@ -987,7 +987,7 @@ async fn a_damaged_file_is_refused_with_tasks_ahead() {
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
-        pass.hint_parallelism(lifted(4));
+        read_under(&pass, lifted(4));
         assert!(pass.read_at_most(0, payload.len() + 1).await.is_err(), "{feed_name}");
     }
 }
@@ -1031,7 +1031,7 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
                 &WindowStore::default().unbudgeted(),
             )
             .unwrap();
-            pass.hint_parallelism(lifted(4));
+            read_under(&pass, lifted(4));
             let mut got = pass.read_range(0, STEP).await.unwrap().to_vec();
             pass.kept().retire();
             loop {
@@ -1098,7 +1098,7 @@ async fn a_fetched_bgzf_file_inflates_ahead_over_one_download() {
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
-        pass.hint_parallelism(Parallelism::workers(jobs, 64 * BGZF_CHUNKING.task_bytes()));
+        read_under(&pass, Parallelism::workers(jobs, 64 * BGZF_CHUNKING.task_bytes()));
         let (mut got, most) = (Vec::new(), payload.len() * 3 / 4);
         let ready = read_until_a_decode_is_ready(&pass, &mut got, most).await;
         assert!(ready, "at {jobs}: no decode landed ahead of the frontier");
@@ -1162,7 +1162,7 @@ async fn a_local_pass_reads_on_the_calling_thread_until_it_hands_over() {
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
-        pass.hint_parallelism(lifted(jobs));
+        read_under(&pass, lifted(jobs));
         assert_eq!(pass.ahead_tasks(), jobs - 1, "at {jobs}");
         let read = pass.blocking_read().expect("a local pass gives one before its first read");
         let (reader, got, after) = std::thread::spawn(move || {

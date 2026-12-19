@@ -128,8 +128,8 @@ than reading as a phase nobody has sliced.
   runs, a reorder buffer under the budget, and unordered output.
   Detail: `crates/pgdt-query/src/stream/merge.rs`.
 
-- **KD21** — the parcel pool's slot ceiling follows the worker count a caller
-  *announced* rather than the one delivered, so a `--jobs` well above what the
+- **KD21** — the parcel pool's slot ceiling follows the worker count a run
+  *registers* rather than the one delivered, so a `--jobs` well above what the
   read-buffer budget affords holds more than that budget — 1,280 MiB against
   1,024 at `--jobs 24` and a 1 GiB budget on a 128 MiB-block file.
   **(c) unowned**; promoted by a phase reworking the parcel pool's sizing rule.

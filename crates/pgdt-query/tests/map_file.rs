@@ -28,7 +28,7 @@ use pgdt_dump::cache::{CacheMode, CacheStatus, LoadedCache};
 use pgdt_dump::{ReadOptions, ScanOptions, cache, check_tiling, preamble_only};
 use pgdt_fixtures::build_index;
 use pgdt_fixtures::{INSERT_FLAG_SETS, arranged};
-use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
+use pgdt_io::{ByteRangeSource, LocalFileSource, ReadingRun};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{StoppedIn, map_file};
 use pgdt_model::PostgresInvalidValues;
@@ -825,8 +825,8 @@ impl ByteRangeSource for CancelsPast {
         self.inner.partitions(range, chunk, budget)
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
 }
 
@@ -901,8 +901,8 @@ impl ByteRangeSource for Drops {
         self.inner.partitions(range, chunk, budget)
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
 }
 
@@ -1039,8 +1039,8 @@ impl ByteRangeSource for FailsOutOfOrder {
         self.inner.partitions(range, chunk, budget)
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
 }
 

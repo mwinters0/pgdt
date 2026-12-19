@@ -30,10 +30,10 @@ async fn the_two_piecewise_arms_and_the_parcel_arm_read_one_file_alike() {
 
     let whole = CompressedFileSource::open(compressed.path()).unwrap();
     let pieces = CompressedFileSource::open(compressed.path()).unwrap();
-    pieces.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&pieces, Parallelism::Serial { memory_bytes: Some(1) });
     assert!(whole.budget.parcel_path().is_some() && pieces.budget.parcel_path().is_none());
     let (fetched, _) = fetched_xz(compressed.path()).await;
-    fetched.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&fetched, Parallelism::Serial { memory_bytes: Some(1) });
     assert!(fetched.budget.parcel_path().is_none(), "the window-fed twin of `pieces`");
 
     // Chunks that land inside one block, straddle a boundary and span
@@ -77,9 +77,9 @@ async fn a_block_a_read_stopped_inside_is_compared_when_reads_complete() {
     corrupt_check(compressed.path(), 1);
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
-    local.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&local, Parallelism::Serial { memory_bytes: Some(1) });
     let (fetched, _) = fetched_xz(compressed.path()).await;
-    fetched.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&fetched, Parallelism::Serial { memory_bytes: Some(1) });
     let sources: [&dyn ByteRangeSource; 2] = [&local, &fetched];
     for source in sources {
         // Inside the corrupted block and short of its end: the bytes are
@@ -102,27 +102,28 @@ async fn a_block_a_read_stopped_inside_is_compared_when_reads_complete() {
     }
 }
 
-/// **A raised budget does not leave the piecewise block unverified.** The
+/// **A run of a larger budget reading beside it does not leave the piecewise
+/// block unverified.** The
 /// fetched arm cannot keep a window beside the parcel arm's slots, so it
 /// completes the block there; the local arm leaves its handle seated, for
 /// the run's end to complete.
 #[tokio::test]
-async fn a_block_left_behind_by_a_raised_budget_is_still_compared() {
+async fn a_block_left_behind_by_a_run_of_a_larger_budget_is_still_compared() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     corrupt_check(compressed.path(), 1);
 
     let (fetched, _) = fetched_xz(compressed.path()).await;
-    fetched.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&fetched, Parallelism::Serial { memory_bytes: Some(1) });
     fetched.read_range(4096, 100).await.unwrap();
-    fetched.hint_parallelism(Parallelism::default());
+    let _larger = ReadingRun::new(Parallelism::default()).register(&fetched);
     assert!(fetched.budget.parcel_path().is_some());
     assert!(check_failed(fetched.read_range(0, 100).await));
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
-    local.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&local, Parallelism::Serial { memory_bytes: Some(1) });
     local.read_range(4096, 100).await.unwrap();
-    local.hint_parallelism(Parallelism::default());
+    let _larger = ReadingRun::new(Parallelism::default()).register(&local);
     assert_eq!(&local.read_range(0, 100).await.unwrap()[..], &payload[..100]);
     assert!(check_failed(local.complete_reads().await));
 }
@@ -244,7 +245,7 @@ async fn a_budget_too_small_for_a_block_reads_the_same_bytes_in_pieces() {
     let (source, _) = fetched_xz(compressed.path()).await;
     assert!(source.budget.parcel_path().is_some(), "the default budget holds a 4 KiB block");
 
-    source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
     assert!(source.budget.parcel_path().is_none(), "a one-byte budget holds no block");
 
     assert_eq!(&source.read_range(100, 200).await.unwrap()[..], &payload[100..300]);
@@ -263,7 +264,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_decodes_it_once() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (source, _) = fetched_xz(compressed.path()).await;
-    source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
     assert!(source.budget.parcel_path().is_none(), "the piecewise arm, not the parcel cache");
     let table = seek_table_of(&source);
     let first = table.0.blocks[0].uncompressed_size as usize;
@@ -296,7 +297,7 @@ async fn a_read_past_the_end_is_refused_on_both_arms() {
     let (source, _) = fetched_xz(compressed.path()).await;
     let past = payload.len() as u64;
     for budget in [None, Some(1)] {
-        source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
+        let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: budget }).register(&source);
         let err = source.read_range(past - 10, 100).await.unwrap_err();
         assert!(matches!(&err, Error::Io(e) if e.kind() == std::io::ErrorKind::UnexpectedEof));
     }
@@ -332,7 +333,7 @@ async fn a_single_block_file_is_read_by_the_same_two_arms() {
     let (source, _) = fetched_xz(compressed.path()).await;
     assert!(!seek_table_of(&source).is_seekable());
     assert_eq!(&source.read_range(1_000, 500).await.unwrap()[..], &payload[1_000..1_500]);
-    source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
     assert_eq!(&source.read_range(1_000, 500).await.unwrap()[..], &payload[1_000..1_500]);
 }
 

@@ -14,10 +14,12 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::internal::DecodeCounter;
 use pgdt_core::{Error, Result};
 
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 use crate::source::pool::PooledBuffer;
-use crate::source::{ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy};
+use crate::source::{
+    ByteRangeSource, Extent, ReadingRun, Recommendation, RemoteIdentity, WaitPolicy,
+};
 
 use super::parcels::{Claim, DecodeBudget, DecodedParcel, InHand, ParcelCache, Standing};
 use super::{
@@ -639,7 +641,7 @@ impl ByteRangeSource for FetchedCompressedSource {
                     // This arm holds a parcel's plaintext beside the window it
                     // decodes from, so a pallet the piecewise arm left behind
                     // would be one window more than `decode_bytes` counts —
-                    // and a budget raised mid-run is what reaches here with
+                    // and another run's larger budget is what reaches here with
                     // one retained (`docs/design/decisions.md`, "D15"). It is
                     // left on the way out, its bytes having gone out before
                     // their check; the local arm leaves its live
@@ -675,8 +677,13 @@ impl ByteRangeSource for FetchedCompressedSource {
         self.budget.hint_read_size(len);
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.budget.hint_parallelism(parallelism);
+    /// A run ending drops the decoders standing over the readers of those
+    /// left, as the local source's does (`Standing::trim`).
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.budget.hint_run(run, reading);
+        if !reading {
+            self.standing.trim();
+        }
     }
 
     /// A reader parking drops the decoders standing over those still
@@ -782,14 +789,9 @@ impl ByteRangeSource for FetchedCompressedSource {
 
     /// Leave the retained pallet, if a piecewise read left one, checking what
     /// was read of it out of the window held beside it — so no fetch
-    /// ([`ByteRangeSource::complete_reads`], as the local twin does). The
-    /// decoders standing between parcels are dropped, every parcel they
-    /// decoded having been checked.
+    /// ([`ByteRangeSource::complete_reads`], as the local twin does).
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move {
-            self.standing.clear();
-            self.leave(self.take_held()).await
-        })
+        Box::pin(async move { self.leave(self.take_held()).await })
     }
 }
 

@@ -14,7 +14,7 @@ use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{
     HAND_WRITTEN_INSERTS, all_fixtures, arranged, build_index, edge_cases, inserts,
 };
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism, ReadingRun};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{DumpIndex, FileLine, PostgresInvalidValues};
@@ -67,9 +67,15 @@ async fn every_fixture_s_blocks_stand_on_the_line_psql_numbers() {
         let source = LocalFileSource::open(&path).unwrap();
         let index = build_index(&source, &ScanOptions::default()).await.unwrap();
         assert_numbered(&file, &source, &index, &label).await;
-        let preamble = plain(scan_preamble(&source, &ScanOptions::default()).await.unwrap());
+        let preamble = plain(prepass(&source).await.unwrap());
         assert_eq!(preamble.line, psql_line(&file, preamble.end), "{label}: prepass");
     }
+}
+
+/// The prepass over `source`, a run of its own.
+async fn prepass(source: &dyn ByteRangeSource) -> pgdt_core::Result<Prepass> {
+    let run = ReadingRun::new(Parallelism::default());
+    scan_preamble(source, ReadOptions::default(), &run).await
 }
 
 /// A plain dump's preamble, which every file here holds.
@@ -129,7 +135,7 @@ async fn a_prepass_stopping_at_a_comment_numbers_the_line_it_begins() {
             assert!(index.blocks().count() > 0, "{label}: a block");
             assert_numbered(file, &source, &index, &label).await;
         }
-        let preamble = plain(scan_preamble(&source, &ScanOptions::default()).await.unwrap());
+        let preamble = plain(prepass(&source).await.unwrap());
         assert_eq!(preamble.line, psql_line(file, preamble.end), "file {i}: prepass");
     }
 }

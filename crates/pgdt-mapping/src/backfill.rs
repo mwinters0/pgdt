@@ -131,7 +131,7 @@ pub(crate) async fn backfill_statistics(
     if unchecked > 0 {
         tracing::info!(blocks = unchecked, "check of blocks no strict parse checked started");
     }
-    announce_read_loop(ctx.source(), ctx.read.scan.read, ctx.read.scan.parallelism);
+    let _registered = announce_read_loop(ctx.source(), ctx.read.options, &ctx.read.run);
     let mut reader = Rereads {
         read: ctx.read,
         // There is no cache file to name in a `CachedBlockChanged` refusal
@@ -299,7 +299,7 @@ pub async fn backfill_one(
     if plan.is_none() && !unchecked {
         return Ok(false);
     }
-    announce_read_loop(read.source.as_ref(), read.scan.read, read.scan.parallelism);
+    let _registered = announce_read_loop(read.source.as_ref(), read.options, &read.run);
     // What the block holds is alive beside what a read gathers, as a
     // loaded block's statistics are in a pass, until a read replaces them.
     let account = Arc::new(StatisticsAccount::charging(allowance, read.ledger.clone()));
@@ -441,7 +441,7 @@ pub async fn reread_rows(
 ) -> Result<Option<BlockRecord>> {
     let listed = block.unread();
     let own = ctx.block_source(&listed.start)?;
-    let ctx = &ctx.over(&own).await?;
+    let (ctx, _registered) = &ctx.over(&own).await?;
     let moved = || cached_block_changed(cache_path, &listed);
     // A source cut short of the block's recorded end cannot end it there, and
     // every read loop below takes its length from the end less its position.
@@ -552,7 +552,7 @@ async fn record_rows(
     let in_copy = Some((start.header_offset, 0));
     let line = start.first_row_line();
     let scanner = Scanner::resume(start.data(), in_copy, StandardStrings::On, line);
-    let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
+    let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.options);
     let holder = ctx.ledger.holder();
     let mut rows = Box::new(Rows { chunked, recorder, streams, holder });
     #[cfg(feature = "introspect")]

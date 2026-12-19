@@ -158,7 +158,7 @@ async fn read_listed(
     let due = |span: &Span| reads(span) || unchecked(span);
     let mut left = index.spans.iter().filter(|span| due(span)).count();
     tracing::info!(blocks, "read of the blocks listed and not read started");
-    announce_read_loop(ctx.source(), ctx.read.scan.read, ctx.read.scan.parallelism);
+    let _registered = announce_read_loop(ctx.source(), ctx.read.options, &ctx.read.run);
     let mut arrangement_reported = false;
     // Every span ahead of `from` is done with: a place found moves only those
     // past it.
@@ -261,7 +261,7 @@ async fn read_block(
     pass: Pass<'_>,
     arrangement_reported: &mut bool,
 ) -> Result<Option<Block>> {
-    let ctx = &ctx.over(own).await?;
+    let (ctx, _registered) = &ctx.over(own).await?;
     if block.syntax.is_insert() {
         let moved = || cached_block_changed(cache_path, block);
         let read = run::read_unread_run(ctx, (metadata, database), block, pass, moved).await?;

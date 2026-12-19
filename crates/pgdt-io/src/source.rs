@@ -1,5 +1,5 @@
 //! The byte-range read every source implements, the vocabulary a reader and
-//! a source exchange through it — identity and wait policy — the read size a
+//! a source exchange through it — identity, wait policy and the run reading — the read size a
 //! caller scales from, and beneath it the sources themselves: the plain file,
 //! the compressed file pulled or fetched, the remote object, a directory
 //! archive, an archive's entry, the origin a `--source` argument resolves to, and the buffer pool
@@ -9,6 +9,7 @@ use std::future::Future;
 use std::ops::Range;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use bytes::Bytes;
@@ -28,6 +29,7 @@ mod origin;
 pub(crate) mod pool;
 #[cfg(feature = "http")]
 mod remote;
+mod runs;
 mod tar;
 #[cfg(test)]
 mod tests;
@@ -205,13 +207,13 @@ pub trait ByteRangeSource: Send + Sync {
     /// `budget` bytes at most, and what one of those readers costs it
     /// resident.
     ///
-    /// **Both are the question's, never what was announced**
-    /// ([`ByteRangeSource::hint_read_size`],
-    /// [`ByteRangeSource::hint_parallelism`]): a plan asks under the terms it
-    /// will read in and leaves the source, which another run may be reading,
-    /// as it was. The answer holds for a run announcing those terms, a
-    /// compressed source's read taking its parcel path by what is announced
-    /// (`docs/design/decisions.md`, "D7").
+    /// **Both are the question's, never what the source was told**
+    /// ([`ByteRangeSource::hint_read_size`], [`ByteRangeSource::hint_run`]): a
+    /// plan asks under the terms it will read in and leaves the source, which
+    /// another run may be reading, as it was. The answer holds for a run
+    /// reading under those terms, but that a compressed source's read takes
+    /// its parcel path where the largest budget of the runs then reading
+    /// affords it (`docs/design/decisions.md`, "D7", "D324").
     ///
     /// **Advisory, and the caller never learns what is underneath**: a local
     /// file answers "anywhere, a few chunks a piece, one a reader" and a compressed one
@@ -299,19 +301,28 @@ pub trait ByteRangeSource: Send + Sync {
     /// but the local file's, which an arrangement is carved by, and those
     /// passing it on to one.
     fn hint_entry_decode(&self, _decoder: u64) {}
-    /// How much concurrency this caller allows, and how many bytes the source
-    /// may hold while serving it — announced once before a read loop starts,
-    /// beside [`ByteRangeSource::hint_read_size`].
+    /// **One reader of `run` begins reading this source (`true`), or ends
+    /// (`false`)**: how many readers the run has and how many bytes the source
+    /// may hold while serving them. Called in pairs, through
+    /// [`ReadingRun::register`], whose guard's drop is the end.
+    ///
+    /// **The runs reading at once are summed, and each counted once** however
+    /// many of its readers are here: their readers and their bytes size the
+    /// source's pools and its decoders, and the largest of their budgets
+    /// decides which arm a read takes, so no run reads by an arm none was
+    /// planned for. As a run ends the source gives back what the runs left do
+    /// not need, and after the last keeps four parcels at most and no decoder
+    /// standing (`docs/design/decisions.md`, "D324").
     ///
     /// **Advisory, and it defaults to doing nothing.** What a source makes of
     /// the numbers is its own business — [`LocalFileSource`](crate::LocalFileSource) sizes its one
     /// free list, [`CompressedFileSource`](crate::CompressedFileSource) divides the budget between
     /// its two pools and decides from it whether it can afford to decode
-    /// a whole parcel at all. A [`Parallelism`] that states no byte count leaves a source on
-    /// [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET).
-    fn hint_parallelism(&self, _parallelism: Parallelism) {}
+    /// a whole parcel at all. A [`Parallelism`] that states no byte count is
+    /// [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET), as is no run.
+    fn hint_run(&self, _run: ReadingRun, _reading: bool) {}
     /// **The floor of the run about to read**, announced once before its
-    /// first read, beside [`ByteRangeSource::hint_parallelism`]: what the
+    /// first read, beside [`ByteRangeSource::hint_run`]: what the
     /// run's ledger leaves one reader past the decode it was carved with, and
     /// how a refusal past it names the allowance, `None` without limit
     /// ([`Ledger::run_floor`](crate::Ledger::run_floor)).
@@ -337,8 +348,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// **Advisory, and it defaults to doing nothing** — which is
     /// [`WaitPolicy::NeverWait`]'s behaviour.
     fn hint_wait_policy(&self, _policy: WaitPolicy) {}
-    /// **One of the readers announced through
-    /// [`ByteRangeSource::hint_parallelism`] parks (`true`), or a parked one
+    /// **One of the readers of a run registered here
+    /// ([`ByteRangeSource::hint_run`]) parks (`true`), or a parked one
     /// resumes (`false`)**: a parked reader holds no read of this source until
     /// it resumes, so the source gives back what it keeps for that reader, and
     /// takes it again as the reader resumes. Called in pairs, through
@@ -348,7 +359,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// source whose pools no reader count sizes. A plain file takes the
     /// parked reader's seat off its chunk pool's depth, and a compressed
     /// source gives back its share of the retained pallets, each at once but
-    /// where its pool keeps a fewest (`KD203`, `KD21`), and moves nothing else: the budget announced, and with it which arm a read
+    /// where its pool keeps a fewest (`KD203`, `KD21`), and moves nothing else: the runs' budgets, and with them which arm a read
     /// takes, stand (`docs/design/decisions.md`, "D162"). **A source stating a
     /// `WorkerMemory` implements it**, or a park's `Terms` credit bytes its
     /// pools never free.
@@ -428,7 +439,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// archive's compressed entry compares nothing here either: its rows' reader
     /// reads it to its end (`docs/design/decisions.md`, "D306"). It
     /// is not a mid-run call: finishing a pallet a forward scan sits inside
-    /// makes the scan's next read start that pallet again.
+    /// makes the scan's next read start that pallet again. It gives back no
+    /// decoder standing for another reader, which is the end of a run's to do
+    /// ([`ByteRangeSource::hint_run`]).
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async { Ok(()) })
     }
@@ -624,6 +637,66 @@ impl Drop for ParkedReader<'_> {
 impl std::fmt::Debug for ParkedReader<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ParkedReader").finish_non_exhaustive()
+    }
+}
+
+/// **One run reading a dump**: one scan of a table by a query, or one mapping
+/// pass, and the readers and the byte budget it was carved.
+///
+/// Made once, where the run is planned, which tells no source of it, and
+/// registered by each of its readers with each source that reader reads
+/// ([`Self::register`]). **A copy is the same run**: a source counts it once
+/// however many readers have it registered, and however many sources reading
+/// through that one pass it on, so what a source is sized by is the run's
+/// readers and bytes and never a multiple of them
+/// (`docs/design/decisions.md`, "D324").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadingRun {
+    /// What tells it from another run of the same arrangement.
+    id: u64,
+    parallelism: Parallelism,
+}
+
+impl ReadingRun {
+    /// A run of its own, of `parallelism`'s readers inside its budget.
+    pub fn new(parallelism: Parallelism) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self { id: NEXT.fetch_add(1, Ordering::Relaxed), parallelism }
+    }
+
+    /// The readers it was carved, and what its sources may hold for them.
+    pub fn parallelism(&self) -> Parallelism {
+        self.parallelism
+    }
+
+    /// **Register one reader of this run with `source`**, before that
+    /// reader's first read of it and until what this answers is dropped.
+    pub fn register<'a>(&self, source: &'a dyn ByteRangeSource) -> RegisteredRun<'a> {
+        source.hint_run(*self, true);
+        RegisteredRun { source, run: *self }
+    }
+}
+
+/// **One reader of a [`ReadingRun`] registered with a source** for as long as
+/// this lives: made by [`ReadingRun::register`], its drop announcing the end
+/// ([`ByteRangeSource::hint_run`]) — so a reader leaving by an error or a
+/// cancellation is registered no longer, as a [`ParkedReader`] resumes. A run
+/// ends at a source with the last of these.
+#[must_use = "a run is registered only while this lives"]
+pub struct RegisteredRun<'a> {
+    source: &'a dyn ByteRangeSource,
+    run: ReadingRun,
+}
+
+impl Drop for RegisteredRun<'_> {
+    fn drop(&mut self) {
+        self.source.hint_run(self.run, false);
+    }
+}
+
+impl std::fmt::Debug for RegisteredRun<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RegisteredRun").field("run", &self.run).finish_non_exhaustive()
     }
 }
 

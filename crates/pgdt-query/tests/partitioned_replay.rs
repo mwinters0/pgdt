@@ -25,6 +25,7 @@ use futures::StreamExt;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::{
     ByteRangeSource, CompressedFileSource, DEFAULT_MEMORY_BUDGET, LocalFileSource, Parallelism,
+    ReadingRun,
 };
 use pgdt_model::Finding;
 use pgdt_query::{
@@ -1226,8 +1227,8 @@ impl ByteRangeSource for Recording {
     fn hint_read_size(&self, len: usize) {
         self.inner.hint_read_size(len);
     }
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
     fn partitions(
         &self,

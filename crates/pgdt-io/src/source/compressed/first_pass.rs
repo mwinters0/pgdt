@@ -51,11 +51,12 @@ use pgdt_core::{Error, Result};
 use crate::cores::physical_cores;
 use crate::kept::Kept;
 use crate::ledger::RunFloor;
-use crate::parallelism::{Parallelism, WorkerMemory, worker_count};
+use crate::parallelism::{WorkerMemory, worker_count};
 use crate::partition::Partitioning;
-use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, budget_bytes};
+use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
+use crate::source::runs::Runs;
 use crate::source::{
-    BlockingRead, ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy,
+    BlockingRead, ByteRangeSource, Extent, ReadingRun, Recommendation, RemoteIdentity, WaitPolicy,
 };
 
 #[cfg(any(feature = "http", test))]
@@ -117,8 +118,8 @@ pub(crate) struct Shared<P: CodecPass> {
     hints: Mutex<Hints>,
     /// What the pass holds and how far it runs ahead.
     sizing: Sizing,
-    /// The started line, said by the first read, once the parallelism it
-    /// runs under is announced.
+    /// The started line, said by the first read, once the run making it is
+    /// registered.
     started: Mutex<Option<Started>>,
     /// The one download a fetched feed's frontier and tasks read.
     #[cfg(any(feature = "http", test))]
@@ -354,15 +355,15 @@ impl<P: CodecPass> Shared<P> {
         }
     }
 
-    /// How many tasks may run ahead of the frontier: every worker the
-    /// announced parallelism affords at a task's charge but the one the
-    /// frontier is, none before any is announced, and no more than there are
-    /// chunks past the first.
+    /// How many tasks may run ahead of the frontier: every worker the runs
+    /// reading together afford at a task's charge but the one the frontier
+    /// is, none where none is registered, and no more than there are chunks
+    /// past the first.
     pub(crate) fn ahead_tasks(&self) -> usize {
-        let parallelism = self.hints.lock().unwrap_or_else(|e| e.into_inner()).parallelism;
+        let together = self.hints.lock().unwrap_or_else(|e| e.into_inner()).runs.together();
         let task = WorkerMemory::per_worker(self.charges().1);
         let ahead = self.sizing.chunks - 1;
-        let afforded = worker_count(parallelism.unwrap_or_default(), task).saturating_sub(1);
+        let afforded = worker_count(together, task).saturating_sub(1);
         afforded.min(usize::try_from(ahead).unwrap_or(usize::MAX))
     }
 
@@ -761,7 +762,9 @@ impl<P: CodecPass> BlockingRead for PassRead<P> {
 #[derive(Default)]
 struct Hints {
     read_size: Option<usize>,
-    parallelism: Option<Parallelism>,
+    /// The runs reading now, each registered with the indexed source as many
+    /// times as here.
+    runs: Runs,
     wait: Option<WaitPolicy>,
     cancel: Option<CancellationToken>,
     in_flight: Option<bool>,
@@ -775,9 +778,7 @@ impl Hints {
         if let Some(len) = self.read_size {
             done.hint_read_size(len);
         }
-        if let Some(parallelism) = self.parallelism {
-            done.hint_parallelism(parallelism);
-        }
+        self.runs.replay(done);
         if let Some(policy) = self.wait {
             done.hint_wait_policy(policy);
         }
@@ -889,11 +890,14 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
         self.hint(|hints| hints.read_size = Some(len), |done| done.hint_read_size(len));
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.pool.set_limits(budget_bytes(parallelism), POOL_DEPTH);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
         self.hint(
-            |hints| hints.parallelism = Some(parallelism),
-            |done| done.hint_parallelism(parallelism),
+            |hints| {
+                if hints.runs.hear(run, reading) {
+                    self.pool.set_limits(hints.runs.bytes(), POOL_DEPTH);
+                }
+            },
+            |done| done.hint_run(run, reading),
         );
     }
 

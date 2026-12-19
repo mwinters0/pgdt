@@ -7,7 +7,7 @@ use pgdt_dump::{Event, ScannedLine, Scanner};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{edge_cases, fixture};
 use pgdt_io::{BlockingRead, ByteRangeSource, Ledger, PartitionRead};
-use pgdt_io::{LocalFileSource, Parallelism};
+use pgdt_io::{LocalFileSource, Parallelism, ReadingRun};
 use pgdt_model::internal::{FieldCount, Kept, Recorder};
 use pgdt_model::{BlockCensus, UnrepresentableTier};
 use pgdt_model::{BlockRecord, DataBlock, FileLine, SpanBody};
@@ -378,7 +378,9 @@ fn reads<'a>(
     size: u64,
 ) -> ReadContext<'a> {
     let extent = pgdt_io::Extent::Exact(size);
-    ReadContext { source, archive: None, scan: *options, ledger, cancel, extent, width: &FIXED }
+    let run = ReadingRun::new(options.parallelism);
+    let options = options.read;
+    ReadContext { source, archive: None, options, run, ledger, cancel, extent, width: &FIXED }
 }
 
 /// Every window at the arrangement's count, as a stated `--jobs` reads.
@@ -518,6 +520,8 @@ struct Seating {
 /// between each other's reads.
 struct ShortPool {
     inner: LocalFileSource,
+    /// The run the pool beneath hears in place of the one reading it.
+    seated: ReadingRun,
     seating: Arc<std::sync::Mutex<Seating>>,
 }
 
@@ -593,9 +597,8 @@ impl pgdt_io::ByteRangeSource for ShortPool {
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
     }
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        let memory = parallelism.memory_bytes().unwrap_or(pgdt_io::DEFAULT_MEMORY_BUDGET);
-        self.inner.hint_parallelism(Parallelism::workers(SEATED, memory));
+    fn hint_run(&self, _run: ReadingRun, reading: bool) {
+        self.inner.hint_run(self.seated, reading);
     }
     fn hint_wait_policy(&self, policy: pgdt_io::WaitPolicy) {
         self.inner.hint_wait_policy(policy);
@@ -629,7 +632,8 @@ async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same(
         let size = file.len() as u64;
         let seating = Arc::new(std::sync::Mutex::new(Seating::default()));
         let inner = LocalFileSource::open(&path).unwrap();
-        let source = Arc::new(ShortPool { inner, seating: Arc::clone(&seating) });
+        let seated = ReadingRun::new(Parallelism::workers(SEATED, pgdt_io::DEFAULT_MEMORY_BUDGET));
+        let source = Arc::new(ShortPool { inner, seated, seating: Arc::clone(&seating) });
         for block in reference(&file) {
             let options = scheduled(&source.inner, 8);
             let (got, census) = region_recorded(

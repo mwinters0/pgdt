@@ -11,9 +11,9 @@ use crate::archive;
 use crate::cache::{CacheWriter, Held, LoadedCache, Opened, SourceWatch};
 use crate::ddl::dump_metadata_from_spans;
 use crate::map::{Builder, attach_text, newlines_between, non_seekable_compression_diagnostic};
-use crate::scan::{Event, ScanOptions, scan};
+use crate::scan::{Event, ReadOptions, ScanOptions, scan_in};
 use pgdt_core::Result;
-use pgdt_io::ByteRangeSource;
+use pgdt_io::{ByteRangeSource, ReadingRun};
 use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings};
 
 /// Scan only far enough to recover the first database's preamble — up to (not
@@ -35,7 +35,15 @@ use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, 
 /// `COPY` header (`docs/design/decisions.md`, "D26"): a caller that has one
 /// hands it to the source first ([`ByteRangeSource::hint_cancellation`]), so
 /// a read in flight is dropped and fails the prepass, which banks nothing.
-pub async fn scan_preamble(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<Prepass> {
+///
+/// It reads in `read`'s chunks as one of `run`'s readers, its caller holding
+/// that run registered where it reads on past the preamble
+/// ([`ReadingRun::register`]).
+pub async fn scan_preamble(
+    source: &dyn ByteRangeSource,
+    read: ReadOptions,
+    run: &ReadingRun,
+) -> Result<Prepass> {
     // A block's start is not fed to the map builder: it would open a `Data`
     // span this scan never closes. The stop retreats to a pending TOC
     // comment's own start rather than guessing the comment's kind, leaving it
@@ -53,7 +61,7 @@ pub async fn scan_preamble(source: &dyn ByteRangeSource, options: &ScanOptions) 
     // The builder, the stop, and whether the file is an archive.
     let found = (Builder::new(), None, false);
     let (scanned, (spans, stop, is_archive)) =
-        scan(source, options, found, |found, event| match event {
+        scan_in(run, source, read, found, |found, event| match event {
             Event::CopyStart(start) => stop_at(found, start.header_offset, start.line),
             Event::RunStart(start) => stop_at(found, start.offset, start.line),
             Event::Line(line) if line.offset == 0 && archive::opens(line.raw) => {
@@ -101,7 +109,7 @@ pub async fn scan_preamble(source: &dyn ByteRangeSource, options: &ScanOptions) 
         // again (`docs/design/decisions.md`, "D180"); none where no comment
         // is pending.
         Some((end, at, line)) => {
-            let chunk = options.read.chunk();
+            let chunk = read.chunk();
             (end, line.before(newlines_between(source, end..at, chunk).await?))
         }
         None => {
@@ -222,9 +230,14 @@ async fn preamble_only_watched(
         .as_ref()
         .and_then(|m| m.databases.first())
         .is_some_and(|db| db.preamble_complete);
-    let found = match known {
-        true => None,
-        false => Some(scan_preamble(source, options).await?),
+    // One run from the scan through the text read back after it.
+    let run = ReadingRun::new(options.parallelism);
+    let (found, _registered) = match known {
+        true => (None, None),
+        false => {
+            let registered = run.register(source);
+            (Some(scan_preamble(source, options.read, &run).await?), Some(registered))
+        }
     };
     match found {
         Some(Prepass::Preamble(Preamble {

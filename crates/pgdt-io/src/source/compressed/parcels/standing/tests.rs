@@ -10,11 +10,13 @@ use pgdt_core::Error;
 
 use super::super::super::file::tests::parcels::Coded;
 use super::super::super::{CompressionIndex, Parcels};
+use super::super::{DecodeBudget, ParcelCache};
 use super::*;
+use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CheckpointBudget, CompressedFileSource, FetchedCompressedSource,
-    LocalFileSource, Parallelism,
+    LocalFileSource, Parallelism, ReadingRun, RegisteredRun,
 };
 
 /// How many decoders are alive, and the most there have been.
@@ -142,12 +144,13 @@ struct Arm {
     source: Arc<dyn ByteRangeSource>,
     standing: Arc<Standing>,
     parcels: Parcels,
+    cache: Arc<ParcelCache>,
     alive: Arc<Alive>,
 }
 
 impl Arm {
-    /// Both arms over `coded` at `index`, announced `jobs` readers.
-    fn both(coded: &Coded, index: CompressionIndex, jobs: usize) -> [Arm; 2] {
+    /// Both arms over `coded` at `index`, no run reading either.
+    fn both(coded: &Coded, index: CompressionIndex) -> [Arm; 2] {
         let path = coded.file.path();
         let counting = |codec: &Arc<dyn Codec>, alive: &Arc<Alive>| {
             Arc::new(Counting { codec: Arc::clone(codec), alive: Arc::clone(alive) })
@@ -162,12 +165,15 @@ impl Arm {
         let parcels = local.codec.parcels().clone();
         let standing = [Arc::clone(&local.standing), Arc::clone(&fetched.standing)];
         let [local_standing, fetched_standing] = standing;
-        let arms = [
+        let cache = |budget: &DecodeBudget| Arc::clone(budget.parcels.as_ref().unwrap());
+        let [local_cache, fetched_cache] = [&local.budget, &fetched.budget].map(cache);
+        [
             Arm {
                 what: format!("{}, local", coded.codec),
                 source: Arc::new(local),
                 standing: local_standing,
                 parcels: parcels.clone(),
+                cache: local_cache,
                 alive: local_alive,
             },
             Arm {
@@ -175,13 +181,16 @@ impl Arm {
                 source: Arc::new(fetched),
                 standing: fetched_standing,
                 parcels,
+                cache: fetched_cache,
                 alive: fetched_alive,
             },
-        ];
-        arms.iter().for_each(|arm| {
-            arm.source.hint_parallelism(Parallelism::workers(jobs, 1 << 30));
-        });
-        arms
+        ]
+    }
+
+    /// Registered with a run of `jobs` readers of its own, until what this
+    /// answers is dropped.
+    fn run(&self, jobs: usize) -> RegisteredRun<'_> {
+        ReadingRun::new(Parallelism::workers(jobs, 1 << 30)).register(&*self.source)
     }
 
     /// Read a few bytes inside parcel `parcel` of the file.
@@ -251,7 +260,8 @@ async fn a_pallet_of_one_parcel_is_decoded_in_place_of_a_standing_decoder() {
     let payload = lz4_test_payload();
     for coded in Coded::all(&payload) {
         let (index, several, one) = of_both_kinds(&coded).await;
-        for arm in Arm::both(&coded, index, 1) {
+        for arm in Arm::both(&coded, index) {
+            let _run = arm.run(1);
             arm.read(several).await;
             assert_eq!(arm.counts(), (1, 1, 1), "{}: one stands", arm.what);
             arm.read(one).await;
@@ -261,19 +271,19 @@ async fn a_pallet_of_one_parcel_is_decoded_in_place_of_a_standing_decoder() {
 }
 
 /// **The decoders standing are the readers still reading less the decodes in
-/// hand**: with three readers announced and three decoders standing, two reads
+/// hand**: with a run of three readers and three decoders standing, two reads
 /// that each begin one at once leave one standing, three alive and never more;
 /// a reader parking then drops it, the two in hand being the readers left;
 /// and those two stand as their reads end, until a second parks and the run
-/// completes.
+/// ends, its reads completing dropping neither.
 #[tokio::test]
 async fn no_more_decoders_are_alive_than_readers_still_reading() {
     let payload = lz4_test_payload();
     for coded in Coded::all(&payload) {
         let index = coded.index(Some(CheckpointBudget::NONE)).await;
-        for arm in Arm::both(&coded, index, 3) {
+        for arm in Arm::both(&coded, index) {
             let arm = Arc::new(arm);
-            let what = &arm.what;
+            let (what, run) = (&arm.what, arm.run(3));
             // Each lands before every decoder standing, so each begins one.
             for parcel in [8, 6, 4] {
                 arm.read(parcel).await;
@@ -292,23 +302,26 @@ async fn no_more_decoders_are_alive_than_readers_still_reading() {
             arm.source.hint_parked(true);
             assert_eq!(arm.counts(), (1, 3, 1), "{what}: two parked");
             arm.source.complete_reads().await.unwrap();
+            assert_eq!(arm.counts(), (1, 3, 1), "{what}: the reads complete, the run reading on");
+            drop(run);
             assert_eq!(arm.counts(), (0, 3, 0), "{what}: none past the run");
         }
     }
 }
 
-/// **More reads at once than readers announced each keep their decoder**, as
-/// two scans of one dump make, the source knowing one's count: four reads at
-/// once under two announced leave four standing, each to go on from where it
-/// stands, until a run's reads complete and two are the count again.
+/// **Two runs reading one source at once each keep a decoder a reader, and no
+/// more**: four reads at once by two runs of two readers leave four standing,
+/// each to go on from where it stands; one run's reads completing drops none
+/// of them, and its end leaves the two the other's readers stand for
+/// (`docs/design/decisions.md`, "D324").
 #[tokio::test]
-async fn reads_at_once_past_the_readers_announced_keep_their_decoders() {
+async fn two_runs_reading_at_once_each_keep_a_decoder_a_reader() {
     let payload = lz4_test_payload();
     for coded in Coded::all(&payload) {
         let index = coded.index(Some(CheckpointBudget::NONE)).await;
-        for arm in Arm::both(&coded, index, 2) {
+        for arm in Arm::both(&coded, index) {
             let arm = Arc::new(arm);
-            let what = &arm.what;
+            let (what, one, other) = (&arm.what, arm.run(2), arm.run(2));
             let at_once = arm.at_once(&[6, 4, 2, 0], Arm::counts).await;
             assert_eq!(at_once, (4, 4, 0), "{what}: four in hand");
             assert_eq!(arm.counts(), (4, 4, 4), "{what}: four stand");
@@ -317,14 +330,43 @@ async fn reads_at_once_past_the_readers_announced_keep_their_decoders() {
                 arm.read(parcel).await;
             }
             assert_eq!(arm.standing.begun(), begun, "{what}: each went on");
-            assert_eq!(arm.counts(), (4, 4, 4), "{what}: four stand");
-
             arm.source.complete_reads().await.unwrap();
+            assert_eq!(arm.counts(), (4, 4, 4), "{what}: one run's reads complete");
+
+            drop(one);
+            assert_eq!(arm.counts(), (2, 4, 2), "{what}: the other's two stand");
             // Past what the parcel cache retains, so each is decoded.
             for parcel in [10, 9, 8] {
                 arm.read(parcel).await;
             }
-            assert_eq!(arm.counts(), (2, 4, 2), "{what}: two announced, two stand");
+            assert_eq!(arm.counts(), (2, 4, 2), "{what}: and no more");
+            drop(other);
+            assert_eq!(arm.counts(), (0, 4, 0), "{what}: none past the last");
+        }
+    }
+}
+
+/// **A read outliving the last run leaves nothing standing behind it**: eight
+/// decodes in hand as the run ends, as a cancelled run's readers leave them,
+/// free their decoders as they end, and their parcels, landing past the drain
+/// that end made, are drained again, the source keeping what its pool's
+/// [`POOL_DEPTH`] slots hold.
+#[tokio::test]
+async fn a_decode_outliving_its_run_leaves_no_decoder_and_no_parcel_past_the_depth() {
+    let payload = lz4_test_payload();
+    for coded in Coded::all(&payload) {
+        let index = coded.index(Some(CheckpointBudget::NONE)).await;
+        for arm in Arm::both(&coded, index) {
+            let arm = Arc::new(arm);
+            let what = &arm.what;
+            let run = ReadingRun::new(Parallelism::workers(8, 1 << 30));
+            arm.source.hint_run(run, true);
+            let ends = |arm: &Arm| arm.source.hint_run(run, false);
+            arm.at_once(&[7, 6, 5, 4, 3, 2, 1, 0], ends).await;
+            assert_eq!(arm.counts(), (0, 8, 0), "{what}: none stands");
+            let retained = arm.cache.retention.lock().unwrap().parcels.len();
+            let kept = retained + arm.cache.pool.free_len();
+            assert!(kept <= POOL_DEPTH, "{what}: {kept} parcels kept, {retained} retained");
         }
     }
 }

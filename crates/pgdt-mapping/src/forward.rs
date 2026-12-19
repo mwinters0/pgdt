@@ -229,7 +229,8 @@ pub(crate) async fn forward(
     mapping: Pass<'_>,
     opener: Opener,
 ) -> Result<MapStop> {
-    let (source, scan_options, extent) = (ctx.source(), ctx.read.scan, ctx.read.extent);
+    let (source, options, extent) = (ctx.source(), ctx.read.options, ctx.read.extent);
+    let parallelism = ctx.read.run.parallelism();
     // An archive's map lists every block, its end known or not ("D315").
     if index.is_whole(extent.exact()) {
         return Ok(MapStop::Reached);
@@ -245,9 +246,9 @@ pub(crate) async fn forward(
     tracing::info!(
         bytes = %extent,
         resumed_from = index.scanned_through,
-        chunk_size = scan_options.read.chunk(),
-        jobs = scan_options.parallelism.jobs(),
-        memory_bytes = %memory_budget_display(scan_options.parallelism),
+        chunk_size = options.chunk(),
+        jobs = parallelism.jobs(),
+        memory_bytes = %memory_budget_display(parallelism),
         "scan started",
     );
 
@@ -273,13 +274,13 @@ pub(crate) async fn forward(
     // **This loop grants no wait** (`docs/design/decisions.md`, "D5"):
     // [`scan_region`] and [`scan_run`] grant it around a region's or a run's
     // workers and restore this policy on the way out.
-    announce_read_loop(source, scan_options.read, scan_options.parallelism);
+    let _registered = announce_read_loop(source, options, &ctx.read.run);
     // Lexing under the setting the map recorded at its frontier (D176), and
     // numbering lines from its line there (D180).
     let resumed =
         Scanner::resume(Position::in_file(start), None, index.standard_strings, index.line);
     let mut serial = Box::new(Serial {
-        chunked: ChunkedScanner::to_source_end(resumed, extent, scan_options.read),
+        chunked: ChunkedScanner::to_source_end(resumed, extent, options),
         builder: Builder::with_database(database),
         open: None,
         run: None,
@@ -450,11 +451,11 @@ pub(crate) async fn forward(
                                 // bytes the workers already read.
                                 BlockClose::Continue => {
                                     serial.chunked.skip_to(watermark, line);
-                                    // The three hints this loop announced
-                                    // still stand: `scan_region` restores
+                                    // What this loop told its source still
+                                    // stands: `scan_region` restores
                                     // `WaitPolicy::NeverWait` on its way out,
-                                    // announces the same `Parallelism`, and
-                                    // never touches the read size.
+                                    // registers the same run, and never
+                                    // touches the read size.
                                     continue 'chunks;
                                 }
                                 BlockClose::Settled => {

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use pgdt_core::Result;
 
-use crate::source::pool::Seats;
+use crate::source::runs::Seats;
 
 use super::super::{Codec, PalletRead, Positioned};
 
@@ -34,15 +34,15 @@ use super::super::{Codec, PalletRead, Positioned};
 /// Every parcel a standing decoder decoded was checked before it was handed
 /// out, so one is dropped unfinished freely.
 ///
-/// **More reads at once than readers announced are that many more readers**,
-/// each scan of a dump announcing its own count and the last announced the one
-/// kept, where each is billed its own. They are counted from when they are seen
-/// until a run's reads complete. *Rejected:* the announced count alone, under
-/// which two scans at once leave nothing standing, every parcel decoded from
-/// its pallet's start.
+/// **The readers are those of every run registered with the source**, so two
+/// scans of one dump keep a decoder a reader each, and none stands where no
+/// run is registered: a decode a cancelled reader left running frees its
+/// decoder as it ends (`docs/design/decisions.md`, "D324"). *Rejected:* the
+/// count of the last run to say it reads, under which two scans at once leave
+/// nothing standing, every parcel decoded from its pallet's start.
 pub(in crate::source::compressed) struct Standing {
     decoders: Mutex<Decoders>,
-    /// The readers still reading, the count its source's budget announces.
+    /// The readers still reading, of every run registered with its source.
     seats: Arc<Seats>,
     /// How many decodes were begun at a pallet's start.
     #[cfg(test)]
@@ -55,19 +55,14 @@ struct Decoders {
     standing: Vec<Stand>,
     /// How many [`InHand`]s are out, each a decoder or room for one.
     in_hand: usize,
-    /// The most decodes in hand past the readers announced, since a run's
-    /// reads last completed: the readers no announcement counts.
-    unannounced: usize,
 }
 
 impl Decoders {
-    /// Take out the least-recently-used decoders standing over the readers —
-    /// the `announced` still reading and those unannounced — less those in
-    /// hand, for the caller to drop outside the lock.
+    /// Take out the least-recently-used decoders standing over the `reading`
+    /// readers less those in hand, for the caller to drop outside the lock.
     #[must_use]
-    fn surplus(&mut self, announced: usize) -> Vec<Stand> {
-        self.unannounced = self.unannounced.max(self.in_hand.saturating_sub(announced));
-        let keep = (announced + self.unannounced).saturating_sub(self.in_hand);
+    fn surplus(&mut self, reading: usize) -> Vec<Stand> {
+        let keep = reading.saturating_sub(self.in_hand);
         let over = self.standing.len().saturating_sub(keep);
         self.standing.drain(..over).collect()
     }
@@ -123,28 +118,18 @@ impl Standing {
 
     /// Drop the least-recently-used decoders standing over the readers still
     /// reading less the decodes in hand: as a reader parks
-    /// (`CompressedFileSource::hint_parked`).
+    /// (`CompressedFileSource::hint_parked`) and as a run ends
+    /// (`CompressedFileSource::hint_run`).
     ///
     /// The count is read under the lock here and as a decode is taken and
-    /// given back, so a decoder standing as a reader parks is dropped by one
-    /// or the other.
+    /// given back, so a decoder standing as a reader parks or a run ends is
+    /// dropped by one or the other.
     pub(in crate::source::compressed) fn trim(&self) {
         let over = {
             let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
             decoders.surplus(self.seats.reading())
         };
         drop(over);
-    }
-
-    /// Drop every decoder standing, as a run's reads complete, and count the
-    /// readers announced alone again.
-    pub(in crate::source::compressed) fn clear(&self) {
-        let standing = {
-            let mut decoders = self.decoders.lock().unwrap_or_else(|e| e.into_inner());
-            decoders.unannounced = 0;
-            std::mem::take(&mut decoders.standing)
-        };
-        drop(standing);
     }
 
     /// One decode out of hand, its decoder standing as most-recently-used

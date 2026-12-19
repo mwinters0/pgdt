@@ -2,7 +2,7 @@ use super::*;
 use pgdt_core::Position;
 
 use pgdt_dump::cache::CacheMode;
-use pgdt_io::{ByteRangeSource, Extent, Ledger, LocalFileSource};
+use pgdt_io::{ByteRangeSource, Extent, Ledger, LocalFileSource, ReadingRun};
 use pgdt_model::internal::{FieldCount, Kept};
 use tokio_util::sync::CancellationToken;
 
@@ -159,7 +159,8 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
         read: ReadContext {
             archive: None,
             source: &opened.source,
-            scan,
+            options: scan.read,
+            run: ReadingRun::new(scan.parallelism),
             ledger,
             cancel: &cancel,
             extent: Extent::Exact(size),

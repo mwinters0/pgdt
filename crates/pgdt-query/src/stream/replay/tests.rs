@@ -352,7 +352,7 @@ async fn a_replay_reads_each_block_through_its_own_source() {
         &plan.sources,
         &blocks,
         &plan.kept,
-        plan.parallelism,
+        plan.run.parallelism(),
         None,
         CHUNK,
     );
@@ -362,10 +362,11 @@ async fn a_replay_reads_each_block_through_its_own_source() {
     assert_eq!(span.unwrap(), pgdt_io::BatchSpan::new(CHUNK as u64, 64));
     for source in [&shared, &own[0], &own[1]] {
         assert!(source.chunks.lock().unwrap().is_empty(), "a plan announces no chunk");
-        assert_eq!(source.budgets.load(Relaxed), 0, "nor a budget");
+        assert!(source.runs.lock().unwrap().is_empty(), "nor registers a run");
         assert_eq!(source.floors.load(Relaxed), 0, "nor a floor");
     }
 
+    let run = plan.run;
     let plan = Arc::new(plan);
     let segments = blocks.iter().flat_map(|block| plan.segments(block)).collect();
     let position = StreamShared::new(ResumeToken::start(0));
@@ -380,7 +381,7 @@ async fn a_replay_reads_each_block_through_its_own_source() {
         assert!(threads.len() > 1, "{} reads", threads.len());
         read_on.extend(threads.iter().copied());
         assert_eq!(*source.chunks.lock().unwrap(), [CHUNK], "told once, as it is read");
-        assert_eq!(source.budgets.load(Relaxed), 1);
+        assert_eq!(*source.runs.lock().unwrap(), [(run, true), (run, false)]);
         assert_eq!(source.floors.load(Relaxed), 1);
     }
     assert_eq!(read_on.len(), 1, "every read on one thread");
@@ -410,8 +411,8 @@ struct Recording {
     threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
     /// The read sizes announced to it, each a read loop's.
     chunks: Arc<std::sync::Mutex<Vec<usize>>>,
-    /// The budgets announced to it, counted.
-    budgets: Arc<std::sync::atomic::AtomicUsize>,
+    /// Each registration of a run with it, and each one's end.
+    runs: Arc<std::sync::Mutex<Vec<(pgdt_io::ReadingRun, bool)>>>,
     /// The floors it was told of, each a replay's.
     floors: Arc<std::sync::atomic::AtomicUsize>,
     blocking: bool,
@@ -420,8 +421,8 @@ struct Recording {
 impl Recording {
     fn new(inner: pgdt_io::LocalFileSource, blocking: bool) -> Self {
         let (threads, chunks) = (Arc::default(), Arc::default());
-        let (budgets, floors) = (Arc::default(), Arc::default());
-        Self { inner, threads, chunks, budgets, floors, blocking }
+        let (runs, floors) = (Arc::default(), Arc::default());
+        Self { inner, threads, chunks, runs, floors, blocking }
     }
 }
 
@@ -475,9 +476,9 @@ impl ByteRangeSource for Recording {
     fn hint_floor(&self, _floor: Option<pgdt_io::RunFloor>) {
         self.floors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
-    fn hint_parallelism(&self, parallelism: pgdt_io::Parallelism) {
-        self.budgets.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: pgdt_io::ReadingRun, reading: bool) {
+        self.runs.lock().unwrap().push((run, reading));
+        self.inner.hint_run(run, reading);
     }
     fn hint_wait_policy(&self, policy: pgdt_io::WaitPolicy) {
         self.inner.hint_wait_policy(policy);

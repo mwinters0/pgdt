@@ -18,7 +18,7 @@ use pgdt_core::BlockHeader;
 use pgdt_core::{Error, Holding, Position, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::internal::{held_charge, line_rows as rows_of};
-use pgdt_io::{ByteRangeSource, Parallelism, Partitioning};
+use pgdt_io::{ByteRangeSource, Parallelism, Partitioning, ReadingRun};
 use pgdt_model::{
     Archive, ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier,
     union_census,
@@ -51,10 +51,12 @@ pub(in crate::stream) struct ReplayPlan {
     /// The chunk every piece of the replay reads with.
     pub(in crate::stream) read: ReadOptions,
     pub(in crate::stream) query_options: QueryOptions,
-    /// The count and budget the replay was carved, its arrangement's: what
-    /// the cut is solved against and each sub-stream announces to the source
-    /// (`docs/design/decisions.md`, "D83").
-    pub(in crate::stream) parallelism: Parallelism,
+    /// The replay as a run, of the count and budget its arrangement carved
+    /// it: what the cut is solved against and each sub-stream registers with
+    /// every source it reads (`docs/design/decisions.md`, "D83", "D324"). The
+    /// plan's, which is billed once, so streams of one plan are one run
+    /// however many times it is streamed.
+    pub(in crate::stream) run: ReadingRun,
     pub(in crate::stream) metadata: Option<Arc<DumpMetadata>>,
     /// The database every matched block is in — the one their spans record,
     /// a table's blocks sharing it (`docs/design/decisions.md`, "D49").
@@ -136,7 +138,7 @@ impl ReplayPlan {
             sources: BlockSources::new(file, archive, matches)?,
             read,
             query_options,
-            parallelism,
+            run: ReadingRun::new(parallelism),
             metadata,
             database,
             table,
@@ -1080,7 +1082,7 @@ pub(in crate::stream) fn plan_replay(
         &plan.sources,
         matches,
         &plan.kept,
-        plan.parallelism,
+        plan.run.parallelism(),
         plan.query_options.max_source_span,
         plan.read.chunk(),
     );

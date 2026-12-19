@@ -13,11 +13,11 @@ use bytes::Bytes;
 
 use pgdt_core::{Error, Result};
 
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 use crate::source::pool::BufferPool;
 use crate::source::{
-    BlockingRead, ByteRangeSource, Extent, Recommendation, WaitPolicy, read_within,
+    BlockingRead, ByteRangeSource, Extent, ReadingRun, Recommendation, WaitPolicy, read_within,
 };
 
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
@@ -235,9 +235,9 @@ impl CompressedFileSource {
     ///
     /// **Nothing bills the index.** One built inside
     /// [`CompressedFileSource::open`], or read from a cache before
-    /// [`Self::with_index`] is handed it, is resident before any budget is
-    /// announced; one a first pass hands over grew during the run's own
-    /// reads, under the budget announced to the pass, its checkpoints billed by
+    /// [`Self::with_index`] is handed it, is resident before any run
+    /// registers; one a first pass hands over grew during a run's own
+    /// reads, under the budget it registered with the pass, its checkpoints billed by
     /// none of the pass's terms.
     // Deficiency register: `deficiency: KD26` — this index is the only term in
     // the memory account that grows with the *file* rather than with the
@@ -509,8 +509,13 @@ impl ByteRangeSource for CompressedFileSource {
         self.budget.hint_read_size(len);
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.budget.hint_parallelism(parallelism);
+    /// A run ending drops the decoders standing over the readers of those
+    /// left, every one after the last (`Standing::trim`).
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.budget.hint_run(run, reading);
+        if !reading {
+            self.standing.trim();
+        }
     }
 
     /// A reader parking drops the decoders standing over those still
@@ -592,17 +597,15 @@ impl ByteRangeSource for CompressedFileSource {
     /// Leave the live piecewise pallet, if a read left one seated, checking
     /// what was read of it (`LivePallet::leave`). The parcel arm compares a parcel's before a
     /// read returns, so this is the only pallet whose bytes can have gone out
-    /// unverified — seated by the piecewise arm, and still seated where a
-    /// raised budget moved later reads to the parcel arm. The decoders
-    /// standing between parcels are dropped, every parcel they decoded
-    /// having been checked.
+    /// unverified — seated by the piecewise arm, and still seated where
+    /// another run's larger budget moved later reads to the parcel arm. The
+    /// decoders standing between parcels owe nothing, every parcel they
+    /// decoded having been checked, and stay for the readers they stand for.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             let (file, codec) = (Arc::clone(&self.file), Arc::clone(&self.codec));
             let live = Arc::clone(&self.live);
-            let standing = Arc::clone(&self.standing);
             tokio::task::spawn_blocking(move || {
-                standing.clear();
                 let leaving = live.lock().unwrap_or_else(|e| e.into_inner()).take();
                 leaving.map_or(Ok(()), |leaving| leaving.leave(codec.parcels(), &*file))
             })

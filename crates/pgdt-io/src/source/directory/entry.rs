@@ -14,13 +14,13 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::Result;
 
 use crate::ledger::RunFloor;
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
 use super::super::local::LocalFileSource;
 use super::super::{
-    BlockingRead, ByteRangeSource, CompressionIndex, Extent, Recommendation, RemoteIdentity,
-    WaitPolicy,
+    BlockingRead, ByteRangeSource, CompressionIndex, Extent, ReadingRun, Recommendation,
+    RemoteIdentity, WaitPolicy,
 };
 use super::DirectoryFiles;
 
@@ -113,8 +113,8 @@ impl ByteRangeSource for EntryFileSource {
         self.archive.hint_entry_decode(decoder);
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.file.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.file.hint_run(run, reading);
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

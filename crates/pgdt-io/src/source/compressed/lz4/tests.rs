@@ -160,7 +160,7 @@ async fn an_lz4_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     for budget in [None, Some(1)] {
         for source in arms(compressed.path(), &layout).await {
             let parallelism = Parallelism::Serial { memory_bytes: budget };
-            source.hint_parallelism(parallelism);
+            read_under(&*source, parallelism);
             let advice = source.partitions(
                 0..payload.len() as u64,
                 crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES,
@@ -200,7 +200,7 @@ async fn a_pallet_a_read_stopped_inside_is_compared_when_reads_complete() {
     let (payload, compressed, layout) = damaged(1);
     let start = layout.task(1).plaintext_range().start;
     for source in arms(compressed.path(), &layout).await {
-        source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+        read_under(&*source, Parallelism::Serial { memory_bytes: Some(1) });
         let at = start as usize;
         let got = source.read_range(start, 10).await.unwrap();
         assert_eq!(&got[..], &payload[at..at + 10]);

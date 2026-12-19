@@ -15,11 +15,13 @@ use bytes::Bytes;
 use pgdt_core::{ArchiveRefusal, Error, Result};
 
 use crate::ledger::RunFloor;
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::WorkerMemory;
 
 use super::compressed::EntryCodec;
 use super::local::LocalFileSource;
-use super::{BlockingRead, ByteRangeSource, CompressionIndex, Extent, Recommendation, WaitPolicy};
+use super::{
+    BlockingRead, ByteRangeSource, CompressionIndex, Extent, ReadingRun, Recommendation, WaitPolicy,
+};
 
 mod decoded;
 mod entry;
@@ -174,8 +176,8 @@ impl ByteRangeSource for DirectorySource {
         self.contents.hint_entry_decode(decoder);
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.contents.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.contents.hint_run(run, reading);
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

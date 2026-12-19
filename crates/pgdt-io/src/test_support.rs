@@ -17,8 +17,8 @@ use pgdt_core::Result;
 use crate::source::gzip_indexed_in_memory as indexed_in_memory;
 use crate::source::{lz4_indexed_in_memory, zstd_indexed_in_memory};
 use crate::{
-    ByteRangeSource, CompressionIndex, Extent, GzipIndex, LocalFileSource, Lz4Index, SeekTable,
-    ZstdIndex,
+    ByteRangeSource, CompressionIndex, Extent, GzipIndex, LocalFileSource, Lz4Index, Parallelism,
+    ReadingRun, SeekTable, ZstdIndex,
 };
 
 pub(crate) fn source_of(bytes: &[u8]) -> (tempfile::NamedTempFile, LocalFileSource) {
@@ -81,6 +81,12 @@ impl ByteRangeSource for ParkCounting {
         let step = if parked { 1 } else { -1 };
         self.parked.fetch_add(step, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+/// `source` read by a run of `parallelism` for the rest of its life: what a
+/// test reading it outside any run's read loop reads it under.
+pub(crate) fn read_under(source: &dyn ByteRangeSource, parallelism: Parallelism) {
+    source.hint_run(ReadingRun::new(parallelism), true);
 }
 
 /// The `.xz` seek table a compressed source answers, for a test reading what

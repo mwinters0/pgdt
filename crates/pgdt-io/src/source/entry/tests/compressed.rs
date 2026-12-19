@@ -136,7 +136,7 @@ async fn only_a_read_going_back_decodes_the_start_again() {
         check((2 << 20) + 10).await;
         assert!(again(), "{codec:?}: parked");
         file.read();
-        entry.complete_reads().await.unwrap();
+        drop(ReadingRun::new(Parallelism::default()).register(&entry));
         check((2 << 20) + 15).await;
         assert!(again(), "{codec:?}: left");
     }

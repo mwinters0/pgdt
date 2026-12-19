@@ -46,7 +46,7 @@ fn a_source_passes_the_hint_to_its_pool() {
 }
 
 /// **A one-worker budget reaches the pool it is a budget for**, driven
-/// through the announcement a serial read loop makes rather than the value
+/// through the registration a serial read loop makes rather than the value
 /// alone: the stated budget sizes the pool, where the same source told
 /// nothing keeps `DEFAULT_MEMORY_BUDGET`'s depth.
 #[test]
@@ -57,32 +57,33 @@ fn a_serial_budget_sizes_the_source_it_is_announced_to() {
     let source = LocalFileSource::open(&path).unwrap();
     source.hint_read_size(4 << 10);
 
-    source.hint_parallelism(Parallelism::workers(1, 12 << 10));
+    let stated = ReadingRun::new(Parallelism::workers(1, 12 << 10)).register(&source);
     assert_eq!(source.pool.slots(), 3, "the serial path's stated budget sizes the pool");
+    drop(stated);
 
-    source.hint_parallelism(Parallelism::default());
+    let _unstated = ReadingRun::new(Parallelism::default()).register(&source);
     assert_eq!(source.pool.slots(), POOL_DEPTH, "stating nothing keeps the default depth");
 }
 
-/// **A plain file seats the readers announced, `POOL_DEPTH` its floor, where
+/// **A plain file seats a run's readers, `POOL_DEPTH` its floor, where
 /// the budget affords them** (`docs/design/decisions.md`, "D4"): a mapping
 /// pass's reader holds one chunk while it scans it, so a pool held at
 /// `POOL_DEPTH` keeps the readers past it waiting on a slot the budget paid
 /// for, and below it the depth is the replay's.
 #[test]
-fn a_plain_source_seats_the_readers_announced_where_the_budget_affords_them() {
+fn a_plain_source_seats_a_run_s_readers_where_the_budget_affords_them() {
     let (_file, source) = source_of(b"0123456789abcdef");
     source.hint_read_size(1 << 20);
     assert_eq!(source.pool.slots(), POOL_DEPTH);
 
-    source.hint_parallelism(Parallelism::workers(8, 64 << 20));
-    assert_eq!(source.pool.slots(), 8, "a slot a reader");
-    source.hint_parallelism(Parallelism::workers(2, 64 << 20));
-    assert_eq!(source.pool.slots(), POOL_DEPTH, "the replay's depth the floor");
-    source.hint_parallelism(Parallelism::workers(16, 2 << 20));
-    assert_eq!(source.pool.slots(), 2, "the stated budget binds");
-    source.hint_parallelism(Parallelism::default());
-    assert_eq!(source.pool.slots(), POOL_DEPTH, "the default announces one reader");
+    let slots = |jobs: usize, budget: u64| {
+        let _run = ReadingRun::new(Parallelism::workers(jobs, budget)).register(&source);
+        source.pool.slots()
+    };
+    assert_eq!(slots(8, 64 << 20), 8, "a slot a reader");
+    assert_eq!(slots(2, 64 << 20), POOL_DEPTH, "the replay's depth the floor");
+    assert_eq!(slots(16, 2 << 20), 2, "the stated budget binds");
+    assert_eq!(source.pool.slots(), POOL_DEPTH, "its own depth once no run reads it");
 }
 
 /// **A parked reader's seat comes off the depth, the free chunks over it
@@ -94,7 +95,7 @@ fn a_parked_plain_reader_gives_back_its_seat_and_takes_it_again() {
     let chunk = 1 << 20;
     let (_file, source) = source_of(b"0123456789abcdef");
     source.hint_read_size(chunk);
-    source.hint_parallelism(Parallelism::workers(8, 64 << 20));
+    let wide = ReadingRun::new(Parallelism::workers(8, 64 << 20)).register(&source);
     (0..8).for_each(|_| source.pool.give(vec![0u8; chunk]));
     assert_eq!(source.pool.free_len(), 8);
 
@@ -110,31 +111,32 @@ fn a_parked_plain_reader_gives_back_its_seat_and_takes_it_again() {
     source.hint_parked(true);
     assert_eq!(source.pool.slots(), 7, "an unmatched resume counts nothing");
 
-    source.hint_parallelism(Parallelism::workers(8, 6 * chunk as u64));
+    drop(wide);
+    let _tight = ReadingRun::new(Parallelism::workers(8, 6 * chunk as u64)).register(&source);
     assert_eq!(source.pool.slots(), 6, "the stated budget binds");
     source.hint_parked(false);
     assert_eq!(source.pool.slots(), 6, "and a resume does not lift it");
 }
 
-/// **Eight readers announced each hold a chunk under a granted wait, none
+/// **Eight readers of a run each hold a chunk under a granted wait, none
 /// waiting**, and a ninth waits for one of theirs: the pool's slots bound
 /// what is outstanding at the readers' count, not at `POOL_DEPTH`
 /// (`docs/design/decisions.md`, "D5").
 #[tokio::test]
-async fn eight_readers_announced_each_hold_a_chunk_without_waiting() {
+async fn eight_readers_of_a_run_each_hold_a_chunk_without_waiting() {
     let (_file, source) = source_of(&[7u8; 128]);
     source.hint_read_size(8);
-    source.hint_parallelism(Parallelism::workers(8, 64 << 20));
+    read_under(&source, Parallelism::workers(8, 64 << 20));
     source.hint_wait_policy(WaitPolicy::MayWait);
     let mut held = Vec::new();
     for reader in 0..8u64 {
         let read = tokio::time::timeout(Duration::from_secs(10), source.read_range(reader * 8, 8));
-        held.push(read.await.expect("a reader announced is seated").unwrap());
+        held.push(read.await.expect("a run's reader is seated").unwrap());
     }
     assert_eq!(source.pool.charged(), 8);
 
     let ninth = tokio::time::timeout(Duration::from_millis(150), source.read_range(64, 8));
-    assert!(ninth.await.is_err(), "a reader past those announced waits for a slot");
+    assert!(ninth.await.is_err(), "a reader past the run's waits for a slot");
     drop(held);
     let tenth = tokio::time::timeout(Duration::from_secs(10), source.read_range(72, 8));
     assert_eq!(&tenth.await.expect("a released slot seats it").unwrap()[..], &[7u8; 8]);

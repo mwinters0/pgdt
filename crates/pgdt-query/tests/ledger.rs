@@ -11,7 +11,7 @@
 //! up, so a changed chunk or fixture can stop exercising give-up unseen. A test
 //! wanting a ledger with no room states its floor (`pgdt_fixtures::floored`),
 //! never a small allowance, under which the floor is zero. Some test sources
-//! forward `hint_parallelism` and not `hint_parked` — pgdt-query's
+//! forward `hint_run` and not `hint_parked` — pgdt-query's
 //! `map_file.rs`, `identity.rs`, `wait_policy.rs` and `partitioned_replay.rs`,
 //! pgdt's `determinism.rs`, pgdt-mapping's `backfill/tests.rs` — so a parking
 //! test through one gives nothing back.
@@ -35,7 +35,7 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{
     Admission, Allowance, Arrangement, ArrangementRequest, BatchSpan, ByteRangeSource, Extent,
-    Jobs, LocalFileSource, Parallelism, Partitioning, WaitPolicy, WorkerMemory,
+    Jobs, LocalFileSource, Partitioning, ReadingRun, WaitPolicy, WorkerMemory,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_query::{Expr, Predicate, PredicateOp, QueryOptions, ScanExtent, Table, TablePartitions};
@@ -885,8 +885,8 @@ impl ByteRangeSource for Parks {
     fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
     }
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
     fn hint_wait_policy(&self, policy: WaitPolicy) {
         self.inner.hint_wait_policy(policy);

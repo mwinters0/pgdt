@@ -8,12 +8,12 @@ use std::sync::Arc;
 #[cfg(feature = "introspect")]
 use pgdt_core::internal::statistics_loaded;
 use pgdt_core::{Error, Result};
+use pgdt_dump::ReadOptions;
 use pgdt_dump::attach_text;
 use pgdt_dump::cache::{Held, LoadedCache, Opened, SourceWatch};
 use pgdt_dump::dump_metadata_from_spans;
 use pgdt_dump::internal::{Prepass, derived_diagnostics, scan_preamble};
-use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::{Arrangement, ByteRangeSource, Extent};
+use pgdt_io::{Arrangement, ByteRangeSource, Extent, ReadingRun};
 use pgdt_model::internal::IgnoredRefusalsExt;
 use pgdt_model::{BlockId, Diagnostic, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
@@ -288,7 +288,8 @@ pub async fn map_file(
     let ctx = PassContext {
         read: ReadContext {
             source: &source,
-            scan: ScanOptions { read, parallelism: arrangement.parallelism() },
+            options: read,
+            run: ReadingRun::new(arrangement.parallelism()),
             ledger: arrangement.ledger(),
             cancel,
             extent,
@@ -317,6 +318,9 @@ async fn map_file_watched(
 ) -> Result<Mapped> {
     let (source, cache, watch) = (ctx.source(), ctx.cache, ctx.watch);
     let extent = ctx.read.extent;
+    // The pass is one run from here to its end, whatever it reads between one
+    // of its read loops and the next, each of which registers it again.
+    let _registered = ctx.read.run.register(source);
     // An archive's whole map, where no cache resumes one: the run starts from
     // none of its bytes, whatever the map covers.
     let from_contents = contents.is_some();
@@ -362,7 +366,7 @@ async fn map_file_watched(
         // Everything the prepass reads is therefore held aside until it is
         // whole.
         let prepass = async {
-            let mut preamble = match scan_preamble(source, &ctx.read.scan).await? {
+            let mut preamble = match scan_preamble(source, ctx.read.options, &ctx.read.run).await? {
                 Prepass::Preamble(preamble) => preamble,
                 met @ Prepass::Archive(_) => return Ok(met),
             };

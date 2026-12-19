@@ -5,7 +5,6 @@
 //! given which of the two arms a read takes.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use bytes::Bytes;
@@ -13,11 +12,11 @@ use tokio::sync::Notify;
 
 use pgdt_core::Result;
 
-use crate::memory::DEFAULT_MEMORY_BUDGET;
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::WorkerMemory;
 use crate::partition::{PartitionRead, Partitioning, RetainedUnit};
-use crate::source::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer, Seats, budget_bytes};
+use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
+use crate::source::runs::Seats;
+use crate::source::{ReadingRun, SCAN_CHUNK_DEFAULT_SIZE_BYTES};
 
 use super::{Codec, piece_of, short_read};
 
@@ -124,6 +123,8 @@ pub(crate) struct ParcelCache {
     pub(super) pool: Arc<BufferPool>,
     /// The retained parcels and the decodes in flight, under **one lock**.
     pub(super) retention: Mutex<Retention>,
+    /// The readers of the source this is of, none where no run is reading it.
+    seats: Arc<Seats>,
 }
 
 /// What [`ParcelCache`] holds behind its lock.
@@ -252,7 +253,9 @@ pub(super) struct Decoding<'a> {
 impl Decoding<'_> {
     /// Retain `parcel` as most-recently-used and hand it to every reader
     /// waiting on it. [`ParcelCache::slot`] has already made room, so nothing
-    /// is evicted here.
+    /// is evicted here but where no run is left reading: a decode a cancelled
+    /// reader left running lands past the drain its run's end made, with no
+    /// later decode to make another.
     pub(super) fn land(mut self, parcel: DecodedParcel) -> Arc<DecodedParcel> {
         let parcel = Arc::new(parcel);
         self.settle(Some(Arc::clone(&parcel)));
@@ -272,6 +275,9 @@ impl Decoding<'_> {
             }
         }
         flight.land(parcel);
+        if self.cache.seats.reading() == 0 {
+            self.cache.give_back();
+        }
     }
 }
 
@@ -290,14 +296,14 @@ impl ParcelCache {
     /// **Whether the parcel is *affordable* is a separate question and a later
     /// one** ([`ParcelCache::affordable`]): the answer depends on a budget the
     /// caller has not stated yet at construction.
-    pub(super) fn for_parcel(parcel: u64) -> Option<ParcelCache> {
+    pub(super) fn for_parcel(parcel: u64, seats: Arc<Seats>) -> Option<ParcelCache> {
         if parcel == 0 {
             return None;
         }
         let parcel = usize::try_from(parcel).ok()?;
         let pool = Arc::new(BufferPool::of_parcels());
         pool.hint(parcel);
-        Some(ParcelCache { parcel, pool, retention: Mutex::new(Retention::default()) })
+        Some(ParcelCache { parcel, pool, retention: Mutex::new(Retention::default()), seats })
     }
 
     /// What **one concurrent reader** of this file holds while it decodes
@@ -414,9 +420,9 @@ impl ParcelCache {
 
     /// Drop least-recently-used parcels down to one below the slot count —
     /// the drain a decode makes before it takes its slot, made **at once**
-    /// where a reader parks, so its share of the list, counted and not its
-    /// own parcels, is returned when it parks rather than at the next decode
-    /// (`docs/design/decisions.md`, "D162").
+    /// where a reader parks or a run ends, so its share of the list, counted
+    /// and not its own parcels, is returned then rather than at the next
+    /// decode (`docs/design/decisions.md`, "D162", "D324").
     ///
     /// What a reader still views stays alive until its view drops, as with
     /// any eviction; what is left is `slots − 1` retained parcels beside the
@@ -436,9 +442,9 @@ impl ParcelCache {
     }
 }
 
-/// **The budget policy both compressed arms hold**: what the caller announced,
-/// the two pools that one number is divided between, and the answers derived
-/// from it — which arm a read takes ([`DecodeBudget::parcel_path`]), what a reader
+/// **The budget policy both compressed arms hold**: the runs reading the
+/// source, the two pools their bytes are divided between, and the answers
+/// derived from them — which arm a read takes ([`DecodeBudget::parcel_path`]), what a reader
 /// of this file costs ([`DecodeBudget::parcel_worker_memory`]), and how a range may
 /// be cut ([`DecodeBudget::partitions`]).
 ///
@@ -472,18 +478,12 @@ pub(crate) struct DecodeBudget {
     /// codec's [`lending_footprint`](super::Codec::lending_footprint), which no
     /// floor shrinks (`docs/design/decisions.md`, "D288").
     decoder_bytes: u64,
-    /// What the caller stated it may hold, in bytes, across **both** pools —
-    /// [`DEFAULT_MEMORY_BUDGET`] until one is announced.
-    ///
-    /// Held here rather than pushed straight into the pools: the split is
-    /// derived from it and from the announced chunk size, which arrive in
-    /// either order, and [`DecodeBudget::apportion`] recomputes from this on both
-    /// announcements.
-    budget: AtomicUsize,
-    /// The worker ceiling the caller stated, and how many of those readers
-    /// are parked now ([`DecodeBudget::hint_parked`]): the **parcel** pool's
+    /// The runs reading this source and the readers of theirs still reading
+    /// ([`DecodeBudget::hint_run`], [`DecodeBudget::hint_parked`]): what they
+    /// may hold together, in bytes, is what **both** pools share, and the
+    /// largest of them decides the arm a read takes. The **parcel** pool's
     /// depth is the readers still reading past [`POOL_DEPTH`], one retained
-    /// pallet per concurrent reader. The chunk pool's is not: a chunk buffer
+    /// parcel per concurrent reader. The chunk pool's is not: a chunk buffer
     /// here is taken by one read and returned when its bytes are dropped, and
     /// keeps the replay path's depth. The readers still reading are also how
     /// many decoders the parcel path may hold ([`DecodeBudget::standing`]).
@@ -497,40 +497,42 @@ impl DecodeBudget {
     ///
     /// The parcel slot is sized from that or refused
     /// ([`ParcelCache::for_parcel`]), and the budget is divided before this
-    /// returns: a source is readable before anything is announced to it, so
-    /// the two pools are split at construction rather than at the first hint.
+    /// returns: a source is readable before any run registers with it, so the
+    /// two pools are split at construction rather than at the first hint.
     pub(super) fn over(slot: u64, decode_bytes: u64, decoder_bytes: u64) -> Self {
+        let seats = Arc::<Seats>::default();
         let budget = Self {
             pool: Arc::new(BufferPool::default()),
-            parcels: ParcelCache::for_parcel(slot).map(Arc::new),
+            parcels: ParcelCache::for_parcel(slot, Arc::clone(&seats)).map(Arc::new),
             decode_bytes,
             decoder_bytes,
-            budget: AtomicUsize::new(DEFAULT_MEMORY_BUDGET as usize),
-            seats: Arc::default(),
+            seats,
         };
         budget.apportion();
         budget
     }
 
-    /// Divide the stated budget between the two pools, **chunks first**.
+    /// Divide what the runs reading may hold together between the two pools,
+    /// **chunks first**.
     ///
-    /// One stated number bounds the source, not each of its pools, so the
+    /// One number bounds the source, not each of its pools, so the
     /// parcel pool is given what is left after the chunk pool's own ceiling
     /// (`BufferPool::held_bytes`), its slot count at its slot size — up to
     /// [`POOL_DEPTH`] slots, fewer where the budget affords fewer. Chunks
     /// come first because that pool is the one every read path uses and the
     /// one the pool-miss cost was measured through (`chunk-size`).
     ///
-    /// Recomputed from `self.budget` on **both** announcements rather than
+    /// Recomputed whole as a run registers or ends and as a chunk is
+    /// announced, under the seats' lock ([`Seats::hear`]), rather than
     /// composed incrementally, so [`DecodeBudget::hint_read_size`] and
-    /// [`DecodeBudget::hint_parallelism`] may arrive in either order and a source
-    /// that is never told either still holds a coherent split.
+    /// [`DecodeBudget::hint_run`] may arrive in either order and a source that
+    /// is never told either still holds a coherent split.
     ///
     /// **The parcel pool's depth counts the readers still reading**: a parked
     /// one's share of the retention list is no longer kept for it
     /// ([`DecodeBudget::hint_parked`]).
     fn apportion(&self) {
-        let budget = self.budget.load(Ordering::Relaxed);
+        let budget = self.seats.bytes();
         self.pool.set_limits(budget, POOL_DEPTH);
         if let Some(parcels) = &self.parcels {
             // One retained parcel per concurrent reader, and never fewer than
@@ -539,7 +541,7 @@ impl DecodeBudget {
             // parcel. That argues for a shallower floor; this is
             // `POOL_DEPTH`'s, inherited.
             //
-            // **The count seated is the one the caller *announced*, not the count
+            // **The count seated is the one each run was *carved*, not the count
             // `worker_count` then delivers.** They agree under
             // discovery and diverge where a stated `--jobs` outruns a stated
             // budget.
@@ -552,7 +554,7 @@ impl DecodeBudget {
             // pool the *delivered* count, or [`BufferPool::slots`] reserving
             // for the decodes in flight — either reworks a pool's sizing rule.
             // A reader parking there lowers no slot count either: its
-            // depth comes off the announced count, under which the budget
+            // depth comes off the count registered, under which the budget
             // still binds — so the ledger credits a park only the budget's
             // fall (`Terms`), nothing until the readers left reading are
             // fewer than it affords.
@@ -611,8 +613,10 @@ impl DecodeBudget {
     }
 
     /// The parcel path, or `None` where a read goes through the
-    /// piecewise arm: no parcels at all, or a reader the caller's budget cannot
-    /// afford ([`ParcelCache::affordable`]).
+    /// piecewise arm: no parcels at all, or a reader the largest budget of the
+    /// runs reading cannot afford ([`ParcelCache::affordable`]) — that of one
+    /// run and never their sum, under which two runs each planned for the
+    /// piecewise arm would both leave it (`docs/design/decisions.md`, "D324").
     ///
     /// **The piecewise arm is not free of the budget either** — it holds the
     /// decoder, whatever its provider decodes out of, and the caller's chunk,
@@ -620,12 +624,11 @@ impl DecodeBudget {
     /// declining saves is the plaintext, and a budget below even that
     /// remainder is exceeded rather than honoured.
     pub(super) fn parcel_path(&self) -> Option<&Arc<ParcelCache>> {
-        let budget = self.budget.load(Ordering::Relaxed) as u64;
-        self.parcel_path_under(self.charged_chunk_bytes(), budget)
+        self.parcel_path_under(self.charged_chunk_bytes(), self.seats.largest() as u64)
     }
 
     /// [`DecodeBudget::parcel_path`] as a run reading `chunk_bytes` at a time
-    /// under `budget` would find it, once it has announced both.
+    /// under `budget` would find it, reading alone.
     fn parcel_path_under(&self, chunk_bytes: u64, budget: u64) -> Option<&Arc<ParcelCache>> {
         self.parcels
             .as_ref()
@@ -667,22 +670,28 @@ impl DecodeBudget {
     /// which this number is what sizes ([`DecodeBudget::apportion`]).
     pub(super) fn hint_read_size(&self, len: usize) {
         self.pool.hint(len);
-        self.apportion();
+        self.seats.settle(|| self.apportion());
     }
 
-    /// **One stated budget, divided between two pools.** The chunk pool
-    /// takes its own ceiling and the parcel pool takes the rest, so the number
-    /// a caller states bounds the source rather than each of its pools; the
-    /// worker count less those parked is the parcel pool's depth past
-    /// [`POOL_DEPTH`], one retained parcel per concurrent reader.
+    /// **What the runs reading may hold, divided between two pools**, as one
+    /// registers or ends ([`ByteRangeSource::hint_run`](crate::ByteRangeSource::hint_run)).
+    /// The chunk pool takes its own ceiling and the parcel pool takes the
+    /// rest, so the bytes a run states bound the source rather than each of
+    /// its pools; the runs' readers less those parked are the parcel pool's
+    /// depth past [`POOL_DEPTH`], one retained parcel per concurrent reader. A
+    /// run ending drops the retained parcels over what those left keep at once
+    /// ([`ParcelCache::give_back`]).
     ///
-    /// A budget too small for a whole parcel sends every read through the
-    /// piecewise arm ([`ParcelCache::affordable`]) — the budget is honoured
-    /// rather than exceeded by a slot the pool floors at one.
-    pub(super) fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.budget.store(budget_bytes(parallelism), Ordering::Relaxed);
-        self.seats.announce(parallelism);
-        self.apportion();
+    /// A budget too small for a whole parcel sends a run reading alone through
+    /// the piecewise arm ([`ParcelCache::affordable`]) — the budget is
+    /// honoured rather than exceeded by a slot the pool floors at one.
+    pub(super) fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.seats.hear(run, reading, || {
+            self.apportion();
+            if !reading {
+                self.give_back();
+            }
+        });
     }
 
     /// **A reader parks, or a parked one resumes**
@@ -694,23 +703,31 @@ impl DecodeBudget {
     /// decoders standing past them ([`Standing::trim`]); resuming puts the
     /// depth back, and the list regrows as decodes land.
     ///
-    /// **Only the pools move**: the stated budget is untouched, so which arm
+    /// **Only the pools move**: the runs' budgets are untouched, so which arm
     /// a read takes ([`DecodeBudget::parcel_path`]) and how a range is cut are
     /// what they were, a parked reader resuming into the arrangement it was
     /// carved in (`docs/design/decisions.md`, "D162"). The chunk pool keeps
     /// its depth, which no reader count sizes; a parked reader's chunk is the
     /// read it dropped.
     pub(super) fn hint_parked(&self, parked: bool) {
-        self.seats.park(parked);
-        self.apportion();
-        if parked && let Some(parcels) = &self.parcels {
+        self.seats.park(parked, || {
+            self.apportion();
+            if parked {
+                self.give_back();
+            }
+        });
+    }
+
+    /// Drop the retained parcels over what the readers still reading keep.
+    fn give_back(&self) {
+        if let Some(parcels) = &self.parcels {
             parcels.give_back();
         }
     }
 
     /// The decoders of the source this budget is of, none yet: one a reader
-    /// still reading at most — the announced count less those parked, and one
-    /// at least — each a reader's decode its charge already holds
+    /// still reading at most — those of every run registered less those
+    /// parked — each a reader's decode its charge already holds
     /// ([`Standing`]).
     pub(super) fn standing(&self) -> Arc<Standing> {
         Arc::new(Standing::over(Arc::clone(&self.seats)))

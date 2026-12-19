@@ -19,7 +19,7 @@ use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::{VERSIONS, statistics_fixture, types_fixture};
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Extent, Jobs, LocalFileSource,
-    Parallelism, Partitioning, WaitPolicy, WorkerMemory,
+    Partitioning, ReadingRun, WaitPolicy, WorkerMemory,
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -287,8 +287,8 @@ impl ByteRangeSource for Parks {
     fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
     }
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
     fn hint_wait_policy(&self, policy: WaitPolicy) {
         self.inner.hint_wait_policy(policy);

@@ -21,7 +21,7 @@ use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, ScanOptions, Scanner, attach_text, dump_metadata_from_spans,
 };
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Arrangement, ByteRangeSource};
+use pgdt_io::{Arrangement, ByteRangeSource, ReadingRun};
 use pgdt_mapping::internal::{
     OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
 };
@@ -93,7 +93,8 @@ async fn eager_pass(
     options: &ScanOptions,
 ) -> Result<(Builder, u64, StandardStrings, FileLine)> {
     let extent = source.extent().await?;
-    announce_read_loop(source, options.read, options.parallelism);
+    let run = ReadingRun::new(options.parallelism);
+    let _registered = announce_read_loop(source, options.read, &run);
     let chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, options.read);
     let builder = Builder::new();
     let mut eager = Box::new(Eager { chunked, builder, stated: None, opened: None, run: None });
@@ -259,13 +260,21 @@ pub async fn backfill_block(
     database: Option<&str>,
     block: &mut Block,
 ) -> Result<bool> {
-    let scan = ScanOptions { read, parallelism: arrangement.parallelism() };
+    let run = ReadingRun::new(arrangement.parallelism());
     let extent = source.extent().await?;
     let cancel = CancellationToken::new();
     let ledger = arrangement.ledger();
     let width = Width::of(arrangement);
-    let ctx =
-        ReadContext { source, archive: None, scan, ledger, cancel: &cancel, extent, width: &width };
+    let ctx = ReadContext {
+        source,
+        archive: None,
+        options: read,
+        run,
+        ledger,
+        cancel: &cancel,
+        extent,
+        width: &width,
+    };
     let allowance = arrangement.statistics_allowance();
     backfill_one(ctx, allowance, invalid, request, metadata, database, block).await
 }

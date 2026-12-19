@@ -62,6 +62,7 @@ use pgdt_core::{Error, LINE_BOUND, LineOf, Position, Result, RowEndingRefusal};
 use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use pgdt_model::{BlockAddress, FileLine, RowSyntax, RunCheckpoint, StandardStrings};
 
+pub(crate) use self::chunked::scan_in;
 pub use self::chunked::{
     Absorbing, Begun, ChunkCarry, ChunkEvents, ChunkPass, ChunkedRunPiece, ChunkedScanner, Drawing,
     FieldFold, GivenUp, Here, LineMapping, Passes, ReadOptions, ReadsChunks, RunChunk,

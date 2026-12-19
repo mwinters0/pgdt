@@ -14,8 +14,8 @@ from — go re-check the origin rather than trusting an entry that has aged.
 
 **Fact.** `DecodeBudget` apportions the whole stated budget to its own pools
 (`source/compressed/parcels.rs`), and an entry's source sets its own pool to that whole budget
-(`source/entry.rs`, `hint_parallelism`). A query's plan holds one source for each block it reads, an
-entry's its own, and announces the one parallelism to every one of them
+(`source/entry.rs`, `hint_run`). A query's plan holds one source for each block it reads, an
+entry's its own, and registers the one run with each as it reads it
 (`crates/pgdt-query/src/stream/replay/partition.rs`, `BlockSources`). A gzip first pass runs ahead the
 tasks the allowance affords at a task's charge, less the frontier's one (`first_pass.rs`,
 `ahead_tasks`). An unstated worker count is asked of the file alone (`ArrangementRequest::of`), an

@@ -89,7 +89,7 @@ async fn a_fetched_pallet_of_several_parcels_reads_as_every_checkpoint_kept_read
             let window = source.codec.parcels().widest_compressed();
             assert!(widest.load(Ordering::Relaxed) <= window, "{what}: a parcel's extent");
 
-            source.hint_parallelism(Parallelism::workers(4, 1 << 30));
+            read_under(&source, Parallelism::workers(4, 1 << 30));
             let source = Arc::new(source);
             let readers: Vec<_> = (0..4usize)
                 .map(|reader| {
@@ -118,7 +118,7 @@ async fn a_fetched_pallet_of_several_parcels_reads_as_every_checkpoint_kept_read
 /// decoder it leaves goes on to the next parcel**, handed that parcel's window:
 /// one reader of a file of one pallet reads each parcel by one decode, and a
 /// read behind, its parcel no longer retained, begins again and answers; the
-/// decoder is dropped as the pallet ends and as the run's reads complete.
+/// decoder is dropped as the pallet ends and as the run does.
 #[tokio::test]
 async fn a_fetched_read_inside_a_pallet_and_a_read_behind_each_answer() {
     let payload = lz4_test_payload();
@@ -130,6 +130,7 @@ async fn a_fetched_read_inside_a_pallet_and_a_read_behind_each_answer() {
         assert!(parcels.count() > POOL_DEPTH + 2, "{codec}: {}", parcels.count());
         let inside = |parcel: usize| parcels.plaintext(parcel).unwrap().start + 17;
 
+        let run = ReadingRun::new(Parallelism::default()).register(&source);
         let third = inside(3);
         let got = source.read_range(third, 100).await.unwrap();
         assert!(got[..] == payload[third as usize..third as usize + 100], "{codec}");
@@ -148,7 +149,9 @@ async fn a_fetched_read_inside_a_pallet_and_a_read_behind_each_answer() {
         assert_eq!(source.standing.len(), 1, "{codec}: begun again, standing at the third");
         assert_eq!(source.standing.begun(), 2, "{codec}");
         source.complete_reads().await.unwrap();
-        assert_eq!(source.standing.len(), 0, "{codec}: dropped as the reads complete");
+        assert_eq!(source.standing.len(), 1, "{codec}: the run reads on");
+        drop(run);
+        assert_eq!(source.standing.len(), 0, "{codec}: dropped as the run ends");
     }
 }
 
@@ -255,7 +258,7 @@ fn fetched_in_pieces(
     index: CompressionIndex,
 ) -> (FetchedCompressedSource, Arc<AtomicU64>) {
     let (source, widest) = fetched(coded.file.path(), index);
-    source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
     assert!(source.budget.parcel_path().is_none(), "{}: the piecewise arm", coded.codec);
     (source, widest)
 }
@@ -355,7 +358,7 @@ async fn the_piecewise_arm_is_charged_its_chunk_and_its_decode() {
         for (share, index) in coded.shares().await {
             let (fetched, _) = fetched_in_pieces(&coded, index.clone());
             let local = CompressedFileSource::with_index(coded.file.path(), index).unwrap();
-            local.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+            read_under(&local, Parallelism::Serial { memory_bytes: Some(1) });
             assert!(local.budget.parcel_path().is_none(), "{codec} at {share}");
             let whole = 0..payload.len() as u64;
             let charge = |budget: &DecodeBudget, advice: Partitioning| {

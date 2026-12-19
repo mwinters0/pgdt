@@ -27,8 +27,8 @@ use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, Holding, LINE_BOUND, Position, Result};
 use pgdt_io::{
-    Admission, BlockingRead, ByteRangeSource, Draw, Extent, Holder, Parallelism,
-    SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
+    Admission, BlockingRead, ByteRangeSource, Draw, Extent, Holder, Parallelism, ReadingRun,
+    RegisteredRun, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
     internal::{ReaderThread, memory_budget_display},
 };
 use pgdt_model::{FileLine, StandardStrings};
@@ -1991,8 +1991,8 @@ pub struct ScanOptions {
     /// path this build has rather than a pool of one
     /// (`docs/design/decisions.md`, "D1").
     ///
-    /// Every read loop announces it to the source
-    /// ([`pgdt_io::ByteRangeSource::hint_parallelism`]), which sizes its pools
+    /// The pass registers it with the source as one run
+    /// ([`pgdt_io::ReadingRun`]), which sizes its pools
     /// from the byte half and — for a compressed source — decides from it
     /// whether a whole block can be decoded at all. The `jobs` half is that
     /// source's retention depth, one decoded block per concurrent reader, and
@@ -2002,25 +2002,26 @@ pub struct ScanOptions {
     pub parallelism: Parallelism,
 }
 
-/// **The hints every top-level read loop announces before its first read**:
+/// **What every top-level read loop tells its source before its first read**:
 /// the chunk length it repeats until it stops, so a buffer-recycling source
 /// can keep one of that size whatever it is
-/// ([`ByteRangeSource::hint_read_size`]); `parallelism`, the budget the
-/// caller allows it to keep them inside
-/// ([`ByteRangeSource::hint_parallelism`]); and that the loop grants no wait
+/// ([`ByteRangeSource::hint_read_size`]); that a reader of `run` reads it,
+/// until what this answers is dropped, which the loop holds past its last read
+/// ([`ReadingRun::register`]); and that the loop grants no wait
 /// ([`ByteRangeSource::hint_wait_policy`]): the leader's fused worker is the
 /// holder that needs the bound and is where one is granted (`pgdt_mapping`'s
-/// `scan_region` and `scan_run`, and `docs/design/decisions.md`, "D5"). `parallelism` is the
-/// pass's own, or one a query states for its replay apart from its mapping
-/// pass.
-pub fn announce_read_loop(
-    source: &dyn ByteRangeSource,
+/// `scan_region` and `scan_run`, and `docs/design/decisions.md`, "D5"). `run`
+/// is the mapping pass the loop is one of, or a query's replay, apart from its
+/// mapping pass.
+pub fn announce_read_loop<'a>(
+    source: &'a dyn ByteRangeSource,
     read: ReadOptions,
-    parallelism: Parallelism,
-) {
+    run: &ReadingRun,
+) -> RegisteredRun<'a> {
     source.hint_read_size(read.chunk());
-    source.hint_parallelism(parallelism);
+    let registered = run.register(source);
     source.hint_wait_policy(WaitPolicy::NeverWait);
+    registered
 }
 
 /// Where [`scan`] stopped.
@@ -2037,8 +2038,8 @@ pub struct Scanned {
 }
 
 /// **Scan `source` from the beginning, handing `state` and every event to
-/// `on_event`**, in `options`' chunks, announcing their parallelism to the
-/// source, and answer where it stopped ([`Scanned`]) and `state` back.
+/// `on_event`**, in `options`' chunks, a run of its own of their parallelism,
+/// and answer where it stopped ([`Scanned`]) and `state` back.
 ///
 /// `on_event` may return [`ControlFlow::Break`] to stop early. Nothing
 /// stops it from outside: it polls no cancellation
@@ -2059,7 +2060,23 @@ where
     S: Send + 'static,
     F: FnMut(&mut S, Event<'_>) -> ControlFlow<()> + Send + 'static,
 {
-    let ScanOptions { read, parallelism } = *options;
+    scan_in(&ReadingRun::new(options.parallelism), source, options.read, state, on_event).await
+}
+
+/// [`scan`] as one of `run`'s reads: a pass's prepass, the pass reading on past
+/// it.
+pub(crate) async fn scan_in<S, F>(
+    run: &ReadingRun,
+    source: &dyn ByteRangeSource,
+    read: ReadOptions,
+    state: S,
+    on_event: F,
+) -> Result<(Scanned, S)>
+where
+    S: Send + 'static,
+    F: FnMut(&mut S, Event<'_>) -> ControlFlow<()> + Send + 'static,
+{
+    let parallelism = run.parallelism();
     let extent = source.extent().await?;
     // Named "preamble scan", not "scan": the caller a `parse` runs is
     // `preamble::scan_preamble`, and `pgdt_mapping`'s `map_forward` announces
@@ -2072,7 +2089,7 @@ where
         memory_bytes = %memory_budget_display(parallelism),
         "preamble scan started",
     );
-    announce_read_loop(source, read, parallelism);
+    let _registered = announce_read_loop(source, read, run);
     #[cfg_attr(not(feature = "introspect"), allow(unused_mut))]
     let mut chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, read);
     #[cfg(feature = "introspect")]

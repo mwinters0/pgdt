@@ -39,7 +39,7 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, BlockingRead, ByteRangeSource, CompressionIndex,
-    Extent, Jobs, LocalFileSource, Parallelism, Partitioning, WaitPolicy,
+    Extent, Jobs, LocalFileSource, Partitioning, ReadingRun, WaitPolicy,
 };
 use pgdt_mapping::internal::windows_timed_by;
 use pgdt_mapping::map_file;
@@ -167,9 +167,9 @@ impl ByteRangeSource for Delayed {
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.inner.partitions(range, chunk, budget)
     }
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.pace.announced.store(parallelism.jobs(), Ordering::Relaxed);
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.pace.announced.store(run.parallelism().jobs(), Ordering::Relaxed);
+        self.inner.hint_run(run, reading);
     }
     fn hint_parked(&self, parked: bool) {
         match parked {

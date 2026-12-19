@@ -28,9 +28,9 @@ use pgdt_dump::internal::{
     Absorbing, Begun, BlockEndings, ChunkCarry, Drawing, Here, PieceEntry, PieceScan,
     draw_absorbed, draw_here, folding, merge, scan_read,
 };
-use pgdt_dump::{CopyEnd, ScanOptions, ScannedLine};
+use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
-    BlockingRead, ByteRangeSource, Holder, PartitionRead, Partitioning, WaitPolicy,
+    BlockingRead, Holder, PartitionRead, Partitioning, WaitPolicy,
     internal::{ReaderThread, cut, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
@@ -234,7 +234,7 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// cutting pays**, beyond a source stating one partition at most and a
 /// region too short for one of its partitions. That is the
 /// caller's economics, stated as
-/// `ScanOptions::parallelism` — which is why a plain file is cut here exactly
+/// the run's parallelism — which is why a plain file is cut here exactly
 /// as a compressed one is, and why how wide an unstated `--jobs` reads a
 /// plain file lives in the plain source's own recommendation, a ceiling the
 /// split probes (`ByteRangeSource::default_workers`), rather than in a branch
@@ -329,27 +329,27 @@ pub(crate) fn arrange(
 /// [`arrange`]'s cut, and what it delivers short of what was asked
 /// ([`Shortfall`]).
 fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Option<Shortfall>) {
-    let (source, options) = (ctx.source.as_ref(), &ctx.scan);
-    let chunk = options.read.chunk();
+    let (source, parallelism) = (ctx.source.as_ref(), ctx.run.parallelism());
+    let chunk = ctx.options.chunk();
     let Some(size) = ctx.extent.exact() else {
-        let shortfall = (options.parallelism.jobs() > 1).then(|| Shortfall {
-            asked: options.parallelism.jobs(),
+        let shortfall = (parallelism.jobs() > 1).then(|| Shortfall {
+            asked: parallelism.jobs(),
             delivered: 1,
             bound_by: BoundBy::Source,
             would_hold_bytes: source.parcel_decode_bytes(chunk),
         });
         return (None, shortfall);
     };
-    let budget = options.parallelism.budget_bytes();
+    let budget = parallelism.budget_bytes();
     let advice = source.partitions(data_offset..size, chunk, budget);
     let partition_bytes = advice.partition_bytes();
-    let workers = worker_count(options.parallelism, advice.worker_memory());
+    let workers = worker_count(parallelism, advice.worker_memory());
     // Whether this region could hold one of the source's own partitions — the
     // floor above, and with a region the source advises one partition of,
     // the refusals about *this* block rather than about the arrangement. A source stating no cost fails it always, and is never
     // cut — which every such source's `max_partitions() == Some(1)` also says.
     let region_fits = partition_bytes > 0 && size.saturating_sub(data_offset) >= partition_bytes;
-    let shortfall = shortfall(source, options, &advice, workers, size);
+    let shortfall = shortfall(ctx, &advice, workers, size);
     if workers <= 1 || !region_fits || advice.max_partitions() == Some(1) {
         return (None, shortfall);
     }
@@ -364,7 +364,7 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
 /// it found it, and each top-level loop announces `NeverWait` afresh, which
 /// covers a region dropped mid-await.
 pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future<Output = T>) -> T {
-    ctx.source.hint_parallelism(ctx.scan.parallelism);
+    let _registered = ctx.run.register(ctx.source.as_ref());
     ctx.source.hint_wait_policy(WaitPolicy::MayWait);
     let led = leading.await;
     ctx.source.hint_wait_policy(WaitPolicy::NeverWait);
@@ -382,20 +382,20 @@ pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future
 /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]), so a second copy of
 /// that arithmetic cannot part company with the first.
 fn shortfall(
-    source: &dyn ByteRangeSource,
-    options: &ScanOptions,
+    ctx: &ReadContext<'_>,
     advice: &Partitioning,
     workers: usize,
     size: u64,
 ) -> Option<Shortfall> {
-    let asked = options.parallelism.jobs();
+    let (source, parallelism) = (ctx.source.as_ref(), ctx.run.parallelism());
+    let asked = parallelism.jobs();
     if asked <= 1 {
         return None;
     }
     // The source's refusal is reported ahead of the budget's, and the two are
     // routinely both true: a budget too small for one block of a compressed
     // file also affords one reader of the streaming advice it falls back to.
-    let (chunk, budget) = (options.read.chunk(), options.parallelism.budget_bytes());
+    let (chunk, budget) = (ctx.options.chunk(), parallelism.budget_bytes());
     let uncut = || source.partitions(0..size, chunk, budget).max_partitions() == Some(1);
     if advice.max_partitions() == Some(1) && uncut() {
         return Some(Shortfall {
@@ -606,7 +606,7 @@ async fn scan_partition(
     recorder: Recorder<dyn RowObserver>,
 ) -> Result<(Vec<PieceScan>, Recorder<dyn RowObserver>)> {
     let source = ctx.source.as_ref();
-    let (chunk, bound) = (ctx.scan.read.chunk(), ctx.scan.read.line_bound());
+    let (chunk, bound) = (ctx.options.chunk(), ctx.options.line_bound());
     let reads = Reads { limit: range.end, size, chunk: (chunk as u64).max(1), bound };
     let carry = ChunkCarry::new(chunk);
     let holder = ctx.ledger.holder();

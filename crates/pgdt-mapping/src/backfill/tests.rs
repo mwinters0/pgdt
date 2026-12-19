@@ -6,7 +6,7 @@ use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{all_fixtures, per_fixture, refused_field, statistics_fixture};
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, DEFAULT_MEMORY_BUDGET, Extent,
-    Jobs, Ledger, LocalFileSource, Parallelism,
+    Jobs, Ledger, LocalFileSource, Parallelism, ReadingRun,
 };
 use pgdt_model::internal::{ColumnStatisticsExt, ColumnStatisticsParts};
 use pgdt_model::{ColumnStatistics, GroupSizing};
@@ -69,7 +69,8 @@ async fn gathered_at(
         read: ReadContext {
             archive: None,
             source,
-            scan: options,
+            options: options.read,
+            run: ReadingRun::new(options.parallelism),
             ledger: &ledger,
             cancel: &cancel,
             extent,
@@ -349,8 +350,8 @@ impl ByteRangeSource for DropsPast {
         self.inner.partitions(range, chunk, budget)
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
 }
 
@@ -469,7 +470,8 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
         let ctx = ReadContext {
             source: &file,
             archive: None,
-            scan,
+            options: scan.read,
+            run: ReadingRun::new(scan.parallelism),
             ledger: &ledger,
             cancel: &cancel,
             extent,
@@ -576,7 +578,8 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
     let ctx = ReadContext {
         source: &file,
         archive: None,
-        scan,
+        options: scan.read,
+        run: ReadingRun::new(scan.parallelism),
         ledger: &ledger,
         cancel: &cancel,
         extent,
@@ -597,7 +600,8 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
     let ctx = ReadContext {
         source: &file,
         archive: None,
-        scan,
+        options: scan.read,
+        run: ReadingRun::new(scan.parallelism),
         ledger: &ledger,
         cancel: &cancel,
         extent,

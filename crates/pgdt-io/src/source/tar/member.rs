@@ -15,12 +15,12 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 
 use super::super::{
-    BlockingRead, ByteRangeSource, CompressionIndex, DirectoryFiles, Extent, Recommendation,
-    RemoteIdentity, WaitPolicy,
+    BlockingRead, ByteRangeSource, CompressionIndex, DirectoryFiles, Extent, ReadingRun,
+    Recommendation, RemoteIdentity, WaitPolicy,
 };
 use super::{Hop, Member, TAR_BLOCK};
 use crate::ledger::RunFloor;
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
 /// **The member holding the data of one entry of a tar, its offsets the
@@ -215,8 +215,8 @@ impl ByteRangeSource for MemberSource {
         self.file.hint_entry_decode(decoder);
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.file.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.file.hint_run(run, reading);
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

@@ -27,7 +27,7 @@ use pgdt_core::{Error, Holding, Position, Result};
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, read_out};
 use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Admission, BlockingRead, ByteRangeSource, Holder, Ledger};
+use pgdt_io::{Admission, BlockingRead, ByteRangeSource, Holder, Ledger, RegisteredRun, RunFloor};
 use pgdt_mapping::internal::open_run;
 use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockAddress, BlockId, Construct, FileLine, RowSyntax, StandardStrings};
@@ -122,9 +122,11 @@ pub(super) fn replay(
         let semantics = plan.query_options.semantics;
 
         // The chunk length every segment's replay repeats, announced once for
-        // the whole sub-stream. The budget is the replay's own arrangement's:
-        // a cold query carves the two passes apart because they split
-        // differently. **The replay loop could not grant a
+        // the whole sub-stream, and the replay registered as a run of its own
+        // arrangement, a cold query carving its two passes apart because they
+        // split differently: with the file until the sub-stream ends, and
+        // with another source a block lies in while it reads that block.
+        // **The replay loop could not grant a
         // wait** (`docs/design/decisions.md`, "D5"): a batch's
         // `StringViewBuilder` holds every chunk it has taken a `Utf8View` into
         // until it flushes or its reader parks, so this loop can never be the
@@ -134,11 +136,7 @@ pub(super) fn replay(
         // its decode as it reads checks it against
         // (`docs/design/decisions.md`, "D289").
         let floor = ledger.run_floor();
-        let announce = |source: &dyn ByteRangeSource| {
-            announce_read_loop(source, read, plan.parallelism);
-            source.hint_floor(floor.clone());
-        };
-        announce(plan.sources.file().as_ref());
+        let _registered = begin(plan.sources.file().as_ref(), &plan, &floor);
 
         let mut emits =
             Emits::new(&shared, resume.as_ref().map_or(0, |t| t.rows_emitted), fingerprint);
@@ -201,11 +199,15 @@ pub(super) fn replay(
         // A segment a dynamic filter cut short is followed by the rest of it
         // the filter keeps, re-entered ahead of the segments after it.
         let mut queue = VecDeque::from(segments);
+        // This sub-stream registered with the source of the block it reads,
+        // where that is another than the file's.
+        let mut own: Option<RegisteredRun<'_>> = None;
         // The last block read in an archive's entry, and whether to its end.
         let mut entered: Option<(BlockAddress, bool)> = None;
         while let Some(segment) = queue.pop_front() {
             if let Some((left, whole)) = entered.take_if(|(at, _)| at.id() != segment.address.id()) {
                 leave(&plan, &left, whole).await?;
+                drop(own.take());
             }
             let (header, address) = (&segment.header, segment.address.clone());
             let id = address.id();
@@ -215,7 +217,7 @@ pub(super) fn replay(
             let block_database = plan.database.clone();
             let source = plan.sources.of(&id).as_ref();
             if thread.reads(source) {
-                announce(source);
+                drop(own.replace(begin(source, &plan, &floor)));
             }
             if address.entry.is_some() {
                 entered = Some((address.clone(), false));
@@ -432,11 +434,26 @@ pub(super) fn replay(
     }
 }
 
+/// **What a sub-stream of `plan` tells `source` before its first read of it**:
+/// the replay's chunk and that it grants no wait, its ledger's `floor`, and
+/// that the replay reads it, until what this answers is dropped
+/// ([`announce_read_loop`]).
+fn begin<'a>(
+    source: &'a dyn ByteRangeSource,
+    plan: &ReplayPlan,
+    floor: &Option<RunFloor>,
+) -> RegisteredRun<'a> {
+    let registered = announce_read_loop(source, plan.read, &plan.run);
+    source.hint_floor(floor.clone());
+    registered
+}
+
 /// **Leave the entry holding the block at `address`**, a sub-stream's last
 /// read of it made: read out where its rows were read to their end, the checks
-/// its writer left then compared ([`read_out`]), and what its source holds for
-/// a reader given back, a plan holding one source an entry for as long as it
-/// lives (`docs/design/decisions.md`, "D306").
+/// its writer left then compared ([`read_out`]). The sub-stream then ends its
+/// registration with the entry's source, which gives back what it holds for a
+/// reader, a plan holding one source an entry for as long as it lives
+/// (`docs/design/decisions.md`, "D306").
 async fn leave(plan: &ReplayPlan, address: &BlockAddress, whole: bool) -> Result<()> {
     let source = plan.sources.of(&address.id()).as_ref();
     if whole {

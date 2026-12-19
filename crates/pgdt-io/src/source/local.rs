@@ -14,11 +14,14 @@ use bytes::Bytes;
 
 use pgdt_core::{Error, Result};
 
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
-use super::pool::{BufferPool, POOL_MAX_BYTES, Seats, budget_bytes};
-use super::{BlockingRead, ByteRangeSource, Extent, Recommendation, WaitPolicy, read_within};
+use super::pool::{BufferPool, POOL_MAX_BYTES};
+use super::runs::Seats;
+use super::{
+    BlockingRead, ByteRangeSource, Extent, ReadingRun, Recommendation, WaitPolicy, read_within,
+};
 
 /// How many read chunks one piece of a plain file's window covers
 /// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
@@ -70,7 +73,7 @@ pub struct LocalFileSource {
     file: Arc<std::fs::File>,
     pool: Arc<BufferPool>,
     /// The readers the pool's depth seats
-    /// ([`LocalFileSource::hint_parallelism`]).
+    /// ([`LocalFileSource::hint_run`]).
     seats: Seats,
     /// What a reader of the archive this holds decodes an entry in, zero where
     /// it holds none or decodes nothing
@@ -93,6 +96,12 @@ impl LocalFileSource {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The readers still reading it.
+    #[cfg(test)]
+    pub(crate) fn seated(&self) -> usize {
+        self.seats.reading()
     }
 
     /// The read both [`ByteRangeSource::read_range`] and
@@ -202,7 +211,7 @@ impl ByteRangeSource for LocalFileSource {
     /// `pgdt_mapping::interior`'s `scan_partition` reads a [`PartitionRead::Chunked`](crate::PartitionRead::Chunked)
     /// piece one announced chunk at a time, waiting for a slot where it
     /// granted the wait, so this source holds a chunk a reader, `POOL_DEPTH`
-    /// at the fewest where the budget holds them ([`LocalFileSource::hint_parallelism`]), and
+    /// at the fewest where the budget holds them ([`LocalFileSource::hint_run`]), and
     /// [`Partitioning::partition_bytes`] bills that chunk
     /// (`docs/design/decisions.md`, "D4").
     fn partitions(&self, _range: Range<u64>, chunk: usize, _budget: u64) -> Partitioning {
@@ -249,16 +258,17 @@ impl ByteRangeSource for LocalFileSource {
         self.entry_decode.store(decoder, Ordering::Relaxed);
     }
 
-    /// **The pool seats the readers announced, `POOL_DEPTH` its floor, where
-    /// the budget affords them** (`Seats::depth`). This source has one read
+    /// **The pool seats the readers of every run reading, `POOL_DEPTH` its
+    /// floor, where their budgets afford them** (`Seats::depth`). This source has one read
     /// unit, and a mapping pass's reader holds one chunk while it scans it,
     /// so a `parse` at `--jobs n` runs `n` fused workers against `n` chunk
     /// slots, and a worker blocks for a slot only where the budget affords
     /// fewer. Below `POOL_DEPTH` readers the depth is the *replay* path's,
     /// which retains chunks past the read that produced them.
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.seats.announce(parallelism);
-        self.pool.set_limits(budget_bytes(parallelism), self.seats.depth());
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.seats.hear(run, reading, || {
+            self.pool.set_limits(self.seats.bytes(), self.seats.depth());
+        });
     }
 
     /// **A parked reader's seat comes off the depth**, and the free chunks
@@ -275,8 +285,7 @@ impl ByteRangeSource for LocalFileSource {
     // room, or a phase reworking the pool's depth, the fix a floor the
     // replay's retention alone states.
     fn hint_parked(&self, parked: bool) {
-        self.seats.park(parked);
-        self.pool.set_depth(self.seats.depth());
+        self.seats.park(parked, || self.pool.set_depth(self.seats.depth()));
     }
 
     /// **One read unit, so one policy to state.** A loop that permits a wait

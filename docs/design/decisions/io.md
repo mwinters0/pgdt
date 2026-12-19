@@ -177,11 +177,22 @@ A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source s
 reading (`Seats`): a compressed source's parcel-pool depth and a plain source's chunk-pool depth are theirs (but
 `KD203`), retained parcels drained to one below it at the park, and any pool's free buffers over a lowered limit dropped
 then. Why: a ledger lending a parked reader's term needs its bytes gone now, not at the next decode. Rejected:
-re-announcing a smaller `Parallelism`, which moves the budget `parcel_path` and the cut read mid-run; a compressed
+registering a narrower run (D324), which moves the budget `parcel_path` and the cut read mid-run; a compressed
 source's chunk pool shrinking per reader, its depth flat in the count, its readers seated by the parcel pool (`KD24`); a
 count the pass sets, which concurrent parkers overwrite; giving up its carry, a line under its chunk term sitting in a
 buffer the per-worker term bills. Code: `DecodeBudget::hint_parked`, `LocalFileSource::hint_parked`,
 `ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
+
+### D324 A run registers its readers with each source it reads, and a source sums the runs reading it at once
+A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader
+registers with each source it reads until it ends, by an error or a cancellation too. A source counts a run once,
+whoever passes it on. It sums the runs' readers and bytes for its pools and decoders; the largest budget decides the
+arm. A run's end trims them to what those left need, the last's to `POOL_DEPTH` parcels and no decoder, a decode
+outliving it too. Why: two runs overwrote each other's count and budget. Rejected: a reader registering itself alone,
+budgets being a run's (`KD21`); the sum deciding the arm, two runs on one neither was planned for; reads seen past the
+last count announced, the budget the last run's. Reopens: runs at once read past their bills, a small one beside a large
+able to hold a parcel and decoder past its own. Code: `source/runs.rs`, `announce_read_loop`. Evidence: `runs/tests.rs`,
+`two_runs_reading_at_once_each_keep_a_decoder_a_reader`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as

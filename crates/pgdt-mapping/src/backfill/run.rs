@@ -226,7 +226,7 @@ impl RunReading {
         // To the source's end, not a recorded one: where the run ends is the
         // first line after it that does not continue it, which a run grown past
         // its record continues.
-        let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.scan.read);
+        let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.options);
         let (block, holder) = (block.clone(), ctx.ledger.holder());
         Box::new(Self { chunked, block, recorded: None, run: None, told, holder })
     }

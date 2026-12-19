@@ -4,7 +4,7 @@ use super::super::{FrameHead, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
 use crate::test_support::{
     ParkCounting, gzip_compress, lz4_indexed, lz4_test_payload, written, zstd_indexed,
 };
-use crate::{CheckpointBudget, WindowStore};
+use crate::{CheckpointBudget, LocalFileSource, Parallelism, WindowStore};
 
 use super::*;
 
@@ -18,6 +18,27 @@ fn the_readers_parked_during_the_pass_are_replayed_on_the_indexed_source() {
     let done = ParkCounting::default();
     hints.replay(&done);
     assert_eq!(done.parked(), 2, "each reader parked at the hand-over, once");
+}
+
+/// **The runs reading as the pass hands over are registered with the indexed
+/// source**, each as many times as with the pass, one that ended before it not
+/// (`docs/design/decisions.md`, "D324").
+#[test]
+fn the_runs_reading_at_the_hand_over_are_registered_with_the_indexed_source() {
+    let runs = [2, 3, 4].map(|jobs| ReadingRun::new(Parallelism::workers(jobs, 1 << 20)));
+    let mut hints = Hints::default();
+    for (run, reading) in
+        [(0, true), (1, true), (2, true), (1, true), (2, false)].map(|(n, r)| (runs[n], r))
+    {
+        hints.runs.hear(run, reading);
+    }
+    let done = LocalFileSource::open(written(b"1").path()).unwrap();
+    hints.replay(&done);
+    assert_eq!(done.seated(), 5, "the readers of the two reading");
+    done.hint_run(runs[1], false);
+    assert_eq!(done.seated(), 5, "registered twice");
+    done.hint_run(runs[1], false);
+    assert_eq!(done.seated(), 2);
 }
 
 /// A codec's file of one member or frame, and how a test opens a pass over it:

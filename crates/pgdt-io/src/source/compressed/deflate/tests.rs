@@ -23,7 +23,8 @@ const SPACING: u64 = 32 * 1024;
 /// charged, so it holds whatever the inflater's footprint (D113).
 #[test]
 fn the_default_budget_declines_a_pallet_of_the_spacing() {
-    let cache = ParcelCache::for_parcel(CHECKPOINT_SPACING.get()).expect("a nonzero pallet");
+    let cache = ParcelCache::for_parcel(CHECKPOINT_SPACING.get(), Arc::default())
+        .expect("a nonzero pallet");
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
     assert!(!cache.affordable(chunk, 0, DEFAULT_MEMORY_BUDGET));
 }
@@ -216,7 +217,7 @@ async fn a_gzip_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     for budget in [None, Some(1)] {
         for source in arms(compressed.path(), &layout).await {
             let parallelism = Parallelism::Serial { memory_bytes: budget };
-            source.hint_parallelism(parallelism);
+            read_under(&*source, parallelism);
             // The arm under test, asserted through the trait the planner
             // reads, the piecewise arm advising one partition
             // (`docs/design/decisions.md`, "D73").
@@ -263,7 +264,7 @@ async fn a_pallet_a_read_stopped_inside_is_compared_when_reads_complete() {
     let (payload, compressed, layout) = damaged(1);
     let start = layout.task(1).plaintext_range().start;
     for source in arms(compressed.path(), &layout).await {
-        source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+        read_under(&*source, Parallelism::Serial { memory_bytes: Some(1) });
         let at = start as usize;
         let got = source.read_range(start, 10).await.unwrap();
         assert_eq!(&got[..], &payload[at..at + 10]);

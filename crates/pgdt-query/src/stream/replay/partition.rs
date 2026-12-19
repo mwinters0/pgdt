@@ -204,8 +204,8 @@ pub(super) fn plan_partitions(
     max_source_span: Option<usize>,
     chunk_size: usize,
 ) -> (Vec<Vec<Segment>>, Vec<PlanNote>, Option<usize>, Vec<Partitioning>) {
-    // **Asked under the chunk and the budget each sub-stream will announce
-    // before it reads** (`pgdt_dump::internal::announce_read_loop`), since a
+    // **Asked under the chunk and the budget each sub-stream will read its
+    // sources under** (`pgdt_dump::internal::announce_read_loop`), since a
     // compressed source decides from them whether it can decode a whole block
     // at all (`ByteRangeSource::partitions`), and a source sizing a reader from
     // its chunk prices this plan's own.

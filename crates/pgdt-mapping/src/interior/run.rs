@@ -185,7 +185,7 @@ async fn read_run(
                 drop(read);
                 let recorder = run.piece(before.line()).expect("an opened run");
                 let (entry, entered) = (before.exact(), (data.at(cut), before.line()));
-                let piece = ChunkedRunPiece::cut(entry, entered, limit, ctx.extent, ctx.scan.read);
+                let piece = ChunkedRunPiece::cut(entry, entered, limit, ctx.extent, ctx.options);
                 let thread = ReaderThread::new(ctx.source.as_ref(), PIECE_READER);
                 let (end, recorder) = record_piece(ctx, &thread, piece, recorder).await?;
                 (end, recorder, before.line())
@@ -242,7 +242,7 @@ async fn read_asked(
     ask: Ask,
     recorder: OpenRunPiece,
 ) -> Result<Option<Read>> {
-    let (extent, read) = (ctx.extent, ctx.scan.read);
+    let (extent, read) = (ctx.extent, ctx.options);
     let thread = ReaderThread::new(ctx.source.as_ref(), PIECE_READER);
     match ask {
         Ask::Exact { entry, at, limit } => {
@@ -357,7 +357,7 @@ pub(super) async fn read_alone(
     (entry, at): (&RunEntry, (Position, FileLine)),
     limit: u64,
 ) -> Result<(PieceEnd, Alone)> {
-    let mut piece = Box::new(ChunkedRunPiece::cut(entry, at, limit, ctx.extent, ctx.scan.read));
+    let mut piece = Box::new(ChunkedRunPiece::cut(entry, at, limit, ctx.extent, ctx.options));
     let mut read = Box::new(read);
     let mut holder = ctx.ledger.holder();
     while !piece.done() {

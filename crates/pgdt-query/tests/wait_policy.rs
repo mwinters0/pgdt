@@ -29,7 +29,7 @@ use futures::StreamExt;
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::build_index;
-use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism, WaitPolicy};
+use pgdt_io::{ByteRangeSource, LocalFileSource, ReadingRun, WaitPolicy};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 
@@ -105,8 +105,8 @@ impl ByteRangeSource for RecordingSource {
         self.inner.partitions(range, chunk, budget)
     }
 
-    fn hint_parallelism(&self, parallelism: Parallelism) {
-        self.inner.hint_parallelism(parallelism);
+    fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.inner.hint_run(run, reading);
     }
 
     fn hint_wait_policy(&self, policy: WaitPolicy) {

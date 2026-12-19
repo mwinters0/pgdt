@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::parallelism::worker_count;
 use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
-use crate::{BatchSpan, Extent, PartitionBoundaries, RetainedUnit};
+use crate::{BatchSpan, Extent, Parallelism, PartitionBoundaries, RetainedUnit};
 
 use super::*;
 
@@ -242,7 +242,7 @@ async fn concurrent_reads_each_answer_their_own_bytes() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     for budget in [None, Some(1)] {
         let source = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
-        source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
+        read_under(&*source, Parallelism::Serial { memory_bytes: budget });
         assert_eq!(source.budget.parcel_path().is_none(), budget.is_some(), "{budget:?}");
 
         let mut tasks = Vec::new();
@@ -275,11 +275,11 @@ async fn a_stated_budget_is_divided_between_the_two_pools() {
 
     // Budget then chunk size, and chunk size then budget: same split.
     let one = CompressedFileSource::open(compressed.path()).unwrap();
-    one.hint_parallelism(Parallelism::workers(8, 32 << 20));
+    let reading = ReadingRun::new(Parallelism::workers(8, 32 << 20)).register(&one);
     one.hint_read_size(1 << 20);
     let two = CompressedFileSource::open(compressed.path()).unwrap();
     two.hint_read_size(1 << 20);
-    two.hint_parallelism(Parallelism::workers(8, 32 << 20));
+    read_under(&two, Parallelism::workers(8, 32 << 20));
     assert_eq!(held(&one), held(&two));
 
     let (chunks, blocks, slots) = held(&one);
@@ -289,8 +289,8 @@ async fn a_stated_budget_is_divided_between_the_two_pools() {
     // Eight workers, so eight retained blocks where the budget affords
     // them — the depth is the caller's number and the floor is the pool's.
     assert_eq!(slots, 8);
-    one.hint_parallelism(Parallelism::default());
-    assert_eq!(held(&one).2, POOL_DEPTH, "stating nothing keeps the pool's own depth");
+    drop(reading);
+    assert_eq!(held(&one).2, POOL_DEPTH, "the pool's own depth once no run reads it");
 }
 
 /// **A retained block is storage, not a waiting holder, so no read loop's
@@ -310,7 +310,7 @@ fn a_permitted_wait_never_reaches_the_parcel_pool() {
     // 12 KiB: four chunk slots of the announced 1 KiB, and the 8 KiB left
     // over is two 4 KiB parcel slots.
     source.hint_read_size(1 << 10);
-    source.hint_parallelism(Parallelism::workers(2, 12 << 10));
+    read_under(&source, Parallelism::workers(2, 12 << 10));
     source.hint_wait_policy(WaitPolicy::MayWait);
     let cache = Arc::clone(source.budget.parcels.as_ref().expect("4 KiB blocks are decoded whole"));
     assert_eq!(cache.pool.slots(), 2, "two parcel slots inside the stated budget");
@@ -373,7 +373,7 @@ async fn a_budget_below_the_parcel_slot_reads_in_pieces_and_still_reads_the_same
     // block, so the source falls back — and says so through its own
     // partitioning advice as well.
     source.hint_read_size(1 << 20);
-    source.hint_parallelism(Parallelism::workers(4, 1 << 20));
+    let reading = ReadingRun::new(Parallelism::workers(4, 1 << 20)).register(&source);
     assert!(source.budget.parcel_path().is_none());
     let advice = source.partitions(0..payload.len() as u64, 1 << 20, 1 << 20);
     assert_eq!(advice.max_partitions(), Some(1));
@@ -385,7 +385,7 @@ async fn a_budget_below_the_parcel_slot_reads_in_pieces_and_still_reads_the_same
     let back = source.read_range(4100, 100).await.unwrap();
     assert_eq!(&back[..], &payload[4100..4200]);
 
-    source.hint_parallelism(Parallelism::default());
+    drop(reading);
     assert!(source.budget.parcel_path().is_some(), "the default budget takes it back");
     let again = source.read_range(4000, 5000).await.unwrap();
     assert_eq!(&again[..], &payload[4000..9000]);
@@ -408,7 +408,7 @@ fn a_plans_question_is_answered_under_its_own_terms_and_moves_no_pool() {
     let whole = || 0..payload.len() as u64;
     for (budget, by_parcel) in [(32 << 20, true), (1, false)] {
         source.hint_read_size(1 << 20);
-        source.hint_parallelism(Parallelism::workers(8, budget));
+        let _run = ReadingRun::new(Parallelism::workers(8, budget)).register(&source);
         let announced = state();
         assert_eq!(announced.1, by_parcel, "the arm a run reading under {budget} takes");
 
@@ -434,7 +434,7 @@ async fn a_forward_piecewise_scan_continues_the_decode_it_has() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    source.hint_parallelism(Parallelism::Serial { memory_bytes: Some(1) });
+    read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
     assert!(source.budget.parcel_path().is_none());
 
     // Four reads inside the first 4 KiB block: the handle advances with
@@ -617,7 +617,7 @@ async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
         let ranges = [(100u64, 900usize), (3_000, 6_000), (60_000, 10_000), (12_500, 0), (end, 1)];
         for budget in [None, Some(1)] {
             let source = CompressedFileSource::open(compressed.path()).unwrap();
-            source.hint_parallelism(Parallelism::Serial { memory_bytes: budget });
+            read_under(&source, Parallelism::Serial { memory_bytes: budget });
             assert_eq!(source.budget.parcel_path().is_none(), budget.is_some(), "{budget:?}");
             let read = source.blocking_read().expect("a local compressed file gives one");
             let answered =
