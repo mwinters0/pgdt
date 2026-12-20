@@ -72,8 +72,9 @@ the files' bytes are `crates/pgdt-dump/src/cache/file/layout.rs` and the journal
 - **The cache is 9.4% of the dump**, where it was nearly the dump's own size, every byte written once
   but the header's mark; one file at its end, and no save a person waits on: the last, synced, under
   half a second, where it ran over nine minutes.
-- **The default budget leaves out no place of it, and 10% would have**, by arithmetic over its
-  windows: 12% is the least whole share that leaves this dump alone (D319).
+- **At 15%, the default then, the budget left out no place of it; 10%, the default now, leaves out
+  17**, by arithmetic over its windows (`runs/p55.7-share-20261220/out.txt`), 12% being the least
+  whole share that leaves this dump alone.
 - **The last sync had little left to write**, the kernel writing back as the pass goes. A disk other
   work keeps busy would be waited on longer, which is what reopens D114.
 

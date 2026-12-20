@@ -6860,9 +6860,10 @@ last save writes it again inside the cache. So the excess is 6.0 MB over every
 file, large only beside a small cache, and the count of saves does not move it:
 zstd's 34 wrote 453 bytes more than lz4's 33.
 
-**The default budget leaves nothing out and a tenth would not either**, so the
-two rows hold one cache's windows and their queries are one reading taken
-twice, 1.4% apart.
+**Neither 10%, the default, nor 15%, the default when this was taken, leaves
+anything out**, so the two rows hold one cache's windows and their queries are one
+reading taken twice, 1.4% apart. A zstd dump of other rows, or of a higher level, may
+meet 10% ([`decisions.md`](decisions.md), "D319").
 
 **A narrower budget costs the query the parcels it decodes, and no more.** A row's
 read decodes its pallet from the start to the parcel the row is in, and stops

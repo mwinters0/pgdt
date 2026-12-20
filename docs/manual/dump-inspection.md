@@ -392,8 +392,8 @@ file. A BGZF file read over HTTP is read by a first pass too (below).
 
 **Every gzip member carries a check, and it is checked.** The first pass holds
 each member to its CRC-32 and length as it decodes it, and records a checksum
-of each pallet besides; every later read of a pallet is held to that, or in a BGZF
-file to its members' own. A mismatch stops the run.
+of each pallet besides, or of each parcel where a pallet holds several (below);
+every later read is held to that, or in a BGZF file to its members' own. A mismatch stops the run.
 
 `info --detail`'s compression line names a gzip file's pallets and members:
 
@@ -408,9 +408,9 @@ decoder holding less. Where the first pass's budget left a checkpoint out
 (`--checkpoint-budget`, below), the line says how many parcels the pallets hold,
 `128 pallet(s) of 160 parcel(s)`: a parcel is the run from one place the spacing
 owes to the next, and each place left out still ends one, whose own check a
-read compares as it passes it. A local file's reader then holds a parcel at a
-time, about 24 MiB however wide its pallet, so it is the largest parcel the read
-buffers clear four times over; a file read over HTTP still holds a pallet.
+read compares as it passes it. A reader then holds a parcel at a time, about 24
+MiB however wide its pallet, over HTTP as on this machine, so it is the largest
+parcel the read buffers clear four times over.
 
 ### zstd and lz4 files
 
@@ -447,14 +447,17 @@ independent, as the `lz4` tool writes them by default.
 
 **`--checkpoint-budget` bounds what that history may take**, on `parse` and
 on a `query` that runs the first pass: a share of the compressed dump's own
-size, `--checkpoint-budget 10%`, or `none`. Left unstated it is 15%. A place
+size, `--checkpoint-budget 5%`, or `none`. Left unstated it is 10%. A place
 whose history would pass the share of the dump read so far is left out, and the
 pallet before it runs on to the next, 24 MiB further, or twelve windows, or sooner
 to a place needing no history, the place left out still ending a parcel whose
 check is compared as a read passes it: the cache
 is smaller, and a later `query` decodes more before the rows it wants and cuts
-the dump into fewer pieces. A larger share never places them closer than that
-spacing. `none` leaves out every place that needs any history, so a dump
+the dump into fewer pieces. At zstd's default level, which `pg_dump
+--compress=zstd` takes, a dump's history is some 7 to 10% of it, so the share
+left unstated leaves out few places or none; a higher level makes the dump
+smaller and not its history, so it may leave out more. A larger share never
+places them closer than that spacing. `none` leaves out every place that needs any history, so a dump
 compressed as one stream is one pallet, but an lz4 one of independent blocks. It bounds a gzip and an lz4 file's
 history alike, whose own is far under it, and bears on no `.xz` file, nor on a
 local BGZF file or zstd file in the seekable format, whose places are their
@@ -520,8 +523,8 @@ the `zstd` and `lz4` tools write by default — is checked as the first pass
 decodes the frame, and one a seekable file's table lists for a frame as the
 frame is decoded; a mismatch stops the run. `pg_dump` writes none, so its zstd
 and lz4 output has nothing to check the first pass against; pgdt records a
-checksum of each pallet as the pass decodes it, and every later read of the pallet
-is held to that.
+checksum of each pallet as the pass decodes it, or of each of its parcels where it
+holds several, and every later read is held to that.
 
 `info --detail`'s compression line names a zstd or lz4 file's pallets and frames:
 

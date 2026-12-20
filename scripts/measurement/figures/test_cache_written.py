@@ -226,7 +226,7 @@ class CacheWritten(unittest.TestCase):
         for name, share in names + [(f"{cw.SHARED}@{share}", share) for share in cw.QUERIES if share]:
             for n in range(cw.TRACES):
                 reported[f"{cw.FIGURE}/writes/{name}/{n}"] = {
-                    "budget": "1500" if share is None else str(int(share.removesuffix("%")) * 100),
+                    "budget": "1000" if share is None else str(int(share.removesuffix("%")) * 100),
                     "pallets": "65" if share == "5%" else "129",
                     "parcels": "129",
                     "passed_over": "64" if share == "5%" else str(passed_over),
@@ -257,8 +257,7 @@ class CacheWritten(unittest.TestCase):
             # five; 400 written over 100.
             self.assertIn("| 100.0 MiB | 10.0% | 90.0 MiB | 6 (5–6) |", row)
             self.assertIn("| 400.0 MiB (350.0 MiB–400.0 MiB) | **4.0×** |", row)
-        self.assertIn("| 15%, the default | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 | **0.700 s**", body)
-        self.assertIn("| 10% | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 |", body)
+        self.assertIn("| 10%, the default | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 | **0.700 s**", body)
         self.assertIn("| 8% | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 |", body)
         self.assertIn("| 5% | 100.0 MiB | 90.0 MiB | 9.00% | 65 | 129 | 64 |", body)
         self.assertIn("| 2% | 100.0 MiB | 90.0 MiB | 9.00% | 129 | 129 | 0 |", body)

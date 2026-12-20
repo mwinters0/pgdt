@@ -22,10 +22,11 @@ impl CheckpointBudget {
     /// lz4 or zstd frame's start, and an lz4 block's that leans on none.
     pub const NONE: CheckpointBudget = CheckpointBudget(0);
 
-    /// What a pass told of no other places within: past the windows of a dump
-    /// compressed as `pg_dump --compress=zstd` compresses one, with room, so
-    /// such a dump passes none over (`docs/design/decisions.md`, "D319").
-    pub const DEFAULT: CheckpointBudget = CheckpointBudget::percent(15);
+    /// What a pass told of no other places within: far past a gzip or an lz4
+    /// dump's windows, and a ceiling a zstd one may meet, its windows being
+    /// near it at zstd's default level and past it at some higher one
+    /// (`docs/design/decisions.md`, "D319").
+    pub const DEFAULT: CheckpointBudget = CheckpointBudget::percent(10);
 
     /// `percent` hundredths of the stream's stored bytes.
     pub const fn percent(percent: u16) -> CheckpointBudget {

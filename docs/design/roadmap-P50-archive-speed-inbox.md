@@ -31,7 +31,8 @@ archive of the replica, the plain dump holding no `COPY` of `public.sessions`, w
 **Why P50 cares.** No other archive in hand is large enough to split. The tar with its cache is also read with no parse
 of hours first, for as long as the cache's format stands, and P54 leaves it so that P50's rows need not move it
 ([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), "Slices"). Its windows say what a
-`--checkpoint-budget` would leave out of it: one under 12% leaves out some (`share.py` there, `full/share.txt`).
+`--checkpoint-budget` would leave out of it: one under 12% leaves out some, and the default, 10%, 17 places of 31,154, so
+the cache 55.8 makes holds 17 pallets of two parcels (`runs/p55.7-share-20261220/out.txt`).
 
 **Origin.** The three checks by hand, 2026-12-13, 2026-12-15 and 2026-12-17, and the maintainer's word, 2026-12-16.
 

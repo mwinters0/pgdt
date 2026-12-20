@@ -257,7 +257,7 @@ def trace_writes(
             "kept": "300000001",
             "beside": "50000000",
             "saves": "6",
-            "budget": "1500",
+            "budget": "1000",
             "pallets": "129",
             "parcels": "129",
             "passed_over": "0",
@@ -317,8 +317,9 @@ def writes(session: Session, name: str, share: str | None = None) -> tuple[list[
 
 
 def default_problems(name: str, placed: Placed) -> list[str]:
-    """Why the default budget is no default for `name`: a place of a dump
-    compressed as `pg_dump` compresses one left out for it."""
+    """Why the figure's prose is false of `name`, saying the default budget
+    leaves out no place of it: an ordinary dump may meet that share
+    (`docs/design/decisions.md`, "D319"), and these files do not."""
     if placed.passed_over:
         return [f"{name} passes over {placed.passed_over} place(s) at the default budget"]
     return []

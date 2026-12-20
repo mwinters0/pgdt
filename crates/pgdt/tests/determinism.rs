@@ -774,7 +774,7 @@ async fn a_cache_keeps_the_checkpoint_budget_it_was_begun_under() {
         interrupted_at(&dump, &path("resumed"), 45 << 20).await;
         let (resumed, said) = parse_said(&dump, &path("resumed"), &metadata, &NONE);
         assert!(
-            said.contains("another budget") && said.contains("begun=15% stated=none"),
+            said.contains("another budget") && said.contains("begun=10% stated=none"),
             "{said}"
         );
         assert_same_cache(&resumed, &by_default, &dump, &NONE);

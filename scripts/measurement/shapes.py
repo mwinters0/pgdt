@@ -931,13 +931,12 @@ def cache_parse(share: str | None) -> str:
 REPEAT_QUERY = "query-repeat"
 
 #: It over a cache placed within each share of the dump's bytes the figure reads,
-#: by shape: the default's; the next round share under it,
-#: which a default zstd dump's windows fit with little room; one just short of
-#: them, leaving out a few; one they are well past, whose pallets are wider;
-#: and one leaving out most, whose pallets are wider still.
+#: by shape: the default's, which this zstd dump's windows fit with little
+#: room; one just short of them, leaving out a few; one they are well past,
+#: whose pallets are wider; and one leaving out most, whose pallets are wider
+#: still.
 REPEAT_SHARES: dict[str, str | None] = {
     REPEAT_QUERY: None,
-    f"{REPEAT_QUERY}-10": "10%",
     f"{REPEAT_QUERY}-8": "8%",
     f"{REPEAT_QUERY}-5": "5%",
     f"{REPEAT_QUERY}-2": "2%",

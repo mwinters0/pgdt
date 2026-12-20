@@ -30,8 +30,8 @@ nothing: the tree at `6d62e0dc` against `807b824b`, 55.1's parent, each read by 
 - **The `long` frame's parcel path falls from pallets to parcels**: one reader holds four parcels and a decode.
 - **A repeat query at 5% is under the 1.9 times it read**, and its cost at every share is the parcels its reads decode,
   from a pallet's start to the row's parcel (`runs/p55.6-readings/places.txt`).
-- **The default share's repeat query is no slower** (`runs/measure-20261219T043324`), nor 10%'s, which leaves nothing out
-  either; 5%'s and 2%'s separate faster, about a quarter less wall. 8%'s is marked past small, its reps overlapping:
+- **The repeat query at 15%, the default then, is no slower** (`runs/measure-20261219T043324`), nor at 10%, which leaves
+  nothing out either; 5%'s and 2%'s separate faster, about a quarter less wall. 8%'s is marked past small, its reps overlapping:
   counted, it runs 0.05% more instructions in no more cycles, so nothing the phase added explains the mark.
 - **No compressed first pass is slower past small**, none of `gzip-first-pass`'s or `frame-first-pass`'s cells
   separating (`runs/measure-20261218T215344`), and no `.xz` cell of `parallel-scan-throughput` either, there or in its

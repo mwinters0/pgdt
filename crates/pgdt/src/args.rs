@@ -136,16 +136,18 @@ pub(crate) struct OverwriteArgs {
 #[derive(Args)]
 pub(crate) struct BudgetArgs {
     /// How much of a gzip, lz4 or zstd dump's own size the places pgdt can
-    /// start reading it from may take in its cache: a percentage, `10%` or
-    /// `2.5%`, or `none`. Left unstated, 15%, which what `pg_dump --compress`
-    /// writes does not reach. A larger share never places them closer than 24
-    /// MiB of the dump's text, or twelve of a zstd file's windows where that is
-    /// more; a smaller one leaves some out, so a later `query` decodes
-    /// more before the rows it wants; `none` leaves out every one that takes
-    /// any. A cache begun under another share is read and gone on with at its
-    /// own, saying so: remove it to start again. It bears on a file compressed
-    /// whole, and not on one in zstd's seekable format or BGZF on this machine,
-    /// whose writer chose its places.
+    /// start reading it from may take in its cache: a percentage, `5%` or
+    /// `2.5%`, or `none`. Left unstated, 10%, which a gzip or an lz4 dump stays
+    /// far under. A zstd one comes near it: compressed at zstd's default level
+    /// it has few of those places left out or none, and at a higher level it may
+    /// have more. Each left out has a later `query` decode more before the rows
+    /// it wants; a smaller share leaves out more, and `none` every one that
+    /// takes any. A larger one never places them closer than 24 MiB of the
+    /// dump's text, or twelve of a zstd file's windows where that is more. A
+    /// cache begun under another share than the one stated is read and gone on
+    /// with at its own, saying so: remove it to start again. It bears on a file
+    /// compressed whole, and not on one in zstd's seekable format or BGZF on
+    /// this machine, whose writer chose its places.
     #[arg(long, value_name = "SHARE")]
     pub(crate) checkpoint_budget: Option<CheckpointBudget>,
 }

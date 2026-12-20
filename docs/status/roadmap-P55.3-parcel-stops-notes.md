@@ -24,7 +24,7 @@ format moved, and no reader in `pgdt-io` changed.
   `tests/support` behind `check_pallets`, and in gzip's `pallet/tests.rs`), each parcel into room exactly its length
   with the rest of the file fed, against the pallet decoded whole; and a changed byte is refused at its parcel, the
   parcels before it handed out checked.
-- **What a run does today is unchanged**: the default share keeps every place, so a pallet is one parcel and its reads
+- **A run whose share leaves nothing out is unchanged**: a pallet is one parcel and its reads
   stop where they stopped. A binding share's multi-parcel pallets are now read in reads that stop at each parcel start,
   which the `pgdt-io` wrappers already loop over, a read producing nothing being theirs to repeat.
 

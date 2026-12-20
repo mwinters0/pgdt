@@ -98,14 +98,14 @@ cache's. Code: `WindowStore`, `CacheWriter::windows`. Evidence:
 
 ### D319 A stream's checkpoints are kept while their windows fit a share of its stored bytes, whatever the codec
 One the spacing owes is kept where the windows so far, as stored, with its own fit the share of the compressed bytes
-before it, else withdrawn and another judged at the next multiple, or before it at a place needing no window. The index
-records the share, the bytes taken and how many were left out, and a resumed pass goes on at it, so file and share have
-one index (D128). Why: what lies beside a dump is judged against the dump, a cache stopped short too; the default leaves
-`pg_dump --compress=zstd`'s windows room. Rejected: a tenth as default, little room; a share of the plaintext, unknown
-to the pass; judging each block past one left out, compressing a window at each, at places a parallel gzip pass cannot
-stop (D118); a window's length foretold; its stored form held whole, unbilled; a flag re-placing a begun index. Reopens:
-windows holding only what the next pallet reads. Code: `CheckpointBudget`, `PassWindows::place`, each `withdraw`.
-Evidence: `cache-written`, `a_pass_places_its_checkpoints_within_its_budget`.
+before it, else withdrawn and another judged at the next multiple, or sooner where one needs no window. The index
+records the share, the bytes taken and the count left out, a resumed pass going on at it, so file and share have one
+index (D128). Why: what lies beside a dump is judged against it; the default, a tenth, is a ceiling some zstd dumps
+meet, one left out costing a seek alone (D322). Rejected: a wider one, level 19's dumps passing it; a share of the
+plaintext, unknown to the pass; judging each block past one left out, a window compressed at each, at places a parallel
+gzip pass cannot stop (D118); a window's length foretold; its stored form held whole, unbilled; a flag re-placing a
+begun index. Reopens: windows holding only what the next pallet reads. Code: `CheckpointBudget`, `PassWindows::place`,
+each `withdraw`. Evidence: `cache-written`, `a_pass_places_its_checkpoints_within_its_budget`.
 
 ### D320 Every parcel has its own start, its offsets and CRC-32; a checkpoint is a decode's start and its window
 A place the budget withdraws (D319) stays as its parcel start, a pallet being a run of parcels, each compared as a
