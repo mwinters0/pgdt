@@ -46,4 +46,6 @@ charge". Why one run in three at four readers falls short is unattributed, as it
 
 - **An `INSERT` run's piece reads by chunks from its start**, so its first read may cross a parcel's end, put together in
   the chunk it is billed. A chunk stated longer than a parcel does the same in a `COPY` piece past its first read.
-- **No wall clock**: 55.6.1's sitting covers this slice with the others.
+- **No wall clock over gzip, lz4 or zstd**: 55.6.1's sitting, which covers this slice with the others, reads a plain file
+  and an `.xz` alone, the `.xz` scan level with the phase's parent
+  ([`roadmap-P55.6.1-insert-aligned-notes.md`](roadmap-P55.6.1-insert-aligned-notes.md), "What else the sitting says"). 55.9 times them.

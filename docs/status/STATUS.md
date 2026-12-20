@@ -103,9 +103,10 @@ A checkpoint's spacing set apart from the parcel a reader holds decoded
 - [x] **55.5** The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged ([notes](roadmap-P55.5-fetched-parcels-notes.md))
 - [x] **55.5.1** The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk (`KD251`) ([notes](roadmap-P55.5.1-piecewise-parcels-notes.md))
 - [x] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent ([notes](roadmap-P55.6-figures-notes.md))
-- [ ] **55.6.1** The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.4: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still, a regression to repair before the phase wraps
+- [x] **55.6.1** The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.4: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still by a little, accepted with no repair owed ([notes](roadmap-P55.6.1-insert-aligned-notes.md))
 - [ ] **55.7** The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual
 - [ ] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's
+- [ ] **55.9** The gzip, zstd and lz4 reads against the phase's parent, each timed run over a copy of its own (`M408`): `gzip-first-pass` and `frame-first-pass` for the first parse, and for a read over a finished index `zstd-resident` at five reps and new gzip legs, a strict parse at 1, 4 and 24 workers; one sitting of two builds after 55.7
 
 ## Not started
 

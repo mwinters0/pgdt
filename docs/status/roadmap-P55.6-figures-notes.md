@@ -56,10 +56,10 @@ in both.
 - **It is no added work**: the sittings' own two binaries run the parse in the same `instructions:u` to about one in
   100,000, at one worker and at four (`runs/p55.6-insert-count-20261219/`, `count.sh`, `count.txt`, the binaries beside
   them). Over those four reps a build the tree's cycles are 1.1% more at one worker and 0.4% fewer at four.
-- **So code layout is the likely cause, and it is not shown**: the test is a sitting with every function aligned
-  ([`../design/measurements.md`](../design/measurements.md), "The apparatus"), not taken, the rule asking it of a cell
-  separating twice. The re-take is no second opinion on this: both sittings time one pair of files, so a layout they
-  share repeats. 55.6.1 takes it, after 55.4.4.
+- **The build is slower, by less than these sittings may say**: each timed one tmpfs copy of each build, and copies of
+  one file differ by as much as this lean. What a copy a run reads, and that it is accepted, is
+  [`roadmap-P55.6.1-insert-aligned-notes.md`](roadmap-P55.6.1-insert-aligned-notes.md), "The verdict: slower still, by
+  one to two percent of user CPU".
 
 ## What is unread
 

@@ -22,7 +22,7 @@ counts, columns and types, and no field's value compared. Under `/mnt/ssd/fedora
   no length; `dry.tar.zst` beside it is six of its tables. `runs/koji-tar-20261215-1636/` made it, and the cache there
   is format 128, which a later build refuses. **Its complete map and index is
   `runs/p54.9-koji-tar-20261217-1555/full/cache/koji.pgdt`**, 6,687,456,890 bytes at format 132, every pallet at the
-  shipped spacing, which a later build refuses: P55's last slice parses it again.
+  shipped spacing, which a later build refuses: 55.8 parses it again.
 
 Each run directory holds its `run.sh`, the `pgdt` it ran, what `info --json` said, and a `compare.py` against the plain
 dump's `koji-order/info.json`; the first two made their archive too. The custom one's `compare.py` exits 1 over any

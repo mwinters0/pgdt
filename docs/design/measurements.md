@@ -1242,8 +1242,15 @@ by work of its own, and the gate is then sat whole on the remedied tree, never
 the stopped cells alone. An A/A separating a cell in both sittings returns the
 rule to the maintainer. Only the tree's arm is checked as a figure checks its
 own — answer digests, readers, windows, `held_to`, each figure's problems —
-the baseline's records kept for a hand read. `--count-cells` and `--aligned`
-have not yet run on a real sitting.
+the baseline's records kept for a hand read. `--count-cells` has not yet run
+on a real sitting. `--aligned` has, once (`runs/measure-20261219T204729`), and
+**neither holds still the copy a build is timed from**: a sitting stages one
+of each binary (`Session.stage_binary`), copies of one file differ in speed by
+up to 8% over the `INSERT` parse, and no rep or re-take of a cell inside that
+sitting tells the copy from the build, which takes a copy made for each timed
+run, as a hand reading made them and `M408` is to have every sitting make them
+([`../status/roadmap-P55.6.1-insert-aligned-notes.md`](../status/roadmap-P55.6.1-insert-aligned-notes.md),
+"A copy of a binary has a speed of its own").
 
 **One prose recipe never goes**, because the harness genuinely does not own
 it: the generator invocations a reader may want on their own. koji's the
