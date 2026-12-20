@@ -10,7 +10,7 @@ Usage:
     uv run measure.py --stage warm
     uv run measure.py --all
     uv run measure.py --stale --since <rev>
-    uv run measure.py --alone --baseline <rev> [--aligned] --figure <ids>
+    uv run measure.py --alone --baseline <rev> [--aligned] [--tree-alone <commands>] --figure <ids>
     uv run measure.py --separation <run-dir> [<re-take-dir>]
     uv run measure.py --count-cells <run-dir> [<re-take-dir>]
     uv run measure.py --count-pair HEAD~1
@@ -123,6 +123,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="with --baseline: build both legs with every function aligned, each in a target "
         "dir of its own — the layout test's sitting, which attributes and is never a figure",
+    )
+    parser.add_argument(
+        "--tree-alone",
+        action="append",
+        default=[],
+        metavar="COMMAND[,COMMAND]",
+        help="with --baseline: the command shapes the baseline's build refuses to run, each taken "
+        "on the tree's build alone, so it is no cell of --separation's, which names them",
     )
     parser.add_argument(
         "--count-cells",
@@ -309,9 +317,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(
             "--aligned builds the tree's leg from the checkout, and PGDT_MEASURE_BIN names another binary"
         )
+    tree_alone = tuple(c for item in args.tree_alone for c in item.split(",") if c)
+    if tree_alone and baseline is None:
+        parser.error("--tree-alone keeps legs off a baseline's build: name the baseline, --baseline <rev>")
+    if unknown := sorted(set(tree_alone) - set(shapes.command_shapes())):
+        parser.error(f"--tree-alone names no command shape: {', '.join(unknown)}")
     cfg = config.Config(
         baseline=baseline,
         aligned=args.aligned,
+        tree_alone=tree_alone,
         reps_override=args.reps,
         dry_run=args.dry_run,
         keep_warm=args.keep_warm,

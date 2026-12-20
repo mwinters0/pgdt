@@ -1,5 +1,6 @@
 """zstd's and lz4's charge terms: what a frame's decode, its first pass and a parcel-decoding reader
-hold resident, from the decoders' constants, and what a `zstd-resident` leg is billed under them."""
+hold resident, from the decoders' constants, and what a `zstd-resident` leg is billed under them;
+and the parcel a parcel-path bill of any codec's file solves to (`solved_parcel`)."""
 
 from __future__ import annotations
 
@@ -267,8 +268,14 @@ def solved_parcel(budget: int, jobs: int, decode: int) -> float:
 #: How far past its spacing a parcel may run before `parcel_problem` reads its
 #: solution as a drifted mirror rather than a parcel start's landing: sixteen
 #: of zstd's largest blocks, the boundary and held RLE tables a parcel start
-#: waits for, and four of the lz4 CLI's 4 MiB blocks in lz4's place.
-PARCEL_PAST_SPACING = {"zstd": 16 * ZSTD_BLOCK_SIZE_MAX, "lz4": 4 * (4 << 20)}
+#: waits for, and four of the lz4 CLI's 4 MiB blocks in lz4's place. A gzip
+#: parcel waits for a deflate block's end alone, at `pg_dump`'s `memLevel` at
+#: most `lit_bufsize - 1` symbols of 258 bytes.
+PARCEL_PAST_SPACING = {
+    "zstd": 16 * ZSTD_BLOCK_SIZE_MAX,
+    "lz4": 4 * (4 << 20),
+    "gzip": ((1 << (8 + 6)) - 1) * 258,
+}
 
 
 def parcel_problem(solved: dict[int, float], spacing: int, codec: str) -> str | None:

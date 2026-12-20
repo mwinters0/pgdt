@@ -107,7 +107,7 @@ and 55.4 is the first to rework the path every compressed read takes.
 - [x] **55.7** The default share: 10%; "D319" rewritten to it; the flag's help and the manual saying what a zstd dump may lose to it, and that a file read over HTTP holds a parcel ([notes](roadmap-P55.7-default-share-notes.md))
 - [x] **55.7.1** The warning of few places to read from goes by its cause: the writer's where the writer's spacing is past the line, the budget's only where it left out at least as many places as it kept; the declined parcel path's note silent only where one speaks ("D19"); the manual ([notes](roadmap-P55.7.1-few-places-notes.md))
 - [x] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's ([notes](roadmap-P55.8-koji-tar-notes.md))
-- [ ] **55.9** The gzip, zstd and lz4 reads against the phase's parent, each timed run over a copy of its own (`M408`): `gzip-first-pass` and `frame-first-pass` for the first parse, and for a read over a finished index `zstd-resident` at five reps and new gzip legs, a strict parse at 1, 4 and 24 workers; one sitting of two builds after 55.7
+- [ ] **55.9** The gzip, zstd and lz4 reads against the phase's parent, each timed run over a copy of its own (`M408`): `gzip-first-pass` and `frame-first-pass` for the first parse, and for a read over a finished index `zstd-resident` at five reps and new gzip legs, a strict parse at 1, 4 and 24 workers; one sitting of two builds after 55.7. The instrument has landed, `gzip-resident`'s indexed leg; the A/A and the comparison remain, their commands in the notes ([notes](roadmap-P55.9-compressed-reads-notes.md))
 
 ## Not started
 
@@ -139,4 +139,11 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **55.9 reads the `long` zstd frame's indexed cells on the tree alone**
+  ([notes](roadmap-P55.9-compressed-reads-notes.md)). The call: `zstd-resident`'s strict parse over the `long` frame, at 1
+  and 3 readers, is left out of the sitting of two builds (`measure.py --tree-alone`), so 55.9 will be ticked with that
+  read never set against the phase's parent. Why: the parent refuses it, one decode of a whole pallet wanting 7.2 GiB
+  where the figure states 4.4 (`runs/measure-20261220T165101/tables.md`), and a refused leg ends its figure; 55.9's row
+  names 1, 4 and 24 workers, which the `long` frame is not read at, and its first pass and resumed pass are still
+  compared. Reconsidering adds one reading by hand, no figure: both builds over that file at an allowance the parent
+  accepts, 8 GiB say, in a container to match, which prices the parcel against the pallet at a budget no figure states.

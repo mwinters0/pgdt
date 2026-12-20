@@ -202,15 +202,31 @@ def frame_first_pass(spec: RunSpec, digest: bytes) -> StandIn:
     return StandIn({**resolved, "first_pass_workers": "1"})
 
 
+def strict_cell(jobs: str, billed: int) -> StandIn:
+    """A parcel cell's strict parse as its figure must read it: its count, its
+    bill, and a block checked (`figures.zstd_resident.strict_cell_problems`)."""
+    return StandIn(
+        {"cli_resolved_jobs": jobs, "cli_resolved_budget": str(billed), "checked_blocks": "1"}
+    )
+
+
 def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution and its bill: the resident table refuses a leg whose run
     resolved another count or billed other than the mirror charges
     (`gzip_charge.gzip_leg_charge`), a first-pass leg that opened no first
     pass, and a parcel-path leg that did. Billed over the leg's nominal size,
-    which a first pass's charge reads only for whether it is past one chunk."""
+    which a first pass's charge reads only for whether it is past one chunk;
+    an indexed leg's strict parse over a parcel at the spacing."""
+    if spec.command.startswith(shapes.GZRSS_PARCEL):
+        jobs = spec.command.removeprefix(shapes.GZRSS_PARCEL)
+        return strict_cell(jobs, gzip_charge.gzip_parcel_charge(gzip_charge.LIBRARY_GZIP_SPACING, int(jobs)))
     if not spec.command.startswith(shapes.GZRSS_FAMILY):
         return NOTHING
-    kind = {leg: kind for leg, _, kind in shapes.GZIP_RSS_LEGS}[spec.input]
+    kind = next(
+        kind
+        for leg, _, kind in shapes.GZIP_RSS_LEGS
+        if leg == spec.input and shapes.GZIP_RSS_FAMILIES[kind] == shapes.GZRSS_FAMILY
+    )
     jobs = spec.command.removeprefix(shapes.GZRSS_FAMILY)
     nominal = inputs.INPUTS[spec.input].nominal_bytes
     if nominal is None:
@@ -223,6 +239,7 @@ def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
             **({"first_pass_workers": jobs} if kind == "pass" else {}),
         }
     )
+
 
 def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution and its bill: the resident table refuses a first pass
@@ -289,10 +306,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
             ),
         )
     jobs = int(spec.command.rpartition("-")[2])
-    billed = frame_charge.frame_parcel_charge(terms.parcel, terms.pallet_decode, jobs)
-    return StandIn(
-        {"cli_resolved_jobs": str(jobs), "cli_resolved_budget": str(billed), "checked_blocks": "1"}
-    )
+    return strict_cell(str(jobs), frame_charge.frame_parcel_charge(terms.parcel, terms.pallet_decode, jobs))
 
 
 def long_line(spec: RunSpec, digest: bytes) -> StandIn:

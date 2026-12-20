@@ -1199,7 +1199,9 @@ release image, in a target dir of its own, and refused unless `<rev>` is an
 ancestor of `HEAD` built in the tree's image
 (`measurement.separation.baseline_problem`); its `--version` must name `release`
 and the shipped allocator (`measurement.builds.checkout`), a cache a leg reads
-ahead of its timer is built by each build for itself, and the sitting records
+ahead of its timer is built by each build for itself, a command the baseline
+refuses to run is named by `--tree-alone` and taken on the tree's build only, no
+cell of the comparison, and the sitting records
 each build's digest and, per figure, every commit between the two touching a
 path the figure declares — what the comparison prices, held by its reader to
 the change it names (`.claude/skills/evidence/SKILL.md`, rule 7). `--separation

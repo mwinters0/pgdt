@@ -78,6 +78,11 @@ GZIP_ROOM_PAST_LIMIT = 258 + 32
 #: read holds past its chunk, a member as long as a `BSIZE` states and a header.
 GZIP_CHAIN_PAST = (1 << 16) + 18
 
+#: What a pallet decode of one gzip file holds beside its output and its input
+#: chunk, `DeflateCodec`'s lending footprint (`deflate.rs`), mirrored: the
+#: inflater, and the window read as the pallet begins.
+GZIP_PALLET_DECODE = GZIP_DECODER_BYTES + GZIP_WINDOW_BYTES
+
 #: The first pass's `SKIP_SCRATCH` (`first_pass/pass.rs`), mirrored: what a
 #: read skipping to its first wanted byte decodes into.
 GZIP_SKIP_SCRATCH = 64 * 1024
@@ -168,7 +173,7 @@ def gzip_parcel_reader_bytes(parcel: int) -> int:
 
     `ParcelCache::reader_bytes` over `DeflateCodec::pulling_footprint`,
     mirrored — `reader_bytes` with gzip's decoder in place of liblzma's."""
-    return parcel + memory_model.LIBRARY_CHUNK_BYTES + GZIP_DECODER_BYTES + GZIP_WINDOW_BYTES + GZIP_INPUT_CHUNK
+    return parcel + memory_model.LIBRARY_CHUNK_BYTES + GZIP_PALLET_DECODE + GZIP_INPUT_CHUNK
 
 
 def gzip_parcel_charge(parcel: int, jobs: int) -> int:
@@ -193,11 +198,13 @@ def bgzf_pallet() -> int:
 def gzip_leg_charge(kind: str, jobs: int, stored_size: int) -> tuple[int, int]:
     """`(billed, pool)` for one `gzip-resident` leg of `kind`
     (`shapes.GZIP_RSS_LEGS`): what the rule charges `jobs` workers under the
-    leg's charge, and the part of it a retention list holds."""
+    leg's charge, and the part of it a retention list holds. **An indexed
+    member's is not predicted**: its largest parcel is where a deflate block
+    ended past the spacing, which no constant states, so it is read off the
+    run's bill (`frame_charge.solved_parcel`)."""
     if kind == "pass":
         return gzip_first_pass_charge(jobs, stored_size), 0
-    # M404: the kind "block" here is the parcel path, kept until `gzip-resident`'s next sitting renames it.
-    if kind == "block":
+    if kind == "walked":
         parcel = bgzf_pallet()
         return gzip_parcel_charge(parcel, jobs), memory_model.pool_bytes(parcel, jobs)
     raise ValueError(f"no gzip charge named {kind!r}")

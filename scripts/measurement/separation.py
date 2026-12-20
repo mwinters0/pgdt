@@ -81,7 +81,8 @@ def builds_record(cfg: Config, figures: Sequence[Figure], log: Callable[[str], N
     """What `raw.json` records of a two-build sitting's builds, asked of each
     binary and of git before the first reading, and logged: each build's
     commit, digest, allocator and profile, whether the two are one file's
-    bytes, whether both were built aligned (`Config.aligned`), and what moved
+    bytes, whether both were built aligned (`Config.aligned`), which commands
+    the tree's build takes alone (`Config.tree_alone`), and what moved
     each figure's paths between them (`moved_paths`)."""
     assert cfg.baseline is not None
     base = checkout.ensure_baseline_binary(cfg, log)
@@ -105,13 +106,21 @@ def builds_record(cfg: Config, figures: Sequence[Figure], log: Callable[[str], N
         + (", both aligned" if cfg.aligned else "")
         + ("" if cfg.dry_run else (", one file's bytes" if same else ", differing bytes"))
     )
+    if cfg.tree_alone:
+        log(f"  on the tree's build alone: {', '.join(cfg.tree_alone)}")
     for fid, commits in moved.items():
         log(
             f"  {fid}: "
             + (f"{len(commits)} change(s) on its paths since the baseline: {', '.join(c[:10] for c in commits)}"
                if commits else "nothing on its paths since the baseline")
         )
-    return {**builds, "identical": same, "aligned": cfg.aligned, "moved": moved}
+    return {
+        **builds,
+        "identical": same,
+        "aligned": cfg.aligned,
+        "tree_alone": list(cfg.tree_alone),
+        "moved": moved,
+    }
 
 
 # -- reading a two-build sitting ----------------------------------------------
@@ -298,6 +307,11 @@ def separation_table(raw: dict, retake: dict | None = None) -> tuple[str, bool]:
         head += (
             f": {len(every)} cells, **{len(count)} separate slower**, "
             f"{expected:.2f} expected by chance; {len(faster)} separate faster."
+        )
+    if alone := raw["builds"].get("tree_alone"):
+        head += (
+            " **Taken on the tree's build alone, and no cell here**: "
+            + ", ".join(f"`{c}`" for c in alone) + "."
         )
     lines = [head]
     if rows:

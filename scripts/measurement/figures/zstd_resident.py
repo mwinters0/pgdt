@@ -398,6 +398,31 @@ def share_problems(
     return problems
 
 
+def strict_cell_problems(spec: runspec.RunSpec, jobs: int, report: Mapping[str, str]) -> list[str]:
+    """Why a parcel cell's run, a strict parse over its builder's cache, is not
+    the read at `jobs` readers its row names: it must resolve that count, open
+    no first pass, check at least one block, run every reader it was billed
+    (`scan arrangement`'s silence) and state its bill."""
+    problems = []
+    if report.get("cli_resolved_jobs") != str(jobs):
+        problems.append(
+            f"{spec.label}: the run resolved {report.get('cli_resolved_jobs', 'no')} "
+            f"reader(s) where the row states {jobs}"
+        )
+    if "first_pass_workers" in report:
+        problems.append(f"{spec.label}: the strict parse opened a first pass, not the indexed file")
+    if int(report.get("checked_blocks", "0")) < 1:
+        problems.append(f"{spec.label}: the strict parse checked no block, so it read nothing")
+    if "arranged_jobs" in report:
+        problems.append(
+            f"{spec.label}: the leader ran {report['arranged_jobs']} reader(s) of the "
+            f"{report.get('arranged_asked', jobs)} billed, so the pool it was billed went unheld"
+        )
+    if "cli_resolved_budget" not in report:
+        problems.append(f"{spec.label}: the run stated no budget")
+    return problems
+
+
 def cell_problems(
     specs: list[runspec.RunSpec], reported: Mapping[runspec.RunSpec, Mapping[str, str]]
 ) -> list[str]:
@@ -407,9 +432,8 @@ def cell_problems(
     A first pass must resolve one worker and bill the mirror's pass, and say
     it opened a serial pass; a resumed one must also say it resumed, and
     at checkpoint `shapes.ZRSS_STOPPED` or later, short of which its scan
-    crosses no pallet end behind the frontier (`RESUMED_CROSSED`). A parcel cell must state its count, open no first
-    pass, check at least one block, run every reader it was billed
-    (`scan arrangement`'s silence), and bill a charge whose parcel each count
+    crosses no pallet end behind the frontier (`RESUMED_CROSSED`). A parcel cell must be the read its
+    row names (`strict_cell_problems`), and bill a charge whose parcel each count
     of its file solves to alike (`frame_charge.parcel_problem`); a binding
     share's cell the default's bill at its count besides (`share_problems`).
 
@@ -457,27 +481,12 @@ def cell_problems(
                     "it did"
                 )
             continue
-        if report.get("cli_resolved_jobs") != str(jobs):
-            problems.append(
-                f"{spec.label}: the run resolved {report.get('cli_resolved_jobs', 'no')} "
-                f"reader(s) where the row states {jobs}"
-            )
-        if "first_pass_workers" in report:
-            problems.append(f"{spec.label}: the strict parse opened a first pass, not the indexed file")
-        if int(report.get("checked_blocks", "0")) < 1:
-            problems.append(f"{spec.label}: the strict parse checked no block, so it read nothing")
-        if "arranged_jobs" in report:
-            problems.append(
-                f"{spec.label}: the leader ran {report['arranged_jobs']} reader(s) of the "
-                f"{report.get('arranged_asked', jobs)} billed, so the pool it was billed went unheld"
-            )
+        problems.extend(strict_cell_problems(spec, jobs, report))
         if "cli_resolved_budget" in report:
             budget = int(report["cli_resolved_budget"])
             solved.setdefault((spec.input, family_of(spec)), {})[jobs] = frame_charge.solved_parcel(
                 budget, jobs, terms.pallet_decode
             )
-        else:
-            problems.append(f"{spec.label}: the run stated no budget")
     for (name, _), by_jobs in solved.items():
         problem = frame_charge.parcel_problem(
             by_jobs, frame_charge.frame_terms(frame_of(name)).parcel, codec_of(name)

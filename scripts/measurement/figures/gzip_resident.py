@@ -1,11 +1,13 @@
-"""`gzip-resident`: a gzip parse's peak resident set by worker count, each against the charge the
-budget rule billed it."""
+"""`gzip-resident`: a gzip parse's peak resident set by worker count, over a first pass, a file
+walked at open and a finished index, each against the charge the budget rule billed it."""
 
 from __future__ import annotations
 
+from typing import Mapping
 from typing import TYPE_CHECKING
 
 from measurement import formatting
+from measurement import frame_charge
 from measurement import gating
 from measurement import gzip_charge
 from measurement import inputs
@@ -15,6 +17,7 @@ from measurement import shapes
 from measurement import staging
 from measurement.figures import gate_table
 from measurement.figures import prose
+from measurement.figures import zstd_resident
 
 if TYPE_CHECKING:
     from measurement.timing import Session
@@ -50,12 +53,67 @@ def gzip_limit_ratio_problem(plaintext: int, packed: int) -> str | None:
     return None
 
 
-def _gzip_rss_specs() -> list[runspec.RunSpec]:
-    return [
-        runspec.RunSpec("pgdt", leg, f"{shapes.GZRSS_FAMILY}{jobs}", "warm-parallel", f"{label}, {jobs}j")
-        for leg, label, _ in shapes.GZIP_RSS_LEGS
+def leg_specs(leg: str, label: str, kind: str) -> dict[int, runspec.RunSpec]:
+    """One leg of `shapes.GZIP_RSS_LEGS` at each count, its family its kind's."""
+    family = shapes.GZIP_RSS_FAMILIES[kind]
+    return {
+        jobs: runspec.RunSpec("pgdt", leg, f"{family}{jobs}", "warm-parallel", f"{label}, {jobs}j")
         for jobs in shapes.GZIP_RSS_JOBS
+    }
+
+
+def _gzip_rss_specs() -> list[runspec.RunSpec]:
+    return [spec for leg in shapes.GZIP_RSS_LEGS for spec in leg_specs(*leg).values()]
+
+
+def leg_problems(
+    spec: runspec.RunSpec, kind: str, jobs: int, billed: int, report: Mapping[str, str]
+) -> list[str]:
+    """Why a first `parse`'s leg is not the arrangement its row names: it must
+    resolve its count, bill what the mirror charges, `billed`, and open a first
+    pass over one member and none over BGZF."""
+    problems = []
+    if report.get("resolved_jobs") != str(jobs):
+        problems.append(
+            f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
+            f"where the row states {jobs}"
+        )
+    if report.get("resolved_budget") != str(billed):
+        problems.append(
+            f"{spec.label}: the run billed {report.get('resolved_budget', 'nothing')} byte(s) "
+            f"where the mirror charges {billed}, so the mirror is not the library's charge"
+        )
+    if kind == "pass" and "first_pass_workers" not in report:
+        problems.append(f"{spec.label}: the run opened no first pass")
+    if kind == "walked" and "first_pass_workers" in report:
+        problems.append(f"{spec.label}: a BGZF file was read by a first pass, not walked")
+    return problems
+
+
+def indexed_parcel(
+    leg: str, specs: Mapping[int, runspec.RunSpec], reported: Mapping[runspec.RunSpec, Mapping[str, str]]
+) -> tuple[int, list[str]]:
+    """The largest parcel of the indexed leg's file, read off its runs' own
+    bills, and why its cells cannot be read: each must be the strict parse its
+    row names (`zstd_resident.strict_cell_problems`), and every count's bill
+    solve to one parcel of the file (`frame_charge.parcel_problem`), which is
+    what holds the mirror's other terms to the library's."""
+    problems = [
+        problem
+        for jobs, spec in specs.items()
+        for problem in zstd_resident.strict_cell_problems(spec, jobs, reported[spec])
     ]
+    if problems:
+        return 0, problems
+    solved = {
+        jobs: frame_charge.solved_parcel(
+            int(reported[spec]["cli_resolved_budget"]), jobs, gzip_charge.GZIP_PALLET_DECODE
+        )
+        for jobs, spec in specs.items()
+    }
+    if problem := frame_charge.parcel_problem(solved, gzip_charge.LIBRARY_GZIP_SPACING, "gzip"):
+        return 0, [f"`{leg}`'s parcel path: {problem}"]
+    return int(solved[min(solved)]), []
 
 
 def run_gzip_resident(session: Session) -> str:
@@ -95,6 +153,11 @@ def run_gzip_resident(session: Session) -> str:
     from the library refuses the figure rather than reading a remainder off a
     stale bill. A first-pass leg must say it opened a first pass, and a BGZF
     leg must not — a BGZF file read by a first pass is a walk that did not run.
+    **The indexed leg** is one member's file read over its finished index, a
+    strict parse over the cache an untimed metadata-level parse wrote in the
+    same container, as `zstd-resident`'s parcel cells are. Its largest parcel
+    is no constant, so its bill is the run's own, refused unless every count
+    solves to one parcel near the spacing (`indexed_parcel`).
     A `--dry-run` writes no such line, so its stand-in reports the mirror's own
     bill (`stand_ins.gzip_resident`): it rehearses every division, the check
     against the library's bill excepted.
@@ -118,52 +181,34 @@ def run_gzip_resident(session: Session) -> str:
     session.build_before_sweep(to_sweep)
     session.sweep(figure, to_sweep, session.cfg.reps(3))
 
-    kinds = {leg: kind for leg, _, kind in shapes.GZIP_RSS_LEGS}
-    labels = {leg: label for leg, label, _ in shapes.GZIP_RSS_LEGS}
+    reported = {spec: session.reported.get(spec.key(figure), {}) for spec in specs}
     stored = {
         leg: staging.file_size(session.cfg, session.input_path(leg, "warm-parallel"), leg)
-        for leg, _, _ in shapes.GZIP_RSS_LEGS
+        for leg in dict.fromkeys(leg for leg, _, _ in shapes.GZIP_RSS_LEGS)
     }
-    by_leg: dict[str, dict[int, list[float]]] = {}
-    held_worst: dict[tuple[str, int], float] = {}
-    bills: dict[tuple[str, int], tuple[int, int]] = {}
-    ran: dict[tuple[str, int], int] = {}
-    problems = []
-    for spec in specs:
-        jobs = int(spec.command.rpartition("-jobs-")[2])
-        readings = session.get_rss(figure, spec)
-        by_leg.setdefault(spec.input, {})[jobs] = readings
-        held_worst[(spec.input, jobs)] = max(readings) * 1024
-        billed, pool = gzip_charge.gzip_leg_charge(kinds[spec.input], jobs, stored[spec.input])
-        bills[(spec.input, jobs)] = (billed, pool)
-        report = session.reported.get(spec.key(figure), {})
-        if report.get("resolved_jobs") != str(jobs):
-            problems.append(
-                f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
-                f"where the row states {jobs}"
-            )
-        if report.get("resolved_budget") != str(billed):
-            problems.append(
-                f"{spec.label}: the run billed {report.get('resolved_budget', 'nothing')} byte(s) "
-                f"where the mirror charges {billed}, so the mirror is not the library's charge"
-            )
-        workers = report.get("first_pass_workers")
-        if kinds[spec.input] == "pass":
-            if workers is None:
-                problems.append(f"{spec.label}: the run opened no first pass")
-            else:
-                ran[(spec.input, jobs)] = int(workers)
-        elif workers is not None:
-            problems.append(f"{spec.label}: a BGZF file was read by a first pass, not walked")
+    legs = [(leg, label, kind, leg_specs(leg, label, kind)) for leg, label, kind in shapes.GZIP_RSS_LEGS]
+    held_worst = {spec: max(session.get_rss(figure, spec)) * 1024 for spec in specs}
+    bills: dict[runspec.RunSpec, tuple[int, int]] = {}
+    problems, parcel = [], 0
+    for leg, _, kind, by_jobs in legs:
+        if kind == "indexed":
+            parcel, why = indexed_parcel(leg, by_jobs, reported)
+            problems.extend(why)
+            for jobs, spec in by_jobs.items():
+                bills[spec] = (gzip_charge.gzip_parcel_charge(parcel, jobs), memory_model.pool_bytes(parcel, jobs))
+            continue
+        for jobs, spec in by_jobs.items():
+            bills[spec] = gzip_charge.gzip_leg_charge(kind, jobs, stored[leg])
+            problems.extend(leg_problems(spec, kind, jobs, bills[spec][0], reported[spec]))
     if problems:
         raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
 
     rows = []
     for jobs in shapes.GZIP_RSS_JOBS:
         cells = [str(jobs) + (" *(serial)*" if jobs == shapes.PARALLEL_BASELINE else "")]
-        for leg, _, _ in shapes.GZIP_RSS_LEGS:
-            values = by_leg[leg][jobs]
-            delta = formatting.median(values) - formatting.median(by_leg[leg][shapes.GZIP_RSS_JOBS[0]])
+        for _, _, _, by_jobs in legs:
+            values, serial = (session.get_rss(figure, by_jobs[n]) for n in (jobs, shapes.GZIP_RSS_JOBS[0]))
+            delta = formatting.median(values) - formatting.median(serial)
             cells.append(
                 formatting.fmt_mib_median_spread(values)
                 + ("" if jobs == shapes.GZIP_RSS_JOBS[0] else f" · {formatting.fmt_rss_delta(delta)}")
@@ -172,15 +217,15 @@ def run_gzip_resident(session: Session) -> str:
     table = formatting.md_table(["`--jobs`", *(label for _, label, _ in shapes.GZIP_RSS_LEGS)], rows)
 
     model_rows, model_faults, model_unnamed = [], [], []
-    for leg, label, kind in shapes.GZIP_RSS_LEGS:
-        for jobs in shapes.GZIP_RSS_JOBS:
-            billed, pool = bills[(leg, jobs)]
-            held = held_worst[(leg, jobs)]
+    for _, label, kind, by_jobs in legs:
+        for jobs, spec in by_jobs.items():
+            billed, pool = bills[spec]
+            held = held_worst[spec]
             fault = memory_model.charge_fault(billed, pool, jobs, held)
             model_unnamed.append(held - billed)
             if fault:
                 model_faults.append((fault, f"- **{label}** at `--jobs {jobs}`: {fault.text}"))
-            workers = f"{jobs}" + (f" · {ran[(leg, jobs)]} ran" if kind == "pass" else "")
+            workers = f"{jobs}" + (f" · {reported[spec]['first_pass_workers']} ran" if kind == "pass" else "")
             model_rows.append(
                 [
                     f"{label}, `--jobs {jobs}`",
@@ -213,10 +258,10 @@ def run_gzip_resident(session: Session) -> str:
 
     low, high = shapes.GZIP_RSS_JOBS[-2], shapes.GZIP_RSS_JOBS[-1]
     secants = []
-    for leg, label, kind in shapes.GZIP_RSS_LEGS:
+    for _, label, _, by_jobs in legs:
         added = high - low
-        held_each = (held_worst[(leg, high)] - held_worst[(leg, low)]) / added
-        billed_each = (bills[(leg, high)][0] - bills[(leg, low)][0]) / added
+        held_each = (held_worst[by_jobs[high]] - held_worst[by_jobs[low]]) / added
+        billed_each = (bills[by_jobs[high]][0] - bills[by_jobs[low]][0]) / added
         past = held_each - billed_each
         secants.append(
             [
@@ -244,23 +289,23 @@ def run_gzip_resident(session: Session) -> str:
             if leg == limit_leg
             else ""
         )
-        for leg, label, _ in shapes.GZIP_RSS_LEGS
+        for leg, label, _, _ in legs
     )
-    # M404: the rendered "block path" and "unit" below are the parcel path and its parcels,
-    # kept until `gzip-resident`'s next sitting renames them with its leg labels.
     return (
         table
         + "\n\nEach cell is peak resident set, and the change from that leg's own one-job row. "
         f"Every row states `--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)}`, as "
         f"`gzip-first-pass`'s do, in {prose.container(session, 'which the stated allowance alone outgrows')}; "
         "every count is one "
-        "the allowance affords, which each run's own `scan started` line confirms. **A "
+        "the allowance affords, which each run itself states. **A "
         "single member's `parse` is its first pass**: no cache precedes it, so it inflates "
         "the file while it builds the index, its scan one reader and its inflate run ahead "
-        "on the workers the count affords at a task's charge. **The BGZF file's is a block "
-        "path**: walked at open, it is read in whole units by every reader, as an `.xz` file "
-        "is. The first and the BGZF leg are `control` at `pg_dump`'s level 6, through one "
-        "zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, "
+        "on the workers the count affords at a task's charge. **The BGZF file's is a parcel "
+        "path**: walked at open, it is read in whole parcels by every reader, as an `.xz` file "
+        "is. **The indexed leg is the first leg's file read again by its finished index**: a strict "
+        "`parse` over the complete cache an untimed metadata-level `parse` wrote in the same "
+        "container, every parcel re-read through the parcel cache. The first and the BGZF leg are "
+        "`control` at `pg_dump`'s level 6, through one zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, "
         "so it packs past the ratio at which a chunk inflates to the speculation limit and "
         "fills the plaintext terms of a task's charge (`generate_repeated_rows.py`).\n\n"
         + sizes
@@ -276,10 +321,11 @@ def run_gzip_resident(session: Session) -> str:
         f"({formatting._fmt_budget_bytes(gzip_charge.gzip_task_bytes())}, six speculation limits of it), and its "
         "`Workers` column says how many the pass ran — the frontier and the tasks ahead. "
         "**A BGZF cell is billed as an `.xz` one is**, a reader its "
-        f"{formatting._fmt_budget_bytes(gzip_charge.bgzf_pallet())} unit, the scan's chunk and gzip's pulling "
+        f"{formatting._fmt_budget_bytes(gzip_charge.bgzf_pallet())} parcel, the scan's chunk and gzip's pulling "
         f"footprint ({formatting._fmt_budget_bytes(gzip_charge.gzip_parcel_reader_bytes(gzip_charge.bgzf_pallet()))} in all), and "
-        "the readers together the pool's retention list. Each bill is the one the run's own "
-        "`scan started` line states:\n\n"
+        "the readers together the pool's retention list, **and an indexed one alike**, over its "
+        f"file's largest parcel, {formatting._fmt_budget_bytes(parcel)}, which every count's bill solves "
+        "to. Each bill is the one the run itself states:\n\n"
         + model_table
         + "\n\n"
         + verdict
@@ -288,7 +334,7 @@ def run_gzip_resident(session: Session) -> str:
         "difference the axis measured and not a fit. On a first-pass leg it is what a task "
         "ahead holds against `Chunking::task_bytes`, which prices the speculation limit no "
         "leg varies, and on the limit leg a worker held past it is an under-bill; on the "
-        "BGZF leg, a reader's charge and the unit its pool grows by above "
+        "parcel-path legs, a reader's charge and the parcel its pool grows by above "
         "`POOL_DEPTH`:\n\n"
         + secant_table
         + "\n\nPer-rep readings (peak RSS):\n"

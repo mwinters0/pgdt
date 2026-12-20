@@ -1060,9 +1060,10 @@ FIGURES: list[declaration.Figure] = [
     ),
     # gzip's resident against its charge, at three worker counts over two
     # single members' first passes, one whose chunks reach the speculation
-    # limit, and a BGZF file's parcel path. `depends` is
+    # limit, a BGZF file's parcel path and a member's over its finished index. `depends` is
     # `parallel-peak-rss`'s read path with gzip's in place of xz's, plus the
-    # map and the cache, where a per-block cost would read as remainder.
+    # map and the cache, where a per-block cost would read as remainder, and
+    # `backfill-reread`'s strict check, which the indexed leg's reads are.
     declaration.Figure(
         id="gzip-resident",
         stand_in=stand_ins.gzip_resident,
@@ -1075,8 +1076,12 @@ FIGURES: list[declaration.Figure] = [
             *declaration.READ,
             *GZIP_READ,
             *declaration.CACHE,
+            *declaration.STATISTICS,
+            *declaration.UNREPRESENTABLE,
             *declaration.QUERY_CLI,
             *declaration.INTERIOR,
+            "crates/pgdt-mapping/src/backfill/run.rs",
+            "crates/pgdt-mapping/src/open.rs",
             "scripts/generate_gzip_input.py",
             "scripts/generate_repeated_rows.py",
             *declaration.GEN_PERF,
@@ -1084,7 +1089,7 @@ FIGURES: list[declaration.Figure] = [
             # select (`GATE_LEG`).
             "crates/pgdt/Cargo.toml",
         ),
-        warm_inputs=tuple(leg for leg, _, _ in shapes.GZIP_RSS_LEGS),
+        warm_inputs=tuple(dict.fromkeys(leg for leg, _, _ in shapes.GZIP_RSS_LEGS)),
         memory=shapes.GZPASS_MEMORY,
     ),
     # A gzip first pass's wall clock against the worker count, over four

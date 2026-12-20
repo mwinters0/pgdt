@@ -4,6 +4,7 @@ adds, the legs the baseline takes, and the cache each build reads."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import tempfile
 import unittest
@@ -98,6 +99,38 @@ class TwoBuildSweep(unittest.TestCase):
         self.assertNotIn(floor.key("f"), session.arm_readings[BASE_ARM])
         # A runner asking after its sweep asks the tree's build.
         self.assertEqual(session.arm.build, machine_state.TREE_BUILD)
+
+    def test_a_command_the_baseline_refuses_is_taken_on_the_tree_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session = self._session(tmp)
+            session.cfg = dataclasses.replace(session.cfg, tree_alone=("refused",))
+            taken = []
+
+            def take(spec, rep):
+                taken.append((spec.command, session.arm.build))
+                session._last_killed = False
+                session._last_stdout = {}
+                session._last_instrument = {}
+                session._last_rss = None
+                return 1.0
+
+            session.take = take
+            legs = [runspec.RunSpec("pgdt", "a", command, "warm", "") for command in ("refused", "parse")]
+            session._sweep_one("f", legs, 1)
+        self.assertEqual(taken, [("refused", "tree"), ("parse", "tree"), ("parse", "baseline")])
+        self.assertNotIn(legs[0].key("f"), session.arm_readings[BASE_ARM])
+
+    def test_a_tree_alone_command_is_a_shape_and_wants_a_baseline(self):
+        for argv, why in (
+            (["--figure", "map-only", "--tree-alone", "parse"], "name the baseline"),
+            (["--figure", "map-only", "--baseline", "x", "--tree-alone", "no-such"], "no command shape: no-such"),
+        ):
+            err = io.StringIO()
+            with self.subTest(why=why), unittest.mock.patch.object(
+                separation, "baseline_problem", return_value=(BASE, None)
+            ), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                measure.main(argv)
+            self.assertIn(why, err.getvalue())
 
     def test_neither_arm_goes_first_more_often_over_a_sitting_at_an_odd_rep_count(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -290,6 +323,20 @@ class Separation(unittest.TestCase):
         text, _ = separation.separation_table(aligned, aligned)
         self.assertIn("both built with every function aligned", text)
         self.assertNotIn("--count-cells", text)
+
+    def test_the_legs_a_baseline_did_not_take_are_recorded_and_named(self):
+        cfg = config.Config(baseline=BASE, tree_alone=("parse",), dry_run=True)
+        with unittest.mock.patch.object(checkout, "ensure_baseline_binary", return_value=Path("/b")), \
+             unittest.mock.patch.object(checkout, "ensure_tree_binary", return_value=Path("/t")), \
+             unittest.mock.patch.object(separation, "moved_paths", return_value={}):
+            record = separation.builds_record(cfg, [], lambda _m: None)
+        self.assertEqual(record["tree_alone"], ["parse"])
+        raw = _raw({"f/pgdt/a/p/warm": [1.0], "f/pgdt/a/parse/warm": [1.0]}, {"f/pgdt/a/p/warm": [1.0]})
+        self.assertNotIn("no cell here", separation.separation_table(raw)[0])
+        raw["builds"]["tree_alone"] = record["tree_alone"]
+        text, _ = separation.separation_table(raw)
+        self.assertIn("**Taken on the tree's build alone, and no cell here**: `parse`.", text)
+        self.assertIn(": 1 cells, ", text)
 
     def test_an_aligned_sitting_records_both_builds_aligned(self):
         self.assertIn("aligned", config.Config(baseline=BASE, aligned=True).unpublishable_reason)

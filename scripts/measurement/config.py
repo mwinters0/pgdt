@@ -202,6 +202,13 @@ class Config:
     # can be told from one separating on cost. A build that never ships, so
     # such a sitting attributes and is never a figure.
     aligned: bool = False
+    # `--tree-alone`: the command shapes `baseline`'s build does not take
+    # (`Session._takes`). A baseline may refuse a leg the tree runs, an
+    # allowance it carves otherwise say, and a refused leg ends its figure.
+    # **Stated rather than caught**: a leg the baseline fails for a reason
+    # nobody named must still end the figure, so each is named by whoever
+    # read the refusal, and `--separation` says which were.
+    tree_alone: tuple[str, ...] = ()
     # Rep-count override, for smoke runs only. None means each figure's own.
     reps_override: int | None = None
     dry_run: bool = False

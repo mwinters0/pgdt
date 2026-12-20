@@ -937,12 +937,14 @@ class Session:
             self.stage(figure, gi)
             self._sweep_one(figure, part, reps)
 
-    @staticmethod
-    def _takes(spec: RunSpec, arm: machine_state.Arm) -> bool:
+    def _takes(self, spec: RunSpec, arm: machine_state.Arm) -> bool:
         """Whether `spec` is taken under `arm`: a floor or another build is
         one program under either build, so the baseline does not take it
-        again (`Arm`)."""
-        return arm.build == machine_state.TREE_BUILD or spec.binary in gating.SHIPPED_BINARIES
+        again (`Arm`), and a command it refuses to run is the tree's alone
+        (`Config.tree_alone`)."""
+        return arm.build == machine_state.TREE_BUILD or (
+            spec.binary in gating.SHIPPED_BINARIES and spec.command not in self.cfg.tree_alone
+        )
 
     def _arm_order(self, turn: int) -> tuple[machine_state.Arm, ...]:
         """The arms in the order a leg takes them at `turn`: the recorded one

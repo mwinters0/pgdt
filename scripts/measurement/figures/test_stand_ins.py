@@ -71,9 +71,15 @@ class StandIns(unittest.TestCase):
     def test_a_gzip_resident_leg_reports_the_mirrors_bill_and_its_kinds_pass(self):
         for leg, _, kind in shapes.GZIP_RSS_LEGS:
             for jobs in shapes.GZIP_RSS_JOBS:
-                with self.subTest(leg=leg, jobs=jobs):
-                    spec = runspec.RunSpec("pgdt", leg, f"{shapes.GZRSS_FAMILY}{jobs}", "warm-parallel", "")
+                with self.subTest(leg=leg, kind=kind, jobs=jobs):
+                    spec = runspec.RunSpec(
+                        "pgdt", leg, f"{shapes.GZIP_RSS_FAMILIES[kind]}{jobs}", "warm-parallel", ""
+                    )
                     got = stand_ins.gzip_resident(spec, bytes(32)).reported
+                    if kind == "indexed":
+                        billed = gzip_charge.gzip_parcel_charge(gzip_charge.LIBRARY_GZIP_SPACING, jobs)
+                        self.assertEqual(got, stand_ins.strict_cell(str(jobs), billed).reported)
+                        continue
                     billed, _ = gzip_charge.gzip_leg_charge(kind, jobs, inputs.INPUTS[leg].nominal_bytes)
                     self.assertEqual(got["resolved_jobs"], str(jobs))
                     self.assertEqual(got["resolved_budget"], str(billed))

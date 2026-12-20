@@ -11,6 +11,7 @@ from pathlib import Path
 from measurement import config
 from measurement import emit
 from measurement import formatting
+from measurement import frame_charge
 from measurement import gzip_charge
 from measurement import inputs
 from measurement import memory_model
@@ -21,13 +22,14 @@ from measurement import staging
 from measurement.figures import declaration
 from measurement.figures import gzip_resident
 from measurement.figures import register
+from measurement.figures import stand_ins
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
 class GzipResident(unittest.TestCase):
     """gzip's resident against its charge: two single members' first passes,
-    one whose chunks reach the speculation limit, and a BGZF file's parcel
-    path, each at three worker counts."""
+    one whose chunks reach the speculation limit, a BGZF file's parcel path,
+    and a member's over its finished index, each at three worker counts."""
 
     FIGURE = "gzip-resident"
 
@@ -53,8 +55,14 @@ class GzipResident(unittest.TestCase):
     #: `control_gz`'s stored size on those runs, which decides it has chunks
     #: past its first.
     GZ_SIZE = 791_308_108
-    #: Each leg's stored size on those runs, and the plaintext the limit leg
-    #: was generated from, `control`'s.
+    #: What the indexed leg's strict parse said it billed, in its `resolved the
+    #: arrangement` line, read off trial runs on 2026-12-20
+    #: (`runs/measure-20261220T165101/raw.json`), and the largest parcel every
+    #: one of them solves to.
+    INDEXED_BILLS = {1: 103_291_644, 4: 185_700_153, 24: 1_240_571_153}
+    INDEXED_PARCEL = 25_274_047
+    #: Each first `parse` leg's stored size on those runs, and the plaintext the
+    #: limit leg was generated from, `control`'s.
     SIZES = {"control_gz": GZ_SIZE, "repeated_gz": 134_043_544, "control_bgzf": 842_864_994}
     CONTROL_SIZE = 3_221_227_790
 
@@ -77,6 +85,9 @@ class GzipResident(unittest.TestCase):
             *register.GZIP_READ,
             *declaration.READ,
             *declaration.RSS_INSTRUMENT,
+            # The indexed leg's strict check, `backfill-reread`'s.
+            *declaration.STATISTICS,
+            "crates/pgdt-mapping/src/backfill/run.rs",
             "scripts/generate_gzip_input.py",
             "scripts/generate_repeated_rows.py",
             *declaration.GEN_PERF,
@@ -101,8 +112,7 @@ class GzipResident(unittest.TestCase):
         self.assertEqual(spec.generator, "generate_repeated_rows.py")
         self.assertEqual(spec.args, ("--from-dump", "@SOURCE@"))
         self.assertEqual(inputs.input_file("repeated_gz"), "repeated_gz.gz")
-        kinds = {leg: kind for leg, _, kind in shapes.GZIP_RSS_LEGS}
-        self.assertEqual(kinds["repeated_gz"], "pass")
+        self.assertEqual([kind for leg, _, kind in shapes.GZIP_RSS_LEGS if leg == "repeated_gz"], ["pass"])
 
     def test_the_limit_leg_must_pack_past_the_limits_ratio_with_room(self):
         # The ratio a chunk inflates to the limit at, and the room past it.
@@ -159,7 +169,10 @@ class GzipResident(unittest.TestCase):
         self.assertEqual({s.input for s in specs}, {"control_gz", "repeated_gz", "control_bgzf"})
         self.assertEqual({s.regime for s in specs}, {"warm-parallel"})
         self.assertEqual({s.binary for s in specs}, {"pgdt"})
+        self.assertEqual(set(shapes.GZIP_RSS_FAMILIES), {kind for _, _, kind in shapes.GZIP_RSS_LEGS})
         for spec in specs:
+            if spec.command.startswith(shapes.GZRSS_PARCEL):
+                continue
             with self.subTest(spec=spec.label):
                 script = shapes._script(spec.command)
                 self.assertIn("/peak-rss /pgdt parse", script)
@@ -178,11 +191,26 @@ class GzipResident(unittest.TestCase):
                 )
         self.assertEqual(len({s.label for s in specs}), len(specs))
 
+    def test_the_indexed_leg_is_zstd_resident_s_parcel_shape_over_pg_dumps_member(self):
+        legs = [(leg, label) for leg, label, kind in shapes.GZIP_RSS_LEGS if kind == "indexed"]
+        self.assertEqual([leg for leg, _ in legs], ["control_gz"])
+        for jobs, spec in gzip_resident.leg_specs(*legs[0], "indexed").items():
+            with self.subTest(jobs=jobs):
+                self.assertEqual(
+                    shapes._script(spec.command),
+                    shapes._script(f"{shapes.ZRSS_PARCEL}{jobs}"),
+                )
+                self.assertIn(spec, gzip_resident._gzip_rss_specs())
+
     def test_each_shape_is_a_command_shape_and_another_count_is_an_error(self):
         for jobs in shapes.GZIP_RSS_JOBS:
             with self.subTest(jobs=jobs):
                 self.assertIn(f"{shapes.GZRSS_FAMILY}{jobs}", shapes.command_shapes())
-        for command in ("parse-gzrss-jobs-2", "parse-gzrss-jobs-", "parse-gzrss-jobs-all"):
+                self.assertIn(f"{shapes.GZRSS_PARCEL}{jobs}", shapes.command_shapes())
+        for command in (
+            "parse-gzrss-jobs-2", "parse-gzrss-jobs-", "parse-gzrss-jobs-all",
+            "parse-gzrss-parcel-2", "parse-gzrss-parcel-",
+        ):
             with self.subTest(command=command):
                 with self.assertRaises(ValueError):
                     shapes._script(command)
@@ -292,7 +320,7 @@ class GzipResident(unittest.TestCase):
 
     def test_the_charges_are_the_bills_a_run_stated(self):
         sizes = self.SIZES
-        kinds = {leg: kind for leg, _, kind in shapes.GZIP_RSS_LEGS}
+        kinds = {leg: kind for leg, _, kind in shapes.GZIP_RSS_LEGS if kind != "indexed"}
         for (leg, jobs), stated in self.STATED_BILLS.items():
             with self.subTest(leg=leg, jobs=jobs):
                 billed, pool = gzip_charge.gzip_leg_charge(kinds[leg], jobs, sizes[leg])
@@ -303,6 +331,20 @@ class GzipResident(unittest.TestCase):
                     self.assertEqual(pool, 0)
                 else:
                     self.assertEqual(pool, memory_model.pool_bytes(gzip_charge.bgzf_pallet(), jobs))
+
+    def test_an_indexed_members_bills_solve_to_one_parcel(self):
+        # No constant states where a deflate block ended past the spacing, so
+        # the mirror is held by every count's stated bill naming one parcel.
+        solved = {
+            jobs: frame_charge.solved_parcel(billed, jobs, gzip_charge.GZIP_PALLET_DECODE)
+            for jobs, billed in self.INDEXED_BILLS.items()
+        }
+        self.assertEqual(set(solved.values()), {self.INDEXED_PARCEL})
+        self.assertIsNone(frame_charge.parcel_problem(solved, gzip_charge.LIBRARY_GZIP_SPACING, "gzip"))
+        for jobs, billed in self.INDEXED_BILLS.items():
+            self.assertEqual(gzip_charge.gzip_parcel_charge(self.INDEXED_PARCEL, jobs), billed)
+        with self.assertRaises(ValueError):
+            gzip_charge.gzip_leg_charge("indexed", 1, self.GZ_SIZE)
 
     def test_a_first_pass_of_one_chunk_bills_the_pass_alone(self):
         # No task can run on a file of one chunk, so none is charged.
@@ -338,26 +380,28 @@ class GzipResident(unittest.TestCase):
 
     def _raw(self, extra=None, reported=None, input_sizes=None):
         """A sitting whose every cell holds its bill plus `extra` MiB (100 by
-        default), each run reporting the bill and count it ran under."""
+        default), each run reporting the bill and count it ran under. The
+        indexed leg's cells are named `("indexed", jobs)`."""
         sizes = self.SIZES
-        kinds = {leg: kind for leg, _, kind in shapes.GZIP_RSS_LEGS}
         rss, reports = {}, {}
-        for spec in gzip_resident._gzip_rss_specs():
-            jobs = int(spec.command.rpartition("-jobs-")[2])
-            key = spec.key(self.FIGURE)
-            # The mirror's bill, which `test_the_charges_are_the_bills_a_run_stated`
-            # holds to what runs stated.
-            bill, _ = gzip_charge.gzip_leg_charge(kinds[spec.input], jobs, sizes[spec.input])
-            held = bill + (extra or {}).get((spec.input, jobs), 100 * config.MIB)
-            rss[key] = [held / 1024 - 20, held / 1024 - 10, held / 1024]
-            report = {
-                "resolved_jobs": str(jobs),
-                "resolved_budget": str(bill),
-            }
-            if kinds[spec.input] == "pass":
-                report["first_pass_workers"] = str(jobs)
-            report.update((reported or {}).get((spec.input, jobs), {}))
-            reports[key] = {k: v for k, v in report.items() if v is not None}
+        for leg, label, kind in shapes.GZIP_RSS_LEGS:
+            for jobs, spec in gzip_resident.leg_specs(leg, label, kind).items():
+                cell = (leg if kind != "indexed" else kind, jobs)
+                key = spec.key(self.FIGURE)
+                # The bills `test_the_charges_are_the_bills_a_run_stated` and the
+                # indexed leg's hold to what runs stated.
+                if kind == "indexed":
+                    bill = self.INDEXED_BILLS[jobs]
+                    report = dict(stand_ins.strict_cell(str(jobs), bill).reported)
+                else:
+                    bill, _ = gzip_charge.gzip_leg_charge(kind, jobs, sizes[leg])
+                    report = {"resolved_jobs": str(jobs), "resolved_budget": str(bill)}
+                if kind == "pass":
+                    report["first_pass_workers"] = str(jobs)
+                held = bill + (extra or {}).get(cell, 100 * config.MIB)
+                rss[key] = [held / 1024 - 20, held / 1024 - 10, held / 1024]
+                report.update((reported or {}).get(cell, {}))
+                reports[key] = {k: v for k, v in report.items() if v is not None}
         return {
             "readings": {k: [1.0] * 3 for k in rss},
             "rss": rss,
@@ -383,7 +427,7 @@ class GzipResident(unittest.TestCase):
         self.assertIn("The model holds at every cell above", body)
         labels = tuple(f"| {label}, `--jobs " for _, label, _ in shapes.GZIP_RSS_LEGS)
         rows = [ln for ln in body.splitlines() if ln.startswith(labels)]
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), len(shapes.GZIP_RSS_LEGS) * len(shapes.GZIP_RSS_JOBS))
         for row in rows:
             self.assertIn("| met |", row)
         # The first pass says how many workers it ran; the BGZF leg pools.
@@ -444,6 +488,24 @@ class GzipResident(unittest.TestCase):
         raw = self._raw(reported={("control_bgzf", 4): {"resolved_budget": "1"}})
         with self.assertRaisesRegex(RuntimeError, "the mirror is not the library's charge"):
             self._render(raw)
+
+    def test_an_indexed_cell_that_is_not_its_rows_read_refuses_the_figure(self):
+        for change, why in (
+            ({"cli_resolved_jobs": "3"}, "resolved 3 reader"),
+            ({"first_pass_workers": "1"}, "opened a first pass, not the indexed file"),
+            ({"checked_blocks": None}, "checked no block"),
+            ({"arranged_jobs": "2"}, "the leader ran 2 reader"),
+            ({"cli_resolved_budget": None}, "stated no budget"),
+            ({"cli_resolved_budget": str(self.INDEXED_BILLS[4] + 7)}, "solve to different parcels"),
+        ):
+            with self.subTest(why=why), self.assertRaisesRegex(RuntimeError, why):
+                self._render(self._raw(reported={("indexed", 4): change}))
+
+    def test_the_indexed_leg_names_its_parcel_and_a_reader_past_its_charge(self):
+        body = self._render(self._raw(extra={("indexed", 24): 300 * config.MIB}))
+        self.assertIn(f"largest parcel, {formatting._fmt_budget_bytes(self.INDEXED_PARCEL)}", body)
+        self.assertIn("**single member, indexed, parcel path** at `--jobs 24`", body)
+        self.assertIn("| single member, indexed, parcel path | ", body)
 
     def test_a_count_other_than_the_row_s_refuses_the_figure(self):
         raw = self._raw(reported={("control_gz", 24): {"resolved_jobs": "3"}})
