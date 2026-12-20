@@ -89,7 +89,7 @@ commits the same way, as the account their pairs must sum to.
 
 A checkpoint's spacing set apart from the parcel a reader holds decoded
 ([`../design/roadmap-P55-blocks-in-units.md`](../design/roadmap-P55-blocks-in-units.md)). It opens with no sitting,
-55.4 is the first to rework the path every compressed read takes, and 55.7 waits on the maintainer.
+and 55.4 is the first to rework the path every compressed read takes.
 
 - [x] **55.1** The index holds a pallet's parcels: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying parcels and pallets. A pallet still decoded whole, each parcel's check compared inside it ([notes](roadmap-P55.1-unit-blocks-notes.md))
 - [x] **55.1.1** Every parcel its own start: a checkpoint its window and no check, each parcel's offsets and CRC-32 in one list, a pallet's first included, so a withdrawal drops a checkpoint alone; its persisted form ([notes](roadmap-P55.1.1-parcel-starts-notes.md))
@@ -104,7 +104,8 @@ A checkpoint's spacing set apart from the parcel a reader holds decoded
 - [x] **55.5.1** The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk (`KD251`) ([notes](roadmap-P55.5.1-piecewise-parcels-notes.md))
 - [x] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent ([notes](roadmap-P55.6-figures-notes.md))
 - [x] **55.6.1** The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.4: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still by a little, accepted with no repair owed ([notes](roadmap-P55.6.1-insert-aligned-notes.md))
-- [ ] **55.7** The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual
+- [ ] **55.7** The default share: 10%; "D319" rewritten to it; the flag's help and the manual, which say what `pg_dump --compress` writes does not reach the default, and that a file read over HTTP holds a pallet
+- [ ] **55.7.1** The warning of few places to read from goes by its cause: the writer's where the writer's spacing is past the line, the budget's only where it left out at least as many places as it kept; the declined parcel path's note silent only where one speaks ("D19"); the manual
 - [ ] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's
 - [ ] **55.9** The gzip, zstd and lz4 reads against the phase's parent, each timed run over a copy of its own (`M408`): `gzip-first-pass` and `frame-first-pass` for the first parse, and for a read over a finished index `zstd-resident` at five reps and new gzip legs, a strict parse at 1, 4 and 24 workers; one sitting of two builds after 55.7
 

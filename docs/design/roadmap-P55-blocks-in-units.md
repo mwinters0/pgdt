@@ -41,11 +41,22 @@ zstd dump gains by this alone.
   about thirty-six places for each it keeps and compressing several times its text, by arithmetic; zstd's spacing left
   whole, a `long` frame's slot staying twelve of its windows.
 - **`--checkpoint-budget` is the one setting of a cache's size, and `--memory` of what is held**; no flag states a
-  spacing. **Its default is set by 55.7**, from 55.6's figures, `cache-written` taken again at more shares with its
-  repeat query among them, the maintainer confirming the number. **10% is the target**: it was the maintainer's before this, and
-  15% was chosen because one checkpoint left out widened every slot, which this phase removes. What a lower share
-  still costs is the seek, a repeat query near twice the default's at a share leaving out half a zstd dump's places
-  (`cache-written`), which a pallet read a parcel at a time should lower for a row in a pallet's first parcels, unread.
+  spacing. **Its default is 10%, confirmed by the maintainer** from 55.6's figures, 55.7 changing it: a ceiling an
+  ordinary dump may meet, not one set past every dump. 15% was chosen because one checkpoint left out widened every
+  slot, which this phase removes; what is left is the seek, a little at a share leaving out a few places and more at
+  one leaving out many (`cache-written`). A dump written at zstd's level 3 loses next to none at 10%; one written
+  higher is smaller while its windows are stored at level 1 whatever wrote it, so many from level 9 up lose some
+  (`../status/history/2026-12-20.md`, "The default share reviewed: 10%"). *Rejected*: 12%, the least whole share leaving
+  koji's tar whole, which dumps written at level 19 pass too; 15% kept. **No format moves with it**: an index records
+  the share it was placed within, and one begun at another is read and gone on with at its own.
+- **A person is warned of few places to read from by what made them few** (55.7.1), in every codec a budget reaches:
+  where the writer alone leaves a pallet past twice the shipped spacing, its window spacing checkpoints wider or a
+  parcel of its own being that wide, the writer's warning, whatever the budget left out; else the budget's, only where
+  it left out at least as many places as it kept; else none, `info` saying pallets and parcels already. The note that a
+  stated budget declined the parcel path is silent only where one of those warnings speaks. Why: today one place left
+  out among thousands says few are held, wherever checkpoints are 48 MiB apart, and a file whose writer spaced them
+  wider is told to parse again within a larger budget, which leaves it warned still. *Rejected*: the cause alone put
+  right, one place left out still warning; the warning as it is.
 - **It reaches gzip, zstd and lz4**, the codecs a first pass places checkpoints in, **on the local arm and the fetched
   one**, a fetched read taking a parcel's compressed extent where it took a pallet's, on the piecewise arm as on the
   parcel path. **It leaves four things as they are**:
@@ -142,7 +153,11 @@ Timed, small being the standing rule's ([`roadmap.md`](roadmap.md), "Standing ru
 - By hand, no figure: koji's tar parsed again at the default the phase sets, for its cache's size and its peak
   resident beside 54.9's (`runs/p54.9-koji-tar-20261217-1555/`), the cache P50 then reads.
 
-**The default becomes 10%** where `zstd-resident`'s binding leg holds, the maintainer confirming the number.
+**The default becomes 10%**, `zstd-resident`'s binding leg holding and the maintainer having confirmed the number.
+
+Held by tests, for 55.7.1: a budget that left out one place of many warns of nothing, at either zstd spacing; one that
+left out as many as it kept warns of the budget; a frame whose window spaces checkpoints past the line warns of its
+writer with places left out and without; and a budget declining the parcel path is noted wherever no such warning is.
 
 ## What the code and the record say today
 
@@ -191,7 +206,8 @@ Read 2026-12-17, each to be read against the code again.
 | 55.5.1 | The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk |
 | 55.6 | The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent |
 | 55.6.1 | The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.4: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still, its size read and accepted, features still to come moving these numbers further (`../status/history/2026-12-20.md`, "55.6.1 reviewed: the slowdown is real and accepted") |
-| 55.7 | The default share: 10% where 55.6's binding leg holds, the maintainer confirming the number; the manual |
+| 55.7 | The default share: 10%; "D319" rewritten to it; the flag's help and the manual, which say what `pg_dump --compress` writes does not reach the default, and that a file read over HTTP holds a pallet |
+| 55.7.1 | The warning of few places to read from goes by its cause: the writer's where the writer's spacing is past the line, the budget's only where it left out at least as many places as it kept; the declined parcel path's note silent only where one speaks ("D19"); the manual |
 | 55.8 | koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's |
 | 55.9 | The gzip, zstd and lz4 reads against the phase's parent, each timed run over a copy of its own (`M408`): `gzip-first-pass` and `frame-first-pass` for the first parse, and for a read over a finished index `zstd-resident` at five reps and new gzip legs, a strict parse at 1, 4 and 24 workers; one sitting of two builds after 55.7 |
 
@@ -205,7 +221,7 @@ decoder at most", which 55.6's readings found, and lands before 55.7, whose shar
 asking settled before what is asked of changes ("55.4.1's count of readers grilled" there). 55.4.4 is what 55.4 left of
 a reader's hold staying what it is charged ("The binding share's resident reviewed" there). 55.6.1 follows them, so that
 one sitting covers all four (`../status/history/2026-12-19.md`, "The `INSERT` parse reviewed"). 55.6 reads what 55.7
-decides, and 55.7 waits on the maintainer, so a run with nobody in the room stops before it. 55.9 follows 55.7, so that
+decides, and the maintainer has confirmed it. 55.7.1 follows at once, the lower default being what makes a place left out
+common. 55.9 follows 55.7, so that
 it times the defaults P50 inherits; a slowdown it finds is told from the share's by a parse with the old share stated.
-The format's version moves at 55.1, 55.1.1 and 55.2, and at 55.7 if a default moved is a change of what a cache holds. A
-slice changing what a person meets corrects the manual in the same change. If 55.1 swells, its seam is by codec.
+The format's version moves at 55.1, 55.1.1 and 55.2. A slice changing what a person meets corrects the manual in the same change. If 55.1 swells, its seam is by codec.
