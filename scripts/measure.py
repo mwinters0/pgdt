@@ -227,7 +227,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--stage-binaries",
         choices=machine_state.ARM_CHOICES,
-        help="run the timed binaries from tmpfs, read once untimed before each run; "
+        help="run the timed binaries from tmpfs, copied for each run and read once untimed before it; "
         "`alternate` takes every leg staged and unstaged in turn. The recorded apparatus, "
         "so anything but `on` is unpublishable",
     )

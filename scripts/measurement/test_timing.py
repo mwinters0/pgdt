@@ -63,6 +63,79 @@ class KillLicence(unittest.TestCase):
                 self.assertFalse(timing.kill_tolerant(command))
 
 
+class EveryRunHasACopyOfItsOwn(unittest.TestCase):
+    """A staged run's binaries are copied for it and removed after it
+    (`Session.run_copies`, `Session.stage_binary`): a copy two runs shared
+    would put its own speed in both."""
+
+    TIMED = "\nreal\t0m0.012s\nuser\t0m0.008s\nsys\t0m0.004s\noom_kill 0\n"
+    SPEC = runspec.RunSpec("pgdt", "control", "parse", "cold", "")
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.built = self.root / "pgdt"
+        self.built.write_bytes(b"a build")
+        self.copies = self.root / "warm" / staging.STAGED_BIN_DIR
+
+    def _session(self, **cfg):
+        cfg = config.Config(warm_dir=self.root / "warm", **cfg)
+        session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), lambda _m: None)
+        session.input_path = lambda name, regime: Path("/dev/null")
+        session.binary_path = lambda which: self.built
+        #: What each step found staged: the cache drop, then the run.
+        self.steps = []
+        session.drop_caches = lambda: self.steps.append(("drop", self._staged()))
+        return session
+
+    def _staged(self):
+        return sorted(p.read_bytes() for p in self.copies.glob("*/*"))
+
+    def _ran(self, returncode=0):
+        """A stand-in `subprocess.run`, keeping the binary each run mounted."""
+        self.mounted = []
+
+        def run(argv, **_kw):
+            self.mounted.append(Path(next(a for a in argv if a.endswith(":/pgdt:ro")).split(":")[0]))
+            self.steps.append(("run", self._staged()))
+            return subprocess.CompletedProcess(argv, returncode, stdout="", stderr=self.TIMED)
+
+        return unittest.mock.patch.object(subprocess, "run", run)
+
+    def test_two_runs_mount_two_copies_each_gone_when_its_run_ends(self):
+        session = self._session()
+        with self._ran():
+            for _ in range(2):
+                session.time_run(self.SPEC)
+                self.assertEqual(self._staged(), [])
+        self.assertEqual(len(set(self.mounted)), 2)
+        self.assertNotIn(self.built, self.mounted)
+        # Made ahead of the cache drop, whose device the copy may be read off,
+        # and one run's alone each time.
+        self.assertEqual(self.steps, [("drop", [b"a build"]), ("run", [b"a build"])] * 2)
+
+    def test_a_run_that_fails_leaves_no_copy(self):
+        session = self._session()
+        with self._ran(returncode=1), self.assertRaises(RuntimeError):
+            session.time_run(self.SPEC)
+        self.assertEqual(self._staged(), [])
+
+    def test_a_binary_rewritten_under_the_sitting_is_refused(self):
+        session = self._session()
+        with self._ran():
+            session.time_run(self.SPEC)
+            self.built.write_bytes(b"another build")
+            with self.assertRaisesRegex(RuntimeError, "rewritten since this sitting"):
+                session.time_run(self.SPEC)
+        self.assertEqual(len(self.mounted), 1)
+
+    def test_an_unstaged_run_and_a_dry_one_copy_nothing(self):
+        with self._ran():
+            self._session(stage_binaries="off").time_run(self.SPEC)
+        self.assertEqual(self.mounted, [self.built])
+        self._session(dry_run=True).time_run(self.SPEC)
+        self.assertFalse(self.copies.exists())
+
+
 class TimeRunHandlesAKill(unittest.TestCase):
     """`Session.time_run`'s kill branch, which no other test reaches.
 

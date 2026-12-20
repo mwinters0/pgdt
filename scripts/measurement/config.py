@@ -186,8 +186,8 @@ class Config:
     # harness on the other die (`PIN_CHOICES`). Off: `M178`'s sittings refuted
     # it, and anything else marks the run unpublishable.
     pin_cpus: str = _env("PGDT_MEASURE_PIN_CPUS", "off")
-    # Mount the timed binaries from tmpfs, read once untimed before each run
-    # (`Session.stage_binary`). On: it is the recorded apparatus, in every
+    # Mount the timed binaries from tmpfs, a copy made for each run and read
+    # once untimed before it (`Session.stage_binary`). On: it is the recorded apparatus, in every
     # regime, and anything else marks the run unpublishable.
     stage_binaries: str = _env("PGDT_MEASURE_STAGE_BINARIES", "on")
     # `--baseline`: the commit whose shipped build every leg of the shipped

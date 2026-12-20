@@ -1176,6 +1176,18 @@ here was taken staged. The first staged stamp, `da05a72`, read the cold-SSD
 stamps, so the alternation above remains the term's price. The cold-NVMe gap is "Scan throughput by input
 shape"'s.
 
+**Each timed run mounts a copy of its binary made for it alone**, ahead of any
+cache drop and outside the timer, and removed after it (`Session.stage_binary`).
+A copy has a speed of its own: copies of one file differ by up to 8% over the
+`INSERT` parse, and a sitting timing one copy puts that in every rep, where
+neither its spread nor a re-take of a cell inside it shows it
+([`../status/roadmap-P55.6.1-insert-aligned-notes.md`](../status/roadmap-P55.6.1-insert-aligned-notes.md),
+"A copy of a binary has a speed of its own"). So a spread holds what it left
+out, and may read wider than an earlier sitting's. A binary rewritten under a
+sitting is refused, its reps being two builds'. A table from a sitting before
+2026-12-20 timed one copy, and stands until its next. *Rejected:* a copy a run
+in a two-build sitting alone, a published figure timing one copy as well.
+
 **A comparison gating a change between two builds is two legs in one sitting,
 each built from source and asked what it is.** `measure.py --alone --baseline
 <rev> --figure <ids>` times every leg of the shipped binary twice, as `<rev>`'s
@@ -1243,14 +1255,9 @@ the stopped cells alone. An A/A separating a cell in both sittings returns the
 rule to the maintainer. Only the tree's arm is checked as a figure checks its
 own — answer digests, readers, windows, `held_to`, each figure's problems —
 the baseline's records kept for a hand read. `--count-cells` has not yet run
-on a real sitting. `--aligned` has, once (`runs/measure-20261219T204729`), and
-**neither holds still the copy a build is timed from**: a sitting stages one
-of each binary (`Session.stage_binary`), copies of one file differ in speed by
-up to 8% over the `INSERT` parse, and no rep or re-take of a cell inside that
-sitting tells the copy from the build, which takes a copy made for each timed
-run, as a hand reading made them and `M408` is to have every sitting make them
-([`../status/roadmap-P55.6.1-insert-aligned-notes.md`](../status/roadmap-P55.6.1-insert-aligned-notes.md),
-"A copy of a binary has a speed of its own").
+on a real sitting. `--aligned` has, once (`runs/measure-20261219T204729`), over one
+copy of each build, whose own speed was in every pair; a sitting since makes a
+copy a run, above.
 
 **One prose recipe never goes**, because the harness genuinely does not own
 it: the generator invocations a reader may want on their own. koji's the

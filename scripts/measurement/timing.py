@@ -3,6 +3,7 @@ them, and the readings, resident sets, instruction counts and kills it keeps."""
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import os
@@ -10,9 +11,10 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
 import release
@@ -223,8 +225,9 @@ class Session:
         #: where it goes back to beside an unpinned leg.
         self._harness_home = frozenset(os.sched_getaffinity(0))
         self._harness_at: frozenset[int] | None = None
-        #: Each binary's tmpfs copy, made once a process (`stage_binary`).
-        self._staged_bins: dict[Path, Path] = {}
+        #: Each staged binary's modification time and size at its first copy,
+        #: which every later copy is held to (`stage_binary`).
+        self._staged_from: dict[Path, tuple[int, int]] = {}
         #: Whether every leg's timed command is counted, whatever its figure
         #: declares: `--count-cells`, counting a separated cell's command on
         #: both builds (`cell_count`), never a sitting.
@@ -257,27 +260,44 @@ class Session:
                 continue
         self._harness_at = cpus
 
-    def stage_binary(self, src: Path) -> Path:
-        """`src`'s copy on tmpfs, which a staged leg mounts in its place.
-
-        Copied once a process, after the harness's own build: a `drop_caches`
-        evicts a binary read off disk, so an unstaged cold leg loads it inside
-        the timer, and tmpfs is shmem, which it does not evict. Outside the
-        warm budget — a few hundred MiB against the tmpfs's slack — and removed
-        with the staged inputs (`Stager.cleanup`)."""
-        if src in self._staged_bins:
-            return self._staged_bins[src]
-        # Named by the path it came from as well as its own name: the
-        # instrument build and the register's are both called `pgdt`.
-        tag = hashlib.sha256(str(src.resolve()).encode()).hexdigest()[:12]
-        dst = self.cfg.warm_dir / staging.STAGED_BIN_DIR / f"{tag}-{src.name}"
+    @contextlib.contextmanager
+    def run_copies(self) -> Iterator[Path]:
+        """The tmpfs directory one run's binaries are staged in
+        (`stage_binary`), named for that run alone and removed with them
+        however the run ends; a dry run's is a name."""
+        root = self.cfg.warm_dir / staging.STAGED_BIN_DIR
         if self.cfg.dry_run:
-            self.log(f"  [dry-run] would stage {src} -> {dst}")
-        else:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            self.log(f"  staging {src} -> {dst}")
-            shutil.copy2(src, dst)
-        self._staged_bins[src] = dst
+            yield root / "run"
+            return
+        root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="run-", dir=root) as made:
+            yield Path(made)
+
+    def stage_binary(self, src: Path, into: Path) -> Path:
+        """A copy of `src` in `into`, one run's tmpfs directory
+        (`run_copies`), which a staged leg mounts in its place.
+
+        **Made again for every run**: where a copy's pages land gives it a
+        speed of its own, which one copy a sitting puts in every rep and no
+        number of reps shows (`measurements.md`, "The apparatus"). On tmpfs
+        because a `drop_caches` evicts a binary read off disk, so an unstaged
+        cold leg loads it inside the timer, and shmem it does not evict.
+        Outside the warm budget, one run's copies against the tmpfs's slack.
+
+        **Refused where `src` is no longer the file the sitting first
+        copied**: a build finishing under a sitting would otherwise put two
+        programs in one leg's reps."""
+        dst = into / src.name
+        if self.cfg.dry_run:
+            return dst
+        stat = src.stat()
+        now = (stat.st_mtime_ns, stat.st_size)
+        if self._staged_from.setdefault(src, now) != now:
+            raise RuntimeError(
+                f"{src} was rewritten since this sitting first copied it, so its reps would time "
+                "two builds; nothing else builds while a sitting runs"
+            )
+        shutil.copy2(src, dst)
         return dst
 
     def ran_in(self, figure: str, where: str) -> None:
@@ -564,6 +584,14 @@ class Session:
         )
 
     def time_run(self, spec: RunSpec) -> float:
+        """One run of `spec`, its binaries staged where the arm stages them,
+        outside the timer, and their copies removed after it."""
+        with self.run_copies() if self.arm.staged else contextlib.nullcontext() as copies:
+            return self._time_run(spec, copies)
+
+    def _time_run(self, spec: RunSpec, copies: Path | None) -> float:
+        """`time_run`'s run, its binaries copied into `copies`, or mounted
+        where cargo left them where there is none."""
         self._last_killed = False
         self._last_instrument = {}
         self._last_windows = []
@@ -584,7 +612,7 @@ class Session:
         if counted:
             bins.append((image.ensure_count_instructions_binary(self.cfg, self.log), parsing.COUNT_INSTRUCTIONS))
         mounts = [
-            f"{self.stage_binary(path) if self.arm.staged else path}:{at}:ro"
+            f"{path if copies is None else self.stage_binary(path, copies)}:{at}:ro"
             for path, at in bins
         ]
         mounts.append(f"{dump}:/dump.sql:ro")
@@ -602,7 +630,7 @@ class Session:
         # container and off the path it will run them from.
         preread = (
             f"cat {' '.join(at for _, at in bins)} >/dev/null; "
-            if self.arm.staged and bins
+            if copies is not None and bins
             else ""
         )
         cpus = self.leg_cpus(spec)

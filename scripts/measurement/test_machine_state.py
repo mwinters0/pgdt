@@ -677,7 +677,7 @@ class Arms(unittest.TestCase):
         self.enterContext(unittest.mock.patch.object(leg_binaries, "glibc_of", return_value="2.41"))
         session.input_path = lambda name, regime: Path("/dev/null")
         session.binary_path = lambda which: Path(f"/bin/{which}")
-        session.stage_binary = lambda src: Path("/dev/shm/pgdt/bin") / src.name
+        session.stage_binary = lambda src, into: Path("/dev/shm/pgdt/bin") / src.name
         session.place_harness = lambda cpus: setattr(session, "placed", cpus)
         return session
 

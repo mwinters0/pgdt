@@ -143,7 +143,8 @@ def first_copy_offset(path: Path) -> int:
     return int(header.split(":", 1)[0]) if ":" in header else 0
 
 
-#: The subdirectory of the tmpfs staging area staged binaries go in.
+#: The subdirectory of the tmpfs staging area each run's copies of its binaries
+#: go in (`Session.run_copies`).
 STAGED_BIN_DIR = "bin"
 
 
@@ -496,7 +497,8 @@ class Stager:
                 path.unlink()
             del self._staged[name]
         # The caches a run writes into the staging directory go with it, and
-        # so do the binaries a staged leg ran (`Session.stage_binary`).
+        # so does what a run that could not remove its copies left
+        # (`Session.run_copies`).
         for leftover in self.cfg.warm_dir.glob("*.pgdt"):
             leftover.unlink(missing_ok=True)
         shutil.rmtree(self.cfg.warm_dir / STAGED_BIN_DIR, ignore_errors=True)

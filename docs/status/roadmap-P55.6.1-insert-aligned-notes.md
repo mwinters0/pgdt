@@ -58,8 +58,8 @@ the two binaries. Over its pooled pairs:
 | Cold, SSD | +5.11%, 20 of 20 | +11.25%, 20 of 20 |
 | Cold, HDD | +1.73%, 16 of 20 | +10.96%, 20 of 20 |
 
-**A sitting times one copy of each build**, made in tmpfs once and mounted for every run (`Session.stage_binary`), so
-whatever that copy costs is in every pair. With a copy a run the same files differ by the verdict's one to two percent;
+**That sitting timed one copy of each build**, made in tmpfs once and mounted for every run, so whatever that copy costs
+is in every pair. With a copy a run the same files differ by the verdict's one to two percent;
 the rest is the copy's, as far as a copy that went with its sitting can be read.
 
 ## A copy of a binary has a speed of its own
@@ -77,8 +77,8 @@ Read by hand, no figure, the predictions written first (`runs/p55.6.1-copies-202
   not is unattributed; each copy's physical page addresses, read beside its count, would say.
 - **A remade copy is laid out afresh**: it draws on frames earlier copies held and puts at most 1 in 100 of its pages
   where one of them had that page, unlinked before the next is made or after
-  (`runs/p55.6.1-fresh-copies-20261220-0123/pfn.py`). So a copy a run varies what a sitting holds fixed, and `M408` has
-  the harness make one.
+  (`runs/p55.6.1-fresh-copies-20261220-0123/pfn.py`). So a copy a run varies what one copy a sitting holds fixed, and
+  the harness makes one (`Session.stage_binary`).
 
 ## What else the sitting says
 
