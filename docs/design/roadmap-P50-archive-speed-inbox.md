@@ -21,8 +21,8 @@ counts, columns and types, and no field's value compared. Under `/mnt/ssd/fedora
 - `koji-tar/koji-2026-07-23.tar.zst`, 71,373,530,523 bytes: `pg_dump -Ft | zstd` at its default level, one frame stating
   no length; `dry.tar.zst` beside it is six of its tables. `runs/koji-tar-20261215-1636/` made it, and the cache there
   is format 128, which a later build refuses. **Its complete map and index is
-  `runs/p54.9-koji-tar-20261217-1555/full/cache/koji.pgdt`**, 6,687,456,890 bytes at format 132, every pallet at the
-  shipped spacing, which a later build refuses: 55.8 parses it again.
+  `runs/p55.8-koji-tar-20261220-1232/full/cache/koji.pgdt`**, 6,683,767,701 bytes at format 135, made at the default
+  share, 10%: 31,138 pallets of 31,155 parcels, 17 of them of two, all in `public.archive_rpm_components`.
 
 Each run directory holds its `run.sh`, the `pgdt` it ran, what `info --json` said, and a `compare.py` against the plain
 dump's `koji-order/info.json`; the first two made their archive too. The custom one's `compare.py` exits 1 over any
@@ -30,11 +30,10 @@ archive of the replica, the plain dump holding no `COPY` of `public.sessions`, w
 
 **Why P50 cares.** No other archive in hand is large enough to split. The tar with its cache is also read with no parse
 of hours first, for as long as the cache's format stands, and P54 leaves it so that P50's rows need not move it
-([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), "Slices"). Its windows say what a
-`--checkpoint-budget` would leave out of it: one under 12% leaves out some, and the default, 10%, 17 places of 31,154, so
-the cache 55.8 makes holds 17 pallets of two parcels (`runs/p55.7-share-20261220/out.txt`).
+([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), "Slices"). What another
+`--checkpoint-budget` would leave out of it is arithmetic over its windows (`runs/p55.7-share-20261220/out.txt`).
 
-**Origin.** The three checks by hand, 2026-12-13, 2026-12-15 and 2026-12-17, and the maintainer's word, 2026-12-16.
+**Origin.** The checks by hand, 2026-12-13, 2026-12-15 and 2026-12-20, and the maintainer's word, 2026-12-16.
 
 ---
 

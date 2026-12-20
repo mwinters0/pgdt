@@ -24,8 +24,8 @@ moved, the rule being read off what an index already holds.
 - **A file of one pallet is warned of nothing while it is no longer than the line**, and its declined parcel path is not
   noted either: one pallet is read by one reader on both paths.
 
-## What is unread
+## What has met it
 
-- **No dump written by `pg_dump` was parsed at a share that leaves one place out of many**; the cases are held by tests
-  over indexes built small, and one first pass at the shipped spacing with every place left out. 55.8's parse of koji's
-  tar, expected to lose a few places of many, is the first to meet it, and should warn of nothing.
+- **One dump `pg_dump` wrote, at a share that leaves a few places out of many**: koji's tar, which warns of nothing
+  ([`roadmap-P55.8-koji-tar-notes.md`](roadmap-P55.8-koji-tar-notes.md)). Every other case is held by tests over indexes
+  built small, and by one first pass at the shipped spacing with every place left out.

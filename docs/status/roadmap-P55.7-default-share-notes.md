@@ -16,8 +16,3 @@ format moved, an index recording the share it was placed within, and one begun a
   (`shapes.REPEAT_SHARES`). It still refuses a sitting whose default leaves a place out of any of its three files, its
   prose saying none is, not because no dump meets the default (`default_problems`). Its published table stands as taken,
   its 10% row today's default.
-
-## What 55.8 meets
-
-- Koji's tar is expected to lose 17 places of 31,154, all in its first 260 MB compressed
-  (`runs/p55.7-share-20261220/out.txt`), each making a pallet of two parcels.

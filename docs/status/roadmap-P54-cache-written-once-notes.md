@@ -73,8 +73,9 @@ the files' bytes are `crates/pgdt-dump/src/cache/file/layout.rs` and the journal
   but the header's mark; one file at its end, and no save a person waits on: the last, synced, under
   half a second, where it ran over nine minutes.
 - **At 15%, the default then, the budget left out no place of it; 10%, the default now, leaves out
-  17**, by arithmetic over its windows (`runs/p55.7-share-20261220/out.txt`), 12% being the least
-  whole share that leaves this dump alone.
+  17** ([`roadmap-P55.8-koji-tar-notes.md`](roadmap-P55.8-koji-tar-notes.md)), 12% being the least
+  whole share that leaves this dump alone, by arithmetic over its windows
+  (`runs/p55.7-share-20261220/out.txt`).
 - **The last sync had little left to write**, the kernel writing back as the pass goes. A disk other
   work keeps busy would be waited on longer, which is what reopens D114.
 
