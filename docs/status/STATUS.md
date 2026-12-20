@@ -139,11 +139,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **55.9 reads the `long` zstd frame's indexed cells on the tree alone**
-  ([notes](roadmap-P55.9-compressed-reads-notes.md)). The call: `zstd-resident`'s strict parse over the `long` frame, at 1
-  and 3 readers, is left out of the sitting of two builds (`measure.py --tree-alone`), so 55.9 will be ticked with that
-  read never set against the phase's parent. Why: the parent refuses it, one decode of a whole pallet wanting 7.2 GiB
-  where the figure states 4.4 (`runs/measure-20261220T165101/tables.md`), and a refused leg ends its figure; 55.9's row
-  names 1, 4 and 24 workers, which the `long` frame is not read at, and its first pass and resumed pass are still
-  compared. Reconsidering adds one reading by hand, no figure: both builds over that file at an allowance the parent
-  accepts, 8 GiB say, in a container to match, which prices the parcel against the pallet at a budget no figure states.
+*(None open.)*

@@ -1201,7 +1201,7 @@ ancestor of `HEAD` built in the tree's image
 and the shipped allocator (`measurement.builds.checkout`), a cache a leg reads
 ahead of its timer is built by each build for itself, a command the baseline
 refuses to run is named by `--tree-alone` and taken on the tree's build only, no
-cell of the comparison, and the sitting records
+cell of the comparison (below), and the sitting records
 each build's digest and, per figure, every commit between the two touching a
 path the figure declares — what the comparison prices, held by its reader to
 the change it names (`.claude/skills/evidence/SKILL.md`, rule 7). `--separation
@@ -1229,6 +1229,12 @@ fails about ten cells of a full gate held so
 ([`../status/history/2026-12-04.md`](../status/history/2026-12-04.md),
 "Decisions reviewed: the grilling off `47.2`"); a baseline binary kept between
 sittings, which stands for every commit since it was built.
+
+**A command goes on the tree alone only where the baseline refused it**, in a
+run the slice's notes cite, and the notes say what is known of its cell instead,
+or that nothing is. A gate holds every cell to the change, so a cell left out
+otherwise is one nobody read. `--separation` names each; nothing in the harness
+checks the refusal.
 
 **A cell separating the same way twice is told from layout by a count and an
 aligned sitting**, neither of them a figure. `measure.py --count-cells

@@ -18,8 +18,8 @@ The instrument has landed and no reading is taken. No code of the library moved,
 - **`--tree-alone <commands>` keeps a leg the baseline refuses off its build** (`Config.tree_alone`), the sitting
   recording which and `--separation` naming them. One is needed here: the phase's parent refuses a strict parse over the
   `long` zstd frame at the figure's allowance, its slot a whole pallet where the tree's is a parcel, and a refused leg
-  ends its figure (`runs/measure-20261220T165101/tables.md`). Which legs may go so is under STATUS's "Decisions worth
-  another look".
+  ends its figure (`runs/measure-20261220T165101/tables.md`). What is known of those two cells instead is "The `long`
+  frame's indexed cells go uncompared", below.
 - **Both figures are rehearsed against the parent**, one rep a leg over the uncommitted instrument, so no reading
   (`runs/measure-20261220T165101`, and `runs/measure-20261220T174036` with the two legs named): every other leg of both
   runs on it.
@@ -44,6 +44,33 @@ cd scripts && uv run measure.py --separation ../runs/measure-<each sitting>
   `--separation` reads. By the rehearsals' and 55.6's runs the A/A takes about two hours and the comparison a little
   longer.
 - **`807b824b` is 55.1's parent**, the phase's, as 55.6's and 55.6.1's sittings had it.
+
+## The `long` frame's indexed cells go uncompared
+
+`zstd-resident`'s strict parse over the `long` frame, at 1 and 3 readers, is taken on the tree alone, and 55.9 is ticked
+without setting it against the parent in one sitting.
+
+**What is known of them is across two sittings, so no verdict** ([`../design/measurements.md`](../design/measurements.md),
+"The apparatus"). Until 55.6 the figure read these cells under a 14 GiB read-buffer budget in a 15g container, which the
+code before the phase accepted: `runs/measure-20261216T225521`, at `eb68c45c`, an ancestor of `807b824b` with P54's last
+cache slices between them. `runs/measure-20261219T190058`, at `f062fa87`, read them after 55.4.4. Medians of three reps:
+
+| Cell | Reading | `eb68c45c` | `f062fa87` |
+|---|---|---|---|
+| 1 reader | wall | 33.7 s | 30.4 s |
+| | user and system CPU | 33.5 s | 30.3 s |
+| | of which user | 29.7 s | 29.7 s |
+| 3 readers | wall | 18.9 s | 11.8 s |
+| | user and system CPU | 36.2 s | 32.7 s |
+| | of which user | 30.7 s | 31.7 s |
+
+- **Nothing there hints at a slowdown**: wall and total CPU fall in both cells, the CPU in system time, where the
+  default-level zstd frame's indexed cells moved by 3% or less in wall between the same two sittings. User CPU at three
+  readers is about 3% up, unconfirmed and unattributed.
+- **A slower cell would change no design**: a reader holding parcels and not pallets is what took one reader's peak over
+  this file from 6.4 GiB to about 640 MiB.
+- *Rejected:* both builds by hand in alternating pairs, about 20 minutes. It wants the 14 GiB budget and the 15g
+  container again: at 8 GiB the parent affords one reader, three being billed 10.5 GiB.
 
 ## How they are read
 
