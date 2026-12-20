@@ -258,7 +258,8 @@ async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames()
         let Some(CompressionIndex::Zstd(built)) = first.compression_index() else {
             panic!("{name}: a first pass answers a zstd index");
         };
-        assert!(built.is_complete() && built.has_windows() && built.is_seekable(), "{name}");
+        assert!(built.is_complete() && built.has_windows(), "{name}");
+        assert_eq!(CompressionIndex::Zstd(built.clone()).few_places(), None, "{name}");
         assert_eq!((built.spacing(), built.frame_count()), (CHECKPOINT_SPACING.get(), 1));
         assert_eq!(built.largest_window(), Some(2 << 20), "{name}: level 3's window");
 
@@ -491,12 +492,13 @@ fn a_zstd_index_answers_its_window_section() {
     }
 }
 
-/// **A pallet wider than twice gzip's spacing is no seek structure**: a frame
-/// declaring an 8 MiB window spaces its checkpoints twelve windows apart, so
-/// a file under that spacing and over twice gzip's is one such pallet, its
-/// parcels ending at gzip's spacing still (`docs/design/decisions.md`, "D286").
+/// **A frame whose window spaces its checkpoints past twice gzip's spacing has
+/// few places to read from, its writer's doing**: one declaring 8 MiB spaces
+/// its checkpoints twelve windows apart, so a file under that spacing and over
+/// twice gzip's is one pallet, its parcels ending at gzip's spacing still
+/// (`docs/design/decisions.md`, "D19", "D286").
 #[test]
-fn a_pallet_wider_than_twice_gzips_spacing_is_no_seek_structure() {
+fn a_window_spacing_checkpoints_past_twice_gzips_spacing_leaves_few_places() {
     let line = b"0123456789abcdef\n";
     let payload: Vec<u8> =
         line.iter().copied().cycle().take(2 * CHECKPOINT_SPACING.get() as usize + 1).collect();
@@ -508,9 +510,7 @@ fn a_pallet_wider_than_twice_gzips_spacing_is_no_seek_structure() {
     let layout = held::indexed_spaced(&file, spacing);
     assert_eq!(layout.pallet_count(), 1);
     assert_eq!(layout.parcel_count(), 3, "a parcel ending at each multiple of gzip's spacing");
-    assert!(!layout.is_seekable() && !CompressionIndex::Zstd(layout.clone()).is_seekable());
-    let (_, narrow) = zstd_indexed(&zstd_test_payload(), SPACING);
-    assert!(narrow.is_seekable());
+    assert_eq!(CompressionIndex::Zstd(layout).few_places(), Some(crate::FewPlaces::Writer));
 }
 
 /// **`pg_dump -Fp --compress=zstd` writes one frame at every major that takes
@@ -537,7 +537,7 @@ fn pg_dump_s_zstd_plain_dump_is_one_frame_of_the_shape_the_tests_write() {
             let at = path.display().to_string();
             let file = std::fs::read(&path).unwrap_or_else(|e| panic!("{at}: {e}"));
             assert_eq!(descriptor_of(&file), written, "{at}");
-            assert_eq!(held::indexed_in_memory(&file, SPACING).frame_count(), 1, "{at}");
+            assert_eq!(held::indexed_in_memory(&file, SPACING, SPACING).frame_count(), 1, "{at}");
             let dump = String::from_utf8(zstd::stream::decode_all(&file[..]).unwrap()).unwrap();
             assert!(dump.starts_with("--\n-- PostgreSQL database dump\n"), "{at}");
             assert!(dump.contains(&format!("\n-- Dumped by pg_dump version {version}.")), "{at}");

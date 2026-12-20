@@ -280,8 +280,9 @@ async fn a_zstd_cache_holds_each_window_ahead_of_its_head() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql.zst");
     std::fs::write(&dump, &compressed).unwrap();
-    let index =
-        CompressionIndex::Zstd(pgdt_io::internal::zstd_indexed_in_memory(&compressed, 4 * SPACING));
+    let spacing = 4 * SPACING;
+    let index = pgdt_io::internal::zstd_indexed_in_memory(&compressed, spacing, spacing);
+    let index = CompressionIndex::Zstd(index);
     let count = index.window_count().unwrap();
     let stored = stored_of(&index);
     assert!(count > 2 && stored[1..].iter().all(|w| !w.is_empty()), "{count} checkpoints");

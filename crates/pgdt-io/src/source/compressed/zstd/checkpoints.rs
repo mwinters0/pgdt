@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use super::super::WindowProvider;
 use super::super::budget::WindowSpend;
-use super::super::spacing::CHECKPOINT_SPACING;
 
 /// The longest zstd frame header, which a probe reads behind a file's
 /// leading skippable frames.
@@ -90,17 +89,6 @@ impl ZstdIndex {
         self.index.is_complete()
     }
 
-    /// Whether the file has seek structure (`docs/design/decisions.md`,
-    /// "D19"): no pallet wider than twice the spacing a gzip file's checkpoints
-    /// are placed at (D113). A file whose first frame declares a window past a
-    /// twelfth of it spaces its checkpoints wider (D286), past twice it from
-    /// about a sixth, and a writer's run of blocks
-    /// carrying no sequences after an RLE table resumes nowhere inside it, so a pallet is read
-    /// correctly either way, by decoding from its start.
-    pub fn is_seekable(&self) -> bool {
-        self.largest_pallet() <= CHECKPOINT_SPACING.get().saturating_mul(2)
-    }
-
     /// Whether the index was read from the file's seek table, each pallet whole
     /// frames the table lists (`docs/design/decisions.md`, "D290"), rather
     /// than placed by a first pass: a pallet wider than twice the spacing then
@@ -145,6 +133,12 @@ impl ZstdIndex {
     /// "D286").
     pub fn spacing(&self) -> u64 {
         self.index.spacing().checkpoint.get()
+    }
+
+    /// The plaintext spacing the parcels end at, a seek table's frames being
+    /// coalesced at it too.
+    pub(crate) fn parcel_spacing(&self) -> u64 {
+        self.index.spacing().parcel.get()
     }
 
     /// Each pallet's plaintext range, in file order: adjacent, and together the

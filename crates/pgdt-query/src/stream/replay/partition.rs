@@ -77,10 +77,11 @@ impl BlockSources {
 /// ([`pgdt_io::ByteRangeSource::parcel_decode_bytes`]). **Asked over the
 /// whole file**, since a query whose rows all sit inside one compressed block
 /// would be advised one partition on the parcel path too. `None` for every
-/// plain source, for a file with no more than one pallet, for one with no seek
-/// structure by its codec's rule (`pgdt_io::CompressionIndex::is_seekable`),
-/// which is already `DiagnosticKind::NonSeekableCompressedSource`, so the two
-/// never fire together, and for an incomplete index, whose source is a first
+/// plain source, for a file of one pallet, which either path reads with one
+/// reader, for one whose writer or whose first pass's budget left it few places
+/// to read from (`pgdt_io::CompressionIndex::few_places`), which is already
+/// `DiagnosticKind::NonSeekableCompressedSource`, so the two never fire
+/// together, and for an incomplete index, whose source is a first
 /// pass advising one partition whatever the budget ([`compressed_first_pass`]).
 fn compressed_parcel_path_declined(
     source: &dyn ByteRangeSource,

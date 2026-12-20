@@ -1,77 +1,90 @@
+use super::held::withdrawing;
 use super::*;
 use crate::source::zstd_indexed_in_memory;
 use crate::test_support::{gzip_indexed, lz4_indexed, lz4_test_payload};
 
-/// An index of each codec that places checkpoints, over one text.
-fn indexes() -> Vec<CompressionIndex> {
-    const SPACING: u64 = 256 * 1024;
-    let text = lz4_test_payload();
-    let frame = ::zstd::stream::encode_all(&text[..], 3).unwrap();
+/// An index of each codec that places checkpoints, `spacing` apart over
+/// `text`.
+fn indexes_over(text: &[u8], spacing: u64) -> Vec<CompressionIndex> {
     vec![
-        CompressionIndex::Gzip(gzip_indexed(&text, SPACING).1),
-        CompressionIndex::Lz4(lz4_indexed(&text, SPACING).1),
-        CompressionIndex::Zstd(zstd_indexed_in_memory(&frame, SPACING)),
+        CompressionIndex::Gzip(gzip_indexed(text, spacing).1),
+        CompressionIndex::Lz4(lz4_indexed(text, spacing).1),
+        zstd_over(text, spacing, spacing),
     ]
 }
 
-/// `index` with every other checkpoint inside a frame or member withdrawn, as a
-/// pass whose budget kept none of their windows leaves it: its parcel starts
-/// unchanged, pallets of several parcels.
-fn in_parcels(index: &CompressionIndex) -> CompressionIndex {
-    let odd = |i: usize| i % 2 == 1;
-    fn kept<C: Copy>(checkpoints: &[C], withdrawn: &dyn Fn(usize) -> bool) -> Vec<C> {
-        let each = checkpoints.iter().enumerate();
-        each.filter(|&(n, _)| !withdrawn(n)).map(|(_, c)| *c).collect()
+/// A zstd index over `text`, its parcels `parcel` apart and its checkpoints
+/// `checkpoint`.
+fn zstd_over(text: &[u8], parcel: u64, checkpoint: u64) -> CompressionIndex {
+    let frame = ::zstd::stream::encode_all(text, 3).unwrap();
+    CompressionIndex::Zstd(zstd_indexed_in_memory(&frame, parcel, checkpoint))
+}
+
+/// How many places past the file's start `index` holds a checkpoint at.
+fn places(index: &CompressionIndex) -> usize {
+    index.pallet_count() - 1
+}
+
+/// The spacing the causes' tests place parcels at: no multiple of a codec's
+/// block, so that a place is past its mark and two parcels past the line.
+const PARCEL: u64 = 200 * 1024;
+
+/// **A budget that left out fewer places than it kept leaves a file enough,
+/// and one that left out as many leaves it few, the budget's doing**, whatever
+/// the codec and at either of zstd's spacings, its checkpoints a parcel apart or
+/// two, as a 4 MiB window spaces them, the widest the line admits: one place
+/// left out of many widens a pallet past the line and is said of nobody
+/// (`docs/design/decisions.md`, "D19").
+#[test]
+fn a_budget_leaves_few_places_where_it_left_out_as_many_as_it_kept() {
+    let text = lz4_test_payload();
+    let wider = zstd_over(&text, PARCEL, 2 * PARCEL);
+    for every in indexes_over(&text, PARCEL).into_iter().chain([wider]) {
+        let (codec, places) = (every.codec(), places(&every));
+        assert!(places >= 5, "{codec}: {places} places");
+        assert_eq!(every.few_places(), None, "{codec}: none left out");
+        // The fewest left out that are as many as are kept.
+        let as_many = places.div_ceil(2);
+        for left_out in 1..=places {
+            let index = withdrawing(&every, |n| n <= left_out);
+            assert!(index.largest_pallet() > 2 * PARCEL, "{codec}: {left_out} left out");
+            let left_out = left_out as u64;
+            let few = (left_out >= as_many as u64).then_some(FewPlaces::Budget { left_out });
+            assert_eq!(index.few_places(), few, "{codec}: {left_out} of {places}");
+        }
     }
-    match index {
-        CompressionIndex::Gzip(layout) => {
-            let i = &layout.index;
-            let inside = |n: usize| i.checkpoints()[n].start != pgdt_gzip_seek::Start::Member;
-            let (framing, spacing, members) = (i.framing(), i.spacing(), i.member_count());
-            let index = pgdt_gzip_seek::Index::from_parts(
-                framing,
-                spacing,
-                kept(i.checkpoints(), &|n| inside(n) && odd(n)),
-                i.parcel_starts().to_vec(),
-                members,
-                i.end(),
-            )
-            .unwrap();
-            CompressionIndex::Gzip(GzipIndex { index, ..layout.clone() })
+}
+
+/// **A file whose writer alone leaves it few places says its writer does,
+/// whatever a budget left out besides**: a zstd frame whose window spaces its
+/// checkpoints past the line, as 8 MiB does, and a file of any codec whose
+/// blocks are wider than the line, a parcel ending nowhere inside one
+/// (`docs/design/decisions.md`, "D19").
+#[test]
+fn a_writer_leaves_few_places_whatever_a_budget_left_out() {
+    let text = lz4_test_payload();
+    let windowed = zstd_over(&text, PARCEL, 4 * PARCEL);
+    assert!(windowed.largest_parcel() <= 2 * PARCEL, "its window's doing alone");
+    for every in indexes_over(&text, 4096).into_iter().chain([windowed]) {
+        let (codec, places) = (every.codec(), places(&every));
+        assert!(places >= 2, "{codec}: {places} places");
+        for left_out in 0..=places {
+            let index = withdrawing(&every, |n| n <= left_out);
+            let few = index.few_places();
+            assert_eq!(few, Some(FewPlaces::Writer), "{codec}: {left_out} of {places}");
         }
-        CompressionIndex::Lz4(layout) => {
-            let i = &layout.index;
-            let inside =
-                |n: usize| matches!(i.checkpoints()[n].start, pgdt_lz4_seek::Start::Block { .. });
-            let (spacing, frames, largest) = (i.spacing(), i.frame_count(), i.largest_descriptor());
-            let index = pgdt_lz4_seek::Index::from_parts(
-                spacing,
-                kept(i.checkpoints(), &|n| inside(n) && odd(n)),
-                i.parcel_starts().to_vec(),
-                frames,
-                largest,
-                i.end(),
-            )
-            .unwrap();
-            CompressionIndex::Lz4(Lz4Index { index, ..layout.clone() })
-        }
-        CompressionIndex::Zstd(layout) => {
-            let i = &layout.index;
-            let inside =
-                |n: usize| matches!(i.checkpoints()[n].start, pgdt_zstd_seek::Start::Block { .. });
-            let (spacing, frames, largest) = (i.spacing(), i.frame_count(), i.largest_window());
-            let index = pgdt_zstd_seek::Index::from_parts(
-                spacing,
-                kept(i.checkpoints(), &|n| inside(n) && odd(n)),
-                i.parcel_starts().to_vec(),
-                frames,
-                largest,
-                i.end(),
-            )
-            .unwrap();
-            CompressionIndex::Zstd(ZstdIndex { index, ..layout.clone() })
-        }
-        CompressionIndex::Xz(_) => unreachable!("no first pass places an `.xz` file's"),
+    }
+}
+
+/// **A file no longer than the line has places enough**, however far apart its
+/// checkpoints are owed and with every place left out.
+#[test]
+fn a_file_no_longer_than_the_line_has_places_enough() {
+    let text = &lz4_test_payload()[..2 * PARCEL as usize];
+    let windowed = zstd_over(text, PARCEL, 4 * PARCEL);
+    for every in indexes_over(text, PARCEL).into_iter().chain([windowed]) {
+        let index = withdrawing(&every, |_| true);
+        assert_eq!((index.pallet_count(), index.few_places()), (1, None), "{}", every.codec());
     }
 }
 
@@ -80,9 +93,13 @@ fn in_parcels(index: &CompressionIndex) -> CompressionIndex {
 /// starts with it; a tail past what is held, or of another codec's index, is
 /// put nowhere, and one with nothing ahead of it is no index. Two indexes whose
 /// pallets hold other parcel starts share nothing past them.
+#[cfg(feature = "serde")]
 #[test]
 fn an_index_s_tails_come_to_the_index() {
-    let indexes: Vec<_> = indexes().into_iter().flat_map(|i| [in_parcels(&i), i]).collect();
+    let indexes: Vec<_> = indexes_over(&lz4_test_payload(), 256 * 1024)
+        .into_iter()
+        .flat_map(|i| [withdrawing(&i, |n| n % 2 == 1), i])
+        .collect();
     for pair in indexes.chunks(2) {
         let (parcelled, whole) = (&pair[0], &pair[1]);
         assert!(parcelled.parcel_count() == whole.parcel_count(), "{}", parcelled.codec());

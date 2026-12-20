@@ -42,7 +42,8 @@ async fn a_seekable_file_s_index_is_read_from_its_table() {
         let file = written(&zstd_seekable(&payload, FRAME, checksums));
         let Table::Read(index) = read(file.path(), SPACING) else { panic!("a table that holds") };
 
-        assert!(index.is_complete() && index.is_seekable(), "{checksums}");
+        assert!(index.is_complete(), "{checksums}");
+        assert_eq!(CompressionIndex::Zstd(index.clone()).few_places(), None, "{checksums}");
         assert!(index.has_windows(), "the table rides beside the index");
         assert_eq!(index.uncompressed_size(), payload.len() as u64);
         assert_eq!(index.frame_count(), payload.len().div_ceil(FRAME) as u64);

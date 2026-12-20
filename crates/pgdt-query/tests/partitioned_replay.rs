@@ -883,35 +883,49 @@ async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
     assert_eq!(drained(&plan, 8192).await, expected);
 }
 
-/// **A gzip decline speaks gzip's words**: a file indexed at a spacing its
-/// blocks end within, so every pallet is seekable, read under a budget below
-/// one pallet, is declined as an `.xz` file is, naming its pallets and parcels
-/// rather than blocks.
+/// **A gzip decline speaks gzip's words, and is noted wherever the file is not
+/// warned of few places to read from**: a file indexed at a spacing its blocks
+/// end within, read under a budget below one parcel, is declined as an `.xz`
+/// file is, naming its pallets and parcels rather than blocks — every place
+/// kept, or one left out of many, which widens a pallet past twice the spacing
+/// and warns of nothing. Where a budget left out as many places as it kept, the
+/// warning speaks and the note does not (`docs/design/decisions.md`, "D19").
 #[tokio::test]
-async fn a_gzip_decline_names_its_pallets() {
+async fn a_gzip_decline_names_its_pallets_wherever_no_warning_speaks() {
+    const SPACING: u64 = 128 << 10;
     let dir = tempfile::tempdir().unwrap();
-    let (plain, gz) = gzip_dump(dir.path(), 64 * 1024);
-    let index = pgdt_io::internal::gzip_indexed_in_memory(&std::fs::read(&gz).unwrap(), 128 << 10);
-    assert!(index.pallet_count() > 2 && index.is_seekable(), "{} pallets", index.pallet_count());
-    let budget = index.largest_pallet() - 1;
-    let source = Arc::new(
-        CompressedFileSource::with_index(&gz, pgdt_io::CompressionIndex::Gzip(index)).unwrap(),
-    );
-    let replay = Parallelism::workers(4, budget);
-    let plan =
-        plan_of(source, "public.large", ScanOptions::default(), Default::default(), replay).await;
-    let notes = plan.plan_notes();
-    let declined = notes
-        .iter()
-        .find(|n| {
-            matches!(n.kind, PlanNoteKind::CompressedParcelPathDeclined { codec: "gzip", .. })
-        })
-        .unwrap_or_else(|| panic!("{notes:?}"));
-    let message = declined.message();
-    assert!(message.starts_with("this gzip source has"), "{message}");
-    assert!(message.ends_with("to read it a parcel at a time"), "{message}");
+    // A flush no multiple of the spacing, so two parcels pass twice it.
+    let (plain, gz) = gzip_dump(dir.path(), 48 * 1024);
     let expected = serial_rows(local(&plain), "public.large", QueryOptions::default()).await;
-    assert_eq!(drained(&plan, 8192).await, expected);
+    let every = pgdt_io::internal::gzip_indexed_in_memory(&std::fs::read(&gz).unwrap(), SPACING);
+    let every = pgdt_io::CompressionIndex::Gzip(every);
+    let places = every.pallet_count() - 1;
+    assert!(places > 4, "{places} places");
+    for left_out in [0, 1, places.div_ceil(2)] {
+        let index = pgdt_io::internal::index_withdrawing(&every, |n| n <= left_out);
+        assert!(index.pallet_count() > 1, "more than one pallet, so a count to lose");
+        assert_eq!(index.largest_pallet() > 2 * SPACING, left_out > 0, "{left_out} left out");
+        let warned = index.few_places().is_some();
+        assert_eq!(warned, left_out > 1, "{left_out} left out of {places}");
+        let (pallets, budget) = (index.pallet_count(), index.largest_parcel() - 1);
+        let source = Arc::new(CompressedFileSource::with_index(&gz, index).unwrap());
+        let replay = Parallelism::workers(4, budget);
+        let plan =
+            plan_of(source, "public.large", ScanOptions::default(), Default::default(), replay)
+                .await;
+        let notes = plan.plan_notes();
+        let declined = notes.iter().find(|n| {
+            matches!(n.kind, PlanNoteKind::CompressedParcelPathDeclined { codec: "gzip", .. })
+        });
+        assert_eq!(declined.is_some(), !warned, "{left_out} left out: {notes:?}");
+        if let Some(declined) = declined {
+            let message = declined.message();
+            let begins = format!("this gzip source has {pallets} ");
+            assert!(message.starts_with(&begins), "{message}");
+            assert!(message.ends_with("to read it a parcel at a time"), "{message}");
+        }
+        assert_eq!(drained(&plan, 8192).await, expected, "{left_out} left out");
+    }
 }
 
 /// A stated byte budget caps the sub-stream count below the stated `--jobs`,

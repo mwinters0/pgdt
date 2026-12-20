@@ -31,7 +31,7 @@ pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUn
 pub use source::{
     BlockingRead, ByteRangeSource, CONTENTS_FILE, CheckpointBudget, CompressedFileSource,
     CompressionIndex, DirectoryFiles, DirectorySource, EntryCodec, EntryFileSource, EntrySource,
-    Extent, FetchedCompressedSource, FoundFile, GzipIndex, KeptWindow, KnownCompression,
+    Extent, FetchedCompressedSource, FewPlaces, FoundFile, GzipIndex, KeptWindow, KnownCompression,
     LocalFileSource, Lz4Index, MemberSource, Origin, OriginProbe, ParkedReader, PlacedWindow,
     ReadingRun, Recognized, Recommendation, RegisteredRun, RemoteIdentity,
     SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, TAR_BLOCK, TarBlock, WaitPolicy, WindowFile,
@@ -80,6 +80,10 @@ pub mod internal {
     /// it: what a test above this crate builds an index through.
     #[cfg(feature = "test-support")]
     pub use crate::source::gzip_indexed_in_memory;
+    /// An index built so, places a test chooses withdrawn from it as a first
+    /// pass withdraws those its budget does not afford.
+    #[cfg(feature = "test-support")]
+    pub use crate::source::index_withdrawing;
     pub use crate::source::is_weak_tag;
     /// An lz4 file's complete index, built by a forward pass over the file
     /// held in memory at a spacing the test states, its windows held beside
@@ -87,8 +91,8 @@ pub mod internal {
     #[cfg(feature = "test-support")]
     pub use crate::source::lz4_indexed_in_memory;
     /// A zstd file's complete index, built by a forward pass over the file
-    /// held in memory at a spacing the test states, its windows held beside
-    /// it: what a test above this crate builds an index through.
+    /// held in memory at the two spacings the test states, its windows held
+    /// beside it: what a test above this crate builds an index through.
     #[cfg(feature = "test-support")]
     pub use crate::source::zstd_indexed_in_memory;
     /// A ledger an earlier line holds on, and a reader's future polled to a

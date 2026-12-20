@@ -41,29 +41,64 @@ pub enum CompressionIndex {
     Zstd(ZstdIndex),
 }
 
+/// What left a compressed file few places a read can start at
+/// ([`CompressionIndex::few_places`]), which is whose remedy it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FewPlaces {
+    /// Its writer: the file has to be written again.
+    Writer,
+    /// The budget its first pass kept its places within
+    /// ([`CheckpointBudget`](crate::CheckpointBudget)), which left out
+    /// `left_out`: a cache made within a larger one has more.
+    Budget { left_out: u64 },
+}
+
 impl CompressionIndex {
     /// The codec's name, as a message says it.
     pub fn codec(&self) -> &'static str {
         self.format().name()
     }
 
-    /// Whether the file has seek structure, by its codec's rule
-    /// (`docs/design/decisions.md`, "D19"): an `.xz` file more than one
-    /// block, its blocks being its writer's; a gzip file no pallet wider than
-    /// twice its checkpoint spacing ([`GzipIndex::is_seekable`]); an lz4 file
-    /// the same, which only a budget leaves it short of
-    /// ([`Lz4Index::is_seekable`]); a zstd file no pallet wider than twice a gzip
-    /// file's spacing ([`ZstdIndex::is_seekable`]). A file
-    /// without it is read
-    /// correctly, a read inside its widest pallet decoding from that pallet's
-    /// start.
-    pub fn is_seekable(&self) -> bool {
-        match self {
-            Self::Xz(table) => table.is_seekable(),
-            Self::Gzip(index) => index.is_seekable(),
-            Self::Lz4(index) => index.is_seekable(),
-            Self::Zstd(index) => index.is_seekable(),
+    /// What leaves the file few places a read can start at, or `None` where it
+    /// has enough (`docs/design/decisions.md`, "D19"). An `.xz` file has few at
+    /// one block, its writer's doing. A gzip, lz4 or zstd file may where a
+    /// pallet is wider than twice the spacing its parcels end at:
+    ///
+    /// - **its writer's** where no budget could have kept them all closer: its
+    ///   checkpoints are owed further apart than that line, by a zstd frame's
+    ///   window ("D286"), or a parcel of it is wider, no decode resuming inside
+    ///   one, whatever a budget left out besides;
+    /// - **its pass's budget's** where it left out at least as many of the
+    ///   places the spacing owed as it kept ("D319"): one left out of many
+    ///   widens a pallet past the line and costs the reads inside it alone.
+    ///
+    /// `None` of an incomplete index, which says nothing yet of how wide its
+    /// last pallet is. A file with few is read correctly, a read inside a pallet
+    /// decoding from that pallet's start.
+    pub fn few_places(&self) -> Option<FewPlaces> {
+        let (parcel, checkpoint) = match self {
+            Self::Xz(table) => return (!table.is_seekable()).then_some(FewPlaces::Writer),
+            Self::Gzip(index) => (index.spacing(), index.spacing()),
+            Self::Lz4(index) => (index.spacing(), index.spacing()),
+            Self::Zstd(index) => (index.parcel_spacing(), index.spacing()),
+        };
+        let line = parcel.saturating_mul(2);
+        if !self.is_complete() || self.largest_pallet() <= line {
+            return None;
         }
+        if checkpoint > line || self.largest_parcel() > line {
+            return Some(FewPlaces::Writer);
+        }
+        let left_out = self.window_spend().map_or(0, |spend| spend.passed_over);
+        // Every pallet's start but the file's, which no budget judges.
+        let kept = self.pallet_count().saturating_sub(1) as u64;
+        (left_out > 0 && left_out >= kept).then_some(FewPlaces::Budget { left_out })
+    }
+
+    /// Whether the file has places enough to start a read at
+    /// ([`CompressionIndex::few_places`]).
+    pub fn is_seekable(&self) -> bool {
+        self.few_places().is_none()
     }
 
     /// Whether the index reaches the file's end: an `.xz` table always does,
@@ -485,5 +520,7 @@ pub(crate) const RECOGNITION_BYTES: usize = {
     if BGZF_HEADER_LEN > magic { BGZF_HEADER_LEN } else { magic }
 };
 
-#[cfg(all(test, feature = "serde"))]
+#[cfg(any(test, feature = "test-support"))]
+pub(super) mod held;
+#[cfg(test)]
 mod tests;

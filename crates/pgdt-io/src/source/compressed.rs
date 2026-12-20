@@ -32,9 +32,11 @@ pub use self::deflate::GzipIndex;
 pub use self::deflate::held::indexed_in_memory as gzip_indexed_in_memory;
 pub use self::fetched::FetchedCompressedSource;
 pub use self::file::CompressedFileSource;
-pub use self::index::CompressionIndex;
 #[cfg(feature = "serde")]
 pub use self::index::IndexTail;
+#[cfg(feature = "test-support")]
+pub use self::index::held::withdrawing as index_withdrawing;
+pub use self::index::{CompressionIndex, FewPlaces};
 pub(crate) use self::index::{Format, RECOGNITION_BYTES, Skippable};
 pub use self::lz4::Lz4Index;
 #[cfg(any(test, feature = "test-support"))]

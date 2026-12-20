@@ -36,14 +36,14 @@ save of one file.
 
 ### D19 A budget decline is a `PlanNote`; a non-seekable file is warned, not refused
 A budget decline is a `PlanNote`, a property of the file *and this run's budget*; a `Diagnostic` is a finding about the
-file alone. A file with no seek structure opens and is warned (`NonSeekableCompressedSource`), only its user able to
-judge decoding a pallet from its start: an `.xz` file of one block, a gzip file with a pallet wider than twice the spacing,
-from a writer coding more in one dynamic block (D118) or a false BGZF header, a zstd file with one wider than twice
-gzip's, from a first frame's window past a sixth of it, a run of RLE-holding blocks (D286) or a seek table's frame wider
-than one (D290), in its table's words, and any a budget left so (D319). A gzip first pass is a note, the pass making the
-file seekable. A statistics skip is noted at zero wherever statistics were consulted, a narrowed span (D84) wherever the
-plan charged less than stated. Rejected: omitting a zero; counting only believed filtered columns; warning gzip by pallet
-count, which says nothing of the writer. Reopens: a puzzling zero.
+file alone. A file with few places to start a read at opens and is warned (`NonSeekableCompressedSource`), only its user
+able to judge decoding a pallet from its start, by whose doing it is: its writer's, at one `.xz` block, or past twice the
+shipped spacing by a zstd window (D286) or a run no decode resumes inside (D118, D286, D290), whatever a budget left
+out; else a budget's that left out as many places as it kept (D319). A decline is noted wherever neither is said. A gzip
+first pass is a note, the pass making the file seekable. A statistics skip is noted at zero wherever statistics were
+consulted, a narrowed span (D84) wherever the plan charged less than stated. Rejected: warning of one place left out of
+many, or of the budget where the writer's spacing is the cause; omitting a zero; counting only believed filtered
+columns. Reopens: a puzzling zero. Code: `CompressionIndex::few_places`.
 
 ### D112 `pgdt-gzip-seek` inflates through zlib-rs, by `libz-rs-sys`'s zlib C API
 Of the engines exporting what an index needs through the zlib API, zlib-rs is the fastest at both of `pgdt-gzip-seek`'s

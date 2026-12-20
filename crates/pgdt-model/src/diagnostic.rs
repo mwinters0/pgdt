@@ -181,25 +181,24 @@ pub enum DiagnosticKind {
     /// widest pallet is reached by decoding from that pallet's start — once for a
     /// forward scan, and again for each read behind where it stands. Never a
     /// reason to refuse the file (`docs/design/decisions.md`, "D19"). What
-    /// counts as none is the container's rule ([`CompressedContainer`]): one
-    /// `.xz` block, a gzip or lz4 pallet wider than twice its checkpoint spacing,
-    /// or a zstd pallet wider than twice a gzip file's.
+    /// counts as none is `CompressionIndex::few_places`'s rule, and whose doing
+    /// it is with it: its writer's, by the container's way of leaving few
+    /// ([`CompressedContainer`]), or its first pass's budget's.
     ///
     /// `pallet_count` is `CompressionIndex::pallet_count()` and `largest_pallet`
-    /// `CompressionIndex::largest_pallet()`, plaintext bytes — the number a gzip,
-    /// lz4 or zstd warning is raised on, and an `.xz` file's one block. Pushed once per
-    /// complete index, by `pgdt_dump`'s `derived_diagnostics` wherever a whole
+    /// `CompressionIndex::largest_pallet()`, plaintext bytes — an `.xz` file's
+    /// one block. Pushed once per complete index, by `pgdt_dump`'s `derived_diagnostics` wherever a whole
     /// map is finished or loaded, and by `pgdt_dump::preamble_only` for a
     /// preamble alone.
     ///
     /// `passed_over` is how many checkpoints a first pass left out for its
-    /// budget, whatever the container: where any were, the pallets are as wide as
-    /// the reader's budget makes them, not the writer.
+    /// budget where that is what left few, whatever the container, and `None`
+    /// where the writer did, whatever a budget left out besides.
     NonSeekableCompressedSource {
         container: CompressedContainer,
         pallet_count: usize,
         largest_pallet: u64,
-        passed_over: u64,
+        passed_over: Option<u64>,
     },
     /// A partition root's partitions' rows are written through it
     /// (`--load-via-partition-root`, or forced, I2), in the blocks — `COPY`
@@ -281,19 +280,19 @@ pub enum CompressedContainer {
     /// gzip, whose pallets are the spans between checkpoints a reader placed at
     /// `spacing` plaintext bytes, each at the first place past it a decode
     /// resumes at — a deflate block boundary, or a static block's symbol: a
-    /// pallet wider than twice the spacing, where no budget left a checkpoint out,
-    /// is a writer that coded a whole spacing in one dynamic block.
+    /// run between two such places wider than twice the spacing is a writer
+    /// that coded a whole spacing in one dynamic block.
     Gzip { spacing: u64 },
-    /// lz4, every block of which a checkpoint can be placed at, so a pallet wider
-    /// than twice `spacing` is one a budget left checkpoints out of.
+    /// lz4, every block of which a checkpoint can be placed at, and no block of
+    /// which is as wide as the shipped `spacing`: only a budget leaves few.
     Lz4 { spacing: u64 },
     /// zstd, whose pallets are the spans between checkpoints a reader placed at
     /// `spacing` plaintext bytes — twelve of its first frame's declared
     /// windows where that is past gzip's spacing — each at the first place
-    /// past it a decode resumes at: a pallet wider than twice gzip's spacing,
-    /// where no budget left a checkpoint out, is a writer's large window, or a run of blocks holding an RLE table that
-    /// no resume enters, and a rewrite into the seekable format seeks at
-    /// every frame. `seek_table` where the pallets are whole frames a seek
+    /// past it a decode resumes at: one spacing them past twice gzip's is a
+    /// writer's large window, and a run between two such places past it one of
+    /// blocks holding an RLE table that no resume enters; a rewrite into the
+    /// seekable format seeks at every frame. `seek_table` where the pallets are whole frames a seek
     /// table lists, coalesced to `spacing`, which no window widens: a frame
     /// near a spacing wide, which shorter frames divide.
     Zstd { spacing: u64, seek_table: bool },
@@ -349,7 +348,7 @@ impl Finding for Diagnostic {
                 container,
                 pallet_count,
                 largest_pallet,
-                passed_over: passed_over @ 1..,
+                passed_over: Some(passed_over),
             } => format!(
                 "this {} source's cache holds few places a read can start at: its first pass left \
                  out {passed_over} for the budget it kept them within, so its largest pallet holds \
@@ -385,10 +384,10 @@ impl Finding for Diagnostic {
                 ..
             } => format!(
                 "this gzip source has no seek structure: its largest pallet holds {largest_pallet} \
-                 byte(s) of plaintext, more than twice the {spacing}-byte spacing its \
-                 checkpoints are placed at, its writer having coded them in one dynamic deflate \
-                 block ({pallet_count} pallet(s)) — every read inside that pallet decodes it from its \
-                 start; recompress with `bgzip` or `gzip` for random access"
+                 byte(s) of plaintext ({pallet_count} pallet(s)), its writer having coded more than \
+                 the {spacing}-byte spacing its checkpoints are placed at in one dynamic deflate \
+                 block — every read inside a pallet decodes it from its start; recompress with \
+                 `bgzip` or `gzip` for random access"
             ),
             DiagnosticKind::NonSeekableCompressedSource {
                 container: CompressedContainer::Zstd { spacing, seek_table: true },
@@ -585,7 +584,7 @@ pub trait DiagnosticExt {
         container: CompressedContainer,
         pallet_count: usize,
         largest_pallet: u64,
-        passed_over: u64,
+        passed_over: Option<u64>,
     ) -> Self;
     fn cache_mtime_changed() -> Self;
     fn cache_entity_tag_changed() -> Self;
@@ -641,7 +640,7 @@ impl DiagnosticExt for Diagnostic {
         container: CompressedContainer,
         pallet_count: usize,
         largest_pallet: u64,
-        passed_over: u64,
+        passed_over: Option<u64>,
     ) -> Self {
         Self {
             severity: Severity::Warning,

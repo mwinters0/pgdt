@@ -225,7 +225,7 @@ pub(crate) fn zstd_frame(bytes: &[u8]) -> Vec<u8> {
 /// index at `spacing`, its windows held in memory.
 pub(crate) fn zstd_indexed(bytes: &[u8], spacing: u64) -> (tempfile::NamedTempFile, ZstdIndex) {
     let frame = zstd_frame(bytes);
-    let layout = zstd_indexed_in_memory(&frame, spacing);
+    let layout = zstd_indexed_in_memory(&frame, spacing, spacing);
     (written(&frame), layout)
 }
 

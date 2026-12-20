@@ -1079,30 +1079,69 @@ fn a_gzip_pallet_wider_than_twice_its_spacing_is_warned_in_gzip_words() {
     assert!(!message.contains(".xz"), "{message}");
 }
 
-/// **D19's zstd rule**: a frame declaring an 8 MiB window spaces its
-/// checkpoints twelve windows apart, so a file under that spacing and over
-/// twice gzip's is one pallet, warned in zstd's words, naming the spacing the
-/// window set and the seekable format as the remedy.
-#[test]
-fn a_zstd_pallet_wider_than_twice_gzips_spacing_is_warned_in_zstd_words() {
-    let plain = one_row((48 << 20) + 2);
+/// A zstd index over [`copy_lines`] under an 8 MiB window, whose twelve space
+/// its checkpoints wider than twice the `parcel` its parcels end at.
+fn zstd_indexed_windowed(parcel: u64, checkpoint: u64) -> pgdt_io::CompressionIndex {
     let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
     encoder.window_log(23).unwrap();
-    std::io::Write::write_all(&mut encoder, &plain).unwrap();
+    std::io::Write::write_all(&mut encoder, &copy_lines(4 << 20)).unwrap();
     let file = encoder.finish().unwrap();
-    let spacing = 12 * (8 << 20);
-    let index =
-        pgdt_io::CompressionIndex::Zstd(pgdt_io::internal::zstd_indexed_in_memory(&file, spacing));
-    assert!(index.largest_pallet() > 48 << 20 && !index.is_seekable(), "twice gzip's 24 MiB");
-    let warned = non_seekable_compression_diagnostic(Some(&index)).expect("warned");
-    let DiagnosticKind::NonSeekableCompressedSource { container, .. } = warned.kind() else {
-        panic!("{warned:?}");
-    };
-    assert_eq!(*container, CompressedContainer::Zstd { spacing, seek_table: false });
-    let message = warned.message();
-    assert!(message.starts_with("this zstd source has no seek structure"), "{message}");
-    assert!(message.contains(&format!("{spacing} bytes apart")), "{message}");
-    assert!(message.contains("seekable format"), "{message}");
+    let index = pgdt_io::internal::zstd_indexed_in_memory(&file, parcel, checkpoint);
+    pgdt_io::CompressionIndex::Zstd(index)
+}
+
+/// **D19's zstd rule**: a frame whose window spaces its checkpoints past twice
+/// the spacing its parcels end at is warned in zstd's words, naming the spacing
+/// the window set and the seekable format as the remedy, with a place left out
+/// for a budget and without: no larger budget is named, none having more places
+/// to keep.
+#[test]
+fn a_zstd_window_spacing_checkpoints_past_the_line_is_warned_in_zstd_words() {
+    let (parcel, checkpoint) = (256 * 1024, 4 * 256 * 1024);
+    let every = zstd_indexed_windowed(parcel, checkpoint);
+    let fewer = pgdt_io::internal::index_withdrawing(&every, |n| n == 1);
+    assert_eq!(fewer.pallet_count(), every.pallet_count() - 1);
+    for index in [every, fewer] {
+        let warned = non_seekable_compression_diagnostic(Some(&index)).expect("warned");
+        let DiagnosticKind::NonSeekableCompressedSource { container, passed_over, .. } =
+            warned.kind()
+        else {
+            panic!("{warned:?}");
+        };
+        let spaced = CompressedContainer::Zstd { spacing: checkpoint, seek_table: false };
+        assert_eq!((*container, *passed_over), (spaced, None));
+        let message = warned.message();
+        assert!(message.starts_with("this zstd source has no seek structure"), "{message}");
+        assert!(message.contains(&format!("{checkpoint} bytes apart")), "{message}");
+        assert!(message.contains("seekable format"), "{message}");
+        assert!(!message.contains("budget"), "{message}");
+    }
+}
+
+/// **A budget is warned of by what it left out, in every codec's name, and only
+/// where that is as many places as it kept**: one place of many left out is
+/// said of nobody, though it widens a pallet past the line.
+#[test]
+fn a_budget_is_warned_of_only_where_it_left_out_as_many_places_as_it_kept() {
+    let text = copy_lines(4 << 20);
+    let zstd = zstd_indexed_windowed(GZIP_SPACING, 2 * GZIP_SPACING);
+    for every in [gzip_indexed(&text, 6), zstd] {
+        let (codec, places) = (every.codec(), every.pallet_count() - 1);
+        assert!(places > 2, "{codec}: {places} places");
+        let one = pgdt_io::internal::index_withdrawing(&every, |n| n == 1);
+        assert!(one.largest_pallet() > 2 * GZIP_SPACING, "{codec}");
+        assert_eq!(non_seekable_compression_diagnostic(Some(&one)), None, "{codec}");
+
+        let none_kept = pgdt_io::internal::index_withdrawing(&every, |_| true);
+        let warned = non_seekable_compression_diagnostic(Some(&none_kept)).expect("warned");
+        let message = warned.message();
+        let begins = format!(
+            "this {codec} source's cache holds few places a read can start at: its first pass \
+             left out {places} for the budget it kept them within"
+        );
+        assert!(message.starts_with(&begins), "{message}");
+        assert!(message.contains("within a larger budget"), "{message}");
+    }
 }
 
 /// **Where a gzip file is not warned**: under the spacing, one pallet by the

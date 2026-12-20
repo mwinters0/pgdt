@@ -370,7 +370,7 @@ end on:
 
 ```
 diagnostics:
-    [warning] this gzip source has no seek structure: its largest pallet holds 67108864 byte(s) of plaintext, more than twice the 25165824-byte spacing its checkpoints are placed at, its writer having coded them in one dynamic deflate block (3 pallet(s)) — every read inside that pallet decodes it from its start; recompress with `bgzip` or `gzip` for random access
+    [warning] this gzip source has no seek structure: its largest pallet holds 67108864 byte(s) of plaintext (3 pallet(s)), its writer having coded more than the 25165824-byte spacing its checkpoints are placed at in one dynamic deflate block — every read inside a pallet decodes it from its start; recompress with `bgzip` or `gzip` for random access
 ```
 
 **A BGZF file — what `bgzip` writes — states where each member ends**, so a
@@ -461,8 +461,10 @@ places them closer than that spacing. `none` leaves out every place that needs a
 compressed as one stream is one pallet, but an lz4 one of independent blocks. It bounds a gzip and an lz4 file's
 history alike, whose own is far under it, and bears on no `.xz` file, nor on a
 local BGZF file or zstd file in the seekable format, whose places are their
-writers'. Where it leaves pallets wider than 48 MiB, `info` and `parse` say so once the
-whole file is indexed:
+writers'. A few places left out of many earn no warning: the compression line's
+parcels show them. Where it left out at least as many as it kept, and a pallet
+is wider than 48 MiB for it, `info` and `parse` say so once the whole file is
+indexed:
 
 ```
 diagnostics:
@@ -475,7 +477,10 @@ the cache to place them again.
 
 **`pg_dump --compress=zstd:long` is slow to seek into, and pgdt says so.** Its
 window is 128 MiB, so its places are 1.5 GiB apart, and every read inside a
-pallet decodes it from its start:
+pallet decodes it from its start. Any zstd file holding over 48 MiB of text
+whose window is wider than 4 MiB is warned so, but one in zstd's seekable format
+(below), whatever `--checkpoint-budget` left out of it: a larger share never
+places them closer.
 
 ```
 diagnostics:
@@ -1257,7 +1262,8 @@ written by `xz -9 -T0` — whose threaded blocks are about 192 MiB, beside a
 **`query` tells you when the budget is short**, once, on stderr, naming the
 file's largest block beside the budget that declined it — and where that budget
 came from, the stated allowance included, since the budget is never the number
-you typed:
+you typed. A file `info` warns of for having few places to start a read at gets
+that warning alone:
 
 ```
 warning: this .xz source has 5700 block(s) to seek by, but its largest block is 134217728 byte(s) and a memory budget of 255013664 byte(s) leaves no room for one reader of it — so it is read through the streaming decoder and every backward read decodes forward from its block's start; raise the memory budget to 547391264 byte(s) or more to read it a block at a time — the budget in force is 255013664 (discovered: /sys/fs/cgroup/memory.max states a limit of 1073741824 byte(s))

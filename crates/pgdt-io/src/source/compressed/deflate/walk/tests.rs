@@ -44,7 +44,8 @@ async fn a_bgzf_file_is_walked_into_its_index() {
     let pulled = walked(file.path(), SPACING).unwrap();
     let every_member = walked(file.path(), NonZeroU64::MIN).unwrap();
 
-    assert!(pulled.is_complete() && pulled.is_seekable());
+    assert!(pulled.is_complete());
+    assert_eq!(CompressionIndex::Gzip(pulled.clone()).few_places(), None);
     assert_eq!(pulled.uncompressed_size(), payload.len() as u64);
     assert!(pulled.pallet_count() > 2, "{} pallets", pulled.pallet_count());
     assert_eq!(pulled.member_count(), every_member.checkpoint_count());

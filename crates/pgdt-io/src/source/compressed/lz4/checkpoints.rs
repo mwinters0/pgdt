@@ -82,15 +82,6 @@ impl Lz4Index {
         self.index.is_complete()
     }
 
-    /// Whether the file has seek structure (`docs/design/decisions.md`,
-    /// "D19"): no pallet wider than twice the spacing, which only a budget's
-    /// leaving checkpoints out makes one ("D319"), every block's header being a
-    /// place a decode begins.
-    pub fn is_seekable(&self) -> bool {
-        let passed_over = self.spend.is_some_and(|spend| spend.passed_over > 0);
-        !passed_over || self.largest_pallet() <= self.spacing().saturating_mul(2)
-    }
-
     /// How many pallets can be decoded: every checkpoint's, but the last's while
     /// the index is incomplete.
     pub fn pallet_count(&self) -> usize {

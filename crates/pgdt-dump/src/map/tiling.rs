@@ -196,20 +196,20 @@ pub fn derived_diagnostics(
     diagnostics
 }
 
-/// D19's warning for a compressed source with no usable seek structure, by
-/// its codec's rule (`pgdt_io::CompressionIndex::is_seekable`) — `None` when
-/// there is no compression layer at all (`index` is `None`), the index has
-/// seek structure, or it is a first pass's that has not reached the end,
-/// which says nothing yet of how wide its last pallet is. A whole map's is
+/// D19's warning for a compressed source with few places a read can start at,
+/// by whose doing that is (`pgdt_io::CompressionIndex::few_places`) — `None`
+/// when there is no compression layer at all (`index` is `None`) or the index
+/// has places enough, or does not reach the file's end. A whole map's is
 /// [`derived_diagnostics`]'s; a preamble's alone is
 /// [`preamble_only`](crate::preamble::preamble_only)'s.
 pub fn non_seekable_compression_diagnostic(
     index: Option<&pgdt_io::CompressionIndex>,
 ) -> Option<Diagnostic> {
     let index = index?;
-    if index.is_seekable() || !index.is_complete() {
-        return None;
-    }
+    let passed_over = match index.few_places()? {
+        pgdt_io::FewPlaces::Writer => None,
+        pgdt_io::FewPlaces::Budget { left_out } => Some(left_out),
+    };
     let container = match index {
         pgdt_io::CompressionIndex::Xz(_) => CompressedContainer::Xz,
         pgdt_io::CompressionIndex::Gzip(gzip) => {
@@ -225,6 +225,6 @@ pub fn non_seekable_compression_diagnostic(
         container,
         index.pallet_count(),
         index.largest_pallet(),
-        index.window_spend().map_or(0, |spend| spend.passed_over),
+        passed_over,
     ))
 }

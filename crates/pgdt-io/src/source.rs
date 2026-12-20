@@ -36,9 +36,11 @@ mod tests;
 
 #[cfg(feature = "serde")]
 pub use self::compressed::IndexTail;
+#[cfg(feature = "test-support")]
+pub use self::compressed::index_withdrawing;
 pub use self::compressed::{
     CheckpointBudget, CompressedFileSource, CompressionIndex, EntryCodec, FetchedCompressedSource,
-    GzipIndex, KeptWindow, Lz4Index, PlacedWindow, SeekTable, WindowFile, WindowKeeper,
+    FewPlaces, GzipIndex, KeptWindow, Lz4Index, PlacedWindow, SeekTable, WindowFile, WindowKeeper,
     WindowPlace, WindowProvider, WindowSpend, WindowStore, ZstdIndex,
 };
 #[cfg(any(test, feature = "test-support"))]

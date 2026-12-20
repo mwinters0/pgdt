@@ -21,8 +21,7 @@ this shape; the cache's format is 135.
   multiple after it as in the whole pass; a withdrawn checkpoint stays the parcel start it was, every other one
   unmoved.
 - **The persisted form** carries `parcel_spacing` beside `spacing`, the checkpoints'. `ZstdIndex::spacing()` is still
-  the checkpoint spacing, which `info`'s D19 warning and `is_seekable` read unchanged; nothing in `pgdt-io` reads the
-  parcel spacing yet. `held::indexed_spaced` builds a test's index at two lengths.
+  the checkpoint spacing, which `info`'s D19 warning names; `CompressionIndex::few_places` reads both. `held::indexed_spaced` builds a test's index at two lengths.
 
 ## What is unread
 

@@ -63,17 +63,6 @@ impl GzipIndex {
         self.index.is_complete()
     }
 
-    /// Whether the file has seek structure: no pallet wider than twice the
-    /// spacing (`docs/design/decisions.md`, "D19"). Only a writer that coded
-    /// more than a spacing in one dynamic block, a member falsely headed as
-    /// BGZF's, or a budget leaving checkpoints out ("D319") leaves a wider one, a static block being checkpointed inside,
-    /// so a file under the spacing — one pallet by the reader's choice — has it.
-    /// A
-    /// pallet is read correctly either way, by decoding from its start.
-    pub fn is_seekable(&self) -> bool {
-        self.largest_pallet() <= self.spacing().saturating_mul(2)
-    }
-
     /// How many pallets can be decoded: every checkpoint's, but the last's while
     /// the index is incomplete.
     pub fn pallet_count(&self) -> usize {

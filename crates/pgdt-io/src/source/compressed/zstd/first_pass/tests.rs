@@ -97,7 +97,8 @@ fn windows_of(index: &ZstdIndex) -> Vec<Vec<u8>> {
 async fn a_first_pass_reads_the_file_and_builds_its_index() {
     let payload = zstd_test_payload();
     let (compressed, _) = zstd_indexed(&payload, SPACING.get());
-    let expected = indexed_in_memory(&std::fs::read(compressed.path()).unwrap(), SPACING.get());
+    let file = std::fs::read(compressed.path()).unwrap();
+    let expected = indexed_in_memory(&file, SPACING.get(), SPACING.get());
     for feed_name in FEEDS {
         let pass = spaced(feed_name, compressed.path());
         assert_eq!(pass.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{feed_name}");
@@ -598,7 +599,7 @@ async fn a_pass_held_to_its_seek_table_checks_each_frame_s_checksum() {
     let payload = zstd_test_payload();
     let frames = payload.len().div_ceil(FRAME);
     let bytes = zstd_seekable(&payload, FRAME, true);
-    let expected = indexed_in_memory(&bytes, SPACING.get());
+    let expected = indexed_in_memory(&bytes, SPACING.get(), SPACING.get());
     for feed_name in FEEDS {
         let (_file, pass) = held_pass(feed_name, &bytes).await;
         let got = pass.read_at_most(0, payload.len() + 1).await.unwrap();
