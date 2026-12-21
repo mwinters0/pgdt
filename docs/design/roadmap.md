@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P56 — what a run's readers hold, owned by the opened dump | Sketched; not grilled | this file, below; [inbox](roadmap-P56-one-owner-inbox.md) — ahead of P50, which lands on it |
+| P56 — what a run's readers hold, owned by the opened dump | **Current** | [roadmap-P56-one-owner.md](roadmap-P56-one-owner.md); [`STATUS.md`](../status/STATUS.md), "P56 progress" — ahead of P50, which lands on it |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
@@ -753,18 +753,12 @@ item; see below.
 
 ## P56 — What a run's readers hold, owned by the opened dump
 
-**Inbox:** [`roadmap-P56-one-owner-inbox.md`](roadmap-P56-one-owner-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+Specified in [`roadmap-P56-one-owner.md`](roadmap-P56-one-owner.md), and current.
 
 **One owner holds what every source of an opened dump draws from**: the budget, the chunk pool, the parcel cache with
-its standing decoders, and the count of the runs reading ([`decisions.md`](decisions.md), "D322", "D324"), the plain
-file's source as an entry's, a run registering with it once and the hints that carry a run from source to source
-leaving the read contract. **lz4's and zstd's first passes become one pass** ([`concepts.md`](concepts.md), "The byte
-sources"). It is the rework of tested paths P50 would have opened with, reviewed apart from P50's new reads, and
-changes nothing a person meets. What it must fit is P50's
-([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"): many streams of one dump drawing from
-the one owner. What a source recommends and charges a worker stays the source's ("A default runs as fast as the
-allocation permits"). *Must pass*: no run's bill rises; no figure slower past the arc's rule (under "P50", below); a
-plain dump pays nothing. Sketched to corner-avoidance depth.
+its standing decoders, and the count of the runs reading ([`decisions.md`](decisions.md), "D322", "D324"), a run
+registering with it once; and **lz4's and zstd's first passes become one pass**. The rework of tested paths P50 would
+have opened with, reviewed apart from P50's new reads.
 
 ## P50 — An archive's large entries read again by index
 

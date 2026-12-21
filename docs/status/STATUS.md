@@ -85,10 +85,20 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P56 progress
+
+One owner of what a run's readers hold, per opened dump
+([`../design/roadmap-P56-one-owner.md`](../design/roadmap-P56-one-owner.md)). No run's bill rises, and it is timed once,
+at the wrap; P50's grilling resumes once it wraps.
+
+- [ ] **56.1** The bills pinned: tests stating what a run is billed and what its pools hold and how many, over a custom, a directory and a tar archive of several entries under one query, a compressed file across its hand-over, and a plain file; no production code
+- [ ] **56.2** lz4's and zstd's first passes one serial pass, generic over a trait each adapter implements, zstd's window ceiling and seek-table warning its hooks
+- [ ] **56.3** The owner, over the plain file and the archives: the chunk pool, runs and parks, read size and wait policy the owner's, every plain and archive source built over it, `block_source`, the query's plan and the mapping pass registering with it
+- [ ] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool; the hand-over built over the owner, replaying nothing; the pool's hints off the read contract
+- [ ] **56.5** The hand-over reads through the pass's descriptor (`KD250`)
+
 ## Not started
 
-- **No phase is current**: P56 is next in the roadmap table's order, grilled before it is specified, and P50's
-  grilling resumes once it wraps.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
@@ -101,7 +111,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Nineteen phases remain sketched — P56, P50, P51, P52, P53, P49, P32, P34, P37, P22,
+  Eighteen phases remain sketched — P50, P51, P52, P53, P49, P32, P34, P37, P22,
   P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it
