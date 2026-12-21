@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD252 -->
+rather than being deleted. <!-- deficiency-watermark: KD253 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -856,3 +856,10 @@ than reading as a phase nobody has sliced.
   piece is one parcel and decoding is most of the work, two readers are hardly
   faster than one and more gain about half their count. **(b) owned by P50.**
   Detail: `crates/pgdt-mapping/src/interior.rs`.
+
+- **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`
+  beside another is mis-read: one ahead of the first `\connect` is left out of
+  the metadata, so after a `parse` a typed read of its tables is
+  `MetadataNotScanned`, and one after a database's data joins that database,
+  its tables untyped, with no error. **(b) owned by `M409`.** Detail:
+  `crates/pgdt-dump/src/ddl/metadata.rs`.

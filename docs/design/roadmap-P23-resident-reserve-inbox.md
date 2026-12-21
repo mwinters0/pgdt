@@ -290,3 +290,31 @@ admitted at, not only the margin, so the band is a figure P23 should report.
 "Decisions reviewed: 18.5.3 under `pgdt`'s retained bound"); the margin's
 route, 18.5.3's landing. *Contingent on* D165 billing retention off the floor,
 and the reserve, the margin and the unpooled bound at `867c5535`.
+
+---
+
+## The `reserve` axis runs into the floor
+
+**Fact.** `RESERVE_LIMITS` (`scripts/measurement/shapes.py`) was chosen for the
+counts the stored sitting reads, at `3a34f062`, before `RETAINED_BOUND` was
+billed off the floor (D165). On the shipped build at `19f9f5a0`, `512m` and
+`544m` are refused at planning for both inputs, "Retention billed twice empties
+`pgdt`'s floor" being why; a refusal exits non-zero and is not a kill, so
+`timing.py` ends a sitting there (`KILL_TOLERANT`). The 24 MiB family resolves
+4, 5, 11 and 18 readers at `1g`, `1088m`, `1536m` and `2g`, against the table's
+10, 11, 17 and 24; the 128 MiB family 1, 1, 1 and 4, two distinct counts
+against `RESERVE_FIT_MIN_COUNTS`' three. Each limit's intent is in
+`RESERVE_LIMITS`' comment, and none holds: no bottom leg at the rule's worst
+headroom, no below-depth 24 MiB count, no 128 MiB fit.
+
+**Why P23 cares.** P23 re-takes `reserve` against the constants it re-fits net
+of `RETAINED_BOUND`, so it re-derives the axis from those intents first, and
+decides whether a planning refusal is a reading the figure records, as a kill
+is, rather than an apparatus failure.
+
+**Origin.** P55's wrap repoint, reviewed 2026-12-21
+([`../status/history/2026-12-21.md`](../status/history/2026-12-21.md),
+"Decisions reviewed: P55's wrap repoint findings"): each limit's arrangement
+read by a contained `pgdt parse` on the 12-20 release-image build. *Contingent
+on* `RETAINED_BOUND`, `MEMORY_RESERVE` and the decode floor at `19f9f5a0`.
+

@@ -1372,31 +1372,38 @@ RESERVE_FLAGLESS_INPUTS: tuple[tuple[str, str, int], ...] = (
 #: bytes it states.
 #:
 #: **The limit is the axis, because under discovery it is the only input.** A
-#: flagless run reads `limit − MEMORY_RESERVE`, fits the source's recommended
+#: flagless run reads `limit − MEMORY_RESERVE`, less the allocator's
+#: `RETAINED_BOUND` on the shipped build (D165), fits the source's recommended
 #: count inside it and spends exactly what that many readers cost, so one
 #: number decides both terms of the arrangement — which is why these legs carry
 #: a **per-spec** container limit where every other figure takes its own.
 #:
+#: **The limits were chosen for counts the stored sitting reads, at
+#: `3a34f062`, before `RETAINED_BOUND` was billed**, and each one's intent is
+#: below. On the shipped build since, `512m` and `544m` are refused at planning
+#: for both inputs, a decode being a charge the floor cannot hold, and a refusal
+#: is not a kill, so a sitting stops there; the others resolve fewer readers,
+#: and the 128 MiB family fewer distinct counts than `RESERVE_FIT_MIN_COUNTS`.
+#: Re-deriving the axis is P23's (`roadmap-P23-resident-reserve-inbox.md`,
+#: "The `reserve` axis runs into the floor").
+#:
 #: **512 MiB is the bottom of the range**, where the rule's own worst headroom
-#: is. The 128 MiB leg reads the streaming fallback there — 128 MiB granted
-#: against a 522.03 MiB line — and the 24 MiB leg takes the parcel path at one
-#: reader, which each cell says for itself (`parcel_path_afforded`). A fallback
-#: leg is still a leg the allocation has to hold. 1 GiB and 1.5 GiB put the
-#: middle of the curve in the fit rather than only its worst end; and 2 GiB is
-#: where the 24 MiB leg's count saturates at the source's own recommendation,
-#: which is what separates "the allowance ran out" from "the recommendation
-#: did".
+#: is: the 128 MiB leg read the streaming fallback there and the 24 MiB leg the
+#: parcel path at one reader, which each cell says for itself
+#: (`parcel_path_afforded`). A fallback leg is still a leg the allocation has to
+#: hold. 1 GiB and 1.5 GiB put the middle of the curve in the fit rather than
+#: only its worst end; and 2 GiB is where the 24 MiB leg's count saturates at
+#: the source's own recommendation, which is what separates "the allowance ran
+#: out" from "the recommendation did".
 #:
 #: **544 MiB and 1088 MiB are there for the side of the charge below
 #: `POOL_DEPTH`**, where the retention list is a constant `(POOL_DEPTH − 1)`
-#: parcels rather than growing with the count. `544m` resolves two readers of
-#: 24 MiB blocks, a below-depth count no other limit gives that family.
-#: `1088m` resolves one reader of 128 MiB blocks — the count `1g` resolves too,
-#: so it adds a second cell of that arrangement rather than a count — and
-#: eleven of 24 MiB blocks. The 128 MiB family's below-depth regime is
-#: therefore one distinct count, and a line through it alone would be an
-#: intercept asserted as a measurement; the family's fit is over all its
-#: counts, which is what `RESERVE_FIT_MIN_COUNTS` holds.
+#: parcels rather than growing with the count: `544m` for a below-depth count of
+#: 24 MiB blocks no other limit gave that family, `1088m` for a second cell of
+#: the 128 MiB family's one-reader arrangement. That family's below-depth regime
+#: is one distinct count, and a line through it alone would be an intercept
+#: asserted as a measurement; the family's fit is over all its counts, which is
+#: what `RESERVE_FIT_MIN_COUNTS` holds.
 #:
 #: **Additive, so nothing already read moves**: `512m` keeps the axis's worst
 #: headroom and the other three keep theirs. `544m` is also close to the

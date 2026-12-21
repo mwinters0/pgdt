@@ -952,10 +952,12 @@ impl TableColumns {
 ///
 /// `Typed` mode against metadata that has no *complete* entry for `database`
 /// is `Error::MetadataNotScanned` rather than a silent `NotDeclared`
-/// degradation. **No map a mapping pass produced can trip it**: a block
-/// enters the map only past its database's first `COPY` header, where the
-/// pass marks that database's DDL complete. A [`Dump`](crate::Dump) holds the
-/// map a cache records, whose fields are public, so one written by hand can.
+/// degradation. **A map a mapping pass produced trips it only over a file
+/// holding an invocation without `\connect` ahead of one with it** (`KD253`):
+/// otherwise a block enters the map only past its database's first `COPY`
+/// header, where the pass marks that database's DDL complete. A
+/// [`Dump`](crate::Dump) holds the map a cache records, whose fields are
+/// public, so one written by hand can.
 /// The check is pinned by a unit test.
 ///
 /// `text` marks, as `census` is taken, each column the untyped mode reads as

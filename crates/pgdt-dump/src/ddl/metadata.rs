@@ -67,6 +67,17 @@ pub fn dump_metadata_from_spans<'a>(spans: impl IntoIterator<Item = &'a Span>) -
                 let created = created.get(database).copied();
                 let next = Segment { stated: next, created, start: at, first_data: None };
                 let finished = std::mem::replace(&mut current, next);
+                // deficiency: KD253 — an invocation without `--create` writes
+                // no `\connect`, so this reads a file holding one beside
+                // another wrongly. Ahead of the first `\connect`, its segment
+                // is dropped here as `CREATE DATABASE` noise though it holds
+                // data, so a typed read of its tables over the finished map is
+                // `MetadataNotScanned`; after a database's data, its header
+                // pair waits in `pending_headers` for a `\connect` that never
+                // comes, so its blocks join that database, its DDL past the
+                // fold's cut-off and its tables untyped, with no error. I9's
+                // pair marks every invocation, which is what lets one be
+                // found.
                 if seen_connect {
                     databases.push(finished.fold(&spans[..at]));
                 }
