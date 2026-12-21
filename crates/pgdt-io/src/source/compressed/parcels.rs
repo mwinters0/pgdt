@@ -301,7 +301,7 @@ impl ParcelCache {
             return None;
         }
         let parcel = usize::try_from(parcel).ok()?;
-        let pool = Arc::new(BufferPool::of_parcels());
+        let pool = BufferPool::parcels();
         pool.hint(parcel);
         Some(ParcelCache { parcel, pool, retention: Mutex::new(Retention::default()), seats })
     }
@@ -502,7 +502,7 @@ impl DecodeBudget {
     pub(super) fn over(slot: u64, decode_bytes: u64, decoder_bytes: u64) -> Self {
         let seats = Arc::<Seats>::default();
         let budget = Self {
-            pool: Arc::new(BufferPool::default()),
+            pool: BufferPool::chunks(),
             parcels: ParcelCache::for_parcel(slot, Arc::clone(&seats)).map(Arc::new),
             decode_bytes,
             decoder_bytes,

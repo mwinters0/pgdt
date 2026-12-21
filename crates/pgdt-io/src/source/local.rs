@@ -88,7 +88,7 @@ impl LocalFileSource {
         Ok(Self {
             path: Arc::from(path),
             file: Arc::new(file),
-            pool: Arc::new(BufferPool::default()),
+            pool: BufferPool::chunks(),
             seats: Seats::default(),
             entry_decode: AtomicU64::new(0),
         })

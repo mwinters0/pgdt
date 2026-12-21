@@ -97,7 +97,7 @@ impl EntrySource {
             let charged = memory.map_or(0, WorkerMemory::decoder);
             Arc::new(Decode::new(codec, charged))
         });
-        let (pool, seats) = (Arc::new(BufferPool::default()), Seats::default());
+        let (pool, seats) = (BufferPool::chunks(), Seats::default());
         Self { file, entry: Arc::new(entry), decode, pool, seats }
     }
 

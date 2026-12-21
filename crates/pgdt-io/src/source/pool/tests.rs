@@ -288,3 +288,34 @@ fn a_lowered_limit_drops_the_free_buffers_over_it_at_once() {
     }
     assert_eq!(pool.free_len(), POOL_DEPTH, "and keeps what comes back up to it");
 }
+
+/// **A test's census reads every pool a source shared, until its last holder
+/// drops it**: its kind, its slot, the slots its free list may take, and a
+/// parcel pool's retained parcels' beside them. Each pool here is told apart
+/// from a sibling test's by a slot no other states.
+#[test]
+fn the_census_reads_each_shared_pool_until_it_is_dropped() {
+    use census::{PoolKind, PoolReading, pool_census};
+
+    let (chunks, parcels) = (BufferPool::chunks(), BufferPool::parcels());
+    chunks.hint(4093);
+    chunks.set_limits(3 * 4093, POOL_DEPTH);
+    parcels.hint(4091);
+    parcels.reserve(2);
+    let ours = |kind, slot_bytes| -> Vec<PoolReading> {
+        let census = pool_census().into_iter();
+        census.filter(|read| (read.kind, read.slot_bytes) == (kind, slot_bytes)).collect()
+    };
+    let chunk = PoolReading { kind: PoolKind::Chunk, slot_bytes: 4093, free_slots: 3, retained: 0 };
+    assert_eq!(ours(PoolKind::Chunk, 4093), vec![chunk]);
+    let parcel =
+        PoolReading { kind: PoolKind::Parcel, slot_bytes: 4091, free_slots: 2, retained: 2 };
+    assert_eq!(ours(PoolKind::Parcel, 4091), vec![parcel]);
+    assert_eq!(parcel.bound(), 4 * 4091, "its free list's and its retained parcels'");
+
+    chunks.reserve(usize::MAX);
+    assert_eq!(ours(PoolKind::Chunk, 4093)[0].bound(), 0, "an idle entry's holds nothing");
+    drop((chunks, parcels));
+    assert!(ours(PoolKind::Chunk, 4093).is_empty());
+    assert!(ours(PoolKind::Parcel, 4091).is_empty());
+}

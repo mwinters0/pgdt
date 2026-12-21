@@ -192,7 +192,7 @@ impl<P: CodecPass> FirstPass<P> {
             inner: Arc::new(Mutex::new(pass)),
             #[cfg(any(feature = "http", test))]
             turn: tokio::sync::Mutex::new(()),
-            pool: Arc::new(BufferPool::default()),
+            pool: BufferPool::chunks(),
             done: OnceLock::new(),
             hints: Mutex::new(Hints::default()),
             sizing,

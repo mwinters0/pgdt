@@ -1,0 +1,63 @@
+//! **Every pool alive in this process and what each may hold**: a test's
+//! census of who holds a run's buffers, never an embedder's. Exact under
+//! nextest, which runs each test in its own process; a test taking it under
+//! libtest serialises itself against its siblings.
+
+use std::sync::atomic::Ordering;
+
+use super::made;
+
+/// What a pool's slots hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PoolKind {
+    /// Read chunks: a plain file's, an archive entry's, a first pass's, and a
+    /// compressed source's chunk half.
+    Chunk,
+    /// A parcel-path source's decoded parcels.
+    Parcel,
+}
+
+/// **What one pool may hold now**, as its source last sized it: a bound, not
+/// what is on its free list, which a read in flight moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PoolReading {
+    pub kind: PoolKind,
+    /// Its slot: the read length announced to it, or the ceiling on a
+    /// buffer it keeps unannounced.
+    pub slot_bytes: usize,
+    /// The slots its free list may take.
+    pub free_slots: usize,
+    /// The slots a parcel pool's retained parcels hold; none of a chunk
+    /// pool's, whose reserve is an idle entry's and holds nothing.
+    pub retained: usize,
+}
+
+impl PoolReading {
+    /// The most it may hold at once, in bytes: its free list's slots and its
+    /// retained parcels', at its slot.
+    pub fn bound(&self) -> usize {
+        (self.free_slots + self.retained).saturating_mul(self.slot_bytes)
+    }
+}
+
+/// **What every pool alive now may hold**, in the order they were made; a
+/// dropped one is passed over and forgotten.
+pub fn pool_census() -> Vec<PoolReading> {
+    let mut made = made();
+    made.retain(|(pool, _)| pool.strong_count() > 0);
+    let read = |(pool, parcels): &(std::sync::Weak<super::BufferPool>, bool)| {
+        let pool = pool.upgrade()?;
+        let kind = if *parcels { PoolKind::Parcel } else { PoolKind::Chunk };
+        let retained = match kind {
+            PoolKind::Chunk => 0,
+            PoolKind::Parcel => pool.reserved.load(Ordering::Relaxed).min(pool.slots()),
+        };
+        Some(PoolReading {
+            kind,
+            slot_bytes: pool.slot_bytes(),
+            free_slots: pool.free_slots(),
+            retained,
+        })
+    };
+    made.iter().filter_map(read).collect()
+}

@@ -90,6 +90,10 @@ pub mod internal {
     /// it: what a test above this crate builds an index through.
     #[cfg(feature = "test-support")]
     pub use crate::source::lz4_indexed_in_memory;
+    /// Every pool alive in this process and what each may hold: what a test
+    /// pins who holds a run's buffers by.
+    #[cfg(feature = "test-support")]
+    pub use crate::source::pool::census::{PoolKind, PoolReading, pool_census};
     /// A zstd file's complete index, built by a forward pass over the file
     /// held in memory at the two spacings the test states, its windows held
     /// beside it: what a test above this crate builds an index through.

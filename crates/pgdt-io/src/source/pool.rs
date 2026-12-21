@@ -8,6 +8,9 @@ use crate::memory::DEFAULT_MEMORY_BUDGET;
 
 use super::WaitPolicy;
 
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod census;
+
 /// How deep a [`BufferPool`] would like to be, in slots.
 ///
 /// A scan holds one chunk at a time, so one slot would serve it; the query
@@ -188,9 +191,26 @@ impl Default for BufferPool {
 }
 
 impl BufferPool {
+    /// **A source's chunk pool**, shared by its reads: the default pool, and
+    /// a test's census counts it.
+    pub(super) fn chunks() -> Arc<Self> {
+        let pool = Arc::new(Self::default());
+        #[cfg(any(test, feature = "test-support"))]
+        made().push((Arc::downgrade(&pool), false));
+        pool
+    }
+
+    /// **A parcel-path source's parcel pool**, shared so, and counted so.
+    pub(super) fn parcels() -> Arc<Self> {
+        let pool = Arc::new(Self::of_parcels());
+        #[cfg(any(test, feature = "test-support"))]
+        made().push((Arc::downgrade(&pool), true));
+        pool
+    }
+
     /// A parcel-path source's parcel pool: the default pool, but for the
     /// kind an instrumented binary counts it under.
-    pub(super) fn of_parcels() -> Self {
+    fn of_parcels() -> Self {
         #[cfg(feature = "introspect")]
         {
             Self { role: pgdt_core::instrument::SlotPool::Parcel, ..Self::default() }
@@ -481,6 +501,17 @@ impl BufferPool {
             self.returned.notify_one();
         }
     }
+}
+
+/// Each pool [`BufferPool::chunks`] and [`BufferPool::parcels`] made since
+/// the process began, and whether it pools parcels: what a test's census reads
+/// ([`census::pool_census`]).
+#[cfg(any(test, feature = "test-support"))]
+static MADE: Mutex<Vec<(std::sync::Weak<BufferPool>, bool)>> = Mutex::new(Vec::new());
+
+#[cfg(any(test, feature = "test-support"))]
+fn made() -> std::sync::MutexGuard<'static, Vec<(std::sync::Weak<BufferPool>, bool)>> {
+    MADE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The owner behind a [`BufferPool`]-backed [`Bytes`](bytes::Bytes): it returns the buffer

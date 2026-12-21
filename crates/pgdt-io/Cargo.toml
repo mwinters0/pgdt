@@ -31,8 +31,9 @@ gzip-1mib-chunks = []
 # (`internal::gzip_indexed_in_memory`, `internal::lz4_indexed_in_memory`,
 # `internal::zstd_indexed_in_memory`),
 # where a first pass places checkpoints at the shipped one alone, and one with
-# chosen places withdrawn (`internal::index_withdrawing`); and an
-# arrangement of a parallelism the test states (`internal::arrangement_of`).
+# chosen places withdrawn (`internal::index_withdrawing`); an
+# arrangement of a parallelism the test states (`internal::arrangement_of`);
+# and a census of every buffer pool alive (`internal::pool_census`).
 test-support = []
 
 [dependencies]
