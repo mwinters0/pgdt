@@ -89,3 +89,22 @@ would make a partial index of an entry worth saving, and koji's `buildroot_listi
 a stopped parse loses most.
 
 **Origin.** P50's grilling, 2026-12-16, the maintainer agreeing an entry's partial index is not P50's.
+
+---
+
+## Readers splitting a compressed block wait at each window's end
+
+**Fact.** A window's last piece finishes its line in the next window's first pallet, decoding a parcel of it alone while
+its siblings are done (`KD252`; `crates/pgdt-mapping/src/interior.rs`, `run_region`). Over zstd at the default share two
+readers take nearly one's time, and a share leaving pallets of four or five parcels spreads the wait
+([`measurements.md`](measurements.md), "What a zstd or lz4 scan holds against its charge"). The `.xz` `parse`'s column
+has the same shape and is not read for it. A query's replay cuts sub-streams once and has no windows.
+
+**Why P51 cares.** It owns `KD252`: its fold of a stream whose end is unknown is cut in the same loop, which declines
+an open extent today (`arranged`), and one scheduler serves both. Its design chooses
+among the last piece leaving its unfinished line to the next window, pieces of several pallets, which "D8" refused
+without weighing this, and the next window begun before one drains, which "D52" refused as speculative splitting. Each
+moves every compressed `parse`, `.xz`'s default count among them ("D2" resting on its dip at two), and readers that stop
+waiting fill the parcel they are billed.
+
+**Origin.** The review of a binding share's resident, 2026-12-19. *Contingent on* `run_region`'s windows.

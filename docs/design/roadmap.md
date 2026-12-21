@@ -16,6 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
+| P56 — what a run's readers hold, owned by the opened dump | Sketched; not grilled | this file, below; [inbox](roadmap-P56-one-owner-inbox.md) — ahead of P50, which lands on it |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
@@ -54,7 +55,7 @@ The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
 centering"). In git, a notes doc and the out-of-band ledger are under
-`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P55`** — nothing at or below it
+`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P56`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -750,23 +751,47 @@ and "I/O, memory and parallelism").
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
 
+## P56 — What a run's readers hold, owned by the opened dump
+
+**Inbox:** [`roadmap-P56-one-owner-inbox.md`](roadmap-P56-one-owner-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+
+**One owner holds what every source of an opened dump draws from**: the budget, the chunk pool, the parcel cache with
+its standing decoders, and the count of the runs reading ([`decisions.md`](decisions.md), "D322", "D324"), the plain
+file's source as an entry's, a run registering with it once and the hints that carry a run from source to source
+leaving the read contract. **lz4's and zstd's first passes become one pass** ([`concepts.md`](concepts.md), "The byte
+sources"). It is the rework of tested paths P50 would have opened with, reviewed apart from P50's new reads, and
+changes nothing a person meets. What it must fit is P50's
+([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"): many streams of one dump drawing from
+the one owner. What a source recommends and charges a worker stays the source's ("A default runs as fast as the
+allocation permits"). *Must pass*: no run's bill rises; no figure slower past the arc's rule (under "P50", below); a
+plain dump pays nothing. Sketched to corner-avoidance depth.
+
 ## P50 — An archive's large entries read again by index
 
-Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest next.
+Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest once P56 wraps.
 **Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — drained as it is grilled.
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four
-phases, each shipping alone, on a cache written once ("D114", "D318"): P50 a read of an entry already read, P51 the first read of one
-stream, P52 a run over many entries, P53 an archive over HTTP or compressed twice.
+phases, each shipping alone, on a cache written once ("D114", "D318") and one owner of what a run's readers hold
+("P56"): P50 a read of an entry already read, P51 the first read of one stream, P52 a run over many entries, P53 an
+archive over HTTP or compressed twice.
+
+**The arc, P56 to P53, ends at a design an outside reader can follow**: query engine reviewers read the tree once P53
+wraps, so a cleaner shape is preferred to a few percent of speed. **Until then a slice that removes a mechanism or a
+duplicate may slow any one figure by less than small with nothing owed**, no attribution, repair or review ("Where a
+setting trades one workload for another, the typed DataFusion query wins"). Each phase's wrap reads its figures
+against what they were before P56, and one slower by 5% or more comes to the maintainer. Time alone is traded: no
+run's bill rises for a cleaner shape.
 
 ## P51 — A first parse shared among readers
 
 **Inbox:** [`roadmap-P51-first-parse-inbox.md`](roadmap-P51-first-parse-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
 
 **The first read of one compressed stream, an archive's entry or a plain dump through gzip, zstd or lz4, is scanned by
-several readers** while one decode goes forward, folded in file order as a plain block's pieces are ("D52"), and a gzip
-entry's decode runs ahead of its frontier as a gzip file's does ("D117", "D120"). The statistics gathered of the rows
-are the floor, not the inflate. **It undoes nothing D281 and D126 settled**: a stream's text is shared only where its
+several readers** while one decode goes forward, folded in file order as a plain block's pieces are ("D52"). **It owns
+`KD252`**, the wait at each window's end: its fold is cut in the loop that waits (`run_region`), one scheduler for
+both, which P52's pieces of several entries are to fit. A gzip entry's decode running ahead of its frontier as a gzip file's does ("D117", "D120") is its last slice,
+taken only where the line below fails without it. The statistics gathered of the rows are the floor, not the inflate. **It undoes nothing D281 and D126 settled**: a stream's text is shared only where its
 rows are gathered, it crosses threads once at most, the decode's state stays on one, and the metadata level, whose scan
 a crossing about doubles, keeps its one reader. **A prototype is measured first**, against today's one reader at
 both levels, before the design is fixed: a gzip task ahead scanning the chunk it inflated is tried first, crossing
@@ -789,7 +814,15 @@ twenty-four no worse a worker; resident stays inside the charge with thousands o
 
 **An archive over HTTP, and one of compressed entries inside a whole-file compression**, held to the answers of a local
 one, the archive layer reading its file through `ByteRangeSource`. The second, `pg_dump -Fc | gzip`, holds two decoders
-a reader; one of uncompressed entries is read ("D316"). No figure is owed: a local unwrapped archive alone has one.
+a reader; one of uncompressed entries is read ("D316"). Both are sources composed, no arm added for either
+([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"), this phase lifting their refusals. No
+figure is owed: a local unwrapped archive alone has one.
+
+**Its last slice is the page an outside reader starts from**, `docs/design/overview.md`: the layers from bytes to
+batches, one diagram, each house term beside the field's, the compressed arms named as one decode under two drivers
+("D15"), and pointers into the concept map and the register. It is held to a blind read, a reader given the page alone
+saying where three features would go, and kept true by repoints. *Rejected*: the house terms renamed, each of the
+field's meaning another thing in the tree; the README, the concept map and the code handed over as they are.
 
 ## P49 — PostgreSQL 19
 

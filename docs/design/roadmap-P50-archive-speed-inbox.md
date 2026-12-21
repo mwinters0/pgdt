@@ -92,9 +92,19 @@ custom entry also needs its chunk's place in the file, chunk sizes varying by
 method ([`postgres-invariants.md`](postgres-invariants.md), I111).
 
 The entry source reuses none of them: it feeds each crate's serial pass itself, over a
-trait of its own (`source/compressed/stream.rs`).
+trait of its own (`source/compressed/stream.rs`). It is itself over any `ByteRangeSource`, reading on its
+caller's thread where its file gives a `blocking_read` and awaiting where it declines
+(`source/entry.rs`, `EntryRead`, `fill`). So compressed bytes reach a decode three ways: a `DumpFile`, a fetched
+source's windows, and an entry's stream.
 
-**Origin.** The archive formats' grilling, 2026-12-12, and the compressed entries' landing. *Contingent on* both files.
+An archive fetched, and one of compressed entries under a whole-file compression, are refused where the scan meets
+them (`ArchiveRefusal::Remote`, `Compressed`; `crates/pgdt-dump/src/archive.rs`).
+
+**Why P50 cares, besides.** What replaces `DumpFile` as a stream's stored bytes decides whether those two archives,
+P53's, are sources composed or arms added.
+
+**Origin.** The archive formats' grilling, 2026-12-12, the compressed entries' landing, and a review of the arc,
+2026-12-21. *Contingent on* those files.
 
 ---
 
@@ -149,24 +159,6 @@ is, never committed. "Resident stays inside the charge" needs the charge whole f
 
 ---
 
-## Readers splitting a compressed block wait at each window's end
-
-**Fact.** A window's last piece finishes its line in the next window's first pallet, decoding a parcel of it alone while
-its siblings are done (`KD252`; `crates/pgdt-mapping/src/interior.rs`, `run_region`). Over zstd at the default share two
-readers take nearly one's time, and a share leaving pallets of four or five parcels spreads the wait
-([`measurements.md`](measurements.md), "What a zstd or lz4 scan holds against its charge"). The `.xz` `parse`'s column
-has the same shape and is not read for it. A query's replay cuts sub-streams once and has no windows.
-
-**Why P50 cares.** It owns `KD252`: an indexed entry is split among readers by the same windows. Its design chooses
-among the last piece leaving its unfinished line to the next window, pieces of several pallets, which "D8" refused
-without weighing this, and the next window begun before one drains, which "D52" refused as speculative splitting. Each
-moves every compressed `parse`, `.xz`'s default count among them ("D2" resting on its dip at two), and readers that stop
-waiting fill the parcel they are billed.
-
-**Origin.** The review of a binding share's resident, 2026-12-19. *Contingent on* `run_region`'s windows.
-
----
-
 ## The grilling's own notes are on the maintainer's machine
 
 **Fact.** `runs/p50-grill-probe/CHECKPOINT.md`, ignored by git and on that machine alone, holds what this phase's
@@ -174,7 +166,25 @@ grilling left when the cache's redrawing was split from it: what is left of its 
 output beside it (first parses by level and codec, koji's custom archive, a text crossing cache domains, windows
 compressed), and the code facts read for it, each to be read against the code again.
 
+Its code facts predate the cache written once and the pallet read a parcel at a time: it says cache format 128, a
+"unit", `hint_parallelism`, one `compression` index a cache and an inbox of five entries, and names both phases' specs,
+deleted since.
+
 **Why P50 cares.** Its grilling goes on from that file, and deletes it when it ends.
 
 **Origin.** P50's grilling, 2026-12-16. *Contingent on* the file being there: without it, the spec and this inbox are
 the record.
+
+---
+
+## A share that binds leaves a parcel start where it withdraws a checkpoint
+
+**Fact.** A checkpoint the budget withdraws stays as its parcel's start ([`decisions.md`](decisions.md), "D319",
+"D320"), and a fetched read takes one parcel's compressed extent, in its stream's offsets (`Parcels::compressed`,
+"D323").
+
+**Why P50 cares.** Its settled line keeps a custom entry's places at each checkpoint, written when a checkpoint was
+every place a read began at: a parcel inside a pallet then has no place of its own in the file, which a read fetching
+its extent would want.
+
+**Origin.** A review of the arc, 2026-12-21. *Contingent on* "D320" and "D323".

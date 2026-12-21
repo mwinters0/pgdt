@@ -25,7 +25,8 @@ block count. Below that line a read goes through one live forward pallet, the lo
 arm's taken by its read, kept across reads so a forward scan continues, advising one partition (`KD35`) charged its
 chunk and its decode, the fetched arm's window in it, not booked unpooled. Both arms are written once over a `dyn Codec`
 and their own `Positioned` read, never one body branching on the provider. Rejected: a source per codec and transport;
-generic arms or an enum, holders being `dyn` (D6) and the codec chosen at open. Evidence: `reserve`.
+generic arms or an enum, holders being `dyn` (D6) and the codec chosen at open; one body for both, a reader's thread
+held on the network (D280) or a local read made async (D281). Evidence: `reserve`.
 
 ### D18 The seek table is persisted and identity is three-state
 A many-stream `.xz` file costs a footer read per stream, so a save persists the compression index and an open hands it

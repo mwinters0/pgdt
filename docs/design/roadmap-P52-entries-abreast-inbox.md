@@ -10,26 +10,6 @@ from — go re-check the origin rather than trusting an entry that has aged.
 
 ---
 
-## Every source sizes itself as the run's only source
-
-**Fact.** `DecodeBudget` apportions the whole stated budget to its own pools
-(`source/compressed/parcels.rs`), and an entry's source sets its own pool to that whole budget
-(`source/entry.rs`, `hint_run`). A query's plan holds one source for each block it reads, an
-entry's its own, and registers the one run with each as it reads it
-(`crates/pgdt-query/src/stream/replay/partition.rs`, `BlockSources`). A gzip first pass runs ahead the
-tasks the allowance affords at a task's charge, less the frontier's one (`first_pass.rs`,
-`ahead_tasks`). An unstated worker count is asked of the file alone (`ArrangementRequest::of`), an
-entry's source answering one.
-
-**Why P52 cares.** N entries, or a directory's N files, opened as N sources make N claims on
-`--memory`; this phase decides who apportions it. The aggregate is inferred from the per-source
-sites, not observed.
-
-**Origin.** An architecture review at `ec20c8fd`, 2026-11-20, read against the code again at P50's grilling,
-2026-12-16. *Contingent on* `crates/pgdt-io/src/source/compressed/parcels.rs` and `source/entry.rs`.
-
----
-
 ## A cache's saves are one owner's
 
 **Fact.** `CacheStore` (`crates/pgdt-dump/src/cache/file/write.rs`) is the one owner of a cache's file and its

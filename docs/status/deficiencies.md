@@ -854,7 +854,7 @@ than reading as a phase nobody has sliced.
   compressed file leaves all but one idle at each window's end, the last piece
   decoding the next window's first parcel alone to finish its last line: where a
   piece is one parcel and decoding is most of the work, two readers are hardly
-  faster than one and more gain about half their count. **(b) owned by P50.**
+  faster than one and more gain about half their count. **(b) owned by P51.**
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`

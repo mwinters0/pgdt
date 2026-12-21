@@ -20,6 +20,12 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
   in frames, one file once a `parse` finishes, and a table of indexes by stream, in which each indexed entry is a row.
   An entry with no index has none, and an entry's index is not on the model's `ArchiveEntry`: `CompressionIndex` is
   `pgdt-io`'s, which the model is below ("D68").
+- **It lands on one owner of what a run's readers hold**, split from this phase at a review of the arc
+  ([`roadmap.md`](roadmap.md), "P56"). The line below on the opened dump's one budget, chunk pool and parcel cache
+  says what that owner is to fit, its standing decoders and its count of runs with them ("D322", "D324").
+- **What a stream's stored bytes are read through admits P53's two archives as sources composed**, one fetched and one
+  of compressed entries under a whole-file compression: no arm is added for either, and P53 lifts their refusals.
+- **The local and fetched arms stay two** ("D15"), one decode under two drivers, neither merged into the other.
 - **Its readers stay whole on their threads** ("D281"): a reader decodes the pallet it scans.
 - **An entry's index is saved when a read of the entry finishes, and not before.** A read stopped inside an entry keeps
   nothing of it and the next begins it again, as today: an entry is one block, read again from its first row, and
