@@ -2371,7 +2371,7 @@ GZIP_RSS_JOBS: tuple[int, ...] = (1, 4, 24)
 #: two are compressions of `control` at `pg_dump`'s level, so neither's
 #: plaintext or zlib differs from the other's.
 #:
-#: **The third is the first pass's falsifier**: a member whose chunks reach
+#: **The second is the first pass's falsifier**: a member whose chunks reach
 #: the speculation limit (`repeated_gz`) with room, so each fills the plaintext
 #: terms most of a task's charge is (`gzip_task_bytes`), where `control_gz`'s
 #: only about do: the one on which an added worker holding more than it was
@@ -2408,7 +2408,7 @@ GZIP_RSS_FAMILIES: dict[str, str] = {
 ZRSS_PARCEL_JOBS: tuple[int, ...] = (1, 4, 24)
 
 #: Its counts over a `long` frame: one and three readers, a secant over what a
-#: reader holds, both under the pool's depth. A reader is charged three of
+#: reader holds, both under the pool's depth. A reader is charged four of
 #: the frame's windows beside its parcel, so the margin under `GZPASS_BUDGET`
 #: holds a few, and a sitting whose `--jobs 3` resolves lower is refused
 #: rather than read (`zstd_resident.long_allowance_problem`).

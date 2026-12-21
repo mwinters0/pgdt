@@ -167,8 +167,8 @@ class CompressedAccount(unittest.TestCase):
         # *Rejected:* `max(0, POOL_DEPTH - jobs) x parcel`, which clamps to zero
         # at four readers or more, so only limits under the clamp evaluate it.
         # Stated as what the pool holds it is billed everywhere, and past
-        # `POOL_DEPTH` it is the larger half of the charge — so there is no
-        # window to miss.
+        # `POOL_DEPTH` it grows with every reader — so there is no window to
+        # miss.
         for _name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS:
             with self.subTest(block_size=label):
                 for jobs in (1, 2, 4, 5, 24):
@@ -226,19 +226,6 @@ class CompressedAccount(unittest.TestCase):
                 code = check.cmd_check(config.REPO / "docs/design/measurements.md")
         self.assertEqual(code, 1)
         self.assertIn("distinct reader counts a two-term fit needs", out.getvalue())
-        self.assertIn("distinct reader count(s)", out.getvalue())
-
-    def test_check_fails_where_the_axis_cannot_be_fitted(self):
-        # The same wiring for the fit-ability half: one refusal, two questions,
-        # and `--check` has to carry both or the second is a function nobody
-        # calls.
-        kept = tuple(
-            row for row in shapes.RESERVE_LIMITS if row[0] not in ("1536m", "2g")
-        )
-        with unittest.mock.patch.object(shapes, "RESERVE_LIMITS", kept):
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                code = check.cmd_check(config.REPO / "docs/design/measurements.md")
-        self.assertEqual(code, 1)
         self.assertIn("distinct reader count(s)", out.getvalue())
 
     def test_a_stated_allowance_leaves_the_budget_the_figure_registered(self):

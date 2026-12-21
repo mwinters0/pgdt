@@ -102,8 +102,7 @@ def reserve_axis_problems() -> list[str]:
     counts.
 
     **It does not ask whether the pool term is billed anywhere**, because
-    `(POOL_DEPTH.max(jobs) − 1) × parcel` is billed at **every** cell and is the
-    larger half of the charge above four readers: there is no window for a limit
+    `(POOL_DEPTH.max(jobs) − 1) × parcel` is billed at **every** cell: there is no window for a limit
     to be registered inside and no cell that evades it.
 
     **Nor does it ask that the axis straddle `POOL_DEPTH`.** Below-depth
@@ -1573,8 +1572,8 @@ def run_reserve(session: Session) -> str:
         "apparatus scatter, and neither leaves the sitting anything to repair, so both refute "
         "the model. None of the three keeps the table out of this document. The "
         "middle column is the "
-        "second term of that bill, reported apart because it is the one unbounded in the block "
-        "size: `BufferPool::slots` clamps the block pool at `POOL_DEPTH.max(jobs)` with "
+        "second term of that bill, reported apart because it is the one no reader "
+        "holds: `BufferPool::slots` clamps the block pool at `POOL_DEPTH.max(jobs)` with "
         f"`POOL_DEPTH` = {memory_model.LIBRARY_POOL_DEPTH} and `ParcelCache::slot` drains to one below it "
         "before taking the buffer `Decoding::land` pushes back, so the pool holds "
         "`(POOL_DEPTH.max(jobs) − 1) × unit` on top of the block each reader has in flight — "

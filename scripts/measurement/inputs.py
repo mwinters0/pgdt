@@ -280,7 +280,7 @@ for _name, _codec in FRAME_INPUTS:
     )
 
 #: How many tables `cache-written`'s plaintext holds: one of half the rows and
-#: 31 of an equal share, about 48 MiB each at the register's size, so a save
+#: 31 of an equal share, about 50 MiB each at the register's size, so a save
 #: falls due at a table's end many times over the second half
 #: (`generate_split_tables.py`).
 SPLIT_TABLES = 32

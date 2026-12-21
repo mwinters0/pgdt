@@ -15,7 +15,7 @@ use crate::source::local::{OPEN_DUMP, READ_DUMP, dump_failure};
 
 /// How many compressed bytes a decode over a source that lends nothing pulls
 /// at a time, capped by its pallet's compressed extent and charged as capped by
-/// the widest pallet — and what a first pass's decode pulling its file reads a
+/// the file's — and what a first pass's decode pulling its file reads a
 /// refill of, a fetched one's being its download piece's rest (`KD152`):
 /// `pgdt_xz_seek`'s own input chunk, so a gzip, lz4 or zstd reader is charged the
 /// input term an `.xz` one is, under the resident bounds read off `.xz`

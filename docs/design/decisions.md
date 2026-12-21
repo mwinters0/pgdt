@@ -48,7 +48,7 @@ are `docs/process.md`, "The decision register".
 ## The compressed source and the cache
 [`decisions/compressed.md`](decisions/compressed.md)
 - **D14** Recognition sniffs content; the `.xz` layer is a leaf crate of ours, changed where it falls short
-- **D15** A read decodes whole blocks and retains them; reading one in pieces is the fallback
+- **D15** A read decodes parcels and retains them; reading one in pieces is the fallback
 - **D18** The seek table is persisted and identity is three-state
 - **D19** A budget decline is a `PlanNote`; a non-seekable file is warned, not refused
 - **D112** `pgdt-gzip-seek` inflates through zlib-rs, by `libz-rs-sys`'s zlib C API
@@ -72,7 +72,7 @@ are `docs/process.md`, "The decision register".
 - **D125** A parallel first pass hands out no speculation from when one finds nothing until its frontier crosses a block or member start
 - **D126** A local gzip first pass's async reads keep its frontier on one blocking thread from read to read
 - **D127** `pgdt-gzip-seek` is a leaf crate of this workspace: a gzip index of our own over a bought inflater
-- **D128** A gzip index is one checkpoint list, the first full pass's by-product, each pallet checked by its own CRC-32
+- **D128** A gzip index is one checkpoint list, the first full pass's by-product, each parcel checked by its own CRC-32
 - **D283** A zstd checkpoint resumes through stock libzstd as a dictionary, a repeated RLE table restated
 - **D284** An lz4 index is D128's checkpoint list over frames and blocks, every compressed block `lz4_flex`'s
 - **D285** An lz4 pallet decode is charged the file's largest frame, its first pass the legacy frame's bound

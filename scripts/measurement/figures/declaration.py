@@ -228,7 +228,7 @@ SCAN = (
 #: Every figure that times a `pgdt` run over a file reads its bytes through
 #: this one crate, whatever else the figure is about, so it is its own
 #: mechanism rather than part of `SCAN`: `nested-end-to-end` and
-#: `cross-file-floor` declare no scanner path and are still moved by it.
+#: `cross-file-floor` declare no scanner path but `MAP`'s and are still moved by it.
 #: The read path was undeclared until the buffer pool landed, which made a
 #: change to the largest single term in a warm `parse`'s user time read green
 #: against every table it moved.

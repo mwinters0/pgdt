@@ -503,7 +503,7 @@ its decode. A window wider than the largest libzstd decodes — wider than any t
 `zstd` tool writes, `--long=31` included — is refused from its header, and so is
 a frame of either codec that names a dictionary, which nothing could supply.
 
-**A seekable zstd file needs no first pass.** zstd's seekable format — what
+**A local seekable zstd file needs no first pass.** zstd's seekable format — what
 `t2sz` and `zeekstd` write — ends in a table of its frames, which pgdt reads
 when it opens a local file, with each frame's header, so the first command reads
 it with its CPUs. Its frames are gathered into pallets of about 24 MiB, a frame
@@ -1316,7 +1316,7 @@ every allowance**, the allocator's 320 MiB beside it taking it below what the
 same allocation with more readers and less room. It never costs you the last reader: one worker runs at any allowance,
 however small, short of the one compressed input is refused at (below), and the budget reported is never more than that many workers
 would hold — though where the ceiling cannot hold even one reader of
-whole pallets, the file is read through the streaming decoder and holds far less than
+its largest parcel, the file is read through the streaming decoder and holds far less than
 the budget reported. If you would rather have the readers than the headroom,
 state a larger `--memory`: the headroom is a share of whatever number is in
 force, so raising the number raises both.

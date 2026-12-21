@@ -198,7 +198,7 @@ Four bounds, and they are what keep this from being "take everything":
   second half in code: resident saturates at `WorkerMemory::at` of the
   announced count — its readers' own terms plus the parcel pool's retention
   list — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
-  free list, `KD111`'s pallet), so budget above that is taken by nothing.
+  free list, `KD111`'s parcel), so budget above that is taken by nothing.
   Below it the bound is not the budget: where a stated `--jobs` outruns what
   the budget affords, the parcel pool's slot ceiling follows the announced count
   and resident passes the stated number (`KD21`). The first half is
@@ -1248,14 +1248,14 @@ which is what makes the difference worth minding at the moment one is found.
 
 - **A parcel cache whose retention floor tracks the reader count.**
   `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, so the
-  cache holds up to four *pallets* however few readers there are — at 128 MiB
+  cache holds up to four *parcels* however few readers there are — at 128 MiB
   blocks that is roughly 512 MiB a compressed scan must be charged before it
   may decode a block at all, which is most of a small container and is what
   sends such a scan through the streaming decoder there (`decisions.md`, "I/O, memory and parallelism"). A floor that followed the count instead would charge far less at
   one and two readers. Reworking a pool's sizing rule needs evidence the
   charge's account does not produce. **The charge bills the pool honestly
-  already** — a reader holds one pallet and the pool retains
-  `(POOL_DEPTH.max(jobs) − 1) × pallet` beside it, which no per-reader term
+  already** — a reader holds one parcel and the pool retains
+  `(POOL_DEPTH.max(jobs) − 1) × parcel` beside it, which no per-reader term
   carries ([2026-09-12](../status/history/2026-09-12.md), "The charge
   over-bills the pool floor at every count"), and `pgdt_io::WorkerMemory` is the
   shape that bills it ([`decisions.md`](decisions.md), "I/O, memory and parallelism").

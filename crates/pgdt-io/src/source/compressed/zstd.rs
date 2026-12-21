@@ -4,7 +4,8 @@
 //! fed — with its submodules, the serial first pass that finds a file's
 //! checkpoints, the seek table a local seekable-format file's index is read
 //! from instead, the layout the index names and an archive entry's stream, the
-//! only modules of the compressed layer naming `pgdt_zstd_seek`.
+//! only production modules of the compressed layer naming
+//! `pgdt_zstd_seek`.
 
 use std::ops::Range;
 

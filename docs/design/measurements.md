@@ -555,8 +555,8 @@ and it is declared rather than inferred.** Such a figure's rows are the counts,
 so it cannot state one for all of them; its command shapes are named in
 `measurement.shapes.JOBS_AXIS` and take theirs from `measurement.shapes.PARALLEL_JOBS`, and the decode
 instrument's take their `--workers` from `measurement.shapes.DECODE_WORKERS` and the gzip
-first pass's their `--jobs` from `measurement.shapes.GZPASS_JOBS`, the resident-set ladders
-theirs from `measurement.shapes.GZIP_RSS_JOBS` and `measurement.shapes.LONG_LINE_JOBS` and the
+first pass's their `--jobs` from `measurement.shapes.GZPASS_JOBS`, the resident-set ladders theirs from `measurement.shapes.GZIP_RSS_JOBS`,
+`measurement.shapes.ZRSS_PARCEL_JOBS`, `measurement.shapes.ZRSS_LONG_JOBS` and `measurement.shapes.LONG_LINE_JOBS` and the
 reserve's from `measurement.shapes.RESERVE_JOBS`, each family exempted by
 its own prefix; each such figure's own table states what it varied. That is an exemption from the *constant*, never from stating a count:
 `worker_count_problems` still refuses a shape that pins nothing, and
@@ -684,8 +684,9 @@ The tmpfs budget is a constant of the apparatus, `measurement.staging.warm_bound
 full-size inputs, which is what one paired cross-file difference needs, plus
 64 MiB for a generator's few-KB overshoot — 6.06 GiB at 3.00 GiB inputs.
 `scripts/measurement/test_staging.py` holds every figure's warm set to it. A figure that
-outgrows it is split (`Figure.warm_groups`), one sweep per input except where
-a declared subtraction pairs two ("Re-take a comparison table whole" above),
+outgrows it is split (`Figure.warm_groups`) into sweeps of inputs read together: one
+an input, two where a declared subtraction pairs them ("Re-take a comparison table whole" above), or
+several that fit where no cell is read across them,
 and an input two sweeps' subtractions both need is measured in each, as
 `nested-end-to-end`'s control is. Each input's `dd` floor runs in its own
 sweep, while that input is staged. *Rejected:* growing
@@ -821,8 +822,7 @@ harness's list.
 *Rejected:* sharpening `depends` until it attributes staleness figure by
 figure. **Any stale figure forces a whole re-sweep** — selection is per figure,
 but a sweep is what the session stamp records — so the actionable output is
-binary, re-take the doc or don't, and one true positive settles it. `map.rs`
-alone is declared by twenty-one of the twenty-three figures a sweep takes, so most
+binary, re-take the doc or don't, and one true positive settles it. `map.rs` alone is declared by most of the figures a sweep takes, so most
 changes mark most of the doc stale and the tool still answers correctly. Buying
 per-figure detail by narrowing the declarations trades against the only failure
 that matters: an under-declared path costs a false negative when *no* figure
@@ -1770,7 +1770,7 @@ scan and of an `INSERT` run's `parse`, at one, two and four workers, and the
 `INSERT` run's at eight and twelve too, which its column reads at every count
 of `PARALLEL_JOBS` (`PARALLEL_COLD_EVERY_COUNT`), so its best stated row is a
 width the probe can reach:
-`parallel-scan-throughput`'s two cold-NVMe columns ("What a second scan worker
+`parallel-scan-throughput`'s cold-NVMe columns of those two legs ("What a second scan worker
 buys, and where the plain path stops"), whose warm columns the provider's
 and the `INSERT` run's rates here are. The provider's leg reads the gain at two
 partitions the test predicts; at four it reads short of its own sitting's
@@ -3969,7 +3969,7 @@ Each provider leg, at every count, reads a cache one untimed `pgdt parse` statin
 
 **`PARALLEL_BUDGET` is 2.00 GiB so that no `.xz` row is budget-clamped;** a plain reader is charged the chunk it holds (`docs/design/decisions.md`, "D163"), which seats every count the axis reads. A compressed reader is charged its block, the chunk buffer and the decoder's own retention, and the readers together the block pool's retention list (`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller budget would hold the widest `.xz` rows below the twenty-four they are labelled.
 
-**What the probe measured of each window**, on every plain `parse` leg: each runs under `PGDT_LOG=pgdt::probe=debug`, so every window its interior split dispatched says one `scan window` line — its width, its bytes and how long it took from its cut to its last piece folded (`docs/design/decisions.md`, "D200") — and the harness keeps every rep's. At a stated `--jobs` the probe measures and never steers, so every window of a row is read at its count, and every run was held to that, a serial rep saying none. A window holding its block's end reads past it, and one opening a block reads its start, which may cost what no later window does, so each is counted and set apart; the rest are a block's steady windows, which the medians and spreads read. *Within a rep* is each steady window's rate against its rep's own median, pooled over the reps: the dispersion between windows at one width, a level a whole rep holds excluded. *Opening* is each block's opening window's rate against the same median. *Spans of k* reads a block's steady windows k at a time, k one of 1, 2, 4, each span's rate its bytes over its time, and sets each span against the one before it in its block, later over earlier, no span pairing two blocks: p90 bounds what a later span of one width reads above an earlier one, which a wider span's rate must clear to be read as a width's gain, p10 what it reads below, and their asymmetry is a drift along the pass; each with how many pairs it is over.
+**What the probe measured of each window**, on every plain `parse` leg: each runs under `PGDT_LOG=pgdt::probe=debug`, so every window its interior split dispatched that carries its block forward says one `scan window` line — its width, its bytes and how long it took from its cut to its last piece folded (`docs/design/decisions.md`, "D200") — and the harness keeps every rep's. At a stated `--jobs` the probe measures and never steers, so every window of a row is read at its count, and every run was held to that, a serial rep saying none. A window holding its block's end reads past it, and one opening a block reads its start, which may cost what no later window does, so each is counted and set apart; the rest are a block's steady windows, which the medians and spreads read. *Within a rep* is each steady window's rate against its rep's own median, pooled over the reps: the dispersion between windows at one width, a level a whole rep holds excluded. *Opening* is each block's opening window's rate against the same median. *Spans of k* reads a block's steady windows k at a time, k one of 1, 2, 4, each span's rate its bytes over its time, and sets each span against the one before it in its block, later over earlier, no span pairing two blocks: p90 bounds what a later span of one width reads above an earlier one, which a wider span's rate must clear to be read as a width's gain, p10 what it reads below, and their asymmetry is a drift along the pass; each with how many pairs it is over.
 
 | Probed column | Width | Windows | Median window | Median rate | Within a rep, p10–p90 | Opening, against its rep, p10–p90 | Spans of 1, later over earlier, p10–p90 | Spans of 2, later over earlier, p10–p90 | Spans of 4, later over earlier, p10–p90 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -4552,7 +4552,7 @@ carries its own instead of the register's.
 - **24 MiB blocks**: outside the pool — fixed **57 MiB** (45–56), a reader **35.3 MiB** (35.5–36.2), over the 6 leg(s) it covers — `512m` at 1r, `544m` at 2r, `1g` at 10r, `1088m` at 11r, `1536m` at 17r, `2g` at 24r; residuals reach ±35 MiB
 - **128 MiB blocks**: outside the pool — fixed **-43 MiB** (-41–-73), a reader **208.2 MiB** (204.7–240.3), over the 4 leg(s) it covers — `1g` at 1r, `1088m` at 1r, `1536m` at 4r, `2g` at 5r; residuals reach ±52 MiB. `512m`, `544m` declined the block path and is not in the line
 
-**The charge against what was held**, cell by cell, which is the check this figure runs rather than a constant it searches for. The criterion has three lines and all of them are registered before the sitting: the unnamed remainder must be **non-negative**, a negative one being an over-bill — bytes the rule charged that nothing holds, and so a reader the allocation would have afforded — and it is read against two ceilings, which say different things. Above **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), the number `margin_allowance` predicts a count's resident with, the allocation still holds and the **bound** is wrong; above **`MEMORY_RESERVE`** (384.0 MiB), which is by construction what covers everything the charge does not bill, the **rule** is. The `Criterion` column names the band rather than saying only that a cell faulted, because the three are read differently: a cell in the `bound` band is a finding the sitting discharges itself, re-deriving the bound from these same remainders, while a cell above the reserve is an arrangement the discovery cannot keep inside its allocation and an over-bill is a charge nothing holds — neither of those two is apparatus scatter, and neither leaves the sitting anything to repair, so both refute the model. None of the three keeps the table out of this document. The middle column is the second term of that bill, reported apart because it is the one unbounded in the block size: `BufferPool::slots` clamps the block pool at `POOL_DEPTH.max(jobs)` with `POOL_DEPTH` = 4 and `ParcelCache::slot` drains to one below it before taking the buffer `Decoding::land` pushes back, so the pool holds `(POOL_DEPTH.max(jobs) − 1) × unit` on top of the block each reader has in flight — billed at **every** count (`parallelism.rs`, `WorkerMemory`). What is left is what the charge does not bill, and this column does not name it: the instrument legs below attribute a remainder of their own, which is a different subtraction on a different build. A leg that declined the block path is absent, holding none of these terms; a censored one is absent too, its reading being a bound:
+**The charge against what was held**, cell by cell, which is the check this figure runs rather than a constant it searches for. The criterion has three lines and all of them are registered before the sitting: the unnamed remainder must be **non-negative**, a negative one being an over-bill — bytes the rule charged that nothing holds, and so a reader the allocation would have afforded — and it is read against two ceilings, which say different things. Above **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), the number `margin_allowance` predicts a count's resident with, the allocation still holds and the **bound** is wrong; above **`MEMORY_RESERVE`** (384.0 MiB), which is by construction what covers everything the charge does not bill, the **rule** is. The `Criterion` column names the band rather than saying only that a cell faulted, because the three are read differently: a cell in the `bound` band is a finding the sitting discharges itself, re-deriving the bound from these same remainders, while a cell above the reserve is an arrangement the discovery cannot keep inside its allocation and an over-bill is a charge nothing holds — neither of those two is apparatus scatter, and neither leaves the sitting anything to repair, so both refute the model. None of the three keeps the table out of this document. The middle column is the second term of that bill, reported apart because it is the one no reader holds: `BufferPool::slots` clamps the block pool at `POOL_DEPTH.max(jobs)` with `POOL_DEPTH` = 4 and `ParcelCache::slot` drains to one below it before taking the buffer `Decoding::land` pushes back, so the pool holds `(POOL_DEPTH.max(jobs) − 1) × unit` on top of the block each reader has in flight — billed at **every** count (`parallelism.rs`, `WorkerMemory`). What is left is what the charge does not bill, and this column does not name it: the instrument legs below attribute a remainder of their own, which is a different subtraction on a different build. A leg that declined the block path is absent, holding none of these terms; a censored one is absent too, its reading being a bound:
 
 | Leg | Readers | Billed | of which pool list | Worst rep held | Unnamed | Criterion |
 |---|---|---|---|---|---|---|
@@ -5039,7 +5039,7 @@ Each entry is wall clock, the rate it implies per byte of `control`'s plaintext,
 - zstd: `control_zst`, 801.1 MiB compressed, 3.83 : 1
 - lz4: `control_lz4`, 1.33 GiB compressed, 2.26 : 1
 
-**Paired by rep.** Every leg runs in each rep, the order reversed in the second half. A cell is a file at a device at a count past one. Each pair says whether the thread ahead beats the reader's thread — faster in at least 6 of 7 pairs, by a median paired difference over 3% of its own median, `gzip-first-pass`'s rule — is beaten, or is level, in how many pairs it was faster, and the median paired difference in seconds and as a share of the faster leg's median, negative where the thread ahead is faster (`lead_outcome`):
+**Paired by rep.** Every leg runs in each rep, the order reversed in the second half. A cell is a file at a device at a count past one. Each pair says whether the thread ahead beats the reader's thread — faster in at least 6 of 7 pairs, by a median paired difference over 3% of its own median, `gzip-first-pass`'s rule — is beaten, or is level, in how many pairs it was faster, and the median paired difference in seconds and as a share of the faster leg's median, negative where the thread ahead is faster (a rule removed with the leg, D295):
 
 | File, device | ahead against reader's, `1` | ahead against reader's, `2` | ahead against reader's, `4` | Outcome, `2` | Outcome, `4` |
 |---|---|---|---|---|---|
@@ -6533,7 +6533,7 @@ and a regression check rather than a throughput figure. The harness owns the
 00:54:18Z → 01:57:03Z) is the regression check for the whole scan-performance
 campaign: eleven landed changes reworked how bytes reach the parser — the read buffer pool and the
 read-loop carry (`source/pool.rs`, `scan/chunked.rs`), the bulk UTF-8 pass and the
-shared field split (`copy.rs`), the splice gate (`forward.rs`), the `INSERT`
+shared field split (`copy.rs`), the splice gate, the `INSERT`
 statement scan (`insert/statement.rs`) — and koji is the only input at a scale
 where *what the parser concludes is unchanged* can be checked against something
 other than a fixture.

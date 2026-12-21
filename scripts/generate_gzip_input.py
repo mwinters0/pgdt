@@ -50,7 +50,7 @@ runtime, as it does for `measure.py`.
 `BGZF_BLOCK` of plaintext, each deflated alone at the same level with no
 history from the one before, its header carrying the `BC` subfield that states
 the member's length (`BGZF_HEADER`), and the fixed empty member that marks the
-end (`BGZF_EOF`). It is what `gzip-resident`'s parcel-path legs read: `pgdt`
+end (`BGZF_EOF`). It is what `gzip-resident`'s BGZF leg reads: `pgdt`
 walks a local BGZF file at open, so its first `parse` decodes whole pallets
 from the start where a single member's first pass cannot. Written here rather
 than by `bgzip`, which is neither installed nor pinned, through the same zlib

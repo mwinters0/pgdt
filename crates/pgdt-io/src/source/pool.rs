@@ -121,8 +121,9 @@ pub(crate) struct BufferPool {
     /// and a plain source's chunk pool (`LocalFileSource::hint_run`).
     depth: AtomicUsize,
     /// How many of [`BufferPool::slots`] are held by a holder outside the free
-    /// list — `0` for every pool but [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s, whose retained pallets
-    /// own slots of this pool's own unit ([`BufferPool::reserve`]).
+    /// list — `0` for every pool but [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s, whose retained parcels
+    /// own slots of this pool's own unit, and an archive entry's while no
+    /// reader reads it ([`BufferPool::reserve`]).
     reserved: AtomicUsize,
     /// The read length a caller announced through
     /// [`ByteRangeSource::hint_read_size`](crate::ByteRangeSource::hint_read_size), or `0` for none — the pool's slot
@@ -363,7 +364,8 @@ impl BufferPool {
     /// affords it, fewer where a slot is large, never zero.
     ///
     /// **This is what makes the pool block-capable.** At the default chunk it
-    /// is its depth, [`POOL_DEPTH`] or the readers it seats; at a decoded xz
+    /// is its depth, [`POOL_DEPTH`] or the readers it seats, where the budget
+    /// holds that many; at a decoded xz
     /// block over half the pool's budget, it is one.
     pub(super) fn slots(&self) -> usize {
         let depth = self.depth.load(Ordering::Relaxed).max(1);
@@ -428,8 +430,10 @@ impl BufferPool {
 
     /// State how many slots a holder outside the free list is accounting for.
     ///
-    /// The only one is [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s retained list, whose pallets hold
-    /// [`PooledBuffer`]s of this pool's own slot size.
+    /// One is [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s retained list, whose parcels hold
+    /// [`PooledBuffer`]s of this pool's own slot size; the other an archive
+    /// entry's, which reserves every slot while no reader reads it, emptying
+    /// its free list.
     ///
     /// `Relaxed` for the same reason [`BufferPool::hinted`] is: nothing is
     /// published through it, and a value that arrives a buffer late costs one

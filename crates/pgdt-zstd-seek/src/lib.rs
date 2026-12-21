@@ -33,8 +33,9 @@
 //! pass, its frames coalesced into pallets at the caller's spacing, which no
 //! window widens as it does a pass's.
 //!
-//! **Every byte handed out is checked.** libzstd compares a frame's content
-//! size and checksum where it reads the frame from its header; each block
+//! **Every byte a pallet decode hands out is checked**, and a forward pass's
+//! by whatever checks its writer left. A frame read from its header has its
+//! checksum compared by libzstd and its stated content size as it ends; each block
 //! decodes to the plaintext its walk read; the forward pass records each
 //! parcel's CRC-32 on its [`ParcelStart`] — a pallet's, or the part of one from
 //! one parcel start to the next, where a checkpoint was withdrawn — and a

@@ -34,8 +34,8 @@ pub(crate) struct Spilling {
 /// **Where a first pass keeps the windows it places**, handed to
 /// [`open`](crate::open): the file of whoever will save the index, asked for
 /// at each window ([`WindowStore::kept_by`]), and where there is none, or it
-/// answers that there is none now, a file the pass makes in a directory with
-/// no name — and the budget it places them within
+/// answers that there is none now, a file with no name the pass makes in a
+/// directory — and the budget it places them within
 /// ([`WindowStore::budgeted`]). [`WindowStore::default`] is the OS temp
 /// directory and no keeper, at the default budget.
 #[derive(Clone)]

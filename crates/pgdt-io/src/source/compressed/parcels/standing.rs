@@ -13,7 +13,8 @@ use super::super::{Codec, PalletRead, Positioned};
 
 /// A source's decoders on the parcel path: those standing in their pallets
 /// between reads, least-recently-used first, and how many are in a reader's
-/// hand ([`InHand`]), **together at most one a reader still reading**.
+/// hand ([`InHand`]), **those standing trimmed to the readers still reading
+/// less those in hand**.
 ///
 /// **Found by where it stands, not by whose it was**: a read of parcel `n` of
 /// a pallet takes the decoder standing furthest into that pallet at or before

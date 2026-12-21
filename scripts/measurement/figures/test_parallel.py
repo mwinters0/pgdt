@@ -323,10 +323,10 @@ class SubstreamAnnotation(unittest.TestCase):
         # retains by the read chunk, and a parcel-decoding `CompressedFileSource` retains by
         # the partition — so the `.xz` leg is charged what one reader holds,
         # `34.03 MiB`, plus a 24 MiB parcel of the pool's retention list for each
-        # reader past four, and affords twenty-nine against the margin ceiling,
-        # past the top of the axis. The plain leg recommends nothing, so it is
-        # handed `DEFAULT_MEMORY_BUDGET` whatever `--memory` states (`D83`):
-        # 64 MiB, spent on readers of one 1 MiB chunk each first (`D8`) and on
+        # reader past the first, and affords twenty-nine against the margin ceiling,
+        # past the top of the axis. The plain leg recommends a 1 MiB chunk a
+        # reader (`D8`), its count fitted to the stated allowance's cap and
+        # margin (`D83`), spent on readers first and on
         # the span with what is left (`D84`), which clears the 1 MiB floor at
         # every count up to thirty-two. The table's own paragraph is emitted
         # from this dict so it cannot disagree with it.
@@ -997,10 +997,10 @@ class ParseReaders(unittest.TestCase):
         return unittest.mock.patch.object(shapes, "PARSE_READER_CAP", self.CAP)
 
     def test_no_plain_leg_is_capped_at_the_default_budget_over_a_plain_readers_bill(self):
-        # `fit` hands a source recommending nothing `DEFAULT_MEMORY_BUDGET`
-        # (`D83`), and `LocalFileSource::partitions` bills a reader the one
-        # chunk it holds (`D8`): 1 MiB at the shipped chunk, sixty-four
-        # readers of 64 MiB, past the top of the axis. `.xz` is solved against
+        # `LocalFileSource` recommends a reader the one chunk it holds (`D8`),
+        # fitted to the stated allowance (`D83`): 1 MiB at the shipped chunk,
+        # so even `DEFAULT_MEMORY_BUDGET` would seat sixty-four, past the top
+        # of the axis. `.xz` is solved against
         # the stated budget and affords past the axis too.
         reader = throughput.CHUNK_DEFAULT
         self.assertGreater(memory_model.LIBRARY_DEFAULT_BUDGET // reader, shapes.PARALLEL_JOBS[-1])

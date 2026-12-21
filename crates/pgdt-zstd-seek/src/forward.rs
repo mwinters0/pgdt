@@ -17,7 +17,7 @@
 //! Frames shorter than the checkpoint spacing coalesce into one pallet.
 //!
 //! A resume is refused only where the state at its boundary holds a repeat
-//! offset past the frame's window, which a frame matching past it leaves
+//! offset past the window it declares (the frame's, or 1 KiB at least), which a frame matching past it leaves
 //! (`KD232`), or holds a table as RLE and the first block after it to carry sequences repeats that table and
 //! outgrows its frame's largest block once restated (`Error::Restated`). So a
 //! boundary whose state holds one is accepted only where the block after it
@@ -33,8 +33,8 @@
 //! The plaintext, into the caller's buffer, and each checkpoint as it is
 //! placed, with its window — the state it carries — readable from
 //! [`Forward::window`] until the next step. A step that places a checkpoint
-//! returns at it. libzstd compares every check the writer left in a frame
-//! read from its header, and each parcel's CRC-32 is recorded as it closes, at
+//! returns at it. A frame read from its header has its checksum compared by
+//! libzstd and its stated content size as it ends, and each parcel's CRC-32 is recorded as it closes, at
 //! the next place, kept or withdrawn.
 
 use crate::carried;

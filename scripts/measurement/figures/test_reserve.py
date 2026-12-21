@@ -1100,7 +1100,7 @@ class ChargeModelSection(unittest.TestCase):
     #: its r384 build — the 24 MiB rows are that build's headroom column
     #: inverted against its container limit, the 128 MiB rows the same readings
     #: `SEED_CELLS` carries. **`544m` and `1088m` are constructed**, no sitting
-    #: having measured them: each is a one- or two-reader arrangement whose worst
+    #: having measured them: each is an arrangement whose worst
     #: rep satisfies the criterion, chosen so the model table carries a
     #: one-reader cell at each block size, which no cell of the four-limit grid
     #: reached.
@@ -1210,7 +1210,7 @@ class ChargeModelSection(unittest.TestCase):
     def test_the_pool_term_is_billed_at_every_cell_of_each_block_size(self):
         # The column exists to keep the pool out of the remainder, and a table
         # in which any cell reads `—` there is a cell whose bill has lost its
-        # larger half. The term never clamps off, so every row of every block
+        # pool term. The term never clamps off, so every row of every block
         # size carries it.
         rows = self._model_rows(self._seeded_body())
         for _name, label, parcel in shapes.RESERVE_FLAGLESS_INPUTS:

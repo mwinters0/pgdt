@@ -176,7 +176,7 @@ class Config:
     # sweep would be timed under the wrong allocator (`image_target_dir`).
     alloc_build_root: Path | None = field(default_factory=lambda: from_env(ALLOC_BUILDS))
 
-    # The size of the seven large inputs. 3.00 GiB is the recorded apparatus;
+    # The size of the inputs that scale. 3.00 GiB is the recorded apparatus;
     # anything else marks the run unpublishable.
     size_gib: float = float(_env("PGDT_MEASURE_SIZE_GIB", "3.0"))
     # Pin every CPU to SWEEP_GOVERNOR for the sweep. Off by default -- see
@@ -232,8 +232,8 @@ class Config:
     def unpublishable_reason(self) -> str | None:
         """Why this run's tables must not be pasted into the doc, or `None`.
 
-        Two of the three are the apparatus departing from the recorded one.
-        The third is not an apparatus change at all: `--alone` takes exactly
+        Most are the apparatus departing from the recorded one. One is not an
+        apparatus change at all: `--alone` takes exactly
         the figures named, so a figure that shares a reading publishes one it
         measured for itself rather than the run its table is set beside — which
         is precisely what the publication refusal declines to let a sitting

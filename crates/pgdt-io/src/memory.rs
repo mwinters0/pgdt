@@ -45,9 +45,9 @@ pub const DEFAULT_MEMORY_BUDGET: u64 = 64 << 20;
 /// `M_ARENA_MAX` and this crate does not set a cap
 /// (`docs/design/decisions.md`, "D13").
 ///
-/// **Below it the budget goes to zero rather than to a floor**, which the
-/// floors already in the mechanism turn into one reader's worth on the
-/// streaming path.
+/// **Below it the budget goes to one reader's decode rather than to a
+/// floor**, zero for a source decoding nothing, which the floors already in
+/// the mechanism turn into one reader's worth on the streaming path.
 ///
 /// deficiency: KD34 — this value was fitted before statistics existed, and
 /// what a run holds above its charge and its statistics account has since been

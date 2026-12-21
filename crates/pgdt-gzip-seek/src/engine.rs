@@ -51,7 +51,7 @@ pub(crate) enum Event {
     /// A member's trailer was read and matched: its `ISIZE` always, its CRC-32
     /// or a zlib stream's Adler-32 where the decode knows that check of the
     /// member's plaintext before it began
-    /// — or, by an [`Engine::unchecked`] engine, only read.
+    /// — or, by an [`Engine::unchecked`] engine, a gzip member's only read.
     MemberEnd,
 }
 
@@ -273,9 +273,10 @@ impl Engine {
         self.mark = mark;
     }
 
-    /// The same engine comparing no trailer: each is read and kept at
+    /// The same engine comparing no gzip trailer: each is read and kept at
     /// [`Engine::last_trailer`], for a caller that knows the member's plaintext
-    /// before this decode began to compare.
+    /// before this decode began to compare. A zlib stream's Adler-32 is still
+    /// compared where the decode knows that check, and kept nowhere.
     pub(crate) fn unchecked(mut self) -> Engine {
         self.checks_trailers = false;
         self

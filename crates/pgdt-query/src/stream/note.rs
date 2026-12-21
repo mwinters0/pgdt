@@ -54,8 +54,9 @@ pub enum PlanLever {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanNoteKind {
     /// `--jobs` asked for more concurrent sub-streams than the stated memory
-    /// budget affords, counting both terms of the charge [`worker_count`](pgdt_io::internal::worker_count)
-    /// solves against: `footprint`, the widest touched block's decode cost
+    /// budget affords, by the charge [`worker_count`](pgdt_io::internal::worker_count)
+    /// solves against, its shared pool term among them, of which this names
+    /// two: `footprint`, the widest touched block's per-reader cost
     /// (`pgdt_io::Partitioning::partition_bytes`), and `max_source_span`
     /// (`crate::options::QueryOptions::max_source_span`) — `None` where the
     /// caller left the span unbounded or the source retains by the partition

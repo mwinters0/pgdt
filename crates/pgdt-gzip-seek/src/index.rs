@@ -29,7 +29,7 @@
 //!
 //! **An index is a shareable handle**: [`Index`] is a reference-counted value,
 //! so a clone is a count and never a copy, and a [`PalletTask`] carries what one
-//! decode needs by value, holding no index at all.
+//! decode needs, holding no index but sharing its parcel starts by count.
 
 use std::num::NonZeroU64;
 use std::ops::Range;
@@ -122,7 +122,8 @@ pub enum Size {
     Exact(u64),
     /// At least this long; the rest is not yet decoded.
     Open {
-        /// The plaintext decoded so far.
+        /// The plaintext decoded so far, or, from [`Index::size`], the last
+        /// checkpoint's offset.
         at_least: u64,
     },
 }

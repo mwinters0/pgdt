@@ -701,7 +701,8 @@ impl Replaying {
         // into a position in it. **Taken on the first row that will decode
         // something**, so a query that decodes nothing pays nothing
         // (`docs/design/decisions.md`, "D27"), and a job taken up past a
-        // batch validates none of what the job before it did.
+        // batch validates from its own first such row, again over what the job
+        // before it validated past that row.
         let mut validated: Option<(u64, u64, &str)> = None;
 
         loop {

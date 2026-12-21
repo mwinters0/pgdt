@@ -37,11 +37,11 @@ use super::{
 ///
 /// **The product is capped at [`POOL_MAX_BYTES`].** Nothing allocates a
 /// piece-length buffer, so what the cap bounds is the **cut** alone. The
-/// multiple therefore shrinks as the announced chunk grows, reaching **one**
+/// multiple therefore shrinks as the chunk asked about grows, reaching **one**
 /// at [`POOL_MAX_BYTES`] and above.
 ///
 /// **The shipped default sits exactly on the cap** — this multiple of
-/// [`crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES`] is [`POOL_MAX_BYTES`] — and the two constants
+/// [`crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES`] is [`POOL_MAX_BYTES`] — and the three constants
 /// are justified independently, so
 /// [`a_shipped_plain_piece_is_eight_whole_chunks`] is what stops a later
 /// change to either from silently capping the default configuration.

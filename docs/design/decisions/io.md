@@ -12,15 +12,15 @@ these entries rest on are `measurements.md`'s `scan-throughput-*`, `reserve` and
 who resolved no arrangement, so silence means concurrency.
 
 ### D2 A local plain file recommends a ceiling at its CPU quota; a local compressed one that quota as a count
-A local plain file recommends a ceiling at `available_parallelism`, which a mapping pass probes from one (D201) and a
-query's replay, planned before it reads, takes at one (`ArrangementRequest::planned`): a run's pieces gain on solid
-state and lose on the HDD, where one reader is device-bound: no count suits all (D10), and a replay's sub-streams are
-held flat by `KD57` (D25). A local compressed one recommends it as a count capped at its pallets, a gzip first pass at its
-chunks (`RT7`) and its affinity's physical cores (`RT27`); a fetched one, one: more connects to a third party unasked.
-Rejected: a plain count of one, a run read serially unasked (`KD9`); a plain count of the quota, a replay's too; a
-compressed ceiling, `.xz` dipping at two; a fetched first pass's cores, its tasks fetching no more; a first pass's
-logical count or one less, neither beating the physical. Reopens: `KD57` closing (D7); a compressed curve a probe
-settles. Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
+A local plain file recommends a ceiling at `available_parallelism`, an archive of compressed entries one (D306), which a
+mapping pass probes from one (D201) and a query's replay takes at one (`ArrangementRequest::planned`): a run's pieces
+gain on solid state and lose on the HDD: no count suits all (D10), and a replay's sub-streams are held flat by `KD57`
+(D25). A local compressed one recommends it as a count capped at its pallets, a gzip first pass at its chunks (`RT7`)
+and its affinity's physical cores (`RT27`); a fetched one, one: more connects to a third party unasked. Rejected: a
+plain count of one, a run read serially unasked (`KD9`); a plain count of the quota, a replay's too; a compressed
+ceiling, `.xz` dipping at two; a fetched first pass's cores, its tasks fetching no more; a first pass's logical count or
+one less, neither beating the physical. Reopens: `KD57` closing (D7); a compressed curve a probe settles. Evidence:
+`scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
 Under `Jobs::Ceiling` the split's climb sets each window's width (`Climb`): a step wider kept past `PROBE_MARGIN` over
@@ -230,14 +230,14 @@ Rejected: generics per command; `enum AnySource`; `size()` beside a flag each si
 an `Unscanned` tail to the bound, which each save re-reads, or open-ended, a case for every span consumer.
 
 ### D280 A source's synchronous read is optional, one body with its async read; a fetched source declines
-`blocking_read` hands a reader's own blocking thread a read it makes there, exact or to an open end: a chunk is read and
-scanned on one thread. A source giving one answers its async reads by running that body on a blocking thread, so the two
-cannot drift: the plain file; the local compressed file, decoding on the caller's thread (D14); a local first pass, its
-frontier's job on the caller's thread under the pass's lock until it hands over, then the indexed source's (D126); an
-archive's entry. A tar's member has two (D314). Rejected: one on every source, a fetched one holding its reader's thread
-on the network and racing the run's cancellation for no placement gain; a second body beside the async one, free to
-disagree; a first pass declining, a crossing on that source's one reader. Reopens: a reading pricing a fetched reader's
-crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
+`blocking_read` hands a reader's own blocking thread a read it makes there: a chunk is read and scanned on one thread. A
+source giving one answers its async reads by running that body on a blocking thread, or inline over a directory's
+decoded `toc.dat`, so the two cannot drift: the plain file; the local compressed file, decoding on the caller's thread
+(D14); a local first pass, its frontier's job on the caller's thread under the pass's lock until it hands over, then the
+indexed source's (D126); an archive's entry. A tar's member has two (D314). Rejected: one on every source, a fetched one
+holding its reader's thread on the network and racing the run's cancellation; a second body beside the async one, free
+to disagree; a first pass declining, a crossing on that source's one reader. Reopens: a reading pricing a fetched
+reader's crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
 `a_blocking_read_answers_what_the_async_read_answers_on_either_arm`,
 `a_local_pass_reads_on_the_calling_thread_until_it_hands_over`.
 
@@ -262,12 +262,13 @@ announcing its terms before it asks, which resizes that run's pools and moves th
 
 ### D8 The cut is one pallet wide, sized apart from the charge
 `BOUNDARIED_PARTITION_PALLETS = 1`, and every source's cut (`window_end`) is sized apart from its charge
-(`partition_bytes`), so a change to one cannot move the other: a plain file's piece is `PLAIN_PARTITION_CHUNKS` chunks,
-capping a tail read's re-read, and its reader is billed the one chunk it holds (`Partitioning::anywhere`). A wider cut
-saves no decode of a tail read's parcel, a miss on one in flight costing none (`ParcelCache::claim`), and costs
-granularity. Rejected: a wider cut; deriving the width from the charge; a plain piece billed whole, which stopped its
-readers at the default budget over a bill nothing held. Reopens: the wait at a window's end (`KD252`), which a wider cut
-spreads over more parcels and this refusal did not weigh. Evidence: `partition/tests.rs`, `parallel-scan-throughput`.
+(`partition_bytes`), so a change to one cannot move the other: a plain file's piece is `PLAIN_PARTITION_CHUNKS` chunks
+within `POOL_MAX_BYTES`, capping a tail read's re-read, and its reader is billed the one chunk it holds
+(`Partitioning::anywhere`). A wider cut saves no decode of a tail read's parcel, a miss on one in flight costing none
+(`ParcelCache::claim`), and costs granularity. Rejected: a wider cut; deriving the width from the charge; a plain piece
+billed whole, which stopped its readers at the default budget over a bill nothing held. Reopens: the wait at a window's
+end (`KD252`), which a wider cut spreads over more parcels and this refusal did not weigh. Evidence:
+`partition/tests.rs`, `parallel-scan-throughput`.
 
 ### D325 A piece's first read ends where the parcel it begins in does, so none is put together past a chunk
 A parcel-path source's advice carries where its parcels start beside where its pallets do (`PartitionRead::Whole`), and
@@ -281,12 +282,12 @@ from its start, what it puts together the chunk it is billed. Code: `PartitionRe
 `first_reads_stay_in_their_parcels`, `zstd-resident`.
 
 ### D10 mmap, `fadvise` and double-buffered readahead are refused
-Positioned reads on `spawn_blocking`, one chunk at a time, into pooled buffers. Refused: mmap, `fadvise` and
-double-buffered readahead, since a cold `COPY` scan already sits at the device's delivery on every device measured; mmap
-also bypasses the trait, faults uninterruptibly and errors as `SIGBUS`. `SCAN_CHUNK_DEFAULT_SIZE_BYTES` is shipped, not
-probed: rotational detection is masked in containers and undefined over LVM/NFS. Reopens: parse CPU exceeding read time,
-which an `INSERT` run on the NVMe meets (`KD9`) and a default `parse` there may (P23). Evidence: `scan-throughput-*`,
-`chunk-size`, `allocator`.
+Positioned reads on `spawn_blocking` or a reader's own thread (D280), one chunk at a time, into pooled buffers. Refused:
+mmap, `fadvise` and double-buffered readahead, since a cold `COPY` scan already sits at the device's delivery on every
+device measured; mmap also bypasses the trait, faults uninterruptibly and errors as `SIGBUS`.
+`SCAN_CHUNK_DEFAULT_SIZE_BYTES` is shipped, not probed: rotational detection is masked in containers and undefined over
+LVM/NFS. Reopens: parse CPU exceeding read time, which an `INSERT` run on the NVMe meets (`KD9`) and a default `parse`
+there may (P23). Evidence: `scan-throughput-*`, `chunk-size`, `allocator`.
 
 ### D11 Limit discovery takes a root; the seam is crate-private
 `discover_memory_limit_in` reads the cgroup limit (RT3, RT5) under a filesystem root, because the arms worth pinning are

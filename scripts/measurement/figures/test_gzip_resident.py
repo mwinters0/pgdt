@@ -157,7 +157,7 @@ class GzipResident(unittest.TestCase):
         jobs = shapes.GZIP_RSS_JOBS
         self.assertEqual(list(jobs), sorted(set(jobs)))
         self.assertTrue(set(jobs) <= set(shapes.PARALLEL_JOBS))
-        # The serial path, a count below the pool's depth and one above it:
+        # The serial path, a count at the pool's depth and one above it:
         # the parcel leg's pool is constant on one side and grows on the other.
         self.assertEqual(jobs[0], shapes.PARALLEL_BASELINE)
         self.assertLessEqual(jobs[1], memory_model.LIBRARY_POOL_DEPTH)

@@ -28,8 +28,9 @@ pub enum Error {
         /// The widest the pass admits.
         ceiling: u64,
     },
-    /// A repeat offset a resume was given is zero or reaches past the frame's
-    /// window, which no conforming frame's decode leaves.
+    /// A repeat offset a resume was given is zero or reaches past the window
+    /// the resume declares, the frame's or 1 KiB at least, which no conforming
+    /// frame's decode leaves.
     RepeatOffset {
         /// The offending offset.
         offset: u32,

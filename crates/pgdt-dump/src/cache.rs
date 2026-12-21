@@ -7,7 +7,7 @@
 //! build's, or damaged is almost always a user's accident — the wrong path, or
 //! a file that changed — so an open ([`CacheMode::open`]) answers
 //! [`Error::CacheUnusable`](pgdt_core::Error::CacheUnusable) before the dump
-//! is read past its magic, naming which of those it is ([`Unusable`]). [`CacheMode::with_overwrite_unusable`] opts into
+//! is read past its magic, or a directory's table of contents, naming which of those it is ([`Unusable`]). [`CacheMode::with_overwrite_unusable`] opts into
 //! starting cold and replacing it instead, for a source whose file is replaced
 //! under a stable name; a file pgdt did not write, at either of a cache's two
 //! paths, is refused whatever is asked. Only a missing cache starts cold unasked. Writing is not
@@ -15,10 +15,11 @@
 //! silently degrading every future run of the same command back to a full
 //! scan.
 //!
-//! **A cache is two files until a parse finishes, and one after**: the file at
-//! its path, which holds each checkpoint's window, written once, and beside it
-//! the journal, which each save appends what it learned of the map to, until a
-//! run's last save writes the map inside ([`CacheWriter::finish`];
+//! **A cache is two files until a run finishes its map, and one after, until
+//! a later run saves over it**: the file at its path, which holds each
+//! checkpoint's window, written once, and beside it the journal, which each
+//! save appends what it learned of the map to, until a run's last save writes
+//! the map inside ([`CacheWriter::finish`];
 //! `docs/design/decisions.md`, "D114", "D318").
 //!
 //! **One run writes a cache at a time**, by the kernel's lock on its file

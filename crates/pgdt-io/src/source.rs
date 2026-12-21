@@ -134,7 +134,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// The plain file and the local compressed file are such, the compressed
     /// file decoding on the caller's thread, and an archive's entry where
     /// its file gives one. A tar's member has a body for each, both reading
-    /// through its file's, and so has an entry over a file that declines.
+    /// through its file's; an entry over a file that declines declines.
     ///
     /// **The default declines**, right for a source whose bytes arrive on the
     /// runtime, a fetched one: its reader keeps reading there and handing the

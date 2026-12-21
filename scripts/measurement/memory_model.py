@@ -251,7 +251,7 @@ def parcel_path_afforded(parcel: int, budget: int) -> bool:
     the per-reader term alone. So `reader_bytes <= budget` is not this
     comparison (`source/compressed/parcels.rs`, `ParcelCache::affordable`).
 
-    **One function because the renderer asks the question at four places** — the
+    **One function because the renderer asks the question at several places** — the
     flagless cell's own label, the fit's window, the model check's exclusion and
     the path step's two budgets — and four copies of it can disagree, which is
     a table whose cells silently change mechanism while reading as one series.
@@ -299,13 +299,13 @@ def afforded_readers(parcel: int, budget: int) -> int:
 
 def charge_model(parcel: int, jobs: int, held: float) -> tuple[int, int, float]:
     """One leg's resident set, split into the two terms the model names and the
-    one it does not: `(billed, floor, unnamed)`, all in bytes.
+    one it does not: `(billed, pool, unnamed)`, all in bytes.
 
     - **billed** is what the budget rule charged — `charge_bytes(parcel, jobs)`,
       which under discovery is also the budget the run reports for itself.
     - **pool** is `pool_bytes`, the part of that bill the parcel pool's
       retention list accounts for — inside `billed`, reported beside it because
-      it is the one term unbounded in the parcel size.
+      it is the one term no reader holds.
     - **unnamed** is `held - billed`, which is glibc's arena retention as far
       as any reading here goes (`measurements.md`, "What a scan holds above the
       budget it was given").

@@ -23,9 +23,10 @@ from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -
 
 
 class GateLegs(unittest.TestCase):
-    """The gate's `system` legs: every reading taken against a memory limit is
-    read on the platform allocator's build too, in the same sitting, so a
-    failure can be told the allocator's from the code's."""
+    """The gate's `system` legs: every reading of a figure whose resident is the
+    gate is read on the platform allocator's build too, in the same sitting,
+    and any other leg once it is killed, so a failure can be told the
+    allocator's from the code's."""
 
     def test_the_gate_build_is_an_allocator_leg_and_not_the_shipped_one(self):
         self.assertIn(gating.GATE_LEG, leg_binaries.ALLOCATOR_LEGS)

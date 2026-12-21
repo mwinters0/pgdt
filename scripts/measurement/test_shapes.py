@@ -164,10 +164,10 @@ class WorkerCount(unittest.TestCase):
     def test_a_shape_that_inherits_one_is_reported(self):
         # The check must fail loudly, since the shape it would pass still runs
         # and still produces a table. Every shape but the declared exemptions:
-        # `_NO_WORKERS`, which runs no `pgdt`, and the flagless family, whose
+        # `_NO_WORKERS`, which runs no `pgdt`, `_UNSTATED_JOBS`, and the flagless family, whose
         # reading is the count a flagless run resolves —
         # `flagless_flag_problems` is what holds *that* family to stating
-        # nothing, so neither exemption leaves a shape unchecked.
+        # nothing, so no exemption leaves a shape unchecked.
         with unittest.mock.patch.object(
             shapes, "_script", lambda c: "time /pgdt parse --source /dump.sql"
         ):

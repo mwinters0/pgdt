@@ -188,8 +188,8 @@ def run_gzseek_spacing(session: Session) -> str:
     **Warm alone and five reps**, as `gzseek-backend`: inflate is the CPU's in
     every regime (`inflate-throughput`). Each run's `delivered=` is held to
     `control`'s size, each leg's `engine=` to the shipped engine, the three
-    stages at one spacing to one index, the pallet count to fall as the spacing
-    grows, and a `starts` run to have begun every pallet."""
+    stages at one spacing to one index, the pallet count never to rise as the
+    spacing grows, and a `starts` run to have begun every pallet."""
     figure = "gzseek-spacing"
     specs = _gzspacing_specs()
     session.sweep(figure, specs, session.cfg.reps(5))

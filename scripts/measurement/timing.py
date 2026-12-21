@@ -554,8 +554,8 @@ class Session:
         run once now on `GATE_BINARY`, and what it did, as a sentence for the
         error the kill raises.
 
-        **Once, and only on a kill.** Everywhere outside the two figures whose
-        resident is the gate, the gate's reading is whether the leg was killed,
+        **Once, and only on a kill.** Everywhere outside the four figures that
+        sweep a gate twin, the gate's reading is whether the leg was killed,
         and a leg that was not needs no second reading to say so; reading every
         figure twice — or `parallel-scan-throughput` alone, which shares
         `PARALLEL_MEMORY` but reads no resident set — would lengthen the sweep

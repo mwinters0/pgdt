@@ -1009,7 +1009,8 @@ def _window_note() -> str:
     spans = ", ".join(map(str, PROBE_SPANS))
     return (
         "\n**What the probe measured of each window**, on every plain `parse` leg: each runs "
-        f"under `{parsing.PROBE_ENV}`, so every window its interior split dispatched says "
+        f"under `{parsing.PROBE_ENV}`, so every window its interior split dispatched that "
+        "carries its block forward says "
         "one `scan window` line — its width, its bytes and how long it took from its cut to "
         'its last piece folded (`docs/design/decisions.md`, "D200") — and the harness '
         "keeps every rep's. At a stated `--jobs` the probe measures and never steers, so "

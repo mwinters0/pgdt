@@ -726,8 +726,8 @@ impl SourceIdentity {
     /// How a run that started from this identity and now sees `live` says what
     /// moved —
     /// [`Error::SourceChangedWhileRead`](pgdt_core::Error::SourceChangedWhileRead)'s
-    /// evidence clause. Never called where the two are equal, so it is never
-    /// empty.
+    /// evidence clause. Never called where the two are equal, and empty only
+    /// where they differ in a directory's stated file name alone.
     pub(super) fn differences(&self, live: &Self) -> String {
         if let Some(changed) = self.directory_change(live) {
             return changed;

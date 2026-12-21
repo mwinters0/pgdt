@@ -53,8 +53,8 @@ impl<'a> PlacedWindow<'a> {
     /// `window`, where its stored form takes at most `room` bytes, or `None`
     /// where it takes more.
     ///
-    /// **A window is compressed once where its length is at most [`HELD`]
-    /// bytes, or no length it could have is past the room**, and twice where
+    /// **A window is compressed once where its stored form is at most
+    /// [`HELD`] bytes, or no length it could have is past the room**, and twice where
     /// neither holds, the first only to count it: its stored form is never held
     /// whole, nothing billing it and the pass's decodes being live.
     pub(crate) fn within(window: &'a [u8], room: u64) -> Result<Option<PlacedWindow<'a>>> {

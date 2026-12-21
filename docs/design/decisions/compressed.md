@@ -18,14 +18,14 @@ architecture conforms to rather than one it owns, and outside what the seams too
 sibling checkout, failing `cargo check` without it. Code: `crates/pgdt-xz-seek/`; its own decisions are "The `.xz`
 addressing layer".
 
-### D15 A read decodes whole blocks and retains them; reading one in pieces is the fallback
-A read decodes whole pallets and retains them, LRU, where the caller's budget affords one reader and the retention list
-beside it, from file-wide inputs (`ParcelCache::affordable`). Rejected: a fixed refusal line; keying on block count.
-Below that line a read goes through one live forward pallet, the local arm's behind a mutex and the fetched arm's taken
-by its read, kept across reads so a forward scan continues, advising one partition (`KD35`) charged its chunk and its
-decode, the fetched arm's window in it, not booked unpooled. Both arms are written once over a `dyn Codec` and their own
-`Positioned` read, never one body branching on the provider. Rejected: a source per codec and transport; generic arms or
-an enum, holders being `dyn` (D6) and the codec chosen at open. Evidence: `reserve`.
+### D15 A read decodes parcels and retains them; reading one in pieces is the fallback
+A read decodes parcels and retains them, LRU (D322, D323), where the caller's budget affords one reader and the
+retention list beside it, from file-wide inputs (`ParcelCache::affordable`). Rejected: a fixed refusal line; keying on
+block count. Below that line a read goes through one live forward pallet, the local arm's behind a mutex and the fetched
+arm's taken by its read, kept across reads so a forward scan continues, advising one partition (`KD35`) charged its
+chunk and its decode, the fetched arm's window in it, not booked unpooled. Both arms are written once over a `dyn Codec`
+and their own `Positioned` read, never one body branching on the provider. Rejected: a source per codec and transport;
+generic arms or an enum, holders being `dyn` (D6) and the codec chosen at open. Evidence: `reserve`.
 
 ### D18 The seek table is persisted and identity is three-state
 A many-stream `.xz` file costs a footer read per stream, so a save persists the compression index and an open hands it
@@ -131,12 +131,12 @@ Evidence: `a_parcel_changed_since_its_pass_fails_its_own_crc`,
 ### D322 A local reader decodes a pallet a parcel at a time, a decoder standing between its parcels
 A local reader's slot is the file's largest parcel. A pallet of one is decoded whole; a parcel of one of several by the
 decoder standing furthest into its pallet before it, or one begun at the pallet's start, the parcels between checked and
-dropped (D321), the decoder then standing at the next, found by where it stands. Those standing and every decode in
-hand, a pallet of one's too, are one a reader still reading at most, the readers those of every run registered (D324). A
-decode's input is charged capped by the file. Why: what a reader holds stays put as a share leaves checkpoints out, its
-decoder already charged. Rejected: a decoder held by each reader's `BlockingRead`, which an async read lacks and a
-neighbour cannot reach; landing the parcels passed, evicting what readers hold; input capped by the widest pallet, which
-a share widens. Reopens: reads behind a wide pallet's retained parcels. Code: `Standing`, `Parcels`. Evidence:
+dropped (D321), the decoder then standing at the next, found by where it stands. Those standing are trimmed to the
+readers still reading less every decode in hand, a pallet of one's too, the readers those of every run registered
+(D324). A decode's input is charged capped by the file. Why: what a reader holds stays put as a share leaves checkpoints
+out, its decoder already charged. Rejected: a decoder held by each reader's `BlockingRead`, which an async read lacks
+and a neighbour cannot reach; landing the parcels passed, evicting what readers hold; input capped by the widest pallet,
+which a share widens. Reopens: reads behind a wide pallet's retained parcels. Code: `Standing`, `Parcels`. Evidence:
 `a_files_charge_is_the_same_at_any_share`, `standing/tests.rs`.
 
 ### D323 A fetched reader fetches a parcel's compressed extent, a decoder standing between its parcels
@@ -255,11 +255,11 @@ whole, cuts its index by a chunk its thread count moves, runs a pool of its own 
 `rusty-rapidgzip`, a whole-file decoder with no index; a module of `pgdt-io`; a repo of its own from the start. Code:
 `crates/pgdt-gzip-seek/`. Evidence: `inflate-throughput`, `gzseek-backend`.
 
-### D128 A gzip index is one checkpoint list, the first full pass's by-product, each pallet checked by its own CRC-32
+### D128 A gzip index is one checkpoint list, the first full pass's by-product, each parcel checked by its own CRC-32
 A checkpoint is a plaintext offset, a bit and a window, empty at a member start, so a single member, concatenated
 members and BGZF are one layout, a pallet a checkpoint; only BGZF's is found otherwise, by its walk (D18). A single member
 states nothing of its interior, so the decode places them by a rule of the file, and its budget (D319), alone, and a
-resumed pass or any `--jobs` builds one index. A member's CRC-32 covers it all, so the pass records each block's
+resumed pass or any `--jobs` builds one index. A member's CRC-32 covers it all, so the pass records each parcel's
 (D320) and a pallet decode compares each, but where whole BGZF members' trailers do. Rejected: a variant per shape,
 members wider than the spacing fitting none; an indexing pass, two cold decodes; checkpoints where reads land; trusting
 pallets after a checked pass, a flipped bit then wrong rows; a `.gzi` sidecar, a file no identity check covers. Code:
@@ -395,7 +395,7 @@ codec's pass implements, and the openers dispatch on the recognised format, neve
 for zstd and lz4, an extraction nobody would want; gzip's checkpoint list drawn into a crate every codec builds on,
 generic over the one part each owns; a module of `pgdt-io` (D127); the shell left in `deflate/`, a new codec's pass
 reaching into gzip's. Reopens: two codecs whose checkpoint state is one. Code: `crates/pgdt-zstd-seek/`,
-`crates/pgdt-lz4-seek/`, `pgdt_io`'s `first_pass.rs` (`CodecPass`). Evidence: `scripts/layering.py`.
+`crates/pgdt-lz4-seek/`, `pgdt_io`'s `CodecPass`. Evidence: `scripts/layering.py`.
 
 ### D305 A zlib stream is read as a gzip file of one member, each pallet's Adler-32 beside its CRC-32
 An archive's gzip entry is a zlib stream (I112): the same deflate data in other framing. So the decode, its walk of a
@@ -409,15 +409,15 @@ CRC-32, the weaker check of a pallet. Reopens: P50, whose entries inflate ahead.
 `a_stream_is_indexed_as_a_member_of_the_same_data_is`.
 
 ### D297 A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks
-A first pass verifies each check its writer left, a zstd frame's content checksum, lz4's content and block checksums
-and a seek table's per-frame ones, but a whole frame's where it resumes inside, and records each pallet's CRC-32 besides,
+A first pass verifies each check its writer left, a zstd frame's content checksum, lz4's content and block checksums and
+a seek table's per-frame ones, but a whole frame's where it resumes inside, and records each parcel's CRC-32 besides,
 but whole BGZF members' (D128), which every later decode compares. A frame with none, as every `pg_dump` one, has its
 first pass trusted, as a plain dump's is, and no codec's checks are a line of `pgdt info`; the manual says what each
 codec checks. Why: no persisted fact says whether a one-pallet file's frame carried a check, a frame-start checkpoint
 holding no descriptor, and a line flagging zstd or lz4 alone would leave xz's `--check=none`, which verifies nothing,
 unremarked. Rejected: `info` calling it unchecked, a strict parse's word; a line naming each codec's, nothing a user
-acts on that the manual does not tell them. Reopens: a user needing a file's checks before reading it. Code:
-`pgdt_zstd_seek::Forward`, `pgdt_lz4_seek::Forward`. Evidence: each leaf's `tests/refusals.rs`.
+acts on that the manual does not say. Reopens: a user needing a file's checks. Code: `pgdt_zstd_seek::Forward`,
+`pgdt_lz4_seek::Forward`. Evidence: the leaves' `tests/refusals.rs`, zstd's `seekable.rs`.
 
 ### D20 The library never replaces cache data automatically
 A cache not ours, damaged (its CRC-32), another build's or another file's (stored size, or a compression layer the

@@ -51,7 +51,7 @@
 //! pass does.
 //!
 //! **Every byte handed out is checked as a forward pass checks it**: each
-//! pallet's CRC-32 is recorded from the plaintext, and each member's trailer is
+//! parcel's CRC-32 is recorded from the plaintext, and each member's trailer is
 //! compared — by the frontier's own decode where it reaches it, and before a
 //! decode is taken where the decode holds it, a mismatch leaving those bytes to
 //! the frontier, whose refusal is the one a caller sees.
@@ -245,8 +245,8 @@ pub struct Parallel {
     /// The bit of the last place the frontier stood at.
     at: u64,
     history: History,
-    /// The CRC-32 of the plaintext since the last checkpoint, and since the
-    /// member's start.
+    /// The CRC-32 of the plaintext since the last place, kept or withdrawn,
+    /// and since the member's start.
     pallet: Crc,
     member: Crc,
     /// The member's header offset and first plaintext offset.

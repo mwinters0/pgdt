@@ -249,8 +249,8 @@ def heaptrack_recipe(cfg: config.Config) -> str:
     pair's limit, the figure's own container plus heaptrack's term
     (`heaptrack_memory`), and each recording writes that container's
     `memory.peak` beside it (`HEAPTRACK_PEAK_SUFFIX`), so one that came near
-    its limit says so in its own artifact. A `--version` states no limit,
-    taking `contained.py`'s."""
+    its limit says so in its own artifact. A `--version` states
+    `contained.py`'s default limit."""
     warm = cfg.warm_dir
     target = image.image_target_dir(cfg, f"heaptrack-{HEAPTRACK_LEG}")
     binary = HEAPTRACK_BUILD.binary(target)

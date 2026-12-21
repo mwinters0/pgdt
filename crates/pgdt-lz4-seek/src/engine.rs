@@ -183,7 +183,8 @@ impl Engine {
     }
 
     /// Whether the input may end here: between frames, or at a legacy
-    /// frame's block header, which nothing but the file's end closes.
+    /// frame's block header, which nothing but the file's end or the next
+    /// frame's magic closes.
     pub(crate) fn may_end(&self) -> bool {
         self.gathered.is_empty()
             && match &self.state {
