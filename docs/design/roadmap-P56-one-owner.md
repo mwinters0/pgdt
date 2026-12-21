@@ -49,11 +49,13 @@ dump, the rework of tested paths P50 would otherwise have opened with, reviewed 
   through the descriptor the pass opened, so a pass and its hand-over read one file as a plain file's descriptor does,
   and the watch keeps asking that one. A dump renamed over during a first pass is then read as the file opened, where
   it was refused as damaged: the one thing a person can meet.
-- **The bills are pinned before anything moves.** The first slice lands no production code: tests stating, for each
-  kind of read, what a run is billed and what its pools hold and how many there are, over a custom, a directory and a
-  tar archive of several entries under one query, a compressed file across its hand-over, and a plain file. Each
-  later slice leaves every bill as pinned and shows the pools falling. Why: the per-source totals are inferred, never
-  observed, and a rework that changes no bill has to show it.
+- **The bills are pinned before anything moves.** The first slice changes no production behaviour: tests stating, for
+  each kind of read, what a run is billed and what its pools hold and how many there are, over a custom, a directory
+  and a tar archive of several entries under one query, a compressed file across its hand-over, and a plain file, the
+  pools read by a `test-support` census each joins where it is made, which a shipped build compiles out. Each later
+  slice leaves every bill as pinned and shows the pools falling. Why: the per-source totals are inferred, never
+  observed, and a rework that changes no bill has to show it; a pool is its source's alone, so only one counted where
+  it is made can be read. *Rejected*: `introspect`'s slot readings, totals by kind that count no pools.
 - **It is timed once, at the wrap**: `measure.py --baseline` against the commit this spec lands on, over every figure
   the phase's diff makes stale, read by the arc's rule ([`roadmap.md`](roadmap.md), "P50"). *Rejected*: a sitting
   now, timing the build `--baseline` rebuilds from git at the wrap.
@@ -68,7 +70,7 @@ dump, the rework of tested paths P50 would otherwise have opened with, reviewed 
 
 Sized by review: one family of sources reworked a slice, and the one behaviour a person meets reviewed alone.
 
-1. **The bills pinned**, tests alone (above).
+1. **The bills pinned**, tests and the census they read (above).
 2. **lz4's and zstd's first passes one**, independent of the owner and first so the hand-over's rework touches two
    passes, not three.
 3. **The owner, over the plain file and the archives**: the chunk pool, the runs and parks, the read size and the

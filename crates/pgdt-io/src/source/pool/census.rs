@@ -1,7 +1,9 @@
 //! **Every pool alive in this process and what each may hold**: a test's
 //! census of who holds a run's buffers, never an embedder's. Exact under
 //! nextest, which runs each test in its own process; a test taking it under
-//! libtest serialises itself against its siblings.
+//! libtest serialises itself against its siblings. Kept in production
+//! files because a pool is its source's alone, a wrapping source seeing only
+//! its hints: one is read only by being counted where it is made.
 
 use std::sync::atomic::Ordering;
 

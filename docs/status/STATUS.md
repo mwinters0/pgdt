@@ -91,7 +91,7 @@ One owner of what a run's readers hold, per opened dump
 ([`../design/roadmap-P56-one-owner.md`](../design/roadmap-P56-one-owner.md)). No run's bill rises, and it is timed once,
 at the wrap; P50's grilling resumes once it wraps.
 
-- [x] **56.1** The bills pinned: tests stating what a run is billed and what its pools hold and how many, over a custom, a directory and a tar archive of several entries under one query, a compressed file across its hand-over, and a plain file; no production code — [notes](roadmap-P56.1-bills-notes.md)
+- [x] **56.1** The bills pinned: tests stating what a run is billed and what its pools hold and how many, over a custom, a directory and a tar archive of several entries under one query, a compressed file across its hand-over, and a plain file; no production behaviour — [notes](roadmap-P56.1-bills-notes.md)
 - [ ] **56.2** lz4's and zstd's first passes one serial pass, generic over a trait each adapter implements, zstd's window ceiling and seek-table warning its hooks
 - [ ] **56.3** The owner, over the plain file and the archives: the chunk pool, runs and parks, read size and wait policy the owner's, every plain and archive source built over it, `block_source`, the query's plan and the mapping pass registering with it
 - [ ] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool; the hand-over built over the owner, replaying nothing; the pool's hints off the read contract
@@ -127,9 +127,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **56.1 counts pools from production files, its row saying "no production code".** A pool inside an entry's source
-  or a first pass is that source's alone, and a wrapping source sees only the hints, so the pins read
-  `pgdt_io::internal::pool_census`, a `test-support` registry each pool joins as it is made: the five sites making a
-  `BufferPool` call `BufferPool::chunks` or `BufferPool::parcels`, which count it in a test build and are `Arc::new`
-  in a shipped one, as `kept.rs`'s `test-support` counters are. Reconsidering means another way to observe the pools,
-  or the pins waiting on 56.3's owner, which could answer for its own.
+*(None open.)*
