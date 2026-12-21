@@ -15,9 +15,9 @@ What the next slices inherit. No decision moved; the spec is
   code holds today; a slice moving one rewrites its line, falling, never rising.
 - **The census is `pgdt_io::internal::pool_census`** (`test-support`): every `BufferPool` alive, by kind, slot, the slots
   its free list may take and a parcel pool's retained slots, a bound and never its free list, which a read in flight
-  moves. Pools are counted as they are made, through `BufferPool::chunks` and `BufferPool::parcels`, the five sites
-  that made one: a pool made otherwise is not counted, so the owner makes its own through them. It is the process's,
-  so the file's tests take one lock; under nextest each is its own process.
+  moves. Pools are counted as they are made, through `BufferPool::chunks` and `BufferPool::parcels`, the only way to
+  make one outside `pool.rs`, so the owner makes its own through them. It is the process's, so the file's tests take
+  one lock; under nextest each is its own process.
 
 ## What the pins show
 

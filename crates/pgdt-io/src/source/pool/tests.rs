@@ -9,7 +9,7 @@ use super::*;
 /// cannot hold megabytes for the life of the process.
 #[test]
 fn the_pool_refuses_a_buffer_above_the_ceiling() {
-    let pool = BufferPool::default();
+    let pool = BufferPool::unshared();
     pool.give(vec![0u8; POOL_MAX_BYTES + 1]);
     assert_eq!(pool.free_len(), 0);
     pool.give(vec![0u8; 64]);
@@ -22,7 +22,7 @@ fn the_pool_refuses_a_buffer_above_the_ceiling() {
 #[test]
 fn the_pool_keeps_a_buffer_of_the_announced_read_length() {
     let chunk = 16 << 20;
-    let pool = Arc::new(BufferPool::default());
+    let pool = Arc::new(BufferPool::unshared());
     pool.give(vec![0u8; chunk]);
     assert_eq!(pool.free_len(), 0);
 
@@ -55,7 +55,7 @@ fn the_pool_keeps_a_buffer_of_the_announced_read_length() {
 #[test]
 fn the_free_list_holds_no_more_than_it_reports() {
     let chunk = 1 << 20;
-    let pool = Arc::new(BufferPool::default());
+    let pool = Arc::new(BufferPool::unshared());
     pool.hint(chunk);
     for _ in 0..8 {
         pool.give(vec![0u8; chunk * PLAIN_PARTITION_CHUNKS]);
@@ -74,7 +74,7 @@ fn the_free_list_holds_no_more_than_it_reports() {
 #[test]
 fn a_reservation_takes_the_free_list_share() {
     let chunk = 1 << 20;
-    let pool = Arc::new(BufferPool::default());
+    let pool = Arc::new(BufferPool::unshared());
     pool.hint(chunk);
     assert_eq!(pool.slots(), POOL_DEPTH);
 
@@ -93,7 +93,7 @@ fn a_reservation_takes_the_free_list_share() {
 /// smallest that fits rather than the first.
 #[test]
 fn the_pool_is_bounded_and_takes_the_smallest_that_fits() {
-    let pool = Arc::new(BufferPool::default());
+    let pool = Arc::new(BufferPool::unshared());
     for len in [8usize, 64, 32, 16, 128] {
         pool.give(vec![0u8; len]);
     }
@@ -112,7 +112,7 @@ fn the_pool_is_bounded_and_takes_the_smallest_that_fits() {
 /// cgroup, so the count falls rather than the budget rising.
 #[test]
 fn the_slot_count_falls_out_of_the_announced_unit() {
-    let pool = BufferPool::default();
+    let pool = BufferPool::unshared();
     // Nothing announced: the ceiling stands in for the unit.
     assert_eq!(pool.slot_bytes(), POOL_MAX_BYTES);
     assert_eq!(pool.slots(), POOL_DEPTH);
@@ -134,7 +134,7 @@ fn the_slot_count_falls_out_of_the_announced_unit() {
 /// one survives both.
 #[test]
 fn the_stated_budget_and_depth_each_bound_the_slot_count() {
-    let pool = BufferPool::default();
+    let pool = BufferPool::unshared();
     pool.hint(24 << 20);
     assert_eq!(pool.slots(), 2, "the default budget affords two 24 MiB slots");
 
@@ -163,7 +163,7 @@ fn the_stated_budget_and_depth_each_bound_the_slot_count() {
 #[test]
 fn a_permitted_wait_takes_a_slot_rather_than_allocating() {
     let unit = 1 << 20;
-    let pool = Arc::new(BufferPool::default());
+    let pool = Arc::new(BufferPool::unshared());
     pool.hint(unit);
     pool.set_limits(unit, POOL_DEPTH);
     pool.set_policy(WaitPolicy::MayWait);
@@ -230,7 +230,7 @@ fn an_instrumented_wait_is_counted_under_its_pool() {
 #[test]
 fn an_unpermitted_wait_allocates_past_the_budget_instead() {
     let unit = 1 << 20;
-    let pool = Arc::new(BufferPool::default());
+    let pool = Arc::new(BufferPool::unshared());
     pool.hint(unit);
     pool.set_limits(unit, POOL_DEPTH);
     assert_eq!(pool.slots(), 1);
@@ -252,7 +252,7 @@ fn an_unpermitted_wait_allocates_past_the_budget_instead() {
 /// not the buffer is kept.
 #[test]
 fn a_charge_outlives_the_policy_that_took_it_and_survives_a_refused_release() {
-    let pool = Arc::new(BufferPool::default());
+    let pool = Arc::new(BufferPool::unshared());
     pool.set_policy(WaitPolicy::MayWait);
     let held = pool.obtain(POOL_MAX_BYTES + 1);
     assert_eq!(pool.charged(), 1);
@@ -270,7 +270,7 @@ fn a_charge_outlives_the_policy_that_took_it_and_survives_a_refused_release() {
 #[test]
 fn a_lowered_limit_drops_the_free_buffers_over_it_at_once() {
     let chunk = 1 << 20;
-    let pool = BufferPool::default();
+    let pool = BufferPool::unshared();
     pool.hint(chunk);
     pool.set_limits(64 << 20, POOL_DEPTH);
     for _ in 0..POOL_DEPTH {

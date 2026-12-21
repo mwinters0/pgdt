@@ -174,8 +174,12 @@ struct PoolState {
     charged: usize,
 }
 
-impl Default for BufferPool {
-    fn default() -> Self {
+impl BufferPool {
+    /// **A pool no census counts**: what [`BufferPool::chunks`] and
+    /// [`BufferPool::parcels`] wrap and count, and this module's own tests
+    /// take bare. Private and not `Default`, so that no `Arc::default()` or
+    /// derived `Default` elsewhere makes a pool the census cannot see.
+    fn unshared() -> Self {
         Self {
             state: Mutex::new(PoolState::default()),
             returned: Condvar::new(),
@@ -188,13 +192,12 @@ impl Default for BufferPool {
             role: pgdt_core::instrument::SlotPool::Chunk,
         }
     }
-}
 
-impl BufferPool {
-    /// **A source's chunk pool**, shared by its reads: the default pool, and
-    /// a test's census counts it.
+    /// **A source's chunk pool**, shared by its reads, and a test's census
+    /// counts it: with [`BufferPool::parcels`], the only way to make a pool
+    /// outside this module.
     pub(super) fn chunks() -> Arc<Self> {
-        let pool = Arc::new(Self::default());
+        let pool = Arc::new(Self::unshared());
         #[cfg(any(test, feature = "test-support"))]
         made().push((Arc::downgrade(&pool), false));
         pool
@@ -208,16 +211,16 @@ impl BufferPool {
         pool
     }
 
-    /// A parcel-path source's parcel pool: the default pool, but for the
+    /// A parcel-path source's parcel pool: an unshared pool, but for the
     /// kind an instrumented binary counts it under.
     fn of_parcels() -> Self {
         #[cfg(feature = "introspect")]
         {
-            Self { role: pgdt_core::instrument::SlotPool::Parcel, ..Self::default() }
+            Self { role: pgdt_core::instrument::SlotPool::Parcel, ..Self::unshared() }
         }
         #[cfg(not(feature = "introspect"))]
         {
-            Self::default()
+            Self::unshared()
         }
     }
 
