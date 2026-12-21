@@ -25,7 +25,11 @@ use super::super::{Codec, PalletRead, Positioned};
 /// read's thread, the fetched arm around the fetches between parcels
 /// (`docs/design/decisions.md`, "D323"). *Rejected:* a decoder held by each
 /// reader's `BlockingRead`, which an async read does not have and a neighbour
-/// could not reach.
+/// could not reach; dropping first, over the least recently used, a decoder
+/// further into its pallet than its owner, which saves nothing
+/// (`runs/p55.4.1-decoders/count-behind.txt`); no parcel at all, every reader of
+/// every codec a decoder and a chunk, which loses the retained parcel a read
+/// behind is answered by.
 ///
 /// **Charged as the decode a reader is charged** ([`Seats::reading`] bounding
 /// how many there are), so keeping one raises no charge, and **every decode of

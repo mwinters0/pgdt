@@ -312,7 +312,7 @@ of `RETAINED_BOUND`, so it re-derives the axis from those intents first, and
 decides whether a planning refusal is a reading the figure records, as a kill
 is, rather than an apparatus failure.
 
-**Origin.** P55's wrap repoint, reviewed 2026-12-21
+**Origin.** The repoint of 2026-12-21, reviewed that day
 ([`../status/history/2026-12-21.md`](../status/history/2026-12-21.md),
 "Decisions reviewed: P55's wrap repoint findings"): each limit's arrangement
 read by a contained `pgdt parse` on the 12-20 release-image build. *Contingent

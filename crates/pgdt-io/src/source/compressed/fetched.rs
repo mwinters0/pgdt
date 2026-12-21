@@ -158,6 +158,14 @@ impl FetchedCompressedSource {
     /// claim's `Drop` brings its flight down empty, so a reader waiting on it
     /// claims again, and a decode already handed to `spawn_blocking` runs on
     /// to a result nobody retains.
+    ///
+    /// Deficiency register: `deficiency: KD254` — that decode keeps its
+    /// [`InHand`] until it ends, so a reader cancelled and reading again
+    /// meanwhile holds two decodes where it is charged one, and the second
+    /// one taken drops a decoder another reader left standing
+    /// ([`Standing`]'s trim to the readers less those in hand). No test cancels a
+    /// read mid-decode. **(c) unowned**; promoted by a front end that cancels and
+    /// re-issues reads of a fetched file, or a reading over its bill.
     async fn parcel(&self, index: usize, cache: &Arc<ParcelCache>) -> Result<Arc<DecodedParcel>> {
         let decoding = loop {
             match cache.claim(index) {

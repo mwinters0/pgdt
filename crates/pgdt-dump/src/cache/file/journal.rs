@@ -43,7 +43,9 @@ enum Kind {
     /// here before the one there is cut off. **No part of a save**, the map
     /// being the same with it.
     Base = 1,
-    /// A span, by its place in the map: `(u64, Span)`.
+    /// A span, by its place in the map: `(u64, Span)`. A place is fixed from an
+    /// archive's open, its blocks not yet found all lying at one offset, but for
+    /// the large objects' spans a walk inserts, past every block.
     Span = 2,
     /// Where a span now starts and ends, nothing else of it having changed:
     /// `(u64, u64, u64)`, its place first. What most spans owe once another joins the map after

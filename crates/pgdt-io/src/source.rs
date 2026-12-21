@@ -314,7 +314,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// decides which arm a read takes, so no run reads by an arm none was
     /// planned for. As a run ends the source gives back what the runs left do
     /// not need, and after the last keeps four parcels at most and no decoder
-    /// standing (`docs/design/decisions.md`, "D324").
+    /// standing (`docs/design/decisions.md`, "D324"). **Every other hint is the
+    /// last announced**, unsummed: a parse and a scan never overlap in our
+    /// front ends, and an embedder overlapping them gets the later's.
     ///
     /// **Advisory, and it defaults to doing nothing.** What a source makes of
     /// the numbers is its own business — [`LocalFileSource`](crate::LocalFileSource) sizes its one

@@ -123,7 +123,8 @@ impl Found {
     /// **Put its saves over `held`**, what they were saved over, none being
     /// taken that names a window past the end of the cache's file, `file_len`
     /// bytes long, or any after it: nothing orders a window's reaching the disk
-    /// before the frame naming it.
+    /// before the frame naming it. *Rejected:* refusing the whole unfinished
+    /// cache there, which loses hours of a parse to a power cut.
     ///
     /// `None` where a frame whose CRC-32 agrees is none this build writes.
     pub(in crate::cache::file) fn replay(

@@ -203,7 +203,9 @@ impl Origin {
     /// this build speaking no network file protocol. Every other scheme is
     /// refused by name, which is what a mistyped one deserves.
     ///
-    /// **Anything that is not a URL is a path**, exactly as before this phase.
+    /// **Anything that is not a URL is a path**, shown as typed: a query in an
+    /// argument that does not parse as a URL is no URL's, and nothing takes it
+    /// out.
     #[cfg(feature = "http")]
     pub fn resolve(argument: &str) -> Result<Self> {
         let Ok(url) = url::Url::parse(argument) else {

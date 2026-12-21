@@ -476,6 +476,10 @@ fn parcel_starts_hold(
 
 /// One pallet, as one decode takes it: `Send`, holding no index, and cloned
 /// for the count of the parcel starts it shares with its index.
+///
+/// **Its equality compares that whole shared list**, so a pallet of a partial
+/// index and the same pallet of the complete one are unequal: key a pallet by
+/// its index and number, never by this value.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PalletTask {
     pub(crate) pallet: usize,

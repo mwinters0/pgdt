@@ -23,3 +23,18 @@ a source that drops a read for one has it answered as a failure, what was read n
 one; until then nothing reaches it.
 
 **Origin.** A repoint, 2026-12-13. *Contingent on* both files.
+
+---
+
+## A fetched pallet is read a request a parcel, and nothing prices the requests
+
+**Fact.** A fetched read landing inside a pallet of several parcels fetches each parcel before it, one request each,
+from where its decoder stands (`FetchedCompressedSource::by_standing`, "D323"), and a read behind on the fetched
+piecewise arm begins its pallet again. Every sitting of the parcel path was local: no figure prices a request, nor what
+a binding share's wider pallets cost a fetched read.
+
+**Why P53 cares.** It reads an archive over HTTP, through the same arms, and a share leaving places out turns one
+fetch into several; whether a fetched read should take a pallet's extent in one request when it lands inside one is
+its call.
+
+**Origin.** The pallet read a parcel at a time, wrapped 2026-12-21. *Contingent on* `fetched.rs`.

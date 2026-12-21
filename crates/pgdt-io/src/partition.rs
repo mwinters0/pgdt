@@ -114,7 +114,10 @@ pub enum PartitionRead {
 impl PartitionRead {
     /// How long the first read of `piece` is, each read after it being
     /// `chunk` long: never past the parcel the piece begins in
-    /// ([`PartitionRead::Whole`]), nor, there, past the piece.
+    /// ([`PartitionRead::Whole`]), nor, there, past the piece. A `chunk` stated
+    /// longer than a parcel crosses parcel ends on the reads after the first,
+    /// each put together in the chunk it is billed as, as an `INSERT` run's
+    /// piece, read by chunks from its start, does (`docs/design/decisions.md`, "D325").
     pub fn first(&self, piece: &Range<u64>, chunk: u64) -> u64 {
         let Self::Whole { starts } = self else { return chunk };
         let next = starts.partition_point(|start| *start <= piece.start);

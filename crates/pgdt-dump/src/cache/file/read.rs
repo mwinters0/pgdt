@@ -61,6 +61,10 @@ impl Heads {
 ///
 /// The journal is looked for first: a last save writes the head inside and
 /// then removes it, so a look meeting neither met no such save between.
+///
+/// **A cache's file another build's or damaged, a journal beside it, is
+/// answered as the file alone**, its header read before the pair is compared:
+/// the next run names the journal, two refusals where one would do.
 fn find(file: &File, path: &Path) -> Result<Usable<Option<Heads>>> {
     let beside = match beside(path)? {
         Ok(beside) => beside,

@@ -1,6 +1,6 @@
 # P50 — An archive's large entries read again by index
 
-**Grilled in part**, the rest next, P55 being complete; what is here is settled with the maintainer, and what is open is listed
+**Grilled in part**, the rest next; what is here is settled with the maintainer, and what is open is listed
 last.
 
 ## What it does, and why first
@@ -14,8 +14,9 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
 
 ## Settled
 
-- **It lands on the cache P54 redrew** ([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md),
-  "Settled"; what of it P50 builds on, [its notes](../status/roadmap-P54-cache-written-once-notes.md)), split from this phase at its grilling: windows compressed and written once, what a pass learns appended
+- **It lands on a cache written once** ([`decisions.md`](decisions.md), "D114", "D318"; what of it P50 builds on,
+  [its inbox](roadmap-P50-archive-speed-inbox.md), "What the cache and the parcel leave P50"), split from this phase at
+  its grilling: windows compressed and written once, what a pass learns appended
   in frames, one file once a `parse` finishes, and a table of indexes by stream, in which each indexed entry is a row.
   An entry with no index has none, and an entry's index is not on the model's `ArchiveEntry`: `CompressionIndex` is
   `pgdt-io`'s, which the model is below ("D68").
@@ -24,8 +25,9 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
   nothing of it and the next begins it again, as today: an entry is one block, read again from its first row, and
   nothing splits an indexed part among readers while a stream's end is unknown. What would make a partial index pay is
   P51's ([`roadmap-P51-first-parse-inbox.md`](roadmap-P51-first-parse-inbox.md), "A read stopped inside an entry
-  begins it again on one reader"), and under P54's journal keeping one costs no copy.
-- **No earlier decision binds this phase's design**, by the maintainer's word, as P54's spec has it.
+  begins it again on one reader"), and under the cache's journal ("D318") keeping one costs no copy.
+- **No earlier decision binds this phase's design**, by the maintainer's word: the mechanisms and limits decided on the
+  way are how we got here, not what the design is held to.
 - **Every compressed stream is read by one source and one first pass**, a compressed dump's: what it reads is stored
   bytes, a file's, the dump's or a directory's, or a custom entry's chunks without their framing. An entry's first
   read is a first pass placing checkpoints at the shipped spacing; a read of one indexed is by its pallets, split among
@@ -56,8 +58,8 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
 
 - What its grilling goes on to: where the new parts live; what is checked and timed; the slices; and its inbox,
   drained then.
-- **P55 came ahead of it** ([`roadmap-P55-blocks-in-units.md`](roadmap-P55-blocks-in-units.md); what of it P50
-  builds on, [its notes](../status/roadmap-P55-blocks-in-units-notes.md)), split from this phase as its grilling
-  resumed: what a reader holds decoded is a parcel, where it was a pallet. The lines above resting on a pallet being
+- **A pallet is read a parcel at a time** ([`decisions.md`](decisions.md), "D320" to "D324"; what of it P50 builds
+  on, [its inbox](roadmap-P50-archive-speed-inbox.md), "What the cache and the parcel leave P50"), split from this
+  phase as its grilling resumed: what a reader holds decoded is a parcel, where it was a pallet. The lines above resting on a pallet being
   what is held, "a decoded pallet is keyed by its stream and pallet" and "an indexed one its pallets" among them, are
   read again as the grilling goes on.

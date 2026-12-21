@@ -74,8 +74,10 @@ BEGUN_KEY = "first_pass_behind_begun"
 HOLDING_KEY = "first_pass_behind_begun_holding"
 CROSSED_KEY = "first_pass_behind_crossed"
 
-#: Reps a leg, as `gzip-resident` takes: a peak is a maximum, steady across
-#: reps, and the reps are there to catch an outlier.
+#: Reps a leg, as `gzip-resident` takes, there to catch an outlier. A peak
+#: turning on which decoders meet is not steady across them: the `long`
+#: frame's three-reader cell sat inside its bill in one sitting and past it in a
+#: hand run (`runs/p55.6-readings/long.txt`), which three reps may not show.
 REPS = 3
 
 

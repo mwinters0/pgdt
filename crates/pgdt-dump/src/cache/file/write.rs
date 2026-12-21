@@ -457,7 +457,9 @@ fn synced(file: &File) -> std::io::Result<()> {
 }
 
 /// Between two writes to the files of the cache at the path, where a kill may
-/// land: what a test reads the cache as one would leave it at.
+/// land: what a test reads the cache as one would leave it at. **A new write
+/// owes one on each side**, `a_kill_at_any_step_leaves_a_cache_that_loads`
+/// reading the files at every step.
 #[cfg(not(test))]
 fn step(_cache: &Path) {}
 #[cfg(test)]

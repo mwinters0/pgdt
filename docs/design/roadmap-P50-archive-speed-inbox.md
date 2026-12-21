@@ -22,18 +22,57 @@ counts, columns and types, and no field's value compared. Under `/mnt/ssd/fedora
   no length; `dry.tar.zst` beside it is six of its tables. `runs/koji-tar-20261215-1636/` made it, and the cache there
   is format 128, which a later build refuses. **Its complete map and index is
   `runs/p55.8-koji-tar-20261220-1232/full/cache/koji.pgdt`**, 6,683,767,701 bytes at format 135, made at the default
-  share, 10%: 31,138 pallets of 31,155 parcels, 17 of them of two, all in `public.archive_rpm_components`.
+  share, 10%: 31,138 pallets of 31,155 parcels, 17 of them of two, all in `public.archive_rpm_components`. It is 9.4%
+  of the dump, as the cache at 15% was, every byte written once: one file at the parse's end, whose last save, synced,
+  took under half a second, and a peak resident the same as at 15%, each under `strace`
+  (`runs/p54.9-koji-tar-20261217-1555/` at 15%, `runs/p55.8-koji-tar-20261220-1232/` at 10%, each's `HANDOFF.md`
+  saying what its outputs are). Two caches of one dump do not compare byte for byte, each opening with its own id: the
+  koji recipe compares what `info --json --detail` says of each.
 
 Each run directory holds its `run.sh`, the `pgdt` it ran, what `info --json` said, and a `compare.py` against the plain
 dump's `koji-order/info.json`; the first two made their archive too. The custom one's `compare.py` exits 1 over any
 archive of the replica, the plain dump holding no `COPY` of `public.sessions`, which an archive lists empty.
 
 **Why P50 cares.** No other archive in hand is large enough to split. The tar with its cache is also read with no parse
-of hours first, for as long as the cache's format stands, and P54 leaves it so that P50's rows need not move it
-([`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), "Slices"). What another
+of hours first, for as long as the cache's format stands, which holds a table of indexes by stream already
+(`CacheFile::streams`) so that P50's rows need not move it. What another
 `--checkpoint-budget` would leave out of it is arithmetic over its windows (`runs/p55.7-share-20261220/out.txt`).
 
 **Origin.** The checks by hand, 2026-12-13, 2026-12-15 and 2026-12-20, and the maintainer's word, 2026-12-16.
+
+---
+
+## What the cache and the parcel leave P50
+
+**Fact.** Built, and what an indexed entry is to fit:
+
+- **The table of indexes is `CacheFile::streams`**, a stream keyed by its entry's name, the file's own by none, and a
+  load and a save take every stream in it. What hands a save an entry's index, and a source its own back, is unbuilt,
+  and moves no format.
+- **The budget rides on the window store** (`WindowStore::budgeted`, "D319"), so whoever opens a pass states it once:
+  an entry, a stream of its own, wants one `PassWindows`, its `passed` counted from the entry's start.
+- **`Partitioning::counted_from` moves a file's advice to a stretch of it**, the one place an arm over part of a file
+  takes its file's cuts (a tar's member); an entry answering its own pallets needs none.
+- **A pallet is keyed by its index and number** in the parcel cache; `PalletTask`'s equality compares its index's
+  whole parcel start list, so a pallet of a partial index and of the complete one are unequal.
+- **A source no run is registered with keeps no decoder standing** ("D324"): whoever reads a compressed source outside
+  a pass or a plan registers a run first, or decodes a pallet of several parcels from its start at each read.
+- **The baseline before P50 is one sitting of two builds** against `807b824b`, the commit before pallets were read a
+  parcel at a time (`runs/p55.9-compressed-reads-20261220-1811/`): `gzip-first-pass`, `frame-first-pass`,
+  `gzip-resident`'s indexed leg and `zstd-resident` at five reps, none slower, an A/A separating none. The `long`
+  frame's first pass reads faster, unattributed, and its two indexed cells are uncompared, the parent refusing them at
+  the figure's allowance. The `INSERT` parse is slower by one to two percent of user CPU, accepted, unattributed, no
+  repair owed ([`../status/history/2026-12-20.md`](../status/history/2026-12-20.md), "55.6.1 reviewed: the slowdown is
+  real and accepted").
+- **What the cache's redrawing cost a first pass is read only for zstd's windows' compression** ("D114"): the
+  published `gzip-first-pass`, `frame-first-pass` and `gzip-resident` were taken before the lock, the journal and the
+  budget, and the sitting above reads only what followed them.
+
+**Why P50 cares.** Its settled lines put each indexed entry in that table, a pass's budget and a pallet's key on these
+items, and it times its own reads against that baseline.
+
+**Origin.** The cache written once and the pallet read a parcel at a time, wrapped 2026-12-17 and 2026-12-21.
+*Contingent on* the items named.
 
 ---
 
@@ -124,14 +163,14 @@ without weighing this, and the next window begun before one drains, which "D52" 
 moves every compressed `parse`, `.xz`'s default count among them ("D2" resting on its dip at two), and readers that stop
 waiting fill the parcel they are billed.
 
-**Origin.** The review of P55's binding share, 2026-12-19. *Contingent on* `run_region`'s windows.
+**Origin.** The review of a binding share's resident, 2026-12-19. *Contingent on* `run_region`'s windows.
 
 ---
 
 ## The grilling's own notes are on the maintainer's machine
 
 **Fact.** `runs/p50-grill-probe/CHECKPOINT.md`, ignored by git and on that machine alone, holds what this phase's
-grilling left when P54 was split from it: what is left of its tree, the probes by hand it rests on, their scripts and
+grilling left when the cache's redrawing was split from it: what is left of its tree, the probes by hand it rests on, their scripts and
 output beside it (first parses by level and codec, koji's custom archive, a text crossing cache domains, windows
 compressed), and the code facts read for it, each to be read against the code again.
 

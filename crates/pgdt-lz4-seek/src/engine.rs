@@ -409,6 +409,9 @@ impl Engine {
         }
         let room = if compressed { descriptor.block_max as usize } else { len };
         let dict: &[u8] = if descriptor.linked { &self.history } else { &[] };
+        // A block whose room passes what is left of `out`, as a parcel's last
+        // nearly always does, is decoded into the engine's own buffer and
+        // copied out: a block's copy a parcel, which no figure prices.
         let direct = out.len() >= room;
         let target = if direct {
             &mut out[..room]

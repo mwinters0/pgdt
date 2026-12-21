@@ -15,9 +15,7 @@ reused, including a struck phase's.
 
 | Phase | State | Where it is |
 |---|---|---|
-| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P54 — a cache written once | Complete | [spec](roadmap-P54-cache-written-once.md), [notes](../status/roadmap-P54-cache-written-once-notes.md) |
-| P55 — a pallet read a parcel at a time | Complete | [spec](roadmap-P55-blocks-in-units.md), [notes](../status/roadmap-P55-blocks-in-units-notes.md) |
+| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
@@ -752,31 +750,13 @@ and "I/O, memory and parallelism").
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
 
-## P54 — A cache written once
-
-Specified in [`roadmap-P54-cache-written-once.md`](roadmap-P54-cache-written-once.md), and complete, its notes
-[`../status/roadmap-P54-cache-written-once-notes.md`](../status/roadmap-P54-cache-written-once-notes.md).
-
-**A cache is written once**: a checkpoint's window compressed and appended as it is placed, what a pass
-learns appended in frames beside it, and a finished `parse` leaving one file. Split from P50 at its grilling and ahead
-of it: a cache holding an index for each entry is this one, and every compressed dump's parse gains by it alone.
-
-## P55 — A pallet read a parcel at a time
-
-Specified in [`roadmap-P55-blocks-in-units.md`](roadmap-P55-blocks-in-units.md), and complete, its notes
-[`../status/roadmap-P55-blocks-in-units-notes.md`](../status/roadmap-P55-blocks-in-units-notes.md).
-
-**A checkpoint's spacing is set apart from the parcel a reader holds decoded**, so a cache is made smaller by leaving
-checkpoints out with no rise in what a run holds resident. Split from P50 as its grilling resumed and ahead of it: what
-P50 keys and charges is what a reader holds, and every zstd dump gains by it alone.
-
 ## P50 — An archive's large entries read again by index
 
-Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), and P55 being complete, the rest is next.
+Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest next.
 **Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — drained as it is grilled.
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four
-phases, each shipping alone, on the cache P54 redrew: P50 a read of an entry already read, P51 the first read of one
+phases, each shipping alone, on a cache written once ("D114", "D318"): P50 a read of an entry already read, P51 the first read of one
 stream, P52 a run over many entries, P53 an archive over HTTP or compressed twice.
 
 ## P51 — A first parse shared among readers
@@ -1278,13 +1258,11 @@ which is what makes the difference worth minding at the moment one is found.
   allocations that today get none.
 
 - **A finished cache made smaller in place.** A cache is made at its share, and lowering `--checkpoint-budget`
-  after shrinks nothing, a smaller one being another parse ([`decisions.md`](decisions.md), "D319"). Once a
-  checkpoint left out stays in the index as a block's end
-  ([`roadmap-P55-blocks-in-units.md`](roadmap-P55-blocks-in-units.md), "Settled"), a block's end is all that would
-  remain of a kept one whose window was dropped, so a command thinning a cache is possible. Nothing of it is designed.
-  What it needs grilling for: whether the index left is one a pass at the lower share would have made ("D128"), and
-  how the bytes are reclaimed, windows being written once and none moved ("D114"). Surfaced at P55's grilling, where
-  the maintainer found it of interest and left it out of that phase.
+  after shrinks nothing, a smaller one being another parse ([`decisions.md`](decisions.md), "D319"). A checkpoint
+  left out stays in the index as its parcel start ("D320"), which is all that would remain of a kept one whose window
+  was dropped, so a command thinning a cache is possible. Nothing of it is designed. What it needs grilling for:
+  whether the index left is one a pass at the lower share would have made ("D128"), and how the bytes are reclaimed,
+  windows being written once and none moved ("D114"). The maintainer finds it of interest and has scheduled none of it.
 
 - **A "safe mode" that deliberately under-fills a stated allocation.** The
   defaults fill a discovered cgroup limit, on the reasoning that a limit is

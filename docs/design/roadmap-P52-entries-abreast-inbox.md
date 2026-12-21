@@ -30,6 +30,22 @@ sites, not observed.
 
 ---
 
+## A cache's saves are one owner's
+
+**Fact.** `CacheStore` (`crates/pgdt-dump/src/cache/file/write.rs`) is the one owner of a cache's file and its
+journal, each call having it alone under the writer's lock in memory, which readers reach through `Shared`, as a first
+pass's windows do (`WindowKeeper`). A save's frames may come in any order
+(`the_frames_of_a_save_may_come_in_any_order`), and the save frame ending them is what makes them the map's. An
+archive's entries are one frame, written whole at each save that placed one ("D318", "Reopens").
+
+**Why P52 cares.** Its readers may each add an entry's frames as it closes, through that owner and never to a file of
+their own, one owner writing the save frame once theirs are in; saving an entry as it closes is where rewriting the
+entries' frame whole could show.
+
+**Origin.** The cache written once, wrapped 2026-12-17. *Contingent on* `CacheStore` and the journal's frames.
+
+---
+
 ## One table is over half of koji's archive
 
 **Fact.** Of the data in a gzip archive of the koji replica, `buildroot_listing` is 55.9% and `task` 33.2%, the next

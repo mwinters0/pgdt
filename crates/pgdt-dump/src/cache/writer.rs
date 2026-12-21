@@ -249,7 +249,9 @@ impl CacheWriter {
     /// parse's map, every block of the file listed and read, it goes inside the
     /// cache's file, which is then the cache's one file and has reached the
     /// disk. A map short of that is saved as any other, and so is what a run
-    /// saves after this.
+    /// saves after this. Only whether the map is finished is asked, so a
+    /// `parse` over a finished cache, with nothing to scan, writes its map again,
+    /// through the journal and back inside.
     pub async fn finish(
         &self,
         watch: &SourceWatch,

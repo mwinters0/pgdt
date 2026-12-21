@@ -25,7 +25,8 @@ impl CheckpointBudget {
     /// What a pass told of no other places within: far past a gzip or an lz4
     /// dump's windows, and a ceiling a zstd one may meet, its windows being
     /// near it at zstd's default level and past it at some higher one
-    /// (`docs/design/decisions.md`, "D319").
+    /// (`docs/design/decisions.md`, "D319"). *Rejected:* a default for zstd
+    /// apart, gzip and lz4 reaching neither.
     pub const DEFAULT: CheckpointBudget = CheckpointBudget::percent(10);
 
     /// `percent` hundredths of the stream's stored bytes.

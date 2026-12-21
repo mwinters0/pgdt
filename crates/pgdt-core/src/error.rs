@@ -944,7 +944,9 @@ impl Unusable {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unpaired {
     /// A map beside no cache: no file at the cache's path, or an empty one. The
-    /// map's goes.
+    /// map's goes. *Rejected:* reading it as no cache, which loses a partial
+    /// parse at the first save; reading it as the cache where it names no
+    /// window, which resumes for whoever deleted the cache to start over.
     NoCache,
     /// An unfinished cache whose map is gone. The cache's file goes.
     NoMap,

@@ -962,7 +962,8 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// refuses at that checkpoint's window, and a pass resumed from it would.
     /// `pgdt` saves nothing after the failure; a library caller saving or
     /// resuming does. **(c) unowned**; promoted by a caller that saves after a
-    /// failed read.
+    /// failed read. Closed by each codec's pass withdrawing such a checkpoint
+    /// (`Forward::withdraw`), as it withdraws one its budget refuses.
     fn compression_index(&self) -> Option<CompressionIndex> {
         match self.done.get() {
             Some(done) => done.compression_index(),
