@@ -17,7 +17,7 @@ reused, including a struck phase's.
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P54 — a cache written once | Complete | [spec](roadmap-P54-cache-written-once.md), [notes](../status/roadmap-P54-cache-written-once-notes.md) |
-| P55 — a pallet read a parcel at a time | **Current** | [roadmap-P55-blocks-in-units.md](roadmap-P55-blocks-in-units.md); [`STATUS.md`](../status/STATUS.md), "P55 progress" |
+| P55 — a pallet read a parcel at a time | Complete | [spec](roadmap-P55-blocks-in-units.md), [notes](../status/roadmap-P55-blocks-in-units-notes.md) |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
@@ -763,15 +763,16 @@ of it: a cache holding an index for each entry is this one, and every compressed
 
 ## P55 — A pallet read a parcel at a time
 
-Specified in [`roadmap-P55-blocks-in-units.md`](roadmap-P55-blocks-in-units.md), and current.
+Specified in [`roadmap-P55-blocks-in-units.md`](roadmap-P55-blocks-in-units.md), and complete, its notes
+[`../status/roadmap-P55-blocks-in-units-notes.md`](../status/roadmap-P55-blocks-in-units-notes.md).
 
-**A checkpoint's spacing is set apart from the block a reader holds decoded**, so a cache is made smaller by leaving
+**A checkpoint's spacing is set apart from the parcel a reader holds decoded**, so a cache is made smaller by leaving
 checkpoints out with no rise in what a run holds resident. Split from P50 as its grilling resumed and ahead of it: what
 P50 keys and charges is what a reader holds, and every zstd dump gains by it alone.
 
 ## P50 — An archive's large entries read again by index
 
-Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest once P55 wraps.
+Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), and P55 being complete, the rest is next.
 **Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — drained as it is grilled.
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four

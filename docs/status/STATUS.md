@@ -85,32 +85,11 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
-## P55 progress
-
-A checkpoint's spacing set apart from the parcel a reader holds decoded
-([`../design/roadmap-P55-blocks-in-units.md`](../design/roadmap-P55-blocks-in-units.md)). It opens with no sitting,
-and 55.4 is the first to rework the path every compressed read takes.
-
-- [x] **55.1** The index holds a pallet's parcels: in each of the three leaf crates a place the budget leaves out kept without its window, with its check; its persisted form; `info` saying parcels and pallets. A pallet still decoded whole, each parcel's check compared inside it ([notes](roadmap-P55.1-unit-blocks-notes.md))
-- [x] **55.1.1** Every parcel its own start: a checkpoint its window and no check, each parcel's offsets and CRC-32 in one list, a pallet's first included, so a withdrawal drops a checkpoint alone; its persisted form ([notes](roadmap-P55.1.1-parcel-starts-notes.md))
-- [x] **55.2** zstd's two lengths: a parcel's end at every shipped spacing, a checkpoint owed every twelve windows ("D286"); the index alone, no reader changed ([notes](roadmap-P55.2-two-lengths-notes.md))
-- [x] **55.3** A pallet's decode stops at a parcel's end and goes on, in each leaf crate, held there against the pallet decoded whole ([notes](roadmap-P55.3-parcel-stops-notes.md))
-- [x] **55.4** The local arm reads by parcel: the parcel cache keyed by parcel, the slot the largest parcel, a reader's kept decoder, the charge by parcel; the tests of rows, a damaged parcel, a read inside a pallet, a read behind, two readers in one pallet, and a file's charge the same at any share ([notes](roadmap-P55.4-local-parcels-notes.md))
-- [x] **55.4.1** No more decoders alive than readers still reading: those standing between parcels trimmed to the readers less the decodes in a reader's hand, a pallet of one parcel's included, on either arm; held by a test that counts both ([notes](roadmap-P55.4.1-decoders-counted-notes.md))
-- [x] **55.4.2** Planning changes nothing in a source: the budget a range would be cut under is an argument of `partitions`, on every source, and neither `span_term` nor `plan_partitions` announces one ([notes](roadmap-P55.4.2-planning-announces-nothing-notes.md))
-- [x] **55.4.3** A run registers its readers: its count and budget together, from its first read to its last reader's end, in `hint_parallelism`'s place and the count of reads past the last one announced with it; held to its two gates, and `zstd-resident` taken again ([notes](roadmap-P55.4.3-runs-registered-notes.md))
-- [x] **55.4.4** A piece's first read ends where its parcel does, on either arm, held by a test over parcels of one length and of several; `zstd-resident` taken again ([notes](roadmap-P55.4.4-first-read-notes.md))
-- [x] **55.5** The fetched arm's parcel path reads by parcel, a parcel's compressed extent fetched and charged ([notes](roadmap-P55.5-fetched-parcels-notes.md))
-- [x] **55.5.1** The fetched piecewise arm fetches by parcel, and the piecewise arm is charged its decoder and window beside its chunk (`KD251`) ([notes](roadmap-P55.5.1-piecewise-parcels-notes.md))
-- [x] **55.6** The figures: `zstd-resident` with a leg at a share that binds, `cache-written` at more shares, and the one sitting of two builds, `gzip-first-pass`, `frame-first-pass` and `parallel-scan-throughput` against the phase's parent ([notes](roadmap-P55.6-figures-notes.md))
-- [x] **55.6.1** The `INSERT` parse against the phase's parent with every function aligned, one sitting after 55.4.4: `insert_run`'s warm pairs read pooled over every worker count, as 55.6's notes pool them, the criterion stated before the sitting; slower still by a little, accepted with no repair owed ([notes](roadmap-P55.6.1-insert-aligned-notes.md))
-- [x] **55.7** The default share: 10%; "D319" rewritten to it; the flag's help and the manual saying what a zstd dump may lose to it, and that a file read over HTTP holds a parcel ([notes](roadmap-P55.7-default-share-notes.md))
-- [x] **55.7.1** The warning of few places to read from goes by its cause: the writer's where the writer's spacing is past the line, the budget's only where it left out at least as many places as it kept; the declined parcel path's note silent only where one speaks ("D19"); the manual ([notes](roadmap-P55.7.1-few-places-notes.md))
-- [x] **55.8** koji's tar parsed again by hand at that default: its cache's size and its peak resident beside 54.9's ([notes](roadmap-P55.8-koji-tar-notes.md))
-- [x] **55.9** The gzip, zstd and lz4 reads against the phase's parent, each timed run over a copy of its own (`M408`): `gzip-first-pass` and `frame-first-pass` for the first parse, and for a read over a finished index `zstd-resident` at five reps and new gzip legs, a strict parse at 1, 4 and 24 workers; one sitting of two builds after 55.7: no cell slower, the A/A beside it separating none, and the `long` frame's two indexed cells taken on the tree alone ([notes](roadmap-P55.9-compressed-reads-notes.md))
-
 ## Not started
 
+- **No phase is current**: P55 is complete
+  ([`roadmap-P55-blocks-in-units-notes.md`](roadmap-P55-blocks-in-units-notes.md)), and P50 is
+  next in the roadmap table's order, its grilling resumed and finished before it is specified.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.

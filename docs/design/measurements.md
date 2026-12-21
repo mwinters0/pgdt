@@ -1181,7 +1181,7 @@ cache drop and outside the timer, and removed after it (`Session.stage_binary`).
 A copy has a speed of its own: copies of one file differ by up to 8% over the
 `INSERT` parse, and a sitting timing one copy puts that in every rep, where
 neither its spread nor a re-take of a cell inside it shows it
-([`../status/roadmap-P55.6.1-insert-aligned-notes.md`](../status/roadmap-P55.6.1-insert-aligned-notes.md),
+([`../status/roadmap-P55-blocks-in-units-notes.md`](../status/roadmap-P55-blocks-in-units-notes.md),
 "A copy of a binary has a speed of its own"). So a spread holds what it left
 out, and may read wider than an earlier sitting's. A binary rewritten under a
 sitting is refused, its reps being two builds'. A table from a sitting before
