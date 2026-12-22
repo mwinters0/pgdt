@@ -16,6 +16,7 @@ use futures::StreamExt;
 use pgdt_dump::cache::{CacheMode, CacheStatus};
 use pgdt_dump::{ScanOptions, cache, check_tiling};
 use pgdt_fixtures::build_index;
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_model::DumpIndex;
 use pgdt_query::{QueryOptions, ScanExtent};
@@ -71,13 +72,13 @@ fn widgets_expected() -> Vec<Vec<Option<String>>> {
 /// Every row a cold query of `table` reads, mapping under `extent` through
 /// `cache` — none for a table the dump does not hold.
 async fn drain(
-    source: &Arc<dyn ByteRangeSource>,
+    source: &OwnedSource,
     table: &str,
     extent: ScanExtent,
     cache: CacheMode,
 ) -> Vec<Vec<Option<String>>> {
     let cold = Cold { extent, cache, ..Cold::default() };
-    let stream = cold.stream(Arc::clone(source), table, QueryOptions::default()).await.unwrap();
+    let stream = cold.stream(source.clone(), table, QueryOptions::default()).await.unwrap();
     let mut rows = Vec::new();
     let Some(mut stream) = stream else { return rows };
     while let Some(batch) = stream.next().await {
@@ -87,13 +88,13 @@ async fn drain(
 }
 
 /// `path` opened as a source a cold query reads.
-fn open(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn open(path: &Path) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// What the cache at `path` holds for `source`, as a run saved it — `None`
 /// where nothing readable is there.
-async fn saved(path: &Path, source: &Arc<dyn ByteRangeSource>) -> Option<DumpIndex> {
+async fn saved(path: &Path, source: &OwnedSource) -> Option<DumpIndex> {
     match pgdt_dump::internal::load(path, source.as_ref()).await.unwrap() {
         CacheStatus::Loaded(loaded) => Some(loaded.index),
         _ => None,
@@ -104,13 +105,14 @@ async fn saved(path: &Path, source: &Arc<dyn ByteRangeSource>) -> Option<DumpInd
 /// to prove non-matching cached blocks cost zero I/O rather than just
 /// trusting the row output.
 struct CountingSource {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     bytes_read: AtomicU64,
 }
 
 impl CountingSource {
-    fn wrap(inner: LocalFileSource) -> Self {
-        Self { inner, bytes_read: AtomicU64::new(0) }
+    /// `file` counted, and the count paired with `file`'s owner.
+    fn wrap(file: LocalFileSource) -> (Arc<Self>, OwnedSource) {
+        OwnedSource::from(file).wrapped(|inner| Self { inner, bytes_read: AtomicU64::new(0) })
     }
 
     fn bytes_read(&self) -> u64 {
@@ -160,8 +162,7 @@ async fn non_matching_cached_blocks_cost_zero_bytes() {
     let expected_bytes =
         empty_table_block.address.end_offset - empty_table_block.address.header_offset;
 
-    let counting = Arc::new(CountingSource::wrap(LocalFileSource::open(&dump).unwrap()));
-    let source: Arc<dyn ByteRangeSource> = counting.clone();
+    let (counting, source) = CountingSource::wrap(LocalFileSource::open(&dump).unwrap());
     let rows = drain(
         &source,
         "public.empty_table",
@@ -337,7 +338,7 @@ async fn interrupted_scan_leaves_correct_partial_progress() {
         let cold =
             Cold { cache: CacheMode::enabled(cache_path.clone()), max_rows: 1, ..Cold::default() };
         let options = QueryOptions { max_bytes: None, ..Default::default() };
-        let stream = cold.stream(Arc::clone(&source), "public.widgets", options).await;
+        let stream = cold.stream(source.clone(), "public.widgets", options).await;
         let mut stream = stream.unwrap().unwrap();
         // `widgets` is the second block in the file; pulling two of its six
         // one-row batches stops well before its own `CopyEnd`.
@@ -384,7 +385,7 @@ async fn interrupted_scan_still_captures_the_first_database_preamble() {
         let cold =
             Cold { cache: CacheMode::enabled(cache_path.clone()), max_rows: 1, ..Cold::default() };
         let options = QueryOptions { max_bytes: None, ..Default::default() };
-        let stream = cold.stream(Arc::clone(&source), "public.widgets", options).await;
+        let stream = cold.stream(source.clone(), "public.widgets", options).await;
         let mut stream = stream.unwrap().unwrap();
         // One row of `widgets` (the second real block) is enough to prove
         // the point without waiting on any block, let alone the file, to
@@ -509,7 +510,7 @@ async fn a_query_built_index_tiles_in_every_cache_state() {
             };
             assert_eq!(check_tiling(&full.spans, size), vec![], "{label}: full");
             assert_eq!(full.scanned_through, size, "{label}");
-            let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+            let eager = build_index(&source, &ScanOptions::default()).await.unwrap();
             // Span for span, array-shape census included: every mapping pass
             // censuses, so the three queries that built this index agree
             // with a single eager scan in every field
@@ -534,7 +535,7 @@ async fn a_resumed_query_leaves_a_tiling_index() {
 
     let cold = Cold { cache: CacheMode::enabled(cache_path.clone()), ..Cold::default() };
     let options = QueryOptions { max_bytes: None, ..Default::default() };
-    let plan = cold.plan(Arc::clone(&source), "public.widgets", options).await.unwrap().unwrap();
+    let plan = cold.plan(source.clone(), "public.widgets", options).await.unwrap().unwrap();
     let token = {
         let mut stream = plan.in_file_order(1);
         stream.next().await.unwrap().unwrap();

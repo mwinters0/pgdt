@@ -19,7 +19,8 @@ use pgdt_codec::UnrepresentableMode;
 use pgdt_codec::compare::ComparisonSemantics;
 use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
+use pgdt_io::OwnedSource;
+use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
 use pgdt_model::{
@@ -139,7 +140,7 @@ impl From<QueryOptions> for Query {
 /// in `source`, opened through the cache at `cache` and read with `scan`,
 /// under `query`; `None` where the dump holds no such table.
 async fn planned(
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     cache: &Path,
     database: Option<&str>,
     table: &str,
@@ -168,7 +169,7 @@ async fn attempt_in(
     table: &str,
     query: impl Into<Query>,
 ) -> Attempt {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let plan = planned(source, cache, database, table, ScanOptions::default(), query).await;
     let plan = match plan {
         Ok(Some(plan)) => plan,
@@ -538,15 +539,10 @@ async fn check_fixture(
     // Resolution reads no statistic, so what refuses is asked of a cache
     // holding none, which loads in a fraction of the time.
     let plain = dir.path().join("plain.pgdt");
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn pgdt_io::ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let request = StatisticsRequest::METADATA;
     map_file(
-        CacheMode::enabled(plain.clone())
-            .open_source(Arc::clone(&source), &holdings)
-            .await
-            .unwrap(),
+        CacheMode::enabled(plain.clone()).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -683,7 +679,7 @@ async fn resolves(
     base: &QueryOptions,
     candidate: &Predicate,
 ) -> bool {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let options = QueryOptions { filter: Expr::Term(candidate.clone()), ..base.clone() };
     planned(source, cache, database, table, ScanOptions::default(), options).await.is_ok()
 }
@@ -746,7 +742,6 @@ async fn a_sorted_column_under_a_range_filter_skips_every_group_before_the_bound
 /// groups: `id`'s, an integer's, as `low_card`'s, a text's.
 #[tokio::test]
 async fn a_plan_bounds_its_rows_by_the_groups_its_pruning_kept() {
-    use pgdt_io::ByteRangeSource;
     use pgdt_query::{Dump, TableSelector};
 
     for version in VERSIONS {
@@ -773,12 +768,9 @@ async fn a_plan_bounds_its_rows_by_the_groups_its_pruning_kept() {
         assert!(ids[1] < ids[0], "pg_dump {version}: no id below the bound");
         assert!(low_card[1] < low_card[0], "pg_dump {version}: no text below the bound");
 
-        let local_file = LocalFileSource::open(&dump).unwrap();
-        let holdings = local_file.holdings().clone();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+        let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
-        let opened =
-            Dump::opened(mode.open_source(source, &holdings).await.unwrap()).await.unwrap();
+        let opened = Dump::opened(mode.open_source(source).await.unwrap()).await.unwrap();
         let selector = TableSelector::named("ordered").in_schema("public");
         let table = opened.table(&selector).unwrap().unwrap();
         let filter = Expr::all([term("id", PredicateOp::Ge, "990")]);
@@ -1094,7 +1086,7 @@ async fn a_pruned_stream_resumes_across_its_gaps() {
         Expr::Term(term("id", PredicateOp::Ge, "500")),
         Expr::Term(term("id", PredicateOp::Eq, "300")),
     ]);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let cache = cache::colocated_path(&dump);
     let ids = |batch: &RecordBatch| {
         let column = arrow::array::AsArray::as_primitive::<arrow::datatypes::Int32Type>(
@@ -1111,7 +1103,7 @@ async fn a_pruned_stream_resumes_across_its_gaps() {
             ..QueryOptions::default()
         };
         let scan = ScanOptions::default();
-        let plan = planned(Arc::clone(&source), &cache, None, "public.ordered", scan, options);
+        let plan = planned(source.clone(), &cache, None, "public.ordered", scan, options);
         let plan = plan.await.unwrap().unwrap();
         let mut delivered = Vec::new();
         let mut token = None;
@@ -1136,8 +1128,15 @@ async fn a_pruned_stream_resumes_across_its_gaps() {
 
 /// A local file that records where every read it serves starts, and splits
 /// as the file does.
+impl Recording {
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+    }
+}
+
 struct Recording {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     starts: std::sync::Mutex<Vec<u64>>,
 }
 
@@ -1218,15 +1217,14 @@ async fn a_pruned_query_reads_nothing_deep_inside_a_skipped_run() {
         Expr::Term(term("id", PredicateOp::Ge, "500")),
     ]);
     let source = Arc::new(Recording {
-        inner: LocalFileSource::open(&dump).unwrap(),
+        inner: Arc::new(LocalFileSource::open(&dump).unwrap()),
         starts: std::sync::Mutex::new(Vec::new()),
     });
     let cache = cache::colocated_path(&dump);
     let scan =
         ScanOptions { read: ReadOptions::default().with_chunk_size(64), ..ScanOptions::default() };
     let plan = async |query: Query| {
-        let source: Arc<dyn ByteRangeSource> = Arc::clone(&source) as _;
-        planned(source, &cache, None, "public.ordered", scan, query).await.unwrap().unwrap()
+        planned(source.owned(), &cache, None, "public.ordered", scan, query).await.unwrap().unwrap()
     };
     let assert_undeep = |what: &str| {
         let starts = std::mem::take(&mut *source.starts.lock().unwrap());
@@ -1336,7 +1334,7 @@ async fn a_sorted_block_is_read_no_further_than_its_first_row_past_the_bound() {
     let block = index.blocks().find(|b| b.header.matches("public.ordered")).unwrap();
     assert_eq!(block.record.statistics.as_deref().unwrap().groups.len(), 1);
     let source = Arc::new(Recording {
-        inner: LocalFileSource::open(&dump).unwrap(),
+        inner: Arc::new(LocalFileSource::open(&dump).unwrap()),
         starts: std::sync::Mutex::new(Vec::new()),
     });
     let cache = cache::colocated_path(&dump);
@@ -1377,8 +1375,7 @@ async fn a_sorted_block_is_read_no_further_than_its_first_row_past_the_bound() {
         for (use_statistics, jobs) in [(true, 1), (true, SPLIT_JOBS), (false, 1)] {
             let what = format!("{filter:?} at {jobs} job(s), statistics {use_statistics}");
             let options = with(filter.clone(), use_statistics, jobs);
-            let recording: Arc<dyn ByteRangeSource> = Arc::clone(&source) as _;
-            let plan = planned(recording, &cache, None, "public.ordered", scan, options);
+            let plan = planned(source.owned(), &cache, None, "public.ordered", scan, options);
             let plan = plan.await.unwrap().unwrap();
             let streams: Vec<_> = (0..plan.len()).map(|i| plan.stream(i, 8192)).collect();
             let pieces = streams.len();
@@ -1593,7 +1590,7 @@ async fn a_stopped_stream_resumes_to_the_same_rows() {
         pgdt_mapping::statistics::ROW_GROUP_DEFAULT_SIZE_BYTES,
     )
     .await;
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let cache = cache::colocated_path(&dump);
     let filter = Expr::Term(term("id", PredicateOp::Le, "19"));
     for max_rows in [1, 7, 19, 20] {
@@ -1603,7 +1600,7 @@ async fn a_stopped_stream_resumes_to_the_same_rows() {
             ..QueryOptions::default()
         };
         let scan = ScanOptions::default();
-        let plan = planned(Arc::clone(&source), &cache, None, "public.ordered", scan, options);
+        let plan = planned(source.clone(), &cache, None, "public.ordered", scan, options);
         let plan = plan.await.unwrap().unwrap();
         let mut delivered = Vec::new();
         let mut token = None;

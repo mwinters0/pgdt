@@ -244,7 +244,7 @@ async fn recognition_reads_lz4_through_its_first_pass_behind_skippable_frames() 
     for (name, bytes) in [("framed", frame.clone()), ("behind skippable frames", behind)] {
         let (_dir, path) = file_of(&bytes);
         let origin = Origin::local(&path);
-        let Recognized::Source(first, _) =
+        let Recognized::Source(first) =
             crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: claiming nothing is never a mismatch");
@@ -259,7 +259,7 @@ async fn recognition_reads_lz4_through_its_first_pass_behind_skippable_frames() 
         assert_eq!((built.spacing(), built.frame_count()), (CHECKPOINT_SPACING.get(), 1));
 
         let known = KnownCompression::Compressed(CompressionIndex::Lz4(built));
-        let Recognized::Source(cached, _) =
+        let Recognized::Source(cached) =
             crate::open(&origin, known, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: an lz4 file opens over its own index");
@@ -288,7 +288,7 @@ async fn recognition_reads_lz4_through_its_first_pass_behind_skippable_frames() 
         let origin = Origin::local(&path);
         let probe = origin.probe().await.unwrap();
         assert!(!is_lz4(probe.behind_skippable()), "{name}");
-        let Recognized::Source(plain, _) =
+        let Recognized::Source(plain) =
             crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: claiming nothing is never a mismatch");

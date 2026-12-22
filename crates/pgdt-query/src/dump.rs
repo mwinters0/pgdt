@@ -13,7 +13,7 @@ use pgdt_codec::ResolvedSchema;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{Held, Opened, SourceWatch};
-use pgdt_io::{Arrangement, BatchSpan, ByteRangeSource, Holdings};
+use pgdt_io::{Arrangement, BatchSpan, OwnedSource};
 use pgdt_mapping::MapRun;
 use pgdt_model::{Archive, Block, DumpIndex, DumpMetadata, TableName};
 
@@ -44,9 +44,9 @@ use self::hypertables::ReadNotes;
 /// plan are read off its blocks and the DDL alone; only a plan's streams read
 /// the source, and those read rows ([`Table::plan`]).
 pub struct Dump {
-    source: Arc<dyn ByteRangeSource>,
-    /// What its readers hold, which a block's own source is built over.
-    holdings: Holdings,
+    /// The file, with what its readers hold, which a block's own source is
+    /// built over.
+    source: OwnedSource,
     watch: Arc<SourceWatch>,
     index: DumpIndex,
     tables: Vec<TableName>,
@@ -70,7 +70,7 @@ impl Dump {
     /// cache at the path, the cache disabled, or one being replaced. Building the rest is a mapping pass's
     /// ([`Dump::mapped`]); a dump never scans.
     pub async fn opened(opened: Opened) -> Result<Self> {
-        let Opened { source, holdings, watch, cache, contents, .. } = opened;
+        let Opened { source, watch, cache, contents, .. } = opened;
         let index = match (cache, contents) {
             (Held::Loaded(loaded), _) if loaded.is_complete() => loaded.index,
             (Held::Loaded(loaded), _) => {
@@ -85,7 +85,7 @@ impl Dump {
                 });
             }
         };
-        Ok(Self::new((source, holdings), watch, index))
+        Ok(Self::new(source, watch, index))
     }
 
     /// The dump `run` mapped, over the map it built — refused,
@@ -101,20 +101,17 @@ impl Dump {
                 size: extent.exact(),
             });
         }
-        Ok(Self::new((run.source, run.holdings), run.watch, run.index))
+        Ok(Self::new(run.source, run.watch, run.index))
     }
 
-    fn new(
-        (source, holdings): (Arc<dyn ByteRangeSource>, Holdings),
-        watch: SourceWatch,
-        index: DumpIndex,
-    ) -> Self {
+    fn new(source: OwnedSource, watch: SourceWatch, index: DumpIndex) -> Self {
         let tables = listed_tables(&index);
-        Self { source, holdings, watch: Arc::new(watch), index, tables }
+        Self { source, watch: Arc::new(watch), index, tables }
     }
 
-    /// The source the map describes, which every plan's streams read.
-    pub fn source(&self) -> &Arc<dyn ByteRangeSource> {
+    /// The source the map describes, which every plan's streams read, with
+    /// the owner of what its readers hold.
+    pub fn source(&self) -> &OwnedSource {
         &self.source
     }
 
@@ -153,8 +150,7 @@ impl Dump {
         let TableRead { blocks, through, unread: _, refused, notes } =
             table_read(&self.index, name);
         Ok(Some(Table {
-            source: Arc::clone(&self.source),
-            holdings: self.holdings.clone(),
+            source: self.source.clone(),
             archive: self.index.archive.clone(),
             watch: Arc::clone(&self.watch),
             metadata: self.index.metadata.clone(),
@@ -288,9 +284,9 @@ impl fmt::Display for TableSelector {
 /// cold pass both yield, so an adapter holds it; a borrowing `Table<'a>`
 /// would need a second type for the cold pass, or a second owner lending it.
 pub struct Table {
-    source: Arc<dyn ByteRangeSource>,
-    /// The dump's readers' holdings, which a block's own source is built over.
-    holdings: Holdings,
+    /// The dump's file, with what its readers hold, which a block's own
+    /// source is built over.
+    source: OwnedSource,
     /// The map's, where the source is an archive: where its blocks' entries
     /// lie.
     archive: Option<Arc<Archive>>,
@@ -332,7 +328,7 @@ impl Table {
 
     /// The source the table's blocks describe, which every plan's streams
     /// read.
-    pub fn source(&self) -> &Arc<dyn ByteRangeSource> {
+    pub fn source(&self) -> &OwnedSource {
         &self.source
     }
 
@@ -501,8 +497,7 @@ impl Table {
     /// ([`Error::ArchiveRefused`]).
     pub fn span_charge(&self, read: ReadOptions, options: &QueryOptions) -> Result<BatchSpan> {
         let blocks = self.read(options)?;
-        let file = (&self.source, &self.holdings);
-        table_span_charge(file, self.archive.as_deref(), &blocks, options, read.chunk())
+        table_span_charge(&self.source, self.archive.as_deref(), &blocks, options, read.chunk())
     }
 
     /// The partitioned replay of this table under `options`, each piece read
@@ -535,7 +530,7 @@ impl Table {
             false => None,
         };
         let partitions = TablePartitions::new(
-            (Arc::clone(&self.source), &self.holdings),
+            self.source.clone(),
             self.archive.as_deref(),
             Arc::clone(&self.watch),
             self.metadata.clone(),

@@ -146,8 +146,8 @@ async fn a_reader_goes_on_to_another_source_on_the_same_thread() {
     use crate::{BlockingRead, test_support::source_of};
 
     let ((_one, one), (_two, two)) = (source_of(b"one"), source_of(b"two"));
-    let holdings = crate::Holdings::new();
-    let mut reader = ReaderThread::new(&one, &holdings, WHOSE);
+    let (one, two) = (crate::OwnedSource::from(one), crate::OwnedSource::from(two));
+    let mut reader = ReaderThread::new(&one, WHOSE);
     let read = |read: Option<&dyn BlockingRead>| {
         let bytes = read.expect("a local file's").read_range(0, 3).unwrap();
         (bytes, std::thread::current().id())

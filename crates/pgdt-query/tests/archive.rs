@@ -19,6 +19,7 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, colocated_path};
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Origin};
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -34,8 +35,8 @@ use common::{
     recompressed_archive, rows_of, sweep_request, unplaced_archive,
 };
 
-fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn source(path: &Path) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// What the table of contents of the archive at `path` states.
@@ -377,7 +378,7 @@ async fn a_compressed_chunk_is_refused_before_its_rows_are_read() {
 
 /// A file telling where each read of it started and how long it was.
 struct Recorded {
-    file: LocalFileSource,
+    file: Arc<dyn ByteRangeSource>,
     reads: Arc<Mutex<Vec<(u64, u64)>>>,
 }
 
@@ -420,8 +421,9 @@ async fn a_cold_query_walks_to_its_table_once() {
     let mut reached = 0;
     for at in [last / 2, 1, last / 2, last - 2, last / 2 + 1, last] {
         let reads = Arc::new(Mutex::new(Vec::new()));
-        let file = LocalFileSource::open(&path).unwrap();
-        let source = Arc::new(Recorded { file, reads: Arc::clone(&reads) });
+        let file = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+        let recorded = Arc::clone(&reads);
+        let source = file.wrap(|file| Arc::new(Recorded { file, reads: recorded }));
         let name = held[at].name.table.as_deref().unwrap();
         cold.table(source, name, SchemaMode::Typed).await.unwrap().unwrap();
         // Its own data, and what lies between it and the last place known.

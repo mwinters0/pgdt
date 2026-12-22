@@ -33,6 +33,7 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::Position;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
+use pgdt_io::OwnedSource;
 use pgdt_io::{
     Admission, Allowance, Arrangement, ArrangementRequest, BatchSpan, ByteRangeSource, Extent,
     Jobs, LocalFileSource, Partitioning, ReadingRun, WaitPolicy, WorkerMemory,
@@ -110,12 +111,12 @@ fn reads(chunk: usize) -> ReadOptions {
 /// cache, read in `chunk`-byte reads under `arrangement`, its held lines
 /// drawing on its ledger.
 async fn settled(
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     table: &str,
     chunk: usize,
     arrangement: &Arrangement,
 ) -> Table {
-    let opened = CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let (extent, typed, token) =
         (ScanExtent::UntilTargetSettled, SchemaMode::Typed, CancellationToken::new());
     let read = reads(chunk);
@@ -128,7 +129,7 @@ async fn settled(
 /// in `chunk`-byte reads under `arrangement`, their held lines drawing on its
 /// ledger one pass after the other, as `pgdt query`'s draw on their own.
 async fn plan(
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     table: &str,
     chunk: usize,
     arrangement: &Arrangement,
@@ -140,6 +141,8 @@ async fn plan(
 /// A dump held in memory, every read answered at once: a replay polled by
 /// hand waits on nothing but its ledger.
 struct Memory(Bytes);
+
+impl pgdt_io::Ownerless for Memory {}
 
 impl ByteRangeSource for Memory {
     fn read_range(
@@ -185,7 +188,7 @@ async fn a_held_line_draws_its_bytes_and_its_query_s_decode() {
     for (declared, short, long, (held, per)) in cases {
         let (source, line) = long_row(declared, short, long);
         let charge = line + (line * held).div_ceil(per);
-        let unlimited = plan(Arc::clone(&source), "public.t", CHUNK, &arranged(1)).await;
+        let unlimited = plan(source.clone(), "public.t", CHUNK, &arranged(1)).await;
         let want: Vec<_> = unlimited.stream(0, 8192).map(Result::unwrap).collect().await;
         let want = joined(&want);
         assert_eq!(want.num_rows(), 3);
@@ -194,7 +197,7 @@ async fn a_held_line_draws_its_bytes_and_its_query_s_decode() {
             let ledger = arrangement.ledger();
             let mut earlier = ledger.holder();
             assert_eq!(earlier.draw(Position::in_file(0), nonzero(1)).await, Admission::Held);
-            let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
+            let plan = plan(source.clone(), "public.t", CHUNK, &arrangement).await;
             let mut stream = plan.stream(0, 8192);
             let mut batches = Vec::new();
             loop {
@@ -248,13 +251,13 @@ async fn a_drawn_row_cut_before_ends_its_batch() {
 
 /// `public.t`, an `integer` beside a `long` value of `declared`, between two
 /// rows holding `short`: a dump held in memory, and the long row's line.
-fn long_row(declared: &str, short: &str, long: &str) -> (Arc<dyn ByteRangeSource>, u64) {
+fn long_row(declared: &str, short: &str, long: &str) -> (OwnedSource, u64) {
     let file = format!(
         "CREATE TABLE public.t (\n    a integer,\n    b {declared}\n);\n\n\
          COPY public.t (a, b) FROM stdin;\n1\t{short}\n2\t{long}\n3\t{short}\n\\.\n\n"
     );
     let line = format!("2\t{long}\n").len() as u64;
-    (Arc::new(Memory(Bytes::from(file))), line)
+    (OwnedSource::ownerless(Arc::new(Memory(Bytes::from(file)))), line)
 }
 
 /// **A read over mapped blocks carves its longest line**
@@ -273,7 +276,7 @@ async fn a_read_over_mapped_blocks_carves_its_longest_line() {
         [("text", "short", text.as_str(), (1, 1)), ("bigint[]", "{1}", array.as_str(), (65, 16))];
     for (declared, short, long, (held, per)) in cases {
         let (source, line) = long_row(declared, short, long);
-        let table = settled(Arc::clone(&source), "public.t", CHUNK, &arranged(1)).await;
+        let table = settled(source.clone(), "public.t", CHUNK, &arranged(1)).await;
         let every = QueryOptions::default();
         let charge = line + (line * held).div_ceil(per);
         assert_eq!(table.line_charge(reads(CHUNK), &every).unwrap(), charge, "{declared}");
@@ -324,7 +327,7 @@ async fn a_read_over_mapped_blocks_carves_its_longest_line() {
 async fn a_read_whose_longest_line_passes_the_floor_is_refused_before_it_reads() {
     let text = "x".repeat(16 << 10);
     let (source, line) = long_row("text", "short", &text);
-    let table = settled(Arc::clone(&source), "public.t", CHUNK, &arranged(1)).await;
+    let table = settled(source.clone(), "public.t", CHUNK, &arranged(1)).await;
     let every = QueryOptions::default();
     let charge = table.line_charge(reads(CHUNK), &every).unwrap();
     assert_eq!(charge, 2 * line);
@@ -412,7 +415,7 @@ async fn a_charge_counts_only_lines_the_read_can_hold() {
 /// statements, the second's literal `lines` lines of 64 bytes: a dump held in
 /// memory, and that tuple's unit, its `(` to the LF ending its statement,
 /// which its scanner holds whole.
-fn long_tuple(lines: usize) -> (Arc<dyn ByteRangeSource>, u64) {
+fn long_tuple(lines: usize) -> (OwnedSource, u64) {
     let literal = format!("{}\n", "x".repeat(63)).repeat(lines);
     let file = format!(
         "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
@@ -421,7 +424,7 @@ fn long_tuple(lines: usize) -> (Arc<dyn ByteRangeSource>, u64) {
          INSERT INTO public.t VALUES (3, 'short');\n\n"
     );
     let unit = format!("(2, '{literal}');\n").len() as u64;
-    (Arc::new(Memory(Bytes::from(file))), unit)
+    (OwnedSource::ownerless(Arc::new(Memory(Bytes::from(file)))), unit)
 }
 
 /// **A tuple held past its chunk is charged with the row it is written as**
@@ -436,7 +439,7 @@ fn long_tuple(lines: usize) -> (Arc<dyn ByteRangeSource>, u64) {
 async fn a_held_tuple_is_charged_with_the_row_it_is_written_as() {
     let (source, unit) = long_tuple(256);
     assert!(unit > 8 * CHUNK as u64);
-    let table = settled(Arc::clone(&source), "public.t", CHUNK, &arranged(1)).await;
+    let table = settled(source.clone(), "public.t", CHUNK, &arranged(1)).await;
     let every = QueryOptions::default();
     let charge = table.line_charge(reads(CHUNK), &every).unwrap();
     assert_eq!(charge, unit + 2 * (2 * unit), "the unit, its row and the row's copy");
@@ -458,10 +461,9 @@ async fn a_held_tuple_is_charged_with_the_row_it_is_written_as() {
     );
 
     let mapped = |holds| {
-        let source = Arc::clone(&source);
+        let source = source.clone();
         async move {
-            let opened =
-                CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await.unwrap();
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
             let (extent, typed) = (ScanExtent::UntilTargetSettled, SchemaMode::Typed);
             let arrangement = pgdt_fixtures::floored(holds);
             let token = CancellationToken::new();
@@ -504,7 +506,7 @@ async fn a_run_s_largest_row_excess_is_carved_beside_its_longest_line() {
              INSERT INTO public.t VALUES {tuple};\n\n"
         );
         let at = file.find(&tuple).unwrap() as u64;
-        (Arc::new(Memory(Bytes::from(file))) as Arc<dyn ByteRangeSource>, at)
+        (OwnedSource::ownerless(Arc::new(Memory(Bytes::from(file)))), at)
     };
     let every = QueryOptions::default();
     let narrow = QueryOptions { projection: Some(vec!["a".into()]), ..every.clone() };
@@ -553,8 +555,8 @@ async fn a_run_s_reader_is_charged_its_line_s_rows() {
     let run =
         "INSERT INTO public.t VALUES (1, 'short');\nINSERT INTO public.t VALUES (2, 'short');\n\n";
     let copy = "COPY public.t (a, b) FROM stdin;\n1\tshort\n2\tshort\n\\.\n\n";
-    let source = |data: &str| -> Arc<dyn ByteRangeSource> {
-        Arc::new(Memory(Bytes::from(format!("{ddl}{data}"))))
+    let source = |data: &str| -> OwnedSource {
+        OwnedSource::ownerless(Arc::new(Memory(Bytes::from(format!("{ddl}{data}")))))
     };
     let every = QueryOptions::default();
     let narrow = QueryOptions { projection: Some(vec!["a".into()]), ..every.clone() };
@@ -613,13 +615,13 @@ async fn a_run_s_reader_is_charged_its_line_s_rows() {
 async fn a_replay_draws_its_line_s_rows_again_past_each_batch_in_a_run() {
     let file = "CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n\
                 INSERT INTO public.t VALUES (1, 'x'), (2, 'y'), (3, 'z');\n\n";
-    let source: Arc<dyn ByteRangeSource> = Arc::new(Memory(Bytes::from(file)));
+    let source: OwnedSource = OwnedSource::ownerless(Arc::new(Memory(Bytes::from(file))));
     let rows = 2 * (2 * CHUNK as u64);
     let arrangement = lending(1, 1 + rows);
     let ledger = arrangement.ledger();
     let mut earlier = ledger.holder();
     assert_eq!(earlier.draw(Position::in_file(0), nonzero(1)).await, Admission::Held);
-    let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
+    let plan = plan(source.clone(), "public.t", CHUNK, &arrangement).await;
     let mut stream = plan.stream(0, 1);
     let (mut batches, mut waited) = (Vec::new(), 0);
     loop {
@@ -666,8 +668,8 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
          INSERT INTO public.t VALUES (1, 'short'), {tuple}, (3, 'short');\n\n"
     );
     let at = file.find(&tuple).unwrap() as u64;
-    let source: Arc<dyn ByteRangeSource> = Arc::new(Memory(Bytes::from(file)));
-    let unlimited = plan(Arc::clone(&source), "public.t", CHUNK, &arranged(1)).await;
+    let source: OwnedSource = OwnedSource::ownerless(Arc::new(Memory(Bytes::from(file))));
+    let unlimited = plan(source.clone(), "public.t", CHUNK, &arranged(1)).await;
     let want: Vec<_> = unlimited.stream(0, 8192).map(Result::unwrap).collect().await;
     let want = joined(&want);
     assert_eq!(want.num_rows(), 3);
@@ -678,7 +680,7 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
         let ledger = arrangement.ledger();
         let mut earlier = ledger.holder();
         assert_eq!(earlier.draw(Position::in_file(0), nonzero(1)).await, Admission::Held);
-        let plan = plan(Arc::clone(&source), "public.t", CHUNK, &arrangement).await;
+        let plan = plan(source.clone(), "public.t", CHUNK, &arrangement).await;
         let mut stream = plan.stream(0, 8192);
         let (mut batches, mut waited) = (Vec::new(), false);
         loop {
@@ -702,10 +704,9 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
     }
 
     let mapped = |holds| {
-        let source = Arc::clone(&source);
+        let source = source.clone();
         async move {
-            let opened =
-                CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await.unwrap();
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
             let (extent, typed) = (ScanExtent::UntilTargetSettled, SchemaMode::Typed);
             let arrangement = pgdt_fixtures::floored(holds);
             let token = CancellationToken::new();
@@ -781,7 +782,7 @@ async fn drives(
     chunk: usize,
     arrangement: &Arrangement,
 ) -> (usize, RecordBatch, RecordBatch) {
-    let source = || -> Arc<dyn ByteRangeSource> { Arc::new(LocalFileSource::open(dump).unwrap()) };
+    let source = || OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let ordered = plan(source(), table, chunk, arrangement).await;
     let partitions = ordered.len();
     let merged = tokio::time::timeout(STALLED, in_file_order(&ordered, 2));
@@ -855,8 +856,15 @@ impl ParkCount {
 
 /// A plain file stating that each of its workers holds [`PARKED_TERM`],
 /// counting the readers parked on it.
+impl Parks {
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+    }
+}
+
 struct Parks {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     parked: ParkCount,
 }
 
@@ -919,10 +927,10 @@ async fn a_query_parking_its_sub_streams_answers_as_on_an_unlimited_ledger() {
         {
             let at = format!("{table} on {version}");
             let source = Arc::new(Parks {
-                inner: LocalFileSource::open(&dump).unwrap(),
+                inner: Arc::new(LocalFileSource::open(&dump).unwrap()),
                 parked: ParkCount::default(),
             });
-            let shared = || -> Arc<dyn ByteRangeSource> { Arc::clone(&source) as _ };
+            let shared = || source.owned();
             let settled = settled(shared(), table, CHUNK, &arranged(JOBS)).await;
             let unlimited = settled.plan(reads(CHUNK), QueryOptions::default(), &arranged(JOBS));
             let want = in_file_order(&unlimited.unwrap(), 2).await;
@@ -956,6 +964,8 @@ async fn a_query_parking_its_sub_streams_answers_as_on_an_unlimited_ledger() {
 /// A dump held in memory whose reads from `gate` on wait until it is
 /// opened, stating that each of its workers holds [`PARKED_TERM`], counting
 /// the readers parked on it and the reads it handed out still held.
+impl pgdt_io::Ownerless for Gated {}
+
 struct Gated {
     bytes: Bytes,
     gate: u64,
@@ -1090,7 +1100,7 @@ async fn parks_keeping_its_batch(
         parked: ParkCount::default(),
         live: Arc::default(),
     });
-    let shared = || -> Arc<dyn ByteRangeSource> { Arc::clone(&source) as _ };
+    let shared = || OwnedSource::ownerless(Arc::clone(&source));
     let table = settled(shared(), "public.t", chunk, &arranged(1)).await;
     let every = QueryOptions::default();
     let unlimited = table.plan(reads(chunk), every.clone(), &arranged(1)).unwrap();

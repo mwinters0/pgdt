@@ -9,7 +9,8 @@ use pgdt_codec::ResolvedColumn;
 use pgdt_codec::compare::{ComparisonDivergence, ComparisonSemantics};
 use pgdt_dump::ScanOptions;
 use pgdt_fixtures::build_index;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::drain;
 use pgdt_model::{Diagnostic, DiagnosticKind, DiagnosticSink, Finding, Severity};
@@ -23,8 +24,7 @@ use common::{Cold, mapped, types_fixture};
 /// A cold query of `table` in the 16 `types` fixture under `options`, its
 /// whole table in file order.
 async fn query(table: &str, options: QueryOptions) -> TableStream<'static> {
-    let source: Arc<dyn ByteRangeSource> =
-        Arc::new(LocalFileSource::open(types_fixture(16, "default")).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(types_fixture(16, "default")).unwrap());
     Cold::default().stream(source, table, options).await.unwrap().expect("the fixture holds it")
 }
 
@@ -131,7 +131,7 @@ async fn a_column_reads_as_a_finding() {
 #[tokio::test]
 async fn a_table_s_divergences_drain_at_registration() {
     let source = Arc::new(LocalFileSource::open(types_fixture(16, "default")).unwrap());
-    let dump = mapped(source, &StatisticsRequest::DATA).await;
+    let dump = mapped(pgdt_io::OwnedSource::built(source), &StatisticsRequest::DATA).await;
     let selector = TableSelector::named("t_enum_domain").in_schema("public");
     let table = dump.table(&selector).unwrap().unwrap();
     let resolved = table.schema(&QueryOptions::default()).unwrap();

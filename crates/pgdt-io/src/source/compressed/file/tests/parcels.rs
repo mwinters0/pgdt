@@ -257,8 +257,7 @@ async fn a_read_inside_a_pallet_and_a_read_behind_each_answer() {
         assert!(parcels.count() > POOL_DEPTH + 2, "{codec}: {}", parcels.count());
         let inside = |parcel: usize| parcels.plaintext(parcel).unwrap().start + 17;
 
-        let run =
-            ReadingRun::new(Parallelism::default()).register(&crate::Holdings::new(), &source);
+        let run = crate::test_support::heard(ReadingRun::new(Parallelism::default()), &source);
         let third = inside(3);
         let got = source.read_range(third, 100).await.unwrap();
         assert!(got[..] == payload[third as usize..third as usize + 100], "{codec}");

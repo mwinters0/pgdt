@@ -25,7 +25,8 @@ use pgdt_dump::ScanOptions;
 use pgdt_dump::cache::{self, CacheMode};
 use pgdt_fixtures::arranged;
 use pgdt_fixtures::{all_fixtures, fixtures_root, parsed_copy, sweep_request, ungathered};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::PostgresInvalidValues;
@@ -91,15 +92,13 @@ async fn library_answer(
     table: &TableName,
     schema_mode: SchemaMode,
 ) -> Result<(SchemaRef, Vec<RecordBatch>), String> {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let options = QueryOptions {
         schema_mode,
         semantics: ComparisonSemantics::DataFusion,
         ..QueryOptions::default()
     };
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let (scan, extent) = (ScanOptions::default(), ScanExtent::UntilTargetSettled);
     let token = CancellationToken::new();
     let selector = TableSelector::from(table);
@@ -269,12 +268,10 @@ async fn only_a_complete_cache_opens() {
     assert!(missing.to_string().contains("going past the values PostgreSQL refuses"), "{missing}");
 
     // A preamble-only scan leaves a cache that stops short of the end.
-    let local_file = LocalFileSource::open(&copy).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&copy).unwrap());
     let cache = CacheMode::enabled(pgdt_dump::cache::colocated_path(&copy));
     pgdt_dump::preamble_only(
-        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        cache.open_source(source.clone()).await.unwrap(),
         &ScanOptions::default(),
     )
     .await
@@ -424,12 +421,10 @@ async fn the_resident_statistics_are_billed_and_lower_a_budget_the_margin_cannot
     let dir = tempfile::tempdir_in(dir.path()).unwrap().keep();
     let copy = dir.join("default.sql");
     std::fs::copy(&fixture, &copy).unwrap();
-    let local_file = LocalFileSource::open(&copy).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&copy).unwrap());
     let cache = CacheMode::enabled(pgdt_dump::cache::colocated_path(&copy));
     map_file(
-        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        cache.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -558,13 +553,11 @@ async fn a_dump_opened_ignoring_refused_values_reads_a_float_past_its_range() {
     let dir = tempfile::tempdir().unwrap();
     let copy = dir.path().join("dump.sql");
     std::fs::copy(&fixture, &copy).unwrap();
-    let local_file = LocalFileSource::open(&copy).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&copy).unwrap());
     let ignoring = PostgresInvalidValues::Ignore;
     let cached = CacheMode::enabled(cache::colocated_path(&copy));
     map_file(
-        cached.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        cached.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         ignoring,

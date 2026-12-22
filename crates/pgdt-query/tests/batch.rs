@@ -8,6 +8,7 @@ use std::sync::Arc;
 use arrow::datatypes::DataType;
 use futures::StreamExt;
 use pgdt_dump::{ReadOptions, ScanOptions};
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_query::{Expr, Predicate, PredicateOp, QueryOptions, TablePartitions, render_field};
 
@@ -17,8 +18,8 @@ use common::{
 };
 
 /// `path` opened as a source a cold query reads.
-fn open(path: impl AsRef<Path>) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn open(path: impl AsRef<Path>) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// Collect every batch a cold query of `table` yields, as decoded rows,
@@ -285,7 +286,7 @@ async fn a_resume_token_covers_the_whole_conjunction() {
 
     let source = open(edge_cases());
     let plan = async |options: QueryOptions| -> TablePartitions {
-        let plan = Cold::default().plan(Arc::clone(&source), "public.widgets", options).await;
+        let plan = Cold::default().plan(source.clone(), "public.widgets", options).await;
         plan.unwrap().unwrap()
     };
     let one = Predicate { column: "id".into(), op: PredicateOp::IsNotNull };
@@ -675,6 +676,9 @@ async fn escapes_table_round_trips_through_postgres_batched() {
 
 /// An in-memory file whose every read hands out bytes it counts while they
 /// are alive, so a test can see how many reads a loop still holds.
+/// Its file is in memory, so it is built over no owner.
+impl pgdt_io::Ownerless for LiveReads {}
+
 struct LiveReads {
     file: bytes::Bytes,
     live: Arc<std::sync::atomic::AtomicUsize>,
@@ -755,8 +759,11 @@ async fn a_long_value_is_a_view_into_its_carried_line() {
         ..Default::default()
     };
     let cold = Cold { scan, ..Cold::default() };
-    let mut stream =
-        cold.stream(source.clone(), "public.t", QueryOptions::default()).await.unwrap().unwrap();
+    let mut stream = cold
+        .stream(OwnedSource::ownerless(source.clone()), "public.t", QueryOptions::default())
+        .await
+        .unwrap()
+        .unwrap();
     let batch = stream.next().await.expect("the long line's batch").unwrap();
     let rest = stream.next().await.expect("the row after it").unwrap();
     assert!(stream.next().await.is_none());

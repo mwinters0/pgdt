@@ -6,21 +6,21 @@
 //! `crates/pgdt/tests/query_projection.rs`.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use futures::StreamExt;
 use pgdt_codec::ColumnResolution;
 use pgdt_codec::UnrepresentableMode;
 use pgdt_core::{Error, Position};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_query::{QueryOptions, TablePartitions};
 
 mod common;
 use common::{Cold, edge_cases, rows_of, types_fixture, widgets_expected};
 
 /// `path` opened as a source a cold query reads.
-fn open(path: impl AsRef<Path>) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn open(path: impl AsRef<Path>) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// The plan of a cold query of `table` in the dump at `path` under

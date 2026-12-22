@@ -27,7 +27,9 @@ use pgdt_core::{Error, Holding, Position, Result};
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, read_out};
 use pgdt_dump::{ChunkedScanner, Event, Row, RunRow, RunTuple, Scanner};
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Admission, BlockingRead, ByteRangeSource, Holder, Ledger, RegisteredRun, RunFloor};
+use pgdt_io::{
+    Admission, BlockingRead, ByteRangeSource, Holder, Ledger, OwnedSource, RegisteredRun, RunFloor,
+};
 use pgdt_mapping::internal::open_run;
 use pgdt_model::internal::BlockIdExt;
 use pgdt_model::{BlockAddress, BlockId, Construct, FileLine, RowSyntax, StandardStrings};
@@ -136,7 +138,7 @@ pub(super) fn replay(
         // its decode as it reads checks it against
         // (`docs/design/decisions.md`, "D289").
         let floor = ledger.run_floor();
-        let _registered = begin(plan.sources.file().as_ref(), &plan, &floor);
+        let _registered = begin(plan.sources.file(), &plan, &floor);
 
         let mut emits =
             Emits::new(&shared, resume.as_ref().map_or(0, |t| t.rows_emitted), fingerprint);
@@ -185,8 +187,7 @@ pub(super) fn replay(
         // and as it goes on to a block lying in another, and what its scan
         // holds, carried there with each job (`docs/design/decisions.md`,
         // "D281", "D299").
-        let (file, holdings) = (plan.sources.file().as_ref(), plan.sources.holdings());
-        let mut thread = ReaderThread::new(file, holdings, "a replay's reader");
+        let mut thread = ReaderThread::new(plan.sources.file(), "a replay's reader");
         let mut state = Box::new(Replaying {
             plan: Arc::clone(&plan),
             max_rows,
@@ -216,7 +217,7 @@ pub(super) fn replay(
             let seg_limit = segment.limit;
             let seg_end = address.end_offset;
             let block_database = plan.database.clone();
-            let source = plan.sources.of(&id).as_ref();
+            let source = plan.sources.of(&id);
             if thread.reads(source) {
                 drop(own.replace(begin(source, &plan, &floor)));
             }
@@ -255,7 +256,7 @@ pub(super) fn replay(
                     // counted on from the checkpoint's row.
                     SegmentEntry::Checkpoint(checkpoint) => {
                         let from = address.header().at(address.data_offset + checkpoint.statement);
-                        let head = read_exactly(source, from, checkpoint.head).await?;
+                        let head = read_exactly(source.as_ref(), from, checkpoint.head).await?;
                         let declared = open_run(
                             &header.qualified_name(),
                             plan.metadata.as_deref(),
@@ -287,7 +288,7 @@ pub(super) fn replay(
                         let end = seg_limit.min(seg_end);
                         let row_start = match segment.entry {
                             SegmentEntry::FirstRow => Some(address.data_offset),
-                            _ => first_row_start(source, segment.start, end, read.chunk()).await?,
+                            _ => first_row_start(source.as_ref(), segment.start, end, read.chunk()).await?,
                         }
                         .filter(|&start| start <= seg_limit && start < seg_end);
                         let Some(row_start) = row_start else { continue };
@@ -440,11 +441,11 @@ pub(super) fn replay(
 /// that it grants no wait, its ledger's `floor`, and that the replay reads it,
 /// until what this answers is dropped ([`announce_read_loop`]).
 fn begin<'a>(
-    source: &'a dyn ByteRangeSource,
+    source: &'a OwnedSource,
     plan: &ReplayPlan,
     floor: &Option<RunFloor>,
 ) -> RegisteredRun<'a> {
-    let registered = announce_read_loop(source, plan.sources.holdings(), plan.read, &plan.run);
+    let registered = announce_read_loop(source, plan.read, &plan.run);
     source.hint_floor(floor.clone());
     registered
 }

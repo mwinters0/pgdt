@@ -12,7 +12,7 @@ use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::cache::{CacheWriter, Opened, SourceWatch};
 use pgdt_dump::internal::{Prepass, announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, attach_text};
-use pgdt_io::{Arrangement, ByteRangeSource, Holdings, Ledger, ReadingRun};
+use pgdt_io::{Arrangement, Ledger, OwnedSource, ReadingRun};
 use pgdt_mapping::internal::{
     MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward, read_unread,
     reread_rows, splice,
@@ -92,7 +92,7 @@ impl Table {
         schema_mode: SchemaMode,
         cancel: &CancellationToken,
     ) -> Result<Option<Table>> {
-        let Opened { source, holdings, watch, cache, contents, writer, .. } = opened;
+        let Opened { source, watch, cache, contents, writer, .. } = opened;
         watch.require_checkable(source.as_ref())?;
         // Before the first read: a source whose decode the file sizes as it
         // reads checks it against the pass's floor (`docs/design/decisions.md`, "D289").
@@ -101,7 +101,6 @@ impl Table {
         let width = Width::of(arrangement);
         let pass = ColdPass {
             source: &source,
-            holdings: &holdings,
             watch: &watch,
             writer: &writer,
             options: read,
@@ -116,7 +115,6 @@ impl Table {
         let watch = Arc::new(watch);
         Ok(settled.map(|(name, read, metadata, archive)| Table {
             source,
-            holdings,
             archive,
             watch,
             metadata,
@@ -133,8 +131,7 @@ impl Table {
 /// caller's read options and token, the run it is, and the ledger its readers
 /// draw a line held past its chunk from, the caller's arrangement's.
 struct ColdPass<'a> {
-    source: &'a Arc<dyn ByteRangeSource>,
-    holdings: &'a Holdings,
+    source: &'a OwnedSource,
     watch: &'a SourceWatch,
     writer: &'a CacheWriter,
     options: ReadOptions,
@@ -155,7 +152,7 @@ impl ColdPass<'_> {
         extent: ScanExtent,
         schema_mode: SchemaMode,
     ) -> Result<Option<Settled>> {
-        let (source, watch, writer) = (self.source.as_ref(), self.watch, self.writer);
+        let (source, watch, writer) = (self.source, self.watch, self.writer);
         let source_extent = source.extent().await?;
         // The one statistics term a query has: it keeps no account, so nothing
         // else says what the cache handed it.
@@ -174,13 +171,12 @@ impl ColdPass<'_> {
         // The pass is one run from its first read, each read loop registering
         // it again; one that reads nothing, its map settling the table, is
         // registered nowhere, a plan being made by it.
-        let _registered =
-            (!first_db_preamble_known).then(|| self.run.register(self.holdings, source));
+        let _registered = (!first_db_preamble_known).then(|| self.run.register(source));
         if !first_db_preamble_known {
             // The prepass's spans are kept, not discarded: they tile
             // `[0, preamble_end)`, which is the prefix `map_forward` splices
             // its own output onto.
-            match scan_preamble(source, self.holdings, self.options, &self.run).await? {
+            match scan_preamble(source, self.options, &self.run).await? {
                 Prepass::Preamble(preamble) => {
                     index.metadata = Some(Arc::new(preamble.metadata));
                     // Asked again: a source whose end was open at the start may
@@ -195,14 +191,14 @@ impl ColdPass<'_> {
                         index.standard_strings = preamble.standard_strings;
                         index.line = preamble.line;
                     }
-                    attach_text(source, &mut index.spans).await?;
+                    attach_text(source.as_ref(), &mut index.spans).await?;
                 }
                 // The archive the scan met, whole as one an open reads is, the
                 // pass building forward from it as from `contents`
                 // (`docs/design/decisions.md`, "D316").
                 Prepass::Archive(archive) => index = archive,
             }
-            writer.save(watch, source, &index).await?;
+            writer.save(watch, source.as_ref(), &index).await?;
         }
         // Extend the map until the selected table is settled. No rows come
         // out of this.
@@ -218,7 +214,6 @@ impl ColdPass<'_> {
         let ctx = PassContext {
             read: ReadContext {
                 source: self.source,
-                holdings: self.holdings,
                 archive: None,
                 options: self.options,
                 run: self.run,
@@ -261,7 +256,7 @@ impl ColdPass<'_> {
             (read, saves) = (table_read(&index, name), true);
         }
         if saves {
-            ctx.cache.finish(watch, source, &index).await?;
+            ctx.cache.finish(watch, source.as_ref(), &index).await?;
         }
         if schema_mode == SchemaMode::Typed && read.refused.reads_either() {
             let database = name.database.as_deref();
@@ -301,8 +296,7 @@ impl ColdPass<'_> {
             blocks = lacking.len(),
             "table mapped at the metadata level: reading its rows again for this query's census",
         );
-        let _registered =
-            announce_read_loop(self.source.as_ref(), self.holdings, self.options, &self.run);
+        let _registered = announce_read_loop(self.source, self.options, &self.run);
         let mut arrangement_reported = false;
         for at in lacking {
             let path = self.writer.path();

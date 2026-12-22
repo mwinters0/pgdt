@@ -17,9 +17,10 @@ use pgdt_core::Position;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::{VERSIONS, statistics_fixture, types_fixture};
+use pgdt_io::OwnedSource;
 use pgdt_io::{
-    Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Extent, Holdings, Jobs,
-    LocalFileSource, Partitioning, ReadingRun, WaitPolicy, WorkerMemory,
+    Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Extent, Jobs, LocalFileSource,
+    Partitioning, ReadingRun, WaitPolicy, WorkerMemory,
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -80,21 +81,19 @@ async fn outcome(
     arrangement: &Arrangement,
     invalid: PostgresInvalidValues,
 ) -> Result<Vec<Block>, String> {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    outcome_over((source, &holdings), chunk, arrangement, invalid).await
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
+    outcome_over(source, chunk, arrangement, invalid).await
 }
 
-/// [`outcome`], read from `source`, its owner `holdings`.
+/// [`outcome`], read from `source`.
 async fn outcome_over(
-    (source, holdings): (Arc<dyn ByteRangeSource>, &Holdings),
+    source: OwnedSource,
     chunk: usize,
     arrangement: &Arrangement,
     invalid: PostgresInvalidValues,
 ) -> Result<Vec<Block>, String> {
     let read = ReadOptions::default().with_chunk_size(chunk);
-    let opened = CacheMode::DISABLED.open_source(source, holdings).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let (statistics, cancel) = (&StatisticsRequest::DATA, CancellationToken::new());
     let run = map_file(opened, read, arrangement, invalid, statistics, &cancel).await;
     let index = run.map_err(|e| e.to_string())?.index;
@@ -168,10 +167,8 @@ async fn a_parse_holding_a_field_past_its_floor_is_refused_for_memory() {
 
     let floor = 1 << 10;
     let read = ReadOptions::default().with_chunk_size(chunk);
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let (data, cancel) = (&StatisticsRequest::DATA, CancellationToken::new());
     let arrangement = floored(floor);
     let refused = map_file(opened, read, &arrangement, default, data, &cancel).await.unwrap_err();
@@ -192,20 +189,16 @@ async fn a_parse_holding_a_field_past_its_floor_is_refused_for_memory() {
     assert_eq!((holds, beside, allowance), (floor, 0, 1 << 30));
     assert_eq!(holding, pgdt_core::Holding::Line, "a `COPY` row's field");
 
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let metadata = &StatisticsRequest::METADATA;
     let run = map_file(opened, read, &arrangement, default, metadata, &cancel).await.unwrap();
     assert_eq!(run.index.blocks().map(|block| block.record.row_count).sum::<u64>(), 3);
 
     // Its streamed row is drawn for nothing, not even as its carry starts
     // streaming it, so a floor below one read holds it too.
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let under = floored(1);
     let run = map_file(opened, read, &under, default, metadata, &cancel).await.unwrap();
     assert_eq!(run.index.blocks().map(|block| block.record.row_count).sum::<u64>(), 3);
@@ -230,10 +223,8 @@ async fn a_parse_reading_a_run_past_its_floor_is_refused_naming_its_statements()
     let parse = |arrangement: Arrangement| {
         let (dump, cancel) = (dump.clone(), cancel.clone());
         async move {
-            let local_file = LocalFileSource::open(&dump).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+            let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
             map_file(opened, read, &arrangement, default, metadata, &cancel).await
         }
     };
@@ -255,7 +246,7 @@ async fn a_parse_reading_a_run_past_its_floor_is_refused_naming_its_statements()
 /// bytes, so a reader parked gives that back to the ledger, and counting
 /// the readers parked on it, now and at most at once.
 struct Parks {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     parked: AtomicIsize,
     most: AtomicIsize,
 }
@@ -264,9 +255,14 @@ struct Parks {
 const PARKED_TERM: u64 = 64 << 20;
 
 impl Parks {
-    fn open(dump: &std::path::Path) -> Arc<Self> {
-        let inner = LocalFileSource::open(dump).unwrap();
-        Arc::new(Self { inner, parked: AtomicIsize::new(0), most: AtomicIsize::new(0) })
+    /// It over the file at `dump`, and it paired with the file's owner.
+    fn open(dump: &std::path::Path) -> (Arc<Self>, OwnedSource) {
+        let file = OwnedSource::from(LocalFileSource::open(dump).unwrap());
+        let inner = Arc::clone(file.source());
+        let parks =
+            Arc::new(Self { inner, parked: AtomicIsize::new(0), most: AtomicIsize::new(0) });
+        let owned = file.wrap(|_| Arc::clone(&parks) as _);
+        (parks, owned)
     }
 }
 
@@ -341,11 +337,9 @@ async fn a_parse_parking_its_readers_maps_what_one_reader_does() {
         for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
             let at = format!("{version}: {fixture:?}, {invalid:?}");
             let serial = outcome(&fixture, 61, &no_room(1), invalid).await;
-            let source = Parks::open(&fixture);
+            let (source, shared) = Parks::open(&fixture);
             let arrangement = parking(source.as_ref(), 4);
-            let shared: Arc<dyn ByteRangeSource> = Arc::clone(&source) as _;
-            let holdings = source.inner.holdings();
-            let parked = outcome_over((shared, holdings), 61, &arrangement, invalid).await;
+            let parked = outcome_over(shared, 61, &arrangement, invalid).await;
             assert!(parked == serial, "{at}: {parked:?}");
             most = most.max(source.most.load(Ordering::SeqCst));
             assert_eq!(source.parked.load(Ordering::SeqCst), 0, "{at}");
@@ -368,10 +362,8 @@ async fn a_back_fill_parking_its_readers_checks_every_block() {
     let strict = PostgresInvalidValues::Strict;
     for version in VERSIONS {
         let fixture = types_fixture(version, "default");
-        let source = Parks::open(&fixture);
-        let shared: Arc<dyn ByteRangeSource> = Arc::clone(&source) as _;
-        let holdings = source.inner.holdings();
-        let opened = CacheMode::DISABLED.open_source(Arc::clone(&shared), holdings).await.unwrap();
+        let (source, shared) = Parks::open(&fixture);
+        let opened = CacheMode::DISABLED.open_source(shared.clone()).await.unwrap();
         let (metadata, cancel) = (&StatisticsRequest::METADATA, CancellationToken::new());
         let default = PostgresInvalidValues::Default;
         let run = map_file(opened, read, &arranged(1), default, metadata, &cancel).await.unwrap();

@@ -8,9 +8,9 @@ use pgdt_io::LocalFileSource;
 use super::*;
 
 /// v16's `edge_cases` archive of `flag_set`, and its map.
-async fn opened(flag_set: &str) -> (Arc<dyn ByteRangeSource>, DumpIndex) {
+async fn opened(flag_set: &str) -> (OwnedSource, DumpIndex) {
     let path = archive_fixture(16, "edge_cases", flag_set).0;
-    let file: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let file = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
     (file, index)
 }
@@ -21,20 +21,19 @@ fn archive(index: &mut DumpIndex) -> &mut Archive {
 }
 
 /// Every byte of each entry holding rows, through its block's own source.
-async fn rows(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) -> Vec<Vec<u8>> {
+async fn rows(file: &OwnedSource, index: &DumpIndex) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for block in index.unread() {
-        let own =
-            block_source(file, &Holdings::new(), index.archive.as_deref(), &block.start).unwrap();
+        let own = block_source(file, index.archive.as_deref(), &block.start).unwrap();
         out.push(own.read_at_most(0, 1 << 20).await.unwrap().to_vec());
     }
     out
 }
 
 /// What `file` is told a decode takes of an archive whose map is `index`.
-async fn announced(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) -> u64 {
+async fn announced(file: &OwnedSource, index: &DumpIndex) -> u64 {
     file.hint_entry_decode(0);
-    announce_entry_decode(file, &Holdings::new(), index).await;
+    announce_entry_decode(file, index).await;
     file.default_worker_memory(1 << 10).unwrap().decoder()
 }
 
@@ -95,7 +94,7 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
     else {
         panic!("an archive written to a file states its places")
     };
-    let stream = EntrySource::new(Arc::clone(&file), start, name, None, &Holdings::new());
+    let stream = EntrySource::new(&file, start, name, None);
     let sized = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
     assert_ne!(sized, EntrySource::decode_bytes(EntryCodec::Zstd, None).await);
     assert_eq!(announced(&file, &index).await, sized);
@@ -109,7 +108,7 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
     let bytes = pgdt_fixtures::unplaced_archive(&std::fs::read(path).unwrap(), &places);
     let piped = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(piped.path(), bytes).unwrap();
-    let file: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(piped.path()).unwrap());
+    let file = OwnedSource::from(LocalFileSource::open(piped.path()).unwrap());
     let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
     assert!(index.archive.as_ref().unwrap().unplaced());
     assert_eq!(announced(&file, &index).await, sized);
@@ -120,11 +119,11 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
 #[tokio::test]
 async fn a_directory_announces_its_first_file_s_decode() {
     let path = pgdt_fixtures::directory_fixture(16, "edge_cases", "directory-zstd");
-    let file: Arc<dyn ByteRangeSource> = Arc::new(pgdt_io::DirectorySource::open(&path).unwrap());
+    let file = OwnedSource::from(pgdt_io::DirectorySource::open(&path).unwrap());
     let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
     let first = index.archive.as_ref().unwrap().entries.iter().find(|e| e.name.table.is_some());
     let found = first.unwrap().file.as_ref().unwrap().found.clone().unwrap();
-    let own = EntryFileSource::open(Arc::clone(&file), &found, &Holdings::new()).unwrap();
+    let own = EntryFileSource::open(&file, &found).unwrap();
     let sized = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&own)).await;
     assert_ne!(sized, EntrySource::decode_bytes(EntryCodec::Zstd, None).await);
     assert_eq!(announced(&file, &index).await, sized);

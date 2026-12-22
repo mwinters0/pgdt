@@ -17,10 +17,8 @@
 //! `c = a OR c IN (NULL)`. What `c IN (NULL)` answers is pinned apart, by
 //! `predicate/eval/tests.rs`, against a term over a field the row lacks.
 
-use pgdt_io::ByteRangeSource;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use arrow::array::RecordBatch;
 use arrow::compute::concat_batches;
@@ -28,6 +26,7 @@ use futures::StreamExt;
 use pgdt_codec::ResolvedSchema;
 use pgdt_codec::compare::ComparisonSemantics;
 use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
+use pgdt_io::OwnedSource;
 use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
@@ -93,7 +92,7 @@ async fn seen(
     options: QueryOptions,
     replay: Parallelism,
 ) -> Seen {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let cold = Cold {
         cache: CacheMode::enabled(cache.to_path_buf()),
         database: database.clone(),
@@ -328,14 +327,9 @@ async fn check_fixture(
 ) {
     let (dir, dump, index) = gathered(fixture).await;
     let plain = dir.path().join("plain.pgdt");
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     map_file(
-        CacheMode::enabled(plain.clone())
-            .open_source(Arc::clone(&source), &holdings)
-            .await
-            .unwrap(),
+        CacheMode::enabled(plain.clone()).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

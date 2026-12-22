@@ -18,6 +18,7 @@ use futures::StreamExt;
 use pgdt_codec::SchemaMode;
 use pgdt_core::{Error, Position};
 use pgdt_dump::ReadOptions;
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{DiagnosticKind, Sortedness, TableName};
@@ -37,8 +38,8 @@ const FLAG_SETS: [&str; 2] = ["default", "load-via-partition-root"];
 /// dump carries no value of one (I5), so a read here has none to answer.
 const GENERATED: [&str; 1] = ["public.derived"];
 
-fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn source(path: &Path) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// The mode a query reads a table in as the server read it.
@@ -487,14 +488,19 @@ fn descendants_dump(dir: &Path, days: &[i32]) -> std::path::PathBuf {
 
 /// A local file recording every range it serves.
 struct Counting {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     reads: std::sync::Mutex<Vec<std::ops::Range<u64>>>,
 }
 
 impl Counting {
     fn open(path: &Path) -> Arc<Self> {
-        let inner = LocalFileSource::open(path).unwrap();
+        let inner = Arc::new(LocalFileSource::open(path).unwrap());
         Arc::new(Self { inner, reads: std::sync::Mutex::new(Vec::new()) })
+    }
+
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
     }
 
     /// The ranges served since the last call.
@@ -585,7 +591,7 @@ async fn a_descendant_pruned_whole_is_not_read() {
     let dir = tempfile::tempdir().unwrap();
     let days: Vec<i32> = (0..24).collect();
     let source = Counting::open(&descendants_dump(dir.path(), &days));
-    let dump = mapped(Arc::clone(&source) as _, &StatisticsRequest::DATA).await;
+    let dump = mapped(source.owned(), &StatisticsRequest::DATA).await;
     let table = dump.table(&common::selector("public.parent")).unwrap().unwrap();
     let blocks: Vec<_> = dump.index().blocks().map(|b| b.address.clone()).collect();
     assert_eq!(blocks.len(), days.len());

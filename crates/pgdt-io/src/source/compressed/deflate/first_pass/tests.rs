@@ -655,7 +655,7 @@ async fn a_saved_index_past_the_files_end_is_a_mismatch() {
     ));
 
     let known = KnownCompression::Compressed(CompressionIndex::Gzip(saved));
-    let Recognized::Source(resumed, _) =
+    let Recognized::Source(resumed) =
         crate::open(&Origin::local(compressed.path()), known, &WindowStore::default().unbudgeted())
             .await
             .unwrap()

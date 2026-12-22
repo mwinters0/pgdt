@@ -20,8 +20,8 @@ fn named(dump_id: u32) -> Arc<EntryName> {
 }
 
 /// The uncompressed entry `dump_id` at `start` of `file`.
-fn plain_entry(file: Arc<dyn ByteRangeSource>, start: u64, dump_id: u32) -> EntrySource {
-    EntrySource::new(file, start, named(dump_id), None, &Holdings::new())
+fn plain_entry(file: &OwnedSource, start: u64, dump_id: u32) -> EntrySource {
+    EntrySource::new(file, start, named(dump_id), None)
 }
 
 /// `WriteInt`'s encoding of a length.
@@ -67,6 +67,11 @@ struct Watched {
 impl Watched {
     fn over(file: crate::LocalFileSource, blocks: bool) -> Arc<Self> {
         Arc::new(Self { file, blocks, heard: Arc::default() })
+    }
+
+    /// It, a wrapper over its file, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::paired(Arc::clone(self) as _, self.file.holdings().clone())
     }
 
     fn note(&self, method: &'static str) {
@@ -161,7 +166,7 @@ async fn a_read_answers_the_entry_s_plaintext() {
     let plain = plaintext(300_000);
     for (chunk, blocks) in [(1, true), (3, false), (90, true), (4096, true), (1 << 20, false)] {
         let (_file, local) = source_of(&framed(&plain, chunk, 1000, 77));
-        let entry = plain_entry(Watched::over(local, blocks), 1000, 77);
+        let entry = plain_entry(&Watched::over(local, blocks).owned(), 1000, 77);
         assert_eq!(entry.extent().await.unwrap(), Extent::Open { at_least: 0 });
         for len in [1, 5, 100_000, 400_000] {
             for at in [0, 1, 89, 90, 91, 150_000, 299_999, 300_000, 300_007] {
@@ -186,7 +191,7 @@ async fn a_read_answers_the_entry_s_plaintext() {
 #[tokio::test]
 async fn an_entry_of_no_chunk_is_empty() {
     let (_file, local) = source_of(&framed(b"", 1, 0, 1));
-    let entry = plain_entry(Arc::new(local), 0, 1);
+    let entry = plain_entry(&local.into(), 0, 1);
     assert!(entry.read_at_most(0, 10).await.unwrap().is_empty());
     assert_eq!(entry.extent().await.unwrap(), Extent::Exact(0));
 }
@@ -199,7 +204,7 @@ async fn a_reader_goes_on_from_where_it_stopped() {
     let plain = plaintext(4 << 20);
     let (_file, local) = source_of(&framed(&plain, 100, 0, 5));
     let file = Watched::over(local, true);
-    let entry = plain_entry(Arc::clone(&file) as _, 0, 5);
+    let entry = plain_entry(&file.owned(), 0, 5);
     let (chunk, half) = (64 * 1024, 2u64 << 20);
     entry.read_range(half, chunk).await.unwrap();
     file.read();
@@ -215,7 +220,7 @@ async fn a_reader_goes_on_from_where_it_stopped() {
 
     let (_file, local) = source_of(&framed(&plain, 4 << 20, 0, 5));
     let file = Watched::over(local, true);
-    let entry = plain_entry(Arc::clone(&file) as _, 0, 5);
+    let entry = plain_entry(&file.owned(), 0, 5);
     entry.read_range(3 << 20, 10).await.unwrap();
     assert!(file.read() < 4 * FRAMED_READ);
 }
@@ -229,7 +234,7 @@ async fn data_that_is_not_the_entry_s_is_damaged() {
     let whole = framed(&plain, 1000, 20, 9);
     let refused = |bytes: Vec<u8>, dump_id| async move {
         let (_file, local) = source_of(&bytes);
-        let entry = plain_entry(Arc::new(local), 20, dump_id);
+        let entry = plain_entry(&local.into(), 20, dump_id);
         match entry.read_at_most(0, 10_000).await {
             Err(Error::ArchiveRefused(ArchiveRefusal::EntryDamaged {
                 dump_id: named,
@@ -250,8 +255,8 @@ async fn data_that_is_not_the_entry_s_is_damaged() {
     assert_eq!((offset, found.as_str()), (1031, "a chunk's length whose sign is the byte 1"));
     for cut in [10, 20, 25, 26, 28, 31, 500, 1031, 1033, 10_070] {
         let (_file, local) = source_of(&whole[..cut]);
-        let file: Arc<dyn ByteRangeSource> = Arc::new(local);
-        let read = plain_entry(Arc::clone(&file), 20, 9).read_at_most(0, 10_001).await.map(drop);
+        let file = OwnedSource::from(local);
+        let read = plain_entry(&file, 20, 9).read_at_most(0, 10_001).await.map(drop);
         let walked = entry_end(file.as_ref(), 20, &named(9), &CancellationToken::new()).await;
         for refused in [read, walked.map(drop)] {
             match refused {
@@ -302,7 +307,7 @@ async fn an_entry_is_walked_to_where_the_next_starts() {
         if chunk == 1 << 20 {
             assert!(read <= 2 * FRAMED_READ, "{read}");
         }
-        let entry = plain_entry(Arc::clone(&file) as _, 50, 77);
+        let entry = plain_entry(&file.owned(), 50, 77);
         entry.read_range(0, 299_999).await.unwrap();
         assert_eq!(entry.data_end(), None);
         entry.read_at_most(299_999, 10).await.unwrap();
@@ -358,7 +363,7 @@ async fn every_method_of_the_trait_is_answered() {
 
     let (_file, local) = source_of(&framed(b"1\n", 2, 0, 1));
     let file = Watched::over(local, true);
-    let entry = plain_entry(Arc::clone(&file) as _, 0, 1);
+    let entry = plain_entry(&file.owned(), 0, 1);
     entry.modified().await.unwrap();
     entry.stored_size().await.unwrap();
     entry.hint_floor(None);

@@ -16,6 +16,7 @@ use pgdt_fixtures::{
     EntryMethod, all_archives, all_directories, all_tars, archive_fixture, arranged, build_index,
     edge_cases_fixture, last_stored_byte, recompressed_archive, sandboxed, unplaced_archive,
 };
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Origin};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, StoppedIn, map_file};
@@ -576,11 +577,11 @@ async fn an_interrupted_parse_keeps_the_places_it_found() {
         objects.filter(|entry| entry.name.kind == "BLOBS" && entry.data != EntryData::None);
     let EntryData::At(first) = objects.clone().next().unwrap().data else { panic!() };
     let token = CancellationToken::new();
-    let file = LocalFileSource::open(&path).unwrap();
-    let holdings = file.holdings().clone();
-    let source = StopsAt { file, at: first, cancel: token.clone() };
+    let file = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+    let cancel = token.clone();
+    let source = file.wrap(|file| std::sync::Arc::new(StopsAt { file, at: first, cancel }));
     let mode = CacheMode::enabled(colocated_path(&path));
-    let opened = mode.open_source(std::sync::Arc::new(source), &holdings).await.unwrap();
+    let opened = mode.open_source(source).await.unwrap();
     let request = StatisticsRequest::default();
     let (read, invalid) = (ReadOptions::default(), PostgresInvalidValues::Default);
     let run = map_file(opened, read, &arranged(1), invalid, &request, &token).await.unwrap();
@@ -596,7 +597,7 @@ async fn an_interrupted_parse_keeps_the_places_it_found() {
 
 /// A file whose reads fire a token at the first beginning exactly where told.
 struct StopsAt {
-    file: LocalFileSource,
+    file: std::sync::Arc<dyn ByteRangeSource>,
     at: u64,
     cancel: CancellationToken,
 }

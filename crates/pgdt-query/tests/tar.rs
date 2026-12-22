@@ -16,14 +16,15 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, colocated_path};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_query::{Dump, QueryOptions, Table};
 
 use common::{Cold, all_tars, arranged, mapped, selector, sweep_request, tar_fixture, tar_members};
 
-fn local(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn local(path: &Path) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// Every row of `table`, in file order, read by `jobs` readers, as one batch,

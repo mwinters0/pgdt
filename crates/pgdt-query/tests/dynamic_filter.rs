@@ -24,7 +24,8 @@ use arrow::datatypes::Int32Type;
 use futures::StreamExt;
 use pgdt_dump::cache::{self, CacheMode};
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
+use pgdt_io::OwnedSource;
+use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -99,16 +100,14 @@ async fn gathered(version: u32) -> (tempfile::TempDir, std::path::PathBuf, DumpI
 /// The map of `dump`, cached beside it, gathering every statistic at
 /// `group_size`.
 async fn mapped(dump: &Path, group_size: u64) -> DumpIndex {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
         sizing: StatisticsSizing::Stated(RowGroupSize::new(group_size).unwrap()),
     };
     let cache = CacheMode::enabled(cache::colocated_path(dump));
     let run = map_file(
-        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        cache.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -123,11 +122,9 @@ async fn mapped(dump: &Path, group_size: u64) -> DumpIndex {
 
 /// `dump` opened through the cache [`mapped`] left beside it.
 async fn opened(dump: &Path) -> Dump {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let mode = CacheMode::enabled(cache::colocated_path(dump));
-    Dump::opened(mode.open_source(source, &holdings).await.unwrap()).await.unwrap()
+    Dump::opened(mode.open_source(source).await.unwrap()).await.unwrap()
 }
 
 /// What a replay of a table's `id` emitted under `dynamic`: the ids in file

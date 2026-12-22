@@ -16,6 +16,7 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Opened, colocated_path};
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, Extent, LocalFileSource, Parallelism, Partitioning, ReadingRun};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
@@ -30,7 +31,7 @@ use common::{arranged, arranged_as, sandboxed_edge_cases, selector};
 /// to be made while one is, and answering the reads at or past `trip` as
 /// `beyond` says.
 struct Registered {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     /// Each run registered now, with how many times it is.
     now: Mutex<Vec<(ReadingRun, usize)>>,
     /// Each run registered, once, in the order it first was.
@@ -49,12 +50,17 @@ enum Beyond {
 impl Registered {
     fn over(path: &std::path::Path, beyond: Beyond) -> Arc<Self> {
         Arc::new(Self {
-            inner: LocalFileSource::open(path).unwrap(),
+            inner: Arc::new(LocalFileSource::open(path).unwrap()),
             now: Mutex::default(),
             seen: Mutex::default(),
             trip: AtomicU64::new(u64::MAX),
             beyond,
         })
+    }
+
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
     }
 
     /// How many runs are registered now.
@@ -119,11 +125,9 @@ impl ByteRangeSource for Registered {
 /// `path` opened through `mode`, then read through `source`, the open's own
 /// reads made before any run.
 async fn opened(mode: &CacheMode, path: &std::path::Path, source: &Arc<Registered>) -> Opened {
-    let local_file = LocalFileSource::open(path).unwrap();
-    let file_holdings = local_file.holdings().clone();
-    let file: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let mut opened = mode.open_source(file, &file_holdings).await.unwrap();
-    opened.source = source.clone();
+    let file = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let mut opened = mode.open_source(file).await.unwrap();
+    opened.source = source.owned();
     opened
 }
 

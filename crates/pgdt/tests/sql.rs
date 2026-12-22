@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use pgdt_codec::compare::{ComparisonDivergence, ComparisonSemantics};
-use std::sync::Arc;
 
 use pgdt_dump::cache::{self, CacheMode};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_query::{Dump, QueryOptions};
 
@@ -65,11 +65,9 @@ async fn a_dump_answers_through_both_registrations() {
 /// bytewise for want of a recorded collation, counted off the library's own
 /// per-column divergences rather than the provider's finding.
 async fn uncollated(dump: &Path) -> (usize, usize) {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let mode = CacheMode::enabled(cache::colocated_path(dump));
-    let dump = Dump::opened(mode.open_source(source, &holdings).await.unwrap()).await.unwrap();
+    let dump = Dump::opened(mode.open_source(source).await.unwrap()).await.unwrap();
     let options =
         QueryOptions { semantics: ComparisonSemantics::DataFusion, ..QueryOptions::default() };
     let (mut columns, mut tables) = (0, 0);

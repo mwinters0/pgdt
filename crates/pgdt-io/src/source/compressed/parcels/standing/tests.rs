@@ -16,7 +16,7 @@ use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CheckpointBudget, CompressedFileSource, FetchedCompressedSource,
-    LocalFileSource, Parallelism, ReadingRun, RegisteredRun,
+    LocalFileSource, Parallelism, ReadingRun,
 };
 
 /// How many decoders are alive, and the most there have been.
@@ -189,9 +189,11 @@ impl Arm {
 
     /// Registered with a run of `jobs` readers of its own, until what this
     /// answers is dropped.
-    fn run(&self, jobs: usize) -> RegisteredRun<'_> {
-        ReadingRun::new(Parallelism::workers(jobs, 1 << 30))
-            .register(&crate::Holdings::new(), &*self.source)
+    fn run(&self, jobs: usize) -> crate::test_support::Heard<'_> {
+        crate::test_support::heard(
+            ReadingRun::new(Parallelism::workers(jobs, 1 << 30)),
+            &*self.source,
+        )
     }
 
     /// Read a few bytes inside parcel `parcel` of the file.

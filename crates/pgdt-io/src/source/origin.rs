@@ -17,7 +17,7 @@ use super::compressed::{
     RECOGNITION_BYTES, Skippable, WindowStore, ZstdFirstPass, index_refused, is_bgzf,
 };
 use super::directory::DirectorySource;
-use super::holdings::Holdings;
+use super::holdings::{Holdings, OwnedSource};
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
 #[cfg(feature = "http")]
 use super::remote::{REMOTE_READ_TIMEOUT, RemoteObject, open_remote, remote_name_of, shown_origin};
@@ -364,10 +364,10 @@ pub enum KnownCompression {
 
 /// What [`open`] made of a dump, given what its caller claimed to know.
 pub enum Recognized {
-    /// The source, ready to read, and the owner of what the dump's readers
-    /// hold, which its plain and archive sources are built over
+    /// The source, ready to read, paired with the owner of what the dump's
+    /// readers hold, which its plain and archive sources are built over
     /// (`docs/design/decisions.md`, "D327").
-    Source(Arc<dyn ByteRangeSource>, Holdings),
+    Source(OwnedSource),
     /// The [`KnownCompression`] handed in does not describe this file: its
     /// compression layer disagrees with the file's own first bytes, or its
     /// index was refused by the codec's validation. Nothing beyond the probe's
@@ -389,7 +389,7 @@ impl Recognized {
     /// compressed or fetched file's, whose pools are its own until they are
     /// the owner's.
     pub(super) fn alone(source: Arc<dyn ByteRangeSource>) -> Self {
-        Self::Source(source, Holdings::new())
+        Self::Source(OwnedSource::paired(source, Holdings::new()))
     }
 }
 
@@ -477,9 +477,7 @@ pub(crate) async fn open_local(
         return Ok(match known {
             KnownCompression::Compressed(_) => Recognized::Mismatch,
             KnownCompression::Unknown | KnownCompression::Plain => {
-                let holdings = Holdings::new();
-                let source = DirectorySource::open_in(path, &holdings)?;
-                Recognized::Source(Arc::new(source), holdings)
+                Recognized::Source(DirectorySource::open(path)?.into())
             }
         });
     }
@@ -568,11 +566,7 @@ pub(crate) async fn open_local(
             )?)))
         }
         Verdict::Mismatch => Ok(Recognized::Mismatch),
-        Verdict::Plain => {
-            let holdings = Holdings::new();
-            let source = LocalFileSource::open_in(path, &holdings)?;
-            Ok(Recognized::Source(Arc::new(source), holdings))
-        }
+        Verdict::Plain => Ok(Recognized::Source(LocalFileSource::open(path)?.into())),
     }
 }
 

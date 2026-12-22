@@ -7,7 +7,6 @@
 //! fails them, and that failure is the cue to act on the register entry.
 // upstream: UF1
 
-use pgdt_io::ByteRangeSource;
 use pgdt_query::TableSelector;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use datafusion::prelude::{SessionConfig, SessionContext};
 use datafusion_pgdump::{PgDump, PgDumpOptions};
 use pgdt_dump::cache::{self, CacheMode};
 use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
 
@@ -77,16 +77,14 @@ COPY public.t (id, x, a, b) FROM stdin;\n"
 async fn parsed(dir: &Path) -> PathBuf {
     let copy = dir.join("default.sql");
     std::fs::write(&copy, dump_text()).unwrap();
-    let local_file = LocalFileSource::open(&copy).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&copy).unwrap());
     let cache = CacheMode::enabled(cache::colocated_path(&copy));
     let request = StatisticsRequest {
         sizing: StatisticsSizing::Stated(RowGroupSize::new(GROUP_ROWS).unwrap()),
         ..StatisticsRequest::DATA
     };
     map_file(
-        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        cache.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

@@ -6,7 +6,6 @@
 //! file's own LFs, counted naively.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::internal::{Preamble, Prepass, line_at, scan_preamble};
@@ -14,6 +13,7 @@ use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{
     HAND_WRITTEN_INSERTS, all_fixtures, arranged, build_index, edge_cases, inserts,
 };
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism, ReadingRun};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -64,18 +64,18 @@ async fn every_fixture_s_blocks_stand_on_the_line_psql_numbers() {
     for path in all_fixtures().into_iter().chain([edge_cases()]).chain(hand_written) {
         let label = path.display().to_string();
         let file = std::fs::read(&path).unwrap();
-        let source = LocalFileSource::open(&path).unwrap();
+        let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
         let index = build_index(&source, &ScanOptions::default()).await.unwrap();
-        assert_numbered(&file, &source, &index, &label).await;
+        assert_numbered(&file, source.as_ref(), &index, &label).await;
         let preamble = plain(prepass(&source).await.unwrap());
         assert_eq!(preamble.line, psql_line(&file, preamble.end), "{label}: prepass");
     }
 }
 
 /// The prepass over `source`, a run of its own.
-async fn prepass(source: &dyn ByteRangeSource) -> pgdt_core::Result<Prepass> {
+async fn prepass(source: &OwnedSource) -> pgdt_core::Result<Prepass> {
     let run = ReadingRun::new(Parallelism::default());
-    scan_preamble(source, &pgdt_io::Holdings::new(), ReadOptions::default(), &run).await
+    scan_preamble(source, ReadOptions::default(), &run).await
 }
 
 /// A plain dump's preamble, which every file here holds.
@@ -89,10 +89,8 @@ fn plain(prepass: Prepass) -> Preamble {
 /// `text` mapped whole by `map_file` — its prepass, then the forward pass
 /// resuming where it stopped — in `chunk`-byte reads.
 async fn mapped(path: &Path, chunk: usize) -> DumpIndex {
-    let local_file = LocalFileSource::open(path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(chunk);
     let request = &StatisticsRequest::METADATA;
     let invalid = PostgresInvalidValues::Default;
@@ -129,13 +127,13 @@ async fn a_prepass_stopping_at_a_comment_numbers_the_line_it_begins() {
     for (i, text) in files.iter().enumerate() {
         let path = dir.path().join(format!("{i}.sql"));
         std::fs::write(&path, text).unwrap();
-        let source = LocalFileSource::open(&path).unwrap();
+        let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
         let file = text.as_bytes();
         for chunk in [5, 64, 1 << 20] {
             let label = format!("file {i}, {chunk}B chunk");
             let index = mapped(&path, chunk).await;
             assert!(index.blocks().count() > 0, "{label}: a block");
-            assert_numbered(file, &source, &index, &label).await;
+            assert_numbered(file, source.as_ref(), &index, &label).await;
         }
         let preamble = plain(prepass(&source).await.unwrap());
         assert_eq!(preamble.line, psql_line(file, preamble.end), "file {i}: prepass");

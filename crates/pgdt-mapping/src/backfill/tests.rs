@@ -4,6 +4,7 @@ use pgdt_core::Position;
 use pgdt_dump::cache::{CacheMode, colocated_path};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{all_fixtures, per_fixture, refused_field, statistics_fixture};
+use pgdt_io::OwnedSource;
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, DEFAULT_MEMORY_BUDGET, Extent,
     Jobs, Ledger, LocalFileSource, Parallelism, ReadingRun,
@@ -12,6 +13,7 @@ use pgdt_model::internal::{ColumnStatisticsExt, ColumnStatisticsParts};
 use pgdt_model::{ColumnStatistics, GroupSizing};
 use tokio_util::sync::CancellationToken;
 
+use crate::interior::tests::Owned;
 use crate::interior::width::Width;
 use crate::map_file;
 use crate::statistics::request::{
@@ -40,9 +42,8 @@ fn stated(group_size: u64) -> StatisticsRequest {
 }
 
 /// `source` mapped whole under `request`, with no cache.
-async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsRequest) -> DumpIndex {
-    // An owner of its own: what is read, not what its pools hold, is checked.
-    let opened = CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await.unwrap();
+async fn mapped(source: OwnedSource, request: &StatisticsRequest) -> DumpIndex {
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let cancel = CancellationToken::new();
     let serial =
         Arrangement::resolve(&Allowance::NoneFound, ArrangementRequest::recommended(1, None))
@@ -57,7 +58,7 @@ async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsRequest) -
 /// One read of `block` gathering what `plan` names, under `options` and no
 /// allowance: what a back-fill's read of it gathers.
 async fn gathered_at(
-    source: &Arc<dyn ByteRangeSource>,
+    source: &OwnedSource,
     options: ScanOptions,
     metadata: Option<&Arc<DumpMetadata>>,
     database: Option<&str>,
@@ -68,7 +69,6 @@ async fn gathered_at(
     let extent = source.extent().await.unwrap();
     let mut reader = Rereads {
         read: ReadContext {
-            holdings: &pgdt_io::Holdings::new(),
             archive: None,
             source,
             options: options.read,
@@ -117,7 +117,7 @@ fn every_fixture_block_past_its_cap_gathers_what_its_final_size_gathers() {
     let (unstated, stated) = (&StatisticsRequest::DATA, &stated(BASE));
     let each = per_fixture(all_fixtures(), |fixture| async move {
         let (mut blocks, mut merged) = (0, 0);
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&fixture).unwrap());
+        let source = OwnedSource::from(LocalFileSource::open(&fixture).unwrap());
         let index = mapped(source.clone(), &StatisticsRequest::METADATA).await;
         let held = index.metadata.as_ref();
         let metadata = held.map(Arc::as_ref);
@@ -200,7 +200,7 @@ fn every_fixture_block_sized_by_its_minimum_gathers_what_its_final_size_gathers(
     let (unstated, stated) = (&StatisticsRequest::DATA, &stated(BASE));
     let each = per_fixture(all_fixtures(), |fixture| async move {
         let (mut blocks, mut coarsened) = (0, 0);
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&fixture).unwrap());
+        let source = OwnedSource::from(LocalFileSource::open(&fixture).unwrap());
         let index = mapped(source.clone(), &StatisticsRequest::METADATA).await;
         let held = index.metadata.as_ref();
         let metadata = held.map(Arc::as_ref);
@@ -264,7 +264,7 @@ fn every_fixture_block_sized_by_its_minimum_gathers_what_its_final_size_gathers(
 #[tokio::test]
 async fn a_held_column_lacks_bounds_only_where_gathering_keeps_them() {
     let dump = statistics_fixture(16, "default");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let index = mapped(source, &StatisticsRequest::DATA).await;
     let metadata = index.metadata.as_deref();
     let ordered = index.blocks().find(|b| b.header.matches("public.ordered")).unwrap();
@@ -375,9 +375,7 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::write(&dump, &file).unwrap();
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let mode = CacheMode::enabled(colocated_path(&dump));
     let invalid = PostgresInvalidValues::Default;
     let serial =
@@ -389,7 +387,7 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     )
     .unwrap();
     let (read, never) = (ReadOptions::default(), CancellationToken::new());
-    let opened = mode.open_source(Arc::clone(&source), &holdings).await.unwrap();
+    let opened = mode.open_source(source.clone()).await.unwrap();
     let bare = map_file(opened, read, &serial, invalid, &StatisticsRequest::METADATA, &never)
         .await
         .unwrap();
@@ -397,8 +395,8 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
 
     let cancel = CancellationToken::new();
     let dropping =
-        DropsPast { inner: Arc::clone(&source), trip: data_offset, cancel: cancel.clone() };
-    let opened = mode.open_source(Arc::new(dropping), &holdings).await.unwrap();
+        DropsPast { inner: Arc::clone(source.source()), trip: data_offset, cancel: cancel.clone() };
+    let opened = mode.open_source(source.wrap(|_| Arc::new(dropping))).await.unwrap();
     let chunked = ReadOptions::default().with_chunk_size(64);
     let run = map_file(opened, chunked, &parallel, invalid, &StatisticsRequest::DATA, &cancel)
         .await
@@ -407,7 +405,7 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     assert_eq!((run.lacking_statistics, run.backfilled), (1, 0));
     assert!(run.index.is_complete(file.len() as u64), "the map is whole; the re-read is not");
 
-    let opened = mode.open_source(Arc::clone(&source), &holdings).await.unwrap();
+    let opened = mode.open_source(source.clone()).await.unwrap();
     let resumed =
         map_file(opened, read, &serial, invalid, &StatisticsRequest::DATA, &never).await.unwrap();
     assert!(resumed.interrupted.is_none());
@@ -454,7 +452,7 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
     let path = dir.path().join("block_and_run.sql");
     let text = block_and_run();
     std::fs::write(&path, &text).unwrap();
-    let file: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let file = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let index = mapped(file, &StatisticsRequest::METADATA).await;
     let copy = index.blocks().find(|b| !b.syntax.is_insert()).expect("the block");
     let run = index.blocks().find(|b| b.syntax.is_insert()).expect("the run");
@@ -465,14 +463,13 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
         let arm = if blocking { "kept" } else { "declined" };
         let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
         let recording = Arc::new(if blocking { recording } else { recording.declining() });
-        let file: Arc<dyn ByteRangeSource> = recording.clone();
+        let file = recording.owned();
         // One job, so a block's re-read is its serial one.
         let scan = scheduled(&recording.inner, 1);
         let (ledger, cancel, width) =
             (Ledger::unlimited(), CancellationToken::new(), Width::fixed());
         let extent = Extent::Exact(text.len() as u64);
         let ctx = ReadContext {
-            holdings: &pgdt_io::Holdings::new(),
             source: &file,
             archive: None,
             options: scan.read,
@@ -567,21 +564,20 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("long.sql");
     std::fs::write(&path, &text).unwrap();
-    let file: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let file = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let index = mapped(file, &StatisticsRequest::METADATA).await;
     let copy = index.blocks().find(|b| !b.syntax.is_insert()).expect("the block");
     let run = index.blocks().find(|b| b.syntax.is_insert()).expect("the run");
     let declared =
         crate::open::open_run(&run.header.qualified_name(), index.metadata.as_deref(), None);
     let recording = Arc::new(Recording::new(LocalFileSource::open(&path).unwrap(), None));
-    let file: Arc<dyn ByteRangeSource> = recording.clone();
+    let file = recording.owned();
     let scan = scheduled(&recording.inner, 1);
     let (cancel, width) = (CancellationToken::new(), Width::fixed());
     let extent = Extent::Exact(text.len() as u64);
 
     let (ledger, earlier) = waiting_ledger(64);
     let ctx = ReadContext {
-        holdings: &pgdt_io::Holdings::new(),
         source: &file,
         archive: None,
         options: scan.read,
@@ -604,7 +600,6 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
 
     let (ledger, earlier) = waiting_ledger(512);
     let ctx = ReadContext {
-        holdings: &pgdt_io::Holdings::new(),
         source: &file,
         archive: None,
         options: scan.read,

@@ -92,15 +92,16 @@ impl Places {
             if name == Some(&*next) {
                 return Ok(Walked::Reached { start, block: frontier.block() });
             }
-            if tar && frontier.objects_alone(index) && tar_ends_whole(ctx.source()).await? {
+            if tar && frontier.objects_alone(index) && tar_ends_whole(ctx.source().as_ref()).await?
+            {
                 known_end(ctx, index).await?;
                 frontier.place_rest(index);
                 (self.frontier, self.unsaved) = (None, true);
                 continue;
             }
             let end = match tar {
-                true => member_end(ctx.source(), start, &next, ctx.cancel()).await,
-                false => entry_end(ctx.source(), start, &next, ctx.cancel()).await,
+                true => member_end(ctx.source().as_ref(), start, &next, ctx.cancel()).await,
+                false => entry_end(ctx.source().as_ref(), start, &next, ctx.cancel()).await,
             };
             match end {
                 Ok(Some(end)) => {
@@ -225,8 +226,8 @@ impl Places {
         if let Some((start, name)) = last.filter(|(_, name)| name.table.is_none()) {
             let span = index.spans.iter().rfind(|span| span.start == start);
             let end = span.expect("an entry placed has its span").end;
-            if !large_objects_end(ctx.source(), end).await? {
-                match entry_end(ctx.source(), start, &name, ctx.cancel()).await {
+            if !large_objects_end(ctx.source().as_ref(), end).await? {
+                match entry_end(ctx.source().as_ref(), start, &name, ctx.cancel()).await {
                     Ok(Some(_)) => {}
                     Ok(None) => return Ok(false),
                     Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(_))) => {

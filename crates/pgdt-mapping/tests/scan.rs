@@ -1,11 +1,9 @@
 //! End-to-end scanner tests over both the hand-written edge-case dump and the
 //! generated `fixtures/` tree.
 
-use pgdt_io::ByteRangeSource;
 use std::fmt::Write as _;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use pgdt_core::{Position, RowEndingRefusal};
 use pgdt_core::{escape_field, split_fields, unescape_field};
@@ -14,6 +12,7 @@ use pgdt_dump::internal::with_line_bound;
 use pgdt_dump::{Event, ReadOptions, ScanOptions, scan};
 use pgdt_fixtures::{arranged, build_index};
 use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 
@@ -23,72 +22,69 @@ use tokio_util::sync::CancellationToken;
 
 /// Render the whole event stream, decoded, as stable text.
 async fn render(path: &Path, chunk_size: usize) -> String {
-    let source = LocalFileSource::open(path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let read = ReadOptions::default().with_chunk_size(chunk_size);
     let options = ScanOptions { read, ..ScanOptions::default() };
-    let (_, out) =
-        scan(&source, &pgdt_io::Holdings::new(), &options, String::new(), |out, event| {
-            match event {
-                Event::CopyStart(start) => {
-                    let cols = if start.header.columns.is_empty() {
-                        "<none>".to_string()
-                    } else {
-                        start.header.columns.join(", ")
-                    };
-                    let _ = writeln!(
-                        out,
-                        "START {} [{}] header@{} data@{}",
-                        start.header.qualified_name(),
-                        cols,
-                        start.header_offset,
-                        start.data_offset,
-                    );
-                }
-                Event::Row(row) => {
-                    let fields: Vec<String> = split_fields(row.raw)
-                        .map(|f| match unescape_field(f).unwrap() {
-                            Some(v) => format!("{v:?}"),
-                            None => "NULL".to_string(),
-                        })
-                        .collect();
-                    let _ =
-                        writeln!(out, "  ROW {} @{} {}", row.index, row.offset, fields.join(" | "));
-                }
-                Event::CopyEnd(end) => {
-                    let _ = writeln!(
-                        out,
-                        "END rows={} terminator@{} end@{}",
-                        end.row_count, end.terminator_offset, end.end_offset,
-                    );
-                }
-                // DDL/comment/meta-command lines outside a COPY block —
-                // `pgdt_dump`'s map `Builder`'s input, not the scanner's own concern.
-                Event::Line(_) | Event::DollarQuoteEnd(_) => {}
-                Event::StreamedRow(_) => unreachable!("this scan streams no row"),
-                Event::LargeObjectStart(start) => {
-                    let _ = writeln!(out, "LOSTART @{}", start.start_offset);
-                }
-                Event::LargeObjectEnd(end) => {
-                    let _ = writeln!(out, "LOEND @{}", end.end_offset);
-                }
-                Event::RunStart(start) => {
-                    let _ = writeln!(out, "RUN {} @{}", start.table, start.offset);
-                }
-                Event::RunTuple(tuple) => {
-                    let _ =
-                        writeln!(out, "  TUPLE {} @{}..{}", tuple.index, tuple.offset, tuple.end);
-                }
-                Event::RunStatementEnd(end) => {
-                    let _ = writeln!(out, "  STATEMENT END line {} read={}", end.line, end.read);
-                }
-                Event::RunEnd(end) => {
-                    let _ = writeln!(out, "RUN END rows={} end@{}", end.row_count, end.end_offset);
-                }
+    let (_, out) = scan(&source, &options, String::new(), |out, event| {
+        match event {
+            Event::CopyStart(start) => {
+                let cols = if start.header.columns.is_empty() {
+                    "<none>".to_string()
+                } else {
+                    start.header.columns.join(", ")
+                };
+                let _ = writeln!(
+                    out,
+                    "START {} [{}] header@{} data@{}",
+                    start.header.qualified_name(),
+                    cols,
+                    start.header_offset,
+                    start.data_offset,
+                );
             }
-            ControlFlow::Continue(())
-        })
-        .await
-        .unwrap();
+            Event::Row(row) => {
+                let fields: Vec<String> = split_fields(row.raw)
+                    .map(|f| match unescape_field(f).unwrap() {
+                        Some(v) => format!("{v:?}"),
+                        None => "NULL".to_string(),
+                    })
+                    .collect();
+                let _ = writeln!(out, "  ROW {} @{} {}", row.index, row.offset, fields.join(" | "));
+            }
+            Event::CopyEnd(end) => {
+                let _ = writeln!(
+                    out,
+                    "END rows={} terminator@{} end@{}",
+                    end.row_count, end.terminator_offset, end.end_offset,
+                );
+            }
+            // DDL/comment/meta-command lines outside a COPY block —
+            // `pgdt_dump`'s map `Builder`'s input, not the scanner's own concern.
+            Event::Line(_) | Event::DollarQuoteEnd(_) => {}
+            Event::StreamedRow(_) => unreachable!("this scan streams no row"),
+            Event::LargeObjectStart(start) => {
+                let _ = writeln!(out, "LOSTART @{}", start.start_offset);
+            }
+            Event::LargeObjectEnd(end) => {
+                let _ = writeln!(out, "LOEND @{}", end.end_offset);
+            }
+            Event::RunStart(start) => {
+                let _ = writeln!(out, "RUN {} @{}", start.table, start.offset);
+            }
+            Event::RunTuple(tuple) => {
+                let _ = writeln!(out, "  TUPLE {} @{}..{}", tuple.index, tuple.offset, tuple.end);
+            }
+            Event::RunStatementEnd(end) => {
+                let _ = writeln!(out, "  STATEMENT END line {} read={}", end.line, end.read);
+            }
+            Event::RunEnd(end) => {
+                let _ = writeln!(out, "RUN END rows={} end@{}", end.row_count, end.end_offset);
+            }
+        }
+        ControlFlow::Continue(())
+    })
+    .await
+    .unwrap();
     out
 }
 
@@ -112,7 +108,9 @@ async fn event_stream_is_independent_of_chunk_size() {
 #[tokio::test]
 async fn generated_fixtures_have_the_expected_structure() {
     for version in [13, 16, 18] {
-        let source = LocalFileSource::open(edge_cases_fixture(version, "default")).unwrap();
+        let source = OwnedSource::from(
+            LocalFileSource::open(edge_cases_fixture(version, "default")).unwrap(),
+        );
         let index = build_index(&source, &ScanOptions::default()).await.unwrap();
 
         let summary: Vec<(String, String, u64)> = index
@@ -147,7 +145,7 @@ async fn recorded_offsets_address_the_right_bytes() {
     for version in [13, 16, 18] {
         let path = edge_cases_fixture(version, "default");
         let bytes = std::fs::read(&path).unwrap();
-        let source = LocalFileSource::open(&path).unwrap();
+        let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
         let index = build_index(&source, &ScanOptions::default()).await.unwrap();
 
         for block in index.blocks() {
@@ -175,7 +173,9 @@ async fn recorded_offsets_address_the_right_bytes() {
 async fn dumps_without_copy_blocks_yield_no_copy_blocks() {
     for version in [13, 16, 18] {
         for variant in ["schema-only", "inserts", "column-inserts"] {
-            let source = LocalFileSource::open(edge_cases_fixture(version, variant)).unwrap();
+            let source = OwnedSource::from(
+                LocalFileSource::open(edge_cases_fixture(version, variant)).unwrap(),
+            );
             let index = build_index(&source, &ScanOptions::default()).await.unwrap();
             let at = format!("pg_dump {version} {variant}");
             assert!(index.blocks().all(|block| block.syntax.is_insert()), "{at}");
@@ -187,7 +187,9 @@ async fn dumps_without_copy_blocks_yield_no_copy_blocks() {
 #[tokio::test]
 async fn data_only_dumps_carry_every_block() {
     for version in [13, 16, 18] {
-        let source = LocalFileSource::open(edge_cases_fixture(version, "data-only")).unwrap();
+        let source = OwnedSource::from(
+            LocalFileSource::open(edge_cases_fixture(version, "data-only")).unwrap(),
+        );
         let index = build_index(&source, &ScanOptions::default()).await.unwrap();
         assert_eq!(index.blocks().count(), 6, "pg_dump {version} data-only");
         assert_eq!(index.total_rows(), 144);
@@ -208,15 +210,13 @@ async fn data_only_dumps_carry_every_block() {
 #[tokio::test]
 async fn copy_text_escaping_round_trips_through_postgres() {
     for version in [13, 16, 18] {
-        let source = LocalFileSource::open(edge_cases_fixture(version, "default")).unwrap();
+        let source = OwnedSource::from(
+            LocalFileSource::open(edge_cases_fixture(version, "default")).unwrap(),
+        );
         // Whether the scan is inside `public.escapes`, and its rows checked.
         let state = (false, 0usize);
-        let (_, (_, checked)) = scan(
-            &source,
-            &pgdt_io::Holdings::new(),
-            &ScanOptions::default(),
-            state,
-            move |state, event| {
+        let (_, (_, checked)) =
+            scan(&source, &ScanOptions::default(), state, move |state, event| {
                 let (in_escapes, checked) = state;
                 match event {
                     Event::CopyStart(start) => *in_escapes = start.header.matches("public.escapes"),
@@ -255,10 +255,9 @@ async fn copy_text_escaping_round_trips_through_postgres() {
                     | Event::RunEnd(_) => {}
                 }
                 ControlFlow::Continue(())
-            },
-        )
-        .await
-        .unwrap();
+            })
+            .await
+            .unwrap();
 
         assert_eq!(checked, 132, "pg_dump {version}");
     }
@@ -266,19 +265,18 @@ async fn copy_text_escaping_round_trips_through_postgres() {
 
 #[tokio::test]
 async fn scanning_can_stop_early() {
-    let source = LocalFileSource::open(edge_cases()).unwrap();
-    let (_, starts) =
-        scan(&source, &pgdt_io::Holdings::new(), &ScanOptions::default(), 0, |starts, event| {
-            if let Event::CopyStart(_) = event {
-                *starts += 1;
-                if *starts == 2 {
-                    return ControlFlow::Break(());
-                }
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
+    let (_, starts) = scan(&source, &ScanOptions::default(), 0, |starts, event| {
+        if let Event::CopyStart(_) = event {
+            *starts += 1;
+            if *starts == 2 {
+                return ControlFlow::Break(());
             }
-            ControlFlow::Continue(())
-        })
-        .await
-        .unwrap();
+        }
+        ControlFlow::Continue(())
+    })
+    .await
+    .unwrap();
     assert_eq!(starts, 2);
 }
 
@@ -287,7 +285,7 @@ async fn empty_file_scans_clean() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("empty.sql");
     std::fs::write(&path, b"").unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     assert!(index.blocks().next().is_none());
     assert_eq!(index.scanned_through, 0);
@@ -298,7 +296,7 @@ async fn unterminated_copy_block_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("truncated.sql");
     std::fs::write(&path, b"COPY public.t (a) FROM stdin;\n1\n2\n").unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let err = build_index(&source, &ScanOptions::default()).await.unwrap_err();
     assert!(
         matches!(err, pgdt_core::Error::UnterminatedCopyBlock { .. }),
@@ -313,14 +311,14 @@ async fn missing_trailing_newline_is_tolerated_but_after_the_terminator() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("no-final-newline.sql");
     std::fs::write(&path, b"COPY public.t (a) FROM stdin;\n1\n\\.\nSELECT 1;").unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     let blocks: Vec<_> = index.blocks().collect();
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].record.row_count, 1);
 
     std::fs::write(&path, b"COPY public.t (a) FROM stdin;\n1\n\\.").unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let err = build_index(&source, &ScanOptions::default()).await.unwrap_err();
     assert!(
         matches!(&err, pgdt_core::Error::UnendedCopyTerminator { offset, .. } if offset.offset() == 32),
@@ -333,46 +331,39 @@ async fn crlf_line_endings_are_tolerated() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("crlf.sql");
     std::fs::write(&path, b"COPY public.t (a, b) FROM stdin;\r\n1\tone\r\n\\.\r\n").unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let rows: Vec<Vec<Option<String>>> = Vec::new();
-    let (_, rows) =
-        scan(&source, &pgdt_io::Holdings::new(), &ScanOptions::default(), rows, |rows, event| {
-            if let Event::Row(row) = event {
-                rows.push(
-                    split_fields(row.raw)
-                        .map(|f| unescape_field(f).unwrap().map(|v| v.into_owned()))
-                        .collect(),
-                );
-            }
-            ControlFlow::Continue(())
-        })
-        .await
-        .unwrap();
+    let (_, rows) = scan(&source, &ScanOptions::default(), rows, |rows, event| {
+        if let Event::Row(row) = event {
+            rows.push(
+                split_fields(row.raw)
+                    .map(|f| unescape_field(f).unwrap().map(|v| v.into_owned()))
+                    .collect(),
+            );
+        }
+        ControlFlow::Continue(())
+    })
+    .await
+    .unwrap();
     assert_eq!(rows, vec![vec![Some("1".to_string()), Some("one".to_string())]]);
 }
 
 /// Every block's table and decoded rows, as the serial scanner reads them.
 async fn decoded_blocks(path: &Path) -> Vec<(String, Vec<Vec<Option<String>>>)> {
-    let source = LocalFileSource::open(path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let blocks: Vec<(String, Vec<Vec<Option<String>>>)> = Vec::new();
-    let (_, blocks) = scan(
-        &source,
-        &pgdt_io::Holdings::new(),
-        &ScanOptions::default(),
-        blocks,
-        |blocks, event| {
-            match event {
-                Event::CopyStart(start) => blocks.push((start.header.qualified_name(), Vec::new())),
-                Event::Row(row) => blocks.last_mut().unwrap().1.push(
-                    split_fields(row.raw)
-                        .map(|f| unescape_field(f).unwrap().map(|v| v.into_owned()))
-                        .collect(),
-                ),
-                _ => {}
-            }
-            ControlFlow::Continue(())
-        },
-    )
+    let (_, blocks) = scan(&source, &ScanOptions::default(), blocks, |blocks, event| {
+        match event {
+            Event::CopyStart(start) => blocks.push((start.header.qualified_name(), Vec::new())),
+            Event::Row(row) => blocks.last_mut().unwrap().1.push(
+                split_fields(row.raw)
+                    .map(|f| unescape_field(f).unwrap().map(|v| v.into_owned()))
+                    .collect(),
+            ),
+            _ => {}
+        }
+        ControlFlow::Continue(())
+    })
     .await
     .unwrap();
     blocks
@@ -413,11 +404,9 @@ async fn a_crlf_conversion_reads_alike_and_a_stray_ending_is_refused() {
     let expected_counts: Vec<(String, u64)> =
         expected.iter().map(|(table, rows)| (table.clone(), rows.len() as u64)).collect();
     for (read, jobs) in serial_and_split() {
-        let local_file = LocalFileSource::open(&crlf_path).unwrap();
-        let holdings = local_file.holdings().clone();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+        let source = OwnedSource::from(LocalFileSource::open(&crlf_path).unwrap());
         let run = map_file(
-            CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+            CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
             read,
             &arranged(jobs),
             PostgresInvalidValues::Default,
@@ -448,11 +437,9 @@ async fn a_crlf_conversion_reads_alike_and_a_stray_ending_is_refused() {
         let path = dir.path().join("stray.sql");
         std::fs::write(&path, &stray).unwrap();
         for (read, jobs) in serial_and_split() {
-            let local_file = LocalFileSource::open(&path).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
             match map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
                 read,
                 &arranged(jobs),
                 PostgresInvalidValues::Default,
@@ -496,7 +483,7 @@ async fn a_row_past_the_line_bound_is_refused() {
     content.extend_from_slice(b"\n\\.\n");
     std::fs::write(&path, &content).unwrap();
 
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let read = |bound| with_line_bound(ReadOptions::default().with_chunk_size(64), bound);
     build_index(&source, &ScanOptions { read: read(4097), ..ScanOptions::default() })
         .await
@@ -532,11 +519,11 @@ async fn large_object_region_is_skipped_without_surfacing_lines() {
                 COMMIT;\n\
                 SELECT 2;\n";
     std::fs::write(&path, text).unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
 
     let found = (Vec::new(), Vec::new(), Vec::new());
     let (_, (lines, starts, ends)) =
-        scan(&source, &pgdt_io::Holdings::new(), &ScanOptions::default(), found, |found, event| {
+        scan(&source, &ScanOptions::default(), found, |found, event| {
             let (lines, starts, ends) = found;
             match event {
                 Event::Line(line) => lines.push(String::from_utf8_lossy(line.raw).into_owned()),
@@ -566,7 +553,7 @@ async fn unterminated_large_object_region_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("truncated_lo.sql");
     std::fs::write(&path, b"BEGIN;\nSELECT pg_catalog.lo_open('1', 131072);\n").unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let err = build_index(&source, &ScanOptions::default()).await.unwrap_err();
     assert!(
         matches!(err, pgdt_core::Error::UnterminatedLargeObjectRegion { .. }),
@@ -580,21 +567,15 @@ async fn unterminated_large_object_region_is_an_error() {
 /// `Data` span is `pgdt_dump`'s map's job, not the scanner's.
 #[tokio::test]
 async fn v17_plus_reports_one_large_object_region_per_blobs_entry() {
-    let source = LocalFileSource::open(fixture18_objects("default")).unwrap();
-    let (_, (starts, ends)) = scan(
-        &source,
-        &pgdt_io::Holdings::new(),
-        &ScanOptions::default(),
-        (0, 0),
-        |found, event| {
-            match event {
-                Event::LargeObjectStart(_) => found.0 += 1,
-                Event::LargeObjectEnd(_) => found.1 += 1,
-                _ => {}
-            }
-            ControlFlow::Continue(())
-        },
-    )
+    let source = OwnedSource::from(LocalFileSource::open(fixture18_objects("default")).unwrap());
+    let (_, (starts, ends)) = scan(&source, &ScanOptions::default(), (0, 0), |found, event| {
+        match event {
+            Event::LargeObjectStart(_) => found.0 += 1,
+            Event::LargeObjectEnd(_) => found.1 += 1,
+            _ => {}
+        }
+        ControlFlow::Continue(())
+    })
     .await
     .unwrap();
     assert_eq!((starts, ends), (2, 2), "fixtures/18/objects/default.sql has two large objects");
@@ -615,21 +596,20 @@ async fn dollar_quote_end_reports_a_position_and_surfaces_no_lines() {
     let path = dir.path().join("fn.sql");
     let text = "CREATE FUNCTION f() RETURNS void\n    AS $$\nbody line\n$$;\nSELECT 1;\n";
     std::fs::write(&path, text).unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
 
     let found = (Vec::new(), Vec::new());
-    let (_, (lines, ends)) =
-        scan(&source, &pgdt_io::Holdings::new(), &ScanOptions::default(), found, |found, event| {
-            let (lines, ends) = found;
-            match event {
-                Event::Line(line) => lines.push(String::from_utf8_lossy(line.raw).into_owned()),
-                Event::DollarQuoteEnd(end) => ends.push(end.offset),
-                _ => {}
-            }
-            std::ops::ControlFlow::Continue(())
-        })
-        .await
-        .unwrap();
+    let (_, (lines, ends)) = scan(&source, &ScanOptions::default(), found, |found, event| {
+        let (lines, ends) = found;
+        match event {
+            Event::Line(line) => lines.push(String::from_utf8_lossy(line.raw).into_owned()),
+            Event::DollarQuoteEnd(end) => ends.push(end.offset),
+            _ => {}
+        }
+        std::ops::ControlFlow::Continue(())
+    })
+    .await
+    .unwrap();
 
     assert_eq!(
         lines,
@@ -651,20 +631,14 @@ async fn a_single_line_dollar_quoted_region_reports_its_end() {
     let path = dir.path().join("inline.sql");
     let first = "CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$;\n";
     std::fs::write(&path, format!("{first}SELECT 2;\n")).unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
 
-    let (_, ends) = scan(
-        &source,
-        &pgdt_io::Holdings::new(),
-        &ScanOptions::default(),
-        Vec::new(),
-        |ends, event| {
-            if let Event::DollarQuoteEnd(end) = event {
-                ends.push(end.offset);
-            }
-            std::ops::ControlFlow::Continue(())
-        },
-    )
+    let (_, ends) = scan(&source, &ScanOptions::default(), Vec::new(), |ends, event| {
+        if let Event::DollarQuoteEnd(end) = event {
+            ends.push(end.offset);
+        }
+        std::ops::ControlFlow::Continue(())
+    })
     .await
     .unwrap();
     assert_eq!(ends, vec![first.len() as u64], "just past the line the region closed on");
@@ -675,19 +649,13 @@ async fn headers_of(text: &str) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dump.sql");
     std::fs::write(&path, text).unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
-    let (_, headers) = scan(
-        &source,
-        &pgdt_io::Holdings::new(),
-        &ScanOptions::default(),
-        Vec::new(),
-        |headers, event| {
-            if let Event::CopyStart(start) = event {
-                headers.push(start.header.qualified_name());
-            }
-            ControlFlow::Continue(())
-        },
-    )
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+    let (_, headers) = scan(&source, &ScanOptions::default(), Vec::new(), |headers, event| {
+        if let Event::CopyStart(start) = event {
+            headers.push(start.header.qualified_name());
+        }
+        ControlFlow::Continue(())
+    })
     .await
     .unwrap();
     headers

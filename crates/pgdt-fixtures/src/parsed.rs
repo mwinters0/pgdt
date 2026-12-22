@@ -8,9 +8,8 @@ use std::sync::Arc;
 
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{self, CacheMode, Held};
-use pgdt_io::{
-    Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Jobs, LocalFileSource, Parallelism,
-};
+use pgdt_io::OwnedSource;
+use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Jobs, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{Block, DataBlock, PostgresInvalidValues, SpanBody, UnreadBlock};
@@ -65,12 +64,10 @@ pub async fn parsed_copy(fixture: &Path, dir: &Path, request: &StatisticsRequest
     let dir = tempfile::tempdir_in(dir).unwrap().keep();
     let copy = dir.join(fixture.file_name().unwrap());
     std::fs::copy(fixture, &copy).unwrap();
-    let local_file = LocalFileSource::open(&copy).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&copy).unwrap());
     let cache = CacheMode::enabled(cache::colocated_path(&copy));
     let run = map_file(
-        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        cache.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -104,11 +101,9 @@ pub async fn unread(dump: &Path, listed: impl Fn(&Block) -> Option<UnreadBlock>)
 /// The complete cache beside `dump` saved again, each block `rewrite` answers
 /// for replaced by its answer.
 async fn rewritten(dump: &Path, rewrite: impl Fn(Block) -> Option<DataBlock>) {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let mode = CacheMode::enabled(cache::colocated_path(dump));
-    let opened = mode.open_source(Arc::clone(&source), &holdings).await.unwrap();
+    let opened = mode.open_source(source.clone()).await.unwrap();
     let Held::Loaded(loaded) = opened.cache else { panic!("the parse left a cache") };
     assert!(loaded.is_complete(), "the parse left a complete cache");
     let mut index = loaded.index;

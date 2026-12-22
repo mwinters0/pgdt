@@ -8,12 +8,12 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Arc;
 
 use pgdt_codec::SchemaMode;
 use pgdt_core::Error;
 use pgdt_dump::ReadOptions;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{Block, DataBlock, DumpIndex, SpanBody};
 use pgdt_query::{Dump, Inheritance, QueryOptions, TableSelector};
@@ -23,8 +23,8 @@ use common::{
     timescaledb_fixture,
 };
 
-fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn source(path: &Path) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// `path`'s map whole, and that map with each block `unread` says listed as

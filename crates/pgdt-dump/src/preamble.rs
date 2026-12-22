@@ -13,7 +13,7 @@ use crate::ddl::dump_metadata_from_spans;
 use crate::map::{Builder, attach_text, newlines_between, non_seekable_compression_diagnostic};
 use crate::scan::{Event, ReadOptions, ScanOptions, scan_in};
 use pgdt_core::Result;
-use pgdt_io::{ByteRangeSource, Holdings, ReadingRun};
+use pgdt_io::{OwnedSource, ReadingRun};
 use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings};
 
 /// Scan only far enough to recover the first database's preamble — up to (not
@@ -33,16 +33,15 @@ use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, 
 ///
 /// **It takes no cancellation**, and a stop inside it would read as the first
 /// `COPY` header (`docs/design/decisions.md`, "D26"): a caller that has one
-/// hands it to the source first ([`ByteRangeSource::hint_cancellation`]), so
+/// hands it to the source first ([`ByteRangeSource::hint_cancellation`](pgdt_io::ByteRangeSource::hint_cancellation)), so
 /// a read in flight is dropped and fails the prepass, which banks nothing.
 ///
 /// It reads in `read`'s chunks as one of `run`'s readers, registered with
-/// `holdings`, the owner of what the dump's readers hold, its caller holding
-/// that run registered where it reads on past the preamble
+/// the owner of what the dump's readers hold, its caller holding that run
+/// registered where it reads on past the preamble
 /// ([`ReadingRun::register`]).
 pub async fn scan_preamble(
-    source: &dyn ByteRangeSource,
-    holdings: &Holdings,
+    source: &OwnedSource,
     read: ReadOptions,
     run: &ReadingRun,
 ) -> Result<Prepass> {
@@ -63,7 +62,7 @@ pub async fn scan_preamble(
     // The builder, the stop, and whether the file is an archive.
     let found = (Builder::new(), None, false);
     let (scanned, (spans, stop, is_archive)) =
-        scan_in(run, source, holdings, read, found, |found, event| match event {
+        scan_in(run, source, read, found, |found, event| match event {
             Event::CopyStart(start) => stop_at(found, start.header_offset, start.line),
             Event::RunStart(start) => stop_at(found, start.offset, start.line),
             Event::Line(line) if line.offset == 0 && archive::opens(line.raw) => {
@@ -103,7 +102,7 @@ pub async fn scan_preamble(
         })
         .await?;
     if is_archive {
-        return Ok(Prepass::Archive(archive::met(source).await?));
+        return Ok(Prepass::Archive(archive::met(source.as_ref()).await?));
     }
     // Where the scan stopped for a block, or the end it reached.
     let (end, line) = match stop {
@@ -112,7 +111,7 @@ pub async fn scan_preamble(
         // is pending.
         Some((end, at, line)) => {
             let chunk = read.chunk();
-            (end, line.before(newlines_between(source, end..at, chunk).await?))
+            (end, line.before(newlines_between(source.as_ref(), end..at, chunk).await?))
         }
         None => {
             let end = scanned.reached.expect("a scan not stopped by its callback reached the end");
@@ -207,19 +206,18 @@ pub async fn preamble_only(
     opened: Opened,
     options: &ScanOptions,
 ) -> Result<(DumpMetadata, Vec<Diagnostic>)> {
-    let Opened { source, holdings, watch, cache, contents, writer, .. } = opened;
+    let Opened { source, watch, cache, contents, writer, .. } = opened;
     watch.require_checkable(source.as_ref())?;
     writer.require()?;
     let held = (cache, contents);
-    let read = (source.as_ref(), &holdings);
-    let answer = preamble_only_watched(read, options, &writer, held, &watch).await;
+    let answer = preamble_only_watched(&source, options, &writer, held, &watch).await;
     watch.attribute(source.as_ref(), answer).await
 }
 
 /// [`preamble_only`] once its watch is open, which then attributes any
 /// failure.
 async fn preamble_only_watched(
-    (source, holdings): (&dyn ByteRangeSource, &Holdings),
+    source: &OwnedSource,
     options: &ScanOptions,
     cache: &CacheWriter,
     (held, contents): (Held, Option<LoadedCache>),
@@ -238,8 +236,8 @@ async fn preamble_only_watched(
     let (found, _registered) = match known {
         true => (None, None),
         false => {
-            let registered = run.register(holdings, source);
-            (Some(scan_preamble(source, holdings, options.read, &run).await?), Some(registered))
+            let registered = run.register(source);
+            (Some(scan_preamble(source, options.read, &run).await?), Some(registered))
         }
     };
     match found {
@@ -275,26 +273,26 @@ async fn preamble_only_watched(
                 });
             }
             base_index.spans.extend(spans);
-            attach_text(source, &mut base_index.spans).await?;
+            attach_text(source.as_ref(), &mut base_index.spans).await?;
             // Before the save, which records the preamble as complete, so a later
             // run never re-reads bytes that failed their own check
             // (`crate::cache::SourceWatch::finish`).
-            watch.finish(source).await?;
-            cache.finish(watch, source, &base_index).await?;
+            watch.finish(source.as_ref()).await?;
+            cache.finish(watch, source.as_ref(), &base_index).await?;
         }
         // The archive the scan met, whole as one an open reads is, and saved
         // as that is.
         Some(Prepass::Archive(index)) => {
             base_index = index;
-            cache.finish(watch, source, &base_index).await?;
+            cache.finish(watch, source.as_ref(), &base_index).await?;
         }
-        None if unsaved => cache.finish(watch, source, &base_index).await?,
+        None if unsaved => cache.finish(watch, source.as_ref(), &base_index).await?,
         None => {}
     }
     // A preamble-only run over a complete cache saves nothing, so this is
     // where it says the file did not move underneath it
     // (`crate::cache::SourceWatch`).
-    watch.check(source).await?;
+    watch.check(source.as_ref()).await?;
     // A loaded cache already carries this diagnostic, computed by
     // `cache::store::loaded_from_file` off the persisted index — so this is
     // idempotent rather than gated on `!known`, which would add it twice to

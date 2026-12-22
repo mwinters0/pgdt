@@ -17,7 +17,8 @@ use std::sync::{Arc, Mutex};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::HAND_WRITTEN_INSERTS;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -90,10 +91,8 @@ async fn mapped(
     let windows = RunWindows::default();
     let subscriber = tracing_subscriber::registry().with(windows.clone());
     let _default = tracing::subscriber::set_default(subscriber);
-    let local_file = LocalFileSource::open(path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(chunk);
     let cancel = CancellationToken::new();
     let run = map_file(opened, read, &arranged(jobs), invalid, statistics, &cancel).await;

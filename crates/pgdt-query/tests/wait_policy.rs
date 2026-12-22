@@ -29,6 +29,7 @@ use futures::StreamExt;
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::build_index;
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, ReadingRun, WaitPolicy};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -42,13 +43,18 @@ use tokio_util::sync::CancellationToken;
 /// A `ByteRangeSource` wrapper that records every wait policy stated to it, in
 /// order, and otherwise is the local file underneath.
 struct RecordingSource {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     stated: Mutex<Vec<WaitPolicy>>,
 }
 
 impl RecordingSource {
     fn wrap(inner: LocalFileSource) -> Self {
-        Self { inner, stated: Mutex::new(Vec::new()) }
+        Self { inner: Arc::new(inner), stated: Mutex::new(Vec::new()) }
+    }
+
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
     }
 
     /// The announcements so far, with consecutive repeats collapsed: a loop
@@ -120,7 +126,7 @@ impl ByteRangeSource for RecordingSource {
 /// this loop permits and not what the last one did.
 #[tokio::test]
 async fn a_structural_scan_grants_no_wait() {
-    let source = RecordingSource::wrap(LocalFileSource::open(edge_cases()).unwrap());
+    let source = Arc::new(RecordingSource::wrap(LocalFileSource::open(edge_cases()).unwrap()));
     build_index(&source, &ScanOptions::default()).await.unwrap();
     assert_eq!(source.policies(), vec![WaitPolicy::NeverWait]);
 }
@@ -151,7 +157,7 @@ async fn a_parallel_scan_grants_the_wait_inside_the_mapping_pass_and_takes_it_ba
     let source = Arc::new(RecordingSource::wrap(LocalFileSource::open(&dump).unwrap()));
     let options = ReadOptions::default().with_chunk_size(64);
     map_file(
-        CacheMode::DISABLED.open_source(source.clone(), source.inner.holdings()).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.owned()).await.unwrap(),
         options,
         &arranged(8),
         PostgresInvalidValues::Default,
@@ -173,7 +179,7 @@ async fn a_parallel_scan_grants_the_wait_inside_the_mapping_pass_and_takes_it_ba
     let source = Arc::new(RecordingSource::wrap(LocalFileSource::open(&dump).unwrap()));
 
     map_file(
-        CacheMode::DISABLED.open_source(source.clone(), source.inner.holdings()).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.owned()).await.unwrap(),
         ReadOptions::default(),
         &arranged(8),
         PostgresInvalidValues::Default,
@@ -194,7 +200,7 @@ async fn a_parallel_scan_grants_the_wait_inside_the_mapping_pass_and_takes_it_ba
 async fn a_query_grants_no_wait_in_either_loop() {
     let source = Arc::new(RecordingSource::wrap(LocalFileSource::open(edge_cases()).unwrap()));
     let cold = Cold::default();
-    let stream = cold.stream(source.clone(), "My Schema.Odd Table", Default::default()).await;
+    let stream = cold.stream(source.owned(), "My Schema.Odd Table", Default::default()).await;
     let mut stream = stream.unwrap().unwrap();
     let mut rows = 0usize;
     while let Some(batch) = stream.next().await {

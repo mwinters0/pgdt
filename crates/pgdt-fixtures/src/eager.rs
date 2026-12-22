@@ -21,7 +21,9 @@ use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, ScanOptions, Scanner, attach_text, dump_metadata_from_spans,
 };
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Arrangement, ByteRangeSource, Holdings, ReadingRun};
+use pgdt_io::{
+    Arrangement, ByteRangeSource, CompressedFileSource, LocalFileSource, OwnedSource, ReadingRun,
+};
 use pgdt_mapping::internal::{
     OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
 };
@@ -32,6 +34,48 @@ use pgdt_model::{
     StandardStrings,
 };
 use tokio_util::sync::CancellationToken;
+
+/// **A source an oracle reads apart from the readers of its dump**, paired
+/// with an owner of its own ([`OwnedSource::oracle`]): what an oracle's
+/// reads hold is not what it checks (`docs/design/decisions.md`, "D327").
+/// A file in hand is opened again, its reads going through a descriptor of
+/// the oracle's.
+pub trait Oracle {
+    /// It, paired with a fresh owner.
+    fn oracle(&self) -> OwnedSource;
+}
+
+impl Oracle for LocalFileSource {
+    fn oracle(&self) -> OwnedSource {
+        let again = LocalFileSource::open(self.path()).expect("a file in hand opens again");
+        OwnedSource::oracle(Arc::new(again))
+    }
+}
+
+impl Oracle for CompressedFileSource {
+    fn oracle(&self) -> OwnedSource {
+        let again = CompressedFileSource::open(self.path()).expect("a file in hand opens again");
+        OwnedSource::oracle(Arc::new(again))
+    }
+}
+
+impl Oracle for OwnedSource {
+    fn oracle(&self) -> OwnedSource {
+        OwnedSource::oracle(Arc::clone(self.source()))
+    }
+}
+
+impl Oracle for Arc<dyn ByteRangeSource> {
+    fn oracle(&self) -> OwnedSource {
+        OwnedSource::oracle(Arc::clone(self))
+    }
+}
+
+impl<S: ByteRangeSource + 'static> Oracle for Arc<S> {
+    fn oracle(&self) -> OwnedSource {
+        OwnedSource::oracle(Arc::clone(self) as _)
+    }
+}
 
 /// Scan `source` end to end and build its full file map, every block and
 /// run censused and counted and none gathering statistics — the eager,
@@ -46,13 +90,17 @@ use tokio_util::sync::CancellationToken;
 /// run's columns are founded over its table's, so the pass states each
 /// database's DDL at its first `COPY` block or `INSERT` run, as
 /// `pgdt_mapping`'s forward pass does (`docs/design/decisions.md`, "D96").
-pub async fn build_index(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<DumpIndex> {
-    let (builder, size, standard_strings, line) = eager_pass(source, options).await?;
+pub async fn build_index(
+    source: &(impl Oracle + ?Sized),
+    options: &ScanOptions,
+) -> Result<DumpIndex> {
+    let source = source.oracle();
+    let (builder, size, standard_strings, line) = eager_pass(&source, options).await?;
     let roles = builder.roles().clone();
     let tablespaces = builder.tablespaces().clone();
     let mut spans = builder.finish(size);
     let metadata = Some(Arc::new(dump_metadata_from_spans(&spans)));
-    attach_text(source, &mut spans).await?;
+    attach_text(source.as_ref(), &mut spans).await?;
     let mut index = DumpIndex {
         archive: None,
         spans,
@@ -71,10 +119,14 @@ pub async fn build_index(source: &dyn ByteRangeSource, options: &ScanOptions) ->
 /// Scan `source` end to end and build its full file map as a span list —
 /// [`build_index`]'s spans, alone. Always scans to EOF, so
 /// [`pgdt_model::SpanBody::Unscanned`] never appears in the result.
-pub async fn build_map(source: &dyn ByteRangeSource, options: &ScanOptions) -> Result<Vec<Span>> {
-    let (builder, end, ..) = eager_pass(source, options).await?;
+pub async fn build_map(
+    source: &(impl Oracle + ?Sized),
+    options: &ScanOptions,
+) -> Result<Vec<Span>> {
+    let source = source.oracle();
+    let (builder, end, ..) = eager_pass(&source, options).await?;
     let mut spans = builder.finish(end);
-    attach_text(source, &mut spans).await?;
+    attach_text(source.as_ref(), &mut spans).await?;
     Ok(spans)
 }
 
@@ -89,18 +141,16 @@ pub async fn build_map(source: &dyn ByteRangeSource, options: &ScanOptions) -> R
 /// scan reading the next, as every reader's is (`docs/design/decisions.md`,
 /// "D281").
 async fn eager_pass(
-    source: &dyn ByteRangeSource,
+    source: &OwnedSource,
     options: &ScanOptions,
 ) -> Result<(Builder, u64, StandardStrings, FileLine)> {
     let extent = source.extent().await?;
     let run = ReadingRun::new(options.parallelism);
-    // An owner of its own: what an oracle's reads hold is not what it checks.
-    let holdings = Holdings::new();
-    let _registered = announce_read_loop(source, &holdings, options.read, &run);
+    let _registered = announce_read_loop(source, options.read, &run);
     let chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, options.read);
     let builder = Builder::new();
     let mut eager = Box::new(Eager { chunked, builder, stated: None, opened: None, run: None });
-    let thread = ReaderThread::new(source, &holdings, "the eager pass's reader");
+    let thread = ReaderThread::new(source, "the eager pass's reader");
     loop {
         let (read, bytes, _) = ChunkedScanner::read_on(eager, &thread, false).await?;
         let (scanned, done) = thread
@@ -253,7 +303,7 @@ fn stated_ddl<'s>(
 // context to take.
 #[allow(clippy::too_many_arguments)]
 pub async fn backfill_block(
-    source: &Arc<dyn ByteRangeSource>,
+    source: &(impl Oracle + ?Sized),
     read: ReadOptions,
     arrangement: &Arrangement,
     invalid: PostgresInvalidValues,
@@ -262,16 +312,15 @@ pub async fn backfill_block(
     database: Option<&str>,
     block: &mut Block,
 ) -> Result<bool> {
+    // An owner of its own, as an oracle's: no pool it sizes is what it checks.
+    let source = &source.oracle();
     let run = ReadingRun::new(arrangement.parallelism());
     let extent = source.extent().await?;
     let cancel = CancellationToken::new();
     let ledger = arrangement.ledger();
     let width = Width::of(arrangement);
-    // An owner of its own, as an oracle's: no pool it sizes is what it checks.
-    let holdings = Holdings::new();
     let ctx = ReadContext {
         source,
-        holdings: &holdings,
         archive: None,
         options: read,
         run,

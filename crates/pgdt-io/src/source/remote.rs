@@ -416,6 +416,9 @@ impl RemoteSource {
     }
 }
 
+/// Its pools are its own until they are an opened dump's owner's.
+impl crate::Ownerless for RemoteSource {}
+
 impl ByteRangeSource for RemoteSource {
     /// **The request is raced against the cancellation rather than polled
     /// beside it.** A network read's wait is bounded by the retry schedule and

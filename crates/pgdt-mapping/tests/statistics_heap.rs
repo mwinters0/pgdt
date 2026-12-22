@@ -13,7 +13,6 @@
 //! why it is a test file of its own: a drop on the test thread frees what it
 //! frees on that thread, whatever the blocking pool is doing.
 
-use pgdt_io::ByteRangeSource;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::path::Path;
@@ -22,6 +21,7 @@ use std::sync::Arc;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing, StatisticsTerms,
 };
@@ -75,12 +75,10 @@ async fn parse(
     jobs: usize,
     statistics: &StatisticsRequest,
 ) -> MapRun {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let mode = CacheMode::enabled(pgdt_dump::cache::colocated_path(dump));
     let run = map_file(
-        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        mode.open_source(source.clone()).await.unwrap(),
         read,
         &arranged(jobs),
         PostgresInvalidValues::Default,

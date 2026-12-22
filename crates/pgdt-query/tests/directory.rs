@@ -9,7 +9,6 @@
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
 
 use arrow::array::RecordBatch;
 use arrow::compute::concat_batches;
@@ -18,7 +17,7 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::{ArchiveRefusal, Error, NotWhole};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, colocated_path};
-use pgdt_io::{ByteRangeSource, DirectorySource, LocalFileSource};
+use pgdt_io::{DirectorySource, LocalFileSource};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_query::{Dump, Inheritance, QueryOptions, Table, TableSelector};
 
@@ -27,8 +26,8 @@ use common::{
     sandboxed_directory, sweep_request,
 };
 
-fn directory(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(DirectorySource::open(path).unwrap())
+fn directory(path: &Path) -> pgdt_io::OwnedSource {
+    DirectorySource::open(path).unwrap().into()
 }
 
 /// Every row of `table` under `inheritance`, in file order, read by `jobs`
@@ -77,7 +76,9 @@ async fn every_table_of_a_directory_reads_as_its_plain_twin_s() {
             false => sandboxed_directory(&fixture, "a.dir"),
         };
         let request = sweep_request(&twin);
-        let plain = mapped(Arc::new(LocalFileSource::open(&twin).unwrap()), &request).await;
+        let plain =
+            mapped(pgdt_io::OwnedSource::from(LocalFileSource::open(&twin).unwrap()), &request)
+                .await;
         let whole = mapped(directory(&path), &request).await;
         assert_eq!(names(&whole), names(&plain), "{}", fixture.display());
         for name in plain.tables() {

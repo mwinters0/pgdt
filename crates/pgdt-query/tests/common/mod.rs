@@ -13,7 +13,6 @@
 #![allow(dead_code)]
 
 use std::path::Path;
-use std::sync::Arc;
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::{DataType, Field};
@@ -24,7 +23,7 @@ use pgdt_codec::pgtype::NestedPlan;
 use pgdt_codec::{ColumnResolution, ResolvedColumn, SchemaMode};
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::{ByteRangeSource, Holdings, Parallelism};
+use pgdt_io::{OwnedSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{DumpIndex, PostgresInvalidValues};
@@ -40,12 +39,11 @@ pub use pgdt_fixtures::*;
 /// `source` mapped whole under `request`, serially and writing no cache, as
 /// the [`Dump`] a test plans a table's reads over.
 ///
-/// **Each helper here handed a source states an owner of its own for it**
-/// ([`CacheMode::open_source`]): a test reading through one checks what it
-/// reads, never what the source's pools hold, which those that do read
-/// through the owner a plain file opens with.
-pub async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsRequest) -> Dump {
-    let opened = CacheMode::DISABLED.open_source(source, &Holdings::new()).await.unwrap();
+/// **Each helper here takes a source paired with the owner it was built
+/// over** ([`OwnedSource`]), so its parses run the file's own pools, as
+/// `pgdt`'s do.
+pub async fn mapped(source: OwnedSource, request: &StatisticsRequest) -> Dump {
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let read = ReadOptions::default();
     let invalid = PostgresInvalidValues::Default;
     let token = CancellationToken::new();
@@ -57,15 +55,15 @@ pub async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsReques
 /// saved as a cache in `dir` and opened through it, as any cache is, so the
 /// refusal of one short of the file's end is the open's.
 pub async fn dump_over(
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     index: &DumpIndex,
     dir: &Path,
 ) -> pgdt_core::Result<Dump> {
-    let (mode, holdings) = (CacheMode::enabled(dir.join("held.pgdt")), Holdings::new());
-    let opened = mode.open_source(Arc::clone(&source), &holdings).await?;
+    let mode = CacheMode::enabled(dir.join("held.pgdt"));
+    let opened = mode.open_source(source.clone()).await?;
     opened.writer.finish(&opened.watch, source.as_ref(), index).await?;
     drop(opened);
-    Dump::opened(mode.open_source(source, &holdings).await?).await
+    Dump::opened(mode.open_source(source).await?).await
 }
 
 /// `table` as a person types it, qualified (`schema.table`) or bare (any
@@ -113,7 +111,7 @@ impl Cold {
     /// `None` where the dump holds none.
     pub async fn table(
         &self,
-        source: Arc<dyn ByteRangeSource>,
+        source: OwnedSource,
         table: &str,
         schema_mode: SchemaMode,
     ) -> pgdt_core::Result<Option<Table>> {
@@ -121,7 +119,7 @@ impl Cold {
             Some(database) => selector(table).in_database(database.clone()),
             None => selector(table),
         };
-        let opened = self.cache.open_source(source, &Holdings::new()).await?;
+        let opened = self.cache.open_source(source).await?;
         let token = CancellationToken::new();
         // Its count under no allowance: a ledger without limit.
         let arrangement = arranged(self.scan.parallelism.jobs());
@@ -133,7 +131,7 @@ impl Cold {
     /// cut as [`Cold::replay`] allows, its ledger without limit.
     pub async fn plan(
         &self,
-        source: Arc<dyn ByteRangeSource>,
+        source: OwnedSource,
         table: &str,
         options: QueryOptions,
     ) -> pgdt_core::Result<Option<TablePartitions>> {
@@ -146,7 +144,7 @@ impl Cold {
     /// That plan's whole table in file order, at [`Cold::max_rows`] a batch.
     pub async fn stream(
         &self,
-        source: Arc<dyn ByteRangeSource>,
+        source: OwnedSource,
         table: &str,
         options: QueryOptions,
     ) -> pgdt_core::Result<Option<TableStream<'static>>> {

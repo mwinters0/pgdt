@@ -14,12 +14,12 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use pgdt_codec::SchemaMode;
 use pgdt_core::Error;
 use pgdt_dump::ReadOptions;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::timescaledb::{Release, Resolution, TimescaleDb};
 use pgdt_model::{DatabaseMetadata, DiagnosticKind, DumpIndex};
@@ -42,8 +42,8 @@ const FIXTURES: [(u32, &str); 11] = [
     (18, "schema-public"),
 ];
 
-fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn source(path: &Path) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 fn inheritance(reading: Reading) -> Inheritance {

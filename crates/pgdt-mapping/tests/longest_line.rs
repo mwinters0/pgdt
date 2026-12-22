@@ -7,12 +7,11 @@
 //! off the file's bytes directly. An `INSERT` run's is its longest hold, held
 //! to offsets found in the file it writes.
 
-use std::sync::Arc;
-
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::build_map;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{Block, DataBlock, LongestLine, PostgresInvalidValues, Span, SpanBody};
@@ -132,10 +131,8 @@ async fn every_pass_records_each_blocks_longest_line() {
         [("metadata", StatisticsRequest::METADATA), ("data", StatisticsRequest::DATA)]
     {
         for jobs in [1usize, 4] {
-            let local_file = LocalFileSource::open(&path).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
             let run = map_file(
                 opened,
                 read,
@@ -211,10 +208,8 @@ async fn every_pass_records_each_runs_longest_hold() {
         [("metadata", StatisticsRequest::METADATA), ("data", StatisticsRequest::DATA)]
     {
         for jobs in [1usize, 4] {
-            let local_file = LocalFileSource::open(&path).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
             let run = map_file(
                 opened,
                 read,

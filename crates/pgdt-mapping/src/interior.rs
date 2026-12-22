@@ -365,9 +365,9 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
 /// and each top-level loop announces `NeverWait` afresh, which covers a region
 /// dropped mid-await.
 pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future<Output = T>) -> T {
-    let _registered = ctx.run.register(ctx.holdings, ctx.source.as_ref());
+    let _registered = ctx.run.register(ctx.source);
     let grant = |policy| {
-        ctx.holdings.set_policy(policy);
+        ctx.source.holdings().set_policy(policy);
         ctx.source.hint_wait_policy(policy);
     };
     grant(WaitPolicy::MayWait);
@@ -466,7 +466,7 @@ async fn run_region(
     let mut frontier = data_offset;
     let mut entry = PieceEntry::RowStart;
     let mut endings = BlockEndings::default();
-    let mut probe = ctx.width.probe(ctx.source.as_ref(), ctx.holdings, workers, Shape::Rows);
+    let mut probe = ctx.width.probe(ctx.source, workers, Shape::Rows);
 
     while frontier < size {
         // Once per window, on the same argument the mapping loop checks once
@@ -617,7 +617,7 @@ async fn scan_partition(
     size: u64,
     recorder: Recorder<dyn RowObserver>,
 ) -> Result<(Vec<PieceScan>, Recorder<dyn RowObserver>)> {
-    let source = ctx.source.as_ref();
+    let source = ctx.source;
     let (chunk, bound) = (ctx.options.chunk(), ctx.options.line_bound());
     let reads = Reads { limit: range.end, size, chunk: (chunk as u64).max(1), bound };
     let carry = ChunkCarry::new(chunk);
@@ -638,7 +638,7 @@ async fn scan_partition(
     // One thread for the piece's life, which reads each chunk and scans it,
     // the draw between them awaited here where it waits
     // (`docs/design/decisions.md`, "D281").
-    let thread = ReaderThread::new(source, ctx.holdings, "a `COPY` piece's reader");
+    let thread = ReaderThread::new(source, "a `COPY` piece's reader");
     // The chunk the last scan's job read and did not scan, where it read one,
     // and the draw it began for it.
     let (mut next, mut begun): (Option<Result<(Bytes, Absorbing)>>, _) = (None, None);

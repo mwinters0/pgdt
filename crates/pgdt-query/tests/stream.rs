@@ -2,7 +2,6 @@
 //! for the row layer over the same fixtures.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use arrow::datatypes::DataType;
 use futures::StreamExt;
@@ -10,6 +9,7 @@ use pgdt_codec::{ColumnResolution, SchemaMode};
 use pgdt_core::Position;
 use pgdt_dump::cache::{CacheMode, CacheStatus};
 use pgdt_dump::{ReadOptions, ScanOptions};
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_query::PredicateOp;
 use pgdt_query::{BlockingTableIter, QueryOptions, TablePartitions, TableStream};
@@ -21,8 +21,8 @@ use common::{
 };
 
 /// `path` opened as a source a cold query reads.
-fn open(path: impl AsRef<Path>) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn open(path: impl AsRef<Path>) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// `table` of `path` planned cold under `options`, the table found.

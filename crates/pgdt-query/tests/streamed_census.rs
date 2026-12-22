@@ -16,13 +16,13 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use futures::StreamExt;
 use pgdt_dump::cache::{CacheMode, CacheStatus};
 use pgdt_dump::internal::load;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{build_index, remove_cache};
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_model::{BlockCensus, DumpIndex};
 use pgdt_query::{QueryOptions, ScanExtent};
@@ -67,14 +67,14 @@ fn dump_holding(dir: &Path, b_type: &str, long: &[u8]) -> PathBuf {
 /// emitted; how far its peak resident set rose past the resident set it
 /// began with; and the census its pass recorded of `public.t`.
 async fn cold_query(path: &Path, jobs: usize, cache: &Path) -> (usize, usize, BlockCensus) {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let read = ReadOptions::default().with_chunk_size(CHUNK);
     let scan = ScanOptions { read, parallelism: Parallelism::workers(jobs, 1 << 30) };
     let cold = Cold { scan, cache: CacheMode::enabled(cache), ..Cold::default() };
     // `5` resets the peak resident set to the current one (`proc(5)`).
     std::fs::write("/proc/self/clear_refs", "5").unwrap();
     let before = status_bytes("VmRSS:");
-    let stream = cold.stream(Arc::clone(&source), "public.s", QueryOptions::default());
+    let stream = cold.stream(source.clone(), "public.s", QueryOptions::default());
     let mut stream = stream.await.unwrap().unwrap();
     let mut rows = 0;
     while let Some(batch) = stream.next().await {
@@ -158,8 +158,8 @@ async fn a_cold_querys_census_holds_only_the_fields_it_decodes() {
 async fn a_streamed_census_is_the_census_held() {
     for version in VERSIONS {
         let path = types_fixture(version, "default");
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-        let reference = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+        let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+        let reference = build_index(&source, &ScanOptions::default()).await.unwrap();
         for (chunk, jobs) in [(16usize, 1usize), (61, 1), (16, 4), (61, 4)] {
             let dir = tempfile::tempdir().unwrap();
             let cache = dir.path().join("dump.pgdt");
@@ -172,7 +172,7 @@ async fn a_streamed_census_is_the_census_held() {
                 ..Cold::default()
             };
             let options = QueryOptions::default();
-            let stream = cold.stream(Arc::clone(&source), "public.t_array", options);
+            let stream = cold.stream(source.clone(), "public.t_array", options);
             let mut stream = stream.await.unwrap().unwrap();
             while let Some(batch) = stream.next().await {
                 batch.unwrap();

@@ -4,7 +4,6 @@
 //! statement text), this pins the parser against what `pg_dump` actually
 //! emits.
 
-use pgdt_io::ByteRangeSource;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,6 +14,7 @@ use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions, cache};
 use pgdt_fixtures::build_index;
 use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{CollationDef, ColumnDef, NotNull, TypeDef, TypeKind};
@@ -699,7 +699,10 @@ async fn inherited_and_typed_columns_are_declared_through_their_references() {
 /// The schema a typed read of `table` commits to, every row read.
 async fn typed_schema(path: &Path, table: &str) -> ResolvedSchema {
     let source = Arc::new(LocalFileSource::open(path).unwrap());
-    let stream = Cold::default().stream(source, table, QueryOptions::default()).await.unwrap();
+    let stream = Cold::default()
+        .stream(pgdt_io::OwnedSource::built(source), table, QueryOptions::default())
+        .await
+        .unwrap();
     let Some(mut stream) = stream else { return ResolvedSchema::default() };
     while let Some(batch) = stream.next().await {
         batch.unwrap();
@@ -859,12 +862,10 @@ async fn every_dumpall_database_keeps_its_own_version_headers() {
         assert_eq!(versions(index.metadata.as_deref().unwrap()), want, "pg_dump {version}: eager");
 
         let (_dir, dump) = sandboxed(&fixture, "dumpall.sql");
-        let local_file = LocalFileSource::open(&dump).unwrap();
-        let holdings = local_file.holdings().clone();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+        let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
         let mapped = map_file(
-            mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+            mode.open_source(source.clone()).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -985,11 +986,9 @@ async fn a_base_type_s_delimiter_splits_its_array_in_a_strict_parse() {
                 "{label}"
             );
             assert_eq!(find_type(&db, "emitters.bt_char").kind, TypeKind::base(), "{label}");
-            let local_file = LocalFileSource::open(&path).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
             map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 strict,
@@ -1403,11 +1402,9 @@ async fn a_raw_cr_inside_a_literal_is_the_value_s_own_byte() {
             }),
             "crlf {crlf}"
         );
-        let local_file = LocalFileSource::open(&path).unwrap();
-        let holdings = local_file.holdings().clone();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+        let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
         map_file(
-            CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+            CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
             chunked,
             &arranged(1),
             strict,
@@ -1418,11 +1415,9 @@ async fn a_raw_cr_inside_a_literal_is_the_value_s_own_byte() {
         .unwrap_or_else(|e| panic!("crlf {crlf}: a strict parse refused: {e}"));
 
         std::fs::write(&path, file("a\\nb")).unwrap();
-        let local_file = LocalFileSource::open(&path).unwrap();
-        let holdings = local_file.holdings().clone();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+        let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
         match map_file(
-            CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+            CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
             chunked,
             &arranged(1),
             strict,

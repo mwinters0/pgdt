@@ -6,7 +6,7 @@ use bytes::Bytes;
 use pgdt_core::Result;
 use pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
 use pgdt_io::internal::worker_count;
-use pgdt_io::{BatchSpan, ByteRangeSource, Holdings, Parallelism, WorkerMemory};
+use pgdt_io::{BatchSpan, ByteRangeSource, Parallelism, WorkerMemory};
 use pgdt_model::{Block, BlockAddress, BlockRecord, Finding};
 
 use super::{BlockSources, distribute, plan_partitions};
@@ -147,8 +147,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     use pgdt_io::LocalFileSource;
 
     let dir = tempfile::tempdir().unwrap();
-    let source: Arc<dyn ByteRangeSource> =
-        Arc::new(LocalFileSource::open(two_blocks(dir.path())).unwrap());
+    let source = pgdt_io::OwnedSource::from(LocalFileSource::open(two_blocks(dir.path())).unwrap());
     let block = Block {
         syntax: pgdt_model::RowSyntax::Copy,
         header: pgdt_core::parse_copy_header(b"COPY public.t (a, b) FROM stdin;").unwrap(),
@@ -170,8 +169,7 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     // Nothing is read or announced: the plan prices its own chunk.
     let planned = |chunk: usize, parallelism, span| {
         let (_, notes, span, _) = plan_partitions(
-            &BlockSources::new(&source, &Holdings::new(), None, std::slice::from_ref(&block))
-                .unwrap(),
+            &BlockSources::new(&source, None, std::slice::from_ref(&block)).unwrap(),
             std::slice::from_ref(&block),
             &BTreeMap::new(),
             parallelism,
@@ -248,6 +246,7 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
     use std::future::Future;
     use std::time::SystemTime;
     struct Unadvised;
+    impl pgdt_io::Ownerless for Unadvised {}
     impl ByteRangeSource for Unadvised {
         fn read_range(
             &self,
@@ -284,11 +283,10 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
         }),
     };
     let chunk = 1 << 20;
-    let unadvised: Arc<dyn ByteRangeSource> = Arc::new(Unadvised);
+    let unadvised = pgdt_io::OwnedSource::ownerless(Arc::new(Unadvised));
     let plan = |chunk: usize, budget: u64, span: usize| {
         plan_partitions(
-            &BlockSources::new(&unadvised, &Holdings::new(), None, std::slice::from_ref(&block))
-                .unwrap(),
+            &BlockSources::new(&unadvised, None, std::slice::from_ref(&block)).unwrap(),
             std::slice::from_ref(&block),
             &BTreeMap::new(),
             Parallelism::workers(8, budget),

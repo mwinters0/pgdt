@@ -37,7 +37,8 @@ use pgdt_codec::{
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::{all_fixtures, arranged, fixtures_root, parsed_copy, per_fixture};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::PostgresInvalidValues;
@@ -489,11 +490,9 @@ async fn one_column(declared: &str) -> (ResolvedSchema, Vec<ComparisonNote>) {
         "CREATE TABLE public.t (\n    v {declared}\n);\n\nCOPY public.t (v) FROM stdin;\n\\.\n"
     );
     std::fs::write(&path, text).unwrap();
-    let local_file = LocalFileSource::open(&path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let run = map_file(
-        CacheMode::DISABLED.open_source(source, &holdings).await.unwrap(),
+        CacheMode::DISABLED.open_source(source).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

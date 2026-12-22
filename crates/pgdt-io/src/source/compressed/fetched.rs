@@ -632,6 +632,9 @@ impl std::fmt::Debug for FetchedCompressedSource {
     }
 }
 
+/// Its pools are its own until they are an opened dump's owner's.
+impl crate::Ownerless for FetchedCompressedSource {}
+
 impl ByteRangeSource for FetchedCompressedSource {
     fn read_range(
         &self,

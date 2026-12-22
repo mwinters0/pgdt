@@ -134,7 +134,7 @@ async fn advised(path: &Path, at: &str) {
     for block in index.unread() {
         let at = format!("{at}: {}", block.header.qualified_name());
         let name = block.start.entry.as_ref().unwrap();
-        let own = block_source(&opened.source, &opened.holdings, archive, &block.start).unwrap();
+        let own = block_source(&opened.source, archive, &block.start).unwrap();
         let advice = own.partitions(0..1 << 20, 1 << 10, pgdt_io::DEFAULT_MEMORY_BUDGET);
         match compressed(&archive.unwrap().entries[name.place as usize]) {
             true => assert!(advice.is_one_readers(), "{at}"),

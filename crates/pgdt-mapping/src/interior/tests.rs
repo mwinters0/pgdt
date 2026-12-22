@@ -7,7 +7,7 @@ use pgdt_dump::{Event, ScannedLine, Scanner};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{edge_cases, fixture};
 use pgdt_io::{BlockingRead, ByteRangeSource, Ledger, PartitionRead};
-use pgdt_io::{LocalFileSource, Parallelism, ReadingRun};
+use pgdt_io::{LocalFileSource, OwnedSource, Ownerless, Parallelism, ReadingRun};
 use pgdt_model::internal::{FieldCount, Kept, Recorder};
 use pgdt_model::{BlockCensus, UnrepresentableTier};
 use pgdt_model::{BlockRecord, DataBlock, FileLine, SpanBody};
@@ -368,10 +368,36 @@ fn a_cut_inside_a_row_whose_tail_is_a_backslash_dot_is_resynced_past() {
     }
 }
 
+/// **A test's source paired with the owner its reads go into**: a plain
+/// file its own, a wrapper its file's, so a pass's runs size the pools its
+/// reads take from.
+pub(crate) trait Owned: ByteRangeSource + Sized + 'static {
+    /// It, paired.
+    fn owned(self: &Arc<Self>) -> OwnedSource;
+}
+
+impl Owned for LocalFileSource {
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(self))
+    }
+}
+
+impl Owned for Recording {
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+    }
+}
+
+impl Owned for ShortPool {
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::ownerless(Arc::clone(self))
+    }
+}
+
 /// What a pass over a file of `size` bytes reads `source` under: `options`,
 /// `ledger` and `cancel`.
 fn reads<'a>(
-    source: &'a Arc<dyn ByteRangeSource>,
+    source: &'a OwnedSource,
     options: &ScanOptions,
     ledger: &'a Ledger,
     cancel: &'a CancellationToken,
@@ -380,19 +406,7 @@ fn reads<'a>(
     let extent = pgdt_io::Extent::Exact(size);
     let run = ReadingRun::new(options.parallelism);
     let options = options.read;
-    // Nothing here is an archive's, so no entry is built over it.
-    let holdings = Box::leak(Box::new(pgdt_io::Holdings::new()));
-    ReadContext {
-        source,
-        holdings,
-        archive: None,
-        options,
-        run,
-        ledger,
-        cancel,
-        extent,
-        width: &FIXED,
-    }
+    ReadContext { source, archive: None, options, run, ledger, cancel, extent, width: &FIXED }
 }
 
 /// Every window at the arrangement's count, as a stated `--jobs` reads.
@@ -403,7 +417,7 @@ static FIXED: width::Width = width::Width::fixed();
 /// bytes, read under `options` and `cancel` with no ledger limit, censused
 /// `columns` wide where they are stated ([`recorder`]) and observed by
 /// nobody.
-async fn region<S: ByteRangeSource + 'static>(
+async fn region<S: Owned>(
     source: &Arc<S>,
     options: &ScanOptions,
     cancel: &CancellationToken,
@@ -418,7 +432,7 @@ async fn region<S: ByteRangeSource + 'static>(
 }
 
 /// [`region`], and the census its recorder recorded.
-async fn region_recorded<S: ByteRangeSource + 'static>(
+async fn region_recorded<S: Owned>(
     source: &Arc<S>,
     options: &ScanOptions,
     cancel: &CancellationToken,
@@ -428,7 +442,7 @@ async fn region_recorded<S: ByteRangeSource + 'static>(
     size: u64,
 ) -> Result<(RegionOutcome, Option<BlockCensus>)> {
     let ledger = Ledger::unlimited();
-    let file: Arc<dyn ByteRangeSource> = source.clone();
+    let file = source.owned();
     let ctx = reads(&file, options, &ledger, cancel, size);
     let mut recorder = recorder(columns, data_offset);
     let header = Position::in_file(header_offset);
@@ -526,15 +540,16 @@ struct Seating {
 /// A plain file whose pool is announced [`SEATED`] readers however many
 /// the leader plans, so a leader reading more makes its readers wait on a
 /// slot under the `MayWait` it grants (`docs/design/decisions.md`, "D5"):
-/// the run its owner seats is the test's, registered with it for the test's
-/// life, the pass's own registering with an owner of its own, and the grant
-/// and the read size go on to its owner.
+/// the run its file's owner seats is the test's, registered with it for the
+/// test's life. So it is built over no owner, its file's pool its own: the
+/// pass's runs register with a fresh one, and the grant and the read size go
+/// on to its file's.
 /// A budget cannot do this, a plain file's workers and slots both being
 /// the budget over a chunk. Each buffer is held briefly before it is handed
 /// back, so the readers pile up behind the slots rather than finishing
 /// between each other's reads.
 struct ShortPool {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     seating: Arc<std::sync::Mutex<Seating>>,
 }
 
@@ -556,6 +571,8 @@ impl Drop for Held {
         self.seating.lock().unwrap().held -= 1;
     }
 }
+
+impl Ownerless for ShortPool {}
 
 impl pgdt_io::ByteRangeSource for ShortPool {
     fn read_range(
@@ -640,8 +657,9 @@ async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same(
         let seating = Arc::new(std::sync::Mutex::new(Seating::default()));
         let inner = LocalFileSource::open(&path).unwrap();
         let seated = ReadingRun::new(Parallelism::workers(SEATED, pgdt_io::DEFAULT_MEMORY_BUDGET));
-        let source = Arc::new(ShortPool { inner, seating: Arc::clone(&seating) });
-        let _seated = seated.register(source.inner.holdings(), &source.inner);
+        let source = Arc::new(ShortPool { inner: Arc::new(inner), seating: Arc::clone(&seating) });
+        let owned = OwnedSource::built(Arc::clone(&source.inner));
+        let _seated = seated.register(&owned);
         for block in reference(&file) {
             let options = scheduled(&source.inner, 8);
             let (got, census) = region_recorded(
@@ -681,7 +699,7 @@ async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same(
 /// read's and, unless it [declines](Recording::declining) one, its
 /// synchronous read's, with the thread each of the latter ran on.
 pub(crate) struct Recording {
-    pub(crate) inner: LocalFileSource,
+    pub(crate) inner: Arc<LocalFileSource>,
     pub(crate) reads: Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
     /// The thread each synchronous read ran on, in order.
     pub(crate) threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
@@ -699,7 +717,7 @@ impl Recording {
     /// `inner`, recorded, its advice restated over `parcels` where given.
     pub(crate) fn new(inner: LocalFileSource, parcels: Option<Vec<u64>>) -> Self {
         let (reads, threads) = (Arc::default(), Arc::default());
-        Self { inner, reads, threads, parcels, blocking: true }
+        Self { inner: Arc::new(inner), reads, threads, parcels, blocking: true }
     }
 
     /// The same, declining the synchronous read: a piece reads it on the
@@ -1036,7 +1054,7 @@ fn a_probed_pass_reports_the_ceiling_its_cut_seats() {
     let size = text.len() as u64;
     let block = &reference(&text)[0];
     let source = Arc::new(LocalFileSource::open(&path).unwrap());
-    let file: Arc<dyn ByteRangeSource> = source.clone();
+    let file = source.owned();
     let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
     let probed = width::Width::probed();
     let report = |options: &ScanOptions| {
@@ -1221,7 +1239,7 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
     let dir = tempfile::tempdir().unwrap();
     let (text, data_offset, source) = long_line(dir.path());
     let source = Arc::new(source);
-    let file: Arc<dyn ByteRangeSource> = source.clone();
+    let file = source.owned();
     let options = scheduled(&source.inner, 2);
     let (scans, _) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
@@ -1252,7 +1270,7 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
     let dir = tempfile::tempdir().unwrap();
     let (text, data_offset, source) = long_line(dir.path());
     let source = Arc::new(source);
-    let file: Arc<dyn ByteRangeSource> = source.clone();
+    let file = source.owned();
     let options = scheduled(&source.inner, 2);
     let start = data_offset + 2 + 64;
     let limit = start + 64;
@@ -1296,7 +1314,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
     // A first read of a chunk, as a plain file's is, and one longer than the
     // piece, as a parcel's is.
     for (source, first) in sources.iter().flat_map(|s| [8, 1 << 20].map(|first| (s, first))) {
-        let file: Arc<dyn ByteRangeSource> = source.clone();
+        let file = source.owned();
         for (bound, refused) in [(LONG + 1, false), (LONG, true)] {
             let mut options = scheduled(&source.inner, 2);
             options.read = with_line_bound(options.read, bound);
@@ -1411,7 +1429,7 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
         Recording::new(open_local(&path), None).declining(),
     ] {
         let source = Arc::new(source);
-        let file: Arc<dyn ByteRangeSource> = source.clone();
+        let file = source.owned();
         let options = scheduled(&source.inner, 2);
         let scanned = Arc::new(ScannedOn {
             tested: vec![(0, Kept::Whole)],
@@ -1527,7 +1545,7 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         Recording::new(open_local(&path), None).declining(),
     ] {
         let source = Arc::new(source);
-        let file: Arc<dyn ByteRangeSource> = source.clone();
+        let file = source.owned();
         let scanned = Arc::new(ScannedOn {
             tested: vec![(0, Kept::Whole)],
             threads: std::sync::Mutex::new(Vec::new()),
@@ -1548,7 +1566,7 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
             options.read,
         );
         let recorder = run.piece(start.line).expect("an opened run");
-        let thread = ReaderThread::new(source.as_ref(), ctx.holdings, "a test's run piece");
+        let thread = ReaderThread::new(ctx.source, "a test's run piece");
         let recording = run::record_piece(&ctx, &thread, piece, recorder);
         let (recorded, jobs) = pgdt_io::internal::counting_jobs(recording).await;
         let (end, _) = recorded.unwrap();
@@ -1611,7 +1629,7 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
     let (size, data_offset) = (text.len() as u64, header.len() as u64);
     let line = data_offset + 4;
     let source = Arc::new(Recording::new(open_local(&path), None));
-    let file: Arc<dyn ByteRangeSource> = source.clone();
+    let file = source.owned();
     let options = scheduled(&source.inner, 2);
     // Room for every line but the long row, whose field the census holds
     // whole as it streams.
@@ -1683,7 +1701,7 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     std::fs::write(&path, &text).unwrap();
     let size = text.len() as u64;
     let source = Arc::new(Recording::new(open_local(&path), None));
-    let file: Arc<dyn ByteRangeSource> = source.clone();
+    let file = source.owned();
     let options = scheduled(&source.inner, 2);
     let cancel = CancellationToken::new();
     let counter: Arc<dyn FieldCount> = Arc::new(ScannedOn {
@@ -1702,7 +1720,7 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
         options.read,
     );
     let recorder = run.piece(start.line).expect("an opened run");
-    let thread = ReaderThread::new(source.as_ref(), ctx.holdings, "a test's run piece");
+    let thread = ReaderThread::new(ctx.source, "a test's run piece");
     let recording = run::record_piece(&ctx, &thread, piece, recorder);
     let (recorded, jobs) = pgdt_io::internal::waits_behind(
         recording,

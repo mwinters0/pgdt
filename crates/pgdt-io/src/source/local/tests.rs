@@ -54,15 +54,15 @@ fn a_serial_budget_sizes_the_source_it_is_announced_to() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("x.sql");
     std::fs::write(&path, b"x").unwrap();
-    let source = LocalFileSource::open(&path).unwrap();
+    let source = Arc::new(LocalFileSource::open(&path).unwrap());
+    let owned = OwnedSource::built(Arc::clone(&source));
     source.holdings().set_read_size(4 << 10);
 
-    let stated =
-        ReadingRun::new(Parallelism::workers(1, 12 << 10)).register(source.holdings(), &source);
+    let stated = ReadingRun::new(Parallelism::workers(1, 12 << 10)).register(&owned);
     assert_eq!(source.pool.slots(), 3, "the serial path's stated budget sizes the pool");
     drop(stated);
 
-    let _unstated = ReadingRun::new(Parallelism::default()).register(source.holdings(), &source);
+    let _unstated = ReadingRun::new(Parallelism::default()).register(&owned);
     assert_eq!(source.pool.slots(), POOL_DEPTH, "stating nothing keeps the default depth");
 }
 
@@ -73,13 +73,12 @@ fn a_serial_budget_sizes_the_source_it_is_announced_to() {
 /// for, and below it the depth is the replay's.
 #[test]
 fn a_plain_source_seats_a_run_s_readers_where_the_budget_affords_them() {
-    let (_file, source) = source_of(b"0123456789abcdef");
+    let (_file, source, owned) = owned_of(b"0123456789abcdef");
     source.holdings().set_read_size(1 << 20);
     assert_eq!(source.pool.slots(), POOL_DEPTH);
 
     let slots = |jobs: usize, budget: u64| {
-        let _run = ReadingRun::new(Parallelism::workers(jobs, budget))
-            .register(source.holdings(), &source);
+        let _run = ReadingRun::new(Parallelism::workers(jobs, budget)).register(&owned);
         source.pool.slots()
     };
     assert_eq!(slots(8, 64 << 20), 8, "a slot a reader");
@@ -95,10 +94,9 @@ fn a_plain_source_seats_a_run_s_readers_where_the_budget_affords_them() {
 #[test]
 fn a_parked_plain_reader_gives_back_its_seat_and_takes_it_again() {
     let chunk = 1 << 20;
-    let (_file, source) = source_of(b"0123456789abcdef");
+    let (_file, source, owned) = owned_of(b"0123456789abcdef");
     source.holdings().set_read_size(chunk);
-    let wide =
-        ReadingRun::new(Parallelism::workers(8, 64 << 20)).register(source.holdings(), &source);
+    let wide = ReadingRun::new(Parallelism::workers(8, 64 << 20)).register(&owned);
     (0..8).for_each(|_| source.pool.give(vec![0u8; chunk]));
     assert_eq!(source.pool.free_len(), 8);
 
@@ -115,8 +113,7 @@ fn a_parked_plain_reader_gives_back_its_seat_and_takes_it_again() {
     assert_eq!(source.pool.slots(), 7, "an unmatched resume counts nothing");
 
     drop(wide);
-    let _tight = ReadingRun::new(Parallelism::workers(8, 6 * chunk as u64))
-        .register(source.holdings(), &source);
+    let _tight = ReadingRun::new(Parallelism::workers(8, 6 * chunk as u64)).register(&owned);
     assert_eq!(source.pool.slots(), 6, "the stated budget binds");
     source.holdings().park(false);
     assert_eq!(source.pool.slots(), 6, "and a resume does not lift it");

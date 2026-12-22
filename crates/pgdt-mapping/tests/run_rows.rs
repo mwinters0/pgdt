@@ -10,7 +10,6 @@
 //! parse as its statement closes ("D183").
 
 use std::path::Path;
-use std::sync::Arc;
 
 use pgdt_core::{Error, Position};
 use pgdt_dump::cache::CacheMode;
@@ -19,7 +18,8 @@ use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{
     INSERT_FLAG_SETS, VERSIONS, arranged, build_index, fixture, fixtures_root, per_fixture,
 };
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::internal::groups_start_on;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
@@ -49,10 +49,8 @@ async fn cached(
     request: &StatisticsRequest,
     invalid: PostgresInvalidValues,
 ) -> pgdt_core::Result<DumpIndex> {
-    let local_file = LocalFileSource::open(path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = mode.open_source(source, &holdings).await?;
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let opened = mode.open_source(source).await?;
     let (arrangement, token) = (arranged(1), CancellationToken::new());
     let run = map_file(opened, read, &arrangement, invalid, request, &token).await?;
     Ok(run.index)

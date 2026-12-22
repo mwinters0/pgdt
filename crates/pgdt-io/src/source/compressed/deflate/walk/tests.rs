@@ -161,7 +161,7 @@ async fn a_broken_chain_is_left_to_a_first_pass() {
     assert!(walked(mixed.path(), SPACING).is_none(), "a mixed file");
     assert!(walked(cut.path(), SPACING).is_none(), "a file cut short");
 
-    let Recognized::Source(source, _) = crate::open(
+    let Recognized::Source(source) = crate::open(
         &Origin::local(mixed.path()),
         KnownCompression::Unknown,
         &WindowStore::default(),
@@ -208,7 +208,7 @@ fn a_broken_chain_is_refused_by_name() {
 async fn open_walks_a_bgzf_file() {
     let payload = payload();
     let file = bgzf_compress(&payload);
-    let Recognized::Source(source, _) = crate::open(
+    let Recognized::Source(source) = crate::open(
         &Origin::local(file.path()),
         KnownCompression::Unknown,
         &WindowStore::default(),

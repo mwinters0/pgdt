@@ -456,6 +456,9 @@ impl BlockingRead for FileRead {
     }
 }
 
+/// Its pools are its own until they are an opened dump's owner's.
+impl crate::Ownerless for CompressedFileSource {}
+
 impl ByteRangeSource for CompressedFileSource {
     fn read_range(
         &self,

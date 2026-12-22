@@ -1,7 +1,6 @@
 use crate::WindowStore;
 use std::io::Write;
 use std::path::Path;
-use std::sync::Arc;
 
 use crate::test_support::*;
 
@@ -74,12 +73,12 @@ async fn an_origin_displays_as_its_path() {
 
 /// Recognition with nothing claimed, unwrapped: `KnownCompression::Unknown`
 /// claims nothing recognition could contradict.
-async fn recognize(path: &Path) -> Arc<dyn ByteRangeSource> {
+async fn recognize(path: &Path) -> OwnedSource {
     match open_local(&Origin::local(path), KnownCompression::Unknown, &WindowStore::default())
         .await
         .unwrap()
     {
-        Recognized::Source(source, _) => source,
+        Recognized::Source(source) => source,
         Recognized::Mismatch => panic!("`Unknown` claims nothing to contradict"),
     }
 }
@@ -143,7 +142,7 @@ async fn open_local_builds_an_xz_source_from_a_handed_back_table() {
     .await
     .unwrap()
     {
-        Recognized::Source(source, _) => source,
+        Recognized::Source(source) => source,
         Recognized::Mismatch => panic!("the file's own table must describe it"),
     };
     assert_eq!(seek_table_of(&*source), table);
@@ -181,7 +180,7 @@ async fn a_handed_back_table_is_used_rather_than_re_walked() {
     .await
     .unwrap()
     {
-        Recognized::Source(source, _) => source,
+        Recognized::Source(source) => source,
         Recognized::Mismatch => panic!("`validate` does not police the check algorithm"),
     };
     assert!(
@@ -258,7 +257,7 @@ async fn open_local_accepts_a_plain_claim_about_a_plain_file() {
     .await
     .unwrap()
     {
-        Recognized::Source(source, _) => source,
+        Recognized::Source(source) => source,
         Recognized::Mismatch => panic!("a plain file is what the claim said"),
     };
     assert!(source.compression_index().is_none());

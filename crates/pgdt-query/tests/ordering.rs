@@ -9,13 +9,13 @@
 //! schemas; the flags are pinned in `crates/pgdt/tests/query_ordering.rs`.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use futures::StreamExt;
 use pgdt_codec::compare::{ComparisonDivergence, ComparisonSemantics};
 use pgdt_codec::{SchemaMode, UnrepresentableMode};
 use pgdt_core::Error;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_model::Finding;
 use pgdt_query::{Expr, Predicate, PredicateOp, QueryOptions, TableStream};
 
@@ -29,7 +29,7 @@ async fn query_in(
     table: &str,
     options: QueryOptions,
 ) -> pgdt_core::Result<TableStream<'static>> {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let stream = Cold::default().stream(source, table, options).await?;
     Ok(stream.expect("the dump holds the table"))
 }
@@ -1227,12 +1227,11 @@ async fn an_agreeing_comparison_reports_nothing() {
 /// hashed like any other, not silently equal to each other or to `=`/`!=`.
 #[tokio::test]
 async fn a_resume_token_does_not_cross_two_ordering_operators() {
-    let source: Arc<dyn ByteRangeSource> =
-        Arc::new(LocalFileSource::open(types_fixture(16, "default")).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(types_fixture(16, "default")).unwrap());
     let plan = async |op| {
         let options =
             QueryOptions { filter: Expr::all([term("v_integer", op, "0")]), ..Default::default() };
-        Cold::default().plan(Arc::clone(&source), "public.t_int", options).await.unwrap().unwrap()
+        Cold::default().plan(source.clone(), "public.t_int", options).await.unwrap().unwrap()
     };
     let mut stream = plan(PredicateOp::Gt).await.in_file_order(1);
     stream.next().await.transpose().unwrap();

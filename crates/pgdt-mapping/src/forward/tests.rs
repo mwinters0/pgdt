@@ -2,12 +2,12 @@ use super::*;
 use pgdt_core::Position;
 
 use pgdt_dump::cache::CacheMode;
-use pgdt_io::{ByteRangeSource, Extent, Ledger, LocalFileSource, ReadingRun};
+use pgdt_io::{Extent, Ledger, LocalFileSource, ReadingRun};
 use pgdt_model::internal::{FieldCount, Kept};
 use tokio_util::sync::CancellationToken;
 
 use crate::context::ReadContext;
-use crate::interior::tests::{Recording, ScannedOn, idle_blocking_threads, scheduled};
+use crate::interior::tests::{Owned, Recording, ScannedOn, idle_blocking_threads, scheduled};
 use crate::interior::width::Width;
 use crate::open::OpenBlock;
 
@@ -137,10 +137,9 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
     let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
     let recording = if blocking { recording } else { recording.declining() };
     let scan = scheduled(&recording.inner, 2);
-    let holdings = recording.inner.holdings().clone();
     let (reads, threads) = (Arc::clone(&recording.reads), Arc::clone(&recording.threads));
-    let source: Arc<dyn ByteRangeSource> = Arc::new(recording);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = Arc::new(recording).owned();
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let scanned = Arc::new(ScannedOn {
         tested: vec![(0, Kept::Whole)],
         threads: std::sync::Mutex::new(Vec::new()),
@@ -158,7 +157,6 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
     let (cancel, width) = (CancellationToken::new(), Width::fixed());
     let ctx = PassContext {
         read: ReadContext {
-            holdings: &pgdt_io::Holdings::new(),
             archive: None,
             source: &opened.source,
             options: scan.read,

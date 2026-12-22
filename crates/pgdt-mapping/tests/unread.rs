@@ -14,6 +14,7 @@ use pgdt_dump::cache::{self, CacheMode};
 use pgdt_fixtures::{
     all_fixtures, arranged, parsed_copy, per_fixture, sweep_request, timescaledb_fixture, unread,
 };
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, StoppedIn, map_file};
@@ -30,11 +31,8 @@ async fn parsed(
     (jobs, chunk): (usize, usize),
     cancel: &CancellationToken,
 ) -> pgdt_core::Result<MapRun> {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened =
-        CacheMode::enabled(cache::colocated_path(dump)).open_source(source, &holdings).await?;
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
+    let opened = CacheMode::enabled(cache::colocated_path(dump)).open_source(source).await?;
     let read = ReadOptions::default().with_chunk_size(chunk);
     map_file(opened, read, &arranged(jobs), invalid, request, cancel).await
 }
@@ -142,17 +140,14 @@ async fn an_interrupted_read_keeps_what_it_read() {
     unread(&dump, |block| Some(block.unread())).await;
 
     let token = CancellationToken::new();
-    let inner = LocalFileSource::open(&dump).unwrap();
-    let holdings = inner.holdings().clone();
-    let source = StopsAt {
-        inner,
-        // Read by the second block's read, and by nothing before it.
-        at: expected.blocks().nth(1).unwrap().address.data_offset,
-        cancel: token.clone(),
-    };
+    let file = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+    // Read by the second block's read, and by nothing before it.
+    let at = expected.blocks().nth(1).unwrap().address.data_offset;
+    let cancel = token.clone();
+    let source = file.wrap(|inner| Arc::new(StopsAt { inner, at, cancel }));
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     let run = map_file(
-        mode.open_source(Arc::new(source), &holdings).await.unwrap(),
+        mode.open_source(source).await.unwrap(),
         ReadOptions::default().with_chunk_size(16),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -171,7 +166,7 @@ async fn an_interrupted_read_keeps_what_it_read() {
 
 /// A dump whose reads fire a token at the first beginning exactly where told.
 struct StopsAt {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     at: u64,
     cancel: CancellationToken,
 }
@@ -316,11 +311,8 @@ async fn an_unread_timescaledb_catalog_concludes_nothing() {
         let concluded = TimescaleDb::of(&expected, None).expect("a TimescaleDB database");
         unread(&dump, |block| Some(block.unread())).await;
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
-        let local_file = LocalFileSource::open(&dump).unwrap();
-        let holdings = local_file.holdings().clone();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-        let cache::Held::Loaded(listed) = mode.open_source(source, &holdings).await.unwrap().cache
-        else {
+        let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+        let cache::Held::Loaded(listed) = mode.open_source(source).await.unwrap().cache else {
             panic!("a cache")
         };
         let found = TimescaleDb::of(&listed.index, None).expect("listed by its blocks' names");

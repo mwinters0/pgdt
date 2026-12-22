@@ -276,7 +276,7 @@ async fn a_stated_budget_is_divided_between_the_two_pools() {
     // Budget then chunk size, and chunk size then budget: same split.
     let one = CompressedFileSource::open(compressed.path()).unwrap();
     let reading =
-        ReadingRun::new(Parallelism::workers(8, 32 << 20)).register(&crate::Holdings::new(), &one);
+        crate::test_support::heard(ReadingRun::new(Parallelism::workers(8, 32 << 20)), &one);
     one.hint_read_size(1 << 20);
     let two = CompressedFileSource::open(compressed.path()).unwrap();
     two.hint_read_size(1 << 20);
@@ -374,8 +374,8 @@ async fn a_budget_below_the_parcel_slot_reads_in_pieces_and_still_reads_the_same
     // block, so the source falls back — and says so through its own
     // partitioning advice as well.
     source.hint_read_size(1 << 20);
-    let reading = ReadingRun::new(Parallelism::workers(4, 1 << 20))
-        .register(&crate::Holdings::new(), &source);
+    let reading =
+        crate::test_support::heard(ReadingRun::new(Parallelism::workers(4, 1 << 20)), &source);
     assert!(source.budget.parcel_path().is_none());
     let advice = source.partitions(0..payload.len() as u64, 1 << 20, 1 << 20);
     assert_eq!(advice.max_partitions(), Some(1));
@@ -410,8 +410,8 @@ fn a_plans_question_is_answered_under_its_own_terms_and_moves_no_pool() {
     let whole = || 0..payload.len() as u64;
     for (budget, by_parcel) in [(32 << 20, true), (1, false)] {
         source.hint_read_size(1 << 20);
-        let _run = ReadingRun::new(Parallelism::workers(8, budget))
-            .register(&crate::Holdings::new(), &source);
+        let _run =
+            crate::test_support::heard(ReadingRun::new(Parallelism::workers(8, budget)), &source);
         let announced = state();
         assert_eq!(announced.1, by_parcel, "the arm a run reading under {budget} takes");
 

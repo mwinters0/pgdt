@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use futures::StreamExt;
 use pgdt_dump::{ReadOptions, ScanOptions};
+use pgdt_io::OwnedSource;
 use pgdt_io::{
     ByteRangeSource, CompressedFileSource, DEFAULT_MEMORY_BUDGET, LocalFileSource, Parallelism,
     ReadingRun,
@@ -49,7 +50,7 @@ fn local(path: impl AsRef<Path>) -> Arc<LocalFileSource> {
 /// oracle.
 async fn serial_rows_in(
     cold: &Cold,
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     table: &str,
     options: QueryOptions,
 ) -> Rows {
@@ -64,14 +65,14 @@ async fn serial_rows_in(
 }
 
 /// [`serial_rows_in`] under the default cold query.
-async fn serial_rows(source: Arc<dyn ByteRangeSource>, table: &str, options: QueryOptions) -> Rows {
+async fn serial_rows(source: OwnedSource, table: &str, options: QueryOptions) -> Rows {
     serial_rows_in(&Cold::default(), source, table, options).await
 }
 
 /// `table`'s cold plan under `scan` and `options`, its replay cut as
 /// `replay` allows, which must find it.
 async fn plan_of(
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     table: &str,
     scan: ScanOptions,
     options: QueryOptions,
@@ -118,7 +119,7 @@ fn partition_unit(source: &LocalFileSource, scan: &ScanOptions) -> u64 {
 /// the executor rather than the split.
 async fn partitioned_rows_in(
     cold: &Cold,
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     table: &str,
     options: QueryOptions,
     jobs: usize,
@@ -130,7 +131,7 @@ async fn partitioned_rows_in(
 
 /// [`partitioned_rows_in`] under the default cold query.
 async fn partitioned_rows(
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     table: &str,
     options: QueryOptions,
     jobs: usize,
@@ -145,12 +146,22 @@ async fn partitioned_rows(
 #[tokio::test]
 async fn a_plain_source_splits_into_the_same_rows_in_the_same_order() {
     let source = local(edge_cases());
-    let expected = serial_rows(source.clone(), "public.widgets", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.widgets",
+        QueryOptions::default(),
+    )
+    .await;
     assert!(!expected.is_empty(), "the oracle must have rows for this to mean anything");
 
     for jobs in [1usize, 2, 3, 4, 7, 8, 64] {
-        let (rows, count) =
-            partitioned_rows(source.clone(), "public.widgets", QueryOptions::default(), jobs).await;
+        let (rows, count) = partitioned_rows(
+            pgdt_io::OwnedSource::built(source.clone()),
+            "public.widgets",
+            QueryOptions::default(),
+            jobs,
+        )
+        .await;
         assert_eq!(rows, expected, "jobs {jobs}");
         assert!(count <= jobs, "jobs {jobs} gave {count} sub-streams");
         if jobs > 1 {
@@ -170,11 +181,23 @@ async fn a_plain_source_splits_into_the_same_rows_in_the_same_order() {
 #[tokio::test]
 async fn sub_streams_polled_interleaved_keep_their_own_rows() {
     let source = local(types_fixture(16, "default"));
-    let serial = serial_rows(source.clone(), "public.t_int", QueryOptions::default()).await;
+    let serial = serial_rows(
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.t_int",
+        QueryOptions::default(),
+    )
+    .await;
 
     let options = QueryOptions { max_bytes: None, ..Default::default() };
     let replay = Parallelism::workers(4, 1 << 30);
-    let plan = plan_of(source, "public.t_int", ScanOptions::default(), options, replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source),
+        "public.t_int",
+        ScanOptions::default(),
+        options,
+        replay,
+    )
+    .await;
     let streams = (0..plan.len()).map(|partition| plan.stream(partition, 1));
 
     let drained = futures::future::join_all(streams.map(|mut stream| async move {
@@ -196,7 +219,7 @@ async fn serial_parallelism_is_exactly_one_sub_stream() {
     let source = local(edge_cases());
     let serial = Parallelism::default();
     let plan = plan_of(
-        source.clone(),
+        pgdt_io::OwnedSource::built(source.clone()),
         "public.widgets",
         ScanOptions::default(),
         Default::default(),
@@ -206,7 +229,13 @@ async fn serial_parallelism_is_exactly_one_sub_stream() {
     assert_eq!(plan.len(), 1);
 
     // `--jobs 1` is the same value, so it is the same one sub-stream.
-    let (_, count) = partitioned_rows(source, "public.widgets", QueryOptions::default(), 1).await;
+    let (_, count) = partitioned_rows(
+        pgdt_io::OwnedSource::built(source),
+        "public.widgets",
+        QueryOptions::default(),
+        1,
+    )
+    .await;
     assert_eq!(count, 1);
 }
 
@@ -229,7 +258,14 @@ async fn a_budget_bound_worker_count_announces_why() {
     let floor = scan.read.chunk_size_bytes as u64;
     let options = QueryOptions::default();
     let replay = Parallelism::workers(48, DEFAULT_MEMORY_BUDGET);
-    let plan = plan_of(source.clone(), "public.widgets", scan, options.clone(), replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.widgets",
+        scan,
+        options.clone(),
+        replay,
+    )
+    .await;
     let footprint = partition_unit(&source, &scan);
     let planned = (DEFAULT_MEMORY_BUDGET / (footprint + floor)) as usize;
     assert_eq!(planned, 32, "the floored span leaves room for thirty-two of the forty-eight");
@@ -288,8 +324,14 @@ async fn a_budget_below_one_readers_worth_says_the_allocation_bound_it() {
     let unit = partition_unit(&source, &ScanOptions::default());
     let options = QueryOptions::default();
     let replay = Parallelism::workers(1, 0);
-    let plan =
-        plan_of(source.clone(), "public.widgets", ScanOptions::default(), options, replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.widgets",
+        ScanOptions::default(),
+        options,
+        replay,
+    )
+    .await;
     assert_eq!(plan.len(), 1, "a budget of zero is one reader, not none");
     let notes = plan.plan_notes();
     assert_eq!(notes.len(), 1, "the count note cannot fire at a serial request: {notes:?}");
@@ -314,7 +356,11 @@ async fn a_budget_below_one_readers_worth_says_the_allocation_bound_it() {
     );
 
     let rows = drained(&plan, 8192).await;
-    assert_eq!(rows, serial_rows(source, "public.widgets", QueryOptions::default()).await);
+    assert_eq!(
+        rows,
+        serial_rows(pgdt_io::OwnedSource::built(source), "public.widgets", QueryOptions::default())
+            .await
+    );
 }
 
 /// A budget that affords a whole reader is silent about the floor: the note is
@@ -324,8 +370,14 @@ async fn a_budget_that_affords_one_reader_says_nothing_about_a_floor() {
     let source = local(edge_cases());
     let unit = partition_unit(&source, &ScanOptions::default());
     let replay = Parallelism::workers(1, unit);
-    let plan =
-        plan_of(source, "public.widgets", ScanOptions::default(), Default::default(), replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source),
+        "public.widgets",
+        ScanOptions::default(),
+        Default::default(),
+        replay,
+    )
+    .await;
     assert!(plan.plan_notes().is_empty(), "{:?}", plan.plan_notes());
 }
 
@@ -336,8 +388,14 @@ async fn a_budget_that_affords_one_reader_says_nothing_about_a_floor() {
 async fn a_budget_that_affords_every_worker_is_silent() {
     let source = local(types_fixture(16, "default"));
     let replay = Parallelism::workers(4, 1 << 30);
-    let plan =
-        plan_of(source, "public.t_int", ScanOptions::default(), Default::default(), replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source),
+        "public.t_int",
+        ScanOptions::default(),
+        Default::default(),
+        replay,
+    )
+    .await;
     assert!((0..plan.len()).all(|partition| plan.stream(partition, 8192).plan_notes().is_empty()));
 }
 
@@ -347,8 +405,19 @@ async fn a_budget_that_affords_every_worker_is_silent() {
 #[tokio::test]
 async fn a_split_actually_happens() {
     let source = local(types_fixture(16, "default"));
-    let expected = serial_rows(source.clone(), "public.t_int", QueryOptions::default()).await;
-    let (rows, count) = partitioned_rows(source, "public.t_int", QueryOptions::default(), 4).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.t_int",
+        QueryOptions::default(),
+    )
+    .await;
+    let (rows, count) = partitioned_rows(
+        pgdt_io::OwnedSource::built(source),
+        "public.t_int",
+        QueryOptions::default(),
+        4,
+    )
+    .await;
     assert!(count > 1, "four workers over a splittable block must yield more than one sub-stream");
     assert_eq!(rows, expected);
 }
@@ -361,12 +430,23 @@ async fn a_multi_block_table_splits_across_and_inside_its_blocks() {
         let source = local(partitions_fixture(version, "default"));
         let cold = Cold { extent: pgdt_query::ScanExtent::Full, ..Cold::default() };
         let options = QueryOptions::default();
-        let expected = serial_rows_in(&cold, source.clone(), "public.feel", options.clone()).await;
+        let expected = serial_rows_in(
+            &cold,
+            pgdt_io::OwnedSource::built(source.clone()),
+            "public.feel",
+            options.clone(),
+        )
+        .await;
         assert!(!expected.is_empty(), "v{version}: the oracle must have rows");
         for jobs in [2usize, 3, 8] {
-            let (rows, count) =
-                partitioned_rows_in(&cold, source.clone(), "public.feel", options.clone(), jobs)
-                    .await;
+            let (rows, count) = partitioned_rows_in(
+                &cold,
+                pgdt_io::OwnedSource::built(source.clone()),
+                "public.feel",
+                options.clone(),
+                jobs,
+            )
+            .await;
             assert_eq!(rows, expected, "v{version}, jobs {jobs}");
             assert!(count > 1, "v{version}, jobs {jobs}: two blocks must reach two sub-streams");
         }
@@ -388,10 +468,17 @@ async fn a_filtered_and_projected_query_splits_to_the_same_rows() {
         }),
         ..Default::default()
     };
-    let expected = serial_rows(source.clone(), "public.t_int", options.clone()).await;
+    let expected =
+        serial_rows(pgdt_io::OwnedSource::built(source.clone()), "public.t_int", options.clone())
+            .await;
     for jobs in [2usize, 5, 16] {
-        let (rows, _) =
-            partitioned_rows(source.clone(), "public.t_int", options.clone(), jobs).await;
+        let (rows, _) = partitioned_rows(
+            pgdt_io::OwnedSource::built(source.clone()),
+            "public.t_int",
+            options.clone(),
+            jobs,
+        )
+        .await;
         assert_eq!(rows, expected, "jobs {jobs}");
     }
 }
@@ -404,10 +491,22 @@ async fn a_small_batch_size_flushes_at_a_piece_boundary_without_losing_a_row() {
     let source = local(types_fixture(16, "default"));
     let options = QueryOptions { max_bytes: None, ..Default::default() };
     let cold = Cold { max_rows: 1, ..Cold::default() };
-    let expected = serial_rows_in(&cold, source.clone(), "public.t_int", options.clone()).await;
+    let expected = serial_rows_in(
+        &cold,
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.t_int",
+        options.clone(),
+    )
+    .await;
     for jobs in [2usize, 3, 9] {
-        let (rows, _) =
-            partitioned_rows_in(&cold, source.clone(), "public.t_int", options.clone(), jobs).await;
+        let (rows, _) = partitioned_rows_in(
+            &cold,
+            pgdt_io::OwnedSource::built(source.clone()),
+            "public.t_int",
+            options.clone(),
+            jobs,
+        )
+        .await;
         assert_eq!(rows, expected, "jobs {jobs}");
     }
 }
@@ -429,11 +528,24 @@ async fn batches_sorted_on_their_source_offset_are_the_serial_order() {
     let source = local(edge_cases());
     let options = QueryOptions { max_bytes: None, ..Default::default() };
     let cold = Cold { max_rows: 1, ..Cold::default() };
-    let expected = serial_rows_in(&cold, source.clone(), "public.widgets", options.clone()).await;
+    let expected = serial_rows_in(
+        &cold,
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.widgets",
+        options.clone(),
+    )
+    .await;
     assert!(expected.len() > 3, "the oracle needs several rows per partition");
 
     let replay = Parallelism::workers(2, 1 << 30);
-    let plan = plan_of(source, "public.widgets", ScanOptions::default(), options, replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source),
+        "public.widgets",
+        ScanOptions::default(),
+        options,
+        replay,
+    )
+    .await;
     let mut streams: Vec<_> = (0..plan.len()).map(|partition| plan.stream(partition, 1)).collect();
     assert!(streams.len() > 1, "one sub-stream would make this the serial path");
 
@@ -479,7 +591,8 @@ async fn a_reported_offset_is_the_start_of_a_row() {
     let bytes = std::fs::read(&path).unwrap();
     let options = QueryOptions { max_bytes: None, ..Default::default() };
     let cold = Cold { max_rows: 1, ..Cold::default() };
-    let stream = cold.stream(local(&path), "public.t_int", options).await;
+    let stream =
+        cold.stream(pgdt_io::OwnedSource::built(local(&path)), "public.t_int", options).await;
     let mut stream = stream.unwrap().unwrap();
 
     let mut seen = 0usize;
@@ -504,7 +617,13 @@ async fn a_reported_offset_is_the_start_of_a_row() {
 #[tokio::test]
 async fn a_table_that_is_not_in_the_dump_settles_no_plan() {
     let cold = Cold { replay: Parallelism::workers(8, 1 << 30), ..Cold::default() };
-    let plan = cold.plan(local(edge_cases()), "public.not_a_table", Default::default()).await;
+    let plan = cold
+        .plan(
+            pgdt_io::OwnedSource::built(local(edge_cases())),
+            "public.not_a_table",
+            Default::default(),
+        )
+        .await;
     assert!(plan.unwrap().is_none());
 }
 
@@ -517,7 +636,14 @@ async fn a_sub_streams_resume_token_is_refused_by_the_whole_stream() {
     let source = local(types_fixture(16, "default"));
     let options = QueryOptions { max_bytes: None, ..Default::default() };
     let replay = Parallelism::workers(4, 1 << 30);
-    let plan = plan_of(source, "public.t_int", ScanOptions::default(), options, replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source),
+        "public.t_int",
+        ScanOptions::default(),
+        options,
+        replay,
+    )
+    .await;
     let mut first = plan.stream(0, 1);
     first.next().await.expect("the first sub-stream has rows").unwrap();
     let token = first.resume_token();
@@ -559,8 +685,12 @@ fn xz_compress(path: &Path, args: &[&str]) -> tempfile::NamedTempFile {
 /// test the serial path compared to itself.
 #[tokio::test]
 async fn a_seekable_xz_splits_at_its_own_block_boundaries() {
-    let expected =
-        serial_rows(local(edge_cases()), "public.widgets", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(local(edge_cases())),
+        "public.widgets",
+        QueryOptions::default(),
+    )
+    .await;
 
     let compressed = xz_compress(&edge_cases(), &["--block-size=64"]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
@@ -571,8 +701,13 @@ async fn a_seekable_xz_splits_at_its_own_block_boundaries() {
 
     let mut split_at_least_once = false;
     for jobs in [2usize, 3, 8] {
-        let (rows, count) =
-            partitioned_rows(xz.clone(), "public.widgets", QueryOptions::default(), jobs).await;
+        let (rows, count) = partitioned_rows(
+            pgdt_io::OwnedSource::ownerless(xz.clone()),
+            "public.widgets",
+            QueryOptions::default(),
+            jobs,
+        )
+        .await;
         assert_eq!(rows, expected, "jobs {jobs}");
         split_at_least_once |= count > 1;
     }
@@ -610,7 +745,12 @@ async fn a_seekable_xz_splits_at_its_own_block_boundaries() {
 #[tokio::test]
 async fn a_block_shaped_source_is_not_charged_the_batch_span() {
     let plain = local(edge_cases());
-    let expected = serial_rows(plain.clone(), "public.widgets", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(plain.clone()),
+        "public.widgets",
+        QueryOptions::default(),
+    )
+    .await;
 
     let compressed = xz_compress(&edge_cases(), &["--block-size=64"]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
@@ -629,8 +769,14 @@ async fn a_block_shaped_source_is_not_charged_the_batch_span() {
     let options = QueryOptions::default();
     let replay = Parallelism::workers(4, budget);
 
-    let plan =
-        plan_of(plain, "public.widgets", ScanOptions::default(), options.clone(), replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(plain),
+        "public.widgets",
+        ScanOptions::default(),
+        options.clone(),
+        replay,
+    )
+    .await;
     match plan.plan_notes() {
         [note] => {
             let PlanNoteKind::BatchSpanNarrowed {
@@ -653,7 +799,14 @@ async fn a_block_shaped_source_is_not_charged_the_batch_span() {
         other => panic!("expected exactly one plan note, got {other:?}"),
     }
 
-    let plan = plan_of(xz, "public.widgets", ScanOptions::default(), options, replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::ownerless(xz),
+        "public.widgets",
+        ScanOptions::default(),
+        options,
+        replay,
+    )
+    .await;
     assert!(
         (0..plan.len()).all(|partition| plan.stream(partition, 8192).plan_notes().is_empty()),
         "the span is not charged here, so the budget affords every worker: {:?}",
@@ -670,8 +823,12 @@ async fn a_block_shaped_source_is_not_charged_the_batch_span() {
 /// sub-stream, and the same rows.
 #[tokio::test]
 async fn a_single_block_xz_declines_to_be_split() {
-    let expected =
-        serial_rows(local(edge_cases()), "public.widgets", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(local(edge_cases())),
+        "public.widgets",
+        QueryOptions::default(),
+    )
+    .await;
 
     let compressed = xz_compress(&edge_cases(), &[]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
@@ -680,7 +837,13 @@ async fn a_single_block_xz_declines_to_be_split() {
         "fixture must actually be single-block for this test to mean anything"
     );
 
-    let (rows, count) = partitioned_rows(xz, "public.widgets", QueryOptions::default(), 8).await;
+    let (rows, count) = partitioned_rows(
+        pgdt_io::OwnedSource::ownerless(xz),
+        "public.widgets",
+        QueryOptions::default(),
+        8,
+    )
+    .await;
     assert_eq!(count, 1, "a declining source yields one sub-stream");
     assert_eq!(rows, expected);
 }
@@ -704,9 +867,14 @@ async fn a_budget_declined_parcel_path_announces_the_pallet_to_budget_for() {
     // A budget below one block, so no whole block can be held.
     let budget = index.largest_pallet() - 1;
     let replay = Parallelism::workers(4, budget);
-    let plan =
-        plan_of(xz.clone(), "public.widgets", ScanOptions::default(), Default::default(), replay)
-            .await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::ownerless(xz.clone()),
+        "public.widgets",
+        ScanOptions::default(),
+        Default::default(),
+        replay,
+    )
+    .await;
     let notes = plan.plan_notes();
     let declined = notes
         .iter()
@@ -743,8 +911,12 @@ async fn a_budget_declined_parcel_path_announces_the_pallet_to_budget_for() {
 
     // The rows are unaffected — the fallback is slower on a backward read,
     // never a different answer.
-    let expected =
-        serial_rows(local(edge_cases()), "public.widgets", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(local(edge_cases())),
+        "public.widgets",
+        QueryOptions::default(),
+    )
+    .await;
     assert_eq!(drained(&plan, 8192).await, expected);
 }
 
@@ -761,13 +933,25 @@ async fn a_parcel_path_that_was_taken_is_silent() {
     let compressed = xz_compress(&edge_cases(), &["--block-size=512"]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
     let (affordable, replay) = (QueryOptions::default(), Parallelism::workers(4, 1 << 30));
-    let plan =
-        plan_of(xz, "public.widgets", ScanOptions::default(), affordable.clone(), replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::ownerless(xz),
+        "public.widgets",
+        ScanOptions::default(),
+        affordable.clone(),
+        replay,
+    )
+    .await;
     assert!(!declines(plan.plan_notes()), "{:?}", plan.plan_notes());
 
     let plain = local(edge_cases());
-    let plan =
-        plan_of(plain, "public.widgets", ScanOptions::default(), affordable.clone(), replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(plain),
+        "public.widgets",
+        ScanOptions::default(),
+        affordable.clone(),
+        replay,
+    )
+    .await;
     assert!(!declines(plan.plan_notes()), "{:?}", plan.plan_notes());
 
     // A single-block file, under a budget far too small to hold its one
@@ -776,8 +960,14 @@ async fn a_parcel_path_that_was_taken_is_silent() {
     let single = xz_compress(&edge_cases(), &[]);
     let xz = Arc::new(CompressedFileSource::open(single.path()).unwrap());
     let replay = Parallelism::workers(4, 64);
-    let plan =
-        plan_of(xz, "public.widgets", ScanOptions::default(), Default::default(), replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::ownerless(xz),
+        "public.widgets",
+        ScanOptions::default(),
+        Default::default(),
+        replay,
+    )
+    .await;
     assert!(!declines(plan.plan_notes()), "{:?}", plan.plan_notes());
 }
 
@@ -822,7 +1012,12 @@ fn gzip_dump(dir: &Path, flush: usize) -> (std::path::PathBuf, std::path::PathBu
 async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
     let dir = tempfile::tempdir().unwrap();
     let (plain, gz) = gzip_dump(dir.path(), 256 * 1024);
-    let expected = serial_rows(local(&plain), "public.small", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(local(&plain)),
+        "public.small",
+        QueryOptions::default(),
+    )
+    .await;
     let opened = || async {
         let origin = pgdt_io::Origin::local(&gz);
         match pgdt_io::open(
@@ -833,7 +1028,7 @@ async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
         .await
         .unwrap()
         {
-            pgdt_io::Recognized::Source(source, _) => source,
+            pgdt_io::Recognized::Source(source) => source,
             pgdt_io::Recognized::Mismatch => unreachable!("claiming nothing is never a mismatch"),
         }
     };
@@ -848,14 +1043,9 @@ async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
     };
 
     let source = opened().await;
-    let plan = plan_of(
-        Arc::clone(&source),
-        "public.small",
-        ScanOptions::default(),
-        options.clone(),
-        replay,
-    )
-    .await;
+    let plan =
+        plan_of(source.clone(), "public.small", ScanOptions::default(), options.clone(), replay)
+            .await;
     let notes = plan.plan_notes();
     let (codec, severity, message) = first_pass(notes).unwrap_or_else(|| panic!("{notes:?}"));
     assert_eq!(codec, "gzip");
@@ -896,7 +1086,12 @@ async fn a_gzip_decline_names_its_pallets_wherever_no_warning_speaks() {
     let dir = tempfile::tempdir().unwrap();
     // A flush no multiple of the spacing, so two parcels pass twice it.
     let (plain, gz) = gzip_dump(dir.path(), 48 * 1024);
-    let expected = serial_rows(local(&plain), "public.large", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(local(&plain)),
+        "public.large",
+        QueryOptions::default(),
+    )
+    .await;
     let every = pgdt_io::internal::gzip_indexed_in_memory(&std::fs::read(&gz).unwrap(), SPACING);
     let every = pgdt_io::CompressionIndex::Gzip(every);
     let places = every.pallet_count() - 1;
@@ -910,9 +1105,14 @@ async fn a_gzip_decline_names_its_pallets_wherever_no_warning_speaks() {
         let (pallets, budget) = (index.pallet_count(), index.largest_parcel() - 1);
         let source = Arc::new(CompressedFileSource::with_index(&gz, index).unwrap());
         let replay = Parallelism::workers(4, budget);
-        let plan =
-            plan_of(source, "public.large", ScanOptions::default(), Default::default(), replay)
-                .await;
+        let plan = plan_of(
+            pgdt_io::OwnedSource::ownerless(source),
+            "public.large",
+            ScanOptions::default(),
+            Default::default(),
+            replay,
+        )
+        .await;
         let notes = plan.plan_notes();
         let declined = notes.iter().find(|n| {
             matches!(n.kind, PlanNoteKind::CompressedParcelPathDeclined { codec: "gzip", .. })
@@ -953,7 +1153,12 @@ async fn a_gzip_decline_names_its_pallets_wherever_no_warning_speaks() {
 #[tokio::test]
 async fn a_tight_budget_hands_out_fewer_sub_streams_than_jobs() {
     let source = local(types_fixture(16, "default"));
-    let expected = serial_rows(source.clone(), "public.t_int", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.t_int",
+        QueryOptions::default(),
+    )
+    .await;
 
     // One reader-unit read plus a floored span pinned makes a budget of six
     // such units afford three workers however many jobs are asked for.
@@ -964,8 +1169,14 @@ async fn a_tight_budget_hands_out_fewer_sub_streams_than_jobs() {
     let planned = (budget / (chunk + floor)) as usize;
     assert_eq!(planned, 3, "eight jobs at this budget plan down to three");
     let options = QueryOptions { max_source_span: Some(2 * chunk as usize), ..Default::default() };
-    let plan =
-        plan_of(source, "public.t_int", scan, options, Parallelism::workers(8, budget)).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source),
+        "public.t_int",
+        scan,
+        options,
+        Parallelism::workers(8, budget),
+    )
+    .await;
     assert_eq!(plan.len(), planned, "the budget binds before the job count does");
     match plan.plan_notes() {
         [narrowed, d] => {
@@ -1013,7 +1224,12 @@ async fn a_tight_budget_hands_out_fewer_sub_streams_than_jobs() {
 #[tokio::test]
 async fn the_span_floors_at_the_announced_chunk_not_the_shipped_one() {
     let source = local(types_fixture(16, "default"));
-    let expected = serial_rows(source.clone(), "public.t_int", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.t_int",
+        QueryOptions::default(),
+    )
+    .await;
 
     let scan = ScanOptions {
         read: ReadOptions::default().with_chunk_size(64 << 10),
@@ -1035,7 +1251,14 @@ async fn the_span_floors_at_the_announced_chunk_not_the_shipped_one() {
     // with under a unit of span each, so what the span narrows to is the floor
     // and nothing else.
     let replay = Parallelism::workers(8, budget);
-    let plan = plan_of(source, "public.t_int", scan, Default::default(), replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source),
+        "public.t_int",
+        scan,
+        Default::default(),
+        replay,
+    )
+    .await;
     assert_eq!(plan.len(), planned);
     match plan.plan_notes() {
         [narrowed, limited] => {
@@ -1070,7 +1293,12 @@ async fn the_span_floors_at_the_announced_chunk_not_the_shipped_one() {
 #[tokio::test]
 async fn a_plan_over_a_complete_cache_prices_its_own_chunk() {
     let path = types_fixture(16, "default");
-    let expected = serial_rows(local(&path), "public.t_int", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(local(&path)),
+        "public.t_int",
+        QueryOptions::default(),
+    )
+    .await;
 
     let small = ReadOptions::default().with_chunk_size(64 << 10);
     let scan = ScanOptions { read: small, ..ScanOptions::default() };
@@ -1079,9 +1307,10 @@ async fn a_plan_over_a_complete_cache_prices_its_own_chunk() {
     let replay = arranged_as(Parallelism::workers(8, 14 * unit));
 
     let mapper = local(&path);
-    let index = pgdt_fixtures::build_index(mapper.as_ref(), &ScanOptions::default()).await.unwrap();
+    let index = pgdt_fixtures::build_index(&mapper, &ScanOptions::default()).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let dump = dump_over(local(&path), &index, dir.path()).await.unwrap();
+    let dump =
+        dump_over(pgdt_io::OwnedSource::built(local(&path)), &index, dir.path()).await.unwrap();
     let table = dump.table(&common::selector("public.t_int")).unwrap().unwrap();
 
     let shipped = table.plan(ReadOptions::default(), QueryOptions::default(), &replay).unwrap();
@@ -1109,12 +1338,24 @@ async fn a_plan_over_a_complete_cache_prices_its_own_chunk() {
 #[tokio::test]
 async fn an_unbounded_span_falls_back_to_the_decode_footprint_alone() {
     let source = local(types_fixture(16, "default"));
-    let expected = serial_rows(source.clone(), "public.t_int", QueryOptions::default()).await;
+    let expected = serial_rows(
+        pgdt_io::OwnedSource::built(source.clone()),
+        "public.t_int",
+        QueryOptions::default(),
+    )
+    .await;
 
     let chunk = partition_unit(&source, &ScanOptions::default());
     let options = QueryOptions { max_source_span: None, ..Default::default() };
     let replay = Parallelism::workers(8, 2 * chunk);
-    let plan = plan_of(source, "public.t_int", ScanOptions::default(), options, replay).await;
+    let plan = plan_of(
+        pgdt_io::OwnedSource::built(source),
+        "public.t_int",
+        ScanOptions::default(),
+        options,
+        replay,
+    )
+    .await;
     assert_eq!(plan.len(), 2, "an unbounded span divides by the decode footprint alone");
     match plan.plan_notes() {
         [d] => {
@@ -1152,8 +1393,8 @@ async fn a_dump_s_plan_replays_as_the_mapping_pass_would() {
     use pgdt_mapping::statistics::StatisticsRequest;
 
     let path = partitions_fixture(16, "load-via-partition-root");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-    let dump = mapped(Arc::clone(&source), &StatisticsRequest::DATA).await;
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+    let dump = mapped(source.clone(), &StatisticsRequest::DATA).await;
     let options = QueryOptions::default();
     let replay = arranged_as(Parallelism::workers(4, 1 << 30));
 
@@ -1165,13 +1406,9 @@ async fn a_dump_s_plan_replays_as_the_mapping_pass_would() {
         if let Err(Error::PartitionThroughRoot { .. }) = table.schema(&options) {
             continue;
         }
-        let (expected, count) = partitioned_rows(
-            Arc::clone(&source),
-            &name.qualified_name(),
-            QueryOptions::default(),
-            4,
-        )
-        .await;
+        let (expected, count) =
+            partitioned_rows(source.clone(), &name.qualified_name(), QueryOptions::default(), 4)
+                .await;
         let plan = table.plan(ReadOptions::default(), options.clone(), &replay).unwrap();
         assert_eq!(plan.len(), count, "{}", name.qualified_name());
         let schema = table.schema(&options).unwrap();
@@ -1194,7 +1431,7 @@ async fn a_dump_s_plan_replays_as_the_mapping_pass_would() {
     assert!(compared > 1);
 
     // A map claiming less than the whole file: nothing is scanned to finish it.
-    let mut partial = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+    let mut partial = build_index(&source, &ScanOptions::default()).await.unwrap();
     partial.scanned_through = 1;
     let dir = tempfile::tempdir().unwrap();
     let refused = dump_over(source, &partial, dir.path()).await.err().unwrap();
@@ -1204,8 +1441,15 @@ async fn a_dump_s_plan_replays_as_the_mapping_pass_would() {
 /// The local file underneath, every read it answers recorded as `(offset,
 /// len)`; its advice is forwarded, a source declining to advise being never
 /// cut.
+impl Recording {
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+    }
+}
+
 struct Recording {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     reads: std::sync::Mutex<Vec<(u64, usize)>>,
 }
 
@@ -1280,15 +1524,15 @@ async fn a_segment_inside_a_line_reads_only_to_its_limit() {
         ..QueryOptions::default()
     };
     let source = Arc::new(Recording {
-        inner: LocalFileSource::open(&path).unwrap(),
+        inner: Arc::new(LocalFileSource::open(&path).unwrap()),
         reads: std::sync::Mutex::new(Vec::new()),
     });
     let cold = Cold { scan, ..Cold::default() };
-    let expected = serial_rows_in(&cold, source.clone(), "public.t", options.clone()).await;
+    let expected = serial_rows_in(&cold, source.owned(), "public.t", options.clone()).await;
     assert_eq!(expected.len(), 3, "`a`, the long row and `b`");
 
     let replay = Parallelism::workers(16, 1 << 30);
-    let plan = plan_of(source.clone(), "public.t", scan, options, replay).await;
+    let plan = plan_of(source.owned(), "public.t", scan, options, replay).await;
     assert!(plan.len() > 4, "the line is cut into several segments: {}", plan.len());
     source.reads.lock().unwrap().clear();
     assert_eq!(drained(&plan, 8192).await, expected);

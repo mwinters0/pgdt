@@ -20,7 +20,8 @@ use crate::scan::{
 };
 use pgdt_core::{Error, LineOf, Position};
 use pgdt_fixtures::per_fixture_sync;
-use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Holder, Ledger};
+use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Holder, Ledger, OwnedSource};
+use std::sync::Arc;
 
 /// `future`, which an in-memory source and a ledger with room answer at
 /// once, run to its end.
@@ -54,12 +55,12 @@ fn options(chunk: usize) -> ReadOptions {
 /// where it is given one: what it handed out, its answers, and the excess
 /// its scanner stood at before each chunk, where it drew one.
 async fn read_chunked(
-    source: &InMemory,
+    source: &Arc<InMemory>,
     piece: ChunkedRunPiece,
     mut holder: Option<&mut Holder>,
 ) -> ((Vec<Raw>, PieceEnd), Vec<Excess>) {
-    let holdings = pgdt_io::Holdings::new();
-    let thread = ReaderThread::new(source, &holdings, "a test's run piece");
+    let source = OwnedSource::ownerless(Arc::clone(source));
+    let thread = ReaderThread::new(&source, "a test's run piece");
     let (mut piece, mut raws, mut drawn) = (Box::new(piece), Vec::new(), Vec::new());
     while !piece.done() {
         assert!(!piece.chunked.at_end(), "a piece ends before its source does");
@@ -85,7 +86,7 @@ async fn read_chunked(
 /// one is given, the excesses its pieces drew kept.
 struct Chunked<'t> {
     text: &'t [u8],
-    source: InMemory,
+    source: Arc<InMemory>,
     read: ReadOptions,
     ledger: Option<Ledger>,
     drawn: Vec<Excess>,
@@ -93,7 +94,7 @@ struct Chunked<'t> {
 
 impl<'t> Chunked<'t> {
     fn new(text: &'t [u8], chunk: usize, ledger: Option<Ledger>) -> Self {
-        let source = InMemory::of(text);
+        let source = Arc::new(InMemory::of(text));
         Self { text, source, read: options(chunk), ledger, drawn: Vec::new() }
     }
 
@@ -154,8 +155,8 @@ impl Pieces for Chunked<'_> {
         (from, to): (u64, u64),
         limit: u64,
     ) -> Option<(u64, RunEntry, (Vec<Raw>, PieceEnd))> {
-        let holdings = pgdt_io::Holdings::new();
-        let thread = ReaderThread::new(&self.source, &holdings, "a test's run piece");
+        let source = OwnedSource::ownerless(Arc::clone(&self.source));
+        let thread = ReaderThread::new(&source, "a test's run piece");
         let found = (&thread, self.extent());
         let found = ready(ChunkedRunPiece::at_cut(
             base,
@@ -290,12 +291,12 @@ async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
         pgdt_io::Admission::Held
     );
 
-    let source = InMemory::of(text.as_bytes());
+    let source = Arc::new(InMemory::of(text.as_bytes()));
     let extent = Extent::Exact(text.len() as u64);
     let piece =
         Box::new(ChunkedRunPiece::cut(&entry, in_file(at), u64::MAX, extent, options(chunk)));
-    let holdings = pgdt_io::Holdings::new();
-    let thread = ReaderThread::new(&source, &holdings, "a test's run piece");
+    let owned = OwnedSource::ownerless(Arc::clone(&source));
+    let thread = ReaderThread::new(&owned, "a test's run piece");
     let mut cx = Context::from_waker(Waker::noop());
     let reads = || source.read.load(std::sync::atomic::Ordering::SeqCst);
     {
@@ -318,7 +319,7 @@ async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
     drop(reader);
 
     // What it hands out, drawing, is what the piece out of one buffer does.
-    let source = InMemory::of(text.as_bytes());
+    let source = Arc::new(InMemory::of(text.as_bytes()));
     let ledger = Ledger::unlimited();
     let mut holder = ledger.holder();
     let piece = ChunkedRunPiece::cut(&entry, in_file(at), u64::MAX, extent, options(chunk));
@@ -424,7 +425,7 @@ struct Chain {
 /// passed, drawing on an unlimited ledger, so every piece's failure is the
 /// run's.
 fn exact_chain(text: &[u8], serial: &Serial, cuts: &[u64], read: ReadOptions) -> Chain {
-    let source = InMemory::of(text);
+    let source = Arc::new(InMemory::of(text));
     let extent = Extent::Exact(text.len() as u64);
     let ledger = Ledger::unlimited();
     let mut holder = ledger.holder();
@@ -438,8 +439,8 @@ fn exact_chain(text: &[u8], serial: &Serial, cuts: &[u64], read: ReadOptions) ->
         fold.enter(line);
         let mut piece =
             Box::new(ChunkedRunPiece::cut(&entry, in_file((at, line)), limit, extent, read));
-        let holdings = pgdt_io::Holdings::new();
-        let thread = ReaderThread::new(&source, &holdings, "a test's run piece");
+        let owned = OwnedSource::ownerless(Arc::clone(&source));
+        let thread = ReaderThread::new(&owned, "a test's run piece");
         while !piece.done() {
             let got = on_runtime(piece.read_chunk_on(&thread, Some(Drawing::held(&mut holder))));
             drawn = drawn.max(holder.held());

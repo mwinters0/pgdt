@@ -8,10 +8,10 @@ use bytes::Bytes;
 use pgdt_core::Result;
 
 use super::Kept;
-use crate::source::{BlockingRead, ByteRangeSource, Holdings};
+use crate::source::{BlockingRead, OwnedSource};
 
 /// **A reader's kept thread, and its source's read made there**, asked once
-/// as the reader starts ([`ByteRangeSource::blocking_read`]): every job it is
+/// as the reader starts ([`ByteRangeSource::blocking_read`](crate::ByteRangeSource::blocking_read)): every job it is
 /// handed runs in order on one blocking thread, a read among them where its
 /// source gives one, so a chunk is written and scanned by the same thread.
 ///
@@ -27,48 +27,37 @@ use crate::source::{BlockingRead, ByteRangeSource, Holdings};
 /// a run scans on to its limit while each draw is met, a cancel read once a
 /// window.
 pub struct ReaderThread<'a> {
-    source: &'a dyn ByteRangeSource,
-    /// The owner of what the readers of the dump `source` is of hold, whom
-    /// its reader's parks go to ([`ReaderThread::parks`]).
-    holdings: &'a Holdings,
+    /// The source it reads, with the owner of what the readers of its dump
+    /// hold, whom its reader's parks go to ([`ReaderThread::source`]).
+    source: &'a OwnedSource,
     read: Option<Arc<dyn BlockingRead>>,
     kept: Kept,
 }
 
 impl<'a> ReaderThread<'a> {
-    /// `source`'s reader's thread, `holdings` the owner of what its dump's
-    /// readers hold, `whose` naming it in a panicking job's error, as "a job
-    /// on `whose` thread panicked"; none is started until its first job, on
-    /// the runtime that job is sent from.
-    pub fn new(
-        source: &'a dyn ByteRangeSource,
-        holdings: &'a Holdings,
-        whose: &'static str,
-    ) -> Self {
-        Self { source, holdings, read: source.blocking_read(), kept: Kept::new(whose) }
+    /// `source`'s reader's thread, `whose` naming it in a panicking job's
+    /// error, as "a job on `whose` thread panicked"; none is started until
+    /// its first job, on the runtime that job is sent from.
+    pub fn new(source: &'a OwnedSource, whose: &'static str) -> Self {
+        Self { source, read: source.blocking_read(), kept: Kept::new(whose) }
     }
 
     /// **Read `source` from now on, on the same thread**, whose read there is
     /// asked of it as its reader starts on it, and whether it is another than
     /// the one read until now, to which a read loop then announces itself —
     /// a reader of several blocks going on to one lying in another source.
-    pub fn reads(&mut self, source: &'a dyn ByteRangeSource) -> bool {
-        let another = !std::ptr::addr_eq(self.source, source);
+    pub fn reads(&mut self, source: &'a OwnedSource) -> bool {
+        let another = !Arc::ptr_eq(self.source.source(), source.source());
         if another {
             (self.source, self.read) = (source, source.blocking_read());
         }
         another
     }
 
-    /// The source it reads.
-    pub fn source(&self) -> &'a dyn ByteRangeSource {
+    /// The source it reads, with its dump's owner: what its reader parks
+    /// with ([`Holder::park`](crate::Holder::park)).
+    pub fn source(&self) -> &'a OwnedSource {
         self.source
-    }
-
-    /// What its reader parks with: the source it reads and its dump's owner
-    /// ([`Holder::park`](crate::Holder::park)).
-    pub fn parks(&self) -> (&'a dyn ByteRangeSource, &'a Holdings) {
-        (self.source, self.holdings)
     }
 
     /// `work`'s answer, run on the kept thread after every job before it,
@@ -109,7 +98,7 @@ impl<'a> ReaderThread<'a> {
 
     /// [`read_then`](Self::read_then) of up to `len` bytes at `offset`, short
     /// only where the source ends first
-    /// ([`ByteRangeSource::read_at_most`]): a read to an open end.
+    /// ([`ByteRangeSource::read_at_most`](crate::ByteRangeSource::read_at_most)): a read to an open end.
     pub async fn read_at_most_then<T: Send + 'static>(
         &self,
         offset: u64,

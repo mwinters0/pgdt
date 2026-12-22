@@ -2,9 +2,8 @@ use pgdt_codec::SchemaMode;
 use pgdt_codec::compare::ComparisonSemantics;
 use pgdt_core::{Error, Position};
 use pgdt_dump::cache::CacheMode;
-use pgdt_io::ByteRangeSource;
+use pgdt_io::OwnedSource;
 use pgdt_model::{ArrayShape, DumpMetadata};
-use std::sync::Arc;
 
 use super::resolve_block;
 use crate::predicate::{Expr, PredicateOp, resolve_expr};
@@ -96,6 +95,7 @@ fn resolving_a_block_against_a_database_the_metadata_lacks_refuses() {
 async fn a_block_prunes_in_the_view_its_query_reads() {
     use crate::predicate::Predicate;
     use pgdt_io::LocalFileSource;
+    use pgdt_io::OwnedSource;
     use pgdt_mapping::map_file;
     use pgdt_mapping::statistics::{RowGroupSize, StatisticsRequest, StatisticsSizing};
     use pgdt_model::StatisticsView;
@@ -112,16 +112,14 @@ async fn a_block_prunes_in_the_view_its_query_reads() {
              2020-01-01\n2021-01-01\n2022-01-01\n-infinity\n\\.\n",
     )
     .unwrap();
-    let local_file = LocalFileSource::open(&path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     // One row a group: a row's first byte is all a group holds.
     let request = StatisticsRequest {
         sizing: StatisticsSizing::Stated(RowGroupSize::new(1).unwrap()),
         ..StatisticsRequest::DATA
     };
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -216,11 +214,9 @@ async fn a_query_s_factor_is_its_columns_and_terms_largest() {
              1\tx\t{1,2}\t{\"a\": 1}\t{2020-01-01,infinity}\n\\.\n",
     )
     .unwrap();
-    let local_file = LocalFileSource::open(&path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -237,7 +233,7 @@ async fn a_query_s_factor_is_its_columns_and_terms_largest() {
             ..QueryOptions::default()
         };
         super::ReplayPlan::new(
-            (&source, &pgdt_io::Holdings::new()),
+            &source,
             None,
             ReadOptions::default(),
             query_options,
@@ -286,11 +282,9 @@ async fn a_planned_replay_hands_its_factor_to_the_instrument() {
              1\t{1,2}\t{\"a\": 1}\n\\.\n",
     )
     .unwrap();
-    let local_file = LocalFileSource::open(&path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -307,7 +301,7 @@ async fn a_planned_replay_hands_its_factor_to_the_instrument() {
             ..QueryOptions::default()
         };
         super::plan_replay(
-            (&source, &pgdt_io::Holdings::new()),
+            &source,
             None,
             None,
             "public.t",

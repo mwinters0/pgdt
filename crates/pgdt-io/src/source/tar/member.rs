@@ -15,8 +15,8 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 
 use super::super::{
-    BlockingRead, ByteRangeSource, CompressionIndex, DirectoryFiles, Extent, ReadingRun,
-    Recommendation, RemoteIdentity, WaitPolicy,
+    BlockingRead, BuiltOver, ByteRangeSource, CompressionIndex, DirectoryFiles, Extent, Holdings,
+    OwnedSource, ReadingRun, Recommendation, RemoteIdentity, Sealed, WaitPolicy,
 };
 use super::{Hop, Member, TAR_BLOCK};
 use crate::ledger::RunFloor;
@@ -34,7 +34,7 @@ use crate::partition::Partitioning;
 /// ([`ArchiveRefusal::EntryCut`]). A test holds it to answering every method
 /// of the trait itself.
 pub struct MemberSource {
-    file: Arc<dyn ByteRangeSource>,
+    file: OwnedSource,
     found: Arc<Found>,
 }
 
@@ -81,10 +81,10 @@ impl Found {
 
 impl MemberSource {
     /// The entry `name` of the tar `file` reads, its member's header at or
-    /// past `start`. Reads nothing.
-    pub fn new(file: Arc<dyn ByteRangeSource>, start: u64, name: Arc<EntryName>) -> Self {
+    /// past `start`, over `file`'s owner. Reads nothing.
+    pub fn new(file: &OwnedSource, start: u64, name: Arc<EntryName>) -> Self {
         let found = Found { start, name, member: OnceLock::new() };
-        Self { file, found: Arc::new(found) }
+        Self { file: file.clone(), found: Arc::new(found) }
     }
 
     /// **The byte of the file just past its data**, once a read has found its
@@ -99,7 +99,7 @@ impl MemberSource {
             return Ok(*member);
         }
         let hop = Hop::from(self.found.start, &self.found.name);
-        let member = hop.awaiting(self.file.as_ref(), None).await?;
+        let member = hop.awaiting(&*self.file, None).await?;
         let member = member.expect("a hop no token stops ends");
         Ok(*self.found.member.get_or_init(|| member))
     }
@@ -121,7 +121,7 @@ impl BlockingRead for MemberRead {
             Some(member) => *member,
             None => {
                 let hop = Hop::from(self.found.start, &self.found.name);
-                let member = hop.blocking(self.file.as_ref())?;
+                let member = hop.blocking(&*self.file)?;
                 *self.found.member.get_or_init(|| member)
             }
         };
@@ -144,6 +144,15 @@ fn exactly(read: Bytes, offset: u64, len: usize) -> Result<Bytes> {
         ))),
     }
 }
+
+/// Over its file's owner, a wrapper's.
+impl BuiltOver for MemberSource {
+    fn owner(&self) -> &Holdings {
+        self.file.holdings()
+    }
+}
+
+impl Sealed for MemberSource {}
 
 impl ByteRangeSource for MemberSource {
     fn read_range(

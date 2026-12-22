@@ -3,7 +3,7 @@
 //! method of the trait.
 
 use super::*;
-use crate::source::CompressedFileSource;
+use crate::source::{CompressedFileSource, OwnedSource};
 use crate::test_support::{gzip_test_payload, seek_table_of, source_of, xz_compress};
 use crate::{Extent, PartitionBoundaries, Recommendation};
 
@@ -47,9 +47,9 @@ fn named(dump_id: u32, rows: bool) -> Arc<EntryName> {
     Arc::new(EntryName { place: 1, dump_id, kind, table })
 }
 
-fn file_of(bytes: &[u8]) -> (tempfile::NamedTempFile, Arc<dyn ByteRangeSource>) {
+fn file_of(bytes: &[u8]) -> (tempfile::NamedTempFile, OwnedSource) {
     let (file, local) = source_of(bytes);
-    (file, Arc::new(local))
+    (file, local.into())
 }
 
 /// **A header is what `pg_restore` takes for one**: its checksum holding, its
@@ -147,7 +147,7 @@ async fn a_member_reads_its_own_bytes() {
     let rows = b"1\tone\n2\ttwo\n\\.\n\n";
     let bytes = tar(&[("toc.dat", b"contents"), ("README", b"else"), ("7.dat", rows)]);
     let (_file, file) = file_of(&bytes);
-    let member = MemberSource::new(Arc::clone(&file), 520, named(7, true));
+    let member = MemberSource::new(&file, 520, named(7, true));
     assert_eq!(member.data_end(), None);
     assert_eq!(member.extent().await.unwrap(), Extent::Exact(rows.len() as u64));
     assert_eq!(member.data_end(), Some(5 * 512 + rows.len() as u64));
@@ -156,13 +156,13 @@ async fn a_member_reads_its_own_bytes() {
     assert!(member.read_at_most(rows.len() as u64, 4).await.unwrap().is_empty());
     assert!(member.read_range(10, 100).await.is_err());
 
-    let blocking = MemberSource::new(Arc::clone(&file), 520, named(7, true));
+    let blocking = MemberSource::new(&file, 520, named(7, true));
     let read = blocking.blocking_read().unwrap();
     assert_eq!(&read.read_at_most(2, 4).unwrap()[..], b"one\n");
     assert_eq!(blocking.data_end(), member.data_end());
 
     let (_cut, cut) = file_of(&bytes[..5 * 512 + 4]);
-    let member = MemberSource::new(cut, 520, named(7, true));
+    let member = MemberSource::new(&cut, 520, named(7, true));
     let read = member.read_at_most(0, 64).await;
     assert!(matches!(read, Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(_)))));
     let blocking = member.blocking_read().unwrap().read_at_most(0, 4).unwrap();
@@ -188,7 +188,7 @@ async fn a_member_of_a_compressed_tar_is_cut_at_its_own_offsets() {
         let pallets: Vec<u64> =
             seek_table_of(file.as_ref()).block_ranges().map(|pallet| pallet.start).collect();
         let start = 1024 + 512 + ahead.len() as u64;
-        let member = MemberSource::new(file, start, named(7, true));
+        let member = MemberSource::new(&OwnedSource::ownerless(file), start, named(7, true));
         let advised = |range| {
             member.partitions(
                 range,
@@ -237,7 +237,7 @@ async fn every_method_of_the_trait_is_the_file_s() {
     let bytes = tar(&[("toc.dat", b"contents"), ("7.dat", b"rows\n\\.\n\n")]);
     let (_held, file) = file_of(&bytes);
     let stored = file.stored_size().await.unwrap();
-    let member = MemberSource::new(Arc::clone(&file), 520, named(7, true));
+    let member = MemberSource::new(&file, 520, named(7, true));
     assert_eq!(member.stored_size().await.unwrap(), stored);
     let advice =
         member.partitions(0..9, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, crate::DEFAULT_MEMORY_BUDGET);

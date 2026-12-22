@@ -1,5 +1,4 @@
 use pgdt_core::Position;
-use pgdt_io::ByteRangeSource;
 use std::sync::Arc;
 
 use pgdt_codec::SchemaMode;
@@ -23,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 async fn a_dynamic_stop_is_armed_only_where_a_row_can_pass_it() {
     use crate::predicate::Predicate;
     use pgdt_io::LocalFileSource;
+    use pgdt_io::OwnedSource;
     use pgdt_mapping::map_file;
     use pgdt_mapping::statistics::{
         RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -39,15 +39,13 @@ async fn a_dynamic_stop_is_armed_only_where_a_row_can_pass_it() {
         ),
     )
     .unwrap();
-    let local_file = LocalFileSource::open(&path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
         sizing: StatisticsSizing::Stated(RowGroupSize::new(64).unwrap()),
     };
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

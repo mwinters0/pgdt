@@ -12,13 +12,12 @@
 //! DataFusion's own path by `datafusion-pgdump`'s
 //! `every_extreme_is_held_by_arrow_or_recorded`.
 
-use pgdt_io::ByteRangeSource;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use pgdt_dump::cache::{self, CacheMode};
 use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::internal::{ColumnStatisticsExt, UnrepresentableExt};
@@ -53,12 +52,10 @@ async fn parsed(fixture: &Path, dir: &Path, request: &StatisticsRequest) -> Dump
     if !dump.exists() {
         std::fs::copy(fixture, &dump).unwrap();
     }
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     map_file(
-        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        mode.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

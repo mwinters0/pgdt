@@ -18,6 +18,7 @@ use pgdt_core::{Error, LineOf, Position};
 use pgdt_dump::cache::{CacheMode, CacheStatus, colocated_path};
 use pgdt_dump::internal::with_line_bound;
 use pgdt_dump::{ReadOptions, ScanOptions};
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -134,12 +135,8 @@ fn held_to_the_bound<T: std::fmt::Debug>(
 }
 
 /// `source` mapped whole at `read` by `jobs` workers, writing no cache.
-async fn map(
-    source: Arc<dyn ByteRangeSource>,
-    read: ReadOptions,
-    jobs: usize,
-) -> pgdt_core::Result<()> {
-    let opened = CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await?;
+async fn map(source: OwnedSource, read: ReadOptions, jobs: usize) -> pgdt_core::Result<()> {
+    let opened = CacheMode::DISABLED.open_source(source).await?;
     let token = CancellationToken::new();
     let invalid = PostgresInvalidValues::Default;
     map_file(opened, read, &arranged(jobs), invalid, &StatisticsRequest::DATA, &token).await?;
@@ -172,11 +169,11 @@ fn gzip(path: &Path) -> PathBuf {
 
 /// `path` opened as `pgdt` opens it: an `.xz` file as itself, and a gzip
 /// one over its first pass.
-async fn opened(path: &Path) -> Arc<dyn ByteRangeSource> {
+async fn opened(path: &Path) -> OwnedSource {
     let origin = pgdt_io::Origin::local(path);
     let store = pgdt_io::WindowStore::nameless_in(path.parent().unwrap());
     match pgdt_io::open(&origin, pgdt_io::KnownCompression::Unknown, &store).await.unwrap() {
-        pgdt_io::Recognized::Source(source, _) => source,
+        pgdt_io::Recognized::Source(source) => source,
         pgdt_io::Recognized::Mismatch => unreachable!("claiming nothing is never a mismatch"),
     }
 }
@@ -188,7 +185,7 @@ async fn a_mapping_pass_holds_a_line_to_the_bound() {
     let dir = tempfile::tempdir().unwrap();
     for line in [BOUND, BOUND + 1] {
         let (plain, start) = dump(dir.path(), line, false);
-        let local = || Arc::new(LocalFileSource::open(&plain).unwrap()) as Arc<dyn ByteRangeSource>;
+        let local = || OwnedSource::from(LocalFileSource::open(&plain).unwrap());
         for (chunk, jobs) in [(64, 1), (4096, 1), (16, 4), (64, 8)] {
             let path = format!("a plain pass at {jobs} job(s), {chunk}-byte reads");
             held_to_the_bound(map(local(), read(chunk, BOUND), jobs).await, line, start, &path);
@@ -212,17 +209,15 @@ async fn a_resumed_pass_holds_a_line_to_the_bound() {
         let dir = tempfile::tempdir().unwrap();
         let (plain, start) = dump(dir.path(), line, true);
         let mode = CacheMode::enabled(colocated_path(&plain));
-        let local_file = LocalFileSource::open(&plain).unwrap();
-        let holdings = local_file.holdings().clone();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+        let source = OwnedSource::from(LocalFileSource::open(&plain).unwrap());
         let text = std::fs::read_to_string(&plain).unwrap();
         let first_end = (text.find(U_END).unwrap() + U_END.len()) as u64;
-        let dying = FailsPast { inner: Arc::clone(&source), fail_at: first_end };
+        let dying = FailsPast { inner: Arc::clone(source.source()), fail_at: first_end };
         let token = CancellationToken::new();
         let invalid = PostgresInvalidValues::Default;
         let request = &StatisticsRequest::DATA;
         let slow = read(1, BOUND);
-        let opened = mode.open_source(Arc::new(dying), &holdings).await.unwrap();
+        let opened = mode.open_source(source.wrap(|_| Arc::new(dying))).await.unwrap();
         let died = map_file(opened, slow, &arranged(1), invalid, request, &token).await;
         assert!(matches!(died, Err(Error::Io(_))), "{died:?}");
         // What the second pass resumes from is the cache's frontier, read
@@ -234,7 +229,7 @@ async fn a_resumed_pass_holds_a_line_to_the_bound() {
         };
         assert_eq!(banked, first_end, "the dying pass banked `public.u`'s block and no more");
 
-        let opened = mode.open_source(source, &holdings).await.unwrap();
+        let opened = mode.open_source(source).await.unwrap();
         let resumed =
             map_file(opened, read(64, BOUND), &arranged(1), invalid, request, &token).await;
         held_to_the_bound(resumed, line, start, "a resumed pass");
@@ -250,7 +245,7 @@ async fn a_replay_holds_a_line_to_the_bound() {
     let dir = tempfile::tempdir().unwrap();
     for line in [BOUND, BOUND + 1] {
         let (plain, start) = dump(dir.path(), line, false);
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&plain).unwrap());
+        let source = OwnedSource::from(LocalFileSource::open(&plain).unwrap());
         let dump: Dump = mapped(source, &StatisticsRequest::DATA).await;
         let selected = dump.tables().iter().find(|t| t.qualified_name() == "public.t").unwrap();
         let table = dump.table(&selected.clone().into()).unwrap().unwrap();
@@ -302,7 +297,7 @@ async fn a_split_pass_ignores_a_long_line_past_its_block() {
         let path = dir.path().join(format!("past-{count}.sql"));
         std::fs::write(&path, text).unwrap();
         for jobs in [1, 4] {
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
             let scan = ScanOptions {
                 read: read(16, BOUND),
                 parallelism: Parallelism::workers(jobs, 1 << 30),

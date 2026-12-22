@@ -370,7 +370,7 @@ const STARVED_BUDGET: u64 = 1 << 20;
 /// their decode are a sliver past the refusal (`docs/design/decisions.md`,
 /// "D288").
 async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
-    let Recognized::Source(source, _) = pgdt_io::open(
+    let Recognized::Source(source) = pgdt_io::open(
         &Origin::local(dump),
         KnownCompression::Unknown,
         &pgdt_io::WindowStore::default(),
@@ -383,7 +383,7 @@ async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
     let reader = reader.expect("a compressed source states its parcel path");
     assert!(reader > STARVED_BUDGET, "one block reader fits the starved budget: {reader}");
     let run = map_file(
-        CacheMode::enabled(out).open_source(source, &pgdt_io::Holdings::new()).await.unwrap(),
+        CacheMode::enabled(out).open_source(source).await.unwrap(),
         ReadOptions::default(),
         &pgdt_fixtures::arranged_as(Parallelism::workers(8, STARVED_BUDGET)),
         PostgresInvalidValues::Default,
@@ -555,7 +555,7 @@ impl ByteRangeSource for StopAfter {
 /// compression index it saved.
 async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionIndex {
     let origin = Origin::local(dump);
-    let Recognized::Source(source, holdings) =
+    let Recognized::Source(source) =
         pgdt_io::open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default())
             .await
             .unwrap()
@@ -563,9 +563,10 @@ async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionInd
         unreachable!("claiming nothing is never a mismatch");
     };
     let cancel = CancellationToken::new();
-    let stopping = Arc::new(StopAfter { inner: source, after, cancel: cancel.clone() });
+    let stop = cancel.clone();
+    let (stopping, source) = source.wrapped(|inner| StopAfter { inner, after, cancel: stop });
     let run = map_file(
-        CacheMode::enabled(cache).open_source(Arc::clone(&stopping) as _, &holdings).await.unwrap(),
+        CacheMode::enabled(cache).open_source(source).await.unwrap(),
         ReadOptions::default(),
         &pgdt_fixtures::arranged(1),
         PostgresInvalidValues::Default,

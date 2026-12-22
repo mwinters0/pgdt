@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use pgdt_core::{EntryName, Error, Result};
-use pgdt_io::{ByteRangeSource, EntryCodec, EntryFileSource, EntrySource, Holdings, MemberSource};
+use pgdt_io::{
+    ByteRangeSource, EntryCodec, EntryFileSource, EntrySource, MemberSource, OwnedSource,
+};
 use pgdt_model::{
     Archive, ArchiveEntry, ArchiveFormat, ArchiveMethod, BlockStart, DumpIndex, EntryData,
 };
@@ -11,9 +13,9 @@ use pgdt_model::{
 use crate::archive::Frontier;
 
 /// **The source whose bytes the offsets of the block starting at `block`
-/// count**, in the dump `file` reads, `archive` its map's where it is one and
-/// `holdings` what its readers hold, which an entry's source is built over:
-/// what every reader of a block a map lists reads it through — a back-fill's,
+/// count**, in the dump `file` reads, `archive` its map's where it is one,
+/// paired with the owner of what its readers hold, which an entry's source is
+/// built over: what every reader of a block a map lists reads it through — a back-fill's,
 /// its first read's among them, a query's census, a replay's — and what its
 /// advice is asked of (`docs/design/decisions.md`, "D299").
 ///
@@ -21,15 +23,14 @@ use crate::archive::Frontier;
 /// each ask of one an archive's entry holds ([`entry_source`]), whose place the
 /// archive states or the pass that read it found.
 pub fn block_source(
-    file: &Arc<dyn ByteRangeSource>,
-    holdings: &Holdings,
+    file: &OwnedSource,
     archive: Option<&Archive>,
     block: &BlockStart,
-) -> Result<Arc<dyn ByteRangeSource>> {
-    let Some(name) = &block.entry else { return Ok(Arc::clone(file)) };
+) -> Result<OwnedSource> {
+    let Some(name) = &block.entry else { return Ok(file.clone()) };
     let archive = archive.expect("a block in an entry is an archive's map's");
     match archive.entries[name.place as usize].data {
-        EntryData::At(start) => Ok(entry_source(file, holdings, archive, name, start)?.source()),
+        EntryData::At(start) => Ok(entry_source(file, archive, name, start)?.source()),
         // A block a pass has read is the last of these alone, where a later
         // parse found the file to end ahead of it.
         // deficiency: KD246 — an entry whose chunk lengths are damaged reads as
@@ -50,18 +51,19 @@ pub enum EntryRead {
     Framed(Arc<EntrySource>),
     /// A file of its own, in a directory archive's: an [`EntryFileSource`], or
     /// an [`EntrySource`] decoding one.
-    File(Arc<dyn ByteRangeSource>),
+    File(OwnedSource),
     /// Its member, in a tar's one file.
     Member(Arc<MemberSource>),
 }
 
 impl EntryRead {
-    /// The source its data is read through, its offsets the entry's.
-    pub fn source(&self) -> Arc<dyn ByteRangeSource> {
+    /// The source its data is read through, its offsets the entry's, with
+    /// the owner it was built over.
+    pub fn source(&self) -> OwnedSource {
         match self {
-            Self::Framed(framed) => Arc::clone(framed) as _,
-            Self::File(file) => Arc::clone(file),
-            Self::Member(member) => Arc::clone(member) as _,
+            Self::Framed(framed) => OwnedSource::built(Arc::clone(framed)),
+            Self::File(file) => file.clone(),
+            Self::Member(member) => OwnedSource::built(Arc::clone(member)),
         }
     }
 
@@ -78,7 +80,7 @@ impl EntryRead {
 }
 
 /// **The source of the entry `name` of `archive`, whose data block starts
-/// `start` bytes into the archive `file` reads**, built over `holdings`, what
+/// `start` bytes into the archive `file` reads**, built over the owner of what
 /// the archive's readers hold (`docs/design/decisions.md`, "D327"): where the entry says, or a
 /// pass has walked to and not yet told the map ([`Frontier`]). A directory's
 /// entry is read through its own file, from its first byte, the place laid
@@ -86,8 +88,7 @@ impl EntryRead {
 /// and decoded from there where it is compressed ("D313"). A tar's is read
 /// through its member, found from `start` ("D314").
 pub fn entry_source(
-    file: &Arc<dyn ByteRangeSource>,
-    holdings: &Holdings,
+    file: &OwnedSource,
     archive: &Archive,
     name: &Arc<EntryName>,
     start: u64,
@@ -95,33 +96,28 @@ pub fn entry_source(
     let entry = &archive.entries[name.place as usize];
     match archive.format {
         ArchiveFormat::Custom => {
-            let (file, name, codec) = (Arc::clone(file), Arc::clone(name), entry_codec(entry));
-            let framed = EntrySource::new(file, start, name, codec, holdings);
+            let framed = EntrySource::new(file, start, Arc::clone(name), entry_codec(entry));
             return Ok(EntryRead::Framed(Arc::new(framed)));
         }
         ArchiveFormat::Tar => {
-            let member = MemberSource::new(Arc::clone(file), start, Arc::clone(name));
+            let member = MemberSource::new(file, start, Arc::clone(name));
             return Ok(EntryRead::Member(Arc::new(member)));
         }
         ArchiveFormat::Directory => {}
     }
-    let own: Arc<dyn ByteRangeSource> = Arc::new(entry_file(file, holdings, entry)?);
+    let own = OwnedSource::from(entry_file(file, entry)?);
     Ok(EntryRead::File(match entry_codec(entry) {
         None => own,
-        Some(codec) => Arc::new(EntrySource::in_file(own, Arc::clone(name), codec, holdings)),
+        Some(codec) => EntrySource::in_file(&own, Arc::clone(name), codec).into(),
     }))
 }
 
 /// The file of the directory archive `file` reads holding `entry`'s data, a
-/// placed one's, opened over `holdings`.
-fn entry_file(
-    file: &Arc<dyn ByteRangeSource>,
-    holdings: &Holdings,
-    entry: &ArchiveEntry,
-) -> Result<EntryFileSource> {
+/// placed one's, opened over the archive's owner.
+fn entry_file(file: &OwnedSource, entry: &ArchiveEntry) -> Result<EntryFileSource> {
     let found = entry.file.as_ref().and_then(|file| file.found.as_deref());
     let found = found.expect("a placed entry's file was found");
-    EntryFileSource::open(Arc::clone(file), found, holdings)
+    EntryFileSource::open(file, found)
 }
 
 /// What decodes `entry`'s data, where it is compressed: in a directory, how
@@ -139,13 +135,9 @@ pub fn entry_codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
 /// holds to decode an entry**, before any run over it is carved, which its
 /// source is asked the cost of (`docs/design/decisions.md`, "D306", "D308"):
 /// the most any codec takes that its entries holding rows are under, each sized
-/// by its first whose place is known, read over `holdings`. Nothing, where
-/// none of them is compressed.
-pub(crate) async fn announce_entry_decode(
-    file: &Arc<dyn ByteRangeSource>,
-    holdings: &Holdings,
-    index: &DumpIndex,
-) {
+/// by its first whose place is known, read over the archive's owner. Nothing,
+/// where none of them is compressed.
+pub(crate) async fn announce_entry_decode(file: &OwnedSource, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
     let frontier = Frontier::of(index);
     let place = |entry: &ArchiveEntry| match entry.data {
@@ -173,11 +165,11 @@ pub(crate) async fn announce_entry_decode(
         let stream: Option<Arc<dyn ByteRangeSource>> = match (start, archive.format) {
             (None, _) => None,
             (Some(_), ArchiveFormat::Directory) => {
-                entry_file(file, holdings, entry).ok().map(|own| Arc::new(own) as _)
+                entry_file(file, entry).ok().map(|own| Arc::new(own) as _)
             }
             (Some(start), ArchiveFormat::Custom) => {
                 let name = Arc::clone(&entry.name);
-                Some(Arc::new(EntrySource::new(Arc::clone(file), start, name, None, holdings)))
+                Some(Arc::new(EntrySource::new(file, start, name, None)))
             }
             // Its members are never compressed (I119).
             (Some(_), ArchiveFormat::Tar) => None,

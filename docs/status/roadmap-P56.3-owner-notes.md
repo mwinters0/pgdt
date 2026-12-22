@@ -14,7 +14,8 @@ another look").
   the owner it answers. `LocalFileSource::open_in`, `DirectorySource::open_in`, and a holdings argument to
   `EntryFileSource::open`, `EntrySource::new` and `EntrySource::in_file`, build over a given owner;
   `LocalFileSource::open` and `DirectorySource::open` make one of their own. `LocalFileSource::holdings` answers it.
-- **It travels as a field beside the source**: `Opened::holdings`, `MapRun::holdings`, `Dump`, `Table`,
+- **It travels as a field beside the source**, which 56.6 makes one value with it
+  ([notes](roadmap-P56.6-source-owner-notes.md)): `Opened::holdings`, `MapRun::holdings`, `Dump`, `Table`,
   `ReadContext::holdings`, and a `(file, holdings)` pair into `TablePartitions::new`, `plan_replay`, `ReplayPlan::new`,
   `span_term` and `table_span_charge`; `block_source`, `entry_source` and `announce_entry_decode` take it after the
   file. 56.3.1 registers through what is already carried, threading nothing new but `open_source`'s argument.

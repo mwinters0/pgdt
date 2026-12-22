@@ -14,7 +14,8 @@ use std::sync::Arc;
 use futures::StreamExt;
 use pgdt_core::instrument::{EvaluationPart, evaluation_reading};
 use pgdt_dump::cache::{self, CacheMode};
-use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
+use pgdt_io::OwnedSource;
+use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -81,16 +82,14 @@ async fn read(
 ) -> u64 {
     let version = *VERSIONS.last().unwrap();
     let (_dir, dump) = sandboxed(&statistics_fixture(version, "default"), "dump.sql");
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
         sizing: StatisticsSizing::Stated(RowGroupSize::new(1024).unwrap()),
     };
     let cache = CacheMode::enabled(cache::colocated_path(&dump));
     let run = map_file(
-        cache.open_source(source, &holdings).await.unwrap(),
+        cache.open_source(source).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

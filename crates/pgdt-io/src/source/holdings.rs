@@ -1,14 +1,20 @@
 //! **What the readers of one opened dump hold, and its one owner**: the chunk
 //! pools every plain and archive source of the dump reads into, one a read
-//! unit, the runs and parks that size them, and the guards a reader registers
-//! and parks with (`docs/design/decisions.md`, "D324", "D327").
+//! unit, and the runs and parks that size them, which a reader registers and
+//! parks with through a source paired with it (`docs/design/decisions.md`,
+//! "D324", "D327").
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use super::pool::BufferPool;
 use super::runs::Seats;
-use super::{ByteRangeSource, ReadingRun, WaitPolicy};
+use super::{ReadingRun, WaitPolicy};
+
+mod owned;
+
+pub(crate) use self::owned::sealed::Sealed;
+pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, RegisteredRun};
 
 /// **The owner of what the readers of one opened dump hold**: made beside the
 /// root source by [`open`](crate::open), and every plain and archive source of
@@ -181,89 +187,6 @@ impl std::fmt::Debug for Holdings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (stored, plaintext) = (self.0.stored.get().is_some(), self.0.plaintext.get().is_some());
         f.debug_struct("Holdings").field("stored", &stored).field("plaintext", &plaintext).finish()
-    }
-}
-
-/// **Registering a run's reader**, with the owner and the source it reads.
-impl ReadingRun {
-    /// **Register one reader of this run with `holdings`, the owner of what
-    /// the readers of its dump hold, as it reads `source`**, before that
-    /// reader's first read of it and until what this answers is dropped: the
-    /// owner's pools seat it, and `source` hears it for what it holds of its
-    /// own (`docs/design/decisions.md`, "D327").
-    pub fn register<'a>(
-        &self,
-        holdings: &Holdings,
-        source: &'a dyn ByteRangeSource,
-    ) -> RegisteredRun<'a> {
-        holdings.hear(*self, true);
-        source.hint_run(*self, true);
-        RegisteredRun { holdings: holdings.clone(), source, run: *self }
-    }
-}
-
-/// **One reader of a [`ReadingRun`] registered with its dump's owner and the
-/// source it reads** for as long as this lives: made by
-/// [`ReadingRun::register`], its drop announcing the end
-/// ([`ByteRangeSource::hint_run`]) — so a reader leaving by an error or a
-/// cancellation is registered no longer, as a [`ParkedReader`] resumes. A run
-/// ends at the owner, and at a source, with the last of these.
-#[must_use = "a run is registered only while this lives"]
-pub struct RegisteredRun<'a> {
-    holdings: Holdings,
-    source: &'a dyn ByteRangeSource,
-    run: ReadingRun,
-}
-
-impl Drop for RegisteredRun<'_> {
-    fn drop(&mut self) {
-        self.source.hint_run(self.run, false);
-        self.holdings.hear(self.run, false);
-    }
-}
-
-impl std::fmt::Debug for RegisteredRun<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RegisteredRun").field("run", &self.run).finish_non_exhaustive()
-    }
-}
-
-/// **One reader of a dump parked** for as long as this lives: made by
-/// [`ParkedReader::park`], which tells the dump's owner of the park, and the
-/// source the reader reads ([`ByteRangeSource::hint_parked`]), and dropped as
-/// the reader resumes, which tells them that — so a reader leaving its pass by
-/// an error or a cancellation resumes too, and nothing keeps a park nobody
-/// holds.
-///
-/// **Parking is the reader's to keep**: it holds no read of the source while
-/// this lives, the promise that lets the owner and the source give back what
-/// they kept for it (`docs/design/decisions.md`, "D162").
-#[must_use = "a reader is parked only while this lives"]
-pub struct ParkedReader<'a> {
-    holdings: Holdings,
-    source: &'a dyn ByteRangeSource,
-}
-
-impl<'a> ParkedReader<'a> {
-    /// Park one reader of `source`, a source of the dump `holdings` owns
-    /// what its readers hold of, until this is dropped.
-    pub fn park(holdings: &Holdings, source: &'a dyn ByteRangeSource) -> Self {
-        holdings.park(true);
-        source.hint_parked(true);
-        Self { holdings: holdings.clone(), source }
-    }
-}
-
-impl Drop for ParkedReader<'_> {
-    fn drop(&mut self) {
-        self.source.hint_parked(false);
-        self.holdings.park(false);
-    }
-}
-
-impl std::fmt::Debug for ParkedReader<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ParkedReader").finish_non_exhaustive()
     }
 }
 

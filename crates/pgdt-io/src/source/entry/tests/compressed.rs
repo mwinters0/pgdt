@@ -26,8 +26,8 @@ fn stream(codec: EntryCodec, plain: &[u8]) -> Vec<u8> {
 }
 
 /// Entry 7 under `codec` at `start` of `file`.
-fn entry(file: Arc<dyn ByteRangeSource>, start: u64, codec: EntryCodec) -> EntrySource {
-    EntrySource::new(file, start, named(7), Some(codec), &crate::Holdings::new())
+fn entry(file: &OwnedSource, start: u64, codec: EntryCodec) -> EntrySource {
+    EntrySource::new(file, start, named(7), Some(codec))
 }
 
 /// **Every read answers the plaintext's own bytes**, short only at its end,
@@ -42,7 +42,7 @@ async fn a_read_answers_the_entry_s_plaintext() {
         for (chunk, blocks) in [(1, true), (4096, true), (4096, false), (1 << 20, true)] {
             let at = format!("{codec:?}, {chunk} a chunk");
             let (_file, local) = source_of(&framed(&stream, chunk, 1000, 7));
-            let entry = entry(Watched::over(local, blocks), 1000, codec);
+            let entry = entry(&Watched::over(local, blocks).owned(), 1000, codec);
             assert_eq!(entry.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{at}");
             for len in [1, 100_000, 800_000] {
                 for from in [0, 1, 350_000, 340_000, 699_999, 700_000, 700_007] {
@@ -72,7 +72,7 @@ async fn a_stream_shorter_than_a_read_is_read_whole() {
         for len in [1, 5, 300, 20_000] {
             let plain = plaintext(len);
             let (_file, local) = source_of(&framed(&stream(codec, &plain), 1 << 20, 0, 7));
-            let entry = entry(Arc::new(local), 0, codec);
+            let entry = entry(&local.into(), 0, codec);
             let read = entry.read_at_most(0, 1 << 20).await.unwrap();
             assert!(read == plain, "{codec:?}, {len}: {} read", read.len());
         }
@@ -86,7 +86,7 @@ async fn a_short_read_inside_the_last_moves_nothing_after_it() {
     let plain = plaintext(300_000);
     for codec in CODECS {
         let (_file, local) = source_of(&framed(&stream(codec, &plain), 4096, 0, 7));
-        let entry = entry(Arc::new(local), 0, codec);
+        let entry = entry(&local.into(), 0, codec);
         let reads =
             [(0, 100_000), (50, 10), (60, 0), (60, 20), (99_990, 10), (80, 150_000), (400_000, 5)];
         for (from, len) in reads.into_iter().chain([(299_990, 50), (299_995, 1), (300_000, 4)]) {
@@ -109,7 +109,7 @@ async fn only_a_read_going_back_decodes_the_start_again() {
         let whole = framed(&stream, 4096, 0, 7);
         let (_file, local) = source_of(&whole);
         let file = Watched::over(local, true);
-        let entry = entry(Arc::clone(&file) as _, 0, codec);
+        let entry = Arc::new(entry(&file.owned(), 0, codec));
         let chunk = 128 * 1024;
         let check = async |at: u64| {
             let read = entry.read_at_most(at, chunk).await.unwrap();
@@ -136,7 +136,10 @@ async fn only_a_read_going_back_decodes_the_start_again() {
         check((2 << 20) + 10).await;
         assert!(again(), "{codec:?}: parked");
         file.read();
-        drop(ReadingRun::new(Parallelism::default()).register(&crate::Holdings::new(), &entry));
+        drop(
+            ReadingRun::new(Parallelism::default())
+                .register(&OwnedSource::built(Arc::clone(&entry))),
+        );
         check((2 << 20) + 15).await;
         assert!(again(), "{codec:?}: left");
     }
@@ -146,7 +149,7 @@ async fn only_a_read_going_back_decodes_the_start_again() {
 /// to its end.
 async fn refused(bytes: &[u8], codec: EntryCodec, len: usize) -> (bool, ArchiveRefusal) {
     let (_file, local) = source_of(bytes);
-    let entry = entry(Arc::new(local), 0, codec);
+    let entry = entry(&local.into(), 0, codec);
     let first = entry.read_at_most(0, len).await;
     let rows = first.is_ok();
     let error = match first {
@@ -223,8 +226,7 @@ async fn a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does() {
         let whole = file_stream(codec, &plain);
         let read = async |bytes: &[u8]| {
             let (_file, local) = source_of(bytes);
-            let entry =
-                EntrySource::in_file(Arc::new(local), named(7), codec, &crate::Holdings::new());
+            let entry = EntrySource::in_file(&local.into(), named(7), codec);
             let first = entry.read_at_most(0, 100_000).await?;
             let rest = entry.read_at_most(100_000, 1 << 20).await?;
             let advice = entry.partitions(
@@ -271,15 +273,16 @@ fn a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait() {
     std::fs::write(&compressed, file_stream(EntryCodec::Gzip, &plain)).unwrap();
     std::fs::write(&cut, &plain).unwrap();
     let holdings = Holdings::new();
-    let cut = LocalFileSource::open_in(&cut, &holdings).unwrap();
-    let file = Arc::new(LocalFileSource::open_in(&compressed, &holdings).unwrap());
-    let entry = EntrySource::in_file(file, named(7), EntryCodec::Gzip, &holdings);
+    let cut = Arc::new(LocalFileSource::open_in(&cut, &holdings).unwrap());
+    let file = LocalFileSource::open_in(&compressed, &holdings).unwrap();
+    let entry = EntrySource::in_file(&file.into(), named(7), EntryCodec::Gzip);
 
     // One slot a pool: a run of one reader whose budget holds one chunk, and
     // the split's grant to the file it cuts.
     let chunk = 64 << 10;
     holdings.set_read_size(chunk);
-    let _run = ReadingRun::new(Parallelism::workers(1, chunk as u64)).register(&holdings, &cut);
+    let cutting = OwnedSource::built(Arc::clone(&cut));
+    let _run = ReadingRun::new(Parallelism::workers(1, chunk as u64)).register(&cutting);
     holdings.set_policy(WaitPolicy::MayWait);
     assert_eq!(cut.pool.slots(), 1);
 
@@ -310,8 +313,7 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
     let wide = framed(&windowed(&plain, 25), 4096, 0, 7);
     let asked = async |codec, bytes: &[u8]| {
         let (_file, local) = source_of(bytes);
-        let file: Arc<dyn ByteRangeSource> = Arc::new(local);
-        let stream = EntrySource::new(file, 0, named(7), None, &crate::Holdings::new());
+        let stream = EntrySource::new(&local.into(), 0, named(7), None);
         EntrySource::decode_bytes(codec, Some(&stream)).await
     };
     let [gzip, lz4, zstd] = CODECS;
@@ -323,14 +325,14 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
     assert!(asked(zstd, b"#").await < narrow);
 
     let (_file, local) = source_of(b"#");
-    let file: Arc<dyn ByteRangeSource> = Arc::new(local);
+    let file = OwnedSource::from(local);
     assert_eq!(file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap().decoder(), 0);
     file.hint_entry_decode(wide);
     let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
     let memory = file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap();
     assert_eq!((memory.bytes_per_worker(), memory.decoder()), (2 * chunk + wide, wide));
     assert_eq!(file.default_workers(), super::super::super::Recommendation::Workers(1));
-    let entry = entry(file, 0, zstd);
+    let entry = entry(&file, 0, zstd);
     assert_eq!(entry.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES), Some(memory));
     let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
     assert!(advice.max_partitions() == Some(1) && advice.is_one_readers());
@@ -344,14 +346,14 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
 async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
     let plain = plaintext(100_000);
     let (_file, local) = source_of(&framed(&windowed(&plain, 27), 4096, 0, 7));
-    let file: Arc<dyn ByteRangeSource> = Arc::new(local);
-    let stream = EntrySource::new(Arc::clone(&file), 0, named(7), None, &crate::Holdings::new());
+    let file = OwnedSource::from(local);
+    let stream = EntrySource::new(&file, 0, named(7), None);
     let wide = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
     file.hint_entry_decode(wide - 3 * (127 << 20));
     let request = ArrangementRequest::of(&*file, SCAN_CHUNK_DEFAULT_SIZE_BYTES, Some(1));
     let reads = async |allowance: u64| {
         let arrangement = Arrangement::resolve(&Allowance::Stated(allowance), request).unwrap();
-        let entry = entry(Arc::clone(&file), 0, EntryCodec::Zstd);
+        let entry = entry(&file, 0, EntryCodec::Zstd);
         entry.hint_floor(arrangement.ledger().run_floor());
         entry.read_at_most(0, plain.len()).await
     };

@@ -5,6 +5,9 @@ What the next slices inherit. The spec is [`../design/roadmap-P56-one-owner.md`]
 
 ## What is there to build on
 
+Where the source and its owner are two arguments below, 56.6 makes them one value
+([notes](roadmap-P56.6-source-owner-notes.md)).
+
 - **The guards take the owner, and live beside it in `holdings.rs`**, `source.rs` naming nothing of it, which keeps the
   module edges one way: `ReadingRun::register(holdings, source)` and `ParkedReader::park(holdings, source)` tell the
   owner and then the source, and their drops tell both. `Holdings::set_read_size` and `Holdings::set_policy`
@@ -24,11 +27,9 @@ What the next slices inherit. The spec is [`../design/roadmap-P56-one-owner.md`]
 
 ## What the suite states that a reader should know
 
-- **A helper handed an erased source states an owner of its own**: `pgdt-query`'s `tests/common`'s `mapped`,
-  `dump_over` and `Cold`, `pgdt-fixtures`' `build_index`, `build_map` and `backfill_block`, `pgdt-mapping`'s interior
-  tests' `reads`, and a few result-only tests. Such a test's plain file's pool hears no run and no grant, so it checks what
-  is read and never what the pool held. Tests pinning pools or waits read through the file's own owner: `bills.rs`
-  through `CacheMode::open`, `wait_policy.rs` and the interior tests' `ShortPool` through their inner file's, which
-  `ShortPool` registers its `SEATED` run with for the test's life.
+- **The helpers carry the file's own owner since 56.6**, but the fixtures' oracles (`build_index`, `build_map`,
+  `backfill_block`), which state one of their own by name. Tests pinning pools or waits read through the file's own
+  owner: `bills.rs` through `CacheMode::open`, `wait_policy.rs` through its inner file's, and the interior tests'
+  `ShortPool`, built over none, registers its `SEATED` run with its file's for the test's life.
 - **Wrappers recording hints still see them**, the guards calling the source half; 56.4, dropping it, leaves them
   watching nothing, and each is then rewritten to read the owner.

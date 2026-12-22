@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use pgdt_io::{Parallelism, RunFloor};
+use pgdt_io::{ByteRangeSource, Ownerless, Parallelism, RunFloor};
 
 use super::*;
 
@@ -30,6 +30,8 @@ impl Announced {
         self.told.lock().unwrap().push(told);
     }
 }
+
+impl Ownerless for Announced {}
 
 impl ByteRangeSource for Announced {
     fn read_range(&self, _offset: u64, _len: usize) -> BoxFuture<'_, Result<Bytes>> {
@@ -62,13 +64,12 @@ impl ByteRangeSource for Announced {
 #[tokio::test]
 async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
     let (file, entry) = (Announced::new(1000), Announced::new(70));
-    let (shared, own): (Arc<dyn ByteRangeSource>, Arc<dyn ByteRangeSource>) =
-        (file.clone(), entry.clone());
+    let (shared, own) =
+        (OwnedSource::ownerless(file.clone()), OwnedSource::ownerless(entry.clone()));
     let run = ReadingRun::new(Parallelism::workers(3, 1 << 20));
     let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
     let width = crate::interior::width::Width::fixed();
     let ctx = ReadContext {
-        holdings: &pgdt_io::Holdings::new(),
         source: &shared,
         archive: None,
         options: ReadOptions::default().with_chunk_size(16),
@@ -81,12 +82,12 @@ async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
 
     let (same, registered) = ctx.over(&shared).await.unwrap();
     assert!(registered.is_none(), "registered by the pass");
-    assert!(Arc::ptr_eq(same.source, &shared));
+    assert!(Arc::ptr_eq(same.source.source(), shared.source()));
     assert_eq!(same.extent, Extent::Exact(1000));
     assert_eq!(*file.told.lock().unwrap(), []);
 
     let (over, registered) = ctx.over(&own).await.unwrap();
-    assert!(Arc::ptr_eq(over.source, &own));
+    assert!(Arc::ptr_eq(over.source.source(), own.source()));
     assert_eq!(over.extent, Extent::Exact(70));
     let floor = Told::Floor(ledger.run_floor().is_some());
     assert_eq!(

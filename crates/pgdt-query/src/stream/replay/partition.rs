@@ -3,11 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::sync::Arc;
 
 use pgdt_dump::internal::block_source;
 use pgdt_io::{
-    BatchSpan, ByteRangeSource, DEFAULT_MEMORY_BUDGET, Holdings, Parallelism, Partitioning,
+    BatchSpan, ByteRangeSource, DEFAULT_MEMORY_BUDGET, OwnedSource, Parallelism, Partitioning,
     RetainedUnit,
     internal::{cut, worker_count},
 };
@@ -19,45 +18,38 @@ use crate::stream::note::PlanNote;
 /// **What each block of a plan is read through**, its own source
 /// ([`block_source`]), settled once so every piece of a block reads the one
 /// its advice was asked of (`docs/design/decisions.md`, "D299") — and the
-/// file's, which the arrangement was carved by, and the owner of what the
-/// readers of all of them hold, which every sub-stream registers with.
+/// file's, which the arrangement was carved by, each paired with the owner of
+/// what the readers of all of them hold, which every sub-stream registers
+/// with.
 #[derive(Clone)]
 pub(in crate::stream) struct BlockSources {
-    file: Arc<dyn ByteRangeSource>,
-    holdings: Holdings,
-    pub(super) blocks: BTreeMap<BlockId, Arc<dyn ByteRangeSource>>,
+    file: OwnedSource,
+    pub(super) blocks: BTreeMap<BlockId, OwnedSource>,
 }
 
 impl BlockSources {
     /// What each of `matches` is read through in the dump `file` reads,
-    /// `holdings` what its readers hold and `archive` its map's where it is
-    /// one, or why one is not read.
+    /// `archive` its map's where it is one, or why one is not read.
     pub(in crate::stream) fn new(
-        file: &Arc<dyn ByteRangeSource>,
-        holdings: &Holdings,
+        file: &OwnedSource,
         archive: Option<&Archive>,
         matches: &[Block],
     ) -> pgdt_core::Result<Self> {
         let own = |block: &Block| {
             let start = block.address.start();
-            Ok((start.id(), block_source(file, holdings, archive, &start)?))
+            Ok((start.id(), block_source(file, archive, &start)?))
         };
         let blocks = matches.iter().map(own).collect::<pgdt_core::Result<_>>()?;
-        Ok(Self { file: Arc::clone(file), holdings: holdings.clone(), blocks })
+        Ok(Self { file: file.clone(), blocks })
     }
 
     /// The file's.
-    pub(in crate::stream) fn file(&self) -> &Arc<dyn ByteRangeSource> {
+    pub(in crate::stream) fn file(&self) -> &OwnedSource {
         &self.file
     }
 
-    /// What the readers of every one of them hold.
-    pub(in crate::stream) fn holdings(&self) -> &Holdings {
-        &self.holdings
-    }
-
     /// The source `block` is read through, one of the plan's.
-    pub(in crate::stream) fn of(&self, block: &BlockId) -> &Arc<dyn ByteRangeSource> {
+    pub(in crate::stream) fn of(&self, block: &BlockId) -> &OwnedSource {
         self.blocks.get(block).expect("a block read is one its plan was made over")
     }
 
@@ -424,13 +416,13 @@ fn charged_span(advice: &[Partitioning], max_source_span: Option<usize>) -> Opti
 /// block path states no span and one without, or a plain file, states it. A
 /// source recommending no cost is asked under the library's default.
 pub(in crate::stream) fn span_term(
-    (file, holdings): (&Arc<dyn ByteRangeSource>, &Holdings),
+    file: &OwnedSource,
     archive: Option<&Archive>,
     matches: &[Block],
     max_source_span: Option<usize>,
     chunk: usize,
 ) -> pgdt_core::Result<BatchSpan> {
-    let sources = BlockSources::new(file, holdings, archive, matches)?;
+    let sources = BlockSources::new(file, archive, matches)?;
     let one = file.default_worker_memory(chunk).filter(|memory| !memory.is_zero());
     let budget = one.map_or(DEFAULT_MEMORY_BUDGET, |memory| memory.at(1));
     Ok(charged_span(&sources.advice(matches, chunk, budget), max_source_span)

@@ -146,7 +146,7 @@ async fn read_column(path: &Path, table: &str, column: &str) -> Result<Option<Re
         projection: Some(vec![column.to_string()]),
         ..Default::default()
     };
-    let stream = Cold::default().stream(source, table, options).await;
+    let stream = Cold::default().stream(pgdt_io::OwnedSource::built(source), table, options).await;
     let mut read = Read::default();
     let Some(mut stream) = stream.map_err(|e| e.to_string())? else { return Ok(Some(read)) };
     let mut row = 0;

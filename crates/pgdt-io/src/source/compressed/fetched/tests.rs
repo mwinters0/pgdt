@@ -116,15 +116,14 @@ async fn a_block_left_behind_by_a_run_of_a_larger_budget_is_still_compared() {
     let (fetched, _) = fetched_xz(compressed.path()).await;
     read_under(&fetched, Parallelism::Serial { memory_bytes: Some(1) });
     fetched.read_range(4096, 100).await.unwrap();
-    let _larger =
-        ReadingRun::new(Parallelism::default()).register(&crate::Holdings::new(), &fetched);
+    let _larger = crate::test_support::heard(ReadingRun::new(Parallelism::default()), &fetched);
     assert!(fetched.budget.parcel_path().is_some());
     assert!(check_failed(fetched.read_range(0, 100).await));
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
     read_under(&local, Parallelism::Serial { memory_bytes: Some(1) });
     local.read_range(4096, 100).await.unwrap();
-    let _larger = ReadingRun::new(Parallelism::default()).register(&crate::Holdings::new(), &local);
+    let _larger = crate::test_support::heard(ReadingRun::new(Parallelism::default()), &local);
     assert_eq!(&local.read_range(0, 100).await.unwrap()[..], &payload[..100]);
     assert!(check_failed(local.complete_reads().await));
 }
@@ -298,8 +297,10 @@ async fn a_read_past_the_end_is_refused_on_both_arms() {
     let (source, _) = fetched_xz(compressed.path()).await;
     let past = payload.len() as u64;
     for budget in [None, Some(1)] {
-        let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: budget })
-            .register(&crate::Holdings::new(), &source);
+        let _run = crate::test_support::heard(
+            ReadingRun::new(Parallelism::Serial { memory_bytes: budget }),
+            &source,
+        );
         let err = source.read_range(past - 10, 100).await.unwrap_err();
         assert!(matches!(&err, Error::Io(e) if e.kind() == std::io::ErrorKind::UnexpectedEof));
     }

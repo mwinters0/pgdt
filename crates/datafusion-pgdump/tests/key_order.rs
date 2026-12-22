@@ -23,7 +23,8 @@ use pgdt_codec::{ResolvedSchema, SchemaMode};
 use pgdt_dump::ScanOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::{arranged, parsed_copy, sweep_request, types_fixture};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_model::Finding;
 use pgdt_query::{QueryOptions, ScanExtent, Table, TableSelector};
 use tokio_util::sync::CancellationToken;
@@ -72,15 +73,13 @@ fn ignore(_: &dyn Finding) {}
 /// Every batch of `table`'s stream in file order, read cold in `schema_mode`
 /// and DataFusion's semantics, and the schema it resolved.
 async fn read(dump: &Path, table: &str, schema_mode: SchemaMode) -> (ResolvedSchema, RecordBatch) {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
     let options = QueryOptions {
         schema_mode,
         semantics: ComparisonSemantics::DataFusion,
         ..QueryOptions::default()
     };
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let selector = TableSelector::named(table).in_schema("public");
     let (scan, extent) = (ScanOptions::default(), ScanExtent::UntilTargetSettled);
     let token = CancellationToken::new();

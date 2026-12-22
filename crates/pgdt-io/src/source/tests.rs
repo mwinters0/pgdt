@@ -117,15 +117,16 @@ fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
 /// (`docs/design/decisions.md`, "D162").
 #[test]
 fn a_parked_reader_resumes_as_its_guard_drops() {
-    let (source, holdings) = (ParkCounting::default(), Holdings::new());
-    let owner_parked = || holdings.parked();
-    let first = ParkedReader::park(&holdings, &source);
-    let second = ParkedReader::park(&holdings, &source);
+    let source = Arc::new(ParkCounting::default());
+    let owned = OwnedSource::ownerless(Arc::clone(&source));
+    let owner_parked = || owned.holdings().parked();
+    let first = ParkedReader::park(&owned);
+    let second = ParkedReader::park(&owned);
     assert_eq!((source.parked(), owner_parked()), (2, 2));
     drop(first);
     assert_eq!((source.parked(), owner_parked()), (1, 1));
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _parked = ParkedReader::park(&holdings, &source);
+        let _parked = ParkedReader::park(&owned);
         panic!("a reader failing while parked");
     }));
     assert!(unwound.is_err());
@@ -138,10 +139,12 @@ fn a_parked_reader_resumes_as_its_guard_drops() {
 /// its guard drops**, however it leaves (`docs/design/decisions.md`, "D327").
 #[test]
 fn a_registered_reader_ends_at_the_owner_and_the_source_as_its_guard_drops() {
-    let (source, holdings) = (ParkCounting::default(), Holdings::new());
+    let source = Arc::new(ParkCounting::default());
+    let owned = OwnedSource::ownerless(Arc::clone(&source));
+    let holdings = owned.holdings();
     let run = ReadingRun::new(Parallelism::workers(3, 64 << 20));
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _registered = run.register(&holdings, &source);
+        let _registered = run.register(&owned);
         assert_eq!((holdings.seated(), source.runs()), (3, 1));
         panic!("a reader failing while registered");
     }));

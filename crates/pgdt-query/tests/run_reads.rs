@@ -21,7 +21,8 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::{Error, Position};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -59,7 +60,7 @@ fn insert_sets() -> Vec<(u32, String, PathBuf)> {
 /// `path` mapped whole at the data level, but a column holding a field
 /// PostgreSQL refuses.
 async fn dump(path: &Path) -> Dump {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     mapped(source, &sweep_request(path)).await
 }
 
@@ -270,10 +271,8 @@ fn dump_table(dump: &Dump, qualified: &str) -> Table {
 async fn written(dir: &Path, text: &str) -> Dump {
     let path = dir.join("dump.sql");
     std::fs::write(&path, text).unwrap();
-    let local_file = LocalFileSource::open(&path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let (read, ignore) = (ReadOptions::default(), PostgresInvalidValues::Ignore);
     let token = CancellationToken::new();
     let request = StatisticsRequest::DATA;
@@ -689,7 +688,7 @@ async fn a_token_taken_inside_a_line_of_several_tuples_resumes_at_the_next() {
 
 /// `path` mapped at the data level, its row groups `size` bytes.
 async fn grouped(path: &Path, size: u64) -> Dump {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
         sizing: StatisticsSizing::Stated(RowGroupSize::new(size).unwrap()),
@@ -742,10 +741,8 @@ async fn a_pruned_read_of_a_run_keeps_its_block_s_rows() {
 async fn written_grouped(dir: &Path, text: &str, size: u64) -> Dump {
     let path = dir.join("dump.sql");
     std::fs::write(&path, text).unwrap();
-    let local_file = LocalFileSource::open(&path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let (read, ignore) = (ReadOptions::default(), PostgresInvalidValues::Ignore);
     let token = CancellationToken::new();
     let request = StatisticsRequest {

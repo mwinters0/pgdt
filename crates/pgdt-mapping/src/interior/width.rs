@@ -27,7 +27,7 @@ use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use pgdt_io::{Arrangement, ByteRangeSource, Holdings, ParkedReader};
+use pgdt_io::{Arrangement, OwnedSource, ParkedReader};
 
 /// The target each window's event is emitted under, so a subscriber raises
 /// it alone: what `PGDT_LOG` names to read the probe.
@@ -265,12 +265,11 @@ impl Width {
     /// `ceiling` pieces a window, the readers the budget affords at the
     /// pass's count: at `ceiling` where the pass is fixed, and from what the
     /// pass carries for `shape` where it probes, the readers of `source`
-    /// above each window's width parked while it is read, with `holdings`, the
-    /// owner of what its dump's readers hold ([`ParkedReader`]).
+    /// above each window's width parked while it is read, with the owner of
+    /// what its dump's readers hold ([`ParkedReader`]).
     pub(crate) fn probe<'a>(
         &'a self,
-        source: &'a dyn ByteRangeSource,
-        holdings: &'a Holdings,
+        source: &'a OwnedSource,
         ceiling: usize,
         shape: Shape,
     ) -> Probe<'a> {
@@ -282,7 +281,7 @@ impl Width {
         let mut probe = Probe {
             shape,
             width: climb.width(),
-            steering: Some(Steering { climb, carried: self, source, holdings, ceiling }),
+            steering: Some(Steering { climb, carried: self, source, ceiling }),
             parked: Vec::new(),
         };
         probe.park();
@@ -291,13 +290,12 @@ impl Width {
 }
 
 /// What a probed pass's probe steers by: its climb, the pass carrying what it
-/// keeps, and the source whose readers above the width it parks, and its
+/// keeps, and the source whose readers above the width it parks, with its
 /// dump's owner.
 struct Steering<'a> {
     climb: Climb,
     carried: &'a Width,
-    source: &'a dyn ByteRangeSource,
-    holdings: &'a Holdings,
+    source: &'a OwnedSource,
     ceiling: usize,
 }
 
@@ -353,7 +351,7 @@ impl Probe<'_> {
         let above = steering.ceiling.saturating_sub(self.width);
         self.parked.truncate(above);
         while self.parked.len() < above {
-            self.parked.push(ParkedReader::park(steering.holdings, steering.source));
+            self.parked.push(ParkedReader::park(steering.source));
         }
     }
 }

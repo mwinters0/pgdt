@@ -287,7 +287,7 @@ mod reframed;
 mod refused;
 pub use answers::{Answer, Answers, Reading, answers, answers_path};
 #[cfg(feature = "mapping")]
-pub use eager::{backfill_block, build_index, build_map};
+pub use eager::{Oracle, backfill_block, build_index, build_map};
 #[cfg(feature = "mapping")]
 pub use open_extent::OpenUntilEnd;
 #[cfg(feature = "mapping")]

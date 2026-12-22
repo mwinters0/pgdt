@@ -23,7 +23,7 @@ use crate::partition::Partitioning;
 use self::decode::{Decode, decode_bytes};
 use self::walk::Entry;
 use super::compressed::ZSTD_HEADER_MAX;
-use super::holdings::Holdings;
+use super::holdings::{Holdings, OwnedSource};
 use super::pool::BufferPool;
 use super::runs::Seats;
 use super::{
@@ -75,17 +75,16 @@ pub struct EntrySource {
 impl EntrySource {
     /// The entry `name` of the archive `file` reads, its data block starting
     /// `start` bytes into it and compressed by `codec`, `None` where it is
-    /// not, read into what `holdings`, the archive's owner, owns. Reads
-    /// nothing: that the block is there, and is that entry's, is checked by
-    /// each walk from its start.
+    /// not, read into what the archive's owner owns. Reads nothing: that the
+    /// block is there, and is that entry's, is checked by each walk from its
+    /// start.
     pub fn new(
-        file: Arc<dyn ByteRangeSource>,
+        file: &OwnedSource,
         start: u64,
         name: Arc<EntryName>,
         codec: Option<EntryCodec>,
-        holdings: &Holdings,
     ) -> Self {
-        Self::over(file, Entry::at(start, name), codec, holdings)
+        Self::over(file, Entry::at(start, name), codec)
     }
 
     /// **The entry `name` whose stream is the whole of what `file` reads**, a
@@ -93,21 +92,12 @@ impl EntrySource {
     /// (`docs/design/postgres-invariants.md`, I116): decoded as a custom
     /// archive's entry is, and cut short where the file ends inside its stream
     /// (`docs/design/decisions.md`, "D313").
-    pub fn in_file(
-        file: Arc<dyn ByteRangeSource>,
-        name: Arc<EntryName>,
-        codec: EntryCodec,
-        holdings: &Holdings,
-    ) -> Self {
-        Self::over(file, Entry::file(name), Some(codec), holdings)
+    pub fn in_file(file: &OwnedSource, name: Arc<EntryName>, codec: EntryCodec) -> Self {
+        Self::over(file, Entry::file(name), Some(codec))
     }
 
-    fn over(
-        file: Arc<dyn ByteRangeSource>,
-        entry: Entry,
-        codec: Option<EntryCodec>,
-        holdings: &Holdings,
-    ) -> Self {
+    fn over(file: &OwnedSource, entry: Entry, codec: Option<EntryCodec>) -> Self {
+        let (file, holdings) = (Arc::clone(file.source()), file.holdings());
         let decode = codec.map(|codec| {
             // Its decode alone, the same at every chunk.
             let memory = file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
@@ -236,6 +226,14 @@ impl BlockingRead for EntryRead {
 /// a test holds it to: what the file is — its identity, its stored bytes, a
 /// caller's ask that reading stop — is the file's to answer, and how the
 /// entry's plaintext is read, its own.
+impl super::BuiltOver for EntrySource {
+    fn owner(&self) -> &Holdings {
+        &self.holdings
+    }
+}
+
+impl super::Sealed for EntrySource {}
+
 impl ByteRangeSource for EntrySource {
     fn read_range(
         &self,

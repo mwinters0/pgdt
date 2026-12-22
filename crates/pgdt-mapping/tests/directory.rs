@@ -403,8 +403,8 @@ async fn a_source_in_hand_opens_as_its_path_does() {
     let index = saved(&path).await;
     let holdings = pgdt_io::Holdings::new();
     let source =
-        || std::sync::Arc::new(pgdt_io::DirectorySource::open_in(&path, &holdings).unwrap());
-    let held = caching(&path).open_source(source(), &holdings).await.unwrap();
+        || pgdt_io::OwnedSource::from(pgdt_io::DirectorySource::open_in(&path, &holdings).unwrap());
+    let held = caching(&path).open_source(source()).await.unwrap();
     let Held::Loaded(loaded) = &held.cache else { panic!("{:?}", held.cache) };
     assert_eq!(loaded.index, index);
     held.watch.check(held.source.as_ref()).await.unwrap();
@@ -412,11 +412,11 @@ async fn a_source_in_hand_opens_as_its_path_does() {
     let name = found(rows(&index)[0]).unwrap();
     std::fs::write(path.join(name), "\\.\n\n\n").unwrap();
     assert!(matches!(
-        caching(&path).open_source(source(), &holdings).await,
+        caching(&path).open_source(source()).await,
         Err(Error::CacheUnusable { unusable: Unusable::DirectoryChanged { .. }, .. })
     ));
     let replacing = caching(&path).with_overwrite_unusable(true);
-    let replacing = replacing.open_source(source(), &holdings).await.unwrap();
+    let replacing = replacing.open_source(source()).await.unwrap();
     assert!(matches!(replacing.cache, Held::Replacing(_)));
     replacing.watch.check(replacing.source.as_ref()).await.unwrap();
 }

@@ -2,11 +2,10 @@
 //! longer than a read, and damaged. What every fixture's map holds is
 //! `pgdt-mapping`'s `tests/archive.rs`.
 
-use std::sync::Arc;
-
 use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_fixtures::archive_fixture;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_model::{ArchiveFormat, DataBlock, DumpIndex, EntryData, SpanBody};
 
 use super::contents::{Contents, DataPlace, Stop};
@@ -22,7 +21,7 @@ fn archive() -> Vec<u8> {
 async fn opened(bytes: &[u8]) -> pgdt_core::Result<Option<DumpIndex>> {
     let file = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(file.path(), bytes).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(file.path()).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(file.path()).unwrap());
     open(source.as_ref()).await
 }
 

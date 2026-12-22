@@ -12,25 +12,25 @@ use std::time::SystemTime;
 
 use bytes::Bytes;
 use pgdt_core::Result;
-use pgdt_io::{ByteRangeSource, Extent, LocalFileSource};
+use pgdt_io::{ByteRangeSource, Extent, LocalFileSource, OwnedSource};
 
 /// A plain file that states no end until a read reaches it: `Open` at the
 /// furthest byte read so far, `Exact` from the read that meets the end on.
 pub struct OpenUntilEnd {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     len: u64,
     seen: AtomicU64,
     reached: AtomicBool,
 }
 
 impl OpenUntilEnd {
-    /// The file at `path`, its end not yet read.
-    pub fn over(path: &Path) -> Arc<dyn ByteRangeSource> {
-        Arc::new(Self {
-            inner: LocalFileSource::open(path).unwrap(),
-            len: std::fs::metadata(path).unwrap().len(),
-            seen: AtomicU64::new(0),
-            reached: AtomicBool::new(false),
+    /// The file at `path`, its end not yet read, paired with the file's
+    /// owner.
+    pub fn over(path: &Path) -> OwnedSource {
+        let len = std::fs::metadata(path).unwrap().len();
+        OwnedSource::from(LocalFileSource::open(path).unwrap()).wrap(|inner| {
+            let (seen, reached) = (AtomicU64::new(0), AtomicBool::new(false));
+            Arc::new(Self { inner, len, seen, reached })
         })
     }
 

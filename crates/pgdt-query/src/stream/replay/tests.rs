@@ -1,3 +1,4 @@
+use pgdt_io::OwnedSource;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -22,8 +23,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     use pgdt_io::LocalFileSource;
 
     let dir = tempfile::tempdir().unwrap();
-    let source: Arc<dyn ByteRangeSource> =
-        Arc::new(LocalFileSource::open(two_blocks(dir.path())).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(two_blocks(dir.path())).unwrap());
     let not_null =
         |column: &str| Expr::all([Predicate { column: column.into(), op: PredicateOp::IsNotNull }]);
     let query_options = QueryOptions {
@@ -33,13 +33,13 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     };
     // The whole file, past the first block, which would otherwise settle the
     // table; a file with no `\connect`, so no block names a database.
-    let index = pgdt_fixtures::build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+    let index = pgdt_fixtures::build_index(&source, &ScanOptions::default()).await.unwrap();
     let matches: Vec<Block> = index.blocks().cloned().collect();
     let database: Option<String> = None;
     let [first, second] = &matches[..] else { panic!("two blocks: {matches:?}") };
     let plan_for = |query_options: &QueryOptions| {
         ReplayPlan::new(
-            (&source, &pgdt_io::Holdings::new()),
+            &source,
             None,
             ReadOptions::default(),
             query_options.clone(),
@@ -173,11 +173,11 @@ fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
                         false => "declined",
                     }
                 );
-                let recording = Recording::new(LocalFileSource::open(&path).unwrap(), blocking);
+                let (recording, file) =
+                    Recording::new(LocalFileSource::open(&path).unwrap(), blocking);
                 let threads = Arc::clone(&recording.threads);
-                let file: Arc<dyn ByteRangeSource> = Arc::new(recording);
                 let plan = ReplayPlan::new(
-                    (&file, &pgdt_io::Holdings::new()),
+                    &file,
                     None,
                     ReadOptions::default().with_chunk_size(8),
                     QueryOptions::default(),
@@ -262,11 +262,10 @@ async fn a_replay_s_job_ends_on_a_draw_that_waits() {
             .await
             .unwrap();
     let block = index.blocks().next().expect("the block").clone();
-    let recording = Recording::new(LocalFileSource::open(&path).unwrap(), true);
+    let (recording, file) = Recording::new(LocalFileSource::open(&path).unwrap(), true);
     let threads = Arc::clone(&recording.threads);
-    let file: Arc<dyn ByteRangeSource> = Arc::new(recording);
     let plan = ReplayPlan::new(
-        (&file, &pgdt_io::Holdings::new()),
+        &file,
         None,
         ReadOptions::default().with_chunk_size(8),
         QueryOptions::default(),
@@ -325,16 +324,16 @@ async fn a_replay_reads_each_block_through_its_own_source() {
     const CHUNK: usize = 8;
     let dir = tempfile::tempdir().unwrap();
     let path = two_blocks(dir.path());
-    let recorded = || Arc::new(Recording::new(LocalFileSource::open(&path).unwrap(), true));
+    let recorded = || Recording::new(LocalFileSource::open(&path).unwrap(), true);
     let index =
         pgdt_fixtures::build_index(&LocalFileSource::open(&path).unwrap(), &ScanOptions::default())
             .await
             .unwrap();
     let blocks: Vec<Block> = index.blocks().cloned().collect();
-    let (shared, own) = (recorded(), [recorded(), recorded()]);
-    let file: Arc<dyn ByteRangeSource> = shared.clone();
+    let ((shared, file), [(one, on_one), (two, on_two)]) = (recorded(), [recorded(), recorded()]);
+    let own = [one, two];
     let mut plan = ReplayPlan::new(
-        (&file, &pgdt_io::Holdings::new()),
+        &file,
         None,
         ReadOptions::default().with_chunk_size(CHUNK),
         QueryOptions::default(),
@@ -345,8 +344,8 @@ async fn a_replay_reads_each_block_through_its_own_source() {
         index.metadata.clone(),
     )
     .unwrap();
-    for (block, source) in blocks.iter().zip(&own) {
-        plan.sources.blocks.insert(block.address.id(), source.clone());
+    for (block, source) in blocks.iter().zip([on_one, on_two]) {
+        plan.sources.blocks.insert(block.address.id(), source);
     }
     let (groups, ..) = super::partition::plan_partitions(
         &plan.sources,
@@ -357,13 +356,8 @@ async fn a_replay_reads_each_block_through_its_own_source() {
         CHUNK,
     );
     assert!(!groups.is_empty());
-    let span = super::partition::span_term(
-        (&file, &pgdt_io::Holdings::new()),
-        index.archive.as_deref(),
-        &blocks,
-        Some(64),
-        CHUNK,
-    );
+    let span =
+        super::partition::span_term(&file, index.archive.as_deref(), &blocks, Some(64), CHUNK);
     assert_eq!(span.unwrap(), pgdt_io::BatchSpan::new(CHUNK as u64, 64));
     for source in [&shared, &own[0], &own[1]] {
         assert!(source.chunks.lock().unwrap().is_empty(), "a plan announces no chunk");
@@ -412,7 +406,7 @@ async fn idle_blocking_threads(threads: usize) {
 /// Answers exactly what it wraps, recording the thread each synchronous read
 /// ran on and what it is told, or declining that read, as a fetched source does.
 struct Recording {
-    inner: pgdt_io::LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
     /// The read sizes announced to it, each a read loop's.
     chunks: Arc<std::sync::Mutex<Vec<usize>>>,
@@ -424,10 +418,13 @@ struct Recording {
 }
 
 impl Recording {
-    fn new(inner: pgdt_io::LocalFileSource, blocking: bool) -> Self {
-        let (threads, chunks) = (Arc::default(), Arc::default());
-        let (runs, floors) = (Arc::default(), Arc::default());
-        Self { inner, threads, chunks, runs, floors, blocking }
+    /// `file` recorded, and the recording paired with `file`'s owner.
+    fn new(file: pgdt_io::LocalFileSource, blocking: bool) -> (Arc<Self>, OwnedSource) {
+        OwnedSource::from(file).wrapped(|inner| {
+            let (threads, chunks) = (Arc::default(), Arc::default());
+            let (runs, floors) = (Arc::default(), Arc::default());
+            Self { inner, threads, chunks, runs, floors, blocking }
+        })
     }
 }
 

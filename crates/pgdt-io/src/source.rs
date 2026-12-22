@@ -50,7 +50,10 @@ pub use self::directory::{
     CONTENTS_FILE, DirectoryFiles, DirectorySource, EntryFileSource, FoundFile,
 };
 pub use self::entry::{EntrySource, entry_end, large_objects_end};
-pub use self::holdings::{Holdings, ParkedReader, RegisteredRun};
+pub(crate) use self::holdings::Sealed;
+pub use self::holdings::{
+    BuiltOver, Holdings, OwnedSource, Ownerless, ParkedReader, RegisteredRun,
+};
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]

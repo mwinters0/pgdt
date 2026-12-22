@@ -15,6 +15,7 @@ use std::sync::Arc;
 use futures::StreamExt;
 use pgdt_core::Error;
 use pgdt_dump::ReadOptions;
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_query::{Dump, QueryOptions, Table, TablePartitions, TableStream};
@@ -28,7 +29,7 @@ use common::{
 type Rows = Vec<Vec<Option<String>>>;
 
 /// Every row a serial cold query yields, in file order — the oracle.
-async fn serial_rows(source: Arc<dyn ByteRangeSource>, table: &str) -> Rows {
+async fn serial_rows(source: OwnedSource, table: &str) -> Rows {
     let stream = Cold::default().stream(source, table, QueryOptions::default()).await;
     let mut stream = stream.unwrap().unwrap();
     let mut rows = Rows::new();
@@ -39,9 +40,9 @@ async fn serial_rows(source: Arc<dyn ByteRangeSource>, table: &str) -> Rows {
 }
 
 /// `path` mapped whole, and its table `name`.
-async fn table_of(path: &Path, name: &str) -> (Arc<dyn ByteRangeSource>, Dump, Table) {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let dump = mapped(Arc::clone(&source), &StatisticsRequest::DATA).await;
+async fn table_of(path: &Path, name: &str) -> (OwnedSource, Dump, Table) {
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let dump = mapped(source.clone(), &StatisticsRequest::DATA).await;
     let selected = dump.tables().iter().find(|t| t.qualified_name() == name).unwrap().clone();
     let table = dump.table(&selected.into()).unwrap().unwrap();
     (source, dump, table)
@@ -72,7 +73,7 @@ async fn the_whole_table_in_file_order_is_the_serial_replay() {
         [(edge_cases(), "public.widgets"), (types_fixture(16, "default"), "public.t_int")]
     {
         let (source, _dump, table) = table_of(&path, name).await;
-        let expected = serial_rows(Arc::clone(&source), name).await;
+        let expected = serial_rows(source.clone(), name).await;
         assert!(!expected.is_empty(), "{name}: the oracle must have rows");
         let mut split = false;
         for jobs in [1usize, 2, 3, 4, 7, 64] {
@@ -101,7 +102,7 @@ async fn the_whole_table_in_file_order_is_the_serial_replay() {
 async fn a_file_ordered_stream_resumes_at_its_token() {
     let name = "public.t_int";
     let (source, _dump, table) = table_of(&types_fixture(16, "default"), name).await;
-    let expected = serial_rows(Arc::clone(&source), name).await;
+    let expected = serial_rows(source.clone(), name).await;
     let (cut, serial) = (plan(&table, 4), plan(&table, 1));
     assert!(cut.len() > 1, "the plan must split for the token to cross a partition");
     for paused_after in 0..=expected.len() {
@@ -156,8 +157,8 @@ async fn resume_refuses_a_partitions_token_and_another_querys() {
 /// resumed by its own.
 #[tokio::test]
 async fn resume_refuses_a_token_from_a_same_named_table_in_another_database() {
-    let source: Arc<dyn ByteRangeSource> =
-        Arc::new(LocalFileSource::open(edge_cases_fixture(16, "dumpall")).unwrap());
+    let source =
+        OwnedSource::from(LocalFileSource::open(edge_cases_fixture(16, "dumpall")).unwrap());
     let dump = mapped(source, &StatisticsRequest::DATA).await;
     let widgets: Vec<_> =
         dump.tables().iter().filter(|t| t.qualified_name() == "public.widgets").collect();
@@ -180,7 +181,7 @@ async fn resume_refuses_a_token_from_a_same_named_table_in_another_database() {
 /// message, and otherwise the plain file it wraps, its advice on where to cut
 /// included.
 struct FailsWithin {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     ranges: Vec<(Range<u64>, &'static str)>,
 }
 
@@ -249,13 +250,12 @@ async fn the_earliest_failing_piece_is_the_error() {
     };
     let (early, late) = (at(18_000), at(22_000));
 
-    let plain: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let plain = OwnedSource::from(LocalFileSource::open(&path).unwrap());
     let index = mapped(plain, &StatisticsRequest::DATA).await.index().clone();
-    let failing = FailsWithin {
-        inner: LocalFileSource::open(&path).unwrap(),
-        ranges: vec![(early..early + 1, "early"), (late..late + 1, "late")],
-    };
-    let dump = dump_over(Arc::new(failing), &index, dir.path()).await.unwrap();
+    let ranges = vec![(early..early + 1, "early"), (late..late + 1, "late")];
+    let failing = OwnedSource::from(LocalFileSource::open(&path).unwrap())
+        .wrap(|inner| Arc::new(FailsWithin { inner, ranges }));
+    let dump = dump_over(failing, &index, dir.path()).await.unwrap();
     let table = dump.table(&pgdt_query::TableSelector::named("t")).unwrap().unwrap();
     let read = ReadOptions::default().with_chunk_size(4096);
     let mut split = false;

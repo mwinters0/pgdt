@@ -118,6 +118,14 @@ impl BlockingRead for Plaintext {
 
 /// `toc.dat`'s answers but for the extent, and the stored size it defaults to,
 /// the files laid out's, and the identity, each file's own.
+impl super::BuiltOver for DirectorySource {
+    fn owner(&self) -> &Holdings {
+        self.contents.holdings()
+    }
+}
+
+impl super::Sealed for DirectorySource {}
+
 impl ByteRangeSource for DirectorySource {
     fn read_range(
         &self,

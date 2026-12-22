@@ -37,6 +37,7 @@ use bytes::Bytes;
 use pgdt_core::Result;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
+use pgdt_io::OwnedSource;
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, BlockingRead, ByteRangeSource, CompressionIndex,
     Extent, Jobs, LocalFileSource, Partitioning, ReadingRun, WaitPolicy,
@@ -110,7 +111,7 @@ impl Pace {
 /// (`docs/design/decisions.md`, "D280"), each running its own time, and its
 /// async read is a fresh one's read on a blocking thread.
 struct Delayed {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     pace: Arc<Pace>,
 }
 
@@ -296,10 +297,10 @@ async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Window>) 
         split: AtomicBool::new(false),
         time: Mutex::new(Time::default()),
     });
-    let inner = LocalFileSource::open(path).unwrap();
-    let holdings = inner.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(Delayed { inner, pace: Arc::clone(&pace) });
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let file = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let paced = Arc::clone(&pace);
+    let source = file.wrap(|inner| Arc::new(Delayed { inner, pace: paced }));
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(64);
     let request = ArrangementRequest { jobs, ..ArrangementRequest::recommended(1, None) };
     let arranged = Arrangement::resolve(&Allowance::NoneFound, request).unwrap();

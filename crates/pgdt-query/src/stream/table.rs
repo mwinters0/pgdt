@@ -11,7 +11,7 @@ use futures::Stream;
 
 use pgdt_codec::ResolvedSchema;
 use pgdt_core::{Position, Result};
-use pgdt_io::{BatchSpan, ByteRangeSource, Holdings};
+use pgdt_io::{BatchSpan, OwnedSource};
 use pgdt_model::{Archive, Block, DumpMetadata};
 
 use super::note::{EarlyStop, PlanNote};
@@ -278,7 +278,7 @@ pub(crate) fn table_reader_charge(
 /// advice retains by the partition or no span was stated
 /// (`docs/design/decisions.md`, "D84"). No byte of the dump is read.
 pub(crate) fn table_span_charge(
-    file: (&Arc<dyn ByteRangeSource>, &Holdings),
+    file: &OwnedSource,
     archive: Option<&Archive>,
     blocks: &[Block],
     query_options: &QueryOptions,

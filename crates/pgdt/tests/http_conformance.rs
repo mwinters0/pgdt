@@ -34,10 +34,8 @@
 
 mod common;
 
-use std::sync::Arc;
-
 use common::{fixtures_root, run_ok, strip_cache_line};
-use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized, open};
+use pgdt_io::{KnownCompression, Origin, Recognized, open};
 
 /// The variable that turns this file's plain half on, by naming the object to
 /// read.
@@ -88,10 +86,10 @@ fn conformance_xz_url() -> Option<String> {
 }
 
 /// The source `url` names, opened as a run opens it: probe, then recognition.
-async fn source_of(url: &str) -> Arc<dyn ByteRangeSource> {
+async fn source_of(url: &str) -> pgdt_io::OwnedSource {
     let origin = Origin::resolve(url).expect("the URL resolves");
     match open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default()).await {
-        Ok(Recognized::Source(source, _)) => source,
+        Ok(Recognized::Source(source)) => source,
         Ok(Recognized::Mismatch) => panic!("nothing was claimed, so nothing can be contradicted"),
         Err(e) => panic!("{url} did not open: {e}"),
     }
@@ -289,7 +287,7 @@ fn query_over_a_real_origin_streams_the_same_rows_a_local_query_streams() {
 /// nothing to seek in. All three are properties of the object rather than a
 /// recipe, so a person who compressed it differently but kept the shape
 /// passes.
-async fn xz_source_of(url: &str) -> Arc<dyn ByteRangeSource> {
+async fn xz_source_of(url: &str) -> pgdt_io::OwnedSource {
     let source = source_of(url).await;
     let Some(pgdt_io::CompressionIndex::Xz(table)) = source.compression_index() else {
         panic!(

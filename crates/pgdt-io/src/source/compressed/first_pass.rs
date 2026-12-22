@@ -793,6 +793,9 @@ impl Hints {
     }
 }
 
+/// Its pools are its own until they are an opened dump's owner's.
+impl<P: CodecPass + 'static> crate::Ownerless for FirstPass<P> {}
+
 impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     fn read_range(
         &self,

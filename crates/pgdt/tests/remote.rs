@@ -13,7 +13,6 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::oracle::Oracle;
@@ -42,13 +41,13 @@ fn serving_dump() -> Oracle {
 }
 
 /// The source `url` names, opened as a run opens it: probe, then recognition.
-async fn source_of(url: &str) -> Arc<dyn ByteRangeSource> {
+async fn source_of(url: &str) -> pgdt_io::OwnedSource {
     let origin = Origin::resolve(url).expect("the URL resolves");
     match open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default())
         .await
         .expect("the origin opens")
     {
-        Recognized::Source(source, _) => source,
+        Recognized::Source(source) => source,
         Recognized::Mismatch => panic!("nothing was claimed, so nothing can be contradicted"),
     }
 }
@@ -201,7 +200,7 @@ async fn a_retried_probe_pins_its_skippable_reads_to_its_own_validators() {
 
     let source =
         match open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default()).await {
-            Ok(Recognized::Source(source, _)) => source,
+            Ok(Recognized::Source(source)) => source,
             _ => panic!("the origin opens as an lz4 file's first pass"),
         };
     assert_eq!(
@@ -361,7 +360,7 @@ async fn a_stalled_request_is_abandoned_and_retried_rather_than_waited_out() {
         .await
         .unwrap()
     {
-        Recognized::Source(source, _) => source,
+        Recognized::Source(source) => source,
         Recognized::Mismatch => unreachable!(),
     };
 
@@ -917,7 +916,7 @@ async fn a_cancelled_remote_read_is_an_interrupted_run_rather_than_an_error() {
 
     let started = Instant::now();
     let run = pgdt_mapping::map_file(
-        mode.open_source(Arc::clone(&source), &pgdt_io::Holdings::new()).await.unwrap(),
+        mode.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1033,8 +1032,7 @@ async fn a_remote_xz_read_with_no_room_for_a_block_answers_the_same_bytes() {
     // `pgdt_xz_seek::BlockRead` (D15).
     let oracle = serving_xz_dump();
     let source = source_of(&xz_url(&oracle)).await;
-    let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) })
-        .register(&pgdt_io::Holdings::new(), &*source);
+    let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) }).register(&source);
     let plain = dump_bytes();
     assert_eq!(&source.read_range(900, 700).await.unwrap()[..], &plain[900..1_600]);
 }
@@ -1050,8 +1048,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_fetches_it_once() {
     // seeing only the request stream.
     let oracle = serving_xz_dump();
     let source = source_of(&xz_url(&oracle)).await;
-    let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) })
-        .register(&pgdt_io::Holdings::new(), &*source);
+    let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) }).register(&source);
     let plain = dump_bytes();
     let Some(CompressionIndex::Xz(table)) = source.compression_index() else {
         panic!("a fetched `.xz` source carries its table")
@@ -1439,8 +1436,7 @@ async fn a_remote_gzip_member_is_downloaded_once_by_a_first_pass_inflating_ahead
     let oracle = Oracle::serving(bytes.clone()).start();
     let source = source_of(&oracle.url_for("dump.sql.gz")).await;
     assert_eq!(source.default_workers(), pgdt_io::Recommendation::Workers(1));
-    let _run = ReadingRun::new(Parallelism::workers(4, 4 << 30))
-        .register(&pgdt_io::Holdings::new(), &*source);
+    let _run = ReadingRun::new(Parallelism::workers(4, 4 << 30)).register(&source);
     let mut plaintext = 0;
     loop {
         let read = source.read_at_most(plaintext, 1 << 20).await.unwrap();

@@ -15,13 +15,13 @@
 //! nothing else a pass over this file allocates comes near it.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::{VERSIONS, statistics_fixture, types_fixture};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{Block, DataBlock, DumpIndex, PostgresInvalidValues, SpanBody};
@@ -128,10 +128,8 @@ async fn mapped(
     statistics: &StatisticsRequest,
     invalid: PostgresInvalidValues,
 ) -> pgdt_core::Result<DumpIndex> {
-    let local_file = LocalFileSource::open(dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(dump).unwrap());
+    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
     let cancel = CancellationToken::new();
     let run = map_file(opened, read, &arranged(jobs), invalid, statistics, &cancel).await?;
     Ok(run.index)

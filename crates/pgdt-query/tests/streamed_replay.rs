@@ -16,11 +16,11 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use futures::StreamExt;
 use pgdt_dump::ReadOptions;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_query::{Dump, Expr, Predicate, PredicateOp, QueryOptions};
 
@@ -55,7 +55,7 @@ fn dump_holding(dir: &Path, long: &[u8]) -> PathBuf {
 
 /// `path` mapped at the data level, holding no cache.
 async fn mapped(path: &Path) -> Dump {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     common::mapped(source, &StatisticsRequest::DATA).await
 }
 

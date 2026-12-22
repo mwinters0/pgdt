@@ -11,7 +11,7 @@ use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 use pgdt_dump::internal::{
     EntryRead, announce_read_loop, entry_source, finish_block, inserts_whole, read_out,
 };
-use pgdt_io::ByteRangeSource;
+use pgdt_io::OwnedSource;
 use pgdt_model::{
     Archive, ArchiveFormat, Block, DataBlock, DumpIndex, DumpMetadata, Span, SpanBody, UnreadBlock,
 };
@@ -158,8 +158,7 @@ async fn read_listed(
     let due = |span: &Span| reads(span) || unchecked(span);
     let mut left = index.spans.iter().filter(|span| due(span)).count();
     tracing::info!(blocks, "read of the blocks listed and not read started");
-    let _registered =
-        announce_read_loop(ctx.source(), ctx.read.holdings, ctx.read.options, &ctx.read.run);
+    let _registered = announce_read_loop(ctx.source(), ctx.read.options, &ctx.read.run);
     let mut arrangement_reported = false;
     // Every span ahead of `from` is done with: a place found moves only those
     // past it.
@@ -180,10 +179,10 @@ async fn read_listed(
                 return Ok(run);
             };
             let archive = index.archive.as_deref().expect("a block in an entry is an archive's");
-            entry = Some(entry_source(ctx.read.source, ctx.read.holdings, archive, name, start)?);
+            entry = Some(entry_source(ctx.read.source, archive, name, start)?);
             at = block;
         }
-        let own = entry.as_ref().map_or_else(|| Arc::clone(ctx.read.source), EntryRead::source);
+        let own = entry.as_ref().map_or_else(|| ctx.read.source.clone(), EntryRead::source);
         let DumpIndex { spans, metadata, .. } = &mut *index;
         let Span { database, body, .. } = &mut spans[at];
         let (metadata, database) = (metadata.as_ref(), database.as_deref());
@@ -255,7 +254,7 @@ async fn read_listed(
 /// [`pgdt_core::Error::CachedBlockChanged`], naming `cache_path`.
 async fn read_block(
     ctx: &ReadContext<'_>,
-    own: &Arc<dyn ByteRangeSource>,
+    own: &OwnedSource,
     cache_path: Option<&Path>,
     (metadata, database): (Option<&Arc<DumpMetadata>>, Option<&str>),
     block: &UnreadBlock,

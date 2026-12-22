@@ -8,7 +8,7 @@ use pgdt_core::Result;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheWriter, SourceWatch};
 use pgdt_dump::internal::{announce_read_loop, block_source};
-use pgdt_io::{ByteRangeSource, Extent, Holdings, Ledger, ReadingRun, RegisteredRun};
+use pgdt_io::{Extent, Ledger, OwnedSource, ReadingRun, RegisteredRun};
 use pgdt_model::{Archive, BlockStart, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
@@ -30,19 +30,18 @@ use crate::statistics::request::StatisticsRequest;
 #[derive(Clone, Copy)]
 pub struct ReadContext<'a> {
     /// The source every reader reads: the file's, or under a block's re-read
-    /// the block's own (`Self::over`).
-    pub source: &'a Arc<dyn ByteRangeSource>,
-    /// What the dump's readers hold, which a block's own source is built
-    /// over ([`block_source`]) and every reader registers and parks with.
-    pub holdings: &'a Holdings,
+    /// the block's own (`Self::over`), paired with what the dump's readers
+    /// hold, which a block's own source is built over ([`block_source`]) and
+    /// every reader registers and parks with.
+    pub source: &'a OwnedSource,
     /// What the map says of the archive that source is of, `None` where it is
     /// none and until a map is read over (`PassContext::within`): where each entry holding a block lies
     /// ([`block_source`]).
     pub archive: Option<&'a Archive>,
     /// The chunk every read loop reads with.
     pub options: ReadOptions,
-    /// The pass, which every read loop registers with [`Self::holdings`] and
-    /// the source it reads, and the concurrency the leader may use.
+    /// The pass, which every read loop registers with the source it reads and
+    /// its owner, and the concurrency the leader may use.
     pub run: ReadingRun,
     /// The run's ledger.
     pub ledger: &'a Ledger,
@@ -66,8 +65,8 @@ impl<'a> ReadContext<'a> {
 
     /// What the block starting at `start` is read through: its own source
     /// ([`block_source`]), which [`Self::over`] reads it under.
-    pub(crate) fn block_source(&self, start: &BlockStart) -> Result<Arc<dyn ByteRangeSource>> {
-        block_source(self.source, self.holdings, self.archive, start)
+    pub(crate) fn block_source(&self, start: &BlockStart) -> Result<OwnedSource> {
+        block_source(self.source, self.archive, start)
     }
 
     /// **This context reading a block through `own`, the block's source**
@@ -78,15 +77,15 @@ impl<'a> ReadContext<'a> {
     /// the pass registered with it until the second answer is dropped.
     pub(crate) async fn over<'b>(
         &self,
-        own: &'b Arc<dyn ByteRangeSource>,
+        own: &'b OwnedSource,
     ) -> Result<(ReadContext<'b>, Option<RegisteredRun<'b>>)>
     where
         'a: 'b,
     {
-        if Arc::ptr_eq(own, self.source) {
+        if Arc::ptr_eq(own.source(), self.source.source()) {
             return Ok((*self, None));
         }
-        let registered = announce_read_loop(own.as_ref(), self.holdings, self.options, &self.run);
+        let registered = announce_read_loop(own, self.options, &self.run);
         own.hint_floor(self.ledger.run_floor());
         own.hint_cancellation(self.cancel.clone());
         let extent = own.extent().await?;
@@ -110,8 +109,8 @@ pub struct PassContext<'a> {
 
 impl<'a> PassContext<'a> {
     /// The source the pass reads.
-    pub(crate) fn source(&self) -> &'a dyn ByteRangeSource {
-        self.read.source.as_ref()
+    pub(crate) fn source(&self) -> &'a OwnedSource {
+        self.read.source
     }
 
     /// The caller's ask that the pass stop.
@@ -134,13 +133,13 @@ impl<'a> PassContext<'a> {
     /// Persist `index` through the pass's writer, checking the source first
     /// where one is written ([`CacheWriter::save`]).
     pub(crate) async fn save(&self, index: &DumpIndex) -> Result<()> {
-        self.cache.save(self.watch, self.source(), index).await
+        self.cache.save(self.watch, self.source().as_ref(), index).await
     }
 
     /// [`PassContext::save`], the run's last: a finished parse's map goes inside
     /// the cache's file ([`CacheWriter::finish`]).
     pub(crate) async fn finish(&self, index: &DumpIndex) -> Result<()> {
-        self.cache.finish(self.watch, self.source(), index).await
+        self.cache.finish(self.watch, self.source().as_ref(), index).await
     }
 }
 

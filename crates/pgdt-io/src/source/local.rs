@@ -163,6 +163,14 @@ impl BlockingRead for PlainRead {
     }
 }
 
+impl super::BuiltOver for LocalFileSource {
+    fn owner(&self) -> &Holdings {
+        &self.holdings
+    }
+}
+
+impl super::Sealed for LocalFileSource {}
+
 impl ByteRangeSource for LocalFileSource {
     fn read_range(
         &self,

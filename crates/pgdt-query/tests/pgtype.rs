@@ -6,7 +6,6 @@
 //! path end to end, the same evidence `tests/preamble.rs` pins the DDL
 //! grammar against.
 
-use pgdt_io::ByteRangeSource;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -17,6 +16,7 @@ use pgdt_codec::{ColumnResolution, SchemaMode, resolve_columns};
 use pgdt_dump::ScanOptions;
 use pgdt_fixtures::build_index;
 use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_model::{DumpMetadata, TableName};
 use pgdt_query::QueryOptions;
 
@@ -495,11 +495,9 @@ async fn a_bit_string_s_length_is_read_off_the_spelling_pg_dump_writes() {
             }
             flag_sets += 1;
             let label = format!("pg_dump {version} {}", path.display());
-            let local_file = LocalFileSource::open(&path).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
             let run = map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 strict,
@@ -554,11 +552,9 @@ async fn a_bit_string_s_length_is_read_off_the_spelling_pg_dump_writes() {
             let path = tmp.path().join(format!("{version}-{column}-{field}.sql"));
             std::fs::write(&path, text.replace(row, &mutated)).unwrap();
             let label = format!("pg_dump {version}: {column} `{field}`");
-            let local_file = LocalFileSource::open(&path).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
             match map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 strict,
@@ -754,7 +750,7 @@ async fn every_resolution_outcome_is_produced_by_a_real_fixture_column() {
     let mut witnesses: BTreeMap<&'static str, String> = BTreeMap::new();
     for path in all_fixtures() {
         let source = Arc::new(LocalFileSource::open(&path).unwrap());
-        let dump = mapped(source, &sweep_request(&path)).await;
+        let dump = mapped(pgdt_io::OwnedSource::built(source), &sweep_request(&path)).await;
         let index = dump.index();
         for (database, block) in index.blocks_with_database() {
             if block.header.columns.is_empty() {

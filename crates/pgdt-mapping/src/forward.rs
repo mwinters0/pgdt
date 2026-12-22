@@ -274,7 +274,7 @@ pub(crate) async fn forward(
     // **This loop grants no wait** (`docs/design/decisions.md`, "D5"):
     // [`scan_region`] and [`scan_run`] grant it around a region's or a run's
     // workers and restore this policy on the way out.
-    let _registered = announce_read_loop(source, ctx.read.holdings, options, &ctx.read.run);
+    let _registered = announce_read_loop(source, options, &ctx.read.run);
     // Lexing under the setting the map recorded at its frontier (D176), and
     // numbering lines from its line there (D180).
     let resumed =
@@ -290,7 +290,7 @@ pub(crate) async fn forward(
         holder: ctx.read.ledger.holder(),
     });
     // This loop's thread, asked for its source's read as it starts.
-    let thread = ReaderThread::new(source, ctx.read.holdings, "the serial loop's reader");
+    let thread = ReaderThread::new(source, "the serial loop's reader");
     // Where the file ends, wherever the source has said so: one whose end is
     // not known yet is asked again after each chunk, a read being where it
     // can meet the end — so a map saved after it carries the tail the saved
@@ -603,7 +603,7 @@ pub(crate) async fn forward(
     // text and nothing that would ever attach it — a resumed run past
     // `scanned_through` re-reads nothing. The text the spans kept have by then
     // is attached again by the run that resumes them.
-    if let Err(e) = attach_text(source, &mut index.spans).await {
+    if let Err(e) = attach_text(source.as_ref(), &mut index.spans).await {
         index.spans.truncate(closed);
         splice(&mut index.spans, [], index.scanned_through, file_end);
         return match cancelled_read(&e, ctx.cancel()) {
@@ -621,7 +621,7 @@ pub(crate) async fn forward(
     // complete, so a later run never trusts bytes that fail their own check
     // ([`SourceWatch::finish`]) — the file's last pallet, which the scan's last
     // read stopped inside, above all.
-    ctx.watch.finish(source).await?;
+    ctx.watch.finish(source.as_ref()).await?;
     // A parse has the whole file's finishing still to do and saves again; a
     // query's cold pass ends here.
     match mapping {

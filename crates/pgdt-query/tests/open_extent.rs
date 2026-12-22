@@ -15,7 +15,6 @@
 //! still open.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use pgdt_codec::SchemaMode;
 use pgdt_core::{Error, Result};
@@ -25,7 +24,8 @@ use pgdt_fixtures::{
     EntryMethod, OpenUntilEnd, archive_fixture, arranged, recompressed_archive, remove_cache,
     tar_fixture, unplaced_archive,
 };
-use pgdt_io::{ByteRangeSource, Extent, LocalFileSource, Origin};
+use pgdt_io::OwnedSource;
+use pgdt_io::{Extent, LocalFileSource, Origin};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{DiagnosticKind, DumpIndex, EntryData, PostgresInvalidValues, SpanBody};
@@ -36,25 +36,20 @@ mod common;
 
 /// `source` mapped whole at the data level under `jobs` and `read`, its cache
 /// beside `dump`.
-async fn mapped(
-    dump: &Path,
-    source: Arc<dyn ByteRangeSource>,
-    jobs: usize,
-    read: ReadOptions,
-) -> DumpIndex {
+async fn mapped(dump: &Path, source: OwnedSource, jobs: usize, read: ReadOptions) -> DumpIndex {
     parsed(dump, source, jobs, read).await.unwrap()
 }
 
 /// [`mapped`], or its refusal.
 async fn parsed(
     dump: &Path,
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     jobs: usize,
     read: ReadOptions,
 ) -> Result<DumpIndex> {
     let mode = CacheMode::enabled(cache::colocated_path(dump));
     let run = map_file(
-        mode.open_source(source, &pgdt_io::Holdings::new()).await?,
+        mode.open_source(source).await?,
         read,
         &arranged(jobs),
         PostgresInvalidValues::Default,
@@ -85,7 +80,7 @@ async fn a_pass_over_an_open_extent_maps_what_the_plain_file_maps() {
         let fixture = common::fixture(16, schema, flag_set);
         let (_dir, dump) = common::sandboxed(&fixture, "dump.sql");
         let len = std::fs::metadata(&dump).unwrap().len();
-        let plain: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let plain = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
         let expected = mapped(&dump, plain, 1, ReadOptions::default()).await;
 
         let odd = ReadOptions::default().with_chunk_size(977);
@@ -110,7 +105,7 @@ async fn a_pass_over_an_open_extent_maps_what_the_plain_file_maps() {
 async fn a_pass_stopped_short_saves_an_open_extent_and_resumes() {
     let fixture = common::fixture(16, "types", "default");
     let (_dir, dump) = common::sandboxed(&fixture, "dump.sql");
-    let plain: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let plain = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let expected = mapped(&dump, plain, 1, ReadOptions::default()).await;
     std::fs::remove_file(cache::colocated_path(&dump)).unwrap();
 
@@ -119,7 +114,7 @@ async fn a_pass_stopped_short_saves_an_open_extent_and_resumes() {
     let small = ReadOptions::default().with_chunk_size(512);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     preamble_only(
-        mode.open_source(OpenUntilEnd::over(&dump), &pgdt_io::Holdings::new()).await.unwrap(),
+        mode.open_source(OpenUntilEnd::over(&dump)).await.unwrap(),
         &ScanOptions { read: small, ..ScanOptions::default() },
     )
     .await
@@ -144,10 +139,8 @@ async fn a_pass_stopped_short_saves_an_open_extent_and_resumes() {
         partial.index.diagnostics
     );
 
-    let Err(refused) = Dump::opened(
-        mode.open_source(OpenUntilEnd::over(&dump), &pgdt_io::Holdings::new()).await.unwrap(),
-    )
-    .await
+    let Err(refused) =
+        Dump::opened(mode.open_source(OpenUntilEnd::over(&dump)).await.unwrap()).await
     else {
         panic!("a map short of the end is refused");
     };
@@ -252,14 +245,11 @@ async fn an_archive_over_an_open_extent_parses_as_the_plain_file_does() {
     let (mut refused, mut open) = (0, 0);
     for dump in archives(dir.path()).await {
         let len = std::fs::metadata(&dump).unwrap().len();
-        let opened = CacheMode::DISABLED
-            .open_source(OpenUntilEnd::over(&dump), &pgdt_io::Holdings::new())
-            .await
-            .unwrap();
+        let opened = CacheMode::DISABLED.open_source(OpenUntilEnd::over(&dump)).await.unwrap();
         let open_end = opened.contents.unwrap().index.scanned_through;
         assert_eq!(open_end < len, len > 1 << 19, "{}: {open_end} of {len}", dump.display());
         open += usize::from(open_end < len);
-        let plain: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let plain = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
         let expected = parsed(&dump, plain, 1, ReadOptions::default()).await;
         let expected_cache = loaded(&dump).await;
         refused += usize::from(expected.is_err());
@@ -295,7 +285,7 @@ async fn a_cold_query_over_an_open_extent_keeps_a_whole_map() {
     for dump in long_archives(dir.path()).await {
         let label = dump.display().to_string();
         assert!(std::fs::metadata(&dump).unwrap().len() > 1 << 19, "{label}");
-        let plain: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let plain = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
         let whole = common::mapped(plain, &StatisticsRequest::default()).await;
         let expected = whole.table(&common::selector(table)).unwrap().unwrap();
         let expected = common::read(&expected, SchemaMode::Typed, Inheritance::default()).await;
@@ -313,9 +303,7 @@ async fn a_cold_query_over_an_open_extent_keeps_a_whole_map() {
         let broken =
             |d: &pgdt_model::Diagnostic| matches!(d.kind(), DiagnosticKind::TilingBroken { .. });
         assert!(!saved.index.diagnostics.iter().any(broken), "{label}");
-        let opened = Dump::opened(
-            mode.open_source(OpenUntilEnd::over(&dump), &pgdt_io::Holdings::new()).await.unwrap(),
-        );
+        let opened = Dump::opened(mode.open_source(OpenUntilEnd::over(&dump)).await.unwrap());
         assert_eq!(opened.await.unwrap().tables(), whole.tables(), "{label}");
     }
 }

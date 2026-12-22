@@ -11,7 +11,6 @@
 //! table's census is the union of its blocks'.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use futures::StreamExt;
 
@@ -22,7 +21,8 @@ use pgdt_dump::cache::CacheStatus;
 use pgdt_dump::cache::{self, CacheMode};
 use pgdt_dump::internal::load;
 use pgdt_fixtures::build_index;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::ArrayShape;
@@ -135,7 +135,7 @@ async fn a_composite_column_contributes_no_dimensionality() {
 #[tokio::test]
 async fn every_mapping_pass_censuses_whatever_its_extent() {
     let path = types_fixture(16, "default");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
 
     for extent in [ScanExtent::UntilTargetSettled, ScanExtent::Full] {
         // A fresh cache per pass: the index a query leaves is only readable
@@ -144,7 +144,7 @@ async fn every_mapping_pass_censuses_whatever_its_extent() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("dump.pgdt");
         let cold = Cold { cache: CacheMode::enabled(&path), extent, ..Cold::default() };
-        let stream = cold.stream(Arc::clone(&source), "public.t_array", QueryOptions::default());
+        let stream = cold.stream(source.clone(), "public.t_array", QueryOptions::default());
         let mut stream = stream.await.unwrap().unwrap();
         while let Some(batch) = stream.next().await {
             batch.unwrap();
@@ -181,13 +181,13 @@ async fn every_mapping_pass_censuses_whatever_its_extent() {
 #[tokio::test]
 async fn a_cold_query_retypes_from_the_census_it_just_recorded() {
     let path = types_fixture(16, "default");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
 
     for extent in [ScanExtent::UntilTargetSettled, ScanExtent::Full] {
         let dir = tempfile::tempdir().unwrap();
         let cache = CacheMode::enabled(dir.path().join("dump.pgdt"));
         let cold = Cold { cache, extent, ..Cold::default() };
-        let stream = cold.stream(Arc::clone(&source), "public.t_array_shape", Default::default());
+        let stream = cold.stream(source.clone(), "public.t_array_shape", Default::default());
         let mut stream = stream.await.unwrap().unwrap();
         while let Some(batch) = stream.next().await {
             batch.unwrap_or_else(|e| panic!("{extent:?}: {e}"));
@@ -211,8 +211,8 @@ async fn a_cold_query_retypes_from_the_census_it_just_recorded() {
 #[tokio::test]
 async fn a_partitioned_table_unions_the_censuses_of_all_its_blocks() {
     let path = common::partitions_fixture(16, "default");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-    let index = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+    let index = build_index(&source, &ScanOptions::default()).await.unwrap();
 
     let blocks: Vec<_> = index.blocks().filter(|b| b.header.matches("public.spread")).collect();
     assert!(blocks.len() > 1, "`spread` is written as two blocks under one name (I2)");
@@ -237,14 +237,12 @@ async fn a_metadata_level_table_is_censused_by_its_query_and_refused_by_a_held_p
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::copy(types_fixture(16, "default"), &dump).unwrap();
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let path = cache::colocated_path(&dump);
     let mode = CacheMode::enabled(path.clone());
     let metadata = StatisticsRequest::METADATA;
     let run = map_file(
-        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        mode.open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -257,7 +255,7 @@ async fn a_metadata_level_table_is_censused_by_its_query_and_refused_by_a_held_p
     let written = std::fs::read(&path).unwrap();
 
     let cold = Cold { cache: mode.clone(), ..Cold::default() };
-    let stream = cold.stream(Arc::clone(&source), "public.t_array_shape", Default::default());
+    let stream = cold.stream(source.clone(), "public.t_array_shape", Default::default());
     let mut stream = stream.await.unwrap().unwrap();
     while let Some(batch) = stream.next().await {
         batch.unwrap();

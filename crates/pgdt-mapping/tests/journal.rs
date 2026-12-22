@@ -15,6 +15,7 @@ use pgdt_fixtures::{
     all_archives, all_fixtures, all_tars, arranged, fixtures_root, per_fixture, remove_cache,
     sweep_request,
 };
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
@@ -26,7 +27,7 @@ type Reading<'a, T> =
 
 /// A file firing a token at the read past the `left` first.
 struct StopsAfter {
-    file: LocalFileSource,
+    file: Arc<dyn ByteRangeSource>,
     left: AtomicUsize,
     cancel: CancellationToken,
 }
@@ -68,11 +69,12 @@ async fn parsed(
     reads: usize,
 ) -> MapRun {
     let cancel = CancellationToken::new();
-    let file = LocalFileSource::open(dump).unwrap();
-    let holdings = file.holdings().clone();
-    let source = StopsAfter { file, left: AtomicUsize::new(reads), cancel: cancel.clone() };
+    let file = OwnedSource::from(LocalFileSource::open(dump).unwrap());
+    let stop = cancel.clone();
+    let left = AtomicUsize::new(reads);
+    let source = file.wrap(|file| Arc::new(StopsAfter { file, left, cancel: stop }));
     let mode = CacheMode::enabled(colocated_path(dump));
-    let opened = mode.open_source(Arc::new(source), &holdings).await.unwrap();
+    let opened = mode.open_source(source).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(512);
     let run = map_file(opened, read, &arranged(1), invalid, request, &cancel).await;
     run.unwrap_or_else(|e| panic!("{}: {e}", dump.display()))

@@ -8,6 +8,7 @@ use std::future::Future;
 use std::io::Write;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use bytes::Bytes;
@@ -29,10 +30,23 @@ pub(crate) fn source_of(bytes: &[u8]) -> (tempfile::NamedTempFile, LocalFileSour
     (file, source)
 }
 
+/// A file of `bytes` and its source, which a test reads the internals of,
+/// paired with the owner it was built over.
+pub(crate) fn owned_of(
+    bytes: &[u8],
+) -> (tempfile::NamedTempFile, Arc<LocalFileSource>, crate::OwnedSource) {
+    let (file, source) = source_of(bytes);
+    let source = Arc::new(source);
+    let owned = crate::OwnedSource::built(Arc::clone(&source));
+    (file, source, owned)
+}
+
 /// A source implementing nothing but the three required methods, to pin
 /// what the *defaults* answer apart from any shipped source,
 /// `CompressedFileSource` overriding them and `LocalFileSource` free to.
 pub(crate) struct BareSource;
+
+impl crate::Ownerless for BareSource {}
 
 impl ByteRangeSource for BareSource {
     fn read_range(
@@ -70,6 +84,8 @@ impl ParkCounting {
     }
 }
 
+impl crate::Ownerless for ParkCounting {}
+
 impl ByteRangeSource for ParkCounting {
     fn read_range(
         &self,
@@ -98,6 +114,28 @@ impl ByteRangeSource for ParkCounting {
 /// test reading it outside any run's read loop reads it under.
 pub(crate) fn read_under(source: &dyn ByteRangeSource, parallelism: Parallelism) {
     source.hint_run(ReadingRun::new(parallelism), true);
+}
+
+/// **`source` read by one reader of `run` until what this answers is
+/// dropped**, told it as the guard registering a run tells a source
+/// ([`ReadingRun::register`]): a compressed source's own pools, which no
+/// owner holds yet, hearing a run a test states.
+pub(crate) fn heard(run: ReadingRun, source: &dyn ByteRangeSource) -> Heard<'_> {
+    source.hint_run(run, true);
+    Heard { source, run }
+}
+
+/// A run [`heard`] by a source, until this is dropped.
+#[must_use = "a run is heard only while this lives"]
+pub(crate) struct Heard<'a> {
+    source: &'a dyn ByteRangeSource,
+    run: ReadingRun,
+}
+
+impl Drop for Heard<'_> {
+    fn drop(&mut self) {
+        self.source.hint_run(self.run, false);
+    }
 }
 
 /// The `.xz` seek table a compressed source answers, for a test reading what

@@ -7,14 +7,14 @@
 //! recorded; and a run no longer reading as its record says is refused.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use pgdt_core::Error;
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::internal::with_checkpoint_spacing;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{INSERT_FLAG_SETS, VERSIONS, arranged, backfill_block, build_index, fixture};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -32,11 +32,9 @@ async fn mapped(
     request: &StatisticsRequest,
     invalid: PostgresInvalidValues,
 ) -> pgdt_core::Result<DumpIndex> {
-    let local_file = LocalFileSource::open(path).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let mode = cache.map_or(CacheMode::DISABLED, |cache| CacheMode::enabled(cache.to_path_buf()));
-    let opened = mode.open_source(source, &holdings).await?;
+    let opened = mode.open_source(source).await?;
     let (arrangement, token) = (arranged(1), CancellationToken::new());
     let run = map_file(opened, read, &arrangement, invalid, request, &token).await?;
     Ok(run.index)
@@ -172,8 +170,8 @@ async fn a_back_filled_run_keeping_nothing_records_the_fields_it_went_past() {
 async fn a_run_that_moved_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = written(dir.path(), "run.sql", &refusing("2"));
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-    let index = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+    let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     let run = runs(&index)[0].clone();
     let metadata = index.metadata.as_ref();
     let (read, data) = (ReadOptions::default(), &StatisticsRequest::DATA);
@@ -187,7 +185,7 @@ async fn a_run_that_moved_is_refused() {
     let moved = [refusing("2), (3"), format!("\n{}", refusing("2"))];
     for (n, text) in moved.iter().enumerate() {
         let path = written(dir.path(), &format!("moved-{n}.sql"), text);
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+        let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
         let mut block = run.clone();
         let read_back =
             backfill_block(&source, read, &arrangement, default, data, metadata, None, &mut block);

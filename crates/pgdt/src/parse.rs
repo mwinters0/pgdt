@@ -226,7 +226,7 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     let stated = parallel.discover();
     stated.announce();
     let opened = mode.open(&origin).await.map_err(|e| refusal(e, &origin))?;
-    let source = Arc::clone(&opened.source);
+    let source = Arc::clone(opened.source.source());
     let cached_statistics = match &opened.cache {
         Held::Loaded(loaded) => loaded.index.statistics_heap_bytes(),
         Held::Missing | Held::Disabled | Held::Replacing(_) => 0,

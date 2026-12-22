@@ -24,6 +24,7 @@ use pgdt_dump::cache::{
     CacheMode, CacheStatus, LoadedCache, OriginMatch, SourceWatch, StrictIdentity, WeakIdentity,
 };
 use pgdt_dump::{ReadOptions, ScanOptions, cache, preamble_only};
+use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource, Partitioning, ReadingRun};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -42,8 +43,15 @@ use tokio_util::sync::CancellationToken;
 /// file's unless [`Shifting::dropping`] asked otherwise, which is the point —
 /// the bytes a run has already returned are exactly what a changed identity
 /// condemns.
+impl Shifting {
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+    }
+}
+
 struct Shifting {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     observations: usize,
     seen: AtomicUsize,
     /// Answer `None` for the modification time rather than a moving one — the
@@ -66,7 +74,7 @@ struct Shifting {
 impl Shifting {
     fn new(path: PathBuf, observations: usize) -> Self {
         Self {
-            inner: LocalFileSource::open(path).unwrap(),
+            inner: Arc::new(LocalFileSource::open(path).unwrap()),
             observations,
             seen: AtomicUsize::new(0),
             silent: false,
@@ -213,11 +221,9 @@ async fn an_aborted_run_leaves_the_cache_on_disk_exactly_as_it_was() {
     let path = cache::colocated_path(&dump);
 
     // A real, complete cache to be preserved, written from an unmoving source.
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -233,7 +239,7 @@ async fn an_aborted_run_leaves_the_cache_on_disk_exactly_as_it_was() {
     // identity moves after the baseline aborts at the check ahead of its save.
     let shifting = Shifting::new(dump.clone(), 1);
     let err = map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(shifting), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.wrap(|_| Arc::new(shifting))).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -263,10 +269,7 @@ async fn an_aborted_run_leaves_its_own_earlier_save() {
     // The baseline and the first save's check see the file unmoved.
     let shifting = Shifting::new(dump.clone(), 2);
     let err = map_file(
-        CacheMode::enabled(&path)
-            .open_source(Arc::new(shifting), &pgdt_io::Holdings::new())
-            .await
-            .unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::new(shifting).owned()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -292,10 +295,7 @@ async fn a_complete_map_is_saved_only_once_its_reads_are_completed() {
     let path = cache::colocated_path(&dump);
     let refusing = Shifting::refusing(dump.clone());
     let err = map_file(
-        CacheMode::enabled(&path)
-            .open_source(Arc::new(refusing), &pgdt_io::Holdings::new())
-            .await
-            .unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::new(refusing).owned()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -323,10 +323,7 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
     // the baseline is the only one before the end-of-run check.
     let shifting = Shifting::new(dump.clone(), 1);
     let err = map_file(
-        CacheMode::DISABLED
-            .open_source(Arc::new(shifting), &pgdt_io::Holdings::new())
-            .await
-            .unwrap(),
+        CacheMode::DISABLED.open_source(Arc::new(shifting).owned()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -341,11 +338,9 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
     // replays out of the cache. The rows come out and the failure lands after
     // them, which is the most that is recoverable by then.
     let path = cache::colocated_path(&dump);
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -357,7 +352,7 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
 
     let shifting = Arc::new(Shifting::new(dump.clone(), 1));
     let cold = Cold { cache: CacheMode::enabled(&path), ..Cold::default() };
-    let stream = cold.stream(shifting, "public.widgets", QueryOptions::default()).await;
+    let stream = cold.stream(shifting.owned(), "public.widgets", QueryOptions::default()).await;
     let mut stream = stream.unwrap().expect("the dump holds the table");
     let mut rows = 0;
     let mut failure = None;
@@ -376,7 +371,7 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
     // `preamble_only` over that same complete cache saves nothing either.
     let shifting = Shifting::new(dump.clone(), 1);
     let opened =
-        CacheMode::enabled(&path).open_source(Arc::new(shifting), &holdings).await.unwrap();
+        CacheMode::enabled(&path).open_source(source.wrap(|_| Arc::new(shifting))).await.unwrap();
     let err = preamble_only(opened, &ScanOptions::default())
         .await
         .expect_err("a preamble-only run over a complete cache is checked too");
@@ -406,10 +401,10 @@ async fn a_run_ended_by_a_dropped_read_is_checked_too() {
     // read drops for nothing. The identity moves from the run's first look.
     let cancel = CancellationToken::new();
     let mut opened = CacheMode::DISABLED
-        .open_source(Arc::new(LocalFileSource::open(&dump).unwrap()), &pgdt_io::Holdings::new())
+        .open_source(LocalFileSource::open(&dump).unwrap().into())
         .await
         .unwrap();
-    opened.source = Arc::new(Shifting::dropping(dump, 0, 0, cancel.clone()));
+    opened.source = Arc::new(Shifting::dropping(dump, 0, 0, cancel.clone())).owned();
 
     let err = map_file(
         opened,
@@ -439,10 +434,7 @@ async fn a_run_ended_by_a_dropped_read_is_checked_too() {
     let shifting = Shifting::dropping(dump, 1, data_offset, cancel.clone());
     let options = ReadOptions::default().with_chunk_size(64);
     let err = map_file(
-        CacheMode::DISABLED
-            .open_source(Arc::new(shifting), &pgdt_io::Holdings::new())
-            .await
-            .unwrap(),
+        CacheMode::DISABLED.open_source(Arc::new(shifting).owned()).await.unwrap(),
         options,
         &arranged(4),
         PostgresInvalidValues::Default,
@@ -487,7 +479,7 @@ async fn a_failing_read_is_checked_before_it_is_reported() {
     // fails, so the re-check is the first to see the move.
     let map = |source: Shifting, cache: CacheMode| async move {
         map_file(
-            cache.open_source(Arc::new(source), &pgdt_io::Holdings::new()).await.unwrap(),
+            cache.open_source(Arc::new(source).owned()).await.unwrap(),
             options.read,
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -506,19 +498,16 @@ async fn a_failing_read_is_checked_before_it_is_reported() {
     assert!(short(&err), "`none` reports the failure, the move a warning: {err:?}");
 
     let cut_short = Arc::new(Shifting::cut(dump.clone(), 1, preamble - 10));
-    let opened =
-        CacheMode::DISABLED.open_source(cut_short, &pgdt_io::Holdings::new()).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(cut_short.owned()).await.unwrap();
     let err = preamble_only(opened, &options).await.unwrap_err();
     assert!(changed(&err), "the preamble names the change: {err:?}");
 
     // A warm query: the map is complete, so every read is the replay's. The
     // baseline and the load are the two observations before it fails.
     let path = cache::colocated_path(&dump);
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.clone()).await.unwrap(),
         options.read,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -538,12 +527,13 @@ async fn a_failing_read_is_checked_before_it_is_reported() {
     };
     let cold = Cold { scan: options, cache: CacheMode::enabled(&path), ..Cold::default() };
     let shifting = Arc::new(Shifting::cut(dump.clone(), 2, cut));
-    let stream = cold.stream(shifting, "public.t", QueryOptions::default()).await.unwrap();
+    let stream = cold.stream(shifting.owned(), "public.t", QueryOptions::default()).await.unwrap();
     let failure = last(stream.expect("the dump holds the table")).await.expect("the replay fails");
     assert!(changed(&failure), "the replay names the change: {failure:?}");
 
     let shifting = Arc::new(Shifting::cut(dump.clone(), 2, cut));
-    let plan = cold.plan(shifting, "public.t", QueryOptions::default()).await.unwrap().unwrap();
+    let plan =
+        cold.plan(shifting.owned(), "public.t", QueryOptions::default()).await.unwrap().unwrap();
     let mut failures = Vec::new();
     for partition in 0..plan.len() {
         failures.extend(last(plan.stream(partition, cold.max_rows)).await);
@@ -561,9 +551,7 @@ async fn a_failing_read_is_checked_before_it_is_reported() {
 #[tokio::test]
 async fn a_dump_replaced_by_rename_under_an_open_source_is_not_a_change() {
     let (dir, dump) = sandboxed();
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
 
     // A different file of a different length, renamed over the dump's name
     // while the source above holds the original open.
@@ -572,10 +560,7 @@ async fn a_dump_replaced_by_rename_under_an_open_source_is_not_a_change() {
     std::fs::rename(&replacement, &dump).unwrap();
 
     let run = map_file(
-        CacheMode::enabled(cache::colocated_path(&dump))
-            .open_source(Arc::clone(&source), &holdings)
-            .await
-            .unwrap(),
+        CacheMode::enabled(cache::colocated_path(&dump)).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -605,12 +590,10 @@ fn epoch_stamp(t: SystemTime) -> String {
 async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let recorded = std::fs::metadata(&dump).unwrap().modified().unwrap();
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -629,13 +612,9 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     // difference the strict one is about.
     let strict =
         CacheMode::enabled(&path).with_strict_identity(StrictIdentity::binding(true, false));
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-    let err = strict
-        .open_source(Arc::clone(&source), &holdings)
-        .await
-        .expect_err("`time` binds the modification time");
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+    let err =
+        strict.open_source(source.clone()).await.expect_err("`time` binds the modification time");
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
         panic!("the strict refusal, got {err:?}")
     };
@@ -646,11 +625,9 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     );
 
     // The default reads it: the mtime is advisory and the map is reused.
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -666,7 +643,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let path = cache::colocated_path(&dump);
     let silent = Shifting::silent(dump.clone());
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(silent), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.wrap(|_| Arc::new(silent))).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -678,7 +655,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let silent = Shifting::silent(dump);
     let err = CacheMode::enabled(&path)
         .with_strict_identity(StrictIdentity::binding(true, false))
-        .open_source(Arc::new(silent), &holdings)
+        .open_source(source.wrap(|_| Arc::new(silent)))
         .await
         .expect_err("absence is a failure under a selected term");
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
@@ -695,12 +672,10 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     // quiet and names the time the other one has.
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let recorded = std::fs::metadata(&dump).unwrap().modified().unwrap();
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -712,7 +687,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let silent = Shifting::silent(dump);
     let err = CacheMode::enabled(&path)
         .with_strict_identity(StrictIdentity::binding(true, false))
-        .open_source(Arc::new(silent), &holdings)
+        .open_source(source.wrap(|_| Arc::new(silent)))
         .await
         .expect_err("a source that has gone silent cannot give the guarantee either");
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
@@ -732,11 +707,9 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
 async fn location_binds_nothing_on_a_local_source() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        CacheMode::enabled(&path).open_source(source.clone()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -748,13 +721,11 @@ async fn location_binds_nothing_on_a_local_source() {
 
     let future = SystemTime::now() + Duration::from_secs(3600);
     std::fs::File::options().write(true).open(&dump).unwrap().set_modified(future).unwrap();
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     map_file(
         CacheMode::enabled(&path)
             .with_strict_identity(StrictIdentity::binding(false, true))
-            .open_source(Arc::clone(&source), &holdings)
+            .open_source(source.clone())
             .await
             .unwrap(),
         ReadOptions::default(),
@@ -777,8 +748,15 @@ async fn location_binds_nothing_on_a_local_source() {
 /// pinned here with no server in the way. The bytes and the stored size are a
 /// real local file's throughout, which is what keeps the *refusing* half of
 /// identity out of these tests.
+impl Fetched {
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+    }
+}
+
 struct Fetched {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     origin: String,
     etag: Option<String>,
     /// What `modified` answers, so a test can make the modification time
@@ -789,7 +767,7 @@ struct Fetched {
 impl Fetched {
     fn new(path: &std::path::Path, origin: &str, etag: Option<&str>) -> Self {
         Self {
-            inner: LocalFileSource::open(path).unwrap(),
+            inner: Arc::new(LocalFileSource::open(path).unwrap()),
             origin: origin.to_string(),
             etag: etag.map(ToOwned::to_owned),
             modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_784_764_800)),
@@ -821,15 +799,8 @@ impl ByteRangeSource for Fetched {
 
 /// Map `dump` through `source`, saving to `path` under `strict`: the open and
 /// the pass, either refusing.
-async fn mapped(
-    source: Arc<dyn ByteRangeSource>,
-    path: &std::path::Path,
-    strict: StrictIdentity,
-) -> Result<()> {
-    let opened = CacheMode::enabled(path)
-        .with_strict_identity(strict)
-        .open_source(source, &pgdt_io::Holdings::new())
-        .await?;
+async fn mapped(source: OwnedSource, path: &std::path::Path, strict: StrictIdentity) -> Result<()> {
+    let opened = CacheMode::enabled(path).with_strict_identity(strict).open_source(source).await?;
     map_file(
         opened,
         ReadOptions::default(),
@@ -853,7 +824,7 @@ async fn a_cache_written_for_another_origin_loads_with_a_warning() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let here = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    mapped(Arc::new(here), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(Arc::new(here).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
 
     let elsewhere = Fetched::new(&dump, "https://two.example/koji.dump", Some("\"abc\""));
     let status = pgdt_dump::internal::load(&path, &elsewhere).await.unwrap();
@@ -878,10 +849,7 @@ async fn a_cache_written_for_another_origin_loads_with_a_warning() {
     // And the advisory answer reaches a scan as a diagnostic rather than
     // stopping it.
     let run = map_file(
-        CacheMode::enabled(&path)
-            .open_source(Arc::new(elsewhere), &pgdt_io::Holdings::new())
-            .await
-            .unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::new(elsewhere).owned()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -904,11 +872,12 @@ async fn location_refuses_a_cache_written_for_another_origin() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let here = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    mapped(Arc::new(here), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(Arc::new(here).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
 
     let elsewhere = Fetched::new(&dump, "https://two.example/koji.dump", Some("\"abc\""));
-    let err =
-        mapped(Arc::new(elsewhere), &path, StrictIdentity::binding(false, true)).await.unwrap_err();
+    let err = mapped(Arc::new(elsewhere).owned(), &path, StrictIdentity::binding(false, true))
+        .await
+        .unwrap_err();
     let Error::StrictIdentityUnmet { term, unmet, .. } = &err else {
         panic!("`location` refuses a differing origin, got {err:?}")
     };
@@ -925,7 +894,9 @@ async fn a_local_cache_read_over_a_fetched_source_differs_in_origin() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let local = LocalFileSource::open(&dump).unwrap();
-    mapped(Arc::new(local), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(pgdt_io::OwnedSource::built(Arc::new(local)), &path, StrictIdentity::ADVISORY)
+        .await
+        .unwrap();
 
     let fetched = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
     let status = pgdt_dump::internal::load(&path, &fetched).await.unwrap();
@@ -957,7 +928,7 @@ async fn an_entity_tag_outranks_a_modification_time_that_agrees_with_nothing() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let first = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    mapped(Arc::new(first), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(Arc::new(first).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
 
     // Same origin, same `Last-Modified`, a tag the server has changed.
     let second = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"def\""));
@@ -979,8 +950,9 @@ async fn an_entity_tag_outranks_a_modification_time_that_agrees_with_nothing() {
         WeakIdentity::TagDiffers { cached: "\"abc\"".to_string(), live: "\"def\"".to_string() }
     );
 
-    let err =
-        mapped(Arc::new(second), &path, StrictIdentity::binding(true, false)).await.unwrap_err();
+    let err = mapped(Arc::new(second).owned(), &path, StrictIdentity::binding(true, false))
+        .await
+        .unwrap_err();
     let Error::StrictIdentityUnmet { term, unmet, .. } = &err else {
         panic!("`time` binds the entity tag too, got {err:?}")
     };
@@ -996,7 +968,7 @@ async fn a_missing_entity_tag_falls_back_to_the_modification_time() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let tagged = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    mapped(Arc::new(tagged), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(Arc::new(tagged).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
 
     let mut untagged = Fetched::new(&dump, "https://one.example/koji.dump", None);
     let status = pgdt_dump::internal::load(&path, &untagged).await.unwrap();
@@ -1042,7 +1014,9 @@ async fn a_weak_entity_tag_decides_only_where_no_modification_time_is_stated() {
         }
     };
 
-    mapped(Arc::new(weak("W/\"abc\"", then)), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(Arc::new(weak("W/\"abc\"", then)).owned(), &path, StrictIdentity::ADVISORY)
+        .await
+        .unwrap();
     assert_eq!(
         weak_of(weak("W/\"def\"", then)).await,
         WeakIdentity::Agrees,
@@ -1060,7 +1034,9 @@ async fn a_weak_entity_tag_decides_only_where_no_modification_time_is_stated() {
         "one side stating a `Last-Modified` leaves the weak tag undeciding"
     );
 
-    mapped(Arc::new(weak("W/\"abc\"", None)), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(Arc::new(weak("W/\"abc\"", None)).owned(), &path, StrictIdentity::ADVISORY)
+        .await
+        .unwrap();
     assert_eq!(
         weak_of(weak("W/\"def\"", None)).await,
         WeakIdentity::TagDiffers { cached: "W/\"abc\"".to_string(), live: "W/\"def\"".to_string() },
@@ -1093,7 +1069,7 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
     };
     let time = StrictIdentity::binding(true, false);
 
-    mapped(Arc::new(tagged("W/\"abc\"")), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(Arc::new(tagged("W/\"abc\"")).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
     for live in ["W/\"abc\"", "\"abc\""] {
         let weak = weak_of(tagged(live)).await;
         assert_eq!(
@@ -1106,7 +1082,7 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
             0,
             "silent under the default: nothing shows a change"
         );
-        let err = mapped(Arc::new(tagged(live)), &path, time).await.unwrap_err();
+        let err = mapped(Arc::new(tagged(live)).owned(), &path, time).await.unwrap_err();
         let Error::StrictIdentityUnmet { term, unmet, .. } = &err else {
             panic!("`time` wants a guarantee a weak tag cannot give, got {err:?}")
         };
@@ -1118,8 +1094,8 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
     // source's, and the cache is not called silent.
     let strong = tempfile::tempdir().unwrap();
     let path = strong.path().join("strong.pgdt");
-    mapped(Arc::new(tagged("\"abc\"")), &path, StrictIdentity::ADVISORY).await.unwrap();
-    let err = mapped(Arc::new(tagged("W/\"abc\"")), &path, time).await.unwrap_err();
+    mapped(Arc::new(tagged("\"abc\"")).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
+    let err = mapped(Arc::new(tagged("W/\"abc\"")).owned(), &path, time).await.unwrap_err();
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
         panic!("`time` refuses a live weak tag too, got {err:?}")
     };
@@ -1130,8 +1106,15 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
 /// A source nothing can check while it is read — as a remote object is whose
 /// server states no usable validator: its bytes are a real file's, and it says
 /// why no change could be seen. `reads` counts what the run took of it.
+impl Unpinnable {
+    /// It, paired with its file's owner.
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+    }
+}
+
 struct Unpinnable {
-    inner: LocalFileSource,
+    inner: Arc<LocalFileSource>,
     reads: AtomicUsize,
 }
 
@@ -1167,8 +1150,10 @@ impl ByteRangeSource for Unpinnable {
 #[tokio::test]
 async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothing_binds() {
     let (_dir, dump) = sandboxed();
-    let source =
-        Arc::new(Unpinnable { inner: LocalFileSource::open(&dump).unwrap(), reads: 0.into() });
+    let source = Arc::new(Unpinnable {
+        inner: Arc::new(LocalFileSource::open(&dump).unwrap()),
+        reads: 0.into(),
+    });
     let uncheckable = |refused: &Error, strict: StrictIdentity| {
         let Error::SourceUncheckable { why } = refused else {
             panic!("{strict:?} binds the in-flight check, got {refused:?}")
@@ -1182,10 +1167,8 @@ async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothin
         StrictIdentity::binding(false, true),
     ] {
         let mode = CacheMode::DISABLED.with_strict_identity(strict);
-        let opened = mode
-            .open_source(source.clone(), &pgdt_io::Holdings::new())
-            .await
-            .expect("an open is not refused");
+        let opened =
+            mode.open_source(source.clone().owned()).await.expect("an open is not refused");
         let refused = map_file(
             opened,
             ReadOptions::default(),
@@ -1198,19 +1181,20 @@ async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothin
         .unwrap_err();
         uncheckable(&refused, strict);
 
-        let opened = mode.open_source(source.clone(), &pgdt_io::Holdings::new()).await.unwrap();
+        let opened = mode.open_source(source.clone().owned()).await.unwrap();
         let refused = preamble_only(opened, &ScanOptions::default()).await.unwrap_err();
         uncheckable(&refused, strict);
 
         let cold = Cold { cache: mode.clone(), ..Cold::default() };
-        let refused = cold.table(source.clone(), "public.widgets", Default::default()).await;
+        let refused =
+            cold.table(source.clone().owned(), "public.widgets", Default::default()).await;
         uncheckable(&refused.expect_err("the query refuses"), strict);
     }
     // Three opens under each of three selections.
     assert_eq!(source.reads.load(Ordering::Relaxed), 9, "refused before a run read a byte");
 
     let path = cache::colocated_path(&dump);
-    mapped(source.clone(), &path, StrictIdentity::NONE).await.unwrap();
+    mapped(source.clone().owned(), &path, StrictIdentity::NONE).await.unwrap();
     assert!(matches!(
         pgdt_dump::internal::load(&path, source.as_ref()).await.unwrap(),
         CacheStatus::Loaded(loaded) if loaded.is_complete()

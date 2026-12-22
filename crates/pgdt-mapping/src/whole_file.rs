@@ -13,7 +13,7 @@ use pgdt_dump::attach_text;
 use pgdt_dump::cache::{Held, LoadedCache, Opened, SourceWatch};
 use pgdt_dump::dump_metadata_from_spans;
 use pgdt_dump::internal::{Prepass, derived_diagnostics, scan_preamble};
-use pgdt_io::{Arrangement, ByteRangeSource, Extent, Holdings, ReadingRun};
+use pgdt_io::{Arrangement, Extent, OwnedSource, ReadingRun};
 use pgdt_model::internal::IgnoredRefusalsExt;
 use pgdt_model::{BlockId, Diagnostic, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
@@ -42,11 +42,9 @@ use crate::statistics::request::StatisticsRequest;
 /// it holds.
 #[non_exhaustive]
 pub struct MapRun {
-    /// The source the run read, as the open handed it over.
-    pub source: Arc<dyn ByteRangeSource>,
-    /// What the dump's readers hold, as the open handed it over
-    /// ([`Opened::holdings`]).
-    pub holdings: Holdings,
+    /// The source the run read, paired with what the dump's readers hold, as
+    /// the open handed them over.
+    pub source: OwnedSource,
     /// The open's watch on it: every later check of the source compares
     /// against the baseline this run started from.
     pub watch: SourceWatch,
@@ -149,11 +147,7 @@ struct Mapped {
 }
 
 impl Mapped {
-    fn handing_back(
-        self,
-        (source, holdings): (Arc<dyn ByteRangeSource>, Holdings),
-        watch: SourceWatch,
-    ) -> MapRun {
+    fn handing_back(self, source: OwnedSource, watch: SourceWatch) -> MapRun {
         let Self {
             index,
             resumed_from,
@@ -166,7 +160,6 @@ impl Mapped {
         } = self;
         MapRun {
             source,
-            holdings,
             watch,
             index,
             resumed_from,
@@ -267,7 +260,7 @@ impl Mapped {
 /// **`cancel` is the caller's ask that the run stop**
 /// (`docs/design/decisions.md`, "D26"): polled once per chunk, leader window
 /// and closed block, and handed to the source first so one whose wait is a
-/// request drops it ([`ByteRangeSource::hint_cancellation`]); a run it stops
+/// request drops it ([`ByteRangeSource::hint_cancellation`](pgdt_io::ByteRangeSource::hint_cancellation)); a run it stops
 /// saves what it holds and returns [`MapRun::interrupted`]. A caller that
 /// never stops a run passes a token it never fires.
 pub async fn map_file(
@@ -281,7 +274,7 @@ pub async fn map_file(
     // The open's watch, taken before anything was read, so every later
     // observation compares against what this run started from
     // (`pgdt_dump::cache::SourceWatch`).
-    let Opened { source, holdings, watch, cache, contents, writer, .. } = opened;
+    let Opened { source, watch, cache, contents, writer, .. } = opened;
     watch.require_checkable(source.as_ref())?;
     // The run exists to write the cache, so it holds it or does not begin.
     writer.require()?;
@@ -296,7 +289,6 @@ pub async fn map_file(
     let ctx = PassContext {
         read: ReadContext {
             source: &source,
-            holdings: &holdings,
             options: read,
             run: ReadingRun::new(arrangement.parallelism()),
             ledger: arrangement.ledger(),
@@ -311,7 +303,7 @@ pub async fn map_file(
     let allowance = arrangement.statistics_allowance();
     let run = map_file_watched(&ctx, (cache, contents), statistics, invalid, allowance).await;
     let mapped = watch.attribute(source.as_ref(), run).await?;
-    Ok(mapped.handing_back((source, holdings), watch))
+    Ok(mapped.handing_back(source, watch))
 }
 
 /// [`map_file`] once its watch is open, which then attributes any failure:
@@ -329,7 +321,7 @@ async fn map_file_watched(
     let extent = ctx.read.extent;
     // The pass is one run from here to its end, whatever it reads between one
     // of its read loops and the next, each of which registers it again.
-    let _registered = ctx.read.run.register(ctx.read.holdings, source);
+    let _registered = ctx.read.run.register(source);
     // An archive's whole map, where no cache resumes one: the run starts from
     // none of its bytes, whatever the map covers.
     let from_contents = contents.is_some();
@@ -375,18 +367,15 @@ async fn map_file_watched(
         // Everything the prepass reads is therefore held aside until it is
         // whole.
         let prepass = async {
-            let mut preamble =
-                match scan_preamble(source, ctx.read.holdings, ctx.read.options, &ctx.read.run)
-                    .await?
-                {
-                    Prepass::Preamble(preamble) => preamble,
-                    met @ Prepass::Archive(_) => return Ok(met),
-                };
+            let mut preamble = match scan_preamble(source, ctx.read.options, &ctx.read.run).await? {
+                Prepass::Preamble(preamble) => preamble,
+                met @ Prepass::Archive(_) => return Ok(met),
+            };
             // Asked again rather than read off `extent`: a source whose end
             // was open at the start may have met it in the preamble's reads.
             let end = source.extent().await?.exact();
             splice(&mut preamble.spans, [], preamble.end, end);
-            attach_text(source, &mut preamble.spans).await?;
+            attach_text(source.as_ref(), &mut preamble.spans).await?;
             Ok::<_, Error>(Prepass::Preamble(preamble))
         }
         .await;
@@ -493,7 +482,7 @@ async fn map_file_watched(
     let checked = checked_before + backfill.checked;
     let mut declined_statistics = 0;
     if backfill.interrupted {
-        watch.check(source).await?;
+        watch.check(source.as_ref()).await?;
     } else {
         // Before the save, so this save of a complete map is never written
         // from bytes that fail their own check ([`SourceWatch::finish`]): the
@@ -501,7 +490,7 @@ async fn map_file_watched(
         // re-reads only pallets a forward pass checked, but a map `KD178`
         // saved. An interrupted run
         // leaves the block it stopped inside for the resume to re-read.
-        watch.finish(source).await?;
+        watch.finish(source.as_ref()).await?;
         ctx.finish(&index).await?;
         report_density_shortfall(statistics, &index);
         declined_statistics = report_statistics_declines(statistics, allowance, &index);
@@ -537,7 +526,7 @@ async fn interrupted(
     resumed_from: u64,
     account: &StatisticsAccount,
 ) -> Result<Mapped> {
-    ctx.watch.check(ctx.source()).await?;
+    ctx.watch.check(ctx.source().as_ref()).await?;
     Ok(Mapped {
         index,
         resumed_from,

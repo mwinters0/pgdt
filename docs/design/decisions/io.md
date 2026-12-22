@@ -194,16 +194,16 @@ for; reads seen past the last count announced, the budget the last run's. Reopen
 small one beside a large able to hold a parcel and decoder past its own. Code: `source/runs.rs`, `announce_read_loop`.
 Evidence: `runs/tests.rs`, `two_runs_reading_at_once_each_keep_a_decoder_a_reader`.
 
-### D327 An opened dump's plain and archive sources read into its owner's pools, one a read unit
-`pgdt_io::open` makes a `Holdings` beside the root source, and the plain file, `toc.dat`, a directory's entry files and
-each archive entry are built over it: the stored bytes read into one chunk pool, entries' plaintext into another. A run
-registers with it, parks with it and states it the read size and wait, no plain or archive source forwarding any; a
-source in hand comes with the owner its caller states (`open_source`). Why: each entry held a pool sized to
-the whole run though one reader read it; a reader decoding an entry holds its plaintext while it asks for input, so one
-pool for both waits holding a buffer under a grant beside it (D5). Rejected: one pool; a wait per source, a charge being
-the pool's; an accessor on `ByteRangeSource`; `open_source` making one, a file and its entries reading into two.
-Reopens: a figure over an archive slower for its stored bytes sharing one free list. Code: `source/holdings.rs`.
-Evidence: `bills.rs`, `a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait`.
+### D327 An opened dump's sources read into its owner's pools, one a read unit, and travel paired with it
+`pgdt_io::open` answers the root source and a `Holdings` as one `OwnedSource`; every plain and archive source of the
+dump is built over it, stored bytes reading into one chunk pool, entries' plaintext into another. Runs register, park
+and state the read size and wait through the pair, never a source. A source built over an owner pairs with its own
+(sealed `BuiltOver`), a wrapper keeps its inner's, one over none takes a fresh one (`Ownerless`), an oracle its own by
+name. Why: each entry held a pool sized to the whole run though one reader read it; a decode holds its plaintext while
+asking for input, so one pool waits holding a buffer under a grant beside it (D5); an owner stated beside its source let
+a parse size pools its reads never reach. Rejected: one pool; a wait per source; an accessor on `ByteRangeSource`; the
+owner beside the source. Reopens: an archive's figure slower for one free list. Code: `source/holdings/`. Evidence:
+`bills.rs`, `a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as

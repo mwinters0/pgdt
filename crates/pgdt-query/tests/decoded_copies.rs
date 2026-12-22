@@ -23,7 +23,6 @@ mod common;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arrow::array::{Array, AsArray, RecordBatch};
@@ -33,7 +32,8 @@ use pgdt_codec::compare::{Collations, comparison_for};
 use pgdt_codec::internal::FieldWalk;
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::PostgresInvalidValues;
@@ -112,8 +112,8 @@ fn dump_after(
     path
 }
 
-fn source(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn source(path: &Path) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// The batches a cold query of `public.t` over `path` reads, and how far
@@ -459,8 +459,7 @@ async fn a_normalized_term_holds_its_positions() {
 /// parse of `path` began, gathering statistics at the data level and
 /// reading values as `invalid` says, or the parse's error.
 async fn parse(path: &Path, invalid: PostgresInvalidValues) -> pgdt_core::Result<usize> {
-    let opened =
-        CacheMode::DISABLED.open_source(source(path), &pgdt_io::Holdings::new()).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source(path)).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(CHUNK);
     let before = window();
     let run = map_file(

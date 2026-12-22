@@ -97,7 +97,7 @@ async fn read_run(
     let mut fold = RunFold::default();
     let data = run.data().clone();
     let (mut exact, mut at, mut line) = (entry, start.offset, start.line);
-    let mut probe = ctx.width.probe(ctx.source.as_ref(), ctx.holdings, *workers, Shape::Run);
+    let mut probe = ctx.width.probe(ctx.source, *workers, Shape::Run);
     loop {
         // Once per window or piece read alone, as a `COPY` region checks
         // once per window (`docs/design/decisions.md`, "D26").
@@ -186,7 +186,7 @@ async fn read_run(
                 let recorder = run.piece(before.line()).expect("an opened run");
                 let (entry, entered) = (before.exact(), (data.at(cut), before.line()));
                 let piece = ChunkedRunPiece::cut(entry, entered, limit, ctx.extent, ctx.options);
-                let thread = ReaderThread::new(ctx.source.as_ref(), ctx.holdings, PIECE_READER);
+                let thread = ReaderThread::new(ctx.source, PIECE_READER);
                 let (end, recorder) = record_piece(ctx, &thread, piece, recorder).await?;
                 (end, recorder, before.line())
             };
@@ -243,7 +243,7 @@ async fn read_asked(
     recorder: OpenRunPiece,
 ) -> Result<Option<Read>> {
     let (extent, read) = (ctx.extent, ctx.options);
-    let thread = ReaderThread::new(ctx.source.as_ref(), ctx.holdings, PIECE_READER);
+    let thread = ReaderThread::new(ctx.source, PIECE_READER);
     match ask {
         Ask::Exact { entry, at, limit } => {
             let piece = ChunkedRunPiece::cut(&entry, at, limit, extent, read);

@@ -6,13 +6,12 @@
 //! the spacing wide, the run's first excepted — or the size a parse gathers
 //! the run at, where that is finer and its request tracks the run.
 
-use std::sync::Arc;
-
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::internal::with_checkpoint_spacing;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::build_map;
-use pgdt_io::{ByteRangeSource, LocalFileSource};
+use pgdt_io::LocalFileSource;
+use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsLevel, StatisticsRequest, StatisticsSelection, StatisticsSizing,
@@ -149,10 +148,8 @@ async fn every_pass_records_each_run_s_checkpoints() {
         [("metadata", StatisticsRequest::METADATA), ("data", StatisticsRequest::DATA)]
     {
         for jobs in [1usize, 4] {
-            let local_file = LocalFileSource::open(&path).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
             let run = map_file(
                 opened,
                 read,
@@ -229,10 +226,8 @@ async fn a_parse_places_a_run_s_checkpoints_at_the_size_it_gathers_it_at() {
             .map(|((data, tuples), &window)| expected(*data, tuples, window))
             .collect();
         for jobs in [1usize, 4] {
-            let local_file = LocalFileSource::open(&path).unwrap();
-            let holdings = local_file.holdings().clone();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
-            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
+            let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
             let run = map_file(
                 opened,
                 read,

@@ -18,7 +18,7 @@ use pgdt_core::BlockHeader;
 use pgdt_core::{Error, Holding, Position, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::internal::{held_charge, line_rows as rows_of};
-use pgdt_io::{ByteRangeSource, Holdings, Parallelism, Partitioning, ReadingRun};
+use pgdt_io::{OwnedSource, Parallelism, Partitioning, ReadingRun};
 use pgdt_model::{
     Archive, ArrayShape, Block, BlockId, DumpMetadata, Unrepresentable, UnrepresentableTier,
     union_census,
@@ -104,7 +104,7 @@ impl ReplayPlan {
     /// value the query cannot hold ([`materialized_unrepresentable`]).
     #[allow(clippy::too_many_arguments)]
     pub(in crate::stream) fn new(
-        (file, holdings): (&Arc<dyn ByteRangeSource>, &Holdings),
+        file: &OwnedSource,
         archive: Option<&Archive>,
         read: ReadOptions,
         query_options: QueryOptions,
@@ -135,7 +135,7 @@ impl ReplayPlan {
                 database.as_deref(),
             );
         Ok(Self {
-            sources: BlockSources::new(file, holdings, archive, matches)?,
+            sources: BlockSources::new(file, archive, matches)?,
             read,
             query_options,
             run: ReadingRun::new(parallelism),
@@ -1055,7 +1055,7 @@ pub(in crate::stream) struct PlannedReplay {
 /// [`Table::plan`](crate::Table::plan) plans.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::stream) fn plan_replay(
-    file: (&Arc<dyn ByteRangeSource>, &Holdings),
+    file: &OwnedSource,
     archive: Option<&Archive>,
     database: Option<String>,
     table: &str,

@@ -10,12 +10,12 @@
 //! a catalog lists that the file lacks (TS10).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use pgdt_dump::cache::{self, CacheMode, Held};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::build_index;
-use pgdt_io::{Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Jobs, LocalFileSource};
+use pgdt_io::OwnedSource;
+use pgdt_io::{Allowance, Arrangement, ArrangementRequest, Jobs, LocalFileSource};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::timescaledb::{Era, Recipe, Release, Resolution, Resolved, TimescaleDb, Version};
@@ -324,15 +324,13 @@ async fn a_parallel_pass_records_the_catalog_and_its_cache_keeps_it() {
     let serial_findings = findings(&serial_index);
     assert_ne!(serial_findings.0, BTreeMap::new(), "2.31's stray root row");
     let (_dir, dump) = sandboxed(&timescaledb_fixture(18, "default"), "default.sql");
-    let local_file = LocalFileSource::open(&dump).unwrap();
-    let holdings = local_file.holdings().clone();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     source.hint_read_size(64);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     let request =
         ArrangementRequest { jobs: Jobs::Stated(4), ..ArrangementRequest::recommended(4, None) };
     let run = map_file(
-        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        mode.open_source(source.clone()).await.unwrap(),
         ReadOptions::default().with_chunk_size(64),
         &Arrangement::resolve(&Allowance::NoneFound, request).unwrap(),
         PostgresInvalidValues::Default,
@@ -343,7 +341,7 @@ async fn a_parallel_pass_records_the_catalog_and_its_cache_keeps_it() {
     .unwrap();
     assert_eq!(TimescaleDb::of(&run.index, None).as_ref(), Some(&serial));
     assert_eq!(findings(&run.index), serial_findings);
-    let Held::Loaded(loaded) = mode.open_source(source, &holdings).await.unwrap().cache else {
+    let Held::Loaded(loaded) = mode.open_source(source).await.unwrap().cache else {
         panic!("the pass left a cache")
     };
     assert_eq!(TimescaleDb::of(&loaded.index, None), Some(serial));

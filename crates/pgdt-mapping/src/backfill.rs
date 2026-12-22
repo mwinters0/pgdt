@@ -131,8 +131,7 @@ pub(crate) async fn backfill_statistics(
     if unchecked > 0 {
         tracing::info!(blocks = unchecked, "check of blocks no strict parse checked started");
     }
-    let _registered =
-        announce_read_loop(ctx.source(), ctx.read.holdings, ctx.read.options, &ctx.read.run);
+    let _registered = announce_read_loop(ctx.source(), ctx.read.options, &ctx.read.run);
     let mut reader = Rereads {
         read: ctx.read,
         // There is no cache file to name in a `CachedBlockChanged` refusal
@@ -300,8 +299,7 @@ pub async fn backfill_one(
     if plan.is_none() && !unchecked {
         return Ok(false);
     }
-    let _registered =
-        announce_read_loop(read.source.as_ref(), read.holdings, read.options, &read.run);
+    let _registered = announce_read_loop(read.source, read.options, &read.run);
     // What the block holds is alive beside what a read gathers, as a
     // loaded block's statistics are in a pass, until a read replaces them.
     let account = Arc::new(StatisticsAccount::charging(allowance, read.ledger.clone()));
@@ -559,7 +557,7 @@ async fn record_rows(
     let mut rows = Box::new(Rows { chunked, recorder, streams, holder });
     #[cfg(feature = "introspect")]
     rows.chunked.place(pgdt_core::internal::Reader::Backfill);
-    let thread = ReaderThread::new(ctx.source.as_ref(), ctx.holdings, BACKFILL_READER);
+    let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
     let in_copy = |e: Error| e.in_copy_of(|| block.header.qualified_name());
     loop {
         if cancel.is_cancelled() {

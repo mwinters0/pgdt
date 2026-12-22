@@ -20,6 +20,7 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::Error;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
+use pgdt_io::OwnedSource;
 use pgdt_io::{
     ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, LocalFileSource, Origin,
     Partitioning, ReadingRun, Recommendation, WorkerMemory,
@@ -84,8 +85,8 @@ async fn piped(bytes: &[u8]) -> Vec<u8> {
     unplaced_archive(bytes, &archive.entries.iter().filter_map(place).collect::<Vec<_>>())
 }
 
-fn local(path: &Path) -> Arc<dyn ByteRangeSource> {
-    Arc::new(LocalFileSource::open(path).unwrap())
+fn local(path: &Path) -> OwnedSource {
+    LocalFileSource::open(path).unwrap().into()
 }
 
 /// **Each table of each archive answers under each whole-file compression as
@@ -140,6 +141,9 @@ struct Recorded {
     reads: Mutex<Vec<u64>>,
 }
 
+/// A compressed file's, whose pools are its own.
+impl pgdt_io::Ownerless for Recorded {}
+
 type Reading<'a, T> = Pin<Box<dyn Future<Output = pgdt_core::Result<T>> + Send + 'a>>;
 
 impl ByteRangeSource for Recorded {
@@ -190,10 +194,8 @@ fn recorded(path: &Path) -> Arc<Recorded> {
 
 /// What `source` reads, parsed whole by `jobs` readers of 1,000 bytes a read.
 async fn parsed(source: &Arc<Recorded>, jobs: usize) -> MapRun {
-    let opened = CacheMode::DISABLED
-        .open_source(Arc::clone(source) as _, &pgdt_io::Holdings::new())
-        .await
-        .unwrap();
+    let opened =
+        CacheMode::DISABLED.open_source(OwnedSource::ownerless(Arc::clone(source))).await.unwrap();
     let (read, token) = (ReadOptions::default().with_chunk_size(1000), CancellationToken::new());
     let (invalid, request) = (PostgresInvalidValues::Default, StatisticsRequest::default());
     map_file(opened, read, &arranged(jobs), invalid, &request, &token).await.unwrap()
