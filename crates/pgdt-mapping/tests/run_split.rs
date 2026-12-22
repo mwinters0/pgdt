@@ -90,8 +90,10 @@ async fn mapped(
     let windows = RunWindows::default();
     let subscriber = tracing_subscriber::registry().with(windows.clone());
     let _default = tracing::subscriber::set_default(subscriber);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let local_file = LocalFileSource::open(path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(chunk);
     let cancel = CancellationToken::new();
     let run = map_file(opened, read, &arranged(jobs), invalid, statistics, &cancel).await;

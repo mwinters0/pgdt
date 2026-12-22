@@ -24,7 +24,7 @@ use pgdt_codec::pgtype::NestedPlan;
 use pgdt_codec::{ColumnResolution, ResolvedColumn, SchemaMode};
 use pgdt_dump::cache::CacheMode;
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::{ByteRangeSource, Parallelism};
+use pgdt_io::{ByteRangeSource, Holdings, Parallelism};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{DumpIndex, PostgresInvalidValues};
@@ -39,8 +39,13 @@ pub use pgdt_fixtures::*;
 
 /// `source` mapped whole under `request`, serially and writing no cache, as
 /// the [`Dump`] a test plans a table's reads over.
+///
+/// **Each helper here handed a source states an owner of its own for it**
+/// ([`CacheMode::open_source`]): a test reading through one checks what it
+/// reads, never what the source's pools hold, which those that do read
+/// through the owner a plain file opens with.
 pub async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsRequest) -> Dump {
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source, &Holdings::new()).await.unwrap();
     let read = ReadOptions::default();
     let invalid = PostgresInvalidValues::Default;
     let token = CancellationToken::new();
@@ -56,11 +61,11 @@ pub async fn dump_over(
     index: &DumpIndex,
     dir: &Path,
 ) -> pgdt_core::Result<Dump> {
-    let mode = CacheMode::enabled(dir.join("held.pgdt"));
-    let opened = mode.open_source(Arc::clone(&source)).await?;
+    let (mode, holdings) = (CacheMode::enabled(dir.join("held.pgdt")), Holdings::new());
+    let opened = mode.open_source(Arc::clone(&source), &holdings).await?;
     opened.writer.finish(&opened.watch, source.as_ref(), index).await?;
     drop(opened);
-    Dump::opened(mode.open_source(source).await?).await
+    Dump::opened(mode.open_source(source, &holdings).await?).await
 }
 
 /// `table` as a person types it, qualified (`schema.table`) or bare (any
@@ -116,7 +121,7 @@ impl Cold {
             Some(database) => selector(table).in_database(database.clone()),
             None => selector(table),
         };
-        let opened = self.cache.open_source(source).await?;
+        let opened = self.cache.open_source(source, &Holdings::new()).await?;
         let token = CancellationToken::new();
         // Its count under no allowance: a ledger without limit.
         let arrangement = arranged(self.scan.parallelism.jobs());

@@ -92,8 +92,10 @@ fn perf_data_path() -> PathBuf {
 /// One cold query of `public.perf`, as `pgdt query` runs one: opened with
 /// no cache, mapped until the table is settled, and read in file order.
 async fn scan_once(path: &Path) -> u64 {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let local_file = LocalFileSource::open(path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let selector = TableSelector::named("perf").in_schema("public");
     let scan = ScanOptions::default();
     let extent = ScanExtent::UntilTargetSettled;

@@ -226,7 +226,8 @@ fn block(
     ceiling: usize,
     rate: impl Fn(usize) -> f64,
 ) -> Vec<usize> {
-    let mut probe = width.probe(source, ceiling, shape);
+    let holdings = Holdings::new();
+    let mut probe = width.probe(source, &holdings, ceiling, shape);
     let mut widths = vec![probe.width()];
     for _ in 0..200 {
         let next = probe.window(steady(probe.width(), rate(probe.width())));
@@ -388,7 +389,8 @@ fn a_block_ending_mid_step_carries_the_width_kept() {
     let width =
         Width { probes: true, carried: Mutex::new([Some(doublings(2)), Some(doublings(2))]) };
     let (_dir, source) = one_byte();
-    let mut probe = width.probe(&source, 8, Shape::Rows);
+    let holdings = source.holdings().clone();
+    let mut probe = width.probe(&source, &holdings, 8, Shape::Rows);
     assert_eq!(probe.parked.len(), 6, "the readers above the width parked");
     assert_eq!(probe.width(), 2, "entered at the width carried");
     probe.window(steady(2, 1.0));
@@ -403,7 +405,7 @@ fn a_block_ending_mid_step_carries_the_width_kept() {
     assert_eq!(width.carried(Shape::Run), doublings(2), "a run's untouched");
 
     let fixed = Width::fixed();
-    let mut probe = fixed.probe(&source, 8, Shape::Run);
+    let mut probe = fixed.probe(&source, &holdings, 8, Shape::Run);
     assert_eq!(probe.width(), 8, "a fixed pass reads at its ceiling");
     assert!(probe.parked.is_empty());
     assert_eq!(probe.window(steady(8, 1.0)), 8);

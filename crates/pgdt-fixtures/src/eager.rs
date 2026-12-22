@@ -94,11 +94,13 @@ async fn eager_pass(
 ) -> Result<(Builder, u64, StandardStrings, FileLine)> {
     let extent = source.extent().await?;
     let run = ReadingRun::new(options.parallelism);
-    let _registered = announce_read_loop(source, options.read, &run);
+    // An owner of its own: what an oracle's reads hold is not what it checks.
+    let holdings = Holdings::new();
+    let _registered = announce_read_loop(source, &holdings, options.read, &run);
     let chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, options.read);
     let builder = Builder::new();
     let mut eager = Box::new(Eager { chunked, builder, stated: None, opened: None, run: None });
-    let thread = ReaderThread::new(source, "the eager pass's reader");
+    let thread = ReaderThread::new(source, &holdings, "the eager pass's reader");
     loop {
         let (read, bytes, _) = ChunkedScanner::read_on(eager, &thread, false).await?;
         let (scanned, done) = thread
@@ -265,6 +267,7 @@ pub async fn backfill_block(
     let cancel = CancellationToken::new();
     let ledger = arrangement.ledger();
     let width = Width::of(arrangement);
+    // An owner of its own, as an oracle's: no pool it sizes is what it checks.
     let holdings = Holdings::new();
     let ctx = ReadContext {
         source,

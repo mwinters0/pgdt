@@ -128,8 +128,10 @@ async fn mapped(
     statistics: &StatisticsRequest,
     invalid: PostgresInvalidValues,
 ) -> pgdt_core::Result<DumpIndex> {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let cancel = CancellationToken::new();
     let run = map_file(opened, read, &arranged(jobs), invalid, statistics, &cancel).await?;
     Ok(run.index)

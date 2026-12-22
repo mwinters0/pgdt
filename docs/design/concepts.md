@@ -46,10 +46,11 @@ deflate, lz4, zstd or `.xz` block.
 
 - **pgdt-io** — `source/`: the whole concept, below the parsers that read
   through it — the read contract with its arms nested under it, the buffer
-  pool every arm but the remote one reads into, the runs registered with a
-  source, whose readers and bytes size its pools and decoders (D324), the
-  owner of what an opened dump's readers hold, whose chunk pools, one a read
-  unit, its plain and archive sources read into (D327), and under it the compressed
+  pool every arm but the remote one reads into, the runs registered with an
+  owner or a source, whose readers and bytes size its pools and decoders (D324),
+  the owner of what an opened dump's readers hold, which runs register with and
+  whose chunk pools, one a read unit, its plain and archive sources read into
+  (D327), and under it the compressed
   layer: the codec trait both compressed arms are written once over, the arms,
   the parcel cache and budget they share, the compression index, and each
   codec's adapter, the only modules naming its codec's crate — gzip's with

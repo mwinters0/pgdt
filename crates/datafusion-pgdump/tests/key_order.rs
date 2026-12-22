@@ -72,13 +72,15 @@ fn ignore(_: &dyn Finding) {}
 /// Every batch of `table`'s stream in file order, read cold in `schema_mode`
 /// and DataFusion's semantics, and the schema it resolved.
 async fn read(dump: &Path, table: &str, schema_mode: SchemaMode) -> (ResolvedSchema, RecordBatch) {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let options = QueryOptions {
         schema_mode,
         semantics: ComparisonSemantics::DataFusion,
         ..QueryOptions::default()
     };
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let selector = TableSelector::named(table).in_schema("public");
     let (scan, extent) = (ScanOptions::default(), ScanExtent::UntilTargetSettled);
     let token = CancellationToken::new();

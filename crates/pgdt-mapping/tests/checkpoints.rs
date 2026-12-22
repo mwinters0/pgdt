@@ -149,8 +149,10 @@ async fn every_pass_records_each_run_s_checkpoints() {
         [("metadata", StatisticsRequest::METADATA), ("data", StatisticsRequest::DATA)]
     {
         for jobs in [1usize, 4] {
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let local_file = LocalFileSource::open(&path).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
             let run = map_file(
                 opened,
                 read,
@@ -227,8 +229,10 @@ async fn a_parse_places_a_run_s_checkpoints_at_the_size_it_gathers_it_at() {
             .map(|((data, tuples), &window)| expected(*data, tuples, window))
             .collect();
         for jobs in [1usize, 4] {
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let local_file = LocalFileSource::open(&path).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
             let run = map_file(
                 opened,
                 read,

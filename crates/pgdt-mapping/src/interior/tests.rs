@@ -525,15 +525,16 @@ struct Seating {
 
 /// A plain file whose pool is announced [`SEATED`] readers however many
 /// the leader plans, so a leader reading more makes its readers wait on a
-/// slot under the `MayWait` it grants (`docs/design/decisions.md`, "D5").
+/// slot under the `MayWait` it grants (`docs/design/decisions.md`, "D5"):
+/// the run its owner seats is the test's, registered with it for the test's
+/// life, the pass's own registering with an owner of its own, and the grant
+/// and the read size go on to its owner.
 /// A budget cannot do this, a plain file's workers and slots both being
 /// the budget over a chunk. Each buffer is held briefly before it is handed
 /// back, so the readers pile up behind the slots rather than finishing
 /// between each other's reads.
 struct ShortPool {
     inner: LocalFileSource,
-    /// The run the pool beneath hears in place of the one reading it.
-    seated: ReadingRun,
     seating: Arc<std::sync::Mutex<Seating>>,
 }
 
@@ -599,7 +600,7 @@ impl pgdt_io::ByteRangeSource for ShortPool {
         self.inner.modified()
     }
     fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
+        self.inner.holdings().set_read_size(len);
     }
     fn partitions(
         &self,
@@ -609,14 +610,8 @@ impl pgdt_io::ByteRangeSource for ShortPool {
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
     }
-    fn hint_run(&self, _run: ReadingRun, reading: bool) {
-        self.inner.hint_run(self.seated, reading);
-    }
     fn hint_wait_policy(&self, policy: pgdt_io::WaitPolicy) {
-        self.inner.hint_wait_policy(policy);
-    }
-    fn hint_parked(&self, parked: bool) {
-        self.inner.hint_parked(parked);
+        self.inner.holdings().set_policy(policy);
     }
 }
 
@@ -645,7 +640,8 @@ async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same(
         let seating = Arc::new(std::sync::Mutex::new(Seating::default()));
         let inner = LocalFileSource::open(&path).unwrap();
         let seated = ReadingRun::new(Parallelism::workers(SEATED, pgdt_io::DEFAULT_MEMORY_BUDGET));
-        let source = Arc::new(ShortPool { inner, seated, seating: Arc::clone(&seating) });
+        let source = Arc::new(ShortPool { inner, seating: Arc::clone(&seating) });
+        let _seated = seated.register(source.inner.holdings(), &source.inner);
         for block in reference(&file) {
             let options = scheduled(&source.inner, 8);
             let (got, census) = region_recorded(
@@ -1552,7 +1548,7 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
             options.read,
         );
         let recorder = run.piece(start.line).expect("an opened run");
-        let thread = ReaderThread::new(source.as_ref(), "a test's run piece");
+        let thread = ReaderThread::new(source.as_ref(), ctx.holdings, "a test's run piece");
         let recording = run::record_piece(&ctx, &thread, piece, recorder);
         let (recorded, jobs) = pgdt_io::internal::counting_jobs(recording).await;
         let (end, _) = recorded.unwrap();
@@ -1706,7 +1702,7 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
         options.read,
     );
     let recorder = run.piece(start.line).expect("an opened run");
-    let thread = ReaderThread::new(source.as_ref(), "a test's run piece");
+    let thread = ReaderThread::new(source.as_ref(), ctx.holdings, "a test's run piece");
     let recording = run::record_piece(&ctx, &thread, piece, recorder);
     let (recorded, jobs) = pgdt_io::internal::waits_behind(
         recording,

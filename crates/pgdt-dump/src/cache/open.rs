@@ -39,8 +39,8 @@ pub struct Opened {
     /// **What the dump's readers hold**, which every plain and archive source
     /// of it is built over, an archive's entries' as its blocks are read
     /// ([`block_source`](crate::internal::block_source); `docs/design/decisions.md`,
-    /// "D327"): made by the open beside the source, or, for a source already
-    /// in hand, made for the entries alone.
+    /// "D327"), and every run registers with: made by the open beside the
+    /// source, or, for a source already in hand, the one its caller states.
     pub holdings: Holdings,
     /// The baseline every later check of the source compares against, taken
     /// before the cache was judged against it.
@@ -262,10 +262,18 @@ impl CacheMode {
     /// its map names: a caller holding an `.xz` file
     /// whose seek table a cache holds opens it from its [`Origin`] instead,
     /// so the stream footers are not walked again
-    /// (`docs/design/decisions.md`, "D18"). **The owner of what its readers
-    /// hold is made here**, which an archive's entries are built over, the
-    /// source itself built over its own ([`Opened::holdings`]).
-    pub async fn open_source(&self, source: Arc<dyn ByteRangeSource>) -> Result<Opened> {
+    /// (`docs/design/decisions.md`, "D18"). **`holdings` is the owner of what
+    /// its readers hold, which the caller states** ([`Opened::holdings`]): a
+    /// plain file's own ([`LocalFileSource::holdings`](pgdt_io::LocalFileSource::holdings)),
+    /// a wrapper's inner source's, or a fresh one for a source built over
+    /// none. An archive's entries are built over it and every run registers
+    /// with it, so one the source is not built over leaves the source's pools
+    /// hearing no run.
+    pub async fn open_source(
+        &self,
+        source: Arc<dyn ByteRangeSource>,
+        holdings: &Holdings,
+    ) -> Result<Opened> {
         let writer = CacheWriter::opening(self)?;
         let mut watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
         let cache = match self.path() {
@@ -284,7 +292,7 @@ impl CacheMode {
                 Err(_) => Held::Missing,
             },
         };
-        self.opened((source, Holdings::new()), watch, cache, writer).await
+        self.opened((source, holdings.clone()), watch, cache, writer).await
     }
 
     /// Where a file's first pass, opened under this mode, makes a file of its

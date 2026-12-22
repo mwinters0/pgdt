@@ -34,34 +34,35 @@ async fn a_retained_chunk_is_not_recycled_under_it() {
     assert_eq!(&next[..], b"89abcdef");
 }
 
-/// The hint reaches the pool through the trait method, which is the only
-/// way a read loop has of announcing anything.
+/// The read size reaches the pool through its owner, which a read loop
+/// states it to.
 #[test]
-fn a_source_passes_the_hint_to_its_pool() {
+fn a_source_s_owner_passes_the_read_size_to_its_pool() {
     let (_file, source) = source_of(b"0123456789abcdef");
     let chunk = POOL_MAX_BYTES + 1;
-    source.hint_read_size(chunk);
+    source.holdings().set_read_size(chunk);
     source.pool.give(vec![0u8; chunk]);
     assert_eq!(source.pool.free_len(), 1);
 }
 
 /// **A one-worker budget reaches the pool it is a budget for**, driven
 /// through the registration a serial read loop makes rather than the value
-/// alone: the stated budget sizes the pool, where the same source told
-/// nothing keeps `DEFAULT_MEMORY_BUDGET`'s depth.
+/// alone: the stated budget sizes the pool, where the same source's owner
+/// told nothing keeps `DEFAULT_MEMORY_BUDGET`'s depth.
 #[test]
 fn a_serial_budget_sizes_the_source_it_is_announced_to() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("x.sql");
     std::fs::write(&path, b"x").unwrap();
     let source = LocalFileSource::open(&path).unwrap();
-    source.hint_read_size(4 << 10);
+    source.holdings().set_read_size(4 << 10);
 
-    let stated = ReadingRun::new(Parallelism::workers(1, 12 << 10)).register(&source);
+    let stated =
+        ReadingRun::new(Parallelism::workers(1, 12 << 10)).register(source.holdings(), &source);
     assert_eq!(source.pool.slots(), 3, "the serial path's stated budget sizes the pool");
     drop(stated);
 
-    let _unstated = ReadingRun::new(Parallelism::default()).register(&source);
+    let _unstated = ReadingRun::new(Parallelism::default()).register(source.holdings(), &source);
     assert_eq!(source.pool.slots(), POOL_DEPTH, "stating nothing keeps the default depth");
 }
 
@@ -73,11 +74,12 @@ fn a_serial_budget_sizes_the_source_it_is_announced_to() {
 #[test]
 fn a_plain_source_seats_a_run_s_readers_where_the_budget_affords_them() {
     let (_file, source) = source_of(b"0123456789abcdef");
-    source.hint_read_size(1 << 20);
+    source.holdings().set_read_size(1 << 20);
     assert_eq!(source.pool.slots(), POOL_DEPTH);
 
     let slots = |jobs: usize, budget: u64| {
-        let _run = ReadingRun::new(Parallelism::workers(jobs, budget)).register(&source);
+        let _run = ReadingRun::new(Parallelism::workers(jobs, budget))
+            .register(source.holdings(), &source);
         source.pool.slots()
     };
     assert_eq!(slots(8, 64 << 20), 8, "a slot a reader");
@@ -94,27 +96,29 @@ fn a_plain_source_seats_a_run_s_readers_where_the_budget_affords_them() {
 fn a_parked_plain_reader_gives_back_its_seat_and_takes_it_again() {
     let chunk = 1 << 20;
     let (_file, source) = source_of(b"0123456789abcdef");
-    source.hint_read_size(chunk);
-    let wide = ReadingRun::new(Parallelism::workers(8, 64 << 20)).register(&source);
+    source.holdings().set_read_size(chunk);
+    let wide =
+        ReadingRun::new(Parallelism::workers(8, 64 << 20)).register(source.holdings(), &source);
     (0..8).for_each(|_| source.pool.give(vec![0u8; chunk]));
     assert_eq!(source.pool.free_len(), 8);
 
-    (0..3).for_each(|_| source.hint_parked(true));
+    (0..3).for_each(|_| source.holdings().park(true));
     assert_eq!(source.pool.slots(), 5, "the five readers still reading");
     assert_eq!(source.pool.free_len(), 5, "the parked readers' chunks dropped as they park");
-    (0..2).for_each(|_| source.hint_parked(true));
+    (0..2).for_each(|_| source.holdings().park(true));
     assert_eq!(source.pool.slots(), POOL_DEPTH, "never under the floor");
 
-    (0..5).for_each(|_| source.hint_parked(false));
+    (0..5).for_each(|_| source.holdings().park(false));
     assert_eq!(source.pool.slots(), 8, "resumed, the seats are back");
-    source.hint_parked(false);
-    source.hint_parked(true);
+    source.holdings().park(false);
+    source.holdings().park(true);
     assert_eq!(source.pool.slots(), 7, "an unmatched resume counts nothing");
 
     drop(wide);
-    let _tight = ReadingRun::new(Parallelism::workers(8, 6 * chunk as u64)).register(&source);
+    let _tight = ReadingRun::new(Parallelism::workers(8, 6 * chunk as u64))
+        .register(source.holdings(), &source);
     assert_eq!(source.pool.slots(), 6, "the stated budget binds");
-    source.hint_parked(false);
+    source.holdings().park(false);
     assert_eq!(source.pool.slots(), 6, "and a resume does not lift it");
 }
 
@@ -125,9 +129,9 @@ fn a_parked_plain_reader_gives_back_its_seat_and_takes_it_again() {
 #[tokio::test]
 async fn eight_readers_of_a_run_each_hold_a_chunk_without_waiting() {
     let (_file, source) = source_of(&[7u8; 128]);
-    source.hint_read_size(8);
-    read_under(&source, Parallelism::workers(8, 64 << 20));
-    source.hint_wait_policy(WaitPolicy::MayWait);
+    source.holdings().set_read_size(8);
+    source.holdings().hear(ReadingRun::new(Parallelism::workers(8, 64 << 20)), true);
+    source.holdings().set_policy(WaitPolicy::MayWait);
     let mut held = Vec::new();
     for reader in 0..8u64 {
         let read = tokio::time::timeout(Duration::from_secs(10), source.read_range(reader * 8, 8));
@@ -140,19 +144,19 @@ async fn eight_readers_of_a_run_each_hold_a_chunk_without_waiting() {
     drop(held);
     let tenth = tokio::time::timeout(Duration::from_secs(10), source.read_range(72, 8));
     assert_eq!(&tenth.await.expect("a released slot seats it").unwrap()[..], &[7u8; 8]);
-    source.hint_wait_policy(WaitPolicy::NeverWait);
+    source.holdings().set_policy(WaitPolicy::NeverWait);
 }
 
-/// The policy reaches the pool through the trait method, which is the only
-/// way a read loop has of granting one — and the default is to permit no
-/// wait, so a source nobody announces to allocates rather than blocking.
+/// The policy reaches the pool through its owner, which a read loop grants
+/// one to — and the default is to permit no wait, so a source whose owner
+/// nobody announces to allocates rather than blocking.
 #[test]
-fn a_source_states_the_wait_policy_to_its_pool() {
+fn a_source_s_owner_states_the_wait_policy_to_its_pool() {
     let (_file, source) = source_of(b"0123456789abcdef");
     assert_eq!(source.pool.policy(), WaitPolicy::NeverWait);
-    source.hint_wait_policy(WaitPolicy::MayWait);
+    source.holdings().set_policy(WaitPolicy::MayWait);
     assert_eq!(source.pool.policy(), WaitPolicy::MayWait);
-    source.hint_wait_policy(WaitPolicy::NeverWait);
+    source.holdings().set_policy(WaitPolicy::NeverWait);
     assert_eq!(source.pool.policy(), WaitPolicy::NeverWait);
 }
 
@@ -221,7 +225,7 @@ fn a_shipped_plain_piece_is_eight_whole_chunks() {
 #[test]
 fn a_plain_source_recommends_the_chunk_a_reader_holds() {
     let (_file, source) = source_of(b"0123456789abcdef");
-    source.hint_read_size(4 << 10);
+    source.holdings().set_read_size(4 << 10);
     for chunk in [64 << 10, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 16 << 20] {
         let memory = source.default_worker_memory(chunk).expect("a cost to carve");
         assert_eq!(memory, WorkerMemory::per_worker(chunk as u64));

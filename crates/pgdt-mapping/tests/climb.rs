@@ -297,8 +297,9 @@ async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Window>) 
         time: Mutex::new(Time::default()),
     });
     let inner = LocalFileSource::open(path).unwrap();
+    let holdings = inner.holdings().clone();
     let source: Arc<dyn ByteRangeSource> = Arc::new(Delayed { inner, pace: Arc::clone(&pace) });
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(64);
     let request = ArrangementRequest { jobs, ..ArrangementRequest::recommended(1, None) };
     let arranged = Arrangement::resolve(&Allowance::NoneFound, request).unwrap();

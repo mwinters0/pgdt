@@ -132,8 +132,10 @@ async fn every_pass_records_each_blocks_longest_line() {
         [("metadata", StatisticsRequest::METADATA), ("data", StatisticsRequest::DATA)]
     {
         for jobs in [1usize, 4] {
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let local_file = LocalFileSource::open(&path).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
             let run = map_file(
                 opened,
                 read,
@@ -209,8 +211,10 @@ async fn every_pass_records_each_runs_longest_hold() {
         [("metadata", StatisticsRequest::METADATA), ("data", StatisticsRequest::DATA)]
     {
         for jobs in [1usize, 4] {
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let local_file = LocalFileSource::open(&path).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+            let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
             let run = map_file(
                 opened,
                 read,

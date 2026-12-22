@@ -577,9 +577,10 @@ async fn an_interrupted_parse_keeps_the_places_it_found() {
     let EntryData::At(first) = objects.clone().next().unwrap().data else { panic!() };
     let token = CancellationToken::new();
     let file = LocalFileSource::open(&path).unwrap();
+    let holdings = file.holdings().clone();
     let source = StopsAt { file, at: first, cancel: token.clone() };
     let mode = CacheMode::enabled(colocated_path(&path));
-    let opened = mode.open_source(std::sync::Arc::new(source)).await.unwrap();
+    let opened = mode.open_source(std::sync::Arc::new(source), &holdings).await.unwrap();
     let request = StatisticsRequest::default();
     let (read, invalid) = (ReadOptions::default(), PostgresInvalidValues::Default);
     let run = map_file(opened, read, &arranged(1), invalid, &request, &token).await.unwrap();

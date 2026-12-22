@@ -449,7 +449,8 @@ async fn a_scan_finds_an_open_end_where_a_read_answers_short() {
                 read: std::sync::atomic::AtomicUsize::new(0),
             };
             let options = ScanOptions { read: options(chunk_size), ..ScanOptions::default() };
-            let (end, events) = scan(&source, &options, Vec::new(), |events, event| {
+            let holdings = Holdings::new();
+            let (end, events) = scan(&source, &holdings, &options, Vec::new(), |events, event| {
                 events.push(format!("{event:?}"));
                 ControlFlow::Continue(())
             })
@@ -549,7 +550,8 @@ async fn the_preamble_scan_reads_and_scans_every_chunk_on_one_thread() {
         let inner = pgdt_io::LocalFileSource::open(&path).unwrap();
         let source = Recording { inner, threads: Arc::clone(&threads), blocking };
         let options = ScanOptions { read: options(8), ..ScanOptions::default() };
-        let scanning = scan(&source, &options, Vec::new(), |on, event| {
+        let holdings = Holdings::new();
+        let scanning = scan(&source, &holdings, &options, Vec::new(), |on, event| {
             on.push(std::thread::current().id());
             match event {
                 Event::CopyStart(_) => ControlFlow::Break(()),
@@ -1041,7 +1043,8 @@ async fn a_held_line_waits_behind_an_earlier_one_and_gives_its_own_up() {
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
-    let thread = ReaderThread::new(&source, "a test's reader");
+    let holdings = Holdings::new();
+    let thread = ReaderThread::new(&source, &holdings, "a test's reader");
     let (mut events, mut waited, mut gave_up) = (Vec::new(), false, false);
     while !chunked.at_end() {
         // Once the reader holds its line, an earlier one asks for room,
@@ -1601,7 +1604,8 @@ async fn a_row_s_excess_is_drawn_at_its_tuple_and_a_draw_that_waits_reads_it_aga
     assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
-    let thread = ReaderThread::new(&source, "a test's reader");
+    let holdings = Holdings::new();
+    let thread = ReaderThread::new(&source, &holdings, "a test's reader");
     let (mut events, mut waited, mut charges) = (Vec::new(), false, Vec::new());
     while !chunked.at_end() {
         let stopped = chunked.scanner().run_drawn();
@@ -1734,7 +1738,8 @@ async fn a_run_s_reader_draws_its_line_s_rows_per_chunk() {
     let ledger = Arrangement::resolve(&allowance, request).unwrap().ledger().clone();
     let mut cx = Context::from_waker(Waker::noop());
     let tripled = |bytes: u64| 3 * bytes;
-    let thread = ReaderThread::new(&source, "a test's reader");
+    let holdings = Holdings::new();
+    let thread = ReaderThread::new(&source, &holdings, "a test's reader");
     for (chunk_size, query) in [(48usize, false), (64, true), (4096, false), (4096, true)] {
         let mut reader = ledger.holder();
         let mut chunked =
@@ -1899,7 +1904,8 @@ async fn a_reader_waiting_on_a_draw_holds_no_read() {
     assert_eq!(drawn, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
-    let thread = ReaderThread::new(&source, "a test's reader");
+    let holdings = Holdings::new();
+    let thread = ReaderThread::new(&source, &holdings, "a test's reader");
     let (mut events, mut waited) = (Vec::new(), false);
     while !chunked.at_end() {
         let (read, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
@@ -1950,7 +1956,8 @@ async fn a_parked_reader_holds_no_read() {
     let mut cx = Context::from_waker(Waker::noop());
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
-    let thread = ReaderThread::new(&source, "a test's reader");
+    let holdings = Holdings::new();
+    let thread = ReaderThread::new(&source, &holdings, "a test's reader");
     let (mut events, mut draw, mut parked) = (Vec::new(), None, false);
     while !chunked.at_end() {
         // Once the reader stands past the lines longer than its chunk, whose
@@ -2021,7 +2028,8 @@ async fn a_reader_re_admitted_at_once_after_giving_up_holds_one_read() {
     let mut cx = Context::from_waker(Waker::noop());
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
-    let thread = ReaderThread::new(&source, "a test's reader");
+    let holdings = Holdings::new();
+    let thread = ReaderThread::new(&source, &holdings, "a test's reader");
     let (read_back, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
     chunked = read_back;
     chunked.draw_on(Drawing::held(&mut reader), &thread, &mut bytes, absorbing).await.unwrap();
@@ -2127,7 +2135,8 @@ async fn a_job_draws_where_nothing_waits_and_hands_on_a_draw_that_waits() {
     assert_eq!(held, Poll::Ready(Admission::Held), "the earliest line alone");
 
     let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(chunk_size));
-    let thread = ReaderThread::new(&source, "a test's reader");
+    let holdings = Holdings::new();
+    let thread = ReaderThread::new(&source, &holdings, "a test's reader");
     let (mut read_back, mut bytes, absorbing) = read_drawing(chunked, &thread).await;
     read_back.draw_on(Drawing::held(&mut reader), &thread, &mut bytes, absorbing).await.unwrap();
     chunked = read_back;

@@ -115,7 +115,7 @@ async fn settled(
     chunk: usize,
     arrangement: &Arrangement,
 ) -> Table {
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await.unwrap();
     let (extent, typed, token) =
         (ScanExtent::UntilTargetSettled, SchemaMode::Typed, CancellationToken::new());
     let read = reads(chunk);
@@ -460,7 +460,8 @@ async fn a_held_tuple_is_charged_with_the_row_it_is_written_as() {
     let mapped = |holds| {
         let source = Arc::clone(&source);
         async move {
-            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let opened =
+                CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await.unwrap();
             let (extent, typed) = (ScanExtent::UntilTargetSettled, SchemaMode::Typed);
             let arrangement = pgdt_fixtures::floored(holds);
             let token = CancellationToken::new();
@@ -703,7 +704,8 @@ async fn a_row_s_excess_is_drawn_before_it_is_written() {
     let mapped = |holds| {
         let source = Arc::clone(&source);
         async move {
-            let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+            let opened =
+                CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await.unwrap();
             let (extent, typed) = (ScanExtent::UntilTargetSettled, SchemaMode::Typed);
             let arrangement = pgdt_fixtures::floored(holds);
             let token = CancellationToken::new();

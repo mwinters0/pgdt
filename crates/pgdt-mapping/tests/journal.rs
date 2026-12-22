@@ -69,9 +69,10 @@ async fn parsed(
 ) -> MapRun {
     let cancel = CancellationToken::new();
     let file = LocalFileSource::open(dump).unwrap();
+    let holdings = file.holdings().clone();
     let source = StopsAfter { file, left: AtomicUsize::new(reads), cancel: cancel.clone() };
     let mode = CacheMode::enabled(colocated_path(dump));
-    let opened = mode.open_source(Arc::new(source)).await.unwrap();
+    let opened = mode.open_source(Arc::new(source), &holdings).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(512);
     let run = map_file(opened, read, &arranged(1), invalid, request, &cancel).await;
     run.unwrap_or_else(|e| panic!("{}: {e}", dump.display()))

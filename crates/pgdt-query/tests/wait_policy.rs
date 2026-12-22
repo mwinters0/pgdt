@@ -151,7 +151,7 @@ async fn a_parallel_scan_grants_the_wait_inside_the_mapping_pass_and_takes_it_ba
     let source = Arc::new(RecordingSource::wrap(LocalFileSource::open(&dump).unwrap()));
     let options = ReadOptions::default().with_chunk_size(64);
     map_file(
-        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone(), source.inner.holdings()).await.unwrap(),
         options,
         &arranged(8),
         PostgresInvalidValues::Default,
@@ -173,7 +173,7 @@ async fn a_parallel_scan_grants_the_wait_inside_the_mapping_pass_and_takes_it_ba
     let source = Arc::new(RecordingSource::wrap(LocalFileSource::open(&dump).unwrap()));
 
     map_file(
-        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone(), source.inner.holdings()).await.unwrap(),
         ReadOptions::default(),
         &arranged(8),
         PostgresInvalidValues::Default,

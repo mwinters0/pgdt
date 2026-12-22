@@ -190,7 +190,8 @@ impl Arm {
     /// Registered with a run of `jobs` readers of its own, until what this
     /// answers is dropped.
     fn run(&self, jobs: usize) -> RegisteredRun<'_> {
-        ReadingRun::new(Parallelism::workers(jobs, 1 << 30)).register(&*self.source)
+        ReadingRun::new(Parallelism::workers(jobs, 1 << 30))
+            .register(&crate::Holdings::new(), &*self.source)
     }
 
     /// Read a few bytes inside parcel `parcel` of the file.

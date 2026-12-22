@@ -112,14 +112,16 @@ async fn a_block_prunes_in_the_view_its_query_reads() {
              2020-01-01\n2021-01-01\n2022-01-01\n-infinity\n\\.\n",
     )
     .unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let local_file = LocalFileSource::open(&path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     // One row a group: a row's first byte is all a group holds.
     let request = StatisticsRequest {
         sizing: StatisticsSizing::Stated(RowGroupSize::new(1).unwrap()),
         ..StatisticsRequest::DATA
     };
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -214,9 +216,11 @@ async fn a_query_s_factor_is_its_columns_and_terms_largest() {
              1\tx\t{1,2}\t{\"a\": 1}\t{2020-01-01,infinity}\n\\.\n",
     )
     .unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let local_file = LocalFileSource::open(&path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -282,9 +286,11 @@ async fn a_planned_replay_hands_its_factor_to_the_instrument() {
              1\t{1,2}\t{\"a\": 1}\n\\.\n",
     )
     .unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let local_file = LocalFileSource::open(&path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

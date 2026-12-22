@@ -174,10 +174,12 @@ async fn a_table_whose_plan_refuses_is_reported_and_not_listed() {
          COPY public.ok (a) FROM stdin;\n7\n\\.\n",
     )
     .unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump_path).unwrap());
+    let local_file = LocalFileSource::open(&dump_path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let cache = CacheMode::enabled(cache::colocated_path(&dump_path));
     map_file(
-        cache.open_source(Arc::clone(&source)).await.unwrap(),
+        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -228,7 +230,9 @@ async fn a_metadata_level_table_is_refused_naming_its_mapping_pass() {
          COPY public.ok (a) FROM stdin;\n7\n\\.\n",
     )
     .unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump_path).unwrap());
+    let local_file = LocalFileSource::open(&dump_path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let cache = CacheMode::enabled(cache::colocated_path(&dump_path));
     let levels = StatisticsRequest {
         selection: StatisticsSelection {
@@ -238,7 +242,7 @@ async fn a_metadata_level_table_is_refused_naming_its_mapping_pass() {
         ..StatisticsRequest::DATA
     };
     map_file(
-        cache.open_source(Arc::clone(&source)).await.unwrap(),
+        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -484,11 +488,13 @@ async fn every_refusal_is_the_provider_s_error_over_the_library_s() {
          COPY public.u (a, c) FROM stdin;\n4\tz\n\\.\n",
     )
     .unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump_path).unwrap());
+    let local_file = LocalFileSource::open(&dump_path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let cache = CacheMode::enabled(cache::colocated_path(&dump_path));
     let ignoring = PostgresInvalidValues::Ignore;
     map_file(
-        cache.open_source(Arc::clone(&source)).await.unwrap(),
+        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         ignoring,
@@ -567,10 +573,12 @@ async fn a_spelling_closes_every_refusal_of_what_it_built() {
     spelled(&missing, "spelled");
     assert!(matches!(missing.refusal(), Refusal::CacheNotComplete { .. }), "{missing:?}");
 
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump_path).unwrap());
+    let local_file = LocalFileSource::open(&dump_path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let cache = CacheMode::enabled(cache::colocated_path(&dump_path));
     map_file(
-        cache.open_source(Arc::clone(&source)).await.unwrap(),
+        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Ignore,
@@ -628,10 +636,12 @@ async fn a_table_asked_for_at_the_metadata_level_is_refused_as_such() {
     let dir = tempfile::tempdir().unwrap();
     let dump_path = dir.path().join("meta.sql");
     std::fs::write(&dump_path, "COPY public.meta (a) FROM stdin;\n1\n\\.\n").unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump_path).unwrap());
+    let local_file = LocalFileSource::open(&dump_path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let cache = CacheMode::enabled(cache::colocated_path(&dump_path));
     map_file(
-        cache.open_source(Arc::clone(&source)).await.unwrap(),
+        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -664,9 +674,11 @@ async fn a_registration_s_uncollated_columns_are_one_finding() {
 
     // The library's own divergences, over a dump opened apart from the
     // provider's.
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&copy).unwrap());
+    let local_file = LocalFileSource::open(&copy).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(&copy));
-    let library = Dump::opened(mode.open_source(source).await.unwrap()).await.unwrap();
+    let library = Dump::opened(mode.open_source(source, &holdings).await.unwrap()).await.unwrap();
     let options =
         QueryOptions { semantics: ComparisonSemantics::DataFusion, ..QueryOptions::default() };
     let mut expected = BTreeSet::new();

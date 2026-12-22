@@ -917,7 +917,7 @@ async fn a_cancelled_remote_read_is_an_interrupted_run_rather_than_an_error() {
 
     let started = Instant::now();
     let run = pgdt_mapping::map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &pgdt_io::Holdings::new()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1033,7 +1033,8 @@ async fn a_remote_xz_read_with_no_room_for_a_block_answers_the_same_bytes() {
     // `pgdt_xz_seek::BlockRead` (D15).
     let oracle = serving_xz_dump();
     let source = source_of(&xz_url(&oracle)).await;
-    let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) }).register(&*source);
+    let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) })
+        .register(&pgdt_io::Holdings::new(), &*source);
     let plain = dump_bytes();
     assert_eq!(&source.read_range(900, 700).await.unwrap()[..], &plain[900..1_600]);
 }
@@ -1049,7 +1050,8 @@ async fn a_fetched_piecewise_scan_inside_one_block_fetches_it_once() {
     // seeing only the request stream.
     let oracle = serving_xz_dump();
     let source = source_of(&xz_url(&oracle)).await;
-    let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) }).register(&*source);
+    let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) })
+        .register(&pgdt_io::Holdings::new(), &*source);
     let plain = dump_bytes();
     let Some(CompressionIndex::Xz(table)) = source.compression_index() else {
         panic!("a fetched `.xz` source carries its table")
@@ -1437,7 +1439,8 @@ async fn a_remote_gzip_member_is_downloaded_once_by_a_first_pass_inflating_ahead
     let oracle = Oracle::serving(bytes.clone()).start();
     let source = source_of(&oracle.url_for("dump.sql.gz")).await;
     assert_eq!(source.default_workers(), pgdt_io::Recommendation::Workers(1));
-    let _run = ReadingRun::new(Parallelism::workers(4, 4 << 30)).register(&*source);
+    let _run = ReadingRun::new(Parallelism::workers(4, 4 << 30))
+        .register(&pgdt_io::Holdings::new(), &*source);
     let mut plaintext = 0;
     loop {
         let read = source.read_at_most(plaintext, 1 << 20).await.unwrap();

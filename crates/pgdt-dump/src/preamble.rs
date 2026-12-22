@@ -13,7 +13,7 @@ use crate::ddl::dump_metadata_from_spans;
 use crate::map::{Builder, attach_text, newlines_between, non_seekable_compression_diagnostic};
 use crate::scan::{Event, ReadOptions, ScanOptions, scan_in};
 use pgdt_core::Result;
-use pgdt_io::{ByteRangeSource, ReadingRun};
+use pgdt_io::{ByteRangeSource, Holdings, ReadingRun};
 use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, StandardStrings};
 
 /// Scan only far enough to recover the first database's preamble — up to (not
@@ -36,11 +36,13 @@ use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, Span, SpanBody, 
 /// hands it to the source first ([`ByteRangeSource::hint_cancellation`]), so
 /// a read in flight is dropped and fails the prepass, which banks nothing.
 ///
-/// It reads in `read`'s chunks as one of `run`'s readers, its caller holding
+/// It reads in `read`'s chunks as one of `run`'s readers, registered with
+/// `holdings`, the owner of what the dump's readers hold, its caller holding
 /// that run registered where it reads on past the preamble
 /// ([`ReadingRun::register`]).
 pub async fn scan_preamble(
     source: &dyn ByteRangeSource,
+    holdings: &Holdings,
     read: ReadOptions,
     run: &ReadingRun,
 ) -> Result<Prepass> {
@@ -61,7 +63,7 @@ pub async fn scan_preamble(
     // The builder, the stop, and whether the file is an archive.
     let found = (Builder::new(), None, false);
     let (scanned, (spans, stop, is_archive)) =
-        scan_in(run, source, read, found, |found, event| match event {
+        scan_in(run, source, holdings, read, found, |found, event| match event {
             Event::CopyStart(start) => stop_at(found, start.header_offset, start.line),
             Event::RunStart(start) => stop_at(found, start.offset, start.line),
             Event::Line(line) if line.offset == 0 && archive::opens(line.raw) => {
@@ -205,18 +207,19 @@ pub async fn preamble_only(
     opened: Opened,
     options: &ScanOptions,
 ) -> Result<(DumpMetadata, Vec<Diagnostic>)> {
-    let Opened { source, watch, cache, contents, writer, .. } = opened;
+    let Opened { source, holdings, watch, cache, contents, writer, .. } = opened;
     watch.require_checkable(source.as_ref())?;
     writer.require()?;
     let held = (cache, contents);
-    let answer = preamble_only_watched(source.as_ref(), options, &writer, held, &watch).await;
+    let read = (source.as_ref(), &holdings);
+    let answer = preamble_only_watched(read, options, &writer, held, &watch).await;
     watch.attribute(source.as_ref(), answer).await
 }
 
 /// [`preamble_only`] once its watch is open, which then attributes any
 /// failure.
 async fn preamble_only_watched(
-    source: &dyn ByteRangeSource,
+    (source, holdings): (&dyn ByteRangeSource, &Holdings),
     options: &ScanOptions,
     cache: &CacheWriter,
     (held, contents): (Held, Option<LoadedCache>),
@@ -235,8 +238,8 @@ async fn preamble_only_watched(
     let (found, _registered) = match known {
         true => (None, None),
         false => {
-            let registered = run.register(source);
-            (Some(scan_preamble(source, options.read, &run).await?), Some(registered))
+            let registered = run.register(holdings, source);
+            (Some(scan_preamble(source, holdings, options.read, &run).await?), Some(registered))
         }
     };
     match found {

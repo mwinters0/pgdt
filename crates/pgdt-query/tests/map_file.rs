@@ -105,11 +105,13 @@ async fn a_cold_map_file_matches_build_index() {
             let dir = tempfile::tempdir().unwrap();
             let dump = dir.path().join("dump.sql");
             std::fs::copy(&fixture, &dump).unwrap();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+            let local_file = LocalFileSource::open(&dump).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
             let mode = CacheMode::enabled(cache::colocated_path(&dump));
 
             let run = map_file(
-                mode.open_source(Arc::clone(&source)).await.unwrap(),
+                mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 PostgresInvalidValues::Default,
@@ -152,7 +154,9 @@ async fn a_parallel_mapping_pass_builds_the_index_a_serial_one_does() {
             let dir = tempfile::tempdir().unwrap();
             let dump = dir.path().join("dump.sql");
             std::fs::copy(&fixture, &dump).unwrap();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+            let local_file = LocalFileSource::open(&dump).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
             let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
 
             for chunk_size in [64usize, 512] {
@@ -163,7 +167,7 @@ async fn a_parallel_mapping_pass_builds_the_index_a_serial_one_does() {
                         CacheMode::enabled(dir.path().join(format!("{chunk_size}-{jobs}.pgdt")));
                     let options = ReadOptions::default().with_chunk_size(chunk_size);
                     let run = map_file(
-                        mode.open_source(Arc::clone(&source)).await.unwrap(),
+                        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
                         options,
                         &arranged(jobs),
                         PostgresInvalidValues::Default,
@@ -187,7 +191,9 @@ async fn a_parallel_mapping_pass_builds_the_index_a_serial_one_does() {
 async fn a_partial_cache_is_finished_into_the_same_index_an_eager_scan_builds() {
     let (_dir, dump) = sandboxed();
     let cache_path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let mode = CacheMode::enabled(cache_path.clone());
 
@@ -202,7 +208,7 @@ async fn a_partial_cache_is_finished_into_the_same_index_an_eager_scan_builds() 
     assert!(partial.scanned_through < size, "sanity: the query really did stop short");
 
     let run = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -239,7 +245,9 @@ async fn a_cold_query_of_a_run_s_table_stops_at_its_end() {
         let dir = tempfile::tempdir().unwrap();
         let dump = dir.path().join("dump.sql");
         std::fs::copy(common::fixture(16, "types", flag_set), &dump).unwrap();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let size = source.extent().await.unwrap().exact().unwrap();
         let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
         let first = eager.blocks().find(|b| b.syntax.is_insert() && b.record.row_count > 0);
@@ -262,7 +270,7 @@ async fn a_cold_query_of_a_run_s_table_stops_at_its_end() {
         let line = before.iter().filter(|&&byte| byte == b'\n').count() as u64 + 1;
         assert_eq!(partial.line.get(), line, "{label}: the line the map stands on");
         let finished = map_file(
-            mode.open_source(Arc::clone(&source)).await.unwrap(),
+            mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -311,7 +319,9 @@ fn block_rich(dir: &Path, tables: usize) -> PathBuf {
 async fn a_query_settles_on_a_late_block_and_banks_every_block_before_it() {
     let dir = tempfile::tempdir().unwrap();
     let dump = block_rich(dir.path(), 40);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
 
@@ -335,7 +345,7 @@ async fn a_query_settles_on_a_late_block_and_banks_every_block_before_it() {
     assert_eq!(banked.blocks().count(), 40, "every block before it is in the map too");
 
     let run = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -355,7 +365,9 @@ async fn a_query_settles_on_a_late_block_and_banks_every_block_before_it() {
 async fn an_interrupt_banks_every_block_that_closed() {
     let dir = tempfile::tempdir().unwrap();
     let dump = block_rich(dir.path(), 40);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
@@ -365,7 +377,7 @@ async fn an_interrupt_banks_every_block_that_closed() {
     let cancel = CancellationToken::new();
     let tripping = CancelsPast { inner: Arc::clone(&source), trip: open, cancel: cancel.clone() };
     let run = map_file(
-        mode.open_source(Arc::new(tripping)).await.unwrap(),
+        mode.open_source(Arc::new(tripping), &holdings).await.unwrap(),
         ReadOptions::default().with_chunk_size(1),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -394,7 +406,9 @@ async fn a_read_dropped_attaching_the_text_leaves_the_map_at_its_last_block() {
     let mut sql = std::fs::read(&dump).unwrap();
     sql.extend_from_slice(b"CREATE INDEX t0_id ON public.t0 USING btree (id);\n");
     std::fs::write(&dump, sql).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
@@ -417,7 +431,7 @@ async fn a_read_dropped_attaching_the_text_leaves_the_map_at_its_last_block() {
         }),
         cancel: cancel.clone(),
     };
-    let mut opened = mode.open_source(Arc::clone(&source)).await.unwrap();
+    let mut opened = mode.open_source(Arc::clone(&source), &holdings).await.unwrap();
     opened.source = Arc::new(dropping);
     let run = map_file(
         opened,
@@ -440,7 +454,7 @@ async fn a_read_dropped_attaching_the_text_leaves_the_map_at_its_last_block() {
     }
 
     let resumed = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -461,10 +475,12 @@ async fn blank_lines_ahead_of_the_first_block_are_the_block_s() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::write(&dump, b"\n\nCOPY public.t (a) FROM stdin;\n1\n\\.\n\nSELECT 1;\n").unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -483,12 +499,17 @@ async fn blank_lines_ahead_of_the_first_block_are_the_block_s() {
 #[tokio::test]
 async fn a_preamble_only_cache_is_finished_into_the_same_index() {
     let (_dir, dump) = sandboxed();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
 
-    preamble_only(mode.open_source(Arc::clone(&source)).await.unwrap(), &ScanOptions::default())
-        .await
-        .unwrap();
+    preamble_only(
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        &ScanOptions::default(),
+    )
+    .await
+    .unwrap();
     let Some(preamble_cache) = saved(&mode, source.as_ref()).await else {
         panic!("preamble_only wrote a cache")
     };
@@ -496,7 +517,7 @@ async fn a_preamble_only_cache_is_finished_into_the_same_index() {
     assert!(preamble_cache.blocks().next().is_none(), "the prepass stops before the first block");
 
     let run = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -518,12 +539,14 @@ async fn a_preamble_only_cache_is_finished_into_the_same_index() {
 #[tokio::test]
 async fn a_complete_cache_is_reported_without_rescanning() {
     let (_dir, dump) = sandboxed();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
 
     let first = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -534,7 +557,7 @@ async fn a_complete_cache_is_reported_without_rescanning() {
     .unwrap()
     .index;
     let second = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -611,7 +634,9 @@ impl ByteRangeSource for FailsPast {
 async fn an_interrupted_map_file_leaves_a_resumable_cache() {
     let (_dir, dump) = sandboxed();
     let cache_path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let mode = CacheMode::enabled(cache_path.clone());
 
@@ -622,7 +647,7 @@ async fn an_interrupted_map_file_leaves_a_resumable_cache() {
     let dying = FailsPast { inner: Arc::clone(&source), fail_at: first_block_end };
     let slow = ReadOptions::default().with_chunk_size(1);
     let err = map_file(
-        mode.open_source(Arc::new(dying)).await.unwrap(),
+        mode.open_source(Arc::new(dying), &holdings).await.unwrap(),
         slow,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -648,7 +673,7 @@ async fn an_interrupted_map_file_leaves_a_resumable_cache() {
     // Finishing it from there agrees with one eager pass, like any other
     // partial cache.
     let run = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -682,7 +707,9 @@ async fn a_resumed_pass_lexes_under_the_strings_the_file_stated() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("off.sql");
     std::fs::write(&dump, text).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
     let rows: Vec<(String, u64)> = eager
         .blocks()
@@ -693,9 +720,10 @@ async fn a_resumed_pass_lexes_under_the_strings_the_file_stated() {
     assert_eq!(eager.standard_strings, StandardStrings::Off);
     let map = |source: Arc<dyn ByteRangeSource>, read: ReadOptions| {
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
+        let holdings = holdings.clone();
         async move {
             map_file(
-                mode.open_source(source).await.unwrap(),
+                mode.open_source(source, &holdings).await.unwrap(),
                 read,
                 &arranged(1),
                 PostgresInvalidValues::Default,
@@ -740,11 +768,13 @@ async fn a_full_scan_recovers_every_databases_ddl() {
         let dump = dir.path().join("multidb.sql");
         std::fs::write(&dump, format!("{content}{}", content.replace("pgdt_fixture", "pgdt_2")))
             .unwrap();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
 
         let index = map_file(
-            mode.open_source(Arc::clone(&source)).await.unwrap(),
+            mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -927,7 +957,9 @@ async fn a_cancelled_parallel_region_banks_nothing_and_stays_resumable() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::write(&dump, &file).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
 
     let cancel = CancellationToken::new();
@@ -936,7 +968,7 @@ async fn a_cancelled_parallel_region_banks_nothing_and_stays_resumable() {
     let options = ReadOptions::default().with_chunk_size(64);
 
     let run = map_file(
-        mode.open_source(Arc::new(tripping)).await.unwrap(),
+        mode.open_source(Arc::new(tripping), &holdings).await.unwrap(),
         options,
         &arranged(4),
         PostgresInvalidValues::Default,
@@ -952,7 +984,7 @@ async fn a_cancelled_parallel_region_banks_nothing_and_stays_resumable() {
     // And it resumes into the index one eager pass builds.
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
     let resumed = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1066,14 +1098,16 @@ async fn the_lowest_offset_error_is_the_one_a_split_region_raises() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::write(&dump, &file).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::DISABLED;
 
     let failing = FailsOutOfOrder { inner: Arc::clone(&source), fail_at: data_offset };
     let options = ReadOptions::default().with_chunk_size(64);
 
     let err = map_file(
-        mode.open_source(Arc::new(failing)).await.unwrap(),
+        mode.open_source(Arc::new(failing), &holdings).await.unwrap(),
         options,
         &arranged(4),
         PostgresInvalidValues::Default,
@@ -1103,7 +1137,9 @@ async fn the_lowest_offset_error_is_the_one_a_split_region_raises() {
 async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
     let (_dir, dump) = sandboxed();
     let cache_path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let mode = CacheMode::enabled(cache_path.clone());
 
@@ -1117,7 +1153,7 @@ async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
     let options = ReadOptions::default().with_chunk_size(1);
 
     let run = map_file(
-        mode.open_source(Arc::new(tripping)).await.unwrap(),
+        mode.open_source(Arc::new(tripping), &holdings).await.unwrap(),
         options,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1143,7 +1179,7 @@ async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
 
     // And it is a resume point like any other.
     let resumed = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1169,7 +1205,9 @@ async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
 async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
     let (_dir, dump) = sandboxed();
     let cache_path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = source.extent().await.unwrap().exact().unwrap();
     let mode = CacheMode::enabled(cache_path.clone());
 
@@ -1181,7 +1219,7 @@ async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
     let options = ReadOptions::default().with_chunk_size(1);
 
     let run = map_file(
-        mode.open_source(Arc::new(dropping)).await.unwrap(),
+        mode.open_source(Arc::new(dropping), &holdings).await.unwrap(),
         options,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1205,7 +1243,7 @@ async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
     assert_eq!(index.scanned_through, first_block_end);
 
     let resumed = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1233,14 +1271,16 @@ async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
 async fn a_dropped_read_inside_the_prepass_banks_and_writes_nothing() {
     let (_dir, dump) = sandboxed();
     let cache_path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache_path.clone());
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
 
     // Every read of the run drops, so the first one the prepass makes is the
     // interrupt: the token is the run's, announced past the open.
     let cancel = CancellationToken::new();
-    let mut opened = mode.open_source(Arc::clone(&source)).await.unwrap();
+    let mut opened = mode.open_source(Arc::clone(&source), &holdings).await.unwrap();
     opened.source = Arc::new(Drops::past(0, &source, &cancel));
 
     let run = map_file(
@@ -1260,7 +1300,7 @@ async fn a_dropped_read_inside_the_prepass_banks_and_writes_nothing() {
 
     // And the next run is a cold scan, not a resume onto an empty prefix.
     let resumed = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1282,10 +1322,12 @@ async fn a_dropped_read_inside_the_prepass_banks_and_writes_nothing() {
 async fn a_dropped_read_inside_the_backfill_reports_the_backfills_counts() {
     let (_dir, dump) = sandboxed();
     let cache_path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache_path.clone());
     let bare = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1301,7 +1343,7 @@ async fn a_dropped_read_inside_the_backfill_reports_the_backfills_counts() {
     let dropping = Drops::past(second, &source, &cancel);
     let options = ReadOptions::default().with_chunk_size(1);
     let run = map_file(
-        mode.open_source(Arc::new(dropping)).await.unwrap(),
+        mode.open_source(Arc::new(dropping), &holdings).await.unwrap(),
         options,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1327,7 +1369,9 @@ async fn an_interrupt_as_the_map_reaches_the_end_names_the_mapping() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::write(&dump, &file).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let size = file.len() as u64;
     for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
@@ -1336,7 +1380,7 @@ async fn an_interrupt_as_the_map_reaches_the_end_names_the_mapping() {
         let tripping =
             CancelsPast { inner: Arc::clone(&source), trip: size - 1, cancel: cancel.clone() };
         let run = map_file(
-            mode.open_source(Arc::new(tripping)).await.unwrap(),
+            mode.open_source(Arc::new(tripping), &holdings).await.unwrap(),
             ReadOptions::default().with_chunk_size(1),
             &arranged(1),
             invalid,
@@ -1352,7 +1396,7 @@ async fn an_interrupt_as_the_map_reaches_the_end_names_the_mapping() {
         assert!(saved.is_complete(size), "{invalid}: the cache holds the whole map");
 
         let resumed = map_file(
-            mode.open_source(Arc::clone(&source)).await.unwrap(),
+            mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             invalid,
@@ -1377,10 +1421,12 @@ async fn an_interrupt_as_the_map_reaches_the_end_names_the_mapping() {
 async fn an_interrupted_backfill_banks_the_blocks_it_reread() {
     let (_dir, dump) = sandboxed();
     let cache_path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache_path.clone());
     let bare = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1397,7 +1443,7 @@ async fn an_interrupted_backfill_banks_the_blocks_it_reread() {
     let tripping = CancelsPast { inner: Arc::clone(&source), trip: second, cancel: cancel.clone() };
     let options = ReadOptions::default().with_chunk_size(1);
     let run = map_file(
-        mode.open_source(Arc::new(tripping)).await.unwrap(),
+        mode.open_source(Arc::new(tripping), &holdings).await.unwrap(),
         options,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1422,7 +1468,7 @@ async fn an_interrupted_backfill_banks_the_blocks_it_reread() {
     assert!(gathered[0], "the first block is the one banked: {gathered:?}");
 
     let resumed = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1434,7 +1480,7 @@ async fn an_interrupted_backfill_banks_the_blocks_it_reread() {
     assert!(resumed.interrupted.is_none());
     assert_eq!((resumed.lacking_statistics, resumed.backfilled), (blocks - 1, blocks - 1));
     let straight = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1463,11 +1509,13 @@ async fn an_interrupted_backfill_banks_the_blocks_it_reread() {
 #[tokio::test]
 async fn a_scan_cancelled_before_it_starts_maps_only_the_preamble() {
     let (_dir, dump) = sandboxed();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
 
     let run = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1544,7 +1592,9 @@ async fn an_interrupted_scans_banked_blocks_resolve_against_real_ddl() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::copy(common::edge_cases_fixture(16, "default"), &dump).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
 
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
@@ -1554,7 +1604,7 @@ async fn an_interrupted_scans_banked_blocks_resolve_against_real_ddl() {
     let tripping = CancelsPast { inner: Arc::clone(&source), trip, cancel: cancel.clone() };
     let options = ReadOptions::default().with_chunk_size(1);
     let run = map_file(
-        mode.open_source(Arc::new(tripping)).await.unwrap(),
+        mode.open_source(Arc::new(tripping), &holdings).await.unwrap(),
         options,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1592,7 +1642,9 @@ async fn an_interrupted_scans_banked_blocks_resolve_against_real_ddl() {
 /// byte before its end: the block's own close is then the check point that
 /// hears it (`docs/design/decisions.md`, "D63").
 async fn assert_an_interrupt_inside(dump: &Path, second: &str, label: &str) {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(dump));
 
     let eager = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
@@ -1609,7 +1661,7 @@ async fn assert_an_interrupt_inside(dump: &Path, second: &str, label: &str) {
         CancelsPast { inner: Arc::clone(&source), trip: end - 1, cancel: cancel.clone() };
     let options = ReadOptions::default().with_chunk_size(1);
     let run = map_file(
-        mode.open_source(Arc::new(tripping)).await.unwrap(),
+        mode.open_source(Arc::new(tripping), &holdings).await.unwrap(),
         options,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1652,7 +1704,7 @@ async fn assert_an_interrupt_inside(dump: &Path, second: &str, label: &str) {
 
     // And finishing it is still span for span what one eager pass gives.
     let resumed = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1694,9 +1746,11 @@ async fn an_interrupt_inside_a_later_database_types_the_segments_it_finished() {
 async fn one_table_name_in_two_databases_resolves_to_each_databases_own_types() {
     for version in [13, 16, 18] {
         let dump = common::edge_cases_fixture(version, "dumpall");
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let index = map_file(
-            CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+            CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,

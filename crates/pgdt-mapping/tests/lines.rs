@@ -75,7 +75,7 @@ async fn every_fixture_s_blocks_stand_on_the_line_psql_numbers() {
 /// The prepass over `source`, a run of its own.
 async fn prepass(source: &dyn ByteRangeSource) -> pgdt_core::Result<Prepass> {
     let run = ReadingRun::new(Parallelism::default());
-    scan_preamble(source, ReadOptions::default(), &run).await
+    scan_preamble(source, &pgdt_io::Holdings::new(), ReadOptions::default(), &run).await
 }
 
 /// A plain dump's preamble, which every file here holds.
@@ -89,8 +89,10 @@ fn plain(prepass: Prepass) -> Preamble {
 /// `text` mapped whole by `map_file` — its prepass, then the forward pass
 /// resuming where it stopped — in `chunk`-byte reads.
 async fn mapped(path: &Path, chunk: usize) -> DumpIndex {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let local_file = LocalFileSource::open(path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(chunk);
     let request = &StatisticsRequest::METADATA;
     let invalid = PostgresInvalidValues::Default;

@@ -58,7 +58,8 @@ async fn read_chunked(
     piece: ChunkedRunPiece,
     mut holder: Option<&mut Holder>,
 ) -> ((Vec<Raw>, PieceEnd), Vec<Excess>) {
-    let thread = ReaderThread::new(source, "a test's run piece");
+    let holdings = pgdt_io::Holdings::new();
+    let thread = ReaderThread::new(source, &holdings, "a test's run piece");
     let (mut piece, mut raws, mut drawn) = (Box::new(piece), Vec::new(), Vec::new());
     while !piece.done() {
         assert!(!piece.chunked.at_end(), "a piece ends before its source does");
@@ -153,7 +154,8 @@ impl Pieces for Chunked<'_> {
         (from, to): (u64, u64),
         limit: u64,
     ) -> Option<(u64, RunEntry, (Vec<Raw>, PieceEnd))> {
-        let thread = ReaderThread::new(&self.source, "a test's run piece");
+        let holdings = pgdt_io::Holdings::new();
+        let thread = ReaderThread::new(&self.source, &holdings, "a test's run piece");
         let found = (&thread, self.extent());
         let found = ready(ChunkedRunPiece::at_cut(
             base,
@@ -292,7 +294,8 @@ async fn an_exact_entry_s_held_bytes_are_drawn_for_before_they_are_read_back() {
     let extent = Extent::Exact(text.len() as u64);
     let piece =
         Box::new(ChunkedRunPiece::cut(&entry, in_file(at), u64::MAX, extent, options(chunk)));
-    let thread = ReaderThread::new(&source, "a test's run piece");
+    let holdings = pgdt_io::Holdings::new();
+    let thread = ReaderThread::new(&source, &holdings, "a test's run piece");
     let mut cx = Context::from_waker(Waker::noop());
     let reads = || source.read.load(std::sync::atomic::Ordering::SeqCst);
     {
@@ -435,7 +438,8 @@ fn exact_chain(text: &[u8], serial: &Serial, cuts: &[u64], read: ReadOptions) ->
         fold.enter(line);
         let mut piece =
             Box::new(ChunkedRunPiece::cut(&entry, in_file((at, line)), limit, extent, read));
-        let thread = ReaderThread::new(&source, "a test's run piece");
+        let holdings = pgdt_io::Holdings::new();
+        let thread = ReaderThread::new(&source, &holdings, "a test's run piece");
         while !piece.done() {
             let got = on_runtime(piece.read_chunk_on(&thread, Some(Drawing::held(&mut holder))));
             drawn = drawn.max(holder.held());

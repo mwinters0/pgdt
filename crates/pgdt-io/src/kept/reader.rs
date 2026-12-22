@@ -8,7 +8,7 @@ use bytes::Bytes;
 use pgdt_core::Result;
 
 use super::Kept;
-use crate::source::{BlockingRead, ByteRangeSource};
+use crate::source::{BlockingRead, ByteRangeSource, Holdings};
 
 /// **A reader's kept thread, and its source's read made there**, asked once
 /// as the reader starts ([`ByteRangeSource::blocking_read`]): every job it is
@@ -28,16 +28,24 @@ use crate::source::{BlockingRead, ByteRangeSource};
 /// window.
 pub struct ReaderThread<'a> {
     source: &'a dyn ByteRangeSource,
+    /// The owner of what the readers of the dump `source` is of hold, whom
+    /// its reader's parks go to ([`ReaderThread::parks`]).
+    holdings: &'a Holdings,
     read: Option<Arc<dyn BlockingRead>>,
     kept: Kept,
 }
 
 impl<'a> ReaderThread<'a> {
-    /// `source`'s reader's thread, `whose` naming it in a panicking job's
-    /// error, as "a job on `whose` thread panicked"; none is started until
-    /// its first job, on the runtime that job is sent from.
-    pub fn new(source: &'a dyn ByteRangeSource, whose: &'static str) -> Self {
-        Self { source, read: source.blocking_read(), kept: Kept::new(whose) }
+    /// `source`'s reader's thread, `holdings` the owner of what its dump's
+    /// readers hold, `whose` naming it in a panicking job's error, as "a job
+    /// on `whose` thread panicked"; none is started until its first job, on
+    /// the runtime that job is sent from.
+    pub fn new(
+        source: &'a dyn ByteRangeSource,
+        holdings: &'a Holdings,
+        whose: &'static str,
+    ) -> Self {
+        Self { source, holdings, read: source.blocking_read(), kept: Kept::new(whose) }
     }
 
     /// **Read `source` from now on, on the same thread**, whose read there is
@@ -55,6 +63,12 @@ impl<'a> ReaderThread<'a> {
     /// The source it reads.
     pub fn source(&self) -> &'a dyn ByteRangeSource {
         self.source
+    }
+
+    /// What its reader parks with: the source it reads and its dump's owner
+    /// ([`Holder::park`](crate::Holder::park)).
+    pub fn parks(&self) -> (&'a dyn ByteRangeSource, &'a Holdings) {
+        (self.source, self.holdings)
     }
 
     /// `work`'s answer, run on the kept thread after every job before it,

@@ -50,16 +50,23 @@ impl ByteRangeSource for BareSource {
     }
 }
 
-/// A source counting the readers parked on it ([`ByteRangeSource::hint_parked`]),
-/// reading nothing, to pin who announces a park and a resume.
+/// A source counting the readers parked on it ([`ByteRangeSource::hint_parked`])
+/// and those registered with it ([`ByteRangeSource::hint_run`]), reading
+/// nothing, to pin who announces a park and a resume, a begin and an end.
 #[derive(Default)]
 pub(crate) struct ParkCounting {
     pub(crate) parked: std::sync::atomic::AtomicIsize,
+    runs: std::sync::atomic::AtomicIsize,
 }
 
 impl ParkCounting {
     pub(crate) fn parked(&self) -> isize {
         self.parked.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The registrations begun and not ended.
+    pub(crate) fn runs(&self) -> isize {
+        self.runs.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -80,6 +87,10 @@ impl ByteRangeSource for ParkCounting {
     fn hint_parked(&self, parked: bool) {
         let step = if parked { 1 } else { -1 };
         self.parked.fetch_add(step, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn hint_run(&self, _run: ReadingRun, reading: bool) {
+        let step = if reading { 1 } else { -1 };
+        self.runs.fetch_add(step, std::sync::atomic::Ordering::Relaxed);
     }
 }
 

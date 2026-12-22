@@ -41,7 +41,8 @@ fn stated(group_size: u64) -> StatisticsRequest {
 
 /// `source` mapped whole under `request`, with no cache.
 async fn mapped(source: Arc<dyn ByteRangeSource>, request: &StatisticsRequest) -> DumpIndex {
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    // An owner of its own: what is read, not what its pools hold, is checked.
+    let opened = CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await.unwrap();
     let cancel = CancellationToken::new();
     let serial =
         Arrangement::resolve(&Allowance::NoneFound, ArrangementRequest::recommended(1, None))
@@ -374,7 +375,9 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::write(&dump, &file).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(colocated_path(&dump));
     let invalid = PostgresInvalidValues::Default;
     let serial =
@@ -386,7 +389,7 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     )
     .unwrap();
     let (read, never) = (ReadOptions::default(), CancellationToken::new());
-    let opened = mode.open_source(Arc::clone(&source)).await.unwrap();
+    let opened = mode.open_source(Arc::clone(&source), &holdings).await.unwrap();
     let bare = map_file(opened, read, &serial, invalid, &StatisticsRequest::METADATA, &never)
         .await
         .unwrap();
@@ -395,7 +398,7 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     let cancel = CancellationToken::new();
     let dropping =
         DropsPast { inner: Arc::clone(&source), trip: data_offset, cancel: cancel.clone() };
-    let opened = mode.open_source(Arc::new(dropping)).await.unwrap();
+    let opened = mode.open_source(Arc::new(dropping), &holdings).await.unwrap();
     let chunked = ReadOptions::default().with_chunk_size(64);
     let run = map_file(opened, chunked, &parallel, invalid, &StatisticsRequest::DATA, &cancel)
         .await
@@ -404,7 +407,7 @@ async fn a_dropped_read_the_leader_dispatched_interrupts_the_backfill() {
     assert_eq!((run.lacking_statistics, run.backfilled), (1, 0));
     assert!(run.index.is_complete(file.len() as u64), "the map is whole; the re-read is not");
 
-    let opened = mode.open_source(Arc::clone(&source)).await.unwrap();
+    let opened = mode.open_source(Arc::clone(&source), &holdings).await.unwrap();
     let resumed =
         map_file(opened, read, &serial, invalid, &StatisticsRequest::DATA, &never).await.unwrap();
     assert!(resumed.interrupted.is_none());

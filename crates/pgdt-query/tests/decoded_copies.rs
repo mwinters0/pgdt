@@ -459,7 +459,8 @@ async fn a_normalized_term_holds_its_positions() {
 /// parse of `path` began, gathering statistics at the data level and
 /// reading values as `invalid` says, or the parse's error.
 async fn parse(path: &Path, invalid: PostgresInvalidValues) -> pgdt_core::Result<usize> {
-    let opened = CacheMode::DISABLED.open_source(source(path)).await.unwrap();
+    let opened =
+        CacheMode::DISABLED.open_source(source(path), &pgdt_io::Holdings::new()).await.unwrap();
     let read = ReadOptions::default().with_chunk_size(CHUNK);
     let before = window();
     let run = map_file(

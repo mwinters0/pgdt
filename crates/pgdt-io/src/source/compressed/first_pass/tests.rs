@@ -4,7 +4,7 @@ use super::super::{FrameHead, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
 use crate::test_support::{
     ParkCounting, gzip_compress, lz4_indexed, lz4_test_payload, written, zstd_indexed,
 };
-use crate::{CheckpointBudget, LocalFileSource, Parallelism, WindowStore};
+use crate::{CheckpointBudget, Parallelism, WindowStore};
 
 use super::*;
 
@@ -32,13 +32,12 @@ fn the_runs_reading_at_the_hand_over_are_registered_with_the_indexed_source() {
     {
         hints.runs.hear(run, reading);
     }
-    let done = LocalFileSource::open(written(b"1").path()).unwrap();
+    let done = ParkCounting::default();
     hints.replay(&done);
-    assert_eq!(done.seated(), 5, "the readers of the two reading");
+    assert_eq!(done.runs(), 3, "the two reading, one of them twice");
     done.hint_run(runs[1], false);
-    assert_eq!(done.seated(), 5, "registered twice");
     done.hint_run(runs[1], false);
-    assert_eq!(done.seated(), 2);
+    assert_eq!(done.runs(), 1, "the other's one");
 }
 
 /// A codec's file of one member or frame, and how a test opens a pass over it:

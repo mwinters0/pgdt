@@ -859,10 +859,12 @@ async fn every_dumpall_database_keeps_its_own_version_headers() {
         assert_eq!(versions(index.metadata.as_deref().unwrap()), want, "pg_dump {version}: eager");
 
         let (_dir, dump) = sandboxed(&fixture, "dumpall.sql");
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
         let mapped = map_file(
-            mode.open_source(Arc::clone(&source)).await.unwrap(),
+            mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -983,9 +985,11 @@ async fn a_base_type_s_delimiter_splits_its_array_in_a_strict_parse() {
                 "{label}"
             );
             assert_eq!(find_type(&db, "emitters.bt_char").kind, TypeKind::base(), "{label}");
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+            let local_file = LocalFileSource::open(&path).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
             map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 strict,
@@ -1399,9 +1403,11 @@ async fn a_raw_cr_inside_a_literal_is_the_value_s_own_byte() {
             }),
             "crlf {crlf}"
         );
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+        let local_file = LocalFileSource::open(&path).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         map_file(
-            CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+            CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
             chunked,
             &arranged(1),
             strict,
@@ -1412,9 +1418,11 @@ async fn a_raw_cr_inside_a_literal_is_the_value_s_own_byte() {
         .unwrap_or_else(|e| panic!("crlf {crlf}: a strict parse refused: {e}"));
 
         std::fs::write(&path, file("a\\nb")).unwrap();
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+        let local_file = LocalFileSource::open(&path).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         match map_file(
-            CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+            CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
             chunked,
             &arranged(1),
             strict,

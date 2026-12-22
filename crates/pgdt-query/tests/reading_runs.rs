@@ -119,8 +119,10 @@ impl ByteRangeSource for Registered {
 /// `path` opened through `mode`, then read through `source`, the open's own
 /// reads made before any run.
 async fn opened(mode: &CacheMode, path: &std::path::Path, source: &Arc<Registered>) -> Opened {
-    let file: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let mut opened = mode.open_source(file).await.unwrap();
+    let local_file = LocalFileSource::open(path).unwrap();
+    let file_holdings = local_file.holdings().clone();
+    let file: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let mut opened = mode.open_source(file, &file_holdings).await.unwrap();
     opened.source = source.clone();
     opened
 }

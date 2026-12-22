@@ -71,7 +71,7 @@ pub(crate) use self::floor::Refusing;
 pub use self::floor::{Floor, RunFloor};
 use self::park::Readers;
 pub(crate) use self::park::Terms;
-use crate::source::{ByteRangeSource, ParkedReader};
+use crate::source::{ByteRangeSource, Holdings, ParkedReader};
 
 /// One run's ledger: a capacity in bytes, or none, and what its holders hold
 /// against it now. A clone is the same ledger, shared by every reader of the
@@ -513,16 +513,16 @@ impl Holder {
     /// no read of `source` meanwhile and keeping `kept` bytes of what its
     /// term was carved for — a sub-stream's batch, its views re-owned —
     /// which come off what its park gives back up to its batch's term
-    /// (`Terms`' `batch`): the park is announced to
-    /// `source` ([`ParkedReader`]), so its pools give back the reader's
-    /// share, and a line waiting on the park is woken, a reader more asked
+    /// (`Terms`' `batch`): the park is announced to `holdings`, the owner of
+    /// what the dump's readers hold, and to `source` ([`ParkedReader`]), so
+    /// their pools give back the reader's share, and a line waiting on the park is woken, a reader more asked
     /// where what it keeps leaves the excess uncovered. Returns at once where
     /// it is not asked — on a limited ledger the park announced and withdrawn,
     /// on an unlimited one announcing nothing; dropped, the reader resumes
     /// (`docs/design/decisions.md`, "D163").
-    pub async fn park(&mut self, source: &dyn ByteRangeSource, kept: u64) {
+    pub async fn park(&mut self, source: &dyn ByteRangeSource, holdings: &Holdings, kept: u64) {
         let Some(shared) = self.ledger.shared.clone() else { return };
-        let _parked = ParkedReader::park(source);
+        let _parked = ParkedReader::park(holdings, source);
         let mut parking = Parking { shared: &shared, id: self.id, kept };
         poll_fn(|cx| parking.poll(cx)).await;
     }

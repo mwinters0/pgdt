@@ -20,9 +20,7 @@ use crate::parallelism::WorkerMemory;
 use super::compressed::EntryCodec;
 use super::holdings::Holdings;
 use super::local::LocalFileSource;
-use super::{
-    BlockingRead, ByteRangeSource, CompressionIndex, Extent, ReadingRun, Recommendation, WaitPolicy,
-};
+use super::{BlockingRead, ByteRangeSource, CompressionIndex, Extent, Recommendation};
 
 mod decoded;
 mod entry;
@@ -169,10 +167,6 @@ impl ByteRangeSource for DirectorySource {
         Some(&self.files)
     }
 
-    fn hint_read_size(&self, len: usize) {
-        self.contents.hint_read_size(len);
-    }
-
     fn default_workers(&self) -> Recommendation {
         self.contents.default_workers()
     }
@@ -185,20 +179,8 @@ impl ByteRangeSource for DirectorySource {
         self.contents.hint_entry_decode(decoder);
     }
 
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.contents.hint_run(run, reading);
-    }
-
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.contents.hint_floor(floor);
-    }
-
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.contents.hint_wait_policy(policy);
-    }
-
-    fn hint_parked(&self, parked: bool) {
-        self.contents.hint_parked(parked);
     }
 }
 

@@ -139,7 +139,7 @@ async fn map(
     read: ReadOptions,
     jobs: usize,
 ) -> pgdt_core::Result<()> {
-    let opened = CacheMode::DISABLED.open_source(source).await?;
+    let opened = CacheMode::DISABLED.open_source(source, &pgdt_io::Holdings::new()).await?;
     let token = CancellationToken::new();
     let invalid = PostgresInvalidValues::Default;
     map_file(opened, read, &arranged(jobs), invalid, &StatisticsRequest::DATA, &token).await?;
@@ -212,7 +212,9 @@ async fn a_resumed_pass_holds_a_line_to_the_bound() {
         let dir = tempfile::tempdir().unwrap();
         let (plain, start) = dump(dir.path(), line, true);
         let mode = CacheMode::enabled(colocated_path(&plain));
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&plain).unwrap());
+        let local_file = LocalFileSource::open(&plain).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let text = std::fs::read_to_string(&plain).unwrap();
         let first_end = (text.find(U_END).unwrap() + U_END.len()) as u64;
         let dying = FailsPast { inner: Arc::clone(&source), fail_at: first_end };
@@ -220,7 +222,7 @@ async fn a_resumed_pass_holds_a_line_to_the_bound() {
         let invalid = PostgresInvalidValues::Default;
         let request = &StatisticsRequest::DATA;
         let slow = read(1, BOUND);
-        let opened = mode.open_source(Arc::new(dying)).await.unwrap();
+        let opened = mode.open_source(Arc::new(dying), &holdings).await.unwrap();
         let died = map_file(opened, slow, &arranged(1), invalid, request, &token).await;
         assert!(matches!(died, Err(Error::Io(_))), "{died:?}");
         // What the second pass resumes from is the cache's frontier, read
@@ -232,7 +234,7 @@ async fn a_resumed_pass_holds_a_line_to_the_bound() {
         };
         assert_eq!(banked, first_end, "the dying pass banked `public.u`'s block and no more");
 
-        let opened = mode.open_source(source).await.unwrap();
+        let opened = mode.open_source(source, &holdings).await.unwrap();
         let resumed =
             map_file(opened, read(64, BOUND), &arranged(1), invalid, request, &token).await;
         held_to_the_bound(resumed, line, start, "a resumed pass");

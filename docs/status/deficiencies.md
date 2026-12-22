@@ -637,7 +637,7 @@ than reading as a phase nobody has sliced.
   so the ledger lends the chunk a park credits while it stays resident, up
   to four chunks a run. **(c) unowned**; promoted by a chunk large beside a
   ledger's room, or a phase reworking the pool's depth. Detail:
-  `crates/pgdt-io/src/source/local.rs`.
+  `crates/pgdt-io/src/source/holdings.rs`.
 
 - **KD206** — a column of an extension's domain, which the dump does not
   declare, takes no bare number or bit-string constant an `INSERT` holds,

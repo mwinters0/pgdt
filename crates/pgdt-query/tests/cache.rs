@@ -33,8 +33,10 @@ use tokio_util::sync::CancellationToken;
 /// What an open of `dump` through `mode` holds, judged against a fresh
 /// source over the file — what a scan builds forward from.
 async fn held(mode: &CacheMode, dump: &Path) -> pgdt_core::Result<Held> {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
-    Ok(mode.open_source(source).await?.cache)
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    Ok(mode.open_source(source, &holdings).await?.cache)
 }
 
 #[test]
@@ -157,14 +159,19 @@ async fn saved_index_round_trips_exactly() {
 /// (`docs/design/decisions.md`, "D30").
 #[tokio::test]
 async fn preamble_only_persists_a_real_unscanned_tail() {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(edge_cases()).unwrap());
+    let local_file = LocalFileSource::open(edge_cases()).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edge_cases.sql.pgdt");
     let mode = CacheMode::enabled(path.clone());
 
-    preamble_only(mode.open_source(Arc::clone(&source)).await.unwrap(), &ScanOptions::default())
-        .await
-        .unwrap();
+    preamble_only(
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        &ScanOptions::default(),
+    )
+    .await
+    .unwrap();
 
     // A preamble-only scan never reaches EOF (that's the point of it), so
     // the cache it persists is incomplete by the same completeness check
@@ -331,12 +338,14 @@ async fn an_open_names_each_unusable_status() {
 #[tokio::test]
 async fn a_scan_refuses_a_cache_that_records_another_source_and_leaves_it_alone() {
     let (_dir, dump) = sandboxed();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let cached_stored_size = source.stored_size().await.unwrap();
     let path = cache::colocated_path(&dump);
     let mode = CacheMode::enabled(path.clone());
     map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -353,7 +362,9 @@ async fn a_scan_refuses_a_cache_that_records_another_source_and_leaves_it_alone(
     let mut grown = std::fs::read(&dump).unwrap();
     grown.push(b'\n');
     std::fs::write(&dump, &grown).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let live_stored_size = source.stored_size().await.unwrap();
     assert_ne!(live_stored_size, cached_stored_size);
 
@@ -371,7 +382,7 @@ async fn a_scan_refuses_a_cache_that_records_another_source_and_leaves_it_alone(
 
     // `map_file` and `preamble_only` take what the open hands back, so
     // their refusal is the open's.
-    expected("the open", mode.open_source(Arc::clone(&source)).await.unwrap_err());
+    expected("the open", mode.open_source(Arc::clone(&source), &holdings).await.unwrap_err());
     let cold = Cold { cache: mode.clone(), ..Cold::default() };
     let refused = cold.table(Arc::clone(&source), "public.widgets", Default::default()).await;
     expected("a cold query", refused.unwrap_err());
@@ -562,17 +573,22 @@ async fn diagnostics_do_not_round_trip_through_the_cache() {
 /// (`docs/design/decisions.md`, "D22").
 #[tokio::test]
 async fn an_incomplete_cache_still_opens_as_a_loaded_index() {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(edge_cases()).unwrap());
+    let local_file = LocalFileSource::open(edge_cases()).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edge_cases.sql.pgdt");
     let mode = CacheMode::enabled(path.clone());
 
-    preamble_only(mode.open_source(Arc::clone(&source)).await.unwrap(), &ScanOptions::default())
-        .await
-        .unwrap();
+    preamble_only(
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        &ScanOptions::default(),
+    )
+    .await
+    .unwrap();
 
     let Held::Loaded(LoadedCache { index, .. }) =
-        mode.open_source(Arc::clone(&source)).await.unwrap().cache
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap().cache
     else {
         panic!("Incomplete still yields an index")
     };
@@ -587,13 +603,18 @@ async fn an_incomplete_cache_still_opens_as_a_loaded_index() {
 /// (`docs/design/decisions.md`, "The compressed source and the cache").
 #[tokio::test]
 async fn an_offline_load_reports_a_partial_scan_incomplete() {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(edge_cases()).unwrap());
+    let local_file = LocalFileSource::open(edge_cases()).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edge_cases.sql.pgdt");
     let mode = CacheMode::enabled(path.clone());
-    preamble_only(mode.open_source(Arc::clone(&source)).await.unwrap(), &ScanOptions::default())
-        .await
-        .unwrap();
+    preamble_only(
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        &ScanOptions::default(),
+    )
+    .await
+    .unwrap();
 
     let size = source.extent().await.unwrap().exact().unwrap();
     match OfflineCache::new(path).load().await.unwrap() {
@@ -617,7 +638,9 @@ async fn an_offline_load_reports_a_partial_scan_incomplete() {
 async fn an_offline_load_always_pushes_the_cache_offline_diagnostic() {
     use pgdt_model::DiagnosticKind;
 
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(edge_cases()).unwrap());
+    let local_file = LocalFileSource::open(edge_cases()).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let dir = tempfile::tempdir().unwrap();
     let full_path = dir.path().join("full.pgdt");
     let index = build_index(source.as_ref(), &ScanOptions::default()).await.unwrap();
@@ -641,9 +664,12 @@ async fn an_offline_load_always_pushes_the_cache_offline_diagnostic() {
 
     let partial_path = dir.path().join("partial.pgdt");
     let mode = CacheMode::enabled(partial_path.clone());
-    preamble_only(mode.open_source(Arc::clone(&source)).await.unwrap(), &ScanOptions::default())
-        .await
-        .unwrap();
+    preamble_only(
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
+        &ScanOptions::default(),
+    )
+    .await
+    .unwrap();
     let status = OfflineCache::new(partial_path).load().await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
         index: loaded,
@@ -846,7 +872,7 @@ async fn map_file_warns_about_a_non_seekable_xz_source_once() {
     let mode = CacheMode::enabled(dir.path().join("single_block.xz.pgdt"));
     for run in ["cold", "resumed"] {
         let mapped = map_file(
-            mode.open_source(Arc::clone(&xz)).await.unwrap(),
+            mode.open_source(Arc::clone(&xz), &pgdt_io::Holdings::new()).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -876,10 +902,12 @@ async fn preamble_only_warns_without_duplicating_across_calls() {
     let dir = tempfile::tempdir().unwrap();
     let mode = CacheMode::enabled(dir.path().join("preamble.xz.pgdt"));
 
-    let (_metadata, diagnostics) =
-        preamble_only(mode.open_source(Arc::clone(&xz)).await.unwrap(), &ScanOptions::default())
-            .await
-            .unwrap();
+    let (_metadata, diagnostics) = preamble_only(
+        mode.open_source(Arc::clone(&xz), &pgdt_io::Holdings::new()).await.unwrap(),
+        &ScanOptions::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         diagnostics
             .iter()
@@ -892,10 +920,12 @@ async fn preamble_only_warns_without_duplicating_across_calls() {
     // The preamble is now complete in the cache this just wrote, so this
     // second call takes the `known` branch — the warning it inherits from
     // the cache load must not be pushed a second time.
-    let (_metadata, diagnostics) =
-        preamble_only(mode.open_source(Arc::clone(&xz)).await.unwrap(), &ScanOptions::default())
-            .await
-            .unwrap();
+    let (_metadata, diagnostics) = preamble_only(
+        mode.open_source(Arc::clone(&xz), &pgdt_io::Holdings::new()).await.unwrap(),
+        &ScanOptions::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         diagnostics
             .iter()
@@ -960,11 +990,13 @@ async fn a_cache_saved_from_a_plain_source_opens_plain() {
 #[tokio::test]
 async fn an_open_sizes_the_statistics_the_parse_left() {
     let (_dir, dump) = sandboxed();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let path = cache::colocated_path(&dump);
     let mode = CacheMode::enabled(path.clone());
     map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1093,12 +1125,14 @@ async fn a_load_refuses_a_cache_whose_compression_layer_is_not_the_sources() {
 #[tokio::test]
 async fn an_unusable_cache_is_refused_unless_it_may_be_replaced() {
     let (dir, dump) = sandboxed();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let path = cache::colocated_path(&dump);
 
     let statistics = StatisticsRequest::default();
     map_file(
-        CacheMode::enabled(path.clone()).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(path.clone()).open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1135,8 +1169,10 @@ async fn an_unusable_cache_is_refused_unless_it_may_be_replaced() {
     ];
     for (bytes, why) in cases {
         std::fs::write(&path, bytes).unwrap();
-        let refused =
-            CacheMode::enabled(path.clone()).open_source(Arc::clone(&source)).await.unwrap_err();
+        let refused = CacheMode::enabled(path.clone())
+            .open_source(Arc::clone(&source), &holdings)
+            .await
+            .unwrap_err();
         match refused {
             Error::CacheUnusable { path: named, unusable } => {
                 assert_eq!(named, path);
@@ -1147,7 +1183,7 @@ async fn an_unusable_cache_is_refused_unless_it_may_be_replaced() {
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "{why:?}: the refused file is untouched");
 
         let replacing = CacheMode::enabled(path.clone()).with_overwrite_unusable(true);
-        let run = match replacing.open_source(Arc::clone(&source)).await {
+        let run = match replacing.open_source(Arc::clone(&source), &holdings).await {
             Ok(opened) => {
                 map_file(
                     opened,
@@ -1204,9 +1240,11 @@ async fn an_open_hands_back_what_the_cache_holds() {
     };
     assert!(!partial.is_complete(), "a preamble-only scan cannot reach EOF");
 
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1219,7 +1257,9 @@ async fn an_open_hands_back_what_the_cache_holds() {
         panic!("a parse leaves a cache")
     };
     assert!(whole.is_complete());
-    let Held::Loaded(loaded) = mode.open_source(Arc::clone(&source)).await.unwrap().cache else {
+    let Held::Loaded(loaded) =
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap().cache
+    else {
         panic!("the same cache loads")
     };
     assert_eq!(whole.index, loaded.index, "an open judges the cache as an open of a source does");
@@ -1362,7 +1402,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
     let intact = CompressedFileSource::open(compressed.path()).unwrap();
     let index = intact.compression_index().unwrap();
     map_file(
-        mode.open_source(Arc::new(intact)).await.unwrap(),
+        mode.open_source(Arc::new(intact), &pgdt_io::Holdings::new()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1446,10 +1486,12 @@ async fn persisted_index_is_pinned_to_the_format_version() {
     files.sort();
     let mut digest = 0xcbf2_9ce4_8422_2325u64;
     for (name, path) in &files {
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+        let local_file = LocalFileSource::open(path).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let request = common::sweep_request(path);
         let run = map_file(
-            CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+            CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -1527,11 +1569,14 @@ mod encoding {
 
         let plain = LocalFileSource::open(statistics_fixture()).unwrap();
         let xz = CompressedFileSource::open(&compressed).unwrap();
-        let sources: [(&str, Arc<dyn ByteRangeSource>); 2] =
-            [("plain", Arc::new(plain)), ("xz", Arc::new(xz))];
-        for (name, source) in sources {
+        let plain_holdings = plain.holdings().clone();
+        let sources: [(&str, Arc<dyn ByteRangeSource>, _); 2] = [
+            ("plain", Arc::new(plain), plain_holdings),
+            ("xz", Arc::new(xz), pgdt_io::Holdings::new()),
+        ];
+        for (name, source, holdings) in sources {
             let run = map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 PostgresInvalidValues::Default,
@@ -1628,7 +1673,7 @@ mod encoding {
 
         let held = CompressedFileSource::with_index(&dump, CompressionIndex::Gzip(index)).unwrap();
         let run = map_file(
-            mode.open_source(Arc::new(held)).await.unwrap(),
+            mode.open_source(Arc::new(held), &pgdt_io::Holdings::new()).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -1682,11 +1727,13 @@ mod encoding {
             let dir = tempfile::tempdir().unwrap();
             let dump = dir.path().join("dump.sql");
             std::fs::copy(&fixture, &dump).unwrap();
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+            let local_file = LocalFileSource::open(&dump).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
             let mode = CacheMode::enabled(dir.path().join("scratch.pgdt"));
 
             let data = map_file(
-                mode.open_source(Arc::clone(&source)).await.unwrap(),
+                mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 PostgresInvalidValues::Default,
@@ -1696,7 +1743,7 @@ mod encoding {
             .await
             .unwrap();
             let metadata = map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 PostgresInvalidValues::Default,

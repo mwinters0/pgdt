@@ -33,7 +33,7 @@ pub struct ReadContext<'a> {
     /// the block's own (`Self::over`).
     pub source: &'a Arc<dyn ByteRangeSource>,
     /// What the dump's readers hold, which a block's own source is built
-    /// over ([`block_source`]).
+    /// over ([`block_source`]) and every reader registers and parks with.
     pub holdings: &'a Holdings,
     /// What the map says of the archive that source is of, `None` where it is
     /// none and until a map is read over (`PassContext::within`): where each entry holding a block lies
@@ -41,8 +41,8 @@ pub struct ReadContext<'a> {
     pub archive: Option<&'a Archive>,
     /// The chunk every read loop reads with.
     pub options: ReadOptions,
-    /// The pass, which every read loop registers with the source it reads,
-    /// and the concurrency the leader may use.
+    /// The pass, which every read loop registers with [`Self::holdings`] and
+    /// the source it reads, and the concurrency the leader may use.
     pub run: ReadingRun,
     /// The run's ledger.
     pub ledger: &'a Ledger,
@@ -86,7 +86,7 @@ impl<'a> ReadContext<'a> {
         if Arc::ptr_eq(own, self.source) {
             return Ok((*self, None));
         }
-        let registered = announce_read_loop(own.as_ref(), self.options, &self.run);
+        let registered = announce_read_loop(own.as_ref(), self.holdings, self.options, &self.run);
         own.hint_floor(self.ledger.run_floor());
         own.hint_cancellation(self.cancel.clone());
         let extent = own.extent().await?;

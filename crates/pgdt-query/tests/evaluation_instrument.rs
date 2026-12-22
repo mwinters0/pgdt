@@ -81,14 +81,16 @@ async fn read(
 ) -> u64 {
     let version = *VERSIONS.last().unwrap();
     let (_dir, dump) = sandboxed(&statistics_fixture(version, "default"), "dump.sql");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
         sizing: StatisticsSizing::Stated(RowGroupSize::new(1024).unwrap()),
     };
     let cache = CacheMode::enabled(cache::colocated_path(&dump));
     let run = map_file(
-        cache.open_source(source).await.unwrap(),
+        cache.open_source(source, &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

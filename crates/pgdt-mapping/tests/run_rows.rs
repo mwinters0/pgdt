@@ -49,8 +49,10 @@ async fn cached(
     request: &StatisticsRequest,
     invalid: PostgresInvalidValues,
 ) -> pgdt_core::Result<DumpIndex> {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let opened = mode.open_source(source).await?;
+    let local_file = LocalFileSource::open(path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let opened = mode.open_source(source, &holdings).await?;
     let (arrangement, token) = (arranged(1), CancellationToken::new());
     let run = map_file(opened, read, &arrangement, invalid, request, &token).await?;
     Ok(run.index)

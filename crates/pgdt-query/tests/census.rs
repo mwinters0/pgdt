@@ -237,12 +237,14 @@ async fn a_metadata_level_table_is_censused_by_its_query_and_refused_by_a_held_p
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("dump.sql");
     std::fs::copy(types_fixture(16, "default"), &dump).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let path = cache::colocated_path(&dump);
     let mode = CacheMode::enabled(path.clone());
     let metadata = StatisticsRequest::METADATA;
     let run = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

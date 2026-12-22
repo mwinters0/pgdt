@@ -79,9 +79,11 @@ async fn gathered_with(
     invalid: PostgresInvalidValues,
     statistics: &StatisticsRequest,
 ) -> DumpIndex {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let run = map_file(
-        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
         read,
         arrangement,
         invalid,
@@ -567,11 +569,13 @@ async fn a_request_stating_none_gathers_nothing() {
 #[tokio::test]
 async fn statistics_round_trip_through_the_cache() {
     let (_dir, dump) = sandboxed(&statistics_fixture(16, "default"), "statistics.sql");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     let wanted = request(StatisticsSelection::DATA, SMALL_GROUP);
     let index = map_file(
-        mode.open_source(source.clone()).await.unwrap(),
+        mode.open_source(source.clone(), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -826,10 +830,12 @@ async fn mapped_into_cache(
     invalid: PostgresInvalidValues,
     statistics: &StatisticsRequest,
 ) -> MapRun {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(dump));
     let run = map_file(
-        mode.open_source(source.clone()).await.unwrap(),
+        mode.open_source(source.clone(), &holdings).await.unwrap(),
         read,
         arrangement,
         invalid,
@@ -894,7 +900,7 @@ async fn mapped_recording(
     let source = Arc::new(RecordingSource::open(dump));
     let mode = CacheMode::enabled(cache::colocated_path(dump));
     let run = map_file(
-        mode.open_source(source.clone()).await.unwrap(),
+        mode.open_source(source.clone(), source.inner.holdings()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1653,10 +1659,12 @@ async fn a_parse_fails_at_the_first_field_postgresql_refuses() {
     };
     let wanted = request(StatisticsSelection::DATA, 256);
     let serial = ReadOptions::default().with_chunk_size(64);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     refused(
         map_file(
-            CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+            CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
             serial,
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -1670,7 +1678,7 @@ async fn a_parse_fails_at_the_first_field_postgresql_refuses() {
         let at = format!("{jobs} jobs");
         refused(
             map_file(
-                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
                 serial,
                 &arranged(jobs),
                 PostgresInvalidValues::Default,
@@ -1692,7 +1700,7 @@ async fn a_parse_fails_at_the_first_field_postgresql_refuses() {
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
         refused(
             map_file(
-                mode.open_source(source.clone()).await.unwrap(),
+                mode.open_source(source.clone(), &holdings).await.unwrap(),
                 serial,
                 &arranged(jobs),
                 PostgresInvalidValues::Default,
@@ -1707,9 +1715,11 @@ async fn a_parse_fails_at_the_first_field_postgresql_refuses() {
     // Past the first, the next: the day 2020-02-30.
     let fixed = text.replacen("\n70000\t", "\n700\t", 1);
     std::fs::write(&dump, &fixed).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     match map_file(
-        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
         serial,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1804,7 +1814,9 @@ async fn a_parse_ignoring_refused_fields_keeps_no_statistic_of_one() {
         assert_eq!(recorded.as_deref(), Some(&IgnoredRefusals { columns }), "{at}");
     };
     check(&gathered_with(&dump, serial, &arranged(1), ignoring, &wanted).await, "serial");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     for jobs in [2, 4, 8] {
         let at = format!("{jobs} jobs");
         check(&gathered_with(&dump, serial, &arranged(jobs), ignoring, &wanted).await, &at);
@@ -1813,7 +1825,7 @@ async fn a_parse_ignoring_refused_fields_keeps_no_statistic_of_one() {
             .await;
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
         let run = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
+            mode.open_source(source.clone(), &holdings).await.unwrap(),
             serial,
             &arranged(jobs),
             ignoring,
@@ -1866,7 +1878,7 @@ async fn a_parse_refusing_fields_fails_with_what_an_ignoring_parse_recorded() {
     let source = Arc::new(RecordingSource::open(&dump));
     let mode = CacheMode::enabled(path.clone());
     let run = map_file(
-        mode.open_source(source.clone()).await.unwrap(),
+        mode.open_source(source.clone(), source.inner.holdings()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1942,14 +1954,16 @@ async fn a_refused_field_is_quoted_by_its_head_as_a_restore_quotes_it() {
         }
         other => panic!("{at}: expected the field refused, got {other:?}"),
     };
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let checked = [
         (PostgresInvalidValues::Default, StatisticsRequest::DATA),
         (PostgresInvalidValues::Strict, StatisticsRequest::METADATA),
     ];
     for (invalid, wanted) in checked {
         let run = map_file(
-            CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+            CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             invalid,
@@ -1972,7 +1986,10 @@ async fn a_refused_field_is_quoted_by_its_head_as_a_restore_quotes_it() {
     let recorded = block(&mapped.index, "public.t").record.ignored_refusals.clone().unwrap();
     assert_eq!(recorded.columns[0].first.value.as_deref(), Some(quoted.as_str()));
     let run = map_file(
-        CacheMode::enabled(cache::colocated_path(&dump)).open_source(source).await.unwrap(),
+        CacheMode::enabled(cache::colocated_path(&dump))
+            .open_source(source, &holdings)
+            .await
+            .unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -2033,7 +2050,9 @@ async fn a_recorded_refusal_fails_exactly_the_parses_tracking_its_column() {
     assert_eq!(counts, [(0, 1), (1, 1), (2, 2)], "each refused column, in column order");
     let path = cache::colocated_path(&dump);
     let mode = CacheMode::enabled(path.clone());
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let tracking = |columns: &[&str]| StatisticsRequest {
         selection: only(
             columns
@@ -2058,7 +2077,7 @@ async fn a_recorded_refusal_fails_exactly_the_parses_tracking_its_column() {
     ];
     for (columns, expected) in cases {
         let run = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
+            mode.open_source(source.clone(), &holdings).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -2096,7 +2115,7 @@ async fn a_recorded_refusal_fails_exactly_the_parses_tracking_its_column() {
         ..tracking(&["d"])
     };
     let run = map_file(
-        mode.open_source(recording.clone()).await.unwrap(),
+        mode.open_source(recording.clone(), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -2114,7 +2133,7 @@ async fn a_recorded_refusal_fails_exactly_the_parses_tracking_its_column() {
         "the record is renewed alike"
     );
     let refusing = map_file(
-        mode.open_source(source.clone()).await.unwrap(),
+        mode.open_source(source.clone(), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -2205,7 +2224,9 @@ async fn a_strict_parse_refuses_the_fields_a_default_one_leaves_to_a_query() {
     let names = ["a", "v", "n", "r", "j", "b", "g", "p", "x"];
     for (what, column, field, wanted, allowance) in cases {
         let dump = strict_dump(dir.path(), 400, Some((300, column, field)));
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         for jobs in [1, 4] {
             let at = format!("{what}, {jobs} job(s)");
             let scan = reading();
@@ -2214,7 +2235,7 @@ async fn a_strict_parse_refuses_the_fields_a_default_one_leaves_to_a_query() {
                 None => arranged(jobs),
             };
             let passed = map_file(
-                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
                 scan,
                 &arrangement,
                 PostgresInvalidValues::Default,
@@ -2227,7 +2248,7 @@ async fn a_strict_parse_refuses_the_fields_a_default_one_leaves_to_a_query() {
             assert!(!held.record.checked_in_full, "{at}");
             assert_eq!(held.record.statistics_declined.is_some(), allowance.is_some(), "{at}");
             match map_file(
-                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
                 scan,
                 &arrangement,
                 PostgresInvalidValues::Strict,
@@ -2251,7 +2272,9 @@ async fn a_strict_parse_refuses_the_fields_a_default_one_leaves_to_a_query() {
     }
 
     let dump = strict_dump(dir.path(), 400, None);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     for jobs in [1, 4] {
         let at = format!("{jobs} job(s)");
         let (scan, arrangement) = (reading(), arranged(jobs));
@@ -2259,7 +2282,7 @@ async fn a_strict_parse_refuses_the_fields_a_default_one_leaves_to_a_query() {
         let strict = PostgresInvalidValues::Strict;
         for wanted in [StatisticsRequest::DATA, StatisticsRequest::METADATA] {
             let read = map_file(
-                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
                 scan,
                 &arrangement,
                 default,
@@ -2269,7 +2292,7 @@ async fn a_strict_parse_refuses_the_fields_a_default_one_leaves_to_a_query() {
             .await
             .unwrap();
             let checked = map_file(
-                CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+                CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
                 scan,
                 &arrangement,
                 strict,
@@ -2316,7 +2339,7 @@ async fn a_strict_parse_checks_each_held_block_no_strict_parse_checked() {
         assert!(!block(&held.index, "public.t").record.checked_in_full);
         let source = Arc::new(RecordingSource::open(&dump));
         let run = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
+            mode.open_source(source.clone(), source.inner.holdings()).await.unwrap(),
             scan,
             &arrangement,
             strict,
@@ -2339,7 +2362,7 @@ async fn a_strict_parse_checks_each_held_block_no_strict_parse_checked() {
 
         let source = Arc::new(RecordingSource::open(&dump));
         let again = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
+            mode.open_source(source.clone(), source.inner.holdings()).await.unwrap(),
             scan,
             &arrangement,
             strict,
@@ -2376,9 +2399,11 @@ async fn a_strict_parse_checks_each_held_block_no_strict_parse_checked() {
         ..data
     };
     mapped_into_cache(&dump, scan, &arrangement, ignoring, &only_v).await;
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     match map_file(
-        mode.open_source(source.clone()).await.unwrap(),
+        mode.open_source(source.clone(), &holdings).await.unwrap(),
         scan,
         &arrangement,
         strict,
@@ -2462,7 +2487,7 @@ async fn a_strict_parse_resuming_checks_what_the_cache_holds_first() {
         let interrupted = reading();
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
         let run = map_file(
-            mode.open_source(tripping.clone()).await.unwrap(),
+            mode.open_source(tripping.clone(), tripping.inner.holdings()).await.unwrap(),
             interrupted,
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -2474,11 +2499,13 @@ async fn a_strict_parse_resuming_checks_what_the_cache_holds_first() {
         assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "{first_bad}");
         assert_eq!(run.index.blocks().count(), 1, "{first_bad}: the cache holds t1 alone");
 
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let (scan, arrangement) = (reading(), arranged(1));
         let strict = PostgresInvalidValues::Strict;
         let resumed = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
+            mode.open_source(source.clone(), &holdings).await.unwrap(),
             scan,
             &arrangement,
             strict,
@@ -2496,7 +2523,7 @@ async fn a_strict_parse_resuming_checks_what_the_cache_holds_first() {
         // The held block's check was banked before the tail was mapped.
         if !first_bad {
             let Ok(cache::Held::Loaded(held)) =
-                mode.open_source(Arc::clone(&source)).await.map(|opened| opened.cache)
+                mode.open_source(Arc::clone(&source), &holdings).await.map(|opened| opened.cache)
             else {
                 panic!("the cache loads");
             };
@@ -2556,9 +2583,11 @@ async fn a_parse_fails_where_an_input_function_refuses_and_not_where_it_reads() 
     let serial = ReadOptions::default().with_chunk_size(64);
     for (at, [column, declared_type, _, _, refused]) in columns.iter().enumerate() {
         dump_with(Some(at));
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         match map_file(
-            CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+            CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
             serial,
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -2627,9 +2656,11 @@ async fn a_parse_fails_at_an_undeclared_label_only_where_the_labels_are_exact() 
     ];
     for preamble in exact {
         dump_with(preamble);
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         match map_file(
-            CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+            CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
             serial,
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -2682,9 +2713,11 @@ async fn a_block_rewritten_at_the_same_size_is_refused() {
     let after = "COPY public.t (a) FROM stdin;\n1\n\\.\n22\nSELECT 1;\n";
     assert_eq!(before.len(), after.len());
     std::fs::write(&dump, before).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mapped = map_file(
-        mode.open_source(source.clone()).await.unwrap(),
+        mode.open_source(source.clone(), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -2697,9 +2730,11 @@ async fn a_block_rewritten_at_the_same_size_is_refused() {
     let mapped_block = mapped.blocks().next().unwrap();
     let header_offset = mapped_block.address.header_offset;
     std::fs::write(&dump, after).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let err = map_file(
-        mode.open_source(source.clone()).await.unwrap(),
+        mode.open_source(source.clone(), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -2782,12 +2817,14 @@ async fn a_block_past_the_allowance_declines_and_is_re_read_only_under_a_larger_
     // grows as the rows arrive rather than at the block's close: the decline
     // this exercises is the mid-scan one.
     let wanted = request(StatisticsSelection::DATA, 256);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
 
     // The control: no allowance, so nothing declines, and the peak the
     // account reached gathering the whole block.
     let free = map_file(
-        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -2803,7 +2840,9 @@ async fn a_block_past_the_allowance_declines_and_is_re_read_only_under_a_larger_
 
     for jobs in [1, 4] {
         let (_cache_dir, dump) = sandboxed(&dump, "long_block.sql");
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
         let scan = ReadOptions::default().with_chunk_size(4096);
         let (tight, invalid) = (holding(jobs, allowance), PostgresInvalidValues::Default);
@@ -2811,7 +2850,7 @@ async fn a_block_past_the_allowance_declines_and_is_re_read_only_under_a_larger_
 
         // The scan runs to EOF and the block declines, holding nothing.
         let run = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
+            mode.open_source(source.clone(), &holdings).await.unwrap(),
             scan,
             &tight,
             invalid,
@@ -2829,7 +2868,7 @@ async fn a_block_past_the_allowance_declines_and_is_re_read_only_under_a_larger_
 
         // The same allowance re-reads nothing, and still says what it holds.
         let again = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
+            mode.open_source(source.clone(), &holdings).await.unwrap(),
             scan,
             &tight,
             invalid,
@@ -2848,7 +2887,7 @@ async fn a_block_past_the_allowance_declines_and_is_re_read_only_under_a_larger_
 
         // No allowance re-reads it, into what the unbounded pass gave.
         let wider = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
+            mode.open_source(source.clone(), &holdings).await.unwrap(),
             scan,
             &arranged(jobs),
             invalid,
@@ -2877,9 +2916,11 @@ async fn one_block_backfilled_past_its_allowance_declines_until_a_larger_one() {
     let dir = tempfile::tempdir().unwrap();
     let dump = long_block(dir.path());
     let wanted = request(StatisticsSelection::DATA, 256);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let free = map_file(
-        CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+        CacheMode::DISABLED.open_source(source.clone(), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

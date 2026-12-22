@@ -95,7 +95,7 @@ at the wrap; P50's grilling resumes once it wraps.
 - [x] **56.2** lz4's and zstd's first passes one serial pass, generic over a trait each adapter implements, zstd's window ceiling and seek-table warning its hooks — [notes](roadmap-P56.2-serial-pass-notes.md)
 - [x] **56.3** The owner, over the plain file and the archives: its chunk pool, runs and parks, read size and wait policy; every plain and archive source built over it, passing the pool's hints on to it; `block_source` building an entry's source over the opened dump's owner, which `Opened`, a mapped run, a dump, a table and a pass carry — [notes](roadmap-P56.3-owner-notes.md)
 - [x] **56.3.2** A pool per read unit: the owner's stored bytes' pool, the plain file's, `toc.dat`'s, a directory's entry files' and a custom archive's framed reads, apart from its entries' plaintext pool; a test of a reader decoding a directory's compressed entry while another's file is cut under a granted wait; the bills' pools two where 56.3 made one — [notes](roadmap-P56.3.2-read-units-notes.md)
-- [ ] **56.3.1** Runs registered with the owner: `block_source`'s callers, the query's plan and the mapping pass register, park, and state the read size and wait policy with it, the plain and archive sources forwarding none of it; `CacheMode::open_source` taking the owner beside the source in hand, its caller stating it: a plain file's own, a wrapper's inner source's, a fresh one for a source with none
+- [x] **56.3.1** Runs registered with the owner: `block_source`'s callers, the query's plan and the mapping pass register, park, and state the read size and wait policy with it, the plain and archive sources forwarding none of it; `CacheMode::open_source` taking the owner beside the source in hand, its caller stating it: a plain file's own, a wrapper's inner source's, a fresh one for a source with none — [notes](roadmap-P56.3.1-registered-runs-notes.md)
 - [ ] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool; the hand-over built over the owner, replaying nothing; the pool's hints off the read contract, an entry's decode hearing a reader begin, end and park on it from the guard registering it
 - [ ] **56.5** The hand-over reads through the pass's descriptor (`KD250`)
 
@@ -129,4 +129,13 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **The suite's helpers handed an erased source state an owner of their own (56.3.1).** `CacheMode::open_source` now
+  takes the owner its caller states, and a test holding the `LocalFileSource` states its own; but a helper taking an
+  `Arc<dyn ByteRangeSource>` cannot name it, so `pgdt-query`'s `tests/common` (`mapped`, `dump_over`, `Cold`),
+  `pgdt-fixtures`' `build_index`, `build_map` and `backfill_block`, and `pgdt-mapping`'s interior tests' `reads` state a
+  fresh one. A plain file read through one of them is read into a pool no run sizes and no grant reaches, so those tests
+  check what is read and no longer exercise `MayWait` on the file's pool, which before this slice they did through the
+  file's forward. Why: carrying the owner means reshaping the helpers and some fifteen per-file source helpers, a second
+  review's worth beside the registration; the tests pinning pools and waits (`bills.rs`, `wait_policy.rs`, the
+  interior tests' `ShortPool`) read through the file's own. Reconsidering: helpers taking the source with its owner, so
+  every parse in the suite runs its pools as `pgdt` does ([notes](roadmap-P56.3.1-registered-runs-notes.md)).

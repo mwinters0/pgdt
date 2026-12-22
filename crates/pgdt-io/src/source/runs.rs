@@ -88,9 +88,9 @@ fn budget_bytes(parallelism: Parallelism) -> usize {
         .unwrap_or(DEFAULT_MEMORY_BUDGET as usize)
 }
 
-/// **The readers a source seats**: those of every run registered with it
-/// ([`ByteRangeSource::hint_run`]), less those parked now
-/// ([`ByteRangeSource::hint_parked`]), and the bytes those runs may hold.
+/// **The readers an owner or a source seats**: those of every run registered
+/// with it ([`ReadingRun::register`]), less those parked now
+/// ([`ParkedReader`](super::ParkedReader)), and the bytes those runs may hold.
 ///
 /// **A pool whose readers each hold one buffer while they read is that many
 /// deep**, [`POOL_DEPTH`] its floor ([`Seats::depth`]): a compressed source's

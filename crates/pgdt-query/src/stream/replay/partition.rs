@@ -19,10 +19,12 @@ use crate::stream::note::PlanNote;
 /// **What each block of a plan is read through**, its own source
 /// ([`block_source`]), settled once so every piece of a block reads the one
 /// its advice was asked of (`docs/design/decisions.md`, "D299") — and the
-/// file's, which the arrangement was carved by.
+/// file's, which the arrangement was carved by, and the owner of what the
+/// readers of all of them hold, which every sub-stream registers with.
 #[derive(Clone)]
 pub(in crate::stream) struct BlockSources {
     file: Arc<dyn ByteRangeSource>,
+    holdings: Holdings,
     pub(super) blocks: BTreeMap<BlockId, Arc<dyn ByteRangeSource>>,
 }
 
@@ -41,12 +43,17 @@ impl BlockSources {
             Ok((start.id(), block_source(file, holdings, archive, &start)?))
         };
         let blocks = matches.iter().map(own).collect::<pgdt_core::Result<_>>()?;
-        Ok(Self { file: Arc::clone(file), blocks })
+        Ok(Self { file: Arc::clone(file), holdings: holdings.clone(), blocks })
     }
 
     /// The file's.
     pub(in crate::stream) fn file(&self) -> &Arc<dyn ByteRangeSource> {
         &self.file
+    }
+
+    /// What the readers of every one of them hold.
+    pub(in crate::stream) fn holdings(&self) -> &Holdings {
+        &self.holdings
     }
 
     /// The source `block` is read through, one of the plan's.

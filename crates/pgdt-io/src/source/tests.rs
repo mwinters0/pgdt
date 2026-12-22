@@ -112,22 +112,39 @@ fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
 }
 
 /// **A parked reader resumes as its guard drops**, however it leaves —
-/// each park announced once and each resume once, so a source keeps no
-/// park nobody holds (`docs/design/decisions.md`, "D162").
+/// each park announced once and each resume once, to the source and to its
+/// dump's owner, so neither keeps a park nobody holds
+/// (`docs/design/decisions.md`, "D162").
 #[test]
 fn a_parked_reader_resumes_as_its_guard_drops() {
-    let source = ParkCounting::default();
-    let first = ParkedReader::park(&source);
-    let second = ParkedReader::park(&source);
-    assert_eq!(source.parked(), 2);
+    let (source, holdings) = (ParkCounting::default(), Holdings::new());
+    let owner_parked = || holdings.parked();
+    let first = ParkedReader::park(&holdings, &source);
+    let second = ParkedReader::park(&holdings, &source);
+    assert_eq!((source.parked(), owner_parked()), (2, 2));
     drop(first);
-    assert_eq!(source.parked(), 1);
+    assert_eq!((source.parked(), owner_parked()), (1, 1));
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _parked = ParkedReader::park(&source);
+        let _parked = ParkedReader::park(&holdings, &source);
         panic!("a reader failing while parked");
     }));
     assert!(unwound.is_err());
-    assert_eq!(source.parked(), 1, "the failed reader resumed as it unwound");
+    assert_eq!((source.parked(), owner_parked()), (1, 1), "the failed reader resumed");
     drop(second);
-    assert_eq!(source.parked(), 0);
+    assert_eq!((source.parked(), owner_parked()), (0, 0));
+}
+
+/// **A registered reader is heard by its dump's owner and its source until
+/// its guard drops**, however it leaves (`docs/design/decisions.md`, "D327").
+#[test]
+fn a_registered_reader_ends_at_the_owner_and_the_source_as_its_guard_drops() {
+    let (source, holdings) = (ParkCounting::default(), Holdings::new());
+    let run = ReadingRun::new(Parallelism::workers(3, 64 << 20));
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _registered = run.register(&holdings, &source);
+        assert_eq!((holdings.seated(), source.runs()), (3, 1));
+        panic!("a reader failing while registered");
+    }));
+    assert!(unwound.is_err());
+    assert_eq!((holdings.seated(), source.runs()), (0, 0), "ended as it unwound");
 }

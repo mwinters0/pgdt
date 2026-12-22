@@ -19,9 +19,7 @@ use crate::partition::Partitioning;
 
 use super::holdings::Holdings;
 use super::pool::{BufferPool, POOL_MAX_BYTES};
-use super::{
-    BlockingRead, ByteRangeSource, Extent, ReadingRun, Recommendation, WaitPolicy, read_within,
-};
+use super::{BlockingRead, ByteRangeSource, Extent, Recommendation, read_within};
 
 /// How many read chunks one piece of a plain file's window covers
 /// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
@@ -206,16 +204,6 @@ impl ByteRangeSource for LocalFileSource {
         })
     }
 
-    /// **The pool's one non-size rule.** A read loop announcing its chunk size
-    /// is what lets a buffer of that length be kept above `POOL_MAX_BYTES`,
-    /// so a raised `ReadOptions::chunk_size_bytes` keeps its pooling instead of
-    /// paying a fresh `calloc` per chunk. The cost is bounded and is the
-    /// caller's own number: `BufferPool::slots` buffers of the size it asked
-    /// for.
-    fn hint_read_size(&self, len: usize) {
-        self.holdings.hint_read_size(len);
-    }
-
     /// **Anywhere, pieces `PLAIN_PARTITION_CHUNKS` read chunks wide, one
     /// chunk a reader.** A positioned read costs the same at every offset, so
     /// nothing about this source prefers one split point to another.
@@ -229,7 +217,7 @@ impl ByteRangeSource for LocalFileSource {
     /// `pgdt_mapping::interior`'s `scan_partition` reads a [`PartitionRead::Chunked`](crate::PartitionRead::Chunked)
     /// piece one announced chunk at a time, waiting for a slot where it
     /// granted the wait, so this source holds a chunk a reader, `POOL_DEPTH`
-    /// at the fewest where the budget holds them ([`LocalFileSource::hint_run`]), and
+    /// at the fewest where the budget holds them (its owner's, [`Holdings`]), and
     /// [`Partitioning::partition_bytes`] bills that chunk
     /// (`docs/design/decisions.md`, "D4").
     fn partitions(&self, _range: Range<u64>, chunk: usize, _budget: u64) -> Partitioning {
@@ -274,43 +262,6 @@ impl ByteRangeSource for LocalFileSource {
 
     fn hint_entry_decode(&self, decoder: u64) {
         self.entry_decode.store(decoder, Ordering::Relaxed);
-    }
-
-    /// **Its owner's to hear: the pool seats the readers of every run
-    /// reading, `POOL_DEPTH` its floor, where their budgets afford them**
-    /// (`Seats::depth`). A mapping pass's reader holds one chunk while it
-    /// scans it, so a `parse` at `--jobs n` runs `n` fused workers against `n`
-    /// chunk slots, and a worker blocks for a slot only where the budget
-    /// affords fewer. Below `POOL_DEPTH` readers the depth is the *replay*
-    /// path's, which retains chunks past the read that produced them.
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.holdings.hear(run, reading);
-    }
-
-    /// **A parked reader's seat comes off its owner's depth**, and the free
-    /// chunks over it are dropped at once; resuming puts it back
-    /// (`docs/design/decisions.md`, "D162"). The budget stands.
-    // Deficiency register: `deficiency: KD203` — the depth is floored at
-    // `POOL_DEPTH` for the replay's retained chunks (`Seats::depth`), and the
-    // budget a mapping pass is carved holds a chunk a reader, so while fewer
-    // than `POOL_DEPTH` readers read the slots stay at the lesser of the
-    // readers carved and `POOL_DEPTH`, and
-    // the chunk a parked reader dropped stays on the free list: the ledger
-    // lends what `Terms` credits it, up to `POOL_DEPTH` chunks still
-    // resident. **(c) unowned**; promoted by a chunk large beside a ledger's
-    // room, or a phase reworking the pool's depth, the fix a floor the
-    // replay's retention alone states.
-    fn hint_parked(&self, parked: bool) {
-        self.holdings.park(parked);
-    }
-
-    /// **Its owner's to state**, to each of its pools. A loop that permits
-    /// a wait gets one: its reads block for a free chunk buffer rather than
-    /// allocating past the stated budget. A loop that does not permit one
-    /// allocates, because the buffers it is holding may be the only ones that
-    /// could free a slot.
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.holdings.set_policy(policy);
     }
 }
 

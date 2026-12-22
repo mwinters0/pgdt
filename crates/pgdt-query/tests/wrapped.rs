@@ -190,7 +190,10 @@ fn recorded(path: &Path) -> Arc<Recorded> {
 
 /// What `source` reads, parsed whole by `jobs` readers of 1,000 bytes a read.
 async fn parsed(source: &Arc<Recorded>, jobs: usize) -> MapRun {
-    let opened = CacheMode::DISABLED.open_source(Arc::clone(source) as _).await.unwrap();
+    let opened = CacheMode::DISABLED
+        .open_source(Arc::clone(source) as _, &pgdt_io::Holdings::new())
+        .await
+        .unwrap();
     let (read, token) = (ReadOptions::default().with_chunk_size(1000), CancellationToken::new());
     let (invalid, request) = (PostgresInvalidValues::Default, StatisticsRequest::default());
     map_file(opened, read, &arranged(jobs), invalid, &request, &token).await.unwrap()

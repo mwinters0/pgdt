@@ -215,6 +215,9 @@ impl ByteRangeSource for MemberSource {
         self.file.hint_entry_decode(decoder);
     }
 
+    /// The file's, with the read size, the wait and a park: a compressed
+    /// file the member lies in holds its own pools by them, where a plain
+    /// one's are its owner's, which the guard registers the run with.
     fn hint_run(&self, run: ReadingRun, reading: bool) {
         self.file.hint_run(run, reading);
     }

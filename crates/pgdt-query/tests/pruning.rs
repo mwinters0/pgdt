@@ -538,10 +538,15 @@ async fn check_fixture(
     // Resolution reads no statistic, so what refuses is asked of a cache
     // holding none, which loads in a fraction of the time.
     let plain = dir.path().join("plain.pgdt");
-    let source: Arc<dyn pgdt_io::ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn pgdt_io::ByteRangeSource> = Arc::new(local_file);
     let request = StatisticsRequest::METADATA;
     map_file(
-        CacheMode::enabled(plain.clone()).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(plain.clone())
+            .open_source(Arc::clone(&source), &holdings)
+            .await
+            .unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -768,9 +773,12 @@ async fn a_plan_bounds_its_rows_by_the_groups_its_pruning_kept() {
         assert!(ids[1] < ids[0], "pg_dump {version}: no id below the bound");
         assert!(low_card[1] < low_card[0], "pg_dump {version}: no text below the bound");
 
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
-        let opened = Dump::opened(mode.open_source(source).await.unwrap()).await.unwrap();
+        let opened =
+            Dump::opened(mode.open_source(source, &holdings).await.unwrap()).await.unwrap();
         let selector = TableSelector::named("ordered").in_schema("public");
         let table = opened.table(&selector).unwrap().unwrap();
         let filter = Expr::all([term("id", PredicateOp::Ge, "990")]);

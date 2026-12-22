@@ -75,10 +75,12 @@ async fn parse(
     jobs: usize,
     statistics: &StatisticsRequest,
 ) -> MapRun {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(pgdt_dump::cache::colocated_path(dump));
     let run = map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         read,
         &arranged(jobs),
         PostgresInvalidValues::Default,

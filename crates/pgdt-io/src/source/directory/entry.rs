@@ -91,9 +91,10 @@ impl ByteRangeSource for EntryFileSource {
         self.archive.stored_size()
     }
 
-    fn hint_read_size(&self, len: usize) {
-        self.file.hint_read_size(len);
-    }
+    /// Nothing, nor a run, a park or a wait: its pool is its owner's, which
+    /// the read loop and the guard registering a reader tell
+    /// (`docs/design/decisions.md`, "D327").
+    fn hint_read_size(&self, _len: usize) {}
 
     fn compression_index(&self) -> Option<CompressionIndex> {
         None
@@ -119,21 +120,15 @@ impl ByteRangeSource for EntryFileSource {
         self.archive.hint_entry_decode(decoder);
     }
 
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.file.hint_run(run, reading);
-    }
-
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.archive.hint_floor(floor);
     }
 
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.file.hint_wait_policy(policy);
-    }
+    fn hint_run(&self, _run: ReadingRun, _reading: bool) {}
 
-    fn hint_parked(&self, parked: bool) {
-        self.file.hint_parked(parked);
-    }
+    fn hint_wait_policy(&self, _policy: WaitPolicy) {}
+
+    fn hint_parked(&self, _parked: bool) {}
 
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.archive.hint_cancellation(cancel);

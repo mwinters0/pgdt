@@ -53,10 +53,12 @@ async fn parsed(fixture: &Path, dir: &Path, request: &StatisticsRequest) -> Dump
     if !dump.exists() {
         std::fs::copy(fixture, &dump).unwrap();
     }
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     map_file(
-        mode.open_source(Arc::clone(&source)).await.unwrap(),
+        mode.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

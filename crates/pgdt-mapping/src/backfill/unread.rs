@@ -158,7 +158,8 @@ async fn read_listed(
     let due = |span: &Span| reads(span) || unchecked(span);
     let mut left = index.spans.iter().filter(|span| due(span)).count();
     tracing::info!(blocks, "read of the blocks listed and not read started");
-    let _registered = announce_read_loop(ctx.source(), ctx.read.options, &ctx.read.run);
+    let _registered =
+        announce_read_loop(ctx.source(), ctx.read.holdings, ctx.read.options, &ctx.read.run);
     let mut arrangement_reported = false;
     // Every span ahead of `from` is done with: a place found moves only those
     // past it.

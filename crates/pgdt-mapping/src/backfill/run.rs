@@ -119,7 +119,7 @@ pub(super) async fn read_run(
 ) -> Result<Option<Read>> {
     #[cfg(feature = "introspect")]
     reading.chunked.place(pgdt_core::internal::Reader::Backfill);
-    let thread = ReaderThread::new(ctx.source.as_ref(), BACKFILL_READER);
+    let thread = ReaderThread::new(ctx.source.as_ref(), ctx.holdings, BACKFILL_READER);
     loop {
         if ctx.cancel.is_cancelled() {
             return Ok(None);

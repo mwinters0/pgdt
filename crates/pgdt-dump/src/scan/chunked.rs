@@ -27,8 +27,8 @@ use crate::insert::DeclaredColumn;
 use pgdt_core::internal::delimiters;
 use pgdt_core::{Error, Holding, LINE_BOUND, Position, Result};
 use pgdt_io::{
-    Admission, BlockingRead, ByteRangeSource, Draw, Extent, Holder, Parallelism, ReadingRun,
-    RegisteredRun, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
+    Admission, BlockingRead, ByteRangeSource, Draw, Extent, Holder, Holdings, Parallelism,
+    ReadingRun, RegisteredRun, SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
     internal::{ReaderThread, memory_budget_display},
 };
 use pgdt_model::{FileLine, StandardStrings};
@@ -386,7 +386,8 @@ pub async fn draw_absorbed(
     if begun.is_none() && parks && holder.stand(within.at(read_pos)) {
         let len = chunk.len();
         *chunk = Bytes::new();
-        holder.park(reads.source(), kept).await;
+        let (source, holdings) = reads.parks();
+        holder.park(source, holdings, kept).await;
         if len > 0 {
             *chunk = reads.read_range(read_pos, len).await?;
         }
@@ -1991,8 +1992,8 @@ pub struct ScanOptions {
     /// path this build has rather than a pool of one
     /// (`docs/design/decisions.md`, "D1").
     ///
-    /// The pass registers it with the source as one run
-    /// ([`pgdt_io::ReadingRun`]), which sizes its pools
+    /// The pass registers it with its dump's owner and the source as one run
+    /// ([`pgdt_io::ReadingRun`]), which sizes their pools
     /// from the byte half and — for a compressed source — decides from it
     /// whether a whole block can be decoded at all. The `jobs` half is that
     /// source's retention depth, one decoded block per concurrent reader, and
@@ -2002,24 +2003,28 @@ pub struct ScanOptions {
     pub parallelism: Parallelism,
 }
 
-/// **What every top-level read loop tells its source before its first read**:
-/// the chunk length it repeats until it stops, so a buffer-recycling source
-/// can keep one of that size whatever it is
-/// ([`ByteRangeSource::hint_read_size`]); that a reader of `run` reads it,
-/// until what this answers is dropped, which the loop holds past its last read
-/// ([`ReadingRun::register`]); and that the loop grants no wait
-/// ([`ByteRangeSource::hint_wait_policy`]): the leader's fused worker is the
+/// **What every top-level read loop tells its dump's owner, `holdings`, and
+/// `source` before its first read**: the chunk length it repeats until it
+/// stops, so a buffer-recycling pool can keep one of that size whatever it is
+/// ([`Holdings::set_read_size`], [`ByteRangeSource::hint_read_size`]); that a
+/// reader of `run` reads it, until what this answers is dropped, which the
+/// loop holds past its last read ([`ReadingRun::register`]); and that the
+/// loop grants no wait ([`Holdings::set_policy`],
+/// [`ByteRangeSource::hint_wait_policy`]): the leader's fused worker is the
 /// holder that needs the bound and is where one is granted (`pgdt_mapping`'s
 /// `scan_region` and `scan_run`, and `docs/design/decisions.md`, "D5"). `run`
 /// is the mapping pass the loop is one of, or a query's replay, apart from its
 /// mapping pass.
 pub fn announce_read_loop<'a>(
     source: &'a dyn ByteRangeSource,
+    holdings: &Holdings,
     read: ReadOptions,
     run: &ReadingRun,
 ) -> RegisteredRun<'a> {
+    holdings.set_read_size(read.chunk());
     source.hint_read_size(read.chunk());
-    let registered = run.register(source);
+    let registered = run.register(holdings, source);
+    holdings.set_policy(WaitPolicy::NeverWait);
     source.hint_wait_policy(WaitPolicy::NeverWait);
     registered
 }
@@ -2038,8 +2043,9 @@ pub struct Scanned {
 }
 
 /// **Scan `source` from the beginning, handing `state` and every event to
-/// `on_event`**, in `options`' chunks, a run of its own of their parallelism,
-/// and answer where it stopped ([`Scanned`]) and `state` back.
+/// `on_event`**, in `options`' chunks, a run of its own of their parallelism
+/// registered with `holdings`, the owner of what its dump's readers hold, and
+/// answer where it stopped ([`Scanned`]) and `state` back.
 ///
 /// `on_event` may return [`ControlFlow::Break`] to stop early. Nothing
 /// stops it from outside: it polls no cancellation
@@ -2052,6 +2058,7 @@ pub struct Scanned {
 /// (`docs/design/decisions.md`, "D281").
 pub async fn scan<S, F>(
     source: &dyn ByteRangeSource,
+    holdings: &Holdings,
     options: &ScanOptions,
     state: S,
     on_event: F,
@@ -2060,7 +2067,8 @@ where
     S: Send + 'static,
     F: FnMut(&mut S, Event<'_>) -> ControlFlow<()> + Send + 'static,
 {
-    scan_in(&ReadingRun::new(options.parallelism), source, options.read, state, on_event).await
+    let run = ReadingRun::new(options.parallelism);
+    scan_in(&run, source, holdings, options.read, state, on_event).await
 }
 
 /// [`scan`] as one of `run`'s reads: a pass's prepass, the pass reading on past
@@ -2068,6 +2076,7 @@ where
 pub(crate) async fn scan_in<S, F>(
     run: &ReadingRun,
     source: &dyn ByteRangeSource,
+    holdings: &Holdings,
     read: ReadOptions,
     state: S,
     on_event: F,
@@ -2089,12 +2098,12 @@ where
         memory_bytes = %memory_budget_display(parallelism),
         "preamble scan started",
     );
-    let _registered = announce_read_loop(source, read, run);
+    let _registered = announce_read_loop(source, holdings, read, run);
     #[cfg_attr(not(feature = "introspect"), allow(unused_mut))]
     let mut chunked = ChunkedScanner::to_source_end(Scanner::new(), extent, read);
     #[cfg(feature = "introspect")]
     chunked.place(pgdt_core::internal::Reader::Preamble);
-    let thread = ReaderThread::new(source, "the preamble scan's reader");
+    let thread = ReaderThread::new(source, holdings, "the preamble scan's reader");
     let mut scanning = Box::new(EventScan { chunked, state, on_event });
     loop {
         let (read, bytes, _) = ChunkedScanner::read_on(scanning, &thread, false).await?;

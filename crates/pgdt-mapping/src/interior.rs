@@ -357,17 +357,22 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
 }
 
 /// **Run `leading`, a leader's windows, granting the wait**
-/// (`docs/design/decisions.md`, "D5"): the one place it is granted. Each
-/// worker holds exactly one read at a time, so a worker blocked for a slot
-/// is always waiting on a sibling that will finish. **It is restored on the way
-/// out**: a leader runs inside a top-level loop and must leave the source as
-/// it found it, and each top-level loop announces `NeverWait` afresh, which
-/// covers a region dropped mid-await.
+/// (`docs/design/decisions.md`, "D5"): the one place it is granted, to the
+/// dump's owner and the source read. Each worker holds exactly one read at a
+/// time, so a worker blocked for a slot is always waiting on a sibling that
+/// will finish. **It is restored on the way out**: a leader runs inside a
+/// top-level loop and must leave the owner and the source as it found them,
+/// and each top-level loop announces `NeverWait` afresh, which covers a region
+/// dropped mid-await.
 pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future<Output = T>) -> T {
-    let _registered = ctx.run.register(ctx.source.as_ref());
-    ctx.source.hint_wait_policy(WaitPolicy::MayWait);
+    let _registered = ctx.run.register(ctx.holdings, ctx.source.as_ref());
+    let grant = |policy| {
+        ctx.holdings.set_policy(policy);
+        ctx.source.hint_wait_policy(policy);
+    };
+    grant(WaitPolicy::MayWait);
     let led = leading.await;
-    ctx.source.hint_wait_policy(WaitPolicy::NeverWait);
+    grant(WaitPolicy::NeverWait);
     led
 }
 
@@ -461,7 +466,7 @@ async fn run_region(
     let mut frontier = data_offset;
     let mut entry = PieceEntry::RowStart;
     let mut endings = BlockEndings::default();
-    let mut probe = ctx.width.probe(ctx.source.as_ref(), workers, Shape::Rows);
+    let mut probe = ctx.width.probe(ctx.source.as_ref(), ctx.holdings, workers, Shape::Rows);
 
     while frontier < size {
         // Once per window, on the same argument the mapping loop checks once
@@ -633,7 +638,7 @@ async fn scan_partition(
     // One thread for the piece's life, which reads each chunk and scans it,
     // the draw between them awaited here where it waits
     // (`docs/design/decisions.md`, "D281").
-    let thread = ReaderThread::new(source, "a `COPY` piece's reader");
+    let thread = ReaderThread::new(source, ctx.holdings, "a `COPY` piece's reader");
     // The chunk the last scan's job read and did not scan, where it read one,
     // and the draw it began for it.
     let (mut next, mut begun): (Option<Result<(Bytes, Absorbing)>>, _) = (None, None);

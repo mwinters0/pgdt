@@ -30,8 +30,11 @@ async fn parsed(
     (jobs, chunk): (usize, usize),
     cancel: &CancellationToken,
 ) -> pgdt_core::Result<MapRun> {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
-    let opened = CacheMode::enabled(cache::colocated_path(dump)).open_source(source).await?;
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let opened =
+        CacheMode::enabled(cache::colocated_path(dump)).open_source(source, &holdings).await?;
     let read = ReadOptions::default().with_chunk_size(chunk);
     map_file(opened, read, &arranged(jobs), invalid, request, cancel).await
 }
@@ -139,15 +142,17 @@ async fn an_interrupted_read_keeps_what_it_read() {
     unread(&dump, |block| Some(block.unread())).await;
 
     let token = CancellationToken::new();
+    let inner = LocalFileSource::open(&dump).unwrap();
+    let holdings = inner.holdings().clone();
     let source = StopsAt {
-        inner: LocalFileSource::open(&dump).unwrap(),
+        inner,
         // Read by the second block's read, and by nothing before it.
         at: expected.blocks().nth(1).unwrap().address.data_offset,
         cancel: token.clone(),
     };
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     let run = map_file(
-        mode.open_source(Arc::new(source)).await.unwrap(),
+        mode.open_source(Arc::new(source), &holdings).await.unwrap(),
         ReadOptions::default().with_chunk_size(16),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -311,8 +316,11 @@ async fn an_unread_timescaledb_catalog_concludes_nothing() {
         let concluded = TimescaleDb::of(&expected, None).expect("a TimescaleDB database");
         unread(&dump, |block| Some(block.unread())).await;
         let mode = CacheMode::enabled(cache::colocated_path(&dump));
-        let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
-        let cache::Held::Loaded(listed) = mode.open_source(source).await.unwrap().cache else {
+        let local_file = LocalFileSource::open(&dump).unwrap();
+        let holdings = local_file.holdings().clone();
+        let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+        let cache::Held::Loaded(listed) = mode.open_source(source, &holdings).await.unwrap().cache
+        else {
             panic!("a cache")
         };
         let found = TimescaleDb::of(&listed.index, None).expect("listed by its blocks' names");

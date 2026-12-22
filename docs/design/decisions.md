@@ -28,7 +28,7 @@ are `docs/process.md`, "The decision register".
 - **D190** A run's reader is charged its line's rows at twice its chunk, carved by a query for each reader
 - **D191** A run's reader draws its line's rows at each chunk it reads a run in, stopping at a run's opening line
 - **D162** A parked reader's pool share is given back as it parks; the budget and the arm stand
-- **D324** A run registers its readers with each source it reads, and a source sums the runs reading it at once
+- **D324** A run registers its readers with its dump's owner and each source it reads, each summing the runs reading
 - **D327** An opened dump's plain and archive sources read into its owner's pools, one a read unit
 - **D163** Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 - **D4** A budget is solved against a source's cost, never divided by it

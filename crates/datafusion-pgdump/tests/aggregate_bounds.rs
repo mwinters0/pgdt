@@ -77,14 +77,16 @@ COPY public.t (id, x, a, b) FROM stdin;\n"
 async fn parsed(dir: &Path) -> PathBuf {
     let copy = dir.join("default.sql");
     std::fs::write(&copy, dump_text()).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&copy).unwrap());
+    let local_file = LocalFileSource::open(&copy).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let cache = CacheMode::enabled(cache::colocated_path(&copy));
     let request = StatisticsRequest {
         sizing: StatisticsSizing::Stated(RowGroupSize::new(GROUP_ROWS).unwrap()),
         ..StatisticsRequest::DATA
     };
     map_file(
-        cache.open_source(Arc::clone(&source)).await.unwrap(),
+        cache.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

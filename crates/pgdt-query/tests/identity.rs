@@ -213,9 +213,11 @@ async fn an_aborted_run_leaves_the_cache_on_disk_exactly_as_it_was() {
     let path = cache::colocated_path(&dump);
 
     // A real, complete cache to be preserved, written from an unmoving source.
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -231,7 +233,7 @@ async fn an_aborted_run_leaves_the_cache_on_disk_exactly_as_it_was() {
     // identity moves after the baseline aborts at the check ahead of its save.
     let shifting = Shifting::new(dump.clone(), 1);
     let err = map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(shifting)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::new(shifting), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -261,7 +263,10 @@ async fn an_aborted_run_leaves_its_own_earlier_save() {
     // The baseline and the first save's check see the file unmoved.
     let shifting = Shifting::new(dump.clone(), 2);
     let err = map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(shifting)).await.unwrap(),
+        CacheMode::enabled(&path)
+            .open_source(Arc::new(shifting), &pgdt_io::Holdings::new())
+            .await
+            .unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -287,7 +292,10 @@ async fn a_complete_map_is_saved_only_once_its_reads_are_completed() {
     let path = cache::colocated_path(&dump);
     let refusing = Shifting::refusing(dump.clone());
     let err = map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(refusing)).await.unwrap(),
+        CacheMode::enabled(&path)
+            .open_source(Arc::new(refusing), &pgdt_io::Holdings::new())
+            .await
+            .unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -315,7 +323,10 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
     // the baseline is the only one before the end-of-run check.
     let shifting = Shifting::new(dump.clone(), 1);
     let err = map_file(
-        CacheMode::DISABLED.open_source(Arc::new(shifting)).await.unwrap(),
+        CacheMode::DISABLED
+            .open_source(Arc::new(shifting), &pgdt_io::Holdings::new())
+            .await
+            .unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -330,9 +341,11 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
     // replays out of the cache. The rows come out and the failure lands after
     // them, which is the most that is recoverable by then.
     let path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -362,7 +375,8 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
 
     // `preamble_only` over that same complete cache saves nothing either.
     let shifting = Shifting::new(dump.clone(), 1);
-    let opened = CacheMode::enabled(&path).open_source(Arc::new(shifting)).await.unwrap();
+    let opened =
+        CacheMode::enabled(&path).open_source(Arc::new(shifting), &holdings).await.unwrap();
     let err = preamble_only(opened, &ScanOptions::default())
         .await
         .expect_err("a preamble-only run over a complete cache is checked too");
@@ -392,7 +406,7 @@ async fn a_run_ended_by_a_dropped_read_is_checked_too() {
     // read drops for nothing. The identity moves from the run's first look.
     let cancel = CancellationToken::new();
     let mut opened = CacheMode::DISABLED
-        .open_source(Arc::new(LocalFileSource::open(&dump).unwrap()))
+        .open_source(Arc::new(LocalFileSource::open(&dump).unwrap()), &pgdt_io::Holdings::new())
         .await
         .unwrap();
     opened.source = Arc::new(Shifting::dropping(dump, 0, 0, cancel.clone()));
@@ -425,7 +439,10 @@ async fn a_run_ended_by_a_dropped_read_is_checked_too() {
     let shifting = Shifting::dropping(dump, 1, data_offset, cancel.clone());
     let options = ReadOptions::default().with_chunk_size(64);
     let err = map_file(
-        CacheMode::DISABLED.open_source(Arc::new(shifting)).await.unwrap(),
+        CacheMode::DISABLED
+            .open_source(Arc::new(shifting), &pgdt_io::Holdings::new())
+            .await
+            .unwrap(),
         options,
         &arranged(4),
         PostgresInvalidValues::Default,
@@ -470,7 +487,7 @@ async fn a_failing_read_is_checked_before_it_is_reported() {
     // fails, so the re-check is the first to see the move.
     let map = |source: Shifting, cache: CacheMode| async move {
         map_file(
-            cache.open_source(Arc::new(source)).await.unwrap(),
+            cache.open_source(Arc::new(source), &pgdt_io::Holdings::new()).await.unwrap(),
             options.read,
             &arranged(1),
             PostgresInvalidValues::Default,
@@ -489,16 +506,19 @@ async fn a_failing_read_is_checked_before_it_is_reported() {
     assert!(short(&err), "`none` reports the failure, the move a warning: {err:?}");
 
     let cut_short = Arc::new(Shifting::cut(dump.clone(), 1, preamble - 10));
-    let opened = CacheMode::DISABLED.open_source(cut_short).await.unwrap();
+    let opened =
+        CacheMode::DISABLED.open_source(cut_short, &pgdt_io::Holdings::new()).await.unwrap();
     let err = preamble_only(opened, &options).await.unwrap_err();
     assert!(changed(&err), "the preamble names the change: {err:?}");
 
     // A warm query: the map is complete, so every read is the replay's. The
     // baseline and the load are the two observations before it fails.
     let path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
         options.read,
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -541,7 +561,9 @@ async fn a_failing_read_is_checked_before_it_is_reported() {
 #[tokio::test]
 async fn a_dump_replaced_by_rename_under_an_open_source_is_not_a_change() {
     let (dir, dump) = sandboxed();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
 
     // A different file of a different length, renamed over the dump's name
     // while the source above holds the original open.
@@ -551,7 +573,7 @@ async fn a_dump_replaced_by_rename_under_an_open_source_is_not_a_change() {
 
     let run = map_file(
         CacheMode::enabled(cache::colocated_path(&dump))
-            .open_source(Arc::clone(&source))
+            .open_source(Arc::clone(&source), &holdings)
             .await
             .unwrap(),
         ReadOptions::default(),
@@ -583,10 +605,12 @@ fn epoch_stamp(t: SystemTime) -> String {
 async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let recorded = std::fs::metadata(&dump).unwrap().modified().unwrap();
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -605,9 +629,11 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     // difference the strict one is about.
     let strict =
         CacheMode::enabled(&path).with_strict_identity(StrictIdentity::binding(true, false));
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let err = strict
-        .open_source(Arc::clone(&source))
+        .open_source(Arc::clone(&source), &holdings)
         .await
         .expect_err("`time` binds the modification time");
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
@@ -620,9 +646,11 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     );
 
     // The default reads it: the mtime is advisory and the map is reused.
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -638,7 +666,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let path = cache::colocated_path(&dump);
     let silent = Shifting::silent(dump.clone());
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(silent)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::new(silent), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -650,7 +678,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let silent = Shifting::silent(dump);
     let err = CacheMode::enabled(&path)
         .with_strict_identity(StrictIdentity::binding(true, false))
-        .open_source(Arc::new(silent))
+        .open_source(Arc::new(silent), &holdings)
         .await
         .expect_err("absence is a failure under a selected term");
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
@@ -667,10 +695,12 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     // quiet and names the time the other one has.
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let recorded = std::fs::metadata(&dump).unwrap().modified().unwrap();
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -682,7 +712,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let silent = Shifting::silent(dump);
     let err = CacheMode::enabled(&path)
         .with_strict_identity(StrictIdentity::binding(true, false))
-        .open_source(Arc::new(silent))
+        .open_source(Arc::new(silent), &holdings)
         .await
         .expect_err("a source that has gone silent cannot give the guarantee either");
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
@@ -702,9 +732,11 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
 async fn location_binds_nothing_on_a_local_source() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     map_file(
-        CacheMode::enabled(&path).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -716,11 +748,13 @@ async fn location_binds_nothing_on_a_local_source() {
 
     let future = SystemTime::now() + Duration::from_secs(3600);
     std::fs::File::options().write(true).open(&dump).unwrap().set_modified(future).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     map_file(
         CacheMode::enabled(&path)
             .with_strict_identity(StrictIdentity::binding(false, true))
-            .open_source(Arc::clone(&source))
+            .open_source(Arc::clone(&source), &holdings)
             .await
             .unwrap(),
         ReadOptions::default(),
@@ -792,7 +826,10 @@ async fn mapped(
     path: &std::path::Path,
     strict: StrictIdentity,
 ) -> Result<()> {
-    let opened = CacheMode::enabled(path).with_strict_identity(strict).open_source(source).await?;
+    let opened = CacheMode::enabled(path)
+        .with_strict_identity(strict)
+        .open_source(source, &pgdt_io::Holdings::new())
+        .await?;
     map_file(
         opened,
         ReadOptions::default(),
@@ -841,7 +878,10 @@ async fn a_cache_written_for_another_origin_loads_with_a_warning() {
     // And the advisory answer reaches a scan as a diagnostic rather than
     // stopping it.
     let run = map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(elsewhere)).await.unwrap(),
+        CacheMode::enabled(&path)
+            .open_source(Arc::new(elsewhere), &pgdt_io::Holdings::new())
+            .await
+            .unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1142,7 +1182,10 @@ async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothin
         StrictIdentity::binding(false, true),
     ] {
         let mode = CacheMode::DISABLED.with_strict_identity(strict);
-        let opened = mode.open_source(source.clone()).await.expect("an open is not refused");
+        let opened = mode
+            .open_source(source.clone(), &pgdt_io::Holdings::new())
+            .await
+            .expect("an open is not refused");
         let refused = map_file(
             opened,
             ReadOptions::default(),
@@ -1155,7 +1198,7 @@ async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothin
         .unwrap_err();
         uncheckable(&refused, strict);
 
-        let opened = mode.open_source(source.clone()).await.unwrap();
+        let opened = mode.open_source(source.clone(), &pgdt_io::Holdings::new()).await.unwrap();
         let refused = preamble_only(opened, &ScanOptions::default()).await.unwrap_err();
         uncheckable(&refused, strict);
 

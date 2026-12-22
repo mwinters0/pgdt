@@ -58,8 +58,8 @@ pub struct EntrySource {
     entry: Arc<Entry>,
     /// What decodes it, where it is compressed.
     decode: Option<Arc<Decode>>,
-    /// What the dump's readers hold, which hears the runs and parks this
-    /// is told of (`docs/design/decisions.md`, "D327").
+    /// What the dump's readers hold, whose plaintext pool it reads into
+    /// (`docs/design/decisions.md`, "D327").
     holdings: Holdings,
     /// What a read's plaintext is read into, its owner's plaintext pool, but
     /// an async one's over a file declining a synchronous read, which has a
@@ -282,9 +282,8 @@ impl ByteRangeSource for EntrySource {
         self.file.stored_size()
     }
 
-    fn hint_read_size(&self, len: usize) {
-        self.holdings.hint_read_size(len);
-    }
+    /// Nothing: its pools are its owner's, which the loop states it to.
+    fn hint_read_size(&self, _len: usize) {}
 
     /// None: no entry's is kept (`docs/design/decisions.md`, "D306").
     fn compression_index(&self) -> Option<super::CompressionIndex> {
@@ -317,15 +316,13 @@ impl ByteRangeSource for EntrySource {
         self.file.hint_entry_decode(decoder);
     }
 
-    /// **Its owner's to hear, and the last run's end here gives back the
-    /// decode** until another registers, an entry being one of many a run
-    /// goes through; the chunks are the owner's pools', sized by every run
-    /// reading the dump. It compares nothing: a read meeting the entry's end
-    /// has, and one stopped short of it would have the rest to decode, as a
-    /// first pass would. The file the entry lies in hears the run from its
-    /// reader, not from here.
+    /// **The last run's end here gives back the decode** until another
+    /// registers, an entry being one of many a run goes through; the chunks
+    /// are its owner's pools', which the guard registers the run with. It
+    /// compares nothing: a read meeting the entry's end has, and one stopped
+    /// short of it would have the rest to decode, as a first pass would. The
+    /// file the entry lies in hears the run from its reader, not from here.
     fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.holdings.hear(run, reading);
         self.seats.hear(run, reading, || {
             let read = self.seats.reading() > 0;
             if let Some(decode) = self.decode.as_ref().filter(|_| !read) {
@@ -342,17 +339,16 @@ impl ByteRangeSource for EntrySource {
         self.file.hint_floor(floor);
     }
 
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.holdings.set_policy(policy);
-    }
+    /// Nothing: its pools are its owner's, which the loop states it to.
+    fn hint_wait_policy(&self, _policy: WaitPolicy) {}
 
     /// A parked reader's decode goes with its seat, the entry decoded again
-    /// from its start as it resumes, and its seat in its owner's pools.
+    /// from its start as it resumes; its seat in its owner's pools is the
+    /// guard's to give back.
     fn hint_parked(&self, parked: bool) {
         if let Some(decode) = self.decode.as_ref().filter(|_| parked) {
             decode.drop_live();
         }
-        self.holdings.park(parked);
     }
 
     fn hint_cancellation(&self, cancel: CancellationToken) {

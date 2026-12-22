@@ -270,8 +270,10 @@ fn dump_table(dump: &Dump, qualified: &str) -> Table {
 async fn written(dir: &Path, text: &str) -> Dump {
     let path = dir.join("dump.sql");
     std::fs::write(&path, text).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let local_file = LocalFileSource::open(&path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let (read, ignore) = (ReadOptions::default(), PostgresInvalidValues::Ignore);
     let token = CancellationToken::new();
     let request = StatisticsRequest::DATA;
@@ -740,8 +742,10 @@ async fn a_pruned_read_of_a_run_keeps_its_block_s_rows() {
 async fn written_grouped(dir: &Path, text: &str, size: u64) -> Dump {
     let path = dir.join("dump.sql");
     std::fs::write(&path, text).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let local_file = LocalFileSource::open(&path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let (read, ignore) = (ReadOptions::default(), PostgresInvalidValues::Ignore);
     let token = CancellationToken::new();
     let request = StatisticsRequest {

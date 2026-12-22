@@ -54,7 +54,7 @@ async fn parsed(
 ) -> Result<DumpIndex> {
     let mode = CacheMode::enabled(cache::colocated_path(dump));
     let run = map_file(
-        mode.open_source(source).await?,
+        mode.open_source(source, &pgdt_io::Holdings::new()).await?,
         read,
         &arranged(jobs),
         PostgresInvalidValues::Default,
@@ -119,7 +119,7 @@ async fn a_pass_stopped_short_saves_an_open_extent_and_resumes() {
     let small = ReadOptions::default().with_chunk_size(512);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     preamble_only(
-        mode.open_source(OpenUntilEnd::over(&dump)).await.unwrap(),
+        mode.open_source(OpenUntilEnd::over(&dump), &pgdt_io::Holdings::new()).await.unwrap(),
         &ScanOptions { read: small, ..ScanOptions::default() },
     )
     .await
@@ -144,8 +144,10 @@ async fn a_pass_stopped_short_saves_an_open_extent_and_resumes() {
         partial.index.diagnostics
     );
 
-    let Err(refused) =
-        Dump::opened(mode.open_source(OpenUntilEnd::over(&dump)).await.unwrap()).await
+    let Err(refused) = Dump::opened(
+        mode.open_source(OpenUntilEnd::over(&dump), &pgdt_io::Holdings::new()).await.unwrap(),
+    )
+    .await
     else {
         panic!("a map short of the end is refused");
     };
@@ -250,7 +252,10 @@ async fn an_archive_over_an_open_extent_parses_as_the_plain_file_does() {
     let (mut refused, mut open) = (0, 0);
     for dump in archives(dir.path()).await {
         let len = std::fs::metadata(&dump).unwrap().len();
-        let opened = CacheMode::DISABLED.open_source(OpenUntilEnd::over(&dump)).await.unwrap();
+        let opened = CacheMode::DISABLED
+            .open_source(OpenUntilEnd::over(&dump), &pgdt_io::Holdings::new())
+            .await
+            .unwrap();
         let open_end = opened.contents.unwrap().index.scanned_through;
         assert_eq!(open_end < len, len > 1 << 19, "{}: {open_end} of {len}", dump.display());
         open += usize::from(open_end < len);
@@ -308,7 +313,9 @@ async fn a_cold_query_over_an_open_extent_keeps_a_whole_map() {
         let broken =
             |d: &pgdt_model::Diagnostic| matches!(d.kind(), DiagnosticKind::TilingBroken { .. });
         assert!(!saved.index.diagnostics.iter().any(broken), "{label}");
-        let opened = Dump::opened(mode.open_source(OpenUntilEnd::over(&dump)).await.unwrap());
+        let opened = Dump::opened(
+            mode.open_source(OpenUntilEnd::over(&dump), &pgdt_io::Holdings::new()).await.unwrap(),
+        );
         assert_eq!(opened.await.unwrap().tables(), whole.tables(), "{label}");
     }
 }

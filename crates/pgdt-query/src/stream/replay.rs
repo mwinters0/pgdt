@@ -185,7 +185,8 @@ pub(super) fn replay(
         // and as it goes on to a block lying in another, and what its scan
         // holds, carried there with each job (`docs/design/decisions.md`,
         // "D281", "D299").
-        let mut thread = ReaderThread::new(plan.sources.file().as_ref(), "a replay's reader");
+        let (file, holdings) = (plan.sources.file().as_ref(), plan.sources.holdings());
+        let mut thread = ReaderThread::new(file, holdings, "a replay's reader");
         let mut state = Box::new(Replaying {
             plan: Arc::clone(&plan),
             max_rows,
@@ -434,16 +435,16 @@ pub(super) fn replay(
     }
 }
 
-/// **What a sub-stream of `plan` tells `source` before its first read of it**:
-/// the replay's chunk and that it grants no wait, its ledger's `floor`, and
-/// that the replay reads it, until what this answers is dropped
-/// ([`announce_read_loop`]).
+/// **What a sub-stream of `plan` tells `source`, and the owner of what the
+/// dump's readers hold, before its first read of it**: the replay's chunk and
+/// that it grants no wait, its ledger's `floor`, and that the replay reads it,
+/// until what this answers is dropped ([`announce_read_loop`]).
 fn begin<'a>(
     source: &'a dyn ByteRangeSource,
     plan: &ReplayPlan,
     floor: &Option<RunFloor>,
 ) -> RegisteredRun<'a> {
-    let registered = announce_read_loop(source, plan.read, &plan.run);
+    let registered = announce_read_loop(source, plan.sources.holdings(), plan.read, &plan.run);
     source.hint_floor(floor.clone());
     registered
 }

@@ -383,7 +383,7 @@ async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
     let reader = reader.expect("a compressed source states its parcel path");
     assert!(reader > STARVED_BUDGET, "one block reader fits the starved budget: {reader}");
     let run = map_file(
-        CacheMode::enabled(out).open_source(source).await.unwrap(),
+        CacheMode::enabled(out).open_source(source, &pgdt_io::Holdings::new()).await.unwrap(),
         ReadOptions::default(),
         &pgdt_fixtures::arranged_as(Parallelism::workers(8, STARVED_BUDGET)),
         PostgresInvalidValues::Default,
@@ -555,7 +555,7 @@ impl ByteRangeSource for StopAfter {
 /// compression index it saved.
 async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionIndex {
     let origin = Origin::local(dump);
-    let Recognized::Source(source, _) =
+    let Recognized::Source(source, holdings) =
         pgdt_io::open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default())
             .await
             .unwrap()
@@ -565,7 +565,7 @@ async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionInd
     let cancel = CancellationToken::new();
     let stopping = Arc::new(StopAfter { inner: source, after, cancel: cancel.clone() });
     let run = map_file(
-        CacheMode::enabled(cache).open_source(Arc::clone(&stopping) as _).await.unwrap(),
+        CacheMode::enabled(cache).open_source(Arc::clone(&stopping) as _, &holdings).await.unwrap(),
         ReadOptions::default(),
         &pgdt_fixtures::arranged(1),
         PostgresInvalidValues::Default,

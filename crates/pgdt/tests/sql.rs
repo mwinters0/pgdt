@@ -65,9 +65,11 @@ async fn a_dump_answers_through_both_registrations() {
 /// bytewise for want of a recorded collation, counted off the library's own
 /// per-column divergences rather than the provider's finding.
 async fn uncollated(dump: &Path) -> (usize, usize) {
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(dump).unwrap());
+    let local_file = LocalFileSource::open(dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let mode = CacheMode::enabled(cache::colocated_path(dump));
-    let dump = Dump::opened(mode.open_source(source).await.unwrap()).await.unwrap();
+    let dump = Dump::opened(mode.open_source(source, &holdings).await.unwrap()).await.unwrap();
     let options =
         QueryOptions { semantics: ComparisonSemantics::DataFusion, ..QueryOptions::default() };
     let (mut columns, mut tables) = (0, 0);

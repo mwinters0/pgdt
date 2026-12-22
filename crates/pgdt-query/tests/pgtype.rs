@@ -495,9 +495,11 @@ async fn a_bit_string_s_length_is_read_off_the_spelling_pg_dump_writes() {
             }
             flag_sets += 1;
             let label = format!("pg_dump {version} {}", path.display());
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+            let local_file = LocalFileSource::open(&path).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
             let run = map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 strict,
@@ -552,9 +554,11 @@ async fn a_bit_string_s_length_is_read_off_the_spelling_pg_dump_writes() {
             let path = tmp.path().join(format!("{version}-{column}-{field}.sql"));
             std::fs::write(&path, text.replace(row, &mutated)).unwrap();
             let label = format!("pg_dump {version}: {column} `{field}`");
-            let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+            let local_file = LocalFileSource::open(&path).unwrap();
+            let holdings = local_file.holdings().clone();
+            let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
             match map_file(
-                CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+                CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
                 ReadOptions::default(),
                 &arranged(1),
                 strict,

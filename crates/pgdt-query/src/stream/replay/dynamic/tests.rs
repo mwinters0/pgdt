@@ -39,13 +39,15 @@ async fn a_dynamic_stop_is_armed_only_where_a_row_can_pass_it() {
         ),
     )
     .unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let local_file = LocalFileSource::open(&path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let request = StatisticsRequest {
         selection: StatisticsSelection::DATA,
         sizing: StatisticsSizing::Stated(RowGroupSize::new(64).unwrap()),
     };
     let run = map_file(
-        CacheMode::DISABLED.open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::DISABLED.open_source(Arc::clone(&source), &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

@@ -137,9 +137,10 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
     let recording = Recording::new(LocalFileSource::open(&path).unwrap(), None);
     let recording = if blocking { recording } else { recording.declining() };
     let scan = scheduled(&recording.inner, 2);
+    let holdings = recording.inner.holdings().clone();
     let (reads, threads) = (Arc::clone(&recording.reads), Arc::clone(&recording.threads));
     let source: Arc<dyn ByteRangeSource> = Arc::new(recording);
-    let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+    let opened = CacheMode::DISABLED.open_source(source, &holdings).await.unwrap();
     let scanned = Arc::new(ScannedOn {
         tested: vec![(0, Kept::Whole)],
         threads: std::sync::Mutex::new(Vec::new()),

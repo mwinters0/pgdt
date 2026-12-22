@@ -328,9 +328,14 @@ async fn check_fixture(
 ) {
     let (dir, dump, index) = gathered(fixture).await;
     let plain = dir.path().join("plain.pgdt");
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&dump).unwrap());
+    let local_file = LocalFileSource::open(&dump).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     map_file(
-        CacheMode::enabled(plain.clone()).open_source(Arc::clone(&source)).await.unwrap(),
+        CacheMode::enabled(plain.clone())
+            .open_source(Arc::clone(&source), &holdings)
+            .await
+            .unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

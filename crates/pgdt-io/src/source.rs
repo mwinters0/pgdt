@@ -50,7 +50,7 @@ pub use self::directory::{
     CONTENTS_FILE, DirectoryFiles, DirectorySource, EntryFileSource, FoundFile,
 };
 pub use self::entry::{EntrySource, entry_end, large_objects_end};
-pub use self::holdings::Holdings;
+pub use self::holdings::{Holdings, ParkedReader, RegisteredRun};
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]
@@ -186,7 +186,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// **Advisory, and it defaults to doing nothing.** One-off-ness is a
     /// property of the *caller* and nothing in a `read_range` call carries it,
     /// so a source that recycles buffers cannot otherwise tell a repeating
-    /// chunk read from `map::attach_text`'s one coalesced span read.
+    /// chunk read from `map::attach_text`'s one coalesced span read. A plain
+    /// or archive source's pools are its owner's, which the loop states it to
+    /// ([`Holdings::set_read_size`]); a compressed source hears it here.
     fn hint_read_size(&self, _len: usize) {}
     /// The compression index behind this source, for a caller building a
     /// cache envelope to persist alongside it. See
@@ -321,8 +323,10 @@ pub trait ByteRangeSource: Send + Sync {
     /// front ends, and an embedder overlapping them gets the later's.
     ///
     /// **Advisory, and it defaults to doing nothing.** What a source makes of
-    /// the numbers is its own business — [`LocalFileSource`](crate::LocalFileSource) sizes its one
-    /// free list, [`CompressedFileSource`](crate::CompressedFileSource) divides the budget between
+    /// the numbers is its own business — a plain or archive source's pools are
+    /// its owner's, which the guard registers the run with ([`Holdings`]); an
+    /// archive's compressed entry gives back its decode as its last run ends;
+    /// [`CompressedFileSource`](crate::CompressedFileSource) divides the budget between
     /// its two pools and decides from it whether it can afford to decode
     /// a whole parcel at all. A [`Parallelism`] that states no byte count is
     /// [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET), as is no run.
@@ -352,7 +356,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// [`WaitPolicy::NeverWait`] however a loop announces itself.
     ///
     /// **Advisory, and it defaults to doing nothing** — which is
-    /// [`WaitPolicy::NeverWait`]'s behaviour.
+    /// [`WaitPolicy::NeverWait`]'s behaviour. A plain or archive source's
+    /// pools are its owner's, which the loop states it to
+    /// ([`Holdings::set_policy`]).
     fn hint_wait_policy(&self, _policy: WaitPolicy) {}
     /// **One of the readers of a run registered here
     /// ([`ByteRangeSource::hint_run`]) parks (`true`), or a parked one
@@ -362,8 +368,10 @@ pub trait ByteRangeSource: Send + Sync {
     /// [`ParkedReader`], whose drop is the resume.
     ///
     /// **Advisory, and it defaults to doing nothing**, which is right for a
-    /// source whose pools no reader count sizes. A plain file takes the
-    /// parked reader's seat off its chunk pool's depth, and a compressed
+    /// source whose pools no reader count sizes. A plain or archive source's
+    /// pools are its owner's, which takes the parked reader's seat off their
+    /// depth, told by the guard ([`ParkedReader`]); an archive's compressed
+    /// entry drops its decode; and a compressed
     /// source gives back its share of the retained pallets, each at once but
     /// where its pool keeps a fewest (`KD203`, `KD21`), and moves nothing else: the runs' budgets, and with them which arm a read
     /// takes, stand (`docs/design/decisions.md`, "D162"). **A source stating a
@@ -612,40 +620,6 @@ pub enum WaitPolicy {
     MayWait,
 }
 
-/// **One reader of a source parked** for as long as this lives: made by
-/// [`ParkedReader::park`], which announces the park
-/// ([`ByteRangeSource::hint_parked`]), and dropped as the reader resumes,
-/// which announces that — so a reader leaving its pass by an error or a
-/// cancellation resumes too, and a source never keeps a park nobody holds.
-///
-/// **Parking is the reader's to keep**: it holds no read of the source while
-/// this lives, the promise that lets the source give back what it kept for
-/// it (`docs/design/decisions.md`, "D162").
-#[must_use = "a reader is parked only while this lives"]
-pub struct ParkedReader<'a> {
-    source: &'a dyn ByteRangeSource,
-}
-
-impl<'a> ParkedReader<'a> {
-    /// Park one reader of `source` until this is dropped.
-    pub fn park(source: &'a dyn ByteRangeSource) -> Self {
-        source.hint_parked(true);
-        Self { source }
-    }
-}
-
-impl Drop for ParkedReader<'_> {
-    fn drop(&mut self) {
-        self.source.hint_parked(false);
-    }
-}
-
-impl std::fmt::Debug for ParkedReader<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ParkedReader").finish_non_exhaustive()
-    }
-}
-
 /// **One run reading a dump**: one scan of a table by a query, or one mapping
 /// pass, and the readers and the byte budget it was carved.
 ///
@@ -673,36 +647,6 @@ impl ReadingRun {
     /// The readers it was carved, and what its sources may hold for them.
     pub fn parallelism(&self) -> Parallelism {
         self.parallelism
-    }
-
-    /// **Register one reader of this run with `source`**, before that
-    /// reader's first read of it and until what this answers is dropped.
-    pub fn register<'a>(&self, source: &'a dyn ByteRangeSource) -> RegisteredRun<'a> {
-        source.hint_run(*self, true);
-        RegisteredRun { source, run: *self }
-    }
-}
-
-/// **One reader of a [`ReadingRun`] registered with a source** for as long as
-/// this lives: made by [`ReadingRun::register`], its drop announcing the end
-/// ([`ByteRangeSource::hint_run`]) — so a reader leaving by an error or a
-/// cancellation is registered no longer, as a [`ParkedReader`] resumes. A run
-/// ends at a source with the last of these.
-#[must_use = "a run is registered only while this lives"]
-pub struct RegisteredRun<'a> {
-    source: &'a dyn ByteRangeSource,
-    run: ReadingRun,
-}
-
-impl Drop for RegisteredRun<'_> {
-    fn drop(&mut self) {
-        self.source.hint_run(self.run, false);
-    }
-}
-
-impl std::fmt::Debug for RegisteredRun<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RegisteredRun").field("run", &self.run).finish_non_exhaustive()
     }
 }
 

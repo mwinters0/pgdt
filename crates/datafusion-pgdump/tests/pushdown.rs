@@ -489,9 +489,11 @@ async fn one_column(declared: &str) -> (ResolvedSchema, Vec<ComparisonNote>) {
         "CREATE TABLE public.t (\n    v {declared}\n);\n\nCOPY public.t (v) FROM stdin;\n\\.\n"
     );
     std::fs::write(&path, text).unwrap();
-    let source: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(&path).unwrap());
+    let local_file = LocalFileSource::open(&path).unwrap();
+    let holdings = local_file.holdings().clone();
+    let source: Arc<dyn ByteRangeSource> = Arc::new(local_file);
     let run = map_file(
-        CacheMode::DISABLED.open_source(source).await.unwrap(),
+        CacheMode::DISABLED.open_source(source, &holdings).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,

@@ -174,12 +174,13 @@ impl ColdPass<'_> {
         // The pass is one run from its first read, each read loop registering
         // it again; one that reads nothing, its map settling the table, is
         // registered nowhere, a plan being made by it.
-        let _registered = (!first_db_preamble_known).then(|| self.run.register(source));
+        let _registered =
+            (!first_db_preamble_known).then(|| self.run.register(self.holdings, source));
         if !first_db_preamble_known {
             // The prepass's spans are kept, not discarded: they tile
             // `[0, preamble_end)`, which is the prefix `map_forward` splices
             // its own output onto.
-            match scan_preamble(source, self.options, &self.run).await? {
+            match scan_preamble(source, self.holdings, self.options, &self.run).await? {
                 Prepass::Preamble(preamble) => {
                     index.metadata = Some(Arc::new(preamble.metadata));
                     // Asked again: a source whose end was open at the start may
@@ -300,7 +301,8 @@ impl ColdPass<'_> {
             blocks = lacking.len(),
             "table mapped at the metadata level: reading its rows again for this query's census",
         );
-        let _registered = announce_read_loop(self.source.as_ref(), self.options, &self.run);
+        let _registered =
+            announce_read_loop(self.source.as_ref(), self.holdings, self.options, &self.run);
         let mut arrangement_reported = false;
         for at in lacking {
             let path = self.writer.path();
