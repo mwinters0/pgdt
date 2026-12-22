@@ -188,3 +188,18 @@ every place a read began at: a parcel inside a pallet then has no place of its o
 its extent would want.
 
 **Origin.** A review of the arc, 2026-12-21. *Contingent on* "D320" and "D323".
+
+## An uncompressed custom entry's de-framed copy is a second read unit
+
+**Fact.** A custom archive's uncompressed entry is read by copying its rows out of framed reads, `FRAMED_READ` at most,
+into a slot the length of the read asked for (`crates/pgdt-io/src/source/entry.rs`, `EntryRead::read_at_most`): two
+read units, where `BufferPool` describes one. One pool serving both has a reader holding its slot while it waits for a
+framed read under a wait granted beside it ("D5"), and a framed read taking a free chunk. P56 holds a pool per read
+unit, its entries' plaintext apart from the stored bytes ([`roadmap-P56-one-owner.md`](roadmap-P56-one-owner.md),
+"Settled").
+
+**Why P50 cares.** "The opened dump owns one budget, one chunk pool and one parcel cache" holds only if such an entry,
+cut at its places, is read without that copy; otherwise its plaintext needs the decoded side's pool, as P56's
+plaintext pool gives it, once the entry's own decode is gone.
+
+**Origin.** The review of 56.3's calls, 2026-12-22. *Contingent on* `EntryRead::read_at_most`'s copy.

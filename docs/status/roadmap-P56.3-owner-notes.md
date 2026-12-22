@@ -8,7 +8,7 @@ another look").
 ## What is there to build on
 
 - **The owner is `pgdt_io::Holdings`, in `source/holdings.rs`**: the runs and parks (`Seats`), the read size, the wait
-  policy, and one chunk pool made by the first source built over it, sized then as the runs heard so far have it. A
+  policy, and one chunk pool, which 56.3.2 makes one per read unit, made by the first source built over it, sized then as the runs heard so far have it. A
   compressed or fetched root's owner holds no pool: nothing is built over it until 56.4.
 - **`pgdt_io::open` answers `Recognized::Source(source, holdings)`**, a plain file and a directory archive built over
   the owner it answers. `LocalFileSource::open_in`, `DirectorySource::open_in`, and a holdings argument to
@@ -44,5 +44,5 @@ another look").
 - **An entry's decode is given back by the registrations the entry hears** (`EntrySource::hint_run`,
   `hint_parked`), per entry, not per dump. The spec has a run's registration and its parks leave the read contract in
   56.4 while "an archive's entry decode" stays a hint: no hint then tells an entry its last reader left, and a plan's
-  entries read and left would keep their decodes until it drops. 56.4 has to give the decode another signal — the
-  reader's synchronous read handle, which a reader drops as it moves to another source, is one place it could live.
+  entries read and left would keep their decodes until it drops. The spec now settles it: the guard registering a reader
+  with the owner tells the entry it reads too.

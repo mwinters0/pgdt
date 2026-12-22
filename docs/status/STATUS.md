@@ -94,8 +94,9 @@ at the wrap; P50's grilling resumes once it wraps.
 - [x] **56.1** The bills pinned: tests stating what a run is billed and what its pools hold and how many, over a custom, a directory and a tar archive of several entries under one query, a compressed file across its hand-over, and a plain file; no production behaviour — [notes](roadmap-P56.1-bills-notes.md)
 - [x] **56.2** lz4's and zstd's first passes one serial pass, generic over a trait each adapter implements, zstd's window ceiling and seek-table warning its hooks — [notes](roadmap-P56.2-serial-pass-notes.md)
 - [x] **56.3** The owner, over the plain file and the archives: its chunk pool, runs and parks, read size and wait policy; every plain and archive source built over it, passing the pool's hints on to it; `block_source` building an entry's source over the opened dump's owner, which `Opened`, a mapped run, a dump, a table and a pass carry — [notes](roadmap-P56.3-owner-notes.md)
-- [ ] **56.3.1** Runs registered with the owner: `block_source`'s callers, the query's plan and the mapping pass register, park, and state the read size and wait policy with it, the plain and archive sources forwarding none of it; `CacheMode::open_source` taking the owner beside the source in hand
-- [ ] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool; the hand-over built over the owner, replaying nothing; the pool's hints off the read contract
+- [ ] **56.3.2** A pool per read unit: the owner's stored bytes' pool, the plain file's, `toc.dat`'s, a directory's entry files' and a custom archive's framed reads, apart from its entries' plaintext pool; a test of a reader decoding a directory's compressed entry while another's file is cut under a granted wait; the bills' pools two where 56.3 made one
+- [ ] **56.3.1** Runs registered with the owner: `block_source`'s callers, the query's plan and the mapping pass register, park, and state the read size and wait policy with it, the plain and archive sources forwarding none of it; `CacheMode::open_source` taking the owner beside the source in hand, its caller stating it: a plain file's own, a wrapper's inner source's, a fresh one for a source with none
+- [ ] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool; the hand-over built over the owner, replaying nothing; the pool's hints off the read contract, an entry's decode hearing a reader begin, end and park on it from the guard registering it
 - [ ] **56.5** The hand-over reads through the pass's descriptor (`KD250`)
 
 ## Not started
@@ -128,17 +129,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **56.3 split at its callers, landing as 56.3 and 56.3.1.** The call: the owner and every plain and archive
-  source built over it landed, the sources passing the pool's hints on to it, and the callers registering with the
-  owner rather than a source, which the row also named, became 56.3.1. Why: that half moves every read loop's
-  registration and `CacheMode::open_source`'s signature, which some 245 test call sites name, many over a wrapper
-  watching the hints, and a source in hand states no owner the spec settles; it is a second rework of tested callers,
-  each reviewable apart. Until it lands, `open_source` makes an owner its entries alone are built over, a test's
-  plain file keeping its own. Reconsidering: 56.3.1 folded back into 56.3, one review.
-- **One pool for an archive's two read units.** The call: an owner holds one chunk pool, as the spec's "N entries'
-  pools becoming one" reads, so a custom archive's framed reads and its entries' plaintext, and a compressed directory
-  file's input and its plaintext, share a free list, where `BufferPool` asks a source retaining a second unit for a
-  second pool ("D327"). Why: the framed read is given back before the next is asked for, and the bills fall to one
-  pool. What it costs: reuse lost where both sizes contend for the free list, which only the wrap's sitting prices; and
-  a reader holds more than one slot at once, safe only because no leader cuts an entry, so none grants a wait.
-  Reconsidering: a second owner pool for entries' plaintext, the N still becoming one.
+*(None open.)*

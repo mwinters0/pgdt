@@ -23,7 +23,16 @@ dump, the rework of tested paths P50 would otherwise have opened with, reviewed 
   with the owner, never with a source**, so a first pass and the source it hands over to hear one registration and
   nothing is replayed. Why: the read contract stays reads and advice, and who holds memory is whoever opened the dump.
   *Rejected*: reached through a `ByteRangeSource` accessor, every implementor carrying one, a test's included; held
-  by `Opened` in `pgdt-dump`, the pools and decoders being `pgdt-io`'s ("D68").
+  by `Opened` in `pgdt-dump`, the pools and decoders being `pgdt-io`'s ("D68"). **A source opened in hand comes with
+  its owner, which its caller states** (`CacheMode::open_source`): a plain file's own, the inner source's for a
+  wrapper, a fresh one for a source with none. *Rejected*: `open_source` making one, a caller's file and its entries
+  then reading into two.
+- **The owner holds a pool per read unit, as `BufferPool` describes one**: the stored bytes' — the plain file,
+  `toc.dat`, a directory's entry files, a custom archive's framed reads — and its entries' plaintext. Why: a reader
+  decoding an entry holds its plaintext while it reads the input, so one pool has it waiting holding a buffer under a
+  wait granted to a file cut beside it ("D5"), and a framed read takes a free chunk where no framed buffer fits.
+  *Rejected*: one pool for both, an entry's input read never charged, the wait then safe only while that read path
+  remembers it; a wait policy per source over one pool, a charge being the pool's.
 - **Who holds changes; no sizing rule does.** Each pool keeps the rule it has, summed in one place, so what a figure
   can see is N entries' pools becoming one, which lowers what a run holds and never raises it. `KD21` and `KD24` stay
   unowned, their markers moving with the code. Why: they are how large a pool is, not who owns it, and a sizing
@@ -44,7 +53,10 @@ dump, the rework of tested paths P50 would otherwise have opened with, reviewed 
   or transport stays a hint**: the floor, the cancellation, the in-flight identity and an archive's entry decode, the
   floor still heard before any run exists where a whole-file mapping pass or a cold settle sends it. *Rejected*: run
   and parked alone leaving, every source then forwarding the pool's hints to an owner it does not hold; every hint
-  leaving, the owner holding a decode's floor and a transport's token.
+  leaving, the owner holding a decode's floor and a transport's token. **An entry's decode hears a reader begin, end
+  and park on it** from the guard registering that reader with the owner, a registered run's or a park's, so a plan's
+  entries read and left give their decodes back while it lives. *Rejected*: a decode kept until its source drops,
+  which a plan holds for its life; a reader's read handle, sharing the one decode and absent over a fetched file.
 - **`KD250` is P56's and struck by it**, its trigger being the next change to the hand-over: the indexed source reads
   through the descriptor the pass opened, so a pass and its hand-over read one file as a plain file's descriptor does,
   and the watch keeps asking that one. A dump renamed over during a first pass is then read as the file opened, where
@@ -73,7 +85,7 @@ Sized by review: one family of sources reworked a slice, and the one behaviour a
 1. **The bills pinned**, tests and the census they read (above).
 2. **lz4's and zstd's first passes one**, independent of the owner and first so the hand-over's rework touches two
    passes, not three.
-3. **The owner, over the plain file and the archives**: the chunk pool, the runs and parks, the read size and the
+3. **The owner, over the plain file and the archives**: the chunk pools, the runs and parks, the read size and the
    wait policy the owner's; the plain file's, an entry's, a directory's, a directory's entry file's and a tar member's
    sources built over it; `block_source`, the query's plan and the mapping pass registering with it. The pool's hints
    stay on the contract for the compressed sources alone.
