@@ -257,6 +257,39 @@ async fn a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does() {
     }
 }
 
+/// **A reader decoding a directory's compressed file reads on while
+/// another's file is cut under a granted wait**: its plaintext slot is its
+/// owner's plaintext pool's and its input the stored bytes' pool's, so with
+/// one slot in each it waits on neither holding its own
+/// (`docs/design/decisions.md`, "D5", "D327").
+#[test]
+fn a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait() {
+    let plain = plaintext(300_000);
+    let dir = tempfile::tempdir().unwrap();
+    let (compressed, cut) = (dir.path().join("7.dat.gz"), dir.path().join("8.dat"));
+    std::fs::write(&compressed, file_stream(EntryCodec::Gzip, &plain)).unwrap();
+    std::fs::write(&cut, &plain).unwrap();
+    let holdings = Holdings::new();
+    let cut = LocalFileSource::open_in(&cut, &holdings).unwrap();
+    let file = Arc::new(LocalFileSource::open_in(&compressed, &holdings).unwrap());
+    let entry = EntrySource::in_file(file, named(7), EntryCodec::Gzip, &holdings);
+
+    // One slot a pool: a run of one reader whose budget holds one chunk, and
+    // the split's grant to the file it cuts.
+    let chunk = 64 << 10;
+    cut.hint_read_size(chunk);
+    let _run = ReadingRun::new(Parallelism::workers(1, chunk as u64)).register(&cut);
+    cut.hint_wait_policy(WaitPolicy::MayWait);
+    assert_eq!(cut.pool.slots(), 1);
+
+    let read = entry.blocking_read().expect("a local file reads synchronously");
+    let (answer, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || answer.send(read.read_at_most(0, chunk).map(|read| read.len())));
+    let wait = std::time::Duration::from_secs(30);
+    let read = answered.recv_timeout(wait).expect("a decode never waits holding its own slot");
+    assert_eq!(read.unwrap(), chunk);
+}
+
 /// `plain` as a zstd frame declaring a window of `1 << log` bytes.
 fn windowed(plain: &[u8], log: u32) -> Vec<u8> {
     let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();

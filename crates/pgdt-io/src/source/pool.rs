@@ -121,7 +121,7 @@ pub(crate) struct BufferPool {
     /// many readers read, and which a pool seating its readers raises to one
     /// slot per reader still reading above it (`Seats::depth`):
     /// a parcel pool ([`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion))
-    /// and an opened dump's owner's chunk pool (`Holdings::hear`).
+    /// and each of an opened dump's owner's chunk pools (`Holdings::hear`).
     depth: AtomicUsize,
     /// How many of [`BufferPool::slots`] are held by a holder outside the free
     /// list — `0` for every pool but [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s, whose retained parcels
@@ -142,9 +142,8 @@ pub(crate) struct BufferPool {
     /// [`BufferPool::keeps`] and [`BufferPool::slot_bytes`], and a pool asked
     /// to serve two units is wrong for one of them either way, so a source
     /// with a second unit it retains takes a second pool rather than a second
-    /// hint. An opened dump's owner's pool serves an archive's framed reads
-    /// beside its entries' plaintext, each framed read given back before the
-    /// next is asked for (`docs/design/decisions.md`, "D327").
+    /// hint, as an opened dump's owner holds its stored bytes' pool apart
+    /// from its entries' plaintext pool (`docs/design/decisions.md`, "D327").
     hinted: AtomicUsize,
     /// What the read loop currently reading through this pool permits, as
     /// [`WaitPolicy`] encodes it — [`WaitPolicy::NeverWait`] until one is

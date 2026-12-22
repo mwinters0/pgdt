@@ -194,16 +194,16 @@ for; reads seen past the last count announced, the budget the last run's. Reopen
 small one beside a large able to hold a parcel and decoder past its own. Code: `source/runs.rs`, `announce_read_loop`.
 Evidence: `runs/tests.rs`, `two_runs_reading_at_once_each_keep_a_decoder_a_reader`.
 
-### D327 An opened dump's plain and archive sources read into its owner's one chunk pool
+### D327 An opened dump's plain and archive sources read into its owner's pools, one a read unit
 `pgdt_io::open` makes a `Holdings` beside the root source, and the plain file, `toc.dat`, a directory's entry files and
-each archive entry's plaintext are built over it, so a query over N entries reads into one chunk pool, sized by the runs
-any of them hears under the plain file's rule. `Opened` carries it to the plans and passes that build an entry's source
-(`block_source`). Why: each entry held a pool sized to the whole run and the depth of all its readers though one read
-it, and a directory's entry file one no run sized. Rejected: a pool per read unit, an archive's framed reads apart from
-its entries' plaintext, as `BufferPool` asks of a source reading two: a framed read is given back before the next is
-asked for; the owner reached through a `ByteRangeSource` accessor, every implementor carrying one. Reopens: a figure
-over an archive slower for the two units sharing one free list. Code: `source/holdings.rs`. Evidence:
-`crates/pgdt-query/tests/bills.rs`.
+each archive entry are built over it: the stored bytes read into one chunk pool, entries' plaintext into another, each
+sized by the runs any source hears, so a query over N entries holds two. Why: each entry held a pool sized to the whole
+run though one reader read it, and a directory's entry file one no run sized; a reader decoding an entry holds its
+plaintext while it asks for input, so one pool for both has it wait holding a buffer under a wait granted to a file cut
+beside it (D5). Rejected: one pool, safe only while no leader cuts beside a decode; a wait policy per source, a charge
+being the pool's; the owner reached through a `ByteRangeSource` accessor, every implementor carrying one. Reopens: a
+figure over an archive slower for its stored bytes sharing one free list. Code: `source/holdings.rs`. Evidence:
+`bills.rs`, `a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as

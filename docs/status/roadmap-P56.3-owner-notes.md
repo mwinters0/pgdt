@@ -28,7 +28,7 @@ another look").
 
 ## What the pins show
 
-- **A custom and a directory archive's query hold one pool**, where 56.1 pinned 1 + 7 and 1 + 14
+- **A custom and a directory archive's query held one pool**, where 56.1 pinned 1 + 7 and 1 + 14, and 56.3.2's two
   (`crates/pgdt-query/tests/bills.rs`); every run's bill is as pinned. The plain file, the tar, the first passes and
   `.xz` are unchanged: their pools are the file's, or the compressed source's own until 56.4.
 

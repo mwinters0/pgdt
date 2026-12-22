@@ -168,13 +168,13 @@ async fn a_plain_file_holds_one_pool() {
     assert_eq!(bills_of(&inheritance_fixture(16, "default")).await, expected);
 }
 
-/// **A custom archive's query holds its owner's one pool**, its file and
-/// every entry read into it, sized by the run and kept at its floor once the
-/// run ends (`docs/design/decisions.md`, "D327").
+/// **A custom archive's query holds its owner's two pools**, its file's
+/// framed reads and every entry's plaintext, each sized by the run and kept
+/// at its floor once the run ends (`docs/design/decisions.md`, "D327").
 #[tokio::test]
-async fn a_custom_archive_holds_its_owner_s_one_pool() {
+async fn a_custom_archive_holds_its_owner_s_two_pools() {
     let _alone = ALONE.lock().await;
-    let file = alike(&["1 chunk 1048576x4+0"]);
+    let file = alike(&["2 chunk 1048576x4+0"]);
     let expected = Bills {
         opened: alike(&[UNREAD]),
         parse: (2, Some(4653056)),
@@ -186,12 +186,13 @@ async fn a_custom_archive_holds_its_owner_s_one_pool() {
     assert_eq!(bills_of(&archive_fixture(16, "inheritance", "custom").0).await, expected);
 }
 
-/// **A directory archive's query holds its owner's one pool**: `toc.dat`,
-/// each entry's file and each decode's plaintext read into it.
+/// **A directory archive's query holds its owner's two pools**: `toc.dat`
+/// and each entry's file read into one, each decode's plaintext into the
+/// other.
 #[tokio::test]
-async fn a_directory_archive_holds_its_owner_s_one_pool() {
+async fn a_directory_archive_holds_its_owner_s_two_pools() {
     let _alone = ALONE.lock().await;
-    let contents = alike(&["1 chunk 1048576x4+0"]);
+    let contents = alike(&["2 chunk 1048576x4+0"]);
     let expected = Bills {
         opened: alike(&[UNREAD]),
         parse: (2, Some(4653056)),

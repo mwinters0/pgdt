@@ -8,7 +8,7 @@ use std::future::Future;
 use std::io::{Error as IoError, ErrorKind};
 use std::ops::Range;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 use bytes::Bytes;
@@ -61,11 +61,13 @@ pub struct EntrySource {
     /// What the dump's readers hold, which hears the runs and parks this
     /// is told of (`docs/design/decisions.md`, "D327").
     holdings: Holdings,
-    /// What a read's plaintext is read into, its owner's chunk pool, but an
-    /// async one's over a file declining a synchronous read, which has a
-    /// buffer of its own. A plain file the archive is in serves the framed
-    /// bytes out of that pool too, [`walk::FRAMED_READ`] at most at a time.
-    pool: Arc<BufferPool>,
+    /// What a read's plaintext is read into, its owner's plaintext pool, but
+    /// an async one's over a file declining a synchronous read, which has a
+    /// buffer of its own: taken at its first read, so an entry built only to
+    /// size its decode makes none. A plain file the archive is in serves the
+    /// framed bytes out of the owner's stored bytes' pool,
+    /// [`walk::FRAMED_READ`] at most at a time.
+    pool: OnceLock<Arc<BufferPool>>,
     /// The readers reading it, whose last's end gives back its decode.
     seats: Seats,
 }
@@ -112,7 +114,7 @@ impl EntrySource {
             let charged = memory.map_or(0, WorkerMemory::decoder);
             Arc::new(Decode::new(codec, charged))
         });
-        let (holdings, pool, seats) = (holdings.clone(), holdings.chunks(), Seats::default());
+        let (holdings, pool, seats) = (holdings.clone(), OnceLock::new(), Seats::default());
         Self { file, entry: Arc::new(entry), decode, holdings, pool, seats }
     }
 
@@ -201,10 +203,10 @@ impl BlockingRead for EntryRead {
         exactly(self.read_at_most(offset, len)?, offset, len)
     }
 
-    /// **The slot it fills and each framed read of a plain file it reads
-    /// through are its owner's pool's**, so a reader holds more than one at
-    /// once: a loop granting a wait could block on its own, and none does, an
-    /// entry advising one partition, which no leader cuts
+    /// **The slot it fills is its owner's plaintext pool's, and each read of
+    /// a plain file it reads through the stored bytes' pool's**, given back
+    /// before the next is asked for: under a wait granted to a file cut beside
+    /// it a reader holds one of either, and waits on none holding its own
     /// (`docs/design/decisions.md`, "D5", "D327").
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         if self.entry.end().is_some_and(|end| offset >= end) {
@@ -257,8 +259,9 @@ impl ByteRangeSource for EntrySource {
     }
 
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
-        let (entry, pool) = (Arc::clone(&self.entry), Arc::clone(&self.pool));
         let (file, decode) = (self.file.blocking_read()?, self.decode.clone());
+        let pool = Arc::clone(self.pool.get_or_init(|| self.holdings.plaintext()));
+        let entry = Arc::clone(&self.entry);
         Some(Arc::new(EntryRead { file, entry, decode, pool }))
     }
 
@@ -316,7 +319,7 @@ impl ByteRangeSource for EntrySource {
 
     /// **Its owner's to hear, and the last run's end here gives back the
     /// decode** until another registers, an entry being one of many a run
-    /// goes through; the chunks are the owner's pool's, sized by every run
+    /// goes through; the chunks are the owner's pools', sized by every run
     /// reading the dump. It compares nothing: a read meeting the entry's end
     /// has, and one stopped short of it would have the rest to decode, as a
     /// first pass would. The file the entry lies in hears the run from its
@@ -344,7 +347,7 @@ impl ByteRangeSource for EntrySource {
     }
 
     /// A parked reader's decode goes with its seat, the entry decoded again
-    /// from its start as it resumes, and its seat in its owner's pool.
+    /// from its start as it resumes, and its seat in its owner's pools.
     fn hint_parked(&self, parked: bool) {
         if let Some(decode) = self.decode.as_ref().filter(|_| parked) {
             decode.drop_live();

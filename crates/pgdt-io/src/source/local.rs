@@ -69,15 +69,16 @@ pub(crate) fn dump_failure(
 /// on the caller's own blocking thread through
 /// [`ByteRangeSource::blocking_read`]. See `docs/design/decisions.md`, "D10".
 ///
-/// **Its pool is its owner's** ([`Holdings`]), which every plain and archive
-/// source of the dump it is part of reads into, and which hears what it is
-/// told of the runs reading it (`docs/design/decisions.md`, "D327").
+/// **Its pool is its owner's stored bytes' pool** ([`Holdings`]), which every
+/// plain and archive source of the dump it is part of reads a file into, and
+/// which hears what it is told of the runs reading it
+/// (`docs/design/decisions.md`, "D327").
 pub struct LocalFileSource {
     path: Arc<Path>,
     file: Arc<std::fs::File>,
     /// What the dump's readers hold, its pool among it.
     holdings: Holdings,
-    /// Its owner's chunk pool.
+    /// Its owner's stored bytes' pool.
     pub(super) pool: Arc<BufferPool>,
     /// What a reader of the archive this holds decodes an entry in, zero where
     /// it holds none or decodes nothing
@@ -101,7 +102,7 @@ impl LocalFileSource {
             path: Arc::from(path),
             file: Arc::new(file),
             holdings: holdings.clone(),
-            pool: holdings.chunks(),
+            pool: holdings.stored(),
             entry_decode: AtomicU64::new(0),
         })
     }
@@ -303,7 +304,7 @@ impl ByteRangeSource for LocalFileSource {
         self.holdings.park(parked);
     }
 
-    /// **One pool, so one policy to state**, its owner's. A loop that permits
+    /// **Its owner's to state**, to each of its pools. A loop that permits
     /// a wait gets one: its reads block for a free chunk buffer rather than
     /// allocating past the stated budget. A loop that does not permit one
     /// allocates, because the buffers it is holding may be the only ones that

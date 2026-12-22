@@ -71,7 +71,36 @@ fn an_owner_nothing_is_built_over_holds_no_pool() {
     let _run = ReadingRun::new(Parallelism::workers(2, 2 << 20));
     holdings.hear(_run, true);
     holdings.park(true);
-    assert!(holdings.0.chunks.get().is_none());
+    assert!(holdings.0.stored.get().is_none() && holdings.0.plaintext.get().is_none());
+}
+
+/// **An entry's plaintext is a pool apart from the stored bytes'**, made
+/// as the first entry built over the owner reads and sized as the stored one
+/// is, so a plain file's owner holds none, nor one whose entry was built only
+/// to size its decode (`docs/design/decisions.md`, "D327").
+#[test]
+fn an_entry_s_plaintext_is_a_pool_apart_from_the_stored_bytes() {
+    let (_dir, path) = file_of(b"x");
+    let holdings = Holdings::new();
+    let file = Arc::new(LocalFileSource::open_in(&path, &holdings).unwrap());
+    file.hint_read_size(1 << 10);
+    let _run = ReadingRun::new(Parallelism::workers(6, 64 << 20)).register(file.as_ref());
+    assert!(holdings.0.plaintext.get().is_none(), "no entry, no plaintext pool");
+
+    let name = Arc::new(pgdt_core::EntryName {
+        place: 3,
+        dump_id: 7,
+        kind: "TABLE DATA".into(),
+        table: Some("public.t".into()),
+    });
+    let entry = EntrySource::new(file.clone(), 0, name, None, &holdings);
+    assert!(holdings.0.plaintext.get().is_none(), "an entry unread, none");
+    let _read = entry.blocking_read().expect("a local file reads synchronously");
+    let plaintext = Arc::clone(holdings.0.plaintext.get().expect("an entry read, one"));
+    assert!(!Arc::ptr_eq(&plaintext, &file.pool), "two pools");
+    assert_eq!((plaintext.slots(), plaintext.slot_bytes()), (6, 1 << 10));
+    file.hint_parked(true);
+    assert_eq!((plaintext.slots(), file.pool.slots()), (5, 5), "a park comes off both");
 }
 
 /// **A park anywhere over the owner comes off its one depth**, never below
