@@ -26,7 +26,16 @@ dump, the rework of tested paths P50 would otherwise have opened with, reviewed 
   by `Opened` in `pgdt-dump`, the pools and decoders being `pgdt-io`'s ("D68"). **A source opened in hand comes with
   its owner, which its caller states** (`CacheMode::open_source`): a plain file's own, the inner source's for a
   wrapper, a fresh one for a source with none. *Rejected*: `open_source` making one, a caller's file and its entries
-  then reading into two.
+  then reading into two. **A source and its owner travel as one value**, `pgdt-io`'s beside the owner: a type pairing
+  a source with the owner it was built over, taken wherever the two pass together — `open_source`, `Opened`, a
+  pass's read context, a plan's block sources, a reader thread, a scan, the width probe and the guards. A source built
+  over an owner is opened as one, a wrapper maps the source and keeps the owner, a source with none is paired with a
+  fresh one, and an oracle pairs its own fresh one by a constructor named for that. Why: every parse in the suite then
+  runs its pools as `pgdt` does, D5's wait among them, and no caller, a test's helper or an embedder, can state an
+  owner its source was not built over but by that constructor. *Rejected*: the owner stated beside the source, a
+  helper over an erased source stating a fresh one whose pools the file's reads never reach; the pair at
+  `open_source` alone, a test building a pass's read context still stating one; a `test-support` check flagging a
+  pool read whose owner heard no run, a read before any run being legitimate.
 - **The owner holds a pool per read unit, as `BufferPool` describes one**: the stored bytes' — the plain file,
   `toc.dat`, a directory's entry files, a custom archive's framed reads — and its entries' plaintext. Why: a reader
   decoding an entry holds its plaintext while it reads the input, so one pool has it waiting holding a buffer under a
@@ -92,6 +101,9 @@ Sized by review: one family of sources reworked a slice, and the one behaviour a
 4. **The compressed arms and the first pass under the owner**: the budget, the parcel cache, the standing decoders
    and the pass's pool; the hand-over built over the owner, replaying nothing; the pool's hints leave the contract.
 5. **The hand-over reads through the pass's descriptor**, striking `KD250`.
+6. **A source and its owner one value** (above), admitted after 3 and landing before 4, which reworks the guards
+   D5's wait rests on and rewrites the wrappers recording hints to read the owner: 4 is then reviewed with every
+   helper's parse running the file's own pools.
 
 *Rejected*: 3 and 4 one slice, two families of tested paths in one review; 5 folded into 4, the one behaviour a
 person meets reviewed beside a rework that should change none.
