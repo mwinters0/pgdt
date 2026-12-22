@@ -7,7 +7,7 @@ use pgdt_dump::{Event, ScannedLine, Scanner};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{edge_cases, fixture};
 use pgdt_io::{BlockingRead, ByteRangeSource, Ledger, PartitionRead};
-use pgdt_io::{LocalFileSource, OwnedSource, Ownerless, Parallelism, ReadingRun};
+use pgdt_io::{LocalFileSource, OwnedSource, Parallelism, ReadingRun};
 use pgdt_model::internal::{FieldCount, Kept, Recorder};
 use pgdt_model::{BlockCensus, UnrepresentableTier};
 use pgdt_model::{BlockRecord, DataBlock, FileLine, SpanBody};
@@ -390,7 +390,7 @@ impl Owned for Recording {
 
 impl Owned for ShortPool {
     fn owned(self: &Arc<Self>) -> OwnedSource {
-        OwnedSource::ownerless(Arc::clone(self))
+        OwnedSource::unseated(Arc::clone(self) as _)
     }
 }
 
@@ -541,9 +541,8 @@ struct Seating {
 /// the leader plans, so a leader reading more makes its readers wait on a
 /// slot under the `MayWait` it grants (`docs/design/decisions.md`, "D5"):
 /// the run its file's owner seats is the test's, registered with it for the
-/// test's life. So it is built over no owner, its file's pool its own: the
-/// pass's runs register with a fresh one, and the grant and the read size go
-/// on to its file's.
+/// test's life. So the pass's runs seat none of its file's pools: it is paired
+/// unseated, and the grant and the read size go on to its file's owner.
 /// A budget cannot do this, a plain file's workers and slots both being
 /// the budget over a chunk. Each buffer is held briefly before it is handed
 /// back, so the readers pile up behind the slots rather than finishing
@@ -571,8 +570,6 @@ impl Drop for Held {
         self.seating.lock().unwrap().held -= 1;
     }
 }
-
-impl Ownerless for ShortPool {}
 
 impl pgdt_io::ByteRangeSource for ShortPool {
     fn read_range(

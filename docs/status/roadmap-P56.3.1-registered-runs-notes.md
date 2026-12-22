@@ -30,6 +30,6 @@ Where the source and its owner are two arguments below, 56.6 makes them one valu
 - **The helpers carry the file's own owner since 56.6**, but the fixtures' oracles (`build_index`, `build_map`,
   `backfill_block`), which state one of their own by name. Tests pinning pools or waits read through the file's own
   owner: `bills.rs` through `CacheMode::open`, `wait_policy.rs` through its inner file's, and the interior tests'
-  `ShortPool`, built over none, registers its `SEATED` run with its file's for the test's life.
+  `ShortPool`, paired `unseated`, registers its `SEATED` run with its file's for the test's life.
 - **Wrappers recording hints still see them**, the guards calling the source half; 56.4, dropping it, leaves them
   watching nothing, and each is then rewritten to read the owner.

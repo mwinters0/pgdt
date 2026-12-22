@@ -17,10 +17,13 @@ use crate::source::{ByteRangeSource, ReadingRun};
 ///
 /// **Made only where the pairing is known**: a source built over an owner is
 /// paired with its own ([`OwnedSource::from`], [`OwnedSource::built`]); a
-/// wrapper keeps its inner source's ([`OwnedSource::wrap`]); a source built
-/// over none is paired with a fresh one ([`OwnedSource::ownerless`]); and an
-/// oracle, reading a file apart from the dump's own readers on purpose, pairs
-/// its own fresh one ([`OwnedSource::oracle`]). A clone is the same pair.
+/// wrapper keeps its inner source's ([`OwnedSource::wrap`]); and a source
+/// built over none is paired with a fresh one ([`OwnedSource::ownerless`]).
+/// The last two rest on a contract their caller keeps, which no type checks,
+/// a mismatch costing the pools' sizing and never what a read answers; and
+/// only the suite pairs a source with an owner it was not built over on
+/// purpose, by a constructor behind `test-support`
+/// (`OwnedSource::unseated`). A clone is the same pair.
 ///
 /// It dereferences to the source, so it reads as one.
 #[derive(Clone)]
@@ -41,6 +44,12 @@ pub trait BuiltOver: ByteRangeSource + sealed::Sealed + 'static {
 /// compressed or fetched file until its sources are the owner's, the remote
 /// object, and a caller's source holding its bytes itself
 /// ([`OwnedSource::ownerless`]).
+///
+/// **Implementing it promises that the source reads through none of this
+/// crate's sources built over an owner** — not by wrapping one, nor by
+/// holding one to read — so the fresh owner it is paired with leaves no pool
+/// of a file unseated. Nothing checks the promise: a source breaking it reads
+/// what it always did, into a pool its runs never size.
 pub trait Ownerless: ByteRangeSource + 'static {}
 
 pub(crate) mod sealed {
@@ -62,13 +71,14 @@ impl OwnedSource {
         Self::paired(source, Holdings::new())
     }
 
-    /// **`source` read by an oracle apart from the readers of its dump**,
-    /// paired with a fresh owner of its own whatever it was built over: its
-    /// reads go into the pools they always did, and the runs it registers
-    /// size none of them. Only an oracle does this on purpose, so it is named
-    /// for one; any other caller pairs a source with the owner it was built
-    /// over.
-    pub fn oracle(source: Arc<dyn ByteRangeSource>) -> Self {
+    /// **`source`, whose runs size none of its pools**, paired with a fresh
+    /// owner whatever it was built over: its reads go into the pools they
+    /// always did, and the runs registered through the pair seat none of
+    /// them. The suite's alone, for an oracle reading a file apart from its
+    /// dump's readers and a test seating a pool apart from the pass it runs;
+    /// any other caller pairs a source with the owner it was built over.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn unseated(source: Arc<dyn ByteRangeSource>) -> Self {
         Self::paired(source, Holdings::new())
     }
 
@@ -80,6 +90,11 @@ impl OwnedSource {
 
     /// **A wrapper over this source, keeping its owner**: `wrap` given the
     /// source answers the wrapper, whose reads are this source's.
+    ///
+    /// **The caller promises the wrapper reads through the source it is
+    /// handed**, or through that source by another handle, so the owner kept
+    /// is the one its reads go into. Nothing checks it: a wrapper reading
+    /// elsewhere reads what it always did, into a pool its runs never size.
     pub fn wrap(
         &self,
         wrap: impl FnOnce(Arc<dyn ByteRangeSource>) -> Arc<dyn ByteRangeSource>,
@@ -88,7 +103,8 @@ impl OwnedSource {
     }
 
     /// [`OwnedSource::wrap`], the wrapper `wrap` answers kept as its own
-    /// type beside the pair, for a caller reading what it recorded.
+    /// type beside the pair, for a caller reading what it recorded: the same
+    /// promise, of what the wrapper reads through.
     pub fn wrapped<W: ByteRangeSource + 'static>(
         &self,
         wrap: impl FnOnce(Arc<dyn ByteRangeSource>) -> W,

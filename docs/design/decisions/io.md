@@ -196,14 +196,14 @@ Evidence: `runs/tests.rs`, `two_runs_reading_at_once_each_keep_a_decoder_a_reade
 
 ### D327 An opened dump's sources read into its owner's pools, one a read unit, and travel paired with it
 `pgdt_io::open` answers the root source and a `Holdings` as one `OwnedSource`; every plain and archive source of the
-dump is built over it, stored bytes reading into one chunk pool, entries' plaintext into another. Runs register, park
+dump is built over it, stored bytes reading into one chunk pool, entries' plaintext another. Runs register, park
 and state the read size and wait through the pair, never a source. A source built over an owner pairs with its own
-(sealed `BuiltOver`), a wrapper keeps its inner's, one over none takes a fresh one (`Ownerless`), an oracle its own by
-name. Why: each entry held a pool sized to the whole run though one reader read it; a decode holds its plaintext while
-asking for input, so one pool waits holding a buffer under a grant beside it (D5); an owner stated beside its source let
-a parse size pools its reads never reach. Rejected: one pool; a wait per source; an accessor on `ByteRangeSource`; the
-owner beside the source. Reopens: an archive's figure slower for one free list. Code: `source/holdings/`. Evidence:
-`bills.rs`, `a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait`.
+(sealed `BuiltOver`); a wrapper keeps its inner's and one over none takes a fresh one (`Ownerless`), on unchecked
+contracts; any a fresh one, the suite alone (`unseated`). Why: each entry held a pool sized to the whole run
+though one reader read it; a decode holds its plaintext while asking for input (D5); an owner stated beside its source
+sized pools its reads never reach. Rejected: one pool; a wait per source; an accessor on `ByteRangeSource`; the owner
+beside the source; a wrapper exposing its inner. Reopens: an archive's figure slower for one free list. Code:
+`source/holdings/`. Evidence: `bills.rs`, `a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as

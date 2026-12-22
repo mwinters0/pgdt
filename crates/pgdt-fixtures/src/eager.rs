@@ -36,8 +36,9 @@ use pgdt_model::{
 use tokio_util::sync::CancellationToken;
 
 /// **A source an oracle reads apart from the readers of its dump**, paired
-/// with an owner of its own ([`OwnedSource::oracle`]): what an oracle's
-/// reads hold is not what it checks (`docs/design/decisions.md`, "D327").
+/// with an owner of its own, its runs seating none of its pools
+/// ([`OwnedSource::unseated`]): what an oracle's reads hold is not what it
+/// checks (`docs/design/decisions.md`, "D327").
 /// A file in hand is opened again, its reads going through a descriptor of
 /// the oracle's.
 pub trait Oracle {
@@ -48,32 +49,32 @@ pub trait Oracle {
 impl Oracle for LocalFileSource {
     fn oracle(&self) -> OwnedSource {
         let again = LocalFileSource::open(self.path()).expect("a file in hand opens again");
-        OwnedSource::oracle(Arc::new(again))
+        OwnedSource::unseated(Arc::new(again))
     }
 }
 
 impl Oracle for CompressedFileSource {
     fn oracle(&self) -> OwnedSource {
         let again = CompressedFileSource::open(self.path()).expect("a file in hand opens again");
-        OwnedSource::oracle(Arc::new(again))
+        OwnedSource::unseated(Arc::new(again))
     }
 }
 
 impl Oracle for OwnedSource {
     fn oracle(&self) -> OwnedSource {
-        OwnedSource::oracle(Arc::clone(self.source()))
+        OwnedSource::unseated(Arc::clone(self.source()))
     }
 }
 
 impl Oracle for Arc<dyn ByteRangeSource> {
     fn oracle(&self) -> OwnedSource {
-        OwnedSource::oracle(Arc::clone(self))
+        OwnedSource::unseated(Arc::clone(self))
     }
 }
 
 impl<S: ByteRangeSource + 'static> Oracle for Arc<S> {
     fn oracle(&self) -> OwnedSource {
-        OwnedSource::oracle(Arc::clone(self) as _)
+        OwnedSource::unseated(Arc::clone(self) as _)
     }
 }
 

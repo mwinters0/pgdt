@@ -145,8 +145,8 @@ fn a_source_over_the_owner_forwards_nothing_to_it() {
 /// **A source and its owner travel as one value, made only where the pairing
 /// is known** (`docs/design/decisions.md`, "D327"): a file is paired with the
 /// owner it was built over, a wrapper keeps its inner's, an entry built over a
-/// pair answers that pair's owner, and only a source built over none, or an
-/// oracle's, is paired with a fresh one.
+/// pair answers that pair's owner, and only a source built over none, or one
+/// whose runs size none of its pools, is paired with a fresh one.
 #[test]
 fn a_source_is_paired_with_the_owner_it_was_built_over() {
     let (_dir, path) = file_of(b"x");
@@ -166,7 +166,7 @@ fn a_source_is_paired_with_the_owner_it_was_built_over() {
         "an entry, its file's"
     );
     assert!(same(&OwnedSource::from(MemberSource::new(&file, 0, named_member()))), "a member");
-    assert!(!same(&OwnedSource::oracle(Arc::clone(file.source()))), "an oracle's, its own");
+    assert!(!same(&OwnedSource::unseated(Arc::clone(file.source()))), "an unseated one's, its own");
     let bare = OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
     assert!(!same(&bare), "a source over none, a fresh one");
 }
