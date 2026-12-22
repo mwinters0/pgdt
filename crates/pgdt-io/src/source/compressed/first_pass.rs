@@ -66,6 +66,7 @@ use super::{CompressedFileSource, CompressionIndex, DumpFile, short_read};
 mod codec_pass;
 #[cfg(any(feature = "http", test))]
 mod download;
+pub(super) mod serial;
 mod windows;
 
 pub(crate) use self::codec_pass::{CodecPass, Lift, Reads, Route, Served, Sizing};

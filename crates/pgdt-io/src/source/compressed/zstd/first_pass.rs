@@ -1,5 +1,6 @@
-//! zstd's first pass, run by the codec-neutral shell ([`FirstPass`]): its
-//! decodes, and what its own window file's failures say.
+//! zstd's first pass, the serial pass ([`Pass`]) run by the codec-neutral
+//! shell ([`FirstPass`]): what it costs, what its own window file's failures
+//! say, and what it reads of `pgdt_zstd_seek` and its hooks (`serial.rs`).
 //!
 //! **The index is the first full pass's by-product**, as a gzip member's is
 //! (`docs/design/decisions.md`, "D128", "D286"): a frame states nothing about
@@ -13,11 +14,6 @@
 //! seekable-format file's pass is held to its seek table where the table
 //! lists checksums, each frame checked against its own as it ends
 //! (`docs/design/decisions.md`, "D292").
-//!
-//! **The frontier is serial**: one `pgdt_zstd_seek::Forward` stepped under the
-//! pass's lock, nothing run ahead of it, so its started line says it reads
-//! serially; it decodes inside its reader's read, no thread ahead of it
-//! (`docs/design/decisions.md`, "D295").
 
 use std::sync::Arc;
 
@@ -27,15 +23,14 @@ use pgdt_zstd_seek::SeekTable;
 use super::super::CHECKPOINT_SPACING;
 #[cfg(any(feature = "http", test))]
 use super::super::INPUT_CHUNK;
+use super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
 use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
 use super::{FrameHead, ZstdIndex, zstd_error};
 
-mod feeding;
-mod pass;
+mod serial;
 
-use self::feeding::Feeding;
-use self::pass::{Pass, SKIP_SCRATCH, decode_bytes};
+use self::serial::{Zstd, decode_bytes};
 
 /// What a failure of a zstd pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {
@@ -64,10 +59,10 @@ const PIECE: std::num::NonZeroU64 = std::num::NonZeroU64::new(INPUT_CHUNK).unwra
 /// **A read behind the frontier inside a closed pallet is compared
 /// against that pallet's recorded CRC-32** as the decode leaves the pallet, or as
 /// the run's reads complete; one inside the open pallet decodes the frontier's
-/// own bytes and is the frontier's to check (`pass.rs`).
-pub(crate) type ZstdFirstPass = FirstPass<Pass>;
+/// own bytes and is the frontier's to check ([`Pass`]).
+pub(crate) type ZstdFirstPass = FirstPass<Pass<Zstd>>;
 
-impl FirstPass<Pass> {
+impl FirstPass<Pass<Zstd>> {
     /// A pass from the file's first byte, whose first frame's header `head`
     /// holds, placing parcel starts at [`CHECKPOINT_SPACING`] and checkpoints
     /// there or at twelve of that frame's windows, the larger
@@ -105,12 +100,12 @@ impl FirstPass<Pass> {
         table: Option<&SeekTable>,
         store: &WindowStore,
     ) -> ZstdFirstPass {
-        let frontier = Feeding::new(held(pgdt_zstd_seek::Forward::new(spacing), table));
+        let frontier = held(pgdt_zstd_seek::Forward::new(spacing), table);
         // The file's start, a pass's first checkpoint, is placed with no
         // window and never read through a provider, so the store holds those
         // after it.
         let windows = PassWindows::fresh(1, store, &SPILLING);
-        let pass = Pass::new(&named, frontier, 1, Arc::new(windows), window);
+        let pass = Pass::new(Zstd::new(&named, window), frontier, 1, Arc::new(windows));
         FirstPass::over(named, feed, stored_size, pass, sizing(window), Started::Fresh)
     }
 
@@ -161,7 +156,7 @@ impl FirstPass<Pass> {
         let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let window = index.largest_window().map_or(first.window, |w| w.max(first.window));
-        let pass = Pass::new(&named, Feeding::new(forward), base, Arc::new(pass_windows), window);
+        let pass = Pass::new(Zstd::new(&named, window), forward, base, Arc::new(pass_windows));
         Ok(FirstPass::over(named, feed, stored_size, pass, sizing(window), started))
     }
 }

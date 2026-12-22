@@ -756,7 +756,7 @@ than reading as a phase nobody has sliced.
   too, unbilled.
   **(c) unowned**; promoted by a concatenated zstd file whose later frames
   declare wider windows than its first, met in use. Detail:
-  `crates/pgdt-io/src/source/compressed/zstd/first_pass/pass.rs`.
+  `crates/pgdt-io/src/source/compressed/zstd/first_pass/serial.rs`.
 
 - **KD234** — seekable zstd files concatenated end in a table whose frames end
   elsewhere than it begins, so the file is read by a serial first pass where

@@ -92,7 +92,7 @@ One owner of what a run's readers hold, per opened dump
 at the wrap; P50's grilling resumes once it wraps.
 
 - [x] **56.1** The bills pinned: tests stating what a run is billed and what its pools hold and how many, over a custom, a directory and a tar archive of several entries under one query, a compressed file across its hand-over, and a plain file; no production behaviour — [notes](roadmap-P56.1-bills-notes.md)
-- [ ] **56.2** lz4's and zstd's first passes one serial pass, generic over a trait each adapter implements, zstd's window ceiling and seek-table warning its hooks
+- [x] **56.2** lz4's and zstd's first passes one serial pass, generic over a trait each adapter implements, zstd's window ceiling and seek-table warning its hooks — [notes](roadmap-P56.2-serial-pass-notes.md)
 - [ ] **56.3** The owner, over the plain file and the archives: the chunk pool, runs and parks, read size and wait policy the owner's, every plain and archive source built over it, `block_source`, the query's plan and the mapping pass registering with it
 - [ ] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool; the hand-over built over the owner, replaying nothing; the pool's hints off the read contract
 - [ ] **56.5** The hand-over reads through the pass's descriptor (`KD250`)

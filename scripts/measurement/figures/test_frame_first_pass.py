@@ -176,6 +176,8 @@ class FirstPassThreadRecord(unittest.TestCase):
         for codec in ("zstd", "lz4"):
             for path in (f"{codec}/first_pass.rs", f"{codec}/first_pass/"):
                 self.assertIn(f"crates/pgdt-io/src/source/compressed/{path}", record.depends)
+        for path in ("first_pass/serial.rs", "first_pass/serial/"):
+            self.assertIn(f"crates/pgdt-io/src/source/compressed/{path}", record.depends)
         self.assertIn("crates/pgdt-zstd-seek/src/", record.depends)
         for path in record.depends:
             with self.subTest(path=path):

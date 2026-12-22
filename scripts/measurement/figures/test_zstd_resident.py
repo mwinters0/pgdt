@@ -481,7 +481,7 @@ class ZstdResident(unittest.TestCase):
             "pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window)", zstd
         )
         self.assertIn("self.lending_footprint() + self.input_chunk()", zstd)
-        zstd_pass = (compressed / "zstd/first_pass/pass.rs").read_text()
+        zstd_pass = (compressed / "zstd/first_pass/serial.rs").read_text()
         self.assertIn(
             "pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window) + INPUT_CHUNK",
             zstd_pass,
@@ -506,11 +506,10 @@ class ZstdResident(unittest.TestCase):
             lz4_first,
         )
         self.assertIn("const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;", lz4_first)
-        for codec in ("zstd", "lz4"):
-            self.assertIn(
-                f"pub(super) const SKIP_SCRATCH: usize = {frame_charge.FRAME_SKIP_SCRATCH >> 10} * 1024;",
-                (compressed / f"{codec}/first_pass/pass.rs").read_text(),
-            )
+        self.assertIn(
+            f"pub(crate) const SKIP_SCRATCH: usize = {frame_charge.FRAME_SKIP_SCRATCH >> 10} * 1024;",
+            (compressed / "first_pass/serial/pass.rs").read_text(),
+        )
         self.assertIn(
             f"max_source_span: Some({frame_charge.QUERY_SOURCE_SPAN >> 20} << 20),",
             (repo / "crates/pgdt-query/src/options.rs").read_text(),

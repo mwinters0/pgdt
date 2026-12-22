@@ -340,7 +340,7 @@ frame past it is refused at its header, before libzstd's context or the history 
 frame's whole decode, the floor before the charged one, and the least allowance whose floor holds the difference. Why: a
 later frame's decode is sized by the file as the first's is, and nothing re-plans a serial pass (D287), so the floor is
 the one check left. Rejected: decoding it past its charge, the file then breaking `--memory` (D83); re-planning the run
-at the wider window. Code: `Pass::bound` in `pgdt_io`'s zstd first pass. Evidence:
+at the wider window. Code: `Zstd::limit` in `pgdt_io`'s zstd first pass. Evidence:
 `a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header`.
 
 ### D290 A seekable zstd file's index is read from its seek table, every frame's header read for its window
@@ -384,7 +384,7 @@ read. Rejected: the frontier decoding ahead on a thread of its own, its lead a p
 it won no cell of `first-pass-thread` and lost one, its queue costing about as much CPU as it could save, and its pallet
 charged at every count; a parallel pass speculating as gzip's does (D125), failing at the first block reusing its
 predecessor's tables. Reopens: a pass whose scan is no longer a small share of it: a zstd decode made much cheaper
-(D286's walk), or a scan made dearer. Code: `pgdt_io`'s `zstd/first_pass.rs` and `lz4/first_pass.rs`. Evidence:
+(D286's walk), or a scan made dearer. Code: `pgdt_io`'s serial first pass (D326). Evidence:
 `first-pass-thread`, a record outside the register; `frame-first-pass` bounds the scan's share.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one `pgdt-io` module naming it
@@ -397,6 +397,16 @@ for zstd and lz4, an extraction nobody would want; gzip's checkpoint list drawn 
 generic over the one part each owns; a module of `pgdt-io` (D127); the shell left in `deflate/`, a new codec's pass
 reaching into gzip's. Reopens: two codecs whose checkpoint state is one. Code: `crates/pgdt-zstd-seek/`,
 `crates/pgdt-lz4-seek/`, `pgdt_io`'s `CodecPass`. Evidence: `scripts/layering.py`.
+
+### D326 lz4's and zstd's first passes are one serial pass, generic over what each adapter reads of its leaf crate
+The frontier, the decode behind it, which of them serves a read and the feed each steps over are written once in
+`pgdt-io`'s first-pass shell, generic over a trait each adapter implements over its leaf crate: its index, its errors and
+its decode step. zstd's window ceiling and its refusal (D289) and its warning on a seek table set aside (D292) are hooks
+lz4 answers with nothing. gzip's pass stays its own. Why: with each codec's name put aside the two passes were one,
+zstd's adding only those hooks. Rejected: gzip's decode behind its frontier joining it, a different decode beside tasks
+run ahead (D125); a trait in a new crate beneath both leaf crates, each licensed apart and naming no other (D296); the
+shell's `CodecPass` taking each codec's pass whole, which wrote this one twice. Reopens: a frame codec whose pass runs
+ahead of its frontier. Code: `pgdt_io`'s `SerialCodec`. Evidence: each codec's `first_pass/tests.rs`.
 
 ### D305 A zlib stream is read as a gzip file of one member, each pallet's Adler-32 beside its CRC-32
 An archive's gzip entry is a zlib stream (I112): the same deflate data in other framing. So the decode, its walk of a

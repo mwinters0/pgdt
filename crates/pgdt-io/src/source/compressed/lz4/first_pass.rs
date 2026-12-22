@@ -1,5 +1,6 @@
-//! lz4's first pass, run by the codec-neutral shell ([`FirstPass`]): its
-//! decodes, and what its own window file's failures say.
+//! lz4's first pass, the serial pass ([`Pass`]) run by the codec-neutral
+//! shell ([`FirstPass`]): what it costs, what its own window file's failures
+//! say, and what it reads of `pgdt_lz4_seek` (`serial.rs`).
 //!
 //! **The index is the first full pass's by-product**, as a gzip member's is
 //! (`docs/design/decisions.md`, "D128", "D284"): a frame states nothing about
@@ -7,27 +8,21 @@
 //! decode that finds its checkpoints, placed by `pgdt_lz4_seek`'s rule at
 //! [`CHECKPOINT_SPACING`] — a function of the file and its budget ("D319")
 //! alone, so a pass resumed from a saved index builds the one an uninterrupted pass builds.
-//!
-//! **The frontier is serial**: one `pgdt_lz4_seek::Forward` stepped under the
-//! pass's lock, nothing run ahead of it, so its started line says it reads
-//! serially; it decodes inside its reader's read, no thread ahead of it
-//! (`docs/design/decisions.md`, "D295").
 
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
+use super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
 use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
 use super::super::{CHECKPOINT_SPACING, INPUT_CHUNK};
 use super::{Lz4Index, lz4_error};
 
-mod feeding;
-mod pass;
+mod serial;
 
-use self::feeding::Feeding;
-use self::pass::{Pass, SKIP_SCRATCH};
+use self::serial::Lz4;
 
 /// What a failure of an lz4 pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {
@@ -67,10 +62,10 @@ const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 /// trusted. **A read behind the frontier inside a closed pallet is compared
 /// against that pallet's recorded CRC-32** as the decode leaves the pallet, or as
 /// the run's reads complete; one inside the open pallet decodes the frontier's
-/// own bytes and is the frontier's to check (`pass.rs`).
-pub(crate) type Lz4FirstPass = FirstPass<Pass>;
+/// own bytes and is the frontier's to check ([`Pass`]).
+pub(crate) type Lz4FirstPass = FirstPass<Pass<Lz4>>;
 
-impl FirstPass<Pass> {
+impl FirstPass<Pass<Lz4>> {
     /// A pass from the file's first byte, placing checkpoints at
     /// [`CHECKPOINT_SPACING`] and keeping their windows in `store`, its
     /// status lines naming the file `named`.
@@ -93,12 +88,12 @@ impl FirstPass<Pass> {
         spacing: NonZeroU64,
         store: &WindowStore,
     ) -> Lz4FirstPass {
-        let frontier = Feeding::new(pgdt_lz4_seek::Forward::new(spacing));
+        let frontier = pgdt_lz4_seek::Forward::new(spacing);
         // The file's start, a pass's first checkpoint, is placed with no
         // window and never read through a provider, so the store holds those
         // after it.
         let windows = PassWindows::fresh(1, store, &SPILLING);
-        let pass = Pass::new(frontier, 1, Arc::new(windows));
+        let pass = Pass::new(Lz4, frontier, 1, Arc::new(windows));
         FirstPass::over(named, feed, stored_size, pass, SIZING, Started::Fresh)
     }
 
@@ -142,7 +137,7 @@ impl FirstPass<Pass> {
         let base = checkpoints.len();
         let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
-        let pass = Pass::new(Feeding::new(forward), base, Arc::new(pass_windows));
+        let pass = Pass::new(Lz4, forward, base, Arc::new(pass_windows));
         Ok(FirstPass::over(named, feed, stored_size, pass, SIZING, started))
     }
 }

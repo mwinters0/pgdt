@@ -111,6 +111,8 @@ NOT_OURS = {
                 "crates/pgdt-io/src/source/compressed/zstd/first_pass/",
                 "crates/pgdt-io/src/source/compressed/lz4/first_pass.rs",
                 "crates/pgdt-io/src/source/compressed/lz4/first_pass/",
+                "crates/pgdt-io/src/source/compressed/first_pass/serial.rs",
+                "crates/pgdt-io/src/source/compressed/first_pass/serial/",
                 "crates/pgdt-zstd-seek/src/",
             ),
         ),

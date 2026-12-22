@@ -53,8 +53,9 @@ deflate, lz4, zstd or `.xz` block.
   codec's adapter, the only modules naming its codec's crate — gzip's with
   the BGZF walk that reads a local BGZF file's index at open, and its first
   pass's decodes, which build any other's and run tasks ahead of the frontier
-  on the caller's threads; lz4's and zstd's each with its serial first pass's
-  decodes, zstd's spaced and charged by the first frame's header, and zstd's
+  on the caller's threads; lz4's and zstd's each with what its serial first
+  pass reads of its leaf crate, zstd's spaced and charged by the first frame's
+  header and with its hooks, and zstd's
   with the seek table read that indexes a local seekable-format file at open,
   the table riding beside it as its windows' provider, and the table a
   fetched one's first pass is held to; and
@@ -65,7 +66,8 @@ deflate, lz4, zstd or `.xz` block.
   cache's windows are read back from too — the budget each checkpoint's window
   is judged against, one rule for every codec (D319), and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
-  over a trait each codec's pass implements, with the one download a fetched
+  over a trait each codec's pass implements, with the serial pass lz4's and
+  zstd's adapters each answer a narrower trait for (D326), the one download a fetched
   file's frontier and tasks read, and where it keeps its windows, the file
   `open`'s caller offers or one of its own, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
@@ -134,11 +136,8 @@ deflate, lz4, zstd or `.xz` block.
 
 **Not in one place.** A first pass's decode behind its frontier — which
 decode serves a read, leaving a closed pallet compared, the feed a decode steps
-over — is written three times, gzip's in `deflate/first_pass/pass.rs` and
-`inflating.rs`, lz4's in `lz4/first_pass/pass.rs` and `feeding.rs`, and
-zstd's in `zstd/first_pass/pass.rs` and `feeding.rs`, the last two the same
-serial pass over two leaf crates' like APIs, the shell's trait taking each
-codec's whole.
+over — is written twice, gzip's in `deflate/first_pass/pass.rs` and
+`inflating.rs`, and lz4's and zstd's in `first_pass/serial/`.
 
 ## Memory and parallelism
 

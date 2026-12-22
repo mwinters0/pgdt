@@ -4,8 +4,8 @@
 
 use pgdt_core::{Error, Result};
 
-use super::super::super::{INPUT_CHUNK, short_read};
-use super::super::zstd_error;
+use super::{Decode, SerialCodec};
+use crate::source::compressed::{INPUT_CHUNK, short_read};
 
 /// What filling a read left its decode at: the pass's `Served`, and the end of
 /// a closed pallet, past which the read goes on in the next pallet's decode.
@@ -14,53 +14,6 @@ pub(super) enum Filled {
     Needs(u64),
     Ended,
     PalletEnded,
-}
-
-/// One step of a decode, as [`Feeding::fill`] drives either kind.
-pub(super) struct Step {
-    /// Plaintext bytes written.
-    pub(super) produced: usize,
-    /// The compressed offset of the checkpoint the step placed, if it did.
-    pub(super) checkpoint: Option<u64>,
-    /// Whether the step moved the decode at all; one that did not needs more
-    /// input than it was given.
-    pub(super) moved: bool,
-}
-
-/// A decode [`Feeding`] feeds: the frontier, or the decode behind it.
-pub(super) trait Decode {
-    fn position(&self) -> u64;
-    fn compressed_position(&self) -> u64;
-    /// Where the compressed bytes this decode may be fed end.
-    fn input_end(&self, stored_size: u64) -> u64;
-    fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step>;
-    /// Whether it is a closed pallet decoded to its end and compared.
-    fn pallet_ended(&self) -> bool;
-}
-
-impl Decode for pgdt_zstd_seek::Forward {
-    fn position(&self) -> u64 {
-        pgdt_zstd_seek::Forward::position(self)
-    }
-
-    fn compressed_position(&self) -> u64 {
-        pgdt_zstd_seek::Forward::compressed_position(self)
-    }
-
-    fn input_end(&self, stored_size: u64) -> u64 {
-        stored_size
-    }
-
-    fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
-        let step = self.read(input, out).map_err(zstd_error)?;
-        let checkpoint = step.checkpoint.map(|c| c.offset);
-        let moved = checkpoint.is_some() || step.progress != pgdt_zstd_seek::Progress::default();
-        Ok(Step { produced: step.progress.produced, checkpoint, moved })
-    }
-
-    fn pallet_ended(&self) -> bool {
-        false
-    }
 }
 
 /// One decode, and the compressed input it is fed from.
@@ -78,7 +31,7 @@ impl<D> Feeding<D> {
 
     /// Replace the input with the compressed bytes from `at`, up to
     /// [`INPUT_CHUNK`] of them and no further than `end`, read by `read`.
-    pub(super) fn refill(
+    pub(super) fn refill<C: SerialCodec>(
         &mut self,
         at: u64,
         end: u64,
@@ -91,7 +44,7 @@ impl<D> Feeding<D> {
         if got < want {
             return Err(Error::Io(std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,
-                "the zstd file ended before the length it was opened at",
+                format!("the {} file ended before the length it was opened at", C::CODEC),
             )));
         }
         self.input_at = at;
@@ -113,11 +66,11 @@ impl<D: Decode> Feeding<D> {
     /// pass places and its compressed offset, and failing the read where it fails; a closed pallet's
     /// decode stops at the pallet's end, compared.
     ///
-    /// **A decode is fed nothing only where its bytes are all taken**: a zstd
-    /// decode gathers a piece arriving short across calls, so a step given
+    /// **A decode is fed nothing only where its bytes are all taken**: a
+    /// codec's decode gathers a piece arriving short across calls, so a step given
     /// some input always moves, and one given none is asked only for
     /// plaintext a block decoded earlier, or to say the input has ended.
-    pub(super) fn fill(
+    pub(super) fn fill<C: SerialCodec>(
         &mut self,
         offset: u64,
         out: &mut [u8],
@@ -172,9 +125,10 @@ impl<D: Decode> Feeding<D> {
                     return Ok(Filled::Ended);
                 }
                 if given > 0 {
-                    return Err(Error::Io(std::io::Error::other(
-                        "a zstd decode took none of the input it was given",
-                    )));
+                    return Err(Error::Io(std::io::Error::other(format!(
+                        "{} decode took none of the input it was given",
+                        C::A_CODEC
+                    ))));
                 }
                 return Ok(Filled::Needs(at));
             }

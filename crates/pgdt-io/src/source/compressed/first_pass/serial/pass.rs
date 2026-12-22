@@ -15,47 +15,34 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{Error, Position, Result};
+use pgdt_core::{Error, Result};
 
-use super::super::super::WindowProvider;
-use super::super::super::first_pass::{CodecPass, Lift, PassWindows, Route, Served};
-use super::super::super::{CompressionIndex, DumpFile, INPUT_CHUNK, Positioned};
-use super::super::{ZSTD, ZstdIndex, widest_window, zstd_error};
-use super::feeding::{Decode, Feeding, Filled, Step};
+use super::super::{CodecPass, Lift, PassWindows, Route, Served};
+use super::feeding::{Feeding, Filled};
+use super::{Decode, SerialCodec, SerialForward, SerialIndex, SerialRead, Step};
 use crate::ledger::RunFloor;
 use crate::source::Extent;
+use crate::source::compressed::{CompressionIndex, DumpFile, Positioned, WindowProvider};
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
 /// throws away per decoder call: the pass's one scratch buffer, which its
 /// charge names.
-pub(super) const SKIP_SCRATCH: usize = 64 * 1024;
-
-/// What one forward decode of the pass holds besides the plaintext it hands
-/// out, inside frames declaring `window`: the decode itself, the window read
-/// as a decode behind the frontier begins, and the compressed input chunk,
-/// a decode resumed inside a frame holding libzstd's copy of its window in
-/// place of that window (`pgdt_zstd_seek::decoder_bytes`). **Charged the widest window the pass knows at open** — its first frame's,
-/// or a resumed index's widest (`docs/design/decisions.md`, "D287") — a later
-/// frame declaring a wider one refused where its decode passes what the
-/// run's floor leaves ("D289").
-pub(super) fn decode_bytes(window: u64) -> u64 {
-    pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window) + INPUT_CHUNK
-}
+pub(crate) const SKIP_SCRATCH: usize = 64 * 1024;
 
 /// The decodes and what the pass has learnt.
-pub(crate) struct Pass {
+pub(crate) struct Pass<C: SerialCodec> {
     /// The decode at the frontier, until it reaches the end or fails.
-    frontier: Option<Feeding<pgdt_zstd_seek::Forward>>,
+    frontier: Option<Feeding<C::Forward>>,
     /// The complete index, once the frontier has reached the end.
-    ended: Option<pgdt_zstd_seek::Index>,
+    ended: Option<C::Index>,
     /// The index as far as a frontier decode got before it failed, which
     /// nothing continues.
-    stopped: Option<pgdt_zstd_seek::Index>,
+    stopped: Option<C::Index>,
     /// How many checkpoints the frontier's pass holds: the next it places is
     /// this one.
     placed: usize,
     /// The decode behind the frontier, kept across reads.
-    behind: Option<Feeding<Behind>>,
+    behind: Option<Feeding<Behind<C>>>,
     /// What follows once the decode behind is left — set where a read it
     /// cannot serve, or the run's reads completing, leaves it, so a closed
     /// pallet it sits inside is decoded to its end and compared first.
@@ -65,24 +52,17 @@ pub(crate) struct Pass {
     /// Every window the pass has placed, and those of the index it resumed
     /// over.
     windows: Arc<PassWindows>,
-    /// The window the pass was charged at open ([`super::sizing`]).
-    charged: u64,
-    /// The run's floor, where the run that reads has a limit: what a frame
-    /// wider than `charged` is checked against.
-    bound: Option<RunFloor>,
-    /// What the pass's warnings name the file.
-    named: String,
-    /// Whether the pass has said the frontier set its seek table aside.
-    said_set_aside: bool,
+    /// The codec, and what its hooks keep.
+    codec: C,
 }
 
 /// A decode behind the frontier.
-enum Behind {
+enum Behind<C: SerialCodec> {
     /// Inside a closed pallet: that pallet alone, decoded from its checkpoint and
     /// compared against the CRC-32 it recorded as it ends.
-    Closed(pgdt_zstd_seek::PalletRead),
+    Closed(C::Read),
     /// Inside the open pallet: a forward decode resumed at its checkpoint.
-    Open(pgdt_zstd_seek::Forward),
+    Open(C::Forward),
 }
 
 /// What the decode behind gives way to once it has been left.
@@ -94,19 +74,17 @@ enum Leaving {
     Done,
 }
 
-impl Pass {
-    /// The pass over the file `named` with `frontier` its decode, `placed`
-    /// checkpoints held, its windows kept by `windows`, and charged frames
-    /// declaring `charged`.
-    pub(super) fn new(
-        named: &str,
-        frontier: Feeding<pgdt_zstd_seek::Forward>,
+impl<C: SerialCodec> Pass<C> {
+    /// The pass of `codec` with `frontier` its decode, `placed` checkpoints
+    /// held, and its windows kept by `windows`.
+    pub(crate) fn new(
+        codec: C,
+        frontier: C::Forward,
         placed: usize,
         windows: Arc<PassWindows>,
-        charged: u64,
-    ) -> Pass {
+    ) -> Pass<C> {
         Pass {
-            frontier: Some(frontier),
+            frontier: Some(Feeding::new(frontier)),
             ended: None,
             stopped: None,
             placed,
@@ -114,56 +92,12 @@ impl Pass {
             leaving: None,
             scratch: vec![0u8; SKIP_SCRATCH],
             windows,
-            charged,
-            bound: None,
-            named: named.to_string(),
-            said_set_aside: false,
-        }
-    }
-
-    /// The widest window a forward decode of the pass admits, `None` without
-    /// a floor: the frontier's, and a decode behind it resumed in the open
-    /// pallet, over the frames the frontier has met.
-    fn window_ceiling(&self) -> Option<u64> {
-        self.bound.as_ref().map(|floor| self.ceiling(floor.holds()))
-    }
-
-    /// **The widest window whose decode `holds` holds beside the one the
-    /// pass was charged**: what the decode of a wider frame adds to the
-    /// charged one, which the floor is net of already, is all it may add
-    /// (`docs/design/decisions.md`, "D289").
-    ///
-    /// Deficiency register: `deficiency: KD233` — the ceiling counts one
-    /// decode's growth, the frontier's, while a read behind the frontier
-    /// inside the wider frame decodes it too (`begin_behind`), at the wider
-    /// window, against the pass's charge of a second decode at the first
-    /// frame's (`super::sizing`). So the band of allowances a lone wide frame
-    /// is refused in at open is wider than the band the same frame is refused
-    /// in after a narrower one, the difference running past its charge.
-    /// **(c) unowned**; promoted by a concatenated zstd file whose later
-    /// frames declare wider windows than its first, met in use.
-    fn ceiling(&self, holds: u64) -> u64 {
-        let charged = decode_bytes(self.charged);
-        widest_window(self.charged, |window| decode_bytes(window) - charged <= holds)
-    }
-
-    /// `error` as the run's refusal where it is a forward decode meeting a
-    /// frame wider than its ceiling: the frame's whole decode, past what the
-    /// floor holds before the charged one, naming the least allowance whose
-    /// floor holds the difference (`docs/design/decisions.md`, "D289").
-    fn refused(&self, error: Error) -> Error {
-        let cause = error.codec_cause::<pgdt_zstd_seek::Error>();
-        match (cause, &self.bound) {
-            (Some(&pgdt_zstd_seek::Error::WindowCeiling { offset, window, .. }), Some(floor)) => {
-                let (decode, charged) = (decode_bytes(window), decode_bytes(self.charged));
-                floor.wider_decode_refusal(Position::in_file(offset), decode, charged)
-            }
-            _ => error,
+            codec,
         }
     }
 
     /// The index as far as the pass has got.
-    fn index(&self) -> pgdt_zstd_seek::Index {
+    fn index(&self) -> C::Index {
         match (self.ended.as_ref().or(self.stopped.as_ref()), &self.frontier) {
             (Some(index), _) => index.clone(),
             (None, Some(frontier)) => frontier.decode.index(),
@@ -172,10 +106,10 @@ impl Pass {
     }
 
     /// `index` with its windows read through the pass's own provider.
-    fn zstd_index(&self, index: pgdt_zstd_seek::Index) -> ZstdIndex {
-        let spend = Some(self.windows.spend(index.is_complete()));
-        let windows = Some(Arc::clone(&self.windows) as Arc<dyn WindowProvider>);
-        ZstdIndex { index, windows, spend }
+    fn wrapped(&self, index: C::Index) -> CompressionIndex {
+        let spend = self.windows.spend(index.is_complete());
+        let windows = Arc::clone(&self.windows) as Arc<dyn WindowProvider>;
+        C::compression_index(index, windows, spend)
     }
 
     fn serve_frontier(
@@ -185,27 +119,16 @@ impl Pass {
         filled: &mut usize,
         stored_size: u64,
     ) -> Result<Served> {
-        let Pass {
-            frontier, scratch, placed, ended, stopped, windows, named, said_set_aside, ..
-        } = self;
+        let Pass { frontier, scratch, placed, ended, stopped, windows, codec, .. } = self;
         let decode = frontier.as_mut().expect("a frontier read has its decode");
-        let served = decode.fill(offset, out, filled, stored_size, scratch, |forward, at| {
+        let served = decode.fill::<C>(offset, out, filled, stored_size, scratch, |forward, at| {
             match windows.place(*placed, at, forward.window())? {
                 true => *placed += 1,
                 false => forward.withdraw(),
             }
             Ok(())
         });
-        if !*said_set_aside && let Some(cause) = decode.decode.set_aside() {
-            *said_set_aside = true;
-            tracing::warn!(
-                source = %named,
-                codec = %ZSTD,
-                %cause,
-                "zstd seek table set aside: the first pass contradicts it, so its checksums are \
-                 not applied and the pass reads on unchecked",
-            );
-        }
+        codec.heard(&decode.decode);
         match served {
             Ok(Filled::Ended) => {
                 let decode = frontier.take().expect("the frontier was decoding");
@@ -217,7 +140,7 @@ impl Pass {
                     }
                     Err(e) => {
                         *stopped = Some(before);
-                        Err(zstd_error(e))
+                        Err(e)
                     }
                 }
             }
@@ -227,7 +150,7 @@ impl Pass {
             Err(e) => {
                 let decode = frontier.take().expect("the frontier was decoding");
                 *stopped = Some(decode.decode.index());
-                Err(self.refused(e))
+                Err(self.codec.refused(e))
             }
         }
     }
@@ -247,7 +170,7 @@ impl Pass {
                 if let Some(decode) =
                     self.behind.as_mut().filter(|decode| decode.decode.owes_check())
                 {
-                    match decode.fill(
+                    match decode.fill::<C>(
                         u64::MAX,
                         &mut [],
                         &mut 0,
@@ -258,9 +181,10 @@ impl Pass {
                         Filled::PalletEnded => {}
                         Filled::Needs(at) => return Ok(Served::Needs(at)),
                         Filled::Full | Filled::Ended => {
-                            return Err(Error::Io(std::io::Error::other(
-                                "a zstd pallet's decode stopped short of its check",
-                            )));
+                            return Err(Error::Io(std::io::Error::other(format!(
+                                "{} pallet's decode stopped short of its check",
+                                C::A_CODEC
+                            ))));
                         }
                     }
                 }
@@ -278,7 +202,7 @@ impl Pass {
             }
             let Pass { behind, scratch, .. } = self;
             let decode = behind.as_mut().expect("a read behind has its decode");
-            match decode.fill(offset, out, filled, stored_size, scratch, |_, _| Ok(()))? {
+            match decode.fill::<C>(offset, out, filled, stored_size, scratch, |_, _| Ok(()))? {
                 Filled::Full => return Ok(Served::Full),
                 Filled::Needs(at) => return Ok(Served::Needs(at)),
                 Filled::Ended => return Ok(Served::Ended),
@@ -286,7 +210,7 @@ impl Pass {
                     let Behind::Closed(read) = &decode.decode else {
                         unreachable!("only a closed pallet's decode ends at its pallet's end")
                     };
-                    let next = read.task().pallet() + 1;
+                    let next = read.pallet() + 1;
                     pgdt_core::internal::behind_crossed();
                     self.behind = None;
                     self.behind = Some(self.begin_behind(next)?);
@@ -304,46 +228,45 @@ impl Pass {
     /// **Begun with no decode behind held**: its caller drops the one it
     /// leaves first, the pass being charged two decodes, the frontier's and
     /// this one (`Sizing::pass_bytes`).
-    fn begin_behind(&self, at: usize) -> Result<Feeding<Behind>> {
+    fn begin_behind(&self, at: usize) -> Result<Feeding<Behind<C>>> {
         pgdt_core::internal::behind_begun(self.behind.is_some());
         let index = self.index();
-        let mut window = vec![0u8; index.checkpoints()[at].window_len()];
+        let mut window = vec![0u8; index.mark(at).window_len];
         if !window.is_empty() {
             self.windows.read_window(at, &mut window)?;
         }
-        let decode = match index.pallet(at) {
-            Some(task) => Behind::Closed(task.begin(&window).map_err(zstd_error)?),
+        let decode = match C::begin(&index, at, &window) {
+            Some(read) => Behind::Closed(read?),
             None => {
-                let mut forward =
-                    pgdt_zstd_seek::Forward::resume(&index, &window).map_err(zstd_error)?;
-                forward.limit_window(self.window_ceiling());
+                let mut forward = C::resume(&index, &window)?;
+                self.codec.limit(&mut forward);
                 Behind::Open(forward)
             }
         };
         Ok(Feeding::new(decode))
     }
 
-    fn frontier_input(&mut self) -> &mut Feeding<pgdt_zstd_seek::Forward> {
+    fn frontier_input(&mut self) -> &mut Feeding<C::Forward> {
         self.frontier.as_mut().expect("a frontier read has its decode")
     }
 
-    fn behind_input(&mut self) -> &mut Feeding<Behind> {
+    fn behind_input(&mut self) -> &mut Feeding<Behind<C>> {
         self.behind.as_mut().expect("a read behind has its decode")
     }
 
     /// Whether the decode kept behind the frontier, if there is one, is a
     /// closed pallet's.
     #[cfg(test)]
-    pub(super) fn behind_is_closed(&self) -> Option<bool> {
+    pub(crate) fn behind_is_closed(&self) -> Option<bool> {
         self.behind.as_ref().map(|decode| matches!(decode.decode, Behind::Closed(_)))
     }
 }
 
-impl CodecPass for Pass {
-    const CODEC: &'static str = ZSTD;
-    const KEPT: &'static str = "a zstd first pass's frontier";
+impl<C: SerialCodec> CodecPass for Pass<C> {
+    const CODEC: &'static str = C::CODEC;
+    const KEPT: &'static str = C::KEPT;
     #[cfg(any(feature = "http", test))]
-    const INPUT_CHUNK: u64 = super::super::super::INPUT_CHUNK;
+    const INPUT_CHUNK: u64 = crate::source::compressed::INPUT_CHUNK;
 
     /// Which decode serves a read from `offset`: the frontier at or past it,
     /// a decode behind it otherwise — the one kept from an earlier read where
@@ -363,13 +286,12 @@ impl CodecPass for Pass {
             return Ok(Route::Frontier);
         }
         let index = self.index();
-        let checkpoints = index.checkpoints();
         // Behind the frontier, an offset no closed pallet holds is in the open
         // one, which the last checkpoint begins.
         let pallet = index.pallet_at(offset);
         let closed = pallet.is_some();
-        let at = pallet.unwrap_or(checkpoints.len() - 1);
-        let begins = checkpoints[at].plaintext;
+        let at = pallet.unwrap_or(index.checkpoint_count() - 1);
+        let begins = index.mark(at).plaintext;
         if self.behind.as_ref().is_some_and(|decode| {
             let position = decode.decode.position();
             position <= offset && position >= begins && decode.decode.serves_in(closed)
@@ -385,10 +307,11 @@ impl CodecPass for Pass {
     fn frontier_position(&self) -> Result<u64> {
         match &self.frontier {
             Some(frontier) => Ok(frontier.decode.position()),
-            None => Err(Error::Io(std::io::Error::other(
-                "an earlier read of this zstd file's first pass failed, and the pass does not \
+            None => Err(Error::Io(std::io::Error::other(format!(
+                "an earlier read of this {} file's first pass failed, and the pass does not \
                  continue past a failure",
-            ))),
+                C::CODEC
+            )))),
         }
     }
 
@@ -417,7 +340,7 @@ impl CodecPass for Pass {
                     self.behind = None;
                     self.leaving = None;
                 }
-                served.map_err(|e| self.refused(e))
+                served.map_err(|e| self.codec.refused(e))
             }
         }
     }
@@ -431,11 +354,11 @@ impl CodecPass for Pass {
     ) -> Result<()> {
         let read = |buf: &mut [u8]| Ok(Positioned::read_at(file, at, buf)?);
         match route {
-            Route::Frontier => self.frontier_input().refill(at, stored_size, read),
+            Route::Frontier => self.frontier_input().refill::<C>(at, stored_size, read),
             Route::Behind => {
                 let feeding = self.behind_input();
                 let end = feeding.decode.input_end(stored_size);
-                feeding.refill(at, end, read)
+                feeding.refill::<C>(at, end, read)
             }
         }
     }
@@ -448,18 +371,16 @@ impl CodecPass for Pass {
         }
     }
 
-    /// **The frontier refuses a frame whose decode the run's floor cannot
-    /// hold beside its charge**, at that frame's header, before a decoder or
-    /// history is built for it; a run without limit lifts the ceiling
-    /// (`docs/design/decisions.md`, "D289").
+    /// The codec hears the floor, and the forward decodes are held to what
+    /// it admits: the frontier, and a decode behind it resumed in the open
+    /// pallet ([`SerialCodec::limit`]).
     fn bound(&mut self, floor: Option<RunFloor>) {
-        self.bound = floor;
-        let ceiling = self.window_ceiling();
+        self.codec.bound(floor);
         if let Some(frontier) = &mut self.frontier {
-            frontier.decode.limit_window(ceiling);
+            self.codec.limit(&mut frontier.decode);
         }
         if let Some(Feeding { decode: Behind::Open(forward), .. }) = &mut self.behind {
-            forward.limit_window(ceiling);
+            self.codec.limit(forward);
         }
     }
 
@@ -469,18 +390,18 @@ impl CodecPass for Pass {
 
     fn extent(&self) -> Extent {
         match (&self.ended, &self.frontier) {
-            (Some(index), _) => Extent::Exact(index.end().expect("complete").plaintext),
+            (Some(index), _) => Extent::Exact(index.plaintext_end().expect("complete")),
             (None, Some(frontier)) => Extent::Open { at_least: frontier.decode.position() },
             (None, None) => Extent::Open { at_least: 0 },
         }
     }
 
     fn compression_index(&self) -> CompressionIndex {
-        CompressionIndex::Zstd(self.zstd_index(self.index()))
+        self.wrapped(self.index())
     }
 
     fn complete(&self) -> Option<CompressionIndex> {
-        self.ended.clone().map(|index| CompressionIndex::Zstd(self.zstd_index(index)))
+        self.ended.clone().map(|index| self.wrapped(index))
     }
 
     fn say_complete(&self, named: &str) {
@@ -488,7 +409,7 @@ impl CodecPass for Pass {
         let (pallets, frames) = (index.pallet_count(), index.frame_count());
         tracing::info!(
             source = %named,
-            codec = %ZSTD,
+            codec = %C::CODEC,
             pallets,
             frames,
             "first pass complete, the index built",
@@ -496,7 +417,7 @@ impl CodecPass for Pass {
     }
 }
 
-impl Behind {
+impl<C: SerialCodec> Behind<C> {
     /// Whether this may go on serving inside a pallet `closed` says the
     /// frontier has or has not closed: a closed pallet's decode always, a
     /// forward decode only inside the open pallet.
@@ -507,11 +428,11 @@ impl Behind {
     /// Whether this sits inside a closed pallet not yet decoded to its end:
     /// bytes may have gone out that its check has not compared.
     fn owes_check(&self) -> bool {
-        matches!(self, Behind::Closed(read) if !read.is_finished())
+        matches!(self, Behind::Closed(read) if !read.pallet_ended())
     }
 }
 
-impl Decode for Behind {
+impl<C: SerialCodec> Decode for Behind<C> {
     fn position(&self) -> u64 {
         match self {
             Behind::Closed(read) => read.position(),
@@ -531,23 +452,19 @@ impl Decode for Behind {
     /// index says it ends is about the file, never about bytes over-supplied.
     fn input_end(&self, stored_size: u64) -> u64 {
         match self {
-            Behind::Closed(read) => read.task().compressed_range().end,
-            Behind::Open(_) => stored_size,
+            Behind::Closed(read) => read.input_end(stored_size),
+            Behind::Open(forward) => forward.input_end(stored_size),
         }
     }
 
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         match self {
-            Behind::Closed(read) => {
-                let progress = read.read(input, out).map_err(zstd_error)?;
-                let moved = progress != pgdt_zstd_seek::Progress::default() || read.is_finished();
-                Ok(Step { produced: progress.produced, checkpoint: None, moved })
-            }
-            Behind::Open(forward) => Decode::step(forward, input, out),
+            Behind::Closed(read) => read.step(input, out),
+            Behind::Open(forward) => forward.step(input, out),
         }
     }
 
     fn pallet_ended(&self) -> bool {
-        matches!(self, Behind::Closed(read) if read.is_finished())
+        matches!(self, Behind::Closed(read) if read.pallet_ended())
     }
 }
