@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use pgdt_dump::internal::block_source;
 use pgdt_io::{
-    BatchSpan, ByteRangeSource, DEFAULT_MEMORY_BUDGET, Parallelism, Partitioning, RetainedUnit,
+    BatchSpan, ByteRangeSource, DEFAULT_MEMORY_BUDGET, Holdings, Parallelism, Partitioning,
+    RetainedUnit,
     internal::{cut, worker_count},
 };
 use pgdt_model::{Archive, Block, BlockId};
@@ -27,15 +28,17 @@ pub(in crate::stream) struct BlockSources {
 
 impl BlockSources {
     /// What each of `matches` is read through in the dump `file` reads,
-    /// `archive` its map's where it is one, or why one is not read.
+    /// `holdings` what its readers hold and `archive` its map's where it is
+    /// one, or why one is not read.
     pub(in crate::stream) fn new(
         file: &Arc<dyn ByteRangeSource>,
+        holdings: &Holdings,
         archive: Option<&Archive>,
         matches: &[Block],
     ) -> pgdt_core::Result<Self> {
         let own = |block: &Block| {
             let start = block.address.start();
-            Ok((start.id(), block_source(file, archive, &start)?))
+            Ok((start.id(), block_source(file, holdings, archive, &start)?))
         };
         let blocks = matches.iter().map(own).collect::<pgdt_core::Result<_>>()?;
         Ok(Self { file: Arc::clone(file), blocks })
@@ -414,13 +417,13 @@ fn charged_span(advice: &[Partitioning], max_source_span: Option<usize>) -> Opti
 /// block path states no span and one without, or a plain file, states it. A
 /// source recommending no cost is asked under the library's default.
 pub(in crate::stream) fn span_term(
-    file: &Arc<dyn ByteRangeSource>,
+    (file, holdings): (&Arc<dyn ByteRangeSource>, &Holdings),
     archive: Option<&Archive>,
     matches: &[Block],
     max_source_span: Option<usize>,
     chunk: usize,
 ) -> pgdt_core::Result<BatchSpan> {
-    let sources = BlockSources::new(file, archive, matches)?;
+    let sources = BlockSources::new(file, holdings, archive, matches)?;
     let one = file.default_worker_memory(chunk).filter(|memory| !memory.is_zero());
     let budget = one.map_or(DEFAULT_MEMORY_BUDGET, |memory| memory.at(1));
     Ok(charged_span(&sources.advice(matches, chunk, budget), max_source_span)

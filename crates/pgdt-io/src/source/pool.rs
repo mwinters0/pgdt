@@ -98,7 +98,7 @@ pub(crate) struct BufferPool {
     /// waiter meets it at the next return or ceiling.
     returned: Condvar,
     /// What this pool may hold in free buffers at once, in bytes: for a chunk
-    /// pool what the runs reading its source may hold together, or
+    /// pool what the runs reading its sources may hold together, or
     /// [`DEFAULT_MEMORY_BUDGET`] while none is registered
     /// ([`ByteRangeSource::hint_run`](crate::ByteRangeSource::hint_run)), for a parcel pool what its
     /// source's chunk pool leaves of that (`DecodeBudget::apportion`).
@@ -121,12 +121,11 @@ pub(crate) struct BufferPool {
     /// many readers read, and which a pool seating its readers raises to one
     /// slot per reader still reading above it (`Seats::depth`):
     /// a parcel pool ([`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion))
-    /// and a plain source's chunk pool (`LocalFileSource::hint_run`).
+    /// and an opened dump's owner's chunk pool (`Holdings::hear`).
     depth: AtomicUsize,
     /// How many of [`BufferPool::slots`] are held by a holder outside the free
     /// list — `0` for every pool but [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s, whose retained parcels
-    /// own slots of this pool's own unit, and an archive entry's while no
-    /// reader reads it ([`BufferPool::reserve`]).
+    /// own slots of this pool's own unit ([`BufferPool::reserve`]).
     reserved: AtomicUsize,
     /// The read length a caller announced through
     /// [`ByteRangeSource::hint_read_size`](crate::ByteRangeSource::hint_read_size), or `0` for none — the pool's slot
@@ -142,7 +141,10 @@ pub(crate) struct BufferPool {
     /// **One value, so one pool describes one read unit.** It drives both
     /// [`BufferPool::keeps`] and [`BufferPool::slot_bytes`], and a pool asked
     /// to serve two units is wrong for one of them either way, so a source
-    /// with a second read unit takes a second pool rather than a second hint.
+    /// with a second unit it retains takes a second pool rather than a second
+    /// hint. An opened dump's owner's pool serves an archive's framed reads
+    /// beside its entries' plaintext, each framed read given back before the
+    /// next is asked for (`docs/design/decisions.md`, "D327").
     hinted: AtomicUsize,
     /// What the read loop currently reading through this pool permits, as
     /// [`WaitPolicy`] encodes it — [`WaitPolicy::NeverWait`] until one is
@@ -443,7 +445,8 @@ impl BufferPool {
     /// source's end, shorter. It does take one other length
     /// — `pgdt_dump::attach_text`'s run read, which is bounded by the spans
     /// it is filling rather than by the hint — and this rule drops that buffer
-    /// instead of pooling it wherever it is longer than a slot. The two-unit sources are the
+    /// instead of pooling it wherever it is longer than a slot; an archive's
+    /// framed reads are shorter, and kept. The two-unit sources are the
     /// compressed ones, [`CompressedFileSource`](crate::CompressedFileSource) and
     /// [`FetchedCompressedSource`](crate::FetchedCompressedSource), whose `DecodeBudget` takes
     /// a second pool rather than a second hint.
@@ -451,12 +454,9 @@ impl BufferPool {
         len <= self.slot_bytes()
     }
 
-    /// State how many slots a holder outside the free list is accounting for.
-    ///
-    /// One is [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s retained list, whose parcels hold
-    /// [`PooledBuffer`]s of this pool's own slot size; the other an archive
-    /// entry's, which reserves every slot while no reader reads it, emptying
-    /// its free list.
+    /// State how many slots a holder outside the free list is accounting for:
+    /// [`ParcelCache`](crate::source::compressed::parcels::ParcelCache)'s retained list, whose parcels hold
+    /// [`PooledBuffer`]s of this pool's own slot size.
     ///
     /// `Relaxed` for the same reason [`BufferPool::hinted`] is: nothing is
     /// published through it, and a value that arrives a buffer late costs one

@@ -15,7 +15,7 @@ use super::writer::CacheWriter;
 use crate::archive;
 use crate::block_source::announce_entry_decode;
 use pgdt_core::{ArchiveRefusal, Error, Result, Unusable};
-use pgdt_io::{ByteRangeSource, KnownCompression, Origin, Recognized, WindowStore};
+use pgdt_io::{ByteRangeSource, Holdings, KnownCompression, Origin, Recognized, WindowStore};
 use pgdt_model::DumpIndex;
 
 /// A source opened through its cache: the source, the watch its run keeps on
@@ -36,6 +36,12 @@ pub struct Opened {
     /// (`docs/design/decisions.md`, "D18"); opened claiming nothing where it
     /// did not, and built by the caller under [`CacheMode::open_source`].
     pub source: Arc<dyn ByteRangeSource>,
+    /// **What the dump's readers hold**, which every plain and archive source
+    /// of it is built over, an archive's entries' as its blocks are read
+    /// ([`block_source`](crate::internal::block_source); `docs/design/decisions.md`,
+    /// "D327"): made by the open beside the source, or, for a source already
+    /// in hand, made for the entries alone.
+    pub holdings: Holdings,
     /// The baseline every later check of the source compares against, taken
     /// before the cache was judged against it.
     pub watch: SourceWatch,
@@ -191,7 +197,8 @@ impl CacheMode {
         let (source, cache) = match claimed {
             Claimed::File(file, known) => {
                 let why = match pgdt_io::open(origin, known, &windows).await {
-                    Ok(Recognized::Source(source)) => {
+                    Ok(Recognized::Source(source, holdings)) => {
+                        let source = (source, holdings);
                         return self.settle(origin, &windows, source, file, writer).await;
                     }
                     Ok(Recognized::Mismatch) => Unusable::CompressionContradicted,
@@ -206,7 +213,7 @@ impl CacheMode {
             }
             Claimed::Nothing(held) => (open_claiming_nothing(origin, &windows).await?, held),
         };
-        let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
+        let watch = SourceWatch::open(source.0.as_ref(), self.strict_identity()).await?;
         self.opened(source, watch, cache, writer).await
     }
 
@@ -218,13 +225,13 @@ impl CacheMode {
         &self,
         origin: &Origin,
         windows: &WindowStore,
-        source: Arc<dyn ByteRangeSource>,
+        source: Owned,
         file: CacheFile,
         writer: CacheWriter,
     ) -> Result<Opened> {
-        lay_files(source.as_ref(), &file.index);
-        let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
-        match against_source(file, source.as_ref()).await? {
+        lay_files(source.0.as_ref(), &file.index);
+        let watch = SourceWatch::open(source.0.as_ref(), self.strict_identity()).await?;
+        match against_source(file, source.0.as_ref()).await? {
             CacheStatus::Loaded(loaded) => {
                 self.opened(source, watch, Held::Loaded(self.judged(loaded)?), writer).await
             }
@@ -235,7 +242,7 @@ impl CacheMode {
             CacheStatus::Unusable(why) => {
                 let cache = self.replacing(why, &writer)?;
                 let source = open_claiming_nothing(origin, windows).await?;
-                let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
+                let watch = SourceWatch::open(source.0.as_ref(), self.strict_identity()).await?;
                 self.opened(source, watch, cache, writer).await
             }
             CacheStatus::Missing => unreachable!("a decoded file is never missing"),
@@ -255,7 +262,9 @@ impl CacheMode {
     /// its map names: a caller holding an `.xz` file
     /// whose seek table a cache holds opens it from its [`Origin`] instead,
     /// so the stream footers are not walked again
-    /// (`docs/design/decisions.md`, "D18").
+    /// (`docs/design/decisions.md`, "D18"). **The owner of what its readers
+    /// hold is made here**, which an archive's entries are built over, the
+    /// source itself built over its own ([`Opened::holdings`]).
     pub async fn open_source(&self, source: Arc<dyn ByteRangeSource>) -> Result<Opened> {
         let writer = CacheWriter::opening(self)?;
         let mut watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
@@ -275,7 +284,7 @@ impl CacheMode {
                 Err(_) => Held::Missing,
             },
         };
-        self.opened(source, watch, cache, writer).await
+        self.opened((source, Holdings::new()), watch, cache, writer).await
     }
 
     /// Where a file's first pass, opened under this mode, makes a file of its
@@ -297,7 +306,7 @@ impl CacheMode {
     /// budget stated that its checkpoints are not placed within said.
     async fn opened(
         &self,
-        source: Arc<dyn ByteRangeSource>,
+        (source, holdings): Owned,
         mut watch: SourceWatch,
         cache: Held,
         writer: CacheWriter,
@@ -321,9 +330,9 @@ impl CacheMode {
             _ => None,
         };
         if let Some(map) = map {
-            announce_entry_decode(&source, map).await;
+            announce_entry_decode(&source, &holdings, map).await;
         }
-        Ok(Opened { source, watch, cache, contents, writer })
+        Ok(Opened { source, holdings, watch, cache, contents, writer })
     }
 
     /// Say where this mode states a share `source`'s checkpoints were not
@@ -363,6 +372,9 @@ fn lay_files(source: &dyn ByteRangeSource, index: &DumpIndex) {
     }
 }
 
+/// A source opened, and the owner of what its readers hold.
+type Owned = (Arc<dyn ByteRangeSource>, Holdings);
+
 /// What the cache settled before the source was opened.
 enum Claimed {
     /// A decoded cache file, and the compression layer it settles.
@@ -374,12 +386,9 @@ enum Claimed {
 /// Open `origin` with nothing claimed about its compression layer, which
 /// recognition then cannot be contradicted on, a first pass keeping its windows in
 /// `windows`.
-async fn open_claiming_nothing(
-    origin: &Origin,
-    windows: &WindowStore,
-) -> Result<Arc<dyn ByteRangeSource>> {
+async fn open_claiming_nothing(origin: &Origin, windows: &WindowStore) -> Result<Owned> {
     match pgdt_io::open(origin, KnownCompression::Unknown, windows).await? {
-        Recognized::Source(source) => Ok(source),
+        Recognized::Source(source, holdings) => Ok((source, holdings)),
         Recognized::Mismatch => unreachable!("`Unknown` claims nothing to contradict"),
     }
 }

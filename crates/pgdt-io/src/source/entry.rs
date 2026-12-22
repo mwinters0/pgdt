@@ -23,6 +23,7 @@ use crate::partition::Partitioning;
 use self::decode::{Decode, decode_bytes};
 use self::walk::Entry;
 use super::compressed::ZSTD_HEADER_MAX;
+use super::holdings::Holdings;
 use super::pool::BufferPool;
 use super::runs::Seats;
 use super::{
@@ -57,24 +58,32 @@ pub struct EntrySource {
     entry: Arc<Entry>,
     /// What decodes it, where it is compressed.
     decode: Option<Arc<Decode>>,
-    /// What a read's plaintext is read into, but an async one's over a file
-    /// declining a synchronous read, which has a buffer of its own. The archive's own pool serves the framed bytes, [`walk::FRAMED_READ`] at most at a time.
+    /// What the dump's readers hold, which hears the runs and parks this
+    /// is told of (`docs/design/decisions.md`, "D327").
+    holdings: Holdings,
+    /// What a read's plaintext is read into, its owner's chunk pool, but an
+    /// async one's over a file declining a synchronous read, which has a
+    /// buffer of its own. A plain file the archive is in serves the framed
+    /// bytes out of that pool too, [`walk::FRAMED_READ`] at most at a time.
     pool: Arc<BufferPool>,
+    /// The readers reading it, whose last's end gives back its decode.
     seats: Seats,
 }
 
 impl EntrySource {
     /// The entry `name` of the archive `file` reads, its data block starting
     /// `start` bytes into it and compressed by `codec`, `None` where it is
-    /// not. Reads nothing: that the block is there, and is that entry's, is
-    /// checked by each walk from its start.
+    /// not, read into what `holdings`, the archive's owner, owns. Reads
+    /// nothing: that the block is there, and is that entry's, is checked by
+    /// each walk from its start.
     pub fn new(
         file: Arc<dyn ByteRangeSource>,
         start: u64,
         name: Arc<EntryName>,
         codec: Option<EntryCodec>,
+        holdings: &Holdings,
     ) -> Self {
-        Self::over(file, Entry::at(start, name), codec)
+        Self::over(file, Entry::at(start, name), codec, holdings)
     }
 
     /// **The entry `name` whose stream is the whole of what `file` reads**, a
@@ -86,19 +95,25 @@ impl EntrySource {
         file: Arc<dyn ByteRangeSource>,
         name: Arc<EntryName>,
         codec: EntryCodec,
+        holdings: &Holdings,
     ) -> Self {
-        Self::over(file, Entry::file(name), Some(codec))
+        Self::over(file, Entry::file(name), Some(codec), holdings)
     }
 
-    fn over(file: Arc<dyn ByteRangeSource>, entry: Entry, codec: Option<EntryCodec>) -> Self {
+    fn over(
+        file: Arc<dyn ByteRangeSource>,
+        entry: Entry,
+        codec: Option<EntryCodec>,
+        holdings: &Holdings,
+    ) -> Self {
         let decode = codec.map(|codec| {
             // Its decode alone, the same at every chunk.
             let memory = file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
             let charged = memory.map_or(0, WorkerMemory::decoder);
             Arc::new(Decode::new(codec, charged))
         });
-        let (pool, seats) = (BufferPool::chunks(), Seats::default());
-        Self { file, entry: Arc::new(entry), decode, pool, seats }
+        let (holdings, pool, seats) = (holdings.clone(), holdings.chunks(), Seats::default());
+        Self { file, entry: Arc::new(entry), decode, holdings, pool, seats }
     }
 
     /// **What a reader of an archive's entries holds to decode one**, its
@@ -186,9 +201,11 @@ impl BlockingRead for EntryRead {
         exactly(self.read_at_most(offset, len)?, offset, len)
     }
 
-    /// The slot it fills is its own pool's, and each the archive's pool lends
-    /// is given back before the next is asked for, so a loop that granted a
-    /// wait holds one of either.
+    /// **The slot it fills and each framed read of a plain file it reads
+    /// through are its owner's pool's**, so a reader holds more than one at
+    /// once: a loop granting a wait could block on its own, and none does, an
+    /// entry advising one partition, which no leader cuts
+    /// (`docs/design/decisions.md`, "D5", "D327").
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
         if self.entry.end().is_some_and(|end| offset >= end) {
             return Ok(Bytes::new());
@@ -263,7 +280,7 @@ impl ByteRangeSource for EntrySource {
     }
 
     fn hint_read_size(&self, len: usize) {
-        self.pool.hint(len);
+        self.holdings.hint_read_size(len);
     }
 
     /// None: no entry's is kept (`docs/design/decisions.md`, "D306").
@@ -297,20 +314,20 @@ impl ByteRangeSource for EntrySource {
         self.file.hint_entry_decode(decoder);
     }
 
-    /// **The last run's end gives back all its readers left here**, the decode
-    /// and the chunks, until another registers, an entry being one of many a
-    /// run goes through. It compares nothing: a read meeting the entry's end
+    /// **Its owner's to hear, and the last run's end here gives back the
+    /// decode** until another registers, an entry being one of many a run
+    /// goes through; the chunks are the owner's pool's, sized by every run
+    /// reading the dump. It compares nothing: a read meeting the entry's end
     /// has, and one stopped short of it would have the rest to decode, as a
     /// first pass would. The file the entry lies in hears the run from its
     /// reader, not from here.
     fn hint_run(&self, run: ReadingRun, reading: bool) {
+        self.holdings.hear(run, reading);
         self.seats.hear(run, reading, || {
             let read = self.seats.reading() > 0;
             if let Some(decode) = self.decode.as_ref().filter(|_| !read) {
                 decode.drop_live();
             }
-            self.pool.reserve(if read { 0 } else { usize::MAX });
-            self.pool.set_limits(self.seats.bytes(), self.seats.depth());
         });
     }
 
@@ -323,16 +340,16 @@ impl ByteRangeSource for EntrySource {
     }
 
     fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.pool.set_policy(policy);
+        self.holdings.set_policy(policy);
     }
 
     /// A parked reader's decode goes with its seat, the entry decoded again
-    /// from its start as it resumes.
+    /// from its start as it resumes, and its seat in its owner's pool.
     fn hint_parked(&self, parked: bool) {
         if let Some(decode) = self.decode.as_ref().filter(|_| parked) {
             decode.drop_live();
         }
-        self.seats.park(parked, || self.pool.set_depth(self.seats.depth()));
+        self.holdings.park(parked);
     }
 
     fn hint_cancellation(&self, cancel: CancellationToken) {

@@ -205,7 +205,7 @@ pub async fn preamble_only(
     opened: Opened,
     options: &ScanOptions,
 ) -> Result<(DumpMetadata, Vec<Diagnostic>)> {
-    let Opened { source, watch, cache, contents, writer } = opened;
+    let Opened { source, watch, cache, contents, writer, .. } = opened;
     watch.require_checkable(source.as_ref())?;
     writer.require()?;
     let held = (cache, contents);

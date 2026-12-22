@@ -358,7 +358,7 @@ async fn a_replay_holds_no_block_s_statistics() {
     let held: Vec<_> = matches.iter().map(|block| Arc::clone(&block.record)).collect();
 
     let PlannedReplay { plan, groups, .. } = plan_replay(
-        &source,
+        (&source, &pgdt_io::Holdings::new()),
         None,
         None,
         &matches[0].header.qualified_name(),

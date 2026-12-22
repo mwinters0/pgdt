@@ -113,7 +113,7 @@ async fn an_entry_s_file_reads_its_own_bytes_and_the_archive_answers_for_it() {
     std::fs::write(dir.path().join("1.dat"), "rows\n\\.\n\n\n").unwrap();
     let archive: Arc<dyn ByteRangeSource> = Arc::new(DirectorySource::open(dir.path()).unwrap());
     archive.directory().unwrap().lay(vec!["1.dat".into()], 18);
-    let entry = EntryFileSource::open(Arc::clone(&archive), "1.dat").unwrap();
+    let entry = EntryFileSource::open(Arc::clone(&archive), "1.dat", &Holdings::new()).unwrap();
     assert_eq!(entry.extent().await.unwrap(), Extent::Exact(10));
     assert_eq!(&entry.read_at_most(0, 4).await.unwrap()[..], b"rows");
     assert_eq!(entry.stored_size().await.unwrap(), 18);
@@ -124,5 +124,5 @@ async fn an_entry_s_file_reads_its_own_bytes_and_the_archive_answers_for_it() {
     assert!(matches!(entry.default_workers(), Recommendation::Ceiling(_)));
     entry.hint_entry_decode(1);
     assert_eq!(archive.default_workers(), Recommendation::Workers(1));
-    assert!(EntryFileSource::open(archive, "2.dat").is_err());
+    assert!(EntryFileSource::open(archive, "2.dat", &Holdings::new()).is_err());
 }

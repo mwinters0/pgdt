@@ -306,7 +306,7 @@ async fn recognition_reads_gzip_through_an_index_or_its_first_pass() {
     let origin = Origin::local(compressed.path());
 
     let known = KnownCompression::Compressed(CompressionIndex::Gzip(layout));
-    let Recognized::Source(source) =
+    let Recognized::Source(source, _) =
         crate::open(&origin, known, &WindowStore::default()).await.unwrap()
     else {
         panic!("a gzip file opens over its own index");
@@ -325,7 +325,7 @@ async fn recognition_reads_gzip_through_an_index_or_its_first_pass() {
         Recognized::Mismatch
     ));
 
-    let Recognized::Source(first) =
+    let Recognized::Source(first, _) =
         crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await.unwrap()
     else {
         panic!("claiming nothing is never a mismatch");

@@ -2,8 +2,8 @@
 //! a source exchange through it — identity, wait policy and the run reading — the read size a
 //! caller scales from, and beneath it the sources themselves: the plain file,
 //! the compressed file pulled or fetched, the remote object, a directory
-//! archive, an archive's entry, the origin a `--source` argument resolves to, and the buffer pool
-//! a read of a local file goes into.
+//! archive, an archive's entry, the origin a `--source` argument resolves to, the buffer pool
+//! a read of a local file goes into, and the owner of an opened dump's.
 
 use std::future::Future;
 use std::ops::Range;
@@ -24,6 +24,7 @@ use crate::partition::Partitioning;
 pub(crate) mod compressed;
 mod directory;
 mod entry;
+mod holdings;
 pub(crate) mod local;
 mod origin;
 pub(crate) mod pool;
@@ -49,6 +50,7 @@ pub use self::directory::{
     CONTENTS_FILE, DirectoryFiles, DirectorySource, EntryFileSource, FoundFile,
 };
 pub use self::entry::{EntrySource, entry_end, large_objects_end};
+pub use self::holdings::Holdings;
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]

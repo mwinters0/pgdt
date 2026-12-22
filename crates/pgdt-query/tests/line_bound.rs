@@ -176,7 +176,7 @@ async fn opened(path: &Path) -> Arc<dyn ByteRangeSource> {
     let origin = pgdt_io::Origin::local(path);
     let store = pgdt_io::WindowStore::nameless_in(path.parent().unwrap());
     match pgdt_io::open(&origin, pgdt_io::KnownCompression::Unknown, &store).await.unwrap() {
-        pgdt_io::Recognized::Source(source) => source,
+        pgdt_io::Recognized::Source(source, _) => source,
         pgdt_io::Recognized::Mismatch => unreachable!("claiming nothing is never a mismatch"),
     }
 }

@@ -68,6 +68,7 @@ async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
     let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
     let width = crate::interior::width::Width::fixed();
     let ctx = ReadContext {
+        holdings: &pgdt_io::Holdings::new(),
         source: &shared,
         archive: None,
         options: ReadOptions::default().with_chunk_size(16),

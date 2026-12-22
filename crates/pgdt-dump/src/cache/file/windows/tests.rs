@@ -328,7 +328,7 @@ async fn a_seekable_zstd_file_s_table_is_saved_as_its_windows() {
     let dump = dir.path().join("dump.sql.zst");
     std::fs::write(&dump, &compressed).unwrap();
     let origin = pgdt_io::Origin::local(&dump);
-    let Ok(pgdt_io::Recognized::Source(source)) =
+    let Ok(pgdt_io::Recognized::Source(source, _)) =
         pgdt_io::open(&origin, pgdt_io::KnownCompression::Unknown, &WindowStore::default()).await
     else {
         panic!("a seekable file opens");

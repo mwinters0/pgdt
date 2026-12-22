@@ -157,6 +157,7 @@ async fn map_recorded_on(text: &str, blocking: bool, waiting: Option<Waiting<'_>
     let (cancel, width) = (CancellationToken::new(), Width::fixed());
     let ctx = PassContext {
         read: ReadContext {
+            holdings: &pgdt_io::Holdings::new(),
             archive: None,
             source: &opened.source,
             options: scan.read,

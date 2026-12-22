@@ -13,7 +13,7 @@ use pgdt_dump::attach_text;
 use pgdt_dump::cache::{Held, LoadedCache, Opened, SourceWatch};
 use pgdt_dump::dump_metadata_from_spans;
 use pgdt_dump::internal::{Prepass, derived_diagnostics, scan_preamble};
-use pgdt_io::{Arrangement, ByteRangeSource, Extent, ReadingRun};
+use pgdt_io::{Arrangement, ByteRangeSource, Extent, Holdings, ReadingRun};
 use pgdt_model::internal::IgnoredRefusalsExt;
 use pgdt_model::{BlockId, Diagnostic, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
@@ -44,6 +44,9 @@ use crate::statistics::request::StatisticsRequest;
 pub struct MapRun {
     /// The source the run read, as the open handed it over.
     pub source: Arc<dyn ByteRangeSource>,
+    /// What the dump's readers hold, as the open handed it over
+    /// ([`Opened::holdings`]).
+    pub holdings: Holdings,
     /// The open's watch on it: every later check of the source compares
     /// against the baseline this run started from.
     pub watch: SourceWatch,
@@ -146,7 +149,11 @@ struct Mapped {
 }
 
 impl Mapped {
-    fn handing_back(self, source: Arc<dyn ByteRangeSource>, watch: SourceWatch) -> MapRun {
+    fn handing_back(
+        self,
+        (source, holdings): (Arc<dyn ByteRangeSource>, Holdings),
+        watch: SourceWatch,
+    ) -> MapRun {
         let Self {
             index,
             resumed_from,
@@ -159,6 +166,7 @@ impl Mapped {
         } = self;
         MapRun {
             source,
+            holdings,
             watch,
             index,
             resumed_from,
@@ -273,7 +281,7 @@ pub async fn map_file(
     // The open's watch, taken before anything was read, so every later
     // observation compares against what this run started from
     // (`pgdt_dump::cache::SourceWatch`).
-    let Opened { source, watch, cache, contents, writer, .. } = opened;
+    let Opened { source, holdings, watch, cache, contents, writer, .. } = opened;
     watch.require_checkable(source.as_ref())?;
     // The run exists to write the cache, so it holds it or does not begin.
     writer.require()?;
@@ -288,6 +296,7 @@ pub async fn map_file(
     let ctx = PassContext {
         read: ReadContext {
             source: &source,
+            holdings: &holdings,
             options: read,
             run: ReadingRun::new(arrangement.parallelism()),
             ledger: arrangement.ledger(),
@@ -302,7 +311,7 @@ pub async fn map_file(
     let allowance = arrangement.statistics_allowance();
     let run = map_file_watched(&ctx, (cache, contents), statistics, invalid, allowance).await;
     let mapped = watch.attribute(source.as_ref(), run).await?;
-    Ok(mapped.handing_back(source, watch))
+    Ok(mapped.handing_back((source, holdings), watch))
 }
 
 /// [`map_file`] once its watch is open, which then attributes any failure:

@@ -21,7 +21,7 @@ fn named(dump_id: u32) -> Arc<EntryName> {
 
 /// The uncompressed entry `dump_id` at `start` of `file`.
 fn plain_entry(file: Arc<dyn ByteRangeSource>, start: u64, dump_id: u32) -> EntrySource {
-    EntrySource::new(file, start, named(dump_id), None)
+    EntrySource::new(file, start, named(dump_id), None, &Holdings::new())
 }
 
 /// `WriteInt`'s encoding of a length.

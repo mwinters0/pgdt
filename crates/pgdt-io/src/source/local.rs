@@ -17,8 +17,8 @@ use pgdt_core::{Error, Result};
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
+use super::holdings::Holdings;
 use super::pool::{BufferPool, POOL_MAX_BYTES};
-use super::runs::Seats;
 use super::{
     BlockingRead, ByteRangeSource, Extent, ReadingRun, Recommendation, WaitPolicy, read_within,
 };
@@ -68,13 +68,17 @@ pub(crate) fn dump_failure(
 /// task for the async read (`tokio` has no native async positioned-read), or
 /// on the caller's own blocking thread through
 /// [`ByteRangeSource::blocking_read`]. See `docs/design/decisions.md`, "D10".
+///
+/// **Its pool is its owner's** ([`Holdings`]), which every plain and archive
+/// source of the dump it is part of reads into, and which hears what it is
+/// told of the runs reading it (`docs/design/decisions.md`, "D327").
 pub struct LocalFileSource {
     path: Arc<Path>,
     file: Arc<std::fs::File>,
-    pool: Arc<BufferPool>,
-    /// The readers the pool's depth seats
-    /// ([`LocalFileSource::hint_run`]).
-    seats: Seats,
+    /// What the dump's readers hold, its pool among it.
+    holdings: Holdings,
+    /// Its owner's chunk pool.
+    pub(super) pool: Arc<BufferPool>,
     /// What a reader of the archive this holds decodes an entry in, zero where
     /// it holds none or decodes nothing
     /// ([`ByteRangeSource::hint_entry_decode`]).
@@ -82,14 +86,22 @@ pub struct LocalFileSource {
 }
 
 impl LocalFileSource {
+    /// The file at `path`, the root of a dump of its own: an owner made for
+    /// it alone.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_in(path, &Holdings::new())
+    }
+
+    /// The file at `path`, read into what `holdings` owns: a source of the
+    /// dump it owns what that dump's readers hold for.
+    pub fn open_in(path: impl AsRef<Path>, holdings: &Holdings) -> Result<Self> {
         let path = path.as_ref();
         let file = std::fs::File::open(path).map_err(dump_failure(OPEN_DUMP, path))?;
         Ok(Self {
             path: Arc::from(path),
             file: Arc::new(file),
-            pool: BufferPool::chunks(),
-            seats: Seats::default(),
+            holdings: holdings.clone(),
+            pool: holdings.chunks(),
             entry_decode: AtomicU64::new(0),
         })
     }
@@ -98,10 +110,15 @@ impl LocalFileSource {
         &self.path
     }
 
+    /// What the readers of the dump it is part of hold, its pool among it.
+    pub fn holdings(&self) -> &Holdings {
+        &self.holdings
+    }
+
     /// The readers still reading it.
     #[cfg(test)]
     pub(crate) fn seated(&self) -> usize {
-        self.seats.reading()
+        self.holdings.seated()
     }
 
     /// The read both [`ByteRangeSource::read_range`] and
@@ -195,7 +212,7 @@ impl ByteRangeSource for LocalFileSource {
     /// caller's own number: `BufferPool::slots` buffers of the size it asked
     /// for.
     fn hint_read_size(&self, len: usize) {
-        self.pool.hint(len);
+        self.holdings.hint_read_size(len);
     }
 
     /// **Anywhere, pieces `PLAIN_PARTITION_CHUNKS` read chunks wide, one
@@ -258,21 +275,19 @@ impl ByteRangeSource for LocalFileSource {
         self.entry_decode.store(decoder, Ordering::Relaxed);
     }
 
-    /// **The pool seats the readers of every run reading, `POOL_DEPTH` its
-    /// floor, where their budgets afford them** (`Seats::depth`). This source has one read
-    /// unit, and a mapping pass's reader holds one chunk while it scans it,
-    /// so a `parse` at `--jobs n` runs `n` fused workers against `n` chunk
-    /// slots, and a worker blocks for a slot only where the budget affords
-    /// fewer. Below `POOL_DEPTH` readers the depth is the *replay* path's,
-    /// which retains chunks past the read that produced them.
+    /// **Its owner's to hear: the pool seats the readers of every run
+    /// reading, `POOL_DEPTH` its floor, where their budgets afford them**
+    /// (`Seats::depth`). A mapping pass's reader holds one chunk while it
+    /// scans it, so a `parse` at `--jobs n` runs `n` fused workers against `n`
+    /// chunk slots, and a worker blocks for a slot only where the budget
+    /// affords fewer. Below `POOL_DEPTH` readers the depth is the *replay*
+    /// path's, which retains chunks past the read that produced them.
     fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.seats.hear(run, reading, || {
-            self.pool.set_limits(self.seats.bytes(), self.seats.depth());
-        });
+        self.holdings.hear(run, reading);
     }
 
-    /// **A parked reader's seat comes off the depth**, and the free chunks
-    /// over it are dropped at once; resuming puts it back
+    /// **A parked reader's seat comes off its owner's depth**, and the free
+    /// chunks over it are dropped at once; resuming puts it back
     /// (`docs/design/decisions.md`, "D162"). The budget stands.
     // Deficiency register: `deficiency: KD203` — the depth is floored at
     // `POOL_DEPTH` for the replay's retained chunks (`Seats::depth`), and the
@@ -285,16 +300,16 @@ impl ByteRangeSource for LocalFileSource {
     // room, or a phase reworking the pool's depth, the fix a floor the
     // replay's retention alone states.
     fn hint_parked(&self, parked: bool) {
-        self.seats.park(parked, || self.pool.set_depth(self.seats.depth()));
+        self.holdings.park(parked);
     }
 
-    /// **One read unit, so one policy to state.** A loop that permits a wait
-    /// gets one: its reads block for a free chunk buffer rather than
+    /// **One pool, so one policy to state**, its owner's. A loop that permits
+    /// a wait gets one: its reads block for a free chunk buffer rather than
     /// allocating past the stated budget. A loop that does not permit one
     /// allocates, because the buffers it is holding may be the only ones that
     /// could free a slot.
     fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.pool.set_policy(policy);
+        self.holdings.set_policy(policy);
     }
 }
 

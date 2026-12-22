@@ -17,6 +17,7 @@ use crate::ledger::RunFloor;
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
+use super::super::holdings::Holdings;
 use super::super::local::LocalFileSource;
 use super::super::{
     BlockingRead, ByteRangeSource, CompressionIndex, Extent, ReadingRun, Recommendation,
@@ -40,14 +41,19 @@ pub struct EntryFileSource {
 }
 
 impl EntryFileSource {
-    /// The file `name` of the directory archive `archive` reads, opened.
+    /// The file `name` of the directory archive `archive` reads, opened, read
+    /// into what `holdings`, the archive's owner, owns.
     ///
     /// # Panics
     ///
     /// Where `archive` is no directory's.
-    pub fn open(archive: Arc<dyn ByteRangeSource>, name: &str) -> Result<Self> {
+    pub fn open(
+        archive: Arc<dyn ByteRangeSource>,
+        name: &str,
+        holdings: &Holdings,
+    ) -> Result<Self> {
         let files: &DirectoryFiles = archive.directory().expect("an entry's file is a directory's");
-        let file = LocalFileSource::open(files.path().join(name))?;
+        let file = LocalFileSource::open_in(files.path().join(name), holdings)?;
         Ok(Self { file, archive })
     }
 }

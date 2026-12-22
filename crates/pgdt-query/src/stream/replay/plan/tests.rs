@@ -233,7 +233,7 @@ async fn a_query_s_factor_is_its_columns_and_terms_largest() {
             ..QueryOptions::default()
         };
         super::ReplayPlan::new(
-            &source,
+            (&source, &pgdt_io::Holdings::new()),
             None,
             ReadOptions::default(),
             query_options,
@@ -301,7 +301,7 @@ async fn a_planned_replay_hands_its_factor_to_the_instrument() {
             ..QueryOptions::default()
         };
         super::plan_replay(
-            &source,
+            (&source, &pgdt_io::Holdings::new()),
             None,
             None,
             "public.t",

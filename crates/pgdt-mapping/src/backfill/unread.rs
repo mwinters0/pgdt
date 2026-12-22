@@ -179,7 +179,7 @@ async fn read_listed(
                 return Ok(run);
             };
             let archive = index.archive.as_deref().expect("a block in an entry is an archive's");
-            entry = Some(entry_source(ctx.read.source, archive, name, start)?);
+            entry = Some(entry_source(ctx.read.source, ctx.read.holdings, archive, name, start)?);
             at = block;
         }
         let own = entry.as_ref().map_or_else(|| Arc::clone(ctx.read.source), EntryRead::source);

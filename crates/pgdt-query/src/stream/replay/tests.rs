@@ -39,7 +39,7 @@ async fn the_filter_is_resolved_once_per_block_at_plan_time() {
     let [first, second] = &matches[..] else { panic!("two blocks: {matches:?}") };
     let plan_for = |query_options: &QueryOptions| {
         ReplayPlan::new(
-            &source,
+            (&source, &pgdt_io::Holdings::new()),
             None,
             ReadOptions::default(),
             query_options.clone(),
@@ -177,7 +177,7 @@ fn a_replay_reads_and_scans_every_chunk_on_one_thread() {
                 let threads = Arc::clone(&recording.threads);
                 let file: Arc<dyn ByteRangeSource> = Arc::new(recording);
                 let plan = ReplayPlan::new(
-                    &file,
+                    (&file, &pgdt_io::Holdings::new()),
                     None,
                     ReadOptions::default().with_chunk_size(8),
                     QueryOptions::default(),
@@ -266,7 +266,7 @@ async fn a_replay_s_job_ends_on_a_draw_that_waits() {
     let threads = Arc::clone(&recording.threads);
     let file: Arc<dyn ByteRangeSource> = Arc::new(recording);
     let plan = ReplayPlan::new(
-        &file,
+        (&file, &pgdt_io::Holdings::new()),
         None,
         ReadOptions::default().with_chunk_size(8),
         QueryOptions::default(),
@@ -334,7 +334,7 @@ async fn a_replay_reads_each_block_through_its_own_source() {
     let (shared, own) = (recorded(), [recorded(), recorded()]);
     let file: Arc<dyn ByteRangeSource> = shared.clone();
     let mut plan = ReplayPlan::new(
-        &file,
+        (&file, &pgdt_io::Holdings::new()),
         None,
         ReadOptions::default().with_chunk_size(CHUNK),
         QueryOptions::default(),
@@ -357,8 +357,13 @@ async fn a_replay_reads_each_block_through_its_own_source() {
         CHUNK,
     );
     assert!(!groups.is_empty());
-    let span =
-        super::partition::span_term(&file, index.archive.as_deref(), &blocks, Some(64), CHUNK);
+    let span = super::partition::span_term(
+        (&file, &pgdt_io::Holdings::new()),
+        index.archive.as_deref(),
+        &blocks,
+        Some(64),
+        CHUNK,
+    );
     assert_eq!(span.unwrap(), pgdt_io::BatchSpan::new(CHUNK as u64, 64));
     for source in [&shared, &own[0], &own[1]] {
         assert!(source.chunks.lock().unwrap().is_empty(), "a plan announces no chunk");

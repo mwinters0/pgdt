@@ -17,6 +17,7 @@ use super::compressed::{
     RECOGNITION_BYTES, Skippable, WindowStore, ZstdFirstPass, index_refused, is_bgzf,
 };
 use super::directory::DirectorySource;
+use super::holdings::Holdings;
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
 #[cfg(feature = "http")]
 use super::remote::{REMOTE_READ_TIMEOUT, RemoteObject, open_remote, remote_name_of, shown_origin};
@@ -363,8 +364,10 @@ pub enum KnownCompression {
 
 /// What [`open`] made of a dump, given what its caller claimed to know.
 pub enum Recognized {
-    /// The source, ready to read.
-    Source(Arc<dyn ByteRangeSource>),
+    /// The source, ready to read, and the owner of what the dump's readers
+    /// hold, which its plain and archive sources are built over
+    /// (`docs/design/decisions.md`, "D327").
+    Source(Arc<dyn ByteRangeSource>, Holdings),
     /// The [`KnownCompression`] handed in does not describe this file: its
     /// compression layer disagrees with the file's own first bytes, or its
     /// index was refused by the codec's validation. Nothing beyond the probe's
@@ -379,6 +382,15 @@ pub enum Recognized {
     /// one `save` from one file, so this condemns that index too: a caller
     /// that goes on to scan must not also resume from it.
     Mismatch,
+}
+
+impl Recognized {
+    /// `source`, an owner made beside it that nothing is built over yet: a
+    /// compressed or fetched file's, whose pools are its own until they are
+    /// the owner's.
+    pub(super) fn alone(source: Arc<dyn ByteRangeSource>) -> Self {
+        Self::Source(source, Holdings::new())
+    }
 }
 
 /// Open whatever `origin` names, choosing the source kind by where the dump
@@ -465,7 +477,9 @@ pub(crate) async fn open_local(
         return Ok(match known {
             KnownCompression::Compressed(_) => Recognized::Mismatch,
             KnownCompression::Unknown | KnownCompression::Plain => {
-                Recognized::Source(Arc::new(DirectorySource::open(path)?))
+                let holdings = Holdings::new();
+                let source = DirectorySource::open_in(path, &holdings)?;
+                Recognized::Source(Arc::new(source), holdings)
             }
         });
     }
@@ -515,9 +529,9 @@ pub(crate) async fn open_local(
             if is_bgzf(probe.leading())
                 && let Some(source) = CompressedFileSource::bgzf(path, &origin.to_string())?
             {
-                return Ok(Recognized::Source(Arc::new(source)));
+                return Ok(Recognized::alone(Arc::new(source)));
             }
-            Ok(Recognized::Source(Arc::new(GzipFirstPass::fresh(
+            Ok(Recognized::alone(Arc::new(GzipFirstPass::fresh(
                 origin.to_string(),
                 Feed::file(path)?,
                 probe.stored_size(),
@@ -525,11 +539,11 @@ pub(crate) async fn open_local(
             )?)))
         }
         Verdict::Unknown(Format::Xz) => {
-            Ok(Recognized::Source(Arc::new(CompressedFileSource::xz(path)?)))
+            Ok(Recognized::alone(Arc::new(CompressedFileSource::xz(path)?)))
         }
         // An lz4 file's index is its first full pass's by-product, read
         // serially.
-        Verdict::Unknown(Format::Lz4) => Ok(Recognized::Source(Arc::new(Lz4FirstPass::fresh(
+        Verdict::Unknown(Format::Lz4) => Ok(Recognized::alone(Arc::new(Lz4FirstPass::fresh(
             origin.to_string(),
             Feed::file(path)?,
             probe.stored_size(),
@@ -542,9 +556,9 @@ pub(crate) async fn open_local(
         // dictionary refused here.
         Verdict::Unknown(Format::Zstd) => {
             if let Some(source) = CompressedFileSource::seekable_zstd(path, &origin.to_string())? {
-                return Ok(Recognized::Source(Arc::new(source)));
+                return Ok(Recognized::alone(Arc::new(source)));
             }
-            Ok(Recognized::Source(Arc::new(ZstdFirstPass::fresh(
+            Ok(Recognized::alone(Arc::new(ZstdFirstPass::fresh(
                 origin.to_string(),
                 Feed::file(path)?,
                 probe.stored_size(),
@@ -554,7 +568,11 @@ pub(crate) async fn open_local(
             )?)))
         }
         Verdict::Mismatch => Ok(Recognized::Mismatch),
-        Verdict::Plain => Ok(Recognized::Source(Arc::new(LocalFileSource::open(path)?))),
+        Verdict::Plain => {
+            let holdings = Holdings::new();
+            let source = LocalFileSource::open_in(path, &holdings)?;
+            Ok(Recognized::Source(Arc::new(source), holdings))
+        }
     }
 }
 
@@ -601,7 +619,7 @@ pub(super) fn over_known_index<S: ByteRangeSource + 'static>(
     built: Result<S>,
 ) -> Result<Recognized> {
     match built {
-        Ok(source) => Ok(Recognized::Source(Arc::new(source))),
+        Ok(source) => Ok(Recognized::alone(Arc::new(source))),
         Err(error) if index_refused(&error) => Ok(Recognized::Mismatch),
         Err(e) => Err(e),
     }

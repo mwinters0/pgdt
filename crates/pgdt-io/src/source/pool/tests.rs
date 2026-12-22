@@ -313,8 +313,6 @@ fn the_census_reads_each_shared_pool_until_it_is_dropped() {
     assert_eq!(ours(PoolKind::Parcel, 4091), vec![parcel]);
     assert_eq!(parcel.bound(), 4 * 4091, "its free list's and its retained parcels'");
 
-    chunks.reserve(usize::MAX);
-    assert_eq!(ours(PoolKind::Chunk, 4093)[0].bound(), 0, "an idle entry's holds nothing");
     drop((chunks, parcels));
     assert!(ours(PoolKind::Chunk, 4093).is_empty());
     assert!(ours(PoolKind::Parcel, 4091).is_empty());

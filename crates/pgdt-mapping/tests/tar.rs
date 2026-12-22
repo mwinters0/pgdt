@@ -124,13 +124,19 @@ async fn advised(path: &Path, index: &DumpIndex) {
     let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
     assert!(matches!(opened.source.default_workers(), Recommendation::Ceiling(_)));
     for block in index.unread() {
-        let own = block_source(&opened.source, index.archive.as_deref(), &block.start);
+        let own =
+            block_source(&opened.source, &opened.holdings, index.archive.as_deref(), &block.start);
         // Every entry is unplaced until a read finds it.
         assert!(own.is_err(), "{}", path.display());
     }
     let run = parsed(path).await.unwrap().index;
     for block in run.blocks() {
-        let own = block_source(&opened.source, run.archive.as_deref(), &block.address.start());
+        let own = block_source(
+            &opened.source,
+            &opened.holdings,
+            run.archive.as_deref(),
+            &block.address.start(),
+        );
         let own = own.unwrap();
         own.extent().await.unwrap();
         let advice = own.partitions(0..1 << 20, 1 << 10, pgdt_io::DEFAULT_MEMORY_BUDGET);

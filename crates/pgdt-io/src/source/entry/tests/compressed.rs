@@ -27,7 +27,7 @@ fn stream(codec: EntryCodec, plain: &[u8]) -> Vec<u8> {
 
 /// Entry 7 under `codec` at `start` of `file`.
 fn entry(file: Arc<dyn ByteRangeSource>, start: u64, codec: EntryCodec) -> EntrySource {
-    EntrySource::new(file, start, named(7), Some(codec))
+    EntrySource::new(file, start, named(7), Some(codec), &Holdings::new())
 }
 
 /// **Every read answers the plaintext's own bytes**, short only at its end,
@@ -223,7 +223,7 @@ async fn a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does() {
         let whole = file_stream(codec, &plain);
         let read = async |bytes: &[u8]| {
             let (_file, local) = source_of(bytes);
-            let entry = EntrySource::in_file(Arc::new(local), named(7), codec);
+            let entry = EntrySource::in_file(Arc::new(local), named(7), codec, &Holdings::new());
             let first = entry.read_at_most(0, 100_000).await?;
             let rest = entry.read_at_most(100_000, 1 << 20).await?;
             let advice = entry.partitions(
@@ -277,7 +277,7 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
     let asked = async |codec, bytes: &[u8]| {
         let (_file, local) = source_of(bytes);
         let file: Arc<dyn ByteRangeSource> = Arc::new(local);
-        let stream = EntrySource::new(file, 0, named(7), None);
+        let stream = EntrySource::new(file, 0, named(7), None, &Holdings::new());
         EntrySource::decode_bytes(codec, Some(&stream)).await
     };
     let [gzip, lz4, zstd] = CODECS;
@@ -311,7 +311,7 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
     let plain = plaintext(100_000);
     let (_file, local) = source_of(&framed(&windowed(&plain, 27), 4096, 0, 7));
     let file: Arc<dyn ByteRangeSource> = Arc::new(local);
-    let stream = EntrySource::new(Arc::clone(&file), 0, named(7), None);
+    let stream = EntrySource::new(Arc::clone(&file), 0, named(7), None, &Holdings::new());
     let wide = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
     file.hint_entry_decode(wide - 3 * (127 << 20));
     let request = ArrangementRequest::of(&*file, SCAN_CHUNK_DEFAULT_SIZE_BYTES, Some(1));

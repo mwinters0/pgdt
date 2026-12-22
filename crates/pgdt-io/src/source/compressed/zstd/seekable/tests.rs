@@ -133,7 +133,7 @@ fn every_head_read_is_its_own_frame_s() {
 async fn open_reads_a_seekable_file_s_table() {
     let payload = zstd_test_payload();
     let file = written(&zstd_seekable(&payload, FRAME, true));
-    let Recognized::Source(source) = crate::open(
+    let Recognized::Source(source, _) = crate::open(
         &Origin::local(file.path()),
         KnownCompression::Unknown,
         &WindowStore::default(),
@@ -172,7 +172,7 @@ async fn a_table_that_does_not_hold_is_left_to_a_first_pass() {
         let file = flipped(&bytes, at);
         assert!(matches!(read(file.path(), SPACING), Table::Broken), "{what}");
 
-        let Recognized::Source(source) = crate::open(
+        let Recognized::Source(source, _) = crate::open(
             &Origin::local(file.path()),
             KnownCompression::Unknown,
             &WindowStore::default(),

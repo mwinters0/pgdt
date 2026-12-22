@@ -48,7 +48,7 @@ async fn source_of(url: &str) -> Arc<dyn ByteRangeSource> {
         .await
         .expect("the origin opens")
     {
-        Recognized::Source(source) => source,
+        Recognized::Source(source, _) => source,
         Recognized::Mismatch => panic!("nothing was claimed, so nothing can be contradicted"),
     }
 }
@@ -201,7 +201,7 @@ async fn a_retried_probe_pins_its_skippable_reads_to_its_own_validators() {
 
     let source =
         match open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default()).await {
-            Ok(Recognized::Source(source)) => source,
+            Ok(Recognized::Source(source, _)) => source,
             _ => panic!("the origin opens as an lz4 file's first pass"),
         };
     assert_eq!(
@@ -361,7 +361,7 @@ async fn a_stalled_request_is_abandoned_and_retried_rather_than_waited_out() {
         .await
         .unwrap()
     {
-        Recognized::Source(source) => source,
+        Recognized::Source(source, _) => source,
         Recognized::Mismatch => unreachable!(),
     };
 

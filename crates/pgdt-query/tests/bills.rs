@@ -168,38 +168,37 @@ async fn a_plain_file_holds_one_pool() {
     assert_eq!(bills_of(&inheritance_fixture(16, "default")).await, expected);
 }
 
-/// **A custom archive's query holds one pool an entry beside its file's**:
-/// the entry read sized by the run, those not yet read at the default, and
-/// once read each giving back all it held, the file's unregistered.
+/// **A custom archive's query holds its owner's one pool**, its file and
+/// every entry read into it, sized by the run and kept at its floor once the
+/// run ends (`docs/design/decisions.md`, "D327").
 #[tokio::test]
-async fn a_custom_archive_holds_a_pool_an_entry_read() {
+async fn a_custom_archive_holds_its_owner_s_one_pool() {
     let _alone = ALONE.lock().await;
-    let file = "1 chunk 1048576x4+0";
+    let file = alike(&["1 chunk 1048576x4+0"]);
     let expected = Bills {
         opened: alike(&[UNREAD]),
         parse: (2, Some(4653056)),
-        parsed: alike(&[file]),
+        parsed: file.clone(),
         query: (2, Some(128 << 20)),
-        reading: alike(&["2 chunk 1048576x4+0", "6 chunk 8388608x4+0"]),
-        read: alike(&["7 chunk 1048576x0+0", file]),
+        reading: file.clone(),
+        read: file,
     };
     assert_eq!(bills_of(&archive_fixture(16, "inheritance", "custom").0).await, expected);
 }
 
-/// **A directory archive's query holds two pools a compressed entry**, its
-/// file's and its decode's, beside `toc.dat`'s: no run is registered with an
-/// entry's file, which stays at the default.
+/// **A directory archive's query holds its owner's one pool**: `toc.dat`,
+/// each entry's file and each decode's plaintext read into it.
 #[tokio::test]
-async fn a_directory_archive_holds_two_pools_a_compressed_entry() {
+async fn a_directory_archive_holds_its_owner_s_one_pool() {
     let _alone = ALONE.lock().await;
-    let contents = "1 chunk 1048576x4+0";
+    let contents = alike(&["1 chunk 1048576x4+0"]);
     let expected = Bills {
         opened: alike(&[UNREAD]),
         parse: (2, Some(4653056)),
-        parsed: alike(&[contents]),
+        parsed: contents.clone(),
         query: (2, Some(128 << 20)),
-        reading: alike(&["2 chunk 1048576x4+0", "13 chunk 8388608x4+0"]),
-        read: alike(&["7 chunk 1048576x0+0", contents, "7 chunk 8388608x4+0"]),
+        reading: contents.clone(),
+        read: contents,
     };
     let directory = directory_fixture(16, "inheritance", "directory");
     assert_eq!(bills_of(&directory).await, expected);

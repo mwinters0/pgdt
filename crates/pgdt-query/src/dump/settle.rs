@@ -12,7 +12,7 @@ use pgdt_core::{BlockHeader, Error, Result};
 use pgdt_dump::cache::{CacheWriter, Opened, SourceWatch};
 use pgdt_dump::internal::{Prepass, announce_read_loop, scan_preamble};
 use pgdt_dump::{ReadOptions, attach_text};
-use pgdt_io::{Arrangement, ByteRangeSource, Ledger, ReadingRun};
+use pgdt_io::{Arrangement, ByteRangeSource, Holdings, Ledger, ReadingRun};
 use pgdt_mapping::internal::{
     MapStop, Pass, PassContext, ReadContext, Reread, Target, Width, map_forward, read_unread,
     reread_rows, splice,
@@ -92,7 +92,7 @@ impl Table {
         schema_mode: SchemaMode,
         cancel: &CancellationToken,
     ) -> Result<Option<Table>> {
-        let Opened { source, watch, cache, contents, writer, .. } = opened;
+        let Opened { source, holdings, watch, cache, contents, writer, .. } = opened;
         watch.require_checkable(source.as_ref())?;
         // Before the first read: a source whose decode the file sizes as it
         // reads checks it against the pass's floor (`docs/design/decisions.md`, "D289").
@@ -101,6 +101,7 @@ impl Table {
         let width = Width::of(arrangement);
         let pass = ColdPass {
             source: &source,
+            holdings: &holdings,
             watch: &watch,
             writer: &writer,
             options: read,
@@ -115,6 +116,7 @@ impl Table {
         let watch = Arc::new(watch);
         Ok(settled.map(|(name, read, metadata, archive)| Table {
             source,
+            holdings,
             archive,
             watch,
             metadata,
@@ -132,6 +134,7 @@ impl Table {
 /// draw a line held past its chunk from, the caller's arrangement's.
 struct ColdPass<'a> {
     source: &'a Arc<dyn ByteRangeSource>,
+    holdings: &'a Holdings,
     watch: &'a SourceWatch,
     writer: &'a CacheWriter,
     options: ReadOptions,
@@ -214,6 +217,7 @@ impl ColdPass<'_> {
         let ctx = PassContext {
             read: ReadContext {
                 source: self.source,
+                holdings: self.holdings,
                 archive: None,
                 options: self.options,
                 run: self.run,

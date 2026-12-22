@@ -14,7 +14,7 @@ use pgdt_codec::ResolvedSchema;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::SourceWatch;
-use pgdt_io::{Arrangement, ByteRangeSource, Ledger, Partitioning};
+use pgdt_io::{Arrangement, ByteRangeSource, Holdings, Ledger, Partitioning};
 use pgdt_model::{Archive, Block, BlockId, BlockRecord, DumpMetadata, Sortedness, TableName};
 
 use super::merge;
@@ -128,7 +128,7 @@ impl TablePartitions {
     /// (`docs/design/decisions.md`, "D161").
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
-        source: Arc<dyn ByteRangeSource>,
+        (source, holdings): (Arc<dyn ByteRangeSource>, &Holdings),
         archive: Option<&Archive>,
         watch: Arc<SourceWatch>,
         metadata: Option<Arc<DumpMetadata>>,
@@ -141,7 +141,7 @@ impl TablePartitions {
         query_options.validate()?;
         watch.require_checkable(source.as_ref())?;
         let PlannedReplay { plan, groups, plan_notes, advice } = plan_replay(
-            &source,
+            (&source, holdings),
             archive,
             table.database.clone(),
             &table.qualified_name(),

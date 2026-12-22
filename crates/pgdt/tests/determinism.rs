@@ -370,7 +370,7 @@ const STARVED_BUDGET: u64 = 1 << 20;
 /// their decode are a sliver past the refusal (`docs/design/decisions.md`,
 /// "D288").
 async fn starved_cache_of(dump: &Path, out: &Path) -> Vec<u8> {
-    let Recognized::Source(source) = pgdt_io::open(
+    let Recognized::Source(source, _) = pgdt_io::open(
         &Origin::local(dump),
         KnownCompression::Unknown,
         &pgdt_io::WindowStore::default(),
@@ -555,7 +555,7 @@ impl ByteRangeSource for StopAfter {
 /// compression index it saved.
 async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionIndex {
     let origin = Origin::local(dump);
-    let Recognized::Source(source) =
+    let Recognized::Source(source, _) =
         pgdt_io::open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default())
             .await
             .unwrap()

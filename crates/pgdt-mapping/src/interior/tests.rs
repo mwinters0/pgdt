@@ -380,7 +380,19 @@ fn reads<'a>(
     let extent = pgdt_io::Extent::Exact(size);
     let run = ReadingRun::new(options.parallelism);
     let options = options.read;
-    ReadContext { source, archive: None, options, run, ledger, cancel, extent, width: &FIXED }
+    // Nothing here is an archive's, so no entry is built over it.
+    let holdings = Box::leak(Box::new(pgdt_io::Holdings::new()));
+    ReadContext {
+        source,
+        holdings,
+        archive: None,
+        options,
+        run,
+        ledger,
+        cancel,
+        extent,
+        width: &FIXED,
+    }
 }
 
 /// Every window at the arrangement's count, as a stated `--jobs` reads.

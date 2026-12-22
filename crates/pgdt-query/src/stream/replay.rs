@@ -451,8 +451,8 @@ fn begin<'a>(
 /// **Leave the entry holding the block at `address`**, a sub-stream's last
 /// read of it made: read out where its rows were read to their end, the checks
 /// its writer left then compared ([`read_out`]). The sub-stream then ends its
-/// registration with the entry's source, which gives back what it holds for a
-/// reader, a plan holding one source an entry for as long as it lives
+/// registration with the entry's source, which gives back the decode it holds
+/// for a reader, a plan holding one source an entry for as long as it lives
 /// (`docs/design/decisions.md`, "D306").
 async fn leave(plan: &ReplayPlan, address: &BlockAddress, whole: bool) -> Result<()> {
     let source = plan.sources.of(&address.id()).as_ref();

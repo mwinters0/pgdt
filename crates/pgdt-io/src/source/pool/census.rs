@@ -12,8 +12,9 @@ use super::made;
 /// What a pool's slots hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PoolKind {
-    /// Read chunks: a plain file's, an archive entry's, a first pass's, and a
-    /// compressed source's chunk half.
+    /// Read chunks: an opened dump's owner's, which its plain file and its
+    /// archive's entries read into, a first pass's, and a compressed source's
+    /// chunk half.
     Chunk,
     /// A parcel-path source's decoded parcels.
     Parcel,
@@ -30,7 +31,7 @@ pub struct PoolReading {
     /// The slots its free list may take.
     pub free_slots: usize,
     /// The slots a parcel pool's retained parcels hold; none of a chunk
-    /// pool's, whose reserve is an idle entry's and holds nothing.
+    /// pool's.
     pub retained: usize,
 }
 

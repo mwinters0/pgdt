@@ -67,6 +67,7 @@ async fn gathered_at(
     let extent = source.extent().await.unwrap();
     let mut reader = Rereads {
         read: ReadContext {
+            holdings: &pgdt_io::Holdings::new(),
             archive: None,
             source,
             options: options.read,
@@ -468,6 +469,7 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
             (Ledger::unlimited(), CancellationToken::new(), Width::fixed());
         let extent = Extent::Exact(text.len() as u64);
         let ctx = ReadContext {
+            holdings: &pgdt_io::Holdings::new(),
             source: &file,
             archive: None,
             options: scan.read,
@@ -576,6 +578,7 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
 
     let (ledger, earlier) = waiting_ledger(64);
     let ctx = ReadContext {
+        holdings: &pgdt_io::Holdings::new(),
         source: &file,
         archive: None,
         options: scan.read,
@@ -598,6 +601,7 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
 
     let (ledger, earlier) = waiting_ledger(512);
     let ctx = ReadContext {
+        holdings: &pgdt_io::Holdings::new(),
         source: &file,
         archive: None,
         options: scan.read,

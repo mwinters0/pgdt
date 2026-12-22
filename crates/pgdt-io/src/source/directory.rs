@@ -18,6 +18,7 @@ use crate::ledger::RunFloor;
 use crate::parallelism::WorkerMemory;
 
 use super::compressed::EntryCodec;
+use super::holdings::Holdings;
 use super::local::LocalFileSource;
 use super::{
     BlockingRead, ByteRangeSource, CompressionIndex, Extent, ReadingRun, Recommendation, WaitPolicy,
@@ -51,12 +52,20 @@ pub struct DirectorySource {
 
 impl DirectorySource {
     /// The archive in the directory at `path`, refused where it holds no
-    /// `toc.dat`, or one that does not decode.
+    /// `toc.dat`, or one that does not decode: the root of a dump of its own,
+    /// an owner made for it alone.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
+        Self::open_in(path, &Holdings::new())
+    }
+
+    /// The archive in the directory at `path`, `toc.dat` read into what
+    /// `holdings` owns, as each of its entries' files is
+    /// ([`EntryFileSource::open`]).
+    pub fn open_in(path: impl Into<PathBuf>, holdings: &Holdings) -> Result<Self> {
         let mut files = DirectoryFiles::in_directory(path);
         let found = files.contents()?;
         let path = files.path().join(&found.name);
-        let contents = LocalFileSource::open(&path)?;
+        let contents = LocalFileSource::open_in(&path, holdings)?;
         let decoded = match found.codec {
             None => None,
             Some(codec) => Some(Arc::new(Plaintext(decode_contents(&path, codec, found.name)?))),

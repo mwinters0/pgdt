@@ -91,7 +91,7 @@ fn conformance_xz_url() -> Option<String> {
 async fn source_of(url: &str) -> Arc<dyn ByteRangeSource> {
     let origin = Origin::resolve(url).expect("the URL resolves");
     match open(&origin, KnownCompression::Unknown, &pgdt_io::WindowStore::default()).await {
-        Ok(Recognized::Source(source)) => source,
+        Ok(Recognized::Source(source, _)) => source,
         Ok(Recognized::Mismatch) => panic!("nothing was claimed, so nothing can be contradicted"),
         Err(e) => panic!("{url} did not open: {e}"),
     }

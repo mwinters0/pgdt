@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D326 -->
+<!-- decision-watermark: D327 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -29,6 +29,7 @@ are `docs/process.md`, "The decision register".
 - **D191** A run's reader draws its line's rows at each chunk it reads a run in, stopping at a run's opening line
 - **D162** A parked reader's pool share is given back as it parks; the budget and the arm stand
 - **D324** A run registers its readers with each source it reads, and a source sums the runs reading it at once
+- **D327** An opened dump's plain and archive sources read into its owner's one chunk pool
 - **D163** Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 - **D4** A budget is solved against a source's cost, never divided by it
 - **D5** A wait is a permission the read loop grants

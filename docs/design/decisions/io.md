@@ -185,14 +185,25 @@ buffer the per-worker term bills. Code: `DecodeBudget::hint_parked`, `LocalFileS
 
 ### D324 A run registers its readers with each source it reads, and a source sums the runs reading it at once
 A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader
-registers with each source it reads until it ends, by an error or a cancellation too. A source counts a run once,
-whoever passes it on. It sums the runs' readers and bytes for its pools and decoders; the largest budget decides the
-arm. A run's end trims them to what those left need, the last's to `POOL_DEPTH` parcels and no decoder, a decode
-outliving it too. Why: two runs overwrote each other's count and budget. Rejected: a reader registering itself alone,
-budgets being a run's (`KD21`); the sum deciding the arm, two runs on one neither was planned for; reads seen past the
-last count announced, the budget the last run's. Reopens: runs at once read past their bills, a small one beside a large
-able to hold a parcel and decoder past its own. Code: `source/runs.rs`, `announce_read_loop`. Evidence: `runs/tests.rs`,
-`two_runs_reading_at_once_each_keep_a_decoder_a_reader`.
+registers with each source it reads until it ends, by an error or a cancellation too. A source, or the owner it is built
+over (D327), counts a run once, whoever passes it. It sums the runs' readers and bytes for its pools and decoders; the
+largest budget decides the arm. A run's end trims them to what those left need, the last's to `POOL_DEPTH` parcels and
+no decoder, a decode outliving it too. Why: two runs overwrote each other's count and budget. Rejected: a reader
+registering itself alone, budgets being a run's (`KD21`); the sum deciding the arm, two runs on one neither was planned
+for; reads seen past the last count announced, the budget the last run's. Reopens: runs at once read past their bills, a
+small one beside a large able to hold a parcel and decoder past its own. Code: `source/runs.rs`, `announce_read_loop`.
+Evidence: `runs/tests.rs`, `two_runs_reading_at_once_each_keep_a_decoder_a_reader`.
+
+### D327 An opened dump's plain and archive sources read into its owner's one chunk pool
+`pgdt_io::open` makes a `Holdings` beside the root source, and the plain file, `toc.dat`, a directory's entry files and
+each archive entry's plaintext are built over it, so a query over N entries reads into one chunk pool, sized by the runs
+any of them hears under the plain file's rule. `Opened` carries it to the plans and passes that build an entry's source
+(`block_source`). Why: each entry held a pool sized to the whole run and the depth of all its readers though one read
+it, and a directory's entry file one no run sized. Rejected: a pool per read unit, an archive's framed reads apart from
+its entries' plaintext, as `BufferPool` asks of a source reading two: a framed read is given back before the next is
+asked for; the owner reached through a `ByteRangeSource` accessor, every implementor carrying one. Reopens: a figure
+over an archive slower for the two units sharing one free list. Code: `source/holdings.rs`. Evidence:
+`crates/pgdt-query/tests/bills.rs`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as

@@ -31,9 +31,9 @@ pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUn
 pub use source::{
     BlockingRead, ByteRangeSource, CONTENTS_FILE, CheckpointBudget, CompressedFileSource,
     CompressionIndex, DirectoryFiles, DirectorySource, EntryCodec, EntryFileSource, EntrySource,
-    Extent, FetchedCompressedSource, FewPlaces, FoundFile, GzipIndex, KeptWindow, KnownCompression,
-    LocalFileSource, Lz4Index, MemberSource, Origin, OriginProbe, ParkedReader, PlacedWindow,
-    ReadingRun, Recognized, Recommendation, RegisteredRun, RemoteIdentity,
+    Extent, FetchedCompressedSource, FewPlaces, FoundFile, GzipIndex, Holdings, KeptWindow,
+    KnownCompression, LocalFileSource, Lz4Index, MemberSource, Origin, OriginProbe, ParkedReader,
+    PlacedWindow, ReadingRun, Recognized, Recommendation, RegisteredRun, RemoteIdentity,
     SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, TAR_BLOCK, TarBlock, WaitPolicy, WindowFile,
     WindowKeeper, WindowPlace, WindowProvider, WindowSpend, WindowStore, ZstdIndex, entry_end,
     large_objects_end, member_end, open, tar_ends_whole,

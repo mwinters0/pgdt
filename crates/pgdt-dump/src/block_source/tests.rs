@@ -24,7 +24,8 @@ fn archive(index: &mut DumpIndex) -> &mut Archive {
 async fn rows(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for block in index.unread() {
-        let own = block_source(file, index.archive.as_deref(), &block.start).unwrap();
+        let own =
+            block_source(file, &Holdings::new(), index.archive.as_deref(), &block.start).unwrap();
         out.push(own.read_at_most(0, 1 << 20).await.unwrap().to_vec());
     }
     out
@@ -33,7 +34,7 @@ async fn rows(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) -> Vec<Vec<u8>
 /// What `file` is told a decode takes of an archive whose map is `index`.
 async fn announced(file: &Arc<dyn ByteRangeSource>, index: &DumpIndex) -> u64 {
     file.hint_entry_decode(0);
-    announce_entry_decode(file, index).await;
+    announce_entry_decode(file, &Holdings::new(), index).await;
     file.default_worker_memory(1 << 10).unwrap().decoder()
 }
 
@@ -94,7 +95,7 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
     else {
         panic!("an archive written to a file states its places")
     };
-    let stream = EntrySource::new(Arc::clone(&file), start, name, None);
+    let stream = EntrySource::new(Arc::clone(&file), start, name, None, &Holdings::new());
     let sized = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
     assert_ne!(sized, EntrySource::decode_bytes(EntryCodec::Zstd, None).await);
     assert_eq!(announced(&file, &index).await, sized);
@@ -123,7 +124,7 @@ async fn a_directory_announces_its_first_file_s_decode() {
     let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
     let first = index.archive.as_ref().unwrap().entries.iter().find(|e| e.name.table.is_some());
     let found = first.unwrap().file.as_ref().unwrap().found.clone().unwrap();
-    let own = EntryFileSource::open(Arc::clone(&file), &found).unwrap();
+    let own = EntryFileSource::open(Arc::clone(&file), &found, &Holdings::new()).unwrap();
     let sized = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&own)).await;
     assert_ne!(sized, EntrySource::decode_bytes(EntryCodec::Zstd, None).await);
     assert_eq!(announced(&file, &index).await, sized);

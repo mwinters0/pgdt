@@ -833,7 +833,7 @@ async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
         .await
         .unwrap()
         {
-            pgdt_io::Recognized::Source(source) => source,
+            pgdt_io::Recognized::Source(source, _) => source,
             pgdt_io::Recognized::Mismatch => unreachable!("claiming nothing is never a mismatch"),
         }
     };

@@ -21,7 +21,7 @@ use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, ScanOptions, Scanner, attach_text, dump_metadata_from_spans,
 };
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Arrangement, ByteRangeSource, ReadingRun};
+use pgdt_io::{Arrangement, ByteRangeSource, Holdings, ReadingRun};
 use pgdt_mapping::internal::{
     OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
 };
@@ -265,8 +265,10 @@ pub async fn backfill_block(
     let cancel = CancellationToken::new();
     let ledger = arrangement.ledger();
     let width = Width::of(arrangement);
+    let holdings = Holdings::new();
     let ctx = ReadContext {
         source,
+        holdings: &holdings,
         archive: None,
         options: read,
         run,

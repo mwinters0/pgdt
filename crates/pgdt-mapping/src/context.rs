@@ -8,7 +8,7 @@ use pgdt_core::Result;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheWriter, SourceWatch};
 use pgdt_dump::internal::{announce_read_loop, block_source};
-use pgdt_io::{ByteRangeSource, Extent, Ledger, ReadingRun, RegisteredRun};
+use pgdt_io::{ByteRangeSource, Extent, Holdings, Ledger, ReadingRun, RegisteredRun};
 use pgdt_model::{Archive, BlockStart, DumpIndex, PostgresInvalidValues};
 use tokio_util::sync::CancellationToken;
 
@@ -32,6 +32,9 @@ pub struct ReadContext<'a> {
     /// The source every reader reads: the file's, or under a block's re-read
     /// the block's own (`Self::over`).
     pub source: &'a Arc<dyn ByteRangeSource>,
+    /// What the dump's readers hold, which a block's own source is built
+    /// over ([`block_source`]).
+    pub holdings: &'a Holdings,
     /// What the map says of the archive that source is of, `None` where it is
     /// none and until a map is read over (`PassContext::within`): where each entry holding a block lies
     /// ([`block_source`]).
@@ -64,7 +67,7 @@ impl<'a> ReadContext<'a> {
     /// What the block starting at `start` is read through: its own source
     /// ([`block_source`]), which [`Self::over`] reads it under.
     pub(crate) fn block_source(&self, start: &BlockStart) -> Result<Arc<dyn ByteRangeSource>> {
-        block_source(self.source, self.archive, start)
+        block_source(self.source, self.holdings, self.archive, start)
     }
 
     /// **This context reading a block through `own`, the block's source**

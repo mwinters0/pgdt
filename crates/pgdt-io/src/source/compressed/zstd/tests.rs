@@ -247,7 +247,7 @@ async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames()
     for (name, bytes) in [("framed", frame.clone()), ("behind skippable frames", behind)] {
         let (_dir, path) = file_of(&bytes);
         let origin = Origin::local(&path);
-        let Recognized::Source(first) =
+        let Recognized::Source(first, _) =
             crate::open(&origin, KnownCompression::Unknown, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: claiming nothing is never a mismatch");
@@ -264,7 +264,7 @@ async fn recognition_reads_zstd_through_its_first_pass_behind_skippable_frames()
         assert_eq!(built.largest_window(), Some(2 << 20), "{name}: level 3's window");
 
         let known = KnownCompression::Compressed(CompressionIndex::Zstd(built));
-        let Recognized::Source(cached) =
+        let Recognized::Source(cached, _) =
             crate::open(&origin, known, &WindowStore::default()).await.unwrap()
         else {
             panic!("{name}: a zstd file opens over its own index");
@@ -345,7 +345,7 @@ async fn concatenated_frames_are_read_by_one_pass() {
     file.extend(skippable(5, 12));
     file.extend(wide.finish().unwrap());
     let (_dir, path) = file_of(&file);
-    let Recognized::Source(first) =
+    let Recognized::Source(first, _) =
         crate::open(&Origin::local(&path), KnownCompression::Unknown, &WindowStore::default())
             .await
             .unwrap()
