@@ -16,10 +16,9 @@ use pgdt_core::{Error, Result};
 
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
+use crate::source::holdings::{Holdings, Sealed};
 use crate::source::pool::PooledBuffer;
-use crate::source::{
-    ByteRangeSource, Extent, ReadingRun, Recommendation, RemoteIdentity, WaitPolicy,
-};
+use crate::source::{BuiltOver, ByteRangeSource, Extent, Recommendation, RemoteIdentity};
 
 use super::parcels::{Claim, DecodeBudget, DecodedParcel, InHand, ParcelCache, Standing};
 use super::{
@@ -79,14 +78,36 @@ pub struct FetchedCompressedSource {
     /// `introspect`, which is the build that asserts a pallet a scan sits
     /// inside is decoded once (`pgdt_core::internal::DecodeCounter`).
     decodes: DecodeCounter,
-    /// What the caller announced and everything derived from it, which
-    /// [`CompressedFileSource`](crate::CompressedFileSource) holds the same
-    /// value of: only the decoder charge inside it is this source's own
-    /// ([`DecodeBudget`]).
-    pub(super) budget: DecodeBudget,
+    /// What the runs reading announced to its owner and everything derived
+    /// from it, which [`CompressedFileSource`](crate::CompressedFileSource)
+    /// holds the same value of: only the decoder charge inside it, and that
+    /// its chunk pool never waits, are this source's own ([`DecodeBudget`]).
+    ///
+    /// **This source never takes a wait**, and the reason is where its chunk
+    /// buffer is obtained rather than what the loop promises. A source with a
+    /// synchronous read takes its buffer off the runtime's tasks — on a
+    /// reader's own thread, a kept thread or a blocking-pool thread — so a
+    /// `WaitPolicy::MayWait` holder blocks that thread while a sibling
+    /// releases. Here the fetch has to `await`, so the buffer is obtained on
+    /// the runtime's own task — and `BufferPool::obtain` waits on a `Condvar`,
+    /// which on a `current_thread` runtime — `pgdt parse`, `info` and
+    /// `query`'s own, the library imposing no flavour
+    /// (`docs/design/decisions.md`, "D12") — would block the very thread the
+    /// releasing sibling needs. A wait that should not have been permitted is
+    /// a hang with nothing to measure (`WaitPolicy::NeverWait`), so it is
+    /// refused here rather than granted and hoped for. The cost is the
+    /// direction that constant is already safe in: the pool allocates past
+    /// its budget rather than blocking, which is memory instead of a
+    /// deadlock. Making the wait available again means obtaining the buffer
+    /// inside the decode's closure, a rearrangement no reading has yet asked
+    /// for.
+    pub(super) budget: Arc<DecodeBudget>,
     /// The parcel path's decoders, one a reader still reading at most
     /// ([`DecodeBudget::standing`]), as the local source's.
     pub(super) standing: Arc<Standing>,
+    /// The owner it is built over, which holds its budget
+    /// (`docs/design/decisions.md`, "D327").
+    holdings: Holdings,
 }
 
 impl FetchedCompressedSource {
@@ -101,18 +122,36 @@ impl FetchedCompressedSource {
     /// [`open`](crate::open) turns into
     /// [`Recognized::Mismatch`](crate::Recognized::Mismatch) rather than a
     /// rebuild.
+    ///
+    /// It is built over an owner made for it alone.
     pub fn with_index(
         source: Arc<dyn ByteRangeSource>,
         stored_size: u64,
         index: CompressionIndex,
     ) -> Result<Self> {
-        Ok(Self::assembled(source, codec_over(index, stored_size)?))
+        Self::with_index_in(source, stored_size, index, &Holdings::new())
+    }
+
+    /// [`FetchedCompressedSource::with_index`], built over `holdings`: the
+    /// indexed source a fetched first pass hands over to, over the pass's
+    /// owner.
+    pub(crate) fn with_index_in(
+        source: Arc<dyn ByteRangeSource>,
+        stored_size: u64,
+        index: CompressionIndex,
+        holdings: &Holdings,
+    ) -> Result<Self> {
+        Ok(Self::assembled(source, codec_over(index, stored_size)?, holdings))
     }
 
     /// The one place a constructor's pieces are put together: the budget
     /// policy is built over the codec's largest parcel, the slot a reader
     /// decodes into, with this source's own decoder charge ([`DecodeBudget`]).
-    fn assembled(source: Arc<dyn ByteRangeSource>, codec: Arc<dyn Codec>) -> Self {
+    fn assembled(
+        source: Arc<dyn ByteRangeSource>,
+        codec: Arc<dyn Codec>,
+        holdings: &Holdings,
+    ) -> Self {
         // What one decode here retains besides the plaintext: the decoder over
         // a source that **lends** — a [`Window`] is read through `slice_at`,
         // so no compressed input chunk is built — plus the widest window a
@@ -126,10 +165,10 @@ impl FetchedCompressedSource {
         let parcels = codec.parcels();
         let decoder = codec.lending_footprint();
         let decode_bytes = decoder.saturating_add(parcels.widest_compressed());
-        let budget = DecodeBudget::over(parcels.largest(), decode_bytes, decoder);
+        let budget = DecodeBudget::over(parcels.largest(), decode_bytes, decoder, false, holdings);
         let (held, decodes, standing) =
-            (Mutex::new(None), DecodeCounter::default(), budget.standing());
-        Self { source, codec, held, decodes, budget, standing }
+            (Mutex::new(None), DecodeCounter::default(), Arc::clone(budget.standing()));
+        Self { source, codec, held, decodes, budget, standing, holdings: holdings.clone() }
     }
 
     /// The compressed bytes `extent`, fetched and wrapped in the window a
@@ -632,8 +671,14 @@ impl std::fmt::Debug for FetchedCompressedSource {
     }
 }
 
-/// Its pools are its own until they are an opened dump's owner's.
-impl crate::Ownerless for FetchedCompressedSource {}
+impl Sealed for FetchedCompressedSource {}
+
+/// Its budget is held by the owner it was built over.
+impl BuiltOver for FetchedCompressedSource {
+    fn owner(&self) -> &Holdings {
+        &self.holdings
+    }
+}
 
 impl ByteRangeSource for FetchedCompressedSource {
     fn read_range(
@@ -683,49 +728,6 @@ impl ByteRangeSource for FetchedCompressedSource {
     fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
         self.source.stored_size()
     }
-
-    fn hint_read_size(&self, len: usize) {
-        self.budget.hint_read_size(len);
-    }
-
-    /// A run ending drops the decoders standing over the readers of those
-    /// left, as the local source's does (`Standing::trim`).
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.budget.hint_run(run, reading);
-        if !reading {
-            self.standing.trim();
-        }
-    }
-
-    /// A reader parking drops the decoders standing over those still
-    /// reading, as the local source's does (`Standing::trim`).
-    fn hint_parked(&self, parked: bool) {
-        self.budget.hint_parked(parked);
-        if parked {
-            self.standing.trim();
-        }
-    }
-
-    /// **Ignored: this source never takes a wait**, and the reason is where its
-    /// chunk buffer is obtained rather than what the loop promises.
-    ///
-    /// A source with a synchronous read takes its buffer off the runtime's tasks — on a
-    /// reader's own thread, a kept thread or a blocking-pool thread — so a
-    /// `WaitPolicy::MayWait` holder blocks that thread while a sibling
-    /// releases. Here the fetch has to `await`, so the buffer is
-    /// obtained on the runtime's own task — and `BufferPool::obtain` waits on a
-    /// `Condvar`, which on a `current_thread` runtime — `pgdt parse`, `info`
-    /// and `query`'s own, the library imposing no flavour (`docs/design/decisions.md`, "D12") — would block the very thread the
-    /// releasing sibling needs. A wait that should not have been permitted is a
-    /// hang with nothing to measure ([`WaitPolicy::NeverWait`]), so it is
-    /// refused here rather than granted and hoped for.
-    ///
-    /// The cost is the direction that constant is already safe in: the pool
-    /// allocates past its budget rather than blocking, which is memory instead
-    /// of a deadlock. Making the wait available again means obtaining the
-    /// buffer inside the decode's closure, a rearrangement no reading has yet
-    /// asked for.
-    fn hint_wait_policy(&self, _policy: WaitPolicy) {}
 
     /// Announced to the transport rather than kept here: what a cancellation
     /// interrupts is the fetch, and a decode between two fetches is bounded by

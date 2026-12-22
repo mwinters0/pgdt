@@ -15,9 +15,10 @@ use pgdt_core::{Error, Result};
 
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
+use crate::source::holdings::{Holdings, Sealed};
 use crate::source::pool::BufferPool;
 use crate::source::{
-    BlockingRead, ByteRangeSource, Extent, ReadingRun, Recommendation, WaitPolicy, read_within,
+    BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation, read_within,
 };
 
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
@@ -73,8 +74,9 @@ pub struct CompressedFileSource {
     /// serve two readers — which is why that arm advises a single partition
     /// ([`partition_advice`](super::parcels::partition_advice)).
     live: Arc<Mutex<Option<LivePallet>>>,
-    /// What the caller announced and everything derived from it: the two
-    /// pools, which arm a read takes, and what a reader of this file costs.
+    /// What the runs reading announced to its owner and everything derived
+    /// from it: the two pools, which arm a read takes, and what a reader of
+    /// this file costs.
     /// [`FetchedCompressedSource`](crate::FetchedCompressedSource) holds the
     /// same value ([`DecodeBudget`]).
     pub(super) budget: Arc<DecodeBudget>,
@@ -82,6 +84,9 @@ pub struct CompressedFileSource {
     /// reader's hand, one a reader still reading at most
     /// ([`DecodeBudget::standing`]).
     pub(super) standing: Arc<Standing>,
+    /// The owner it is built over, which holds its budget
+    /// (`docs/design/decisions.md`, "D327").
+    holdings: Holdings,
 }
 
 impl CompressedFileSource {
@@ -214,11 +219,23 @@ impl CompressedFileSource {
     /// rejected index is the error [`open`](crate::open) turns into
     /// [`Recognized::Mismatch`](crate::Recognized::Mismatch) rather than a
     /// rebuild.
+    ///
+    /// It is built over an owner made for it alone.
     pub fn with_index(path: impl AsRef<Path>, index: CompressionIndex) -> Result<Self> {
-        let file = DumpFile::open(path.as_ref())?;
+        Self::with_index_in(path.as_ref(), index, &Holdings::new())
+    }
+
+    /// [`CompressedFileSource::with_index`], built over `holdings`: the
+    /// indexed source a first pass hands over to, over the pass's owner.
+    pub(crate) fn with_index_in(
+        path: &Path,
+        index: CompressionIndex,
+        holdings: &Holdings,
+    ) -> Result<Self> {
+        let file = DumpFile::open(path)?;
         let stored_size = file.metadata()?.len();
         let codec = codec_over(index, stored_size)?;
-        Ok(Self::over(Arc::new(file), codec))
+        Ok(Self::over_in(Arc::new(file), codec, holdings))
     }
 
     /// The one place the constructors agree: the budget policy is built over
@@ -248,10 +265,19 @@ impl CompressedFileSource {
     // buys accuracy and no protection, the build having already happened; a
     // first pass's grows while the run reads.
     fn over(file: Arc<DumpFile>, codec: Arc<dyn Codec>) -> Self {
+        Self::over_in(file, codec, &Holdings::new())
+    }
+
+    /// [`CompressedFileSource::over`], its budget held by `holdings`, the owner
+    /// it is built over (`docs/design/decisions.md`, "D327"): a local file's
+    /// reads take their buffers off the runtime's tasks, so a loop's wait
+    /// reaches its chunk pool.
+    fn over_in(file: Arc<DumpFile>, codec: Arc<dyn Codec>, holdings: &Holdings) -> Self {
         let (parcel, decoder) = (codec.parcels().largest(), codec.lending_footprint());
-        let budget = Arc::new(DecodeBudget::over(parcel, codec.pulling_footprint(), decoder));
-        let (live, standing) = (Arc::new(Mutex::new(None)), budget.standing());
-        Self { file, codec, live, budget, standing }
+        let pulling = codec.pulling_footprint();
+        let budget = DecodeBudget::over(parcel, pulling, decoder, true, holdings);
+        let (live, standing) = (Arc::new(Mutex::new(None)), Arc::clone(budget.standing()));
+        Self { file, codec, live, budget, standing, holdings: holdings.clone() }
     }
 
     pub fn path(&self) -> &Path {
@@ -456,8 +482,14 @@ impl BlockingRead for FileRead {
     }
 }
 
-/// Its pools are its own until they are an opened dump's owner's.
-impl crate::Ownerless for CompressedFileSource {}
+impl Sealed for CompressedFileSource {}
+
+/// Its budget is held by the owner it was built over.
+impl BuiltOver for CompressedFileSource {
+    fn owner(&self) -> &Holdings {
+        &self.holdings
+    }
+}
 
 impl ByteRangeSource for CompressedFileSource {
     fn read_range(
@@ -506,44 +538,6 @@ impl ByteRangeSource for CompressedFileSource {
                 .map_err(Error::join)??;
             Ok(len)
         })
-    }
-
-    fn hint_read_size(&self, len: usize) {
-        self.budget.hint_read_size(len);
-    }
-
-    /// A run ending drops the decoders standing over the readers of those
-    /// left, every one after the last (`Standing::trim`).
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.budget.hint_run(run, reading);
-        if !reading {
-            self.standing.trim();
-        }
-    }
-
-    /// A reader parking drops the decoders standing over those still
-    /// reading, as its share of the retained parcels goes (`Standing::trim`).
-    fn hint_parked(&self, parked: bool) {
-        self.budget.hint_parked(parked);
-        if parked {
-            self.standing.trim();
-        }
-    }
-
-    /// **The permission reaches the chunk pool only.** A chunk buffer is taken
-    /// by one `read_range` and returned when its bytes are dropped, so a loop
-    /// releasing each chunk before its next read holds one of them — which is
-    /// the discipline
-    /// `BufferPool::obtain` documents. The **parcel** pool's holder is
-    /// `ParcelCache`, which *retains*: it is the exempt class, exactly as the
-    /// replay loop is, so it is left at [`WaitPolicy::NeverWait`] whatever a
-    /// loop permits (`docs/design/decisions.md`, "D5").
-    ///
-    /// A read that needs both takes the **chunk** slot first and the parcel
-    /// slot inside it (`CompressedFileSource::read_by_parcels`), never the
-    /// other way round, so a waiting reader holds no parcel slot at all.
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.budget.pool.set_policy(policy);
     }
 
     fn compression_index(&self) -> Option<CompressionIndex> {

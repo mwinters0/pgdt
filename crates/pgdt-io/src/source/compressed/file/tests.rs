@@ -4,7 +4,9 @@ use std::sync::Arc;
 use crate::parallelism::worker_count;
 use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
-use crate::{BatchSpan, Extent, Parallelism, PartitionBoundaries, RetainedUnit};
+use crate::{
+    BatchSpan, Extent, Parallelism, PartitionBoundaries, ReadingRun, RetainedUnit, WaitPolicy,
+};
 
 use super::*;
 
@@ -277,9 +279,9 @@ async fn a_stated_budget_is_divided_between_the_two_pools() {
     let one = CompressedFileSource::open(compressed.path()).unwrap();
     let reading =
         crate::test_support::heard(ReadingRun::new(Parallelism::workers(8, 32 << 20)), &one);
-    one.hint_read_size(1 << 20);
+    one.owner().set_read_size(1 << 20);
     let two = CompressedFileSource::open(compressed.path()).unwrap();
-    two.hint_read_size(1 << 20);
+    two.owner().set_read_size(1 << 20);
     read_under(&two, Parallelism::workers(8, 32 << 20));
     assert_eq!(held(&one), held(&two));
 
@@ -310,9 +312,9 @@ fn a_permitted_wait_never_reaches_the_parcel_pool() {
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     // 12 KiB: four chunk slots of the announced 1 KiB, and the 8 KiB left
     // over is two 4 KiB parcel slots.
-    source.hint_read_size(1 << 10);
+    source.owner().set_read_size(1 << 10);
     read_under(&source, Parallelism::workers(2, 12 << 10));
-    source.hint_wait_policy(WaitPolicy::MayWait);
+    source.owner().set_policy(WaitPolicy::MayWait);
     let cache = Arc::clone(source.budget.parcels.as_ref().expect("4 KiB blocks are decoded whole"));
     assert_eq!(cache.pool.slots(), 2, "two parcel slots inside the stated budget");
 
@@ -348,14 +350,14 @@ async fn a_compressed_source_states_the_policy_to_its_chunk_pool_only() {
         (source.budget.pool.policy(), source.budget.parcels.as_ref().unwrap().pool.policy())
     };
     assert_eq!(policies(&source), (WaitPolicy::NeverWait, WaitPolicy::NeverWait));
-    source.hint_wait_policy(WaitPolicy::MayWait);
+    source.owner().set_policy(WaitPolicy::MayWait);
     assert_eq!(policies(&source), (WaitPolicy::MayWait, WaitPolicy::NeverWait));
-    source.hint_wait_policy(WaitPolicy::NeverWait);
+    source.owner().set_policy(WaitPolicy::NeverWait);
     assert_eq!(policies(&source), (WaitPolicy::NeverWait, WaitPolicy::NeverWait));
 
     // And the parcel path still reads correctly while a wait is permitted.
-    source.hint_wait_policy(WaitPolicy::MayWait);
-    source.hint_read_size(1024);
+    source.owner().set_policy(WaitPolicy::MayWait);
+    source.owner().set_read_size(1024);
     let got = source.read_range(0, 4096).await.unwrap();
     assert_eq!(&got[..], &payload[..4096]);
 }
@@ -373,7 +375,7 @@ async fn a_budget_below_the_parcel_slot_reads_in_pieces_and_still_reads_the_same
     // Under a budget of one chunk buffer there is nothing left for a
     // block, so the source falls back — and says so through its own
     // partitioning advice as well.
-    source.hint_read_size(1 << 20);
+    source.owner().set_read_size(1 << 20);
     let reading =
         crate::test_support::heard(ReadingRun::new(Parallelism::workers(4, 1 << 20)), &source);
     assert!(source.budget.parcel_path().is_none());
@@ -409,7 +411,7 @@ fn a_plans_question_is_answered_under_its_own_terms_and_moves_no_pool() {
     };
     let whole = || 0..payload.len() as u64;
     for (budget, by_parcel) in [(32 << 20, true), (1, false)] {
-        source.hint_read_size(1 << 20);
+        source.owner().set_read_size(1 << 20);
         let _run =
             crate::test_support::heard(ReadingRun::new(Parallelism::workers(8, budget)), &source);
         let announced = state();
@@ -658,3 +660,37 @@ async fn a_blocking_read_answers_what_the_async_read_answers_on_either_arm() {
 }
 
 pub(in crate::source::compressed) mod parcels;
+
+/// **A compressed source built over an owner while a run reads is sized for
+/// it**, the readers parked, the read size and the wait announced before it
+/// included, as the indexed source a first pass hands over to is: its budget
+/// held by the owner, which a run ending or a reader parking then gives back
+/// through, the source hearing none of it (`docs/design/decisions.md`,
+/// "D322", "D327").
+#[test]
+fn a_compressed_source_built_while_a_run_reads_is_sized_for_it() {
+    let compressed = xz_compress(&xz_test_payload(), &["--block-size=4096"]);
+    let index = CompressedFileSource::open(compressed.path()).unwrap().compression_index();
+    let holdings = crate::Holdings::new();
+    let run = ReadingRun::new(Parallelism::workers(8, 1 << 30));
+    holdings.hear(run, true);
+    holdings.park(true);
+    holdings.set_read_size(1 << 10);
+    holdings.set_policy(WaitPolicy::MayWait);
+
+    let source =
+        CompressedFileSource::with_index_in(compressed.path(), index.unwrap(), &holdings).unwrap();
+    let parcels = Arc::clone(&source.budget.parcels.as_ref().expect("4 KiB blocks").pool);
+    let chunks = Arc::clone(&source.budget.pool);
+    assert_eq!(parcels.slots(), 7, "a slot a reader still reading");
+    assert_eq!((chunks.slot_bytes(), chunks.policy()), (1 << 10, WaitPolicy::MayWait));
+    assert_eq!(parcels.policy(), WaitPolicy::NeverWait, "the retention list never waits");
+
+    source.hint_run(ReadingRun::new(Parallelism::workers(2, 1 << 30)), true);
+    source.hint_parked(false);
+    assert_eq!(parcels.slots(), 7, "told to the source, nothing moves");
+    holdings.park(false);
+    assert_eq!(parcels.slots(), 8, "told to the owner, resumed");
+    holdings.hear(run, false);
+    assert_eq!(parcels.slots(), POOL_DEPTH, "the pool's own depth once no run reads");
+}

@@ -6,7 +6,7 @@
 //! **The shell is codec-neutral; the decodes are the codec's**
 //! ([`CodecPass`]). What every codec's pass shares is here: the read handed
 //! to the indexed source once there is one and to the pass until then, the
-//! hints replayed on the indexed source at the hand-over, the one download a
+//! owner both are built over, the one download a
 //! fetched file's frontier and tasks read (`download.rs`), the provider
 //! reading the windows it stored (`window/store.rs`) beside a resumed index's
 //! (`windows.rs`), and the kept thread a local file's async
@@ -53,10 +53,11 @@ use crate::kept::Kept;
 use crate::ledger::RunFloor;
 use crate::parallelism::{WorkerMemory, worker_count};
 use crate::partition::Partitioning;
+use crate::source::holdings::{Held, Holdings, Sealed};
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
-use crate::source::runs::Runs;
+use crate::source::runs::Seats;
 use crate::source::{
-    BlockingRead, ByteRangeSource, Extent, ReadingRun, Recommendation, RemoteIdentity, WaitPolicy,
+    BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy,
 };
 
 #[cfg(any(feature = "http", test))]
@@ -88,6 +89,11 @@ pub(crate) use self::windows::PassWindows;
 /// synchronous read it hands a reader with a thread of its own, and on the
 /// pass's kept thread by its async read ([`Shared::read_pulled`];
 /// `docs/design/decisions.md`, "D126", "D280").
+///
+/// **Built over an owner of its own**, which holds its chunk pool and, from
+/// the hand-over, the indexed source's budget: a run registers with it once,
+/// and the indexed source is sized for the runs reading as it is built,
+/// nothing replayed on it (`docs/design/decisions.md`, "D327").
 pub(crate) struct FirstPass<P: CodecPass> {
     shared: Arc<Shared<P>>,
 }
@@ -110,13 +116,13 @@ pub(crate) struct Shared<P: CodecPass> {
     /// the feed releases `inner` while it waits for bytes.
     #[cfg(any(feature = "http", test))]
     turn: tokio::sync::Mutex<()>,
-    /// The plaintext buffers a read is answered in.
+    /// The plaintext buffers a read is answered in, sized by the runs its
+    /// owner seats ([`Held`]).
     pool: Arc<BufferPool>,
+    /// The owner it is built over, which the indexed source is built over too.
+    holdings: Holdings,
     /// The indexed source, once the pass has reached the end.
     done: OnceLock<Arc<dyn ByteRangeSource>>,
-    /// What callers announced, replayed on the indexed source when it is
-    /// built.
-    hints: Mutex<Hints>,
     /// What the pass holds and how far it runs ahead.
     sizing: Sizing,
     /// The started line, said by the first read, once the run making it is
@@ -194,8 +200,8 @@ impl<P: CodecPass> FirstPass<P> {
             #[cfg(any(feature = "http", test))]
             turn: tokio::sync::Mutex::new(()),
             pool: BufferPool::chunks(),
+            holdings: Holdings::new(),
             done: OnceLock::new(),
-            hints: Mutex::new(Hints::default()),
             sizing,
             started: Mutex::new(Some(started)),
             #[cfg(any(feature = "http", test))]
@@ -205,7 +211,9 @@ impl<P: CodecPass> FirstPass<P> {
             #[cfg(test)]
             served_on: Mutex::default(),
         };
-        FirstPass { shared: Arc::new(shared) }
+        let shared = Arc::new(shared);
+        shared.holdings.hold(&shared);
+        FirstPass { shared }
     }
 
     /// Up to `len` bytes at `offset`, short only at the file's end: a local
@@ -357,11 +365,11 @@ impl<P: CodecPass> Shared<P> {
     }
 
     /// How many tasks may run ahead of the frontier: every worker the runs
-    /// reading together afford at a task's charge but the one the frontier
-    /// is, none where none is registered, and no more than there are chunks
-    /// past the first.
+    /// registered with its owner afford together at a task's charge but the
+    /// one the frontier is, none where none is registered, and no more than
+    /// there are chunks past the first.
     pub(crate) fn ahead_tasks(&self) -> usize {
-        let together = self.hints.lock().unwrap_or_else(|e| e.into_inner()).runs.together();
+        let together = self.holdings.together();
         let task = WorkerMemory::per_worker(self.charges().1);
         let ahead = self.sizing.chunks - 1;
         let afforded = worker_count(together, task).saturating_sub(1);
@@ -541,8 +549,12 @@ impl<P: CodecPass> Shared<P> {
     /// The pass has reached the end, `pass` holding its complete index: the
     /// indexed source over it, its windows still read out of the pass's store,
     /// which every read, partitioning and index answer is from now on — the
-    /// identity answers staying the feed's — with what callers announced
-    /// replayed on it, saying what the index holds.
+    /// identity answers staying the feed's — saying what the index holds.
+    ///
+    /// **Built over the pass's owner**, which holds its budget sized for the
+    /// runs registered, their parks, the read size and the wait as they stand,
+    /// so nothing is replayed on it; a cancellation and the in-flight
+    /// identity are the transport's, which the pass told already.
     ///
     /// Deficiency register: `deficiency: KD250` — a local file is opened again
     /// here by its path, where the watch goes on asking the pass's descriptor
@@ -560,19 +572,18 @@ impl<P: CodecPass> Shared<P> {
         }
         let index = pass.complete().expect("the frontier reached the end");
         let done: Arc<dyn ByteRangeSource> = match &self.feed {
-            Feed::File(file) => Arc::new(CompressedFileSource::with_index(file.path(), index)?),
+            Feed::File(file) => {
+                Arc::new(CompressedFileSource::with_index_in(file.path(), index, &self.holdings)?)
+            }
             #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => Arc::new(FetchedCompressedSource::with_index(
+            Feed::Fetched(raw) => Arc::new(FetchedCompressedSource::with_index_in(
                 Arc::clone(raw),
                 self.stored_size,
                 index,
+                &self.holdings,
             )?),
         };
         pass.say_complete(&self.named);
-        let hints = self.hints.lock().unwrap_or_else(|e| e.into_inner());
-        hints.replay(&*done);
-        // Set under the hints' lock, so a hint arriving now is replayed or
-        // forwarded, never neither.
         let _ = self.done.set(done);
         Ok(())
     }
@@ -583,16 +594,6 @@ impl<P: CodecPass> Shared<P> {
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(raw) => Some(raw),
             Feed::File(_) => None,
-        }
-    }
-
-    /// Record a hint and forward it where it goes now: to the indexed source
-    /// once there is one.
-    fn hint(&self, record: impl FnOnce(&mut Hints), forward: impl FnOnce(&dyn ByteRangeSource)) {
-        let mut hints = self.hints.lock().unwrap_or_else(|e| e.into_inner());
-        record(&mut hints);
-        if let Some(done) = self.done.get() {
-            forward(&**done);
         }
     }
 
@@ -758,43 +759,33 @@ impl<P: CodecPass> BlockingRead for PassRead<P> {
     }
 }
 
-/// What callers have announced, replayed on the indexed source when the pass
-/// hands over to it.
-#[derive(Default)]
-struct Hints {
-    read_size: Option<usize>,
-    /// The runs reading now, each registered with the indexed source as many
-    /// times as here.
-    runs: Runs,
-    wait: Option<WaitPolicy>,
-    cancel: Option<CancellationToken>,
-    in_flight: Option<bool>,
-    /// The readers parked now, each announced to the indexed source as one
-    /// park.
-    parked: usize,
-}
+/// **What the owner tells the pass**: its chunk pool keeps the replay path's
+/// depth, which no reader count sizes, under the bytes the runs reading may
+/// hold together; the indexed source's budget, once there is one, is held
+/// beside it.
+impl<P: CodecPass> Held for Shared<P> {
+    fn settle(&self, seats: &Seats, _give_back: bool) {
+        self.pool.set_limits(seats.bytes(), POOL_DEPTH);
+    }
 
-impl Hints {
-    fn replay(&self, done: &dyn ByteRangeSource) {
-        if let Some(len) = self.read_size {
-            done.hint_read_size(len);
-        }
-        self.runs.replay(done);
-        if let Some(policy) = self.wait {
-            done.hint_wait_policy(policy);
-        }
-        if let Some(cancel) = &self.cancel {
-            done.hint_cancellation(cancel.clone());
-        }
-        if let Some(binds) = self.in_flight {
-            done.hint_in_flight_identity(binds);
-        }
-        (0..self.parked).for_each(|_| done.hint_parked(true));
+    fn read_size(&self, len: usize, _seats: &Seats) {
+        self.pool.hint(len);
+    }
+
+    fn policy(&self, policy: WaitPolicy) {
+        self.pool.set_policy(policy);
     }
 }
 
-/// Its pools are its own until they are an opened dump's owner's.
-impl<P: CodecPass + 'static> crate::Ownerless for FirstPass<P> {}
+impl<P: CodecPass> Sealed for FirstPass<P> {}
+
+/// Its pool, and the indexed source's from the hand-over, are held by the
+/// owner it was built over.
+impl<P: CodecPass + 'static> BuiltOver for FirstPass<P> {
+    fn owner(&self) -> &Holdings {
+        &self.holdings
+    }
+}
 
 impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     fn read_range(
@@ -889,66 +880,29 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
         })
     }
 
-    fn hint_read_size(&self, len: usize) {
-        self.pool.hint(len);
-        self.hint(|hints| hints.read_size = Some(len), |done| done.hint_read_size(len));
-    }
-
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.hint(
-            |hints| {
-                if hints.runs.hear(run, reading) {
-                    self.pool.set_limits(hints.runs.bytes(), POOL_DEPTH);
-                }
-            },
-            |done| done.hint_run(run, reading),
-        );
-    }
-
     /// **The codec's pass hears it, and the indexed source never does**: once
     /// the pass has ended, every decode is charged its widest at open.
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.lock().bound(floor);
     }
 
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.pool.set_policy(policy);
-        self.hint(|hints| hints.wait = Some(policy), |done| done.hint_wait_policy(policy));
-    }
-
-    /// **The pass's own pool keeps its depth**, which no reader count sizes;
-    /// the count is kept for the indexed source, whose parcel pool's depth
-    /// follows it.
-    fn hint_parked(&self, parked: bool) {
-        self.hint(
-            |hints| match parked {
-                true => hints.parked += 1,
-                false => hints.parked = hints.parked.saturating_sub(1),
-            },
-            |done| done.hint_parked(parked),
-        );
-    }
-
+    /// The transport's, which the indexed source reads through too: a local
+    /// file's pass and its indexed source keep none.
     fn hint_cancellation(&self, cancel: CancellationToken) {
         if let Some(raw) = self.fetched() {
-            raw.hint_cancellation(cancel.clone());
+            raw.hint_cancellation(cancel);
         }
-        let forwarded = cancel.clone();
-        self.hint(|hints| hints.cancel = Some(cancel), |done| done.hint_cancellation(forwarded));
     }
 
     fn remote_identity(&self) -> Option<RemoteIdentity> {
         self.fetched().and_then(|raw| raw.remote_identity())
     }
 
+    /// The transport's, as a cancellation is.
     fn hint_in_flight_identity(&self, binds: bool) {
         if let Some(raw) = self.fetched() {
             raw.hint_in_flight_identity(binds);
         }
-        self.hint(
-            |hints| hints.in_flight = Some(binds),
-            |done| done.hint_in_flight_identity(binds),
-        );
     }
 
     fn in_flight_unchecked(&self) -> Option<String> {

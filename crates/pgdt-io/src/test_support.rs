@@ -110,24 +110,51 @@ impl ByteRangeSource for ParkCounting {
     }
 }
 
+/// **What a test registers a run with**: a source and the owner it was built
+/// over, which the guard registering a reader tells both of
+/// ([`ReadingRun::register`]).
+pub(crate) trait Registers {
+    /// The owner, and the source.
+    fn registers(&self) -> (&crate::Holdings, &dyn ByteRangeSource);
+}
+
+impl<S: crate::BuiltOver> Registers for S {
+    fn registers(&self) -> (&crate::Holdings, &dyn ByteRangeSource) {
+        (self.owner(), self)
+    }
+}
+
+impl Registers for crate::OwnedSource {
+    fn registers(&self) -> (&crate::Holdings, &dyn ByteRangeSource) {
+        (self.holdings(), &**self)
+    }
+}
+
 /// `source` read by a run of `parallelism` for the rest of its life: what a
-/// test reading it outside any run's read loop reads it under.
-pub(crate) fn read_under(source: &dyn ByteRangeSource, parallelism: Parallelism) {
-    source.hint_run(ReadingRun::new(parallelism), true);
+/// test reading it outside any run's read loop reads it under, told its owner
+/// and it as the guard tells them.
+pub(crate) fn read_under(source: &impl Registers, parallelism: Parallelism) {
+    let run = ReadingRun::new(parallelism);
+    let (holdings, source) = source.registers();
+    holdings.hear(run, true);
+    source.hint_run(run, true);
 }
 
 /// **`source` read by one reader of `run` until what this answers is
-/// dropped**, told it as the guard registering a run tells a source
-/// ([`ReadingRun::register`]): a compressed source's own pools, which no
-/// owner holds yet, hearing a run a test states.
-pub(crate) fn heard(run: ReadingRun, source: &dyn ByteRangeSource) -> Heard<'_> {
+/// dropped**, told its owner and it as the guard registering a run tells them
+/// ([`ReadingRun::register`]), for a test holding the source rather than the
+/// pair.
+pub(crate) fn heard(run: ReadingRun, source: &impl Registers) -> Heard<'_> {
+    let (holdings, source) = source.registers();
+    holdings.hear(run, true);
     source.hint_run(run, true);
-    Heard { source, run }
+    Heard { holdings, source, run }
 }
 
-/// A run [`heard`] by a source, until this is dropped.
+/// A run [`heard`] by a source and its owner, until this is dropped.
 #[must_use = "a run is heard only while this lives"]
 pub(crate) struct Heard<'a> {
+    holdings: &'a crate::Holdings,
     source: &'a dyn ByteRangeSource,
     run: ReadingRun,
 }
@@ -135,6 +162,7 @@ pub(crate) struct Heard<'a> {
 impl Drop for Heard<'_> {
     fn drop(&mut self) {
         self.source.hint_run(self.run, false);
+        self.holdings.hear(self.run, false);
     }
 }
 

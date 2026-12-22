@@ -1,6 +1,7 @@
-//! The runs registered with one source, and what its pools, its decoders and
-//! the arm its reads take are sized by: every reader of every run reading it,
-//! less those parked (`docs/design/decisions.md`, "D324").
+//! The runs registered with one owner, or with an archive's compressed entry,
+//! and what its pools, its decoders and the arm its reads take are sized by:
+//! every reader of every run reading it, less those parked
+//! (`docs/design/decisions.md`, "D324").
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,10 +9,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::memory::DEFAULT_MEMORY_BUDGET;
 use crate::parallelism::Parallelism;
 
+use super::ReadingRun;
 use super::pool::POOL_DEPTH;
-use super::{ByteRangeSource, ReadingRun};
 
-/// **The runs registered with one source now**, each once, with how many of
+/// **The runs registered with one owner, or one entry, now**, each once, with how many of
 /// its readers hold it registered.
 #[derive(Debug, Default)]
 pub(super) struct Runs(Vec<(ReadingRun, usize)>);
@@ -58,17 +59,10 @@ impl Runs {
 
     /// The runs reading as one, their readers inside their bytes, or the
     /// serial path stating nothing where none is.
-    pub(super) fn together(&self) -> Parallelism {
+    fn together(&self) -> Parallelism {
         match self.0.is_empty() {
             true => Parallelism::default(),
             false => Parallelism::workers(self.readers(), self.bytes() as u64),
-        }
-    }
-
-    /// Register with `source` what is registered here, as many times.
-    pub(super) fn replay(&self, source: &dyn ByteRangeSource) {
-        for &(run, registered) in &self.0 {
-            (0..registered).for_each(|_| source.hint_run(run, true));
         }
     }
 
@@ -88,7 +82,7 @@ fn budget_bytes(parallelism: Parallelism) -> usize {
         .unwrap_or(DEFAULT_MEMORY_BUDGET as usize)
 }
 
-/// **The readers an owner or a source seats**: those of every run registered
+/// **The readers an owner or an entry seats**: those of every run registered
 /// with it ([`ReadingRun::register`]), less those parked now
 /// ([`ParkedReader`](super::ParkedReader)), and the bytes those runs may hold.
 ///
@@ -179,6 +173,12 @@ impl Seats {
         self.bytes.store(heard.runs.bytes(), Ordering::Relaxed);
         self.largest.store(heard.runs.largest(), Ordering::Relaxed);
         settle();
+    }
+
+    /// The runs reading as one, their readers inside their bytes, or the
+    /// serial path stating nothing where none is.
+    pub(super) fn together(&self) -> Parallelism {
+        self.heard.lock().unwrap_or_else(|e| e.into_inner()).runs.together()
     }
 
     /// How many are parked now.

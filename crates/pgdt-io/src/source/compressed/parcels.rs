@@ -14,9 +14,10 @@ use pgdt_core::Result;
 
 use crate::parallelism::WorkerMemory;
 use crate::partition::{PartitionRead, Partitioning, RetainedUnit};
+use crate::source::holdings::{Held, Holdings};
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
 use crate::source::runs::Seats;
-use crate::source::{ReadingRun, SCAN_CHUNK_DEFAULT_SIZE_BYTES};
+use crate::source::{SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy};
 
 use super::{Codec, piece_of, short_read};
 
@@ -405,7 +406,7 @@ impl ParcelCache {
     /// guarantee**: a retained parcel is normally also the parcel some reader is
     /// holding a view into, so the drain may free no slot at all. That is why
     /// the parcel pool is never granted a wait
-    /// (`CompressedFileSource::hint_wait_policy`, and `docs/design/decisions.md`, "D5").
+    /// (`DecodeBudget`'s `Held::policy`, and `docs/design/decisions.md`, "D5").
     /// A parcel evicted while a [`Bytes`](bytes::Bytes) still views it stays alive until that
     /// view drops.
     ///
@@ -443,17 +444,22 @@ impl ParcelCache {
 }
 
 /// **The budget policy both compressed arms hold**: the runs reading the
-/// source, the two pools their bytes are divided between, and the answers
-/// derived from them — which arm a read takes ([`DecodeBudget::parcel_path`]), what a reader
-/// of this file costs ([`DecodeBudget::parcel_worker_memory`]), and how a range may
-/// be cut ([`DecodeBudget::partitions`]).
+/// source, the two pools their bytes are divided between, its standing
+/// decoders, and the answers derived from them — which arm a read takes
+/// ([`DecodeBudget::parcel_path`]), what a reader of this file costs
+/// ([`DecodeBudget::parcel_worker_memory`]), and how a range may be cut
+/// ([`DecodeBudget::partitions`]).
+///
+/// **Held by the owner its source is built over** ([`Holdings::hold`]), which
+/// sizes it as runs register and end, readers park and resume, and a loop
+/// states its read size and its wait: its source hears none of it
+/// (`docs/design/decisions.md`, "D327").
 ///
 /// **One value both sources hold, never a branch on the provider.** Nothing
 /// this policy *answers* differs by transport, which reaches it as the
-/// `decode_bytes` its constructor is handed and as the chunk pool's wait
-/// policy, which each source announces for itself; two copies of one charge
-/// policy stay right exactly until one of them is edited
-/// (`docs/design/decisions.md`, "D15").
+/// `decode_bytes` its constructor is handed and as whether a loop's wait
+/// reaches its chunk pool; two copies of one charge policy stay right exactly
+/// until one of them is edited (`docs/design/decisions.md`, "D15").
 pub(crate) struct DecodeBudget {
     /// The chunk pool: what a read spanning more than one parcel is assembled
     /// into, and what a piecewise read fills.
@@ -478,16 +484,26 @@ pub(crate) struct DecodeBudget {
     /// codec's [`lending_footprint`](super::Codec::lending_footprint), which no
     /// floor shrinks (`docs/design/decisions.md`, "D288").
     decoder_bytes: u64,
-    /// The runs reading this source and the readers of theirs still reading
-    /// ([`DecodeBudget::hint_run`], [`DecodeBudget::hint_parked`]): what they
-    /// may hold together, in bytes, is what **both** pools share, and the
-    /// largest of them decides the arm a read takes. The **parcel** pool's
-    /// depth is the readers still reading past [`POOL_DEPTH`], one retained
-    /// parcel per concurrent reader. The chunk pool's is not: a chunk buffer
-    /// here is taken by one read and returned when its bytes are dropped, and
-    /// keeps the replay path's depth. The readers still reading are also how
-    /// many decoders the parcel path may hold ([`DecodeBudget::standing`]).
+    /// The runs reading the dump, and the readers of theirs still reading,
+    /// as its owner seats them: what they may hold together, in bytes, is
+    /// what **both** pools share, and the largest of them decides the arm a
+    /// read takes. The **parcel** pool's depth is the readers still reading
+    /// past [`POOL_DEPTH`], one retained parcel per concurrent reader. The
+    /// chunk pool's is not: a chunk buffer here is taken by one read and
+    /// returned when its bytes are dropped, and keeps the replay path's depth.
+    /// The readers still reading are also how many decoders the parcel path
+    /// may hold ([`DecodeBudget::standing`]).
     seats: Arc<Seats>,
+    /// The parcel path's decoders, standing between a pallet's parcels or in
+    /// a reader's hand, one a reader still reading at most.
+    standing: Arc<Standing>,
+    /// **Whether a loop's permission to wait reaches the chunk pool**: a local
+    /// file's, whose reads take their buffers off the runtime's tasks; never
+    /// a fetched one's, which takes its buffer on them
+    /// ([`FetchedCompressedSource`](crate::FetchedCompressedSource)). The
+    /// parcel pool's holder retains, so it never waits whatever a loop
+    /// permits (`docs/design/decisions.md`, "D5").
+    waits: bool,
 }
 
 impl DecodeBudget {
@@ -496,19 +512,29 @@ impl DecodeBudget {
     /// `decoder_bytes` of them one decode's alone.
     ///
     /// The parcel slot is sized from that or refused
-    /// ([`ParcelCache::for_parcel`]), and the budget is divided before this
-    /// returns: a source is readable before any run registers with it, so the
-    /// two pools are split at construction rather than at the first hint.
-    pub(super) fn over(slot: u64, decode_bytes: u64, decoder_bytes: u64) -> Self {
-        let seats = Arc::<Seats>::default();
-        let budget = Self {
+    /// ([`ParcelCache::for_parcel`]), and the budget is held by `holdings`,
+    /// the owner its source is built over, and divided before this returns:
+    /// a source is readable before any run registers with its owner, and one
+    /// built while a run reads is sized for it ([`Holdings::hold`]). `waits`
+    /// says whether a loop's permission to wait reaches the chunk pool.
+    pub(super) fn over(
+        slot: u64,
+        decode_bytes: u64,
+        decoder_bytes: u64,
+        waits: bool,
+        holdings: &Holdings,
+    ) -> Arc<Self> {
+        let seats = holdings.seats();
+        let budget = Arc::new(Self {
             pool: BufferPool::chunks(),
             parcels: ParcelCache::for_parcel(slot, Arc::clone(&seats)).map(Arc::new),
             decode_bytes,
             decoder_bytes,
+            standing: Arc::new(Standing::over(Arc::clone(&seats))),
             seats,
-        };
-        budget.apportion();
+            waits,
+        });
+        holdings.hold(&budget);
         budget
     }
 
@@ -524,13 +550,12 @@ impl DecodeBudget {
     ///
     /// Recomputed whole as a run registers or ends and as a chunk is
     /// announced, under the seats' lock ([`Seats::hear`]), rather than
-    /// composed incrementally, so [`DecodeBudget::hint_read_size`] and
-    /// [`DecodeBudget::hint_run`] may arrive in either order and a source that
-    /// is never told either still holds a coherent split.
+    /// composed incrementally, so a read size and a run may arrive in either
+    /// order and a source whose owner is never told either still holds a
+    /// coherent split ([`Held`]).
     ///
     /// **The parcel pool's depth counts the readers still reading**: a parked
-    /// one's share of the retention list is no longer kept for it
-    /// ([`DecodeBudget::hint_parked`]).
+    /// one's share of the retention list is no longer kept for it.
     fn apportion(&self) {
         let budget = self.seats.bytes();
         self.pool.set_limits(budget, POOL_DEPTH);
@@ -566,7 +591,7 @@ impl DecodeBudget {
 
     /// The chunk the arm a read takes is decided at
     /// ([`DecodeBudget::parcel_path`]): the length a read loop announced
-    /// ([`ByteRangeSource::hint_read_size`](crate::ByteRangeSource::hint_read_size)), or
+    /// ([`Holdings::set_read_size`]), or
     /// [`crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES`] where none has yet. What a
     /// plan prices it at is the chunk its question states
     /// (`docs/design/decisions.md`, "D7").
@@ -668,59 +693,6 @@ impl DecodeBudget {
         )
     }
 
-    /// The chunk size is announced to the chunk pool, and the split between
-    /// the two pools is re-derived: the chunk pool's share is its own ceiling,
-    /// which this number is what sizes ([`DecodeBudget::apportion`]).
-    pub(super) fn hint_read_size(&self, len: usize) {
-        self.pool.hint(len);
-        self.seats.settle(|| self.apportion());
-    }
-
-    /// **What the runs reading may hold, divided between two pools**, as one
-    /// registers or ends ([`ByteRangeSource::hint_run`](crate::ByteRangeSource::hint_run)).
-    /// The chunk pool takes its own ceiling and the parcel pool takes the
-    /// rest, so the bytes a run states bound the source rather than each of
-    /// its pools; the runs' readers less those parked are the parcel pool's
-    /// depth past [`POOL_DEPTH`], one retained parcel per concurrent reader. A
-    /// run ending drops the retained parcels over what those left keep at once
-    /// ([`ParcelCache::give_back`]).
-    ///
-    /// A budget too small for a whole parcel sends a run reading alone through
-    /// the piecewise arm ([`ParcelCache::affordable`]) — the budget is
-    /// honoured rather than exceeded by a slot the pool floors at one.
-    pub(super) fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.seats.hear(run, reading, || {
-            self.apportion();
-            if !reading {
-                self.give_back();
-            }
-        });
-    }
-
-    /// **A reader parks, or a parked one resumes**
-    /// ([`ByteRangeSource::hint_parked`](crate::ByteRangeSource::hint_parked)).
-    /// Parking takes it off the readers the parcel pool's depth counts, which
-    /// moves that depth only above [`POOL_DEPTH`], and drops the
-    /// least-recently-used retained parcels over what the readers still
-    /// reading keep ([`ParcelCache::give_back`]), as its source drops the
-    /// decoders standing past them ([`Standing::trim`]); resuming puts the
-    /// depth back, and the list regrows as decodes land.
-    ///
-    /// **Only the pools move**: the runs' budgets are untouched, so which arm
-    /// a read takes ([`DecodeBudget::parcel_path`]) and how a range is cut are
-    /// what they were, a parked reader resuming into the arrangement it was
-    /// carved in (`docs/design/decisions.md`, "D162"). The chunk pool keeps
-    /// its depth, which no reader count sizes; a parked reader's chunk is the
-    /// read it dropped.
-    pub(super) fn hint_parked(&self, parked: bool) {
-        self.seats.park(parked, || {
-            self.apportion();
-            if parked {
-                self.give_back();
-            }
-        });
-    }
-
     /// Drop the retained parcels over what the readers still reading keep.
     fn give_back(&self) {
         if let Some(parcels) = &self.parcels {
@@ -728,12 +700,72 @@ impl DecodeBudget {
         }
     }
 
-    /// The decoders of the source this budget is of, none yet: one a reader
-    /// still reading at most — those of every run registered less those
-    /// parked — each a reader's decode its charge already holds
+    /// The decoders of the source this budget is of: one a reader still
+    /// reading at most — those of every run registered with its owner less
+    /// those parked — each a reader's decode its charge already holds
     /// ([`Standing`]).
-    pub(super) fn standing(&self) -> Arc<Standing> {
-        Arc::new(Standing::over(Arc::clone(&self.seats)))
+    pub(super) fn standing(&self) -> &Arc<Standing> {
+        &self.standing
+    }
+}
+
+/// **What the owner tells a decode budget**, under the lock its readers
+/// change under.
+impl Held for DecodeBudget {
+    /// **What the runs reading may hold, divided between two pools**, as one
+    /// registers or ends and a reader parks or resumes. The chunk pool takes
+    /// its own ceiling and the parcel pool takes the rest, so the bytes a run
+    /// states bound the source rather than each of its pools; the runs'
+    /// readers less those parked are the parcel pool's depth past
+    /// [`POOL_DEPTH`], one retained parcel per concurrent reader. A run ending
+    /// or a reader parking drops at once the least-recently-used retained
+    /// parcels over what the readers still reading keep
+    /// ([`ParcelCache::give_back`]) and the decoders standing past them
+    /// ([`Standing::trim`]); a reader resuming puts the depth back, and the
+    /// list regrows as decodes land.
+    ///
+    /// A budget too small for a whole parcel sends a run reading alone through
+    /// the piecewise arm ([`ParcelCache::affordable`]) — the budget is
+    /// honoured rather than exceeded by a slot the pool floors at one.
+    ///
+    /// **A park moves only the pools**: the runs' budgets are untouched, so
+    /// which arm a read takes ([`DecodeBudget::parcel_path`]) and how a range
+    /// is cut are what they were, a parked reader resuming into the
+    /// arrangement it was carved in (`docs/design/decisions.md`, "D162"). The
+    /// chunk pool keeps its depth, which no reader count sizes; a parked
+    /// reader's chunk is the read it dropped.
+    fn settle(&self, _seats: &Seats, give_back: bool) {
+        self.apportion();
+        if give_back {
+            self.give_back();
+            self.standing.trim();
+        }
+    }
+
+    /// The chunk size is announced to the chunk pool, and the split between
+    /// the two pools is re-derived: the chunk pool's share is its own ceiling,
+    /// which this number is what sizes ([`DecodeBudget::apportion`]).
+    fn read_size(&self, len: usize, _seats: &Seats) {
+        self.pool.hint(len);
+        self.apportion();
+    }
+
+    /// **The permission reaches the chunk pool only, and only where its
+    /// source takes its buffers off the runtime's tasks.** A chunk buffer is taken by one
+    /// read and returned when its bytes are dropped, so a loop releasing each
+    /// chunk before its next read holds one of them — the discipline
+    /// `BufferPool::obtain` documents. The **parcel** pool's holder is
+    /// `ParcelCache`, which *retains*: it is the exempt class, exactly as the
+    /// replay loop is, so it is left at [`WaitPolicy::NeverWait`] whatever a
+    /// loop permits (`docs/design/decisions.md`, "D5").
+    ///
+    /// A read that needs both takes the **chunk** slot first and the parcel
+    /// slot inside it (`CompressedFileSource::read_by_parcels`), never the
+    /// other way round, so a waiting reader holds no parcel slot at all.
+    fn policy(&self, policy: WaitPolicy) {
+        if self.waits {
+            self.pool.set_policy(policy);
+        }
     }
 }
 

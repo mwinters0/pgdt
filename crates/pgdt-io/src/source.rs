@@ -189,9 +189,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// **Advisory, and it defaults to doing nothing.** One-off-ness is a
     /// property of the *caller* and nothing in a `read_range` call carries it,
     /// so a source that recycles buffers cannot otherwise tell a repeating
-    /// chunk read from `map::attach_text`'s one coalesced span read. A plain
-    /// or archive source's pools are its owner's, which the loop states it to
-    /// ([`Holdings::set_read_size`]); a compressed source hears it here.
+    /// chunk read from `map::attach_text`'s one coalesced span read. Every
+    /// source of this crate holds its pools at its owner, which the loop
+    /// states it to ([`Holdings::set_read_size`]), so none acts on it here.
     fn hint_read_size(&self, _len: usize) {}
     /// The compression index behind this source, for a caller building a
     /// cache envelope to persist alongside it. See
@@ -325,13 +325,13 @@ pub trait ByteRangeSource: Send + Sync {
     /// last announced**, unsummed: a parse and a scan never overlap in our
     /// front ends, and an embedder overlapping them gets the later's.
     ///
-    /// **Advisory, and it defaults to doing nothing.** What a source makes of
-    /// the numbers is its own business — a plain or archive source's pools are
-    /// its owner's, which the guard registers the run with ([`Holdings`]); an
-    /// archive's compressed entry gives back its decode as its last run ends;
-    /// [`CompressedFileSource`](crate::CompressedFileSource) divides the budget between
-    /// its two pools and decides from it whether it can afford to decode
-    /// a whole parcel at all. A [`Parallelism`] that states no byte count is
+    /// **Advisory, and it defaults to doing nothing.** Every source of this
+    /// crate holds its pools at its owner, which the guard registers the run
+    /// with ([`Holdings`]) — a compressed file's budget among them, divided
+    /// between its two pools and deciding whether a whole parcel is
+    /// affordable at all — so only an archive's compressed entry acts on it
+    /// here, giving back its decode as its last run ends. A [`Parallelism`]
+    /// that states no byte count is
     /// [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET), as is no run.
     fn hint_run(&self, _run: ReadingRun, _reading: bool) {}
     /// **The floor of the run about to read**, announced once before its
@@ -353,15 +353,13 @@ pub trait ByteRangeSource: Send + Sync {
     /// that drops each read before it takes the next
     /// (`docs/design/decisions.md`, "D5").
     ///
-    /// **A source applies it only where the loop is the holder**: a wait on a
-    /// pool the source retains from blocks on a slot the loop could never
-    /// free, so [`CompressedFileSource`](crate::CompressedFileSource)'s parcel pool is left at
-    /// [`WaitPolicy::NeverWait`] however a loop announces itself.
-    ///
     /// **Advisory, and it defaults to doing nothing** — which is
-    /// [`WaitPolicy::NeverWait`]'s behaviour. A plain or archive source's
-    /// pools are its owner's, which the loop states it to
-    /// ([`Holdings::set_policy`]).
+    /// [`WaitPolicy::NeverWait`]'s behaviour. Every source of this crate holds
+    /// its pools at its owner, which the loop states it to
+    /// ([`Holdings::set_policy`]), and which applies it only where the loop is
+    /// the holder: a wait on a pool a source retains from blocks on a slot the
+    /// loop could never free, so a compressed file's parcel pool is left at
+    /// [`WaitPolicy::NeverWait`] however a loop announces itself.
     fn hint_wait_policy(&self, _policy: WaitPolicy) {}
     /// **One of the readers of a run registered here
     /// ([`ByteRangeSource::hint_run`]) parks (`true`), or a parked one
@@ -371,15 +369,17 @@ pub trait ByteRangeSource: Send + Sync {
     /// [`ParkedReader`], whose drop is the resume.
     ///
     /// **Advisory, and it defaults to doing nothing**, which is right for a
-    /// source whose pools no reader count sizes. A plain or archive source's
-    /// pools are its owner's, which takes the parked reader's seat off their
-    /// depth, told by the guard ([`ParkedReader`]); an archive's compressed
-    /// entry drops its decode; and a compressed
-    /// source gives back its share of the retained pallets, each at once but
-    /// where its pool keeps a fewest (`KD203`, `KD21`), and moves nothing else: the runs' budgets, and with them which arm a read
-    /// takes, stand (`docs/design/decisions.md`, "D162"). **A source stating a
-    /// `WorkerMemory` implements it**, or a park's `Terms` credit bytes its
-    /// pools never free.
+    /// source whose pools no reader count sizes. Every source of this crate
+    /// holds its pools at its owner, which the guard tells ([`ParkedReader`]):
+    /// a plain or archive source's lose the parked reader's seat off their
+    /// depth, and a compressed file's give back its share of the retained
+    /// pallets and its standing decoder, each at once but where its pool
+    /// keeps a fewest (`KD203`, `KD21`), and move nothing else: the runs'
+    /// budgets, and with them which arm a read takes, stand
+    /// (`docs/design/decisions.md`, "D162"). Only an archive's compressed
+    /// entry acts on it here, dropping its decode. **A source stating a
+    /// `WorkerMemory` holds its pools where a park reaches them**, or a park's
+    /// `Terms` credit bytes its pools never free.
     fn hint_parked(&self, _parked: bool) {}
     /// The caller's ask that reading stop, announced beside the other hints
     /// for a source whose own wait needs it.

@@ -39,7 +39,7 @@ use super::super::{Codec, PalletRead, Positioned};
 /// Every parcel a standing decoder decoded was checked before it was handed
 /// out, so one is dropped unfinished freely.
 ///
-/// **The readers are those of every run registered with the source**, so two
+/// **The readers are those of every run registered with its owner**, so two
 /// scans of one dump keep a decoder a reader each, and none stands where no
 /// run is registered: a decode a cancelled reader left running frees its
 /// decoder as it ends (`docs/design/decisions.md`, "D324"). *Rejected:* the
@@ -47,7 +47,7 @@ use super::super::{Codec, PalletRead, Positioned};
 /// nothing standing, every parcel decoded from its pallet's start.
 pub(in crate::source::compressed) struct Standing {
     decoders: Mutex<Decoders>,
-    /// The readers still reading, of every run registered with its source.
+    /// The readers still reading, of every run registered with its owner.
     seats: Arc<Seats>,
     /// How many decodes were begun at a pallet's start.
     #[cfg(test)]
@@ -123,8 +123,7 @@ impl Standing {
 
     /// Drop the least-recently-used decoders standing over the readers still
     /// reading less the decodes in hand: as a reader parks
-    /// (`CompressedFileSource::hint_parked`) and as a run ends
-    /// (`CompressedFileSource::hint_run`).
+    /// and as a run ends, told by its owner (`DecodeBudget`'s `Held::settle`).
     ///
     /// The count is read under the lock here and as a decode is taken and
     /// given back, so a decoder standing as a reader parks or a run ends is

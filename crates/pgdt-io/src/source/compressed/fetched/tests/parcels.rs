@@ -263,7 +263,13 @@ async fn a_fetched_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     assert!(pallet_window > 2 * window, "{pallet_window} against {window}");
     let decoder = codec.lending_footprint();
     assert_eq!(source.budget.decode_bytes, decoder + window, "the window a parcel's");
-    let by_pallet = DecodeBudget::over(largest_pallet, decoder + pallet_window, decoder);
+    let by_pallet = DecodeBudget::over(
+        largest_pallet,
+        decoder + pallet_window,
+        decoder,
+        false,
+        &crate::Holdings::new(),
+    );
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     assert!(by_pallet.parcel_decode_bytes(chunk) > source.parcel_decode_bytes(chunk));
     let got = source.read_at_most(0, payload.len() + 1).await.unwrap();

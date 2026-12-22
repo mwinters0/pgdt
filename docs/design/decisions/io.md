@@ -183,27 +183,27 @@ count the pass sets, which concurrent parkers overwrite; giving up its carry, a 
 buffer the per-worker term bills. Code: `DecodeBudget::hint_parked`, `LocalFileSource::hint_parked`,
 `ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
 
-### D324 A run registers its readers with its dump's owner and each source it reads, each summing the runs reading
+### D324 A run registers its readers with its dump's owner, which sums the runs reading
 A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader
-registers with its dump's owner (D327) and each source it reads until it ends, however it ends. The owner, or a
-source, counts a run once, whoever passes it, and sums the runs' readers and bytes for its pools and decoders; the
-largest budget decides the arm. A run's end trims them to what those left need, the last's to `POOL_DEPTH` parcels
-and no decoder, a decode outliving it too. Why: two runs overwrote each other's count and budget. Rejected: a reader
+registers with its dump's owner (D327), and an archive's compressed entry for its decode, until it ends, however it
+ends. Each counts a run once, whoever passes it, and sums the runs' readers and bytes for its pools and decoders; the
+largest budget decides the arm. A run's end trims them to what those left need, the last's to `POOL_DEPTH` parcels and
+no decoder, a decode outliving it too. Why: two runs overwrote each other's count and budget. Rejected: a reader
 registering itself alone, budgets being a run's (`KD21`); the sum deciding the arm, two runs on one neither was planned
 for; reads seen past the last count announced, the budget the last run's. Reopens: runs at once read past their bills, a
 small one beside a large able to hold a parcel and decoder past its own. Code: `source/runs.rs`, `announce_read_loop`.
 Evidence: `runs/tests.rs`, `two_runs_reading_at_once_each_keep_a_decoder_a_reader`.
 
 ### D327 An opened dump's sources read into its owner's pools, one a read unit, and travel paired with it
-`pgdt_io::open` answers the root source and a `Holdings` as one `OwnedSource`; every plain and archive source of the
-dump is built over it, stored bytes reading into one chunk pool, entries' plaintext another. Runs register, park
-and state the read size and wait through the pair, never a source. A source built over an owner pairs with its own
-(sealed `BuiltOver`); a wrapper keeps its inner's and one over none takes a fresh one (`Ownerless`), on unchecked
-contracts; any a fresh one, the suite alone (`unseated`). Why: each entry held a pool sized to the whole run
-though one reader read it; a decode holds its plaintext while asking for input (D5); an owner stated beside its source
-sized pools its reads never reach. Rejected: one pool; a wait per source; an accessor on `ByteRangeSource`; the owner
-beside the source; a wrapper exposing its inner. Reopens: an archive's figure slower for one free list. Code:
-`source/holdings/`. Evidence: `bills.rs`, `a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait`.
+`pgdt_io::open` answers the root source and a `Holdings` as one `OwnedSource`; every source of the dump is built over
+it, which holds its pools: stored bytes' one, entries' plaintext another, a compressed source's budget and decoders, a
+first pass's and its hand-over's. Runs register, park, and state read size and wait through the pair. A source built
+over an owner pairs with its own (sealed `BuiltOver`); a wrapper keeps its inner's and one over none takes a fresh one
+(`Ownerless`), on unchecked contracts; any a fresh one, the suite alone (`unseated`). Why: each entry held a pool sized
+to the whole run though one reader read it; a decode holds its plaintext while asking for input (D5). Rejected: one
+pool; an accessor on `ByteRangeSource`; the owner beside the source; a hand-over replaying runs; a pass's pool its
+indexed source's, a fetched one's never waiting. Reopens: an archive's figure slower for one free list. Code:
+`source/holdings/`. Evidence: `bills.rs`, `the_indexed_source_is_built_over_the_pass_s_owner`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as

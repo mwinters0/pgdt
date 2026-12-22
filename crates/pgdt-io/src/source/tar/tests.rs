@@ -188,7 +188,7 @@ async fn a_member_of_a_compressed_tar_is_cut_at_its_own_offsets() {
         let pallets: Vec<u64> =
             seek_table_of(file.as_ref()).block_ranges().map(|pallet| pallet.start).collect();
         let start = 1024 + 512 + ahead.len() as u64;
-        let member = MemberSource::new(&OwnedSource::ownerless(file), start, named(7, true));
+        let member = MemberSource::new(&OwnedSource::built(file), start, named(7, true));
         let advised = |range| {
             member.partitions(
                 range,

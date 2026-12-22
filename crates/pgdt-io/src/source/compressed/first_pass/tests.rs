@@ -1,43 +1,38 @@
 use std::num::NonZeroU64;
 
 use super::super::{FrameHead, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
-use crate::test_support::{
-    ParkCounting, gzip_compress, lz4_indexed, lz4_test_payload, written, zstd_indexed,
-};
-use crate::{CheckpointBudget, Parallelism, WindowStore};
+use crate::test_support::{gzip_compress, lz4_indexed, lz4_test_payload, written, zstd_indexed};
+use crate::{CheckpointBudget, Parallelism, ReadingRun, WindowStore};
 
 use super::*;
 
-/// **A park announced during the pass reaches the indexed source**: the
-/// pass keeps the count of readers parked and replays it at the hand-over,
-/// as it does every read loop's hint but the run's floor, which the codec's
-/// pass alone hears (`docs/design/decisions.md`, "D162").
-#[test]
-fn the_readers_parked_during_the_pass_are_replayed_on_the_indexed_source() {
-    let hints = Hints { parked: 2, ..Hints::default() };
-    let done = ParkCounting::default();
-    hints.replay(&done);
-    assert_eq!(done.parked(), 2, "each reader parked at the hand-over, once");
-}
-
-/// **The runs reading as the pass hands over are registered with the indexed
-/// source**, each as many times as with the pass, one that ended before it not
-/// (`docs/design/decisions.md`, "D324").
-#[test]
-fn the_runs_reading_at_the_hand_over_are_registered_with_the_indexed_source() {
-    let runs = [2, 3, 4].map(|jobs| ReadingRun::new(Parallelism::workers(jobs, 1 << 20)));
-    let mut hints = Hints::default();
-    for (run, reading) in
-        [(0, true), (1, true), (2, true), (1, true), (2, false)].map(|(n, r)| (runs[n], r))
-    {
-        hints.runs.hear(run, reading);
-    }
-    let done = ParkCounting::default();
-    hints.replay(&done);
-    assert_eq!(done.runs(), 3, "the two reading, one of them twice");
-    done.hint_run(runs[1], false);
-    done.hint_run(runs[1], false);
-    assert_eq!(done.runs(), 1, "the other's one");
+/// **The indexed source a pass hands over to is built over the pass's
+/// owner**, which goes on holding the pass's pool beside the indexed source's
+/// budget: a run registered and a reader parked with the pair before the end
+/// reach both with nothing replayed, the tasks ahead of the frontier afforded
+/// by the owner's runs, and a run ending after the hand-over is heard there
+/// once (`docs/design/decisions.md`, "D324", "D327").
+#[tokio::test]
+async fn the_indexed_source_is_built_over_the_pass_s_owner() {
+    let payload = lz4_test_payload();
+    let file = gzip_compress(&payload);
+    let stored = std::fs::metadata(file.path()).unwrap().len();
+    let feed = Feed::file(file.path()).unwrap();
+    let pass = GzipFirstPass::fresh("gzip".into(), feed, stored, &WindowStore::default());
+    let pass = Arc::new(pass.unwrap());
+    let owned = crate::OwnedSource::built(Arc::clone(&pass));
+    let run = ReadingRun::new(Parallelism::workers(4, 1 << 30));
+    let registered = run.register(&owned);
+    let parked = crate::ParkedReader::park(&owned);
+    assert_eq!(pass.holdings.together(), Parallelism::workers(4, 1 << 30), "what tasks see");
+    assert_eq!(owned.holdings().held(), 1, "the pass's pool");
+    read_out(&*owned, 0, &payload, "gzip").await;
+    assert!(pass.done.get().is_some(), "handed over");
+    assert_eq!(owned.holdings().held(), 2, "the indexed source's budget beside it");
+    assert_eq!((owned.holdings().seated(), owned.holdings().parked()), (3, 1));
+    drop(parked);
+    drop(registered);
+    assert_eq!(owned.holdings().seated(), 0, "the run ended once");
 }
 
 /// A codec's file of one member or frame, and how a test opens a pass over it:

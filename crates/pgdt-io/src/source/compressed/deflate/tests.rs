@@ -193,7 +193,7 @@ fn a_failing_read_of_the_dump_names_it() {
 
 /// Both ways to a gzip file's bytes over an index handed in: the local file
 /// and the same file fetched through a plain source.
-async fn arms(path: &std::path::Path, layout: &GzipIndex) -> [Box<dyn ByteRangeSource>; 2] {
+async fn arms(path: &std::path::Path, layout: &GzipIndex) -> [crate::OwnedSource; 2] {
     let local = CompressedFileSource::with_index(path, CompressionIndex::Gzip(layout.clone()));
     let transport: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
     let stored_size = transport.stored_size().await.unwrap();
@@ -202,7 +202,7 @@ async fn arms(path: &std::path::Path, layout: &GzipIndex) -> [Box<dyn ByteRangeS
         stored_size,
         CompressionIndex::Gzip(layout.clone()),
     );
-    [Box::new(local.unwrap()), Box::new(fetched.unwrap())]
+    [local.unwrap().into(), fetched.unwrap().into()]
 }
 
 /// **One file, every arm, one answer**: a gzip file read through its index is
@@ -217,7 +217,7 @@ async fn a_gzip_file_read_through_its_index_is_its_plaintext_on_every_arm() {
     for budget in [None, Some(1)] {
         for source in arms(compressed.path(), &layout).await {
             let parallelism = Parallelism::Serial { memory_bytes: budget };
-            read_under(&*source, parallelism);
+            read_under(&source, parallelism);
             // The arm under test, asserted through the trait the planner
             // reads, the piecewise arm advising one partition
             // (`docs/design/decisions.md`, "D73").
@@ -264,7 +264,7 @@ async fn a_pallet_a_read_stopped_inside_is_compared_when_reads_complete() {
     let (payload, compressed, layout) = damaged(1);
     let start = layout.task(1).plaintext_range().start;
     for source in arms(compressed.path(), &layout).await {
-        read_under(&*source, Parallelism::Serial { memory_bytes: Some(1) });
+        read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
         let at = start as usize;
         let got = source.read_range(start, 10).await.unwrap();
         assert_eq!(&got[..], &payload[at..at + 10]);

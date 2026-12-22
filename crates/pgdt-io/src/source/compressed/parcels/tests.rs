@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::*;
-use crate::{DEFAULT_MEMORY_BUDGET, Parallelism};
+use crate::{DEFAULT_MEMORY_BUDGET, Parallelism, ReadingRun};
 
 /// A cache for a file whose largest parcel is `parcel` bytes, one run of one
 /// reader reading its source.
@@ -274,9 +274,10 @@ fn decode_through(budget: &DecodeBudget, first: usize, count: usize) {
 #[test]
 fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
     let pallet = 4096;
-    let budget = DecodeBudget::over(pallet as u64, 0, 0);
-    budget.hint_read_size(1024);
-    budget.hint_run(ReadingRun::new(Parallelism::workers(8, 1 << 20)), true);
+    let owner = Holdings::new();
+    let budget = DecodeBudget::over(pallet as u64, 0, 0, true, &owner);
+    owner.set_read_size(1024);
+    owner.hear(ReadingRun::new(Parallelism::workers(8, 1 << 20)), true);
     let cache = budget.parcels.as_ref().expect("a file with blocks");
     assert_eq!(cache.pool.slots(), 8, "one slot a reader, the budget affording them");
     let parcel_path = budget.parcel_path().is_some();
@@ -286,7 +287,7 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
     decode_through(&budget, 0, 12);
     assert_eq!(held(&budget), (8, 0), "a full list, the last decode landed in its last slot");
 
-    (0..3).for_each(|_| budget.hint_parked(true));
+    (0..3).for_each(|_| owner.park(true));
     assert_eq!(cache.pool.slots(), 5, "the five readers still reading");
     let (retained, free) = held(&budget);
     assert_eq!(retained, 4, "drained to one below the slots as the readers park");
@@ -298,7 +299,7 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
     let (retained, free) = held(&budget);
     assert!(retained + free <= 5, "decoding while parked keeps to five slots");
 
-    (0..3).for_each(|_| budget.hint_parked(false));
+    (0..3).for_each(|_| owner.park(false));
     assert_eq!(cache.pool.slots(), 8, "resumed, the depth is back");
     decode_through(&budget, 18, 12);
     assert_eq!(held(&budget), (8, 0), "and the list regrows as decodes land");
@@ -309,21 +310,22 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
 /// rather than at the next decode; a resume past every park is no resume.
 #[test]
 fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
-    let budget = DecodeBudget::over(4096, 0, 0);
-    budget.hint_read_size(1024);
-    budget.hint_run(ReadingRun::new(Parallelism::workers(2, 1 << 20)), true);
+    let owner = Holdings::new();
+    let budget = DecodeBudget::over(4096, 0, 0, true, &owner);
+    owner.set_read_size(1024);
+    owner.hear(ReadingRun::new(Parallelism::workers(2, 1 << 20)), true);
     let cache = budget.parcels.as_ref().expect("a file with blocks");
     assert_eq!(cache.pool.slots(), POOL_DEPTH);
 
     decode_through(&budget, 0, 8);
     assert_eq!(held(&budget), (POOL_DEPTH, 0));
-    budget.hint_parked(true);
+    owner.park(true);
     assert_eq!(cache.pool.slots(), POOL_DEPTH, "the depth is the pool's own, not a reader's");
     assert_eq!(held(&budget).0, POOL_DEPTH - 1, "the parked reader's block given back");
 
-    budget.hint_parked(false);
-    budget.hint_parked(false);
-    budget.hint_parked(true);
+    owner.park(false);
+    owner.park(false);
+    owner.park(true);
     assert_eq!(budget.seats.parked(), 1, "an unmatched resume counts nothing");
     assert_eq!(cache.pool.slots(), POOL_DEPTH);
 }
@@ -337,35 +339,36 @@ fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
 /// all but [`POOL_DEPTH`] slots' worth.
 #[test]
 fn runs_at_once_share_the_pools_and_take_the_larger_s_arm() {
-    let budget = DecodeBudget::over(4096, 0, 0);
-    budget.hint_read_size(1024);
+    let owner = Holdings::new();
+    let budget = DecodeBudget::over(4096, 0, 0, true, &owner);
+    owner.set_read_size(1024);
     let cache = budget.parcels.as_ref().expect("a file with blocks");
     let cost = budget.parcel_decode_bytes(1024).unwrap();
     let wide = ReadingRun::new(Parallelism::workers(8, 1 << 20));
     let other = ReadingRun::new(Parallelism::workers(6, 1 << 20));
     let [short, shorter] = [1, 2].map(|less| ReadingRun::new(Parallelism::workers(2, cost - less)));
 
-    budget.hint_run(short, true);
-    budget.hint_run(shorter, true);
+    owner.hear(short, true);
+    owner.hear(shorter, true);
     assert!(budget.parcel_path().is_none(), "neither affords a parcel, nor both");
-    budget.hint_run(shorter, false);
-    budget.hint_run(wide, true);
+    owner.hear(shorter, false);
+    owner.hear(wide, true);
     assert!(budget.parcel_path().is_some(), "the larger's arm");
-    budget.hint_run(wide, false);
+    owner.hear(wide, false);
     assert!(budget.parcel_path().is_none(), "its own again");
-    budget.hint_run(short, false);
+    owner.hear(short, false);
 
-    budget.hint_run(wide, true);
-    budget.hint_run(other, true);
+    owner.hear(wide, true);
+    owner.hear(other, true);
     assert_eq!(cache.pool.slots(), 14, "a slot a reader of either");
     decode_through(&budget, 0, 20);
     assert_eq!(held(&budget), (14, 0));
-    budget.hint_run(wide, false);
+    owner.hear(wide, false);
     assert_eq!(cache.pool.slots(), 6);
     let (retained, free) = held(&budget);
     assert_eq!(retained, 5, "one below the other's slots");
     assert!(retained + free <= 6, "{retained} retained and {free} free past six slots");
-    budget.hint_run(other, false);
+    owner.hear(other, false);
     let (retained, free) = held(&budget);
     assert!(retained + free <= POOL_DEPTH, "{retained} retained and {free} free past the last");
 }

@@ -15,8 +15,8 @@ use super::*;
 use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
 use crate::{
-    ByteRangeSource, CheckpointBudget, CompressedFileSource, FetchedCompressedSource,
-    LocalFileSource, Parallelism, ReadingRun,
+    CheckpointBudget, CompressedFileSource, FetchedCompressedSource, LocalFileSource, Parallelism,
+    ReadingRun,
 };
 
 /// How many decoders are alive, and the most there have been.
@@ -141,7 +141,7 @@ impl PalletRead for CountedRead {
 /// One arm over a file, its decoders counted.
 struct Arm {
     what: String,
-    source: Arc<dyn ByteRangeSource>,
+    source: crate::OwnedSource,
     standing: Arc<Standing>,
     parcels: Parcels,
     cache: Arc<ParcelCache>,
@@ -165,12 +165,12 @@ impl Arm {
         let parcels = local.codec.parcels().clone();
         let standing = [Arc::clone(&local.standing), Arc::clone(&fetched.standing)];
         let [local_standing, fetched_standing] = standing;
-        let cache = |budget: &DecodeBudget| Arc::clone(budget.parcels.as_ref().unwrap());
+        let cache = |budget: &Arc<DecodeBudget>| Arc::clone(budget.parcels.as_ref().unwrap());
         let [local_cache, fetched_cache] = [&local.budget, &fetched.budget].map(cache);
         [
             Arm {
                 what: format!("{}, local", coded.codec),
-                source: Arc::new(local),
+                source: local.into(),
                 standing: local_standing,
                 parcels: parcels.clone(),
                 cache: local_cache,
@@ -178,7 +178,7 @@ impl Arm {
             },
             Arm {
                 what: format!("{}, fetched", coded.codec),
-                source: Arc::new(fetched),
+                source: fetched.into(),
                 standing: fetched_standing,
                 parcels,
                 cache: fetched_cache,
@@ -192,7 +192,7 @@ impl Arm {
     fn run(&self, jobs: usize) -> crate::test_support::Heard<'_> {
         crate::test_support::heard(
             ReadingRun::new(Parallelism::workers(jobs, 1 << 30)),
-            &*self.source,
+            &self.source,
         )
     }
 
@@ -295,14 +295,14 @@ async fn no_more_decoders_are_alive_than_readers_still_reading() {
 
             let look = |arm: &Arm| {
                 let at_once = arm.counts();
-                arm.source.hint_parked(true);
+                arm.source.holdings().park(true);
                 (at_once, arm.counts())
             };
             let (at_once, parked) = arm.at_once(&[2, 0], look).await;
             assert_eq!(at_once, (3, 3, 1), "{what}: two in hand, one standing");
             assert_eq!(parked, (2, 3, 0), "{what}: one parked, two in hand");
             assert_eq!(arm.counts(), (2, 3, 2), "{what}: both stand");
-            arm.source.hint_parked(true);
+            arm.source.holdings().park(true);
             assert_eq!(arm.counts(), (1, 3, 1), "{what}: two parked");
             arm.source.complete_reads().await.unwrap();
             assert_eq!(arm.counts(), (1, 3, 1), "{what}: the reads complete, the run reading on");
@@ -363,8 +363,8 @@ async fn a_decode_outliving_its_run_leaves_no_decoder_and_no_parcel_past_the_dep
             let arm = Arc::new(arm);
             let what = &arm.what;
             let run = ReadingRun::new(Parallelism::workers(8, 1 << 30));
-            arm.source.hint_run(run, true);
-            let ends = |arm: &Arm| arm.source.hint_run(run, false);
+            arm.source.holdings().hear(run, true);
+            let ends = |arm: &Arm| arm.source.holdings().hear(run, false);
             arm.at_once(&[7, 6, 5, 4, 3, 2, 1, 0], ends).await;
             assert_eq!(arm.counts(), (0, 8, 0), "{what}: none stands");
             let retained = arm.cache.retention.lock().unwrap().parcels.len();

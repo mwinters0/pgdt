@@ -841,8 +841,7 @@ async fn a_non_seekable_warning_survives_the_cache_round_trip() {
 #[tokio::test]
 async fn map_file_warns_about_a_non_seekable_xz_source_once() {
     let non_seekable = xz_compress_single_block(&edge_cases());
-    let xz =
-        OwnedSource::ownerless(Arc::new(CompressedFileSource::open(non_seekable.path()).unwrap()));
+    let xz = OwnedSource::built(Arc::new(CompressedFileSource::open(non_seekable.path()).unwrap()));
     let dir = tempfile::tempdir().unwrap();
     let mode = CacheMode::enabled(dir.path().join("single_block.xz.pgdt"));
     for run in ["cold", "resumed"] {
@@ -872,8 +871,7 @@ async fn map_file_warns_about_a_non_seekable_xz_source_once() {
 #[tokio::test]
 async fn preamble_only_warns_without_duplicating_across_calls() {
     let non_seekable = xz_compress_single_block(&edge_cases());
-    let xz =
-        OwnedSource::ownerless(Arc::new(CompressedFileSource::open(non_seekable.path()).unwrap()));
+    let xz = OwnedSource::built(Arc::new(CompressedFileSource::open(non_seekable.path()).unwrap()));
     let dir = tempfile::tempdir().unwrap();
     let mode = CacheMode::enabled(dir.path().join("preamble.xz.pgdt"));
 
@@ -1363,7 +1361,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
     let intact = CompressedFileSource::open(compressed.path()).unwrap();
     let index = intact.compression_index().unwrap();
     map_file(
-        mode.open_source(pgdt_io::OwnedSource::ownerless(Arc::new(intact))).await.unwrap(),
+        mode.open_source(pgdt_io::OwnedSource::built(Arc::new(intact))).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -1388,7 +1386,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
     let replay = Parallelism::Serial { memory_bytes: Some(index.largest_pallet() - 1) };
     let cold = Cold { cache: mode, replay, ..Cold::default() };
     let stream = cold
-        .stream(pgdt_io::OwnedSource::ownerless(Arc::new(xz)), "public.widgets", options)
+        .stream(pgdt_io::OwnedSource::built(Arc::new(xz)), "public.widgets", options)
         .await
         .unwrap();
     let items: Vec<_> = stream.expect("the dump holds the table").collect().await;
@@ -1531,7 +1529,7 @@ mod encoding {
         let plain = LocalFileSource::open(statistics_fixture()).unwrap();
         let xz = CompressedFileSource::open(&compressed).unwrap();
         let sources: [(&str, OwnedSource); 2] =
-            [("plain", plain.into()), ("xz", OwnedSource::ownerless(Arc::new(xz)))];
+            [("plain", plain.into()), ("xz", OwnedSource::built(Arc::new(xz)))];
         for (name, source) in sources {
             let run = map_file(
                 CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
@@ -1631,7 +1629,7 @@ mod encoding {
 
         let held = CompressedFileSource::with_index(&dump, CompressionIndex::Gzip(index)).unwrap();
         let run = map_file(
-            mode.open_source(pgdt_io::OwnedSource::ownerless(Arc::new(held))).await.unwrap(),
+            mode.open_source(pgdt_io::OwnedSource::built(Arc::new(held))).await.unwrap(),
             ReadOptions::default(),
             &arranged(1),
             PostgresInvalidValues::Default,

@@ -33,16 +33,16 @@ pub struct OwnedSource {
 }
 
 /// **A source built over an owner, which it answers**: the plain file, a
-/// directory archive, an entry's file, an entry, a tar's member. Sealed, so
+/// directory archive, an entry's file, an entry, a tar's member, a
+/// compressed file pulled or fetched, and a first pass over one. Sealed, so
 /// only a source of this crate states the owner it was built over.
 pub trait BuiltOver: ByteRangeSource + sealed::Sealed + 'static {
     /// The owner it was built over.
     fn owner(&self) -> &Holdings;
 }
 
-/// **A source built over no owner**, whose pools, if any, are its own: a
-/// compressed or fetched file until its sources are the owner's, the remote
-/// object, and a caller's source holding its bytes itself
+/// **A source built over no owner**, which reads into no pool of ours: the
+/// remote object, and a caller's source holding its bytes itself
 /// ([`OwnedSource::ownerless`]).
 ///
 /// **Implementing it promises that the source reads through none of this
@@ -157,7 +157,8 @@ impl ReadingRun {
     /// **Register one reader of this run with the owner of what the readers
     /// of its dump hold, as it reads `source`**, before that reader's first
     /// read of it and until what this answers is dropped: the owner's pools
-    /// seat it, and the source hears it for what it holds of its own
+    /// and a compressed source's budget seat it, and the source hears it for
+    /// what it holds of its own, an archive's compressed entry its decode
     /// (`docs/design/decisions.md`, "D327").
     pub fn register<'a>(&self, source: &'a OwnedSource) -> RegisteredRun<'a> {
         source.holdings().hear(*self, true);

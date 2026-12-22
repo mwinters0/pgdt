@@ -4906,7 +4906,7 @@ the peak in one 25.27 MB parcel-path slot (`compressed/file.rs`,
 `read_by_parcels`), decoded after the pass hands over to the indexed source, by
 the read of the DDL spans after the data, in the last pallet. The indexed source
 takes the parcel path only where a reader's charge for its parcel fits the budget
-replayed on it (`ParcelCache::affordable`): one reader's is the 102,987,776
+its owner seats (`ParcelCache::affordable`): one reader's is the 102,987,776
 bytes the BGZF leg's one-job bill states, which a first-pass worker's budget,
 114,115,162 bytes, affords. The slot is billed by the same budget, and no cell
 holds what it was charged.

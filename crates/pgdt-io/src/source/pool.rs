@@ -56,7 +56,7 @@ pub(crate) const POOL_DEPTH: usize = 4;
 /// twice.
 ///
 /// **Size stands in for one-off-ness, and the caller is what overrides it**:
-/// [`ByteRangeSource::hint_read_size`](crate::ByteRangeSource::hint_read_size) names the length a read loop is about
+/// [`Holdings::set_read_size`](crate::Holdings::set_read_size) names the length a read loop is about
 /// to repeat, and *becomes* the pool's slot size
 /// ([`BufferPool::slot_bytes`]), so a buffer of that length is kept however
 /// large it is and this constant governs only a pool nobody has announced to.
@@ -99,9 +99,9 @@ pub(crate) struct BufferPool {
     returned: Condvar,
     /// What this pool may hold in free buffers at once, in bytes: for a chunk
     /// pool what the runs reading its sources may hold together, or
-    /// [`DEFAULT_MEMORY_BUDGET`] while none is registered
-    /// ([`ByteRangeSource::hint_run`](crate::ByteRangeSource::hint_run)), for a parcel pool what its
-    /// source's chunk pool leaves of that (`DecodeBudget::apportion`).
+    /// [`DEFAULT_MEMORY_BUDGET`] while none is registered with their owner
+    /// ([`Holdings`](crate::Holdings)), for a parcel pool what its source's
+    /// chunk pool leaves of that (`DecodeBudget::apportion`).
     ///
     /// **The pool is bounded in bytes because a parcel pool cannot be bounded
     /// in slots** ([`POOL_DEPTH`] slots of a decoded xz block can be the whole
@@ -128,12 +128,12 @@ pub(crate) struct BufferPool {
     /// own slots of this pool's own unit ([`BufferPool::reserve`]).
     reserved: AtomicUsize,
     /// The read length a caller announced through
-    /// [`ByteRangeSource::hint_read_size`](crate::ByteRangeSource::hint_read_size), or `0` for none — the pool's slot
+    /// [`Holdings::set_read_size`](crate::Holdings::set_read_size), or `0` for none — the pool's slot
     /// size, and a buffer of exactly this length is kept past
     /// [`POOL_MAX_BYTES`].
     ///
     /// It is an atomic rather than part of the `Mutex` because
-    /// `hint_read_size` takes `&self`: a source is shared, and the
+    /// `set_read_size` takes `&self`: an owner is shared, and the
     /// announcement must not have to wait behind a `take` on another task.
     /// `Relaxed` is enough — nothing is published through it, and a hint that
     /// arrives a buffer late costs one allocation.
@@ -254,7 +254,7 @@ impl BufferPool {
     /// without charging.
     ///
     /// **The wait is safe only because a waiting loop holds one buffer** —
-    /// the promise [`ByteRangeSource::hint_wait_policy`](crate::ByteRangeSource::hint_wait_policy) documents.
+    /// the promise [`Holdings::set_policy`](crate::Holdings::set_policy) documents.
     ///
     /// An instrumented binary counts each acquisition, each wait and its
     /// length (`pgdt_core::instrument::SlotReading`).

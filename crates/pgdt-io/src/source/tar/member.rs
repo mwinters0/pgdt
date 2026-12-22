@@ -191,9 +191,10 @@ impl ByteRangeSource for MemberSource {
         self.file.stored_size()
     }
 
-    fn hint_read_size(&self, len: usize) {
-        self.file.hint_read_size(len);
-    }
+    /// Nothing, nor a run, a park or a wait: what the file reads into, plain
+    /// or compressed, is its owner's, which the read loop and the guard
+    /// registering a reader tell (`docs/design/decisions.md`, "D327").
+    fn hint_read_size(&self, _len: usize) {}
 
     /// None: what indexes the file is the file's to save.
     fn compression_index(&self) -> Option<CompressionIndex> {
@@ -224,24 +225,15 @@ impl ByteRangeSource for MemberSource {
         self.file.hint_entry_decode(decoder);
     }
 
-    /// The file's, with the read size, the wait and a park: a compressed
-    /// file the member lies in holds its own pools by them, where a plain
-    /// one's are its owner's, which the guard registers the run with.
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.file.hint_run(run, reading);
-    }
+    fn hint_run(&self, _run: ReadingRun, _reading: bool) {}
 
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.file.hint_floor(floor);
     }
 
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.file.hint_wait_policy(policy);
-    }
+    fn hint_wait_policy(&self, _policy: WaitPolicy) {}
 
-    fn hint_parked(&self, parked: bool) {
-        self.file.hint_parked(parked);
-    }
+    fn hint_parked(&self, _parked: bool) {}
 
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.file.hint_cancellation(cancel);

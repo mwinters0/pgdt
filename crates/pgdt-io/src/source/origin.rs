@@ -4,6 +4,7 @@
 //! which source a local origin's verdict calls for.
 
 use std::path::{Path, PathBuf};
+#[cfg(feature = "http")]
 use std::sync::Arc;
 #[cfg(feature = "http")]
 use std::time::Duration;
@@ -11,13 +12,16 @@ use std::time::SystemTime;
 
 use pgdt_core::{Error, Result};
 
+#[cfg(feature = "http")]
 use super::ByteRangeSource;
 use super::compressed::{
     CompressedFileSource, CompressionIndex, Feed, Format, FrameHead, GzipFirstPass, Lz4FirstPass,
     RECOGNITION_BYTES, Skippable, WindowStore, ZstdFirstPass, index_refused, is_bgzf,
 };
 use super::directory::DirectorySource;
-use super::holdings::{Holdings, OwnedSource};
+#[cfg(feature = "http")]
+use super::holdings::Holdings;
+use super::holdings::{BuiltOver, OwnedSource};
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
 #[cfg(feature = "http")]
 use super::remote::{REMOTE_READ_TIMEOUT, RemoteObject, open_remote, remote_name_of, shown_origin};
@@ -385,9 +389,16 @@ pub enum Recognized {
 }
 
 impl Recognized {
-    /// `source`, an owner made beside it that nothing is built over yet: a
-    /// compressed or fetched file's, whose pools are its own until they are
-    /// the owner's.
+    /// `source`, paired with the owner it was built over: a compressed
+    /// file's, or its first pass's, which the indexed source it hands over to
+    /// is built over too.
+    pub(super) fn built<S: BuiltOver>(source: S) -> Self {
+        Self::Source(OwnedSource::from(source))
+    }
+
+    /// `source`, an owner made beside it that nothing is built over: a plain
+    /// remote object's, which reads into no pool of ours.
+    #[cfg(feature = "http")]
     pub(super) fn alone(source: Arc<dyn ByteRangeSource>) -> Self {
         Self::Source(OwnedSource::paired(source, Holdings::new()))
     }
@@ -527,26 +538,24 @@ pub(crate) async fn open_local(
             if is_bgzf(probe.leading())
                 && let Some(source) = CompressedFileSource::bgzf(path, &origin.to_string())?
             {
-                return Ok(Recognized::alone(Arc::new(source)));
+                return Ok(Recognized::built(source));
             }
-            Ok(Recognized::alone(Arc::new(GzipFirstPass::fresh(
+            Ok(Recognized::built(GzipFirstPass::fresh(
                 origin.to_string(),
                 Feed::file(path)?,
                 probe.stored_size(),
                 store,
-            )?)))
+            )?))
         }
-        Verdict::Unknown(Format::Xz) => {
-            Ok(Recognized::alone(Arc::new(CompressedFileSource::xz(path)?)))
-        }
+        Verdict::Unknown(Format::Xz) => Ok(Recognized::built(CompressedFileSource::xz(path)?)),
         // An lz4 file's index is its first full pass's by-product, read
         // serially.
-        Verdict::Unknown(Format::Lz4) => Ok(Recognized::alone(Arc::new(Lz4FirstPass::fresh(
+        Verdict::Unknown(Format::Lz4) => Ok(Recognized::built(Lz4FirstPass::fresh(
             origin.to_string(),
             Feed::file(path)?,
             probe.stored_size(),
             store,
-        )))),
+        ))),
         // A seekable-format zstd file's index is read off its seek table, as
         // BGZF's is walked; any other's — one whose table does not hold
         // included — is its first full pass's by-product, spaced and charged
@@ -554,16 +563,16 @@ pub(crate) async fn open_local(
         // dictionary refused here.
         Verdict::Unknown(Format::Zstd) => {
             if let Some(source) = CompressedFileSource::seekable_zstd(path, &origin.to_string())? {
-                return Ok(Recognized::alone(Arc::new(source)));
+                return Ok(Recognized::built(source));
             }
-            Ok(Recognized::alone(Arc::new(ZstdFirstPass::fresh(
+            Ok(Recognized::built(ZstdFirstPass::fresh(
                 origin.to_string(),
                 Feed::file(path)?,
                 probe.stored_size(),
                 probe.frame_head(),
                 None,
                 store,
-            )?)))
+            )?))
         }
         Verdict::Mismatch => Ok(Recognized::Mismatch),
         Verdict::Plain => Ok(Recognized::Source(LocalFileSource::open(path)?.into())),
@@ -609,11 +618,9 @@ impl Verdict {
 /// A source built over an index its caller handed in: an index the codec's
 /// validation refuses does not describe this source, which is
 /// [`Recognized::Mismatch`] rather than an error.
-pub(super) fn over_known_index<S: ByteRangeSource + 'static>(
-    built: Result<S>,
-) -> Result<Recognized> {
+pub(super) fn over_known_index<S: BuiltOver>(built: Result<S>) -> Result<Recognized> {
     match built {
-        Ok(source) => Ok(Recognized::alone(Arc::new(source))),
+        Ok(source) => Ok(Recognized::built(source)),
         Err(error) if index_refused(&error) => Ok(Recognized::Mismatch),
         Err(e) => Err(e),
     }

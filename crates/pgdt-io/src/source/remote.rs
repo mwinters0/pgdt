@@ -416,7 +416,7 @@ impl RemoteSource {
     }
 }
 
-/// Its pools are its own until they are an opened dump's owner's.
+/// It reads into no pool of ours.
 impl crate::Ownerless for RemoteSource {}
 
 impl ByteRangeSource for RemoteSource {
@@ -578,29 +578,29 @@ pub(crate) async fn open_remote(
                 fetches,
                 "seek table build complete",
             );
-            Ok(Recognized::alone(Arc::new(FetchedCompressedSource::with_index(
+            Ok(Recognized::built(FetchedCompressedSource::with_index(
                 source,
                 probe.stored_size(),
                 CompressionIndex::Xz(table),
-            )?)))
+            )?))
         }
         // Any gzip file's index, a BGZF file's included, is its first full
         // pass's by-product, read off one download of the object, serially
         // but under a stated `--jobs`, announced as it starts and completes.
-        Verdict::Unknown(Format::Gzip) => Ok(Recognized::alone(Arc::new(GzipFirstPass::fresh(
+        Verdict::Unknown(Format::Gzip) => Ok(Recognized::built(GzipFirstPass::fresh(
             origin.to_string(),
             Feed::Fetched(fetched()),
             probe.stored_size(),
             store,
-        )?))),
+        )?)),
         // An lz4 file's index is its first full pass's by-product too, read
         // serially off one download of the object.
-        Verdict::Unknown(Format::Lz4) => Ok(Recognized::alone(Arc::new(Lz4FirstPass::fresh(
+        Verdict::Unknown(Format::Lz4) => Ok(Recognized::built(Lz4FirstPass::fresh(
             origin.to_string(),
             Feed::Fetched(fetched()),
             probe.stored_size(),
             store,
-        )))),
+        ))),
         // And a zstd file's, spaced and charged by the first frame's header
         // the probe read, and held to its seek table where one lists
         // checksums: the footer read, and the table where it does, before
@@ -610,14 +610,14 @@ pub(crate) async fn open_remote(
             let source = fetched();
             let table =
                 fetch_zstd_table(&origin.to_string(), &*source, probe.stored_size()).await?;
-            Ok(Recognized::alone(Arc::new(ZstdFirstPass::fresh(
+            Ok(Recognized::built(ZstdFirstPass::fresh(
                 origin.to_string(),
                 Feed::Fetched(source),
                 probe.stored_size(),
                 probe.frame_head(),
                 table.as_ref(),
                 store,
-            )?)))
+            )?))
         }
         Verdict::Mismatch => Ok(Recognized::Mismatch),
         Verdict::Plain => Ok(Recognized::alone(fetched())),

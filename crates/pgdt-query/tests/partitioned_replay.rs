@@ -702,7 +702,7 @@ async fn a_seekable_xz_splits_at_its_own_block_boundaries() {
     let mut split_at_least_once = false;
     for jobs in [2usize, 3, 8] {
         let (rows, count) = partitioned_rows(
-            pgdt_io::OwnedSource::ownerless(xz.clone()),
+            pgdt_io::OwnedSource::built(xz.clone()),
             "public.widgets",
             QueryOptions::default(),
             jobs,
@@ -800,7 +800,7 @@ async fn a_block_shaped_source_is_not_charged_the_batch_span() {
     }
 
     let plan = plan_of(
-        pgdt_io::OwnedSource::ownerless(xz),
+        pgdt_io::OwnedSource::built(xz),
         "public.widgets",
         ScanOptions::default(),
         options,
@@ -838,7 +838,7 @@ async fn a_single_block_xz_declines_to_be_split() {
     );
 
     let (rows, count) = partitioned_rows(
-        pgdt_io::OwnedSource::ownerless(xz),
+        pgdt_io::OwnedSource::built(xz),
         "public.widgets",
         QueryOptions::default(),
         8,
@@ -868,7 +868,7 @@ async fn a_budget_declined_parcel_path_announces_the_pallet_to_budget_for() {
     let budget = index.largest_pallet() - 1;
     let replay = Parallelism::workers(4, budget);
     let plan = plan_of(
-        pgdt_io::OwnedSource::ownerless(xz.clone()),
+        pgdt_io::OwnedSource::built(xz.clone()),
         "public.widgets",
         ScanOptions::default(),
         Default::default(),
@@ -934,7 +934,7 @@ async fn a_parcel_path_that_was_taken_is_silent() {
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
     let (affordable, replay) = (QueryOptions::default(), Parallelism::workers(4, 1 << 30));
     let plan = plan_of(
-        pgdt_io::OwnedSource::ownerless(xz),
+        pgdt_io::OwnedSource::built(xz),
         "public.widgets",
         ScanOptions::default(),
         affordable.clone(),
@@ -961,7 +961,7 @@ async fn a_parcel_path_that_was_taken_is_silent() {
     let xz = Arc::new(CompressedFileSource::open(single.path()).unwrap());
     let replay = Parallelism::workers(4, 64);
     let plan = plan_of(
-        pgdt_io::OwnedSource::ownerless(xz),
+        pgdt_io::OwnedSource::built(xz),
         "public.widgets",
         ScanOptions::default(),
         Default::default(),
@@ -1106,7 +1106,7 @@ async fn a_gzip_decline_names_its_pallets_wherever_no_warning_speaks() {
         let source = Arc::new(CompressedFileSource::with_index(&gz, index).unwrap());
         let replay = Parallelism::workers(4, budget);
         let plan = plan_of(
-            pgdt_io::OwnedSource::ownerless(source),
+            pgdt_io::OwnedSource::built(source),
             "public.large",
             ScanOptions::default(),
             Default::default(),

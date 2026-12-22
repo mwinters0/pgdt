@@ -1,11 +1,13 @@
 //! **What the readers of one opened dump hold, and its one owner**: the chunk
 //! pools every plain and archive source of the dump reads into, one a read
-//! unit, and the runs and parks that size them, which a reader registers and
-//! parks with through a source paired with it (`docs/design/decisions.md`,
-//! "D324", "D327").
+//! unit, what a compressed source built over it holds, and the runs and parks
+//! that size them, which a reader registers and parks with through a source
+//! paired with it (`docs/design/decisions.md`, "D324", "D327").
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+
+use crate::parallelism::Parallelism;
 
 use super::pool::BufferPool;
 use super::runs::Seats;
@@ -34,17 +36,43 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 /// over it reading that unit, so an owner nothing plain is built over, a
 /// compressed file's, holds none, and a plain file's no plaintext pool.
 ///
+/// **What a compressed source holds is held for it here too** (`Held`): its
+/// decode budget's two pools and its standing decoders, and a first pass's
+/// chunk pool, each sized by its own rule from the readers this owner seats,
+/// so a first pass and the indexed source it hands over to hear one
+/// registration, and nothing is replayed.
+///
 /// **A run registers with it, never with a source** ([`ReadingRun::register`],
 /// [`ParkedReader`](crate::ParkedReader)), and a read loop states its read size
 /// and its wait to it; no source built over it hears any of that for it.
 #[derive(Clone, Default)]
 pub struct Holdings(Arc<Owned>);
 
+/// **What a compressed source built over an owner holds, sized by its own
+/// rule** from the readers the owner seats: a decode budget's chunk and parcel
+/// pools and its standing decoders, a first pass's chunk pool. Told under the
+/// lock a change to the readers is made under, so a run registering as
+/// another ends leaves it sized for the runs left; held by the owner weakly,
+/// as long as its source lives ([`Holdings::hold`]).
+pub(in crate::source) trait Held: Send + Sync {
+    /// Size what it holds for the readers `seats` counts and the bytes their
+    /// runs may hold, giving back at once what is held past the readers still
+    /// reading where `give_back`: as a run registers or ends, a reader parks
+    /// or resumes, and as it is first held.
+    fn settle(&self, seats: &Seats, give_back: bool);
+    /// The read length a loop is about to repeat ([`Holdings::set_read_size`]),
+    /// and what follows from it.
+    fn read_size(&self, len: usize, seats: &Seats);
+    /// What the read loop about to start permits ([`Holdings::set_policy`]).
+    fn policy(&self, policy: WaitPolicy);
+}
+
 /// What a [`Holdings`] owns.
 #[derive(Default)]
 struct Owned {
-    /// The readers the pools seat ([`Holdings::hear`]).
-    seats: Seats,
+    /// The readers the pools seat ([`Holdings::hear`]), shared with what a
+    /// compressed source holds ([`Holdings::seats`]).
+    seats: Arc<Seats>,
     /// The stored bytes' chunk pool, once a source reading them is built
     /// over it.
     stored: OnceLock<Arc<BufferPool>>,
@@ -55,6 +83,9 @@ struct Owned {
     /// The wait last permitted, as [`WaitPolicy`] encodes it
     /// ([`Holdings::set_policy`]).
     policy: AtomicUsize,
+    /// What the compressed sources built over it hold, as long as each lives
+    /// ([`Holdings::hold`]).
+    held: Mutex<Vec<Weak<dyn Held>>>,
 }
 
 impl Holdings {
@@ -74,6 +105,37 @@ impl Holdings {
     /// into**, made and sized so.
     pub(super) fn plaintext(&self) -> Arc<BufferPool> {
         self.made(&self.0.plaintext)
+    }
+
+    /// **Hold what a compressed source built over this owner holds**, as long
+    /// as that lives: settled now for the runs reading, the read size and the
+    /// wait announced so far, and from then on as they change — so a source
+    /// built while a run reads, an indexed one a first pass hands over to,
+    /// reads as the runs registered have it, nothing replayed.
+    pub(in crate::source) fn hold<H: Held + 'static>(&self, held: &Arc<H>) {
+        let seats = &*self.0.seats;
+        seats.settle(|| {
+            let weak: Weak<dyn Held> = Arc::downgrade(held) as Weak<dyn Held>;
+            self.0.held.lock().unwrap_or_else(|e| e.into_inner()).push(weak);
+            if let len @ 1.. = self.0.read_size.load(Ordering::Relaxed) {
+                held.read_size(len, seats);
+            }
+            held.policy(self.policy());
+            held.settle(seats, false);
+        });
+    }
+
+    /// **The readers this owner seats**, which what a compressed source holds
+    /// counts its decoders and its parcels by.
+    pub(in crate::source) fn seats(&self) -> Arc<Seats> {
+        Arc::clone(&self.0.seats)
+    }
+
+    /// The runs reading as one, their readers inside their bytes, or the
+    /// serial path stating nothing where none is: what a first pass's tasks
+    /// ahead are afforded by.
+    pub(in crate::source) fn together(&self) -> Parallelism {
+        self.0.seats.together()
     }
 
     fn made(&self, unit: &OnceLock<Arc<BufferPool>>) -> Arc<BufferPool> {
@@ -99,7 +161,10 @@ impl Holdings {
     /// `POOL_DEPTH` readers the depth is the *replay* path's, which retains
     /// chunks past the read that produced them.
     pub(crate) fn hear(&self, run: ReadingRun, reading: bool) {
-        self.0.seats.hear(run, reading, || self.settle_limits());
+        self.0.seats.hear(run, reading, || {
+            self.settle_limits();
+            self.each_held(|held| held.settle(&self.0.seats, !reading));
+        });
     }
 
     /// **One of their readers parks (`true`), or a parked one resumes**: its
@@ -117,13 +182,16 @@ impl Holdings {
     // room, or a phase reworking the pool's depth, the fix a floor the
     // replay's retention alone states.
     pub(crate) fn park(&self, parked: bool) {
-        self.0.seats.park(parked, || self.each(|pool| pool.set_depth(self.0.seats.depth())));
+        self.0.seats.park(parked, || {
+            self.each(|pool| pool.set_depth(self.0.seats.depth()));
+            self.each_held(|held| held.settle(&self.0.seats, parked));
+        });
     }
 
     /// **The read length a loop is about to repeat**, which becomes each
-    /// pool's slot, stated by the loop before its first read, as a compressed
-    /// source is told it ([`ByteRangeSource::hint_read_size`](crate::ByteRangeSource::hint_read_size)).
-    /// The last stated stands.
+    /// chunk pool's slot, stated by the loop before its first read, and what
+    /// a compressed source's budget divides its pools by (`Held`). The last
+    /// stated stands.
     ///
     /// **The pools' one non-size rule**: it is what lets a buffer of that
     /// length be kept above `POOL_MAX_BYTES`, so a raised
@@ -133,13 +201,15 @@ impl Holdings {
     pub fn set_read_size(&self, len: usize) {
         self.0.read_size.store(len, Ordering::Relaxed);
         self.each(|pool| pool.hint(len));
+        let seats = &*self.0.seats;
+        seats.settle(|| self.each_held(|held| held.read_size(len, seats)));
     }
 
-    /// **What the read loop about to start permits**, each pool's policy,
-    /// stated by the loop as a compressed source is told it
-    /// ([`ByteRangeSource::hint_wait_policy`](crate::ByteRangeSource::hint_wait_policy)):
-    /// safe under a grant, a reader holding the plaintext pool's buffer while
-    /// it asks the stored bytes' pool, never one's while it asks the same
+    /// **What the read loop about to start permits**, each chunk pool's
+    /// policy, stated by the loop before its first read, but a fetched file's
+    /// and a parcel pool's, which never wait (`Held`): safe under a grant, a
+    /// reader holding the plaintext pool's buffer while it asks the stored
+    /// bytes' pool, never one's while it asks the same
     /// (`docs/design/decisions.md`, "D5"). The last stated stands. A loop
     /// that permits a wait gets one: its reads block for a free buffer rather
     /// than allocating past the stated budget. One that does not allocates,
@@ -148,6 +218,7 @@ impl Holdings {
     pub fn set_policy(&self, policy: WaitPolicy) {
         self.0.policy.store(policy as usize, Ordering::Relaxed);
         self.each(|pool| pool.set_policy(policy));
+        self.each_held(|held| held.policy(policy));
     }
 
     /// `settle` each pool made so far.
@@ -156,6 +227,17 @@ impl Holdings {
             .into_iter()
             .filter_map(OnceLock::get)
             .for_each(|pool| settle(pool));
+    }
+
+    /// `settle` what each compressed source still alive holds, forgetting
+    /// those gone.
+    fn each_held(&self, mut settle: impl FnMut(&dyn Held)) {
+        let live: Vec<Arc<dyn Held>> = {
+            let mut held = self.0.held.lock().unwrap_or_else(|e| e.into_inner());
+            held.retain(|weak| weak.strong_count() > 0);
+            held.iter().filter_map(Weak::upgrade).collect()
+        };
+        live.iter().for_each(|held| settle(&**held));
     }
 
     fn policy(&self) -> WaitPolicy {
@@ -180,6 +262,14 @@ impl Holdings {
     #[cfg(test)]
     pub(super) fn parked(&self) -> usize {
         self.0.seats.parked()
+    }
+
+    /// How many compressed sources' holdings it holds, alive.
+    #[cfg(test)]
+    pub(super) fn held(&self) -> usize {
+        let mut count = 0;
+        self.each_held(|_| count += 1);
+        count
     }
 }
 

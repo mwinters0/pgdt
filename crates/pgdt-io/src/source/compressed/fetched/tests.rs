@@ -351,11 +351,11 @@ async fn a_fetched_source_never_takes_the_wait_a_loop_grants() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (fetched, _) = fetched_xz(compressed.path()).await;
-    fetched.hint_wait_policy(WaitPolicy::MayWait);
+    fetched.owner().set_policy(WaitPolicy::MayWait);
     assert_eq!(fetched.budget.pool.policy(), WaitPolicy::NeverWait);
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
-    local.hint_wait_policy(WaitPolicy::MayWait);
+    local.owner().set_policy(WaitPolicy::MayWait);
     assert_eq!(local.budget.pool.policy(), WaitPolicy::MayWait);
 }
 

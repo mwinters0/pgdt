@@ -98,7 +98,8 @@ at the wrap; P50's grilling resumes once it wraps.
 - [x] **56.3.1** Runs registered with the owner: `block_source`'s callers, the query's plan and the mapping pass register, park, and state the read size and wait policy with it, the plain and archive sources forwarding none of it; `CacheMode::open_source` taking the owner beside the source in hand, its caller stating it: a plain file's own, a wrapper's inner source's, a fresh one for a source with none — [notes](roadmap-P56.3.1-registered-runs-notes.md)
 - [x] **56.6** A source and its owner one value: `open_source`, `Opened`, a pass's read context, a plan's block sources, a reader thread, a scan, the width probe and the guards taking it; a source built over an owner opened as one, a wrapper keeping its inner's, a fresh one paired for a source with none and by a constructor named for an oracle's; the suite's helpers carrying the file's own, so their parses run its pools as `pgdt` does — [notes](roadmap-P56.6-source-owner-notes.md)
 - [x] **56.6.1** A mismatched owner by contract or by the suite alone: `oracle` behind `test-support` and named for a source whose runs size none of its pools, the fixtures' oracles and the interior tests' `ShortPool` taking it, `ShortPool` no longer `Ownerless`; `Ownerless` and `wrap` stating what a caller promises; D327 rewritten — [notes](roadmap-P56.6.1-unseated-notes.md)
-- [ ] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool; the hand-over built over the owner, replaying nothing; the pool's hints off the read contract, an entry's decode hearing a reader begin, end and park on it from the guard registering it
+- [x] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool held by it; every compressed source built over it, the hand-over over the pass's, replaying nothing — [notes](roadmap-P56.4-compressed-owner-notes.md)
+- [ ] **56.4.1** The pool's hints off the read contract: `hint_run`, `hint_parked`, `hint_read_size` and `hint_wait_policy` leave `ByteRangeSource`, the guards and loops telling the owner alone, an entry's decode hearing a reader begin, end and park on it from the guard registering it, and the suite's wrappers recording them reading the pair's owner
 - [ ] **56.5** The hand-over reads through the pass's descriptor (`KD250`)
 
 ## Not started
@@ -131,4 +132,10 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **56.4 split at the read contract: 56.4 landed, 56.4.1 earned.** The call: 56.4 lands the compressed arms and the
+  first pass under the owner, and leaves the pool's hints on `ByteRangeSource`, the guards still telling a source,
+  for 56.4.1. Why: the first half reworks the compressed sources' tested pools and their hand-over, all inside
+  `pgdt-io`; the second changes the public read contract, the entry's decode and every wrapper in the suite recording
+  the hints, across four crates — two reviews of different confidence, and this slice's diff is already the larger
+  of them ([2026-12-22](history/2026-12-22.md), "56.4 split at the read contract"). Reconsidering means folding
+  56.4.1 back into 56.4 before it is committed, one review of both.
