@@ -38,9 +38,10 @@ use pgdt_core::Result;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::OwnedSource;
+use pgdt_io::internal::Told;
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, BlockingRead, ByteRangeSource, CompressionIndex,
-    Extent, Jobs, LocalFileSource, Partitioning, ReadingRun, WaitPolicy,
+    Extent, Jobs, LocalFileSource, Partitioning, WaitPolicy,
 };
 use pgdt_mapping::internal::windows_timed_by;
 use pgdt_mapping::map_file;
@@ -53,8 +54,8 @@ use tracing_subscriber::layer::{Context, SubscriberExt};
 /// What a read at an offset takes, for the readers reading.
 type Delay = Box<dyn Fn(u64, usize) -> Duration + Send + Sync>;
 
-/// What a delayed file's reads share: the delay, the readers reading, and
-/// the time they state.
+/// What a delayed file's reads share: the delay, the readers reading, as
+/// its owner hears them, and the time they state.
 struct Pace {
     delay: Delay,
     announced: AtomicUsize,
@@ -73,6 +74,20 @@ struct Time {
 }
 
 impl Pace {
+    /// What the file's owner is told: the run's readers, a park or a
+    /// resume, and whether a split grants the wait.
+    fn hear(&self, told: Told) {
+        match told {
+            Told::Run(run, _) => self.announced.store(run.parallelism().jobs(), Ordering::Relaxed),
+            Told::Parked(true) => _ = self.parked.fetch_add(1, Ordering::Relaxed),
+            Told::Parked(false) => _ = self.parked.fetch_sub(1, Ordering::Relaxed),
+            Told::Policy(policy) => {
+                self.split.store(policy == WaitPolicy::MayWait, Ordering::Relaxed)
+            }
+            Told::ReadSize(_) => {}
+        }
+    }
+
     fn reading(&self) -> usize {
         let announced = self.announced.load(Ordering::Relaxed);
         announced.saturating_sub(self.parked.load(Ordering::Relaxed)).max(1)
@@ -159,29 +174,11 @@ impl ByteRangeSource for Delayed {
     fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
         self.inner.stored_size()
     }
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
     fn compression_index(&self) -> Option<CompressionIndex> {
         self.inner.compression_index()
     }
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.inner.partitions(range, chunk, budget)
-    }
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.pace.announced.store(run.parallelism().jobs(), Ordering::Relaxed);
-        self.inner.hint_run(run, reading);
-    }
-    fn hint_parked(&self, parked: bool) {
-        match parked {
-            true => self.pace.parked.fetch_add(1, Ordering::Relaxed),
-            false => self.pace.parked.fetch_sub(1, Ordering::Relaxed),
-        };
-        self.inner.hint_parked(parked);
-    }
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.pace.split.store(policy == WaitPolicy::MayWait, Ordering::Relaxed);
-        self.inner.hint_wait_policy(policy);
     }
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.inner.hint_cancellation(cancel);
@@ -298,6 +295,8 @@ async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Window>) 
         time: Mutex::new(Time::default()),
     });
     let file = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let heard = Arc::clone(&pace);
+    file.holdings().tap(move |told| heard.hear(told));
     let paced = Arc::clone(&pace);
     let source = file.wrap(|inner| Arc::new(Delayed { inner, pace: paced }));
     let opened = CacheMode::DISABLED.open_source(source).await.unwrap();

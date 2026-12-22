@@ -208,10 +208,6 @@ impl ByteRangeSource for FailsWithin {
         self.inner.modified()
     }
 
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
     }

@@ -16,12 +16,14 @@ use bytes::Bytes;
 use pgdt_core::Position;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
+use pgdt_fixtures::Oracle;
 use pgdt_fixtures::{VERSIONS, statistics_fixture, types_fixture};
-use pgdt_io::OwnedSource;
+use pgdt_io::internal::Told;
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Extent, Jobs, LocalFileSource,
-    Partitioning, ReadingRun, WaitPolicy, WorkerMemory,
+    Partitioning, WorkerMemory,
 };
+use pgdt_io::{Holdings, OwnedSource};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{Block, PostgresInvalidValues};
@@ -244,7 +246,8 @@ async fn a_parse_reading_a_run_past_its_floor_is_refused_naming_its_statements()
 
 /// A plain file stating that each of its workers holds [`PARKED_TERM`]
 /// bytes, so a reader parked gives that back to the ledger, and counting
-/// the readers parked on it, now and at most at once.
+/// the readers the owners it is paired with hear parked, now and at most at
+/// once.
 struct Parks {
     inner: Arc<dyn ByteRangeSource>,
     parked: AtomicIsize,
@@ -261,8 +264,32 @@ impl Parks {
         let inner = Arc::clone(file.source());
         let parks =
             Arc::new(Self { inner, parked: AtomicIsize::new(0), most: AtomicIsize::new(0) });
+        parks.count(file.holdings());
         let owned = file.wrap(|_| Arc::clone(&parks) as _);
         (parks, owned)
+    }
+
+    /// Count each park `owner` hears from now on.
+    fn count(self: &Arc<Self>, owner: &Holdings) {
+        let parks = Arc::clone(self);
+        owner.tap(move |told| {
+            if let Told::Parked(parked) = told {
+                let was = parks.parked.fetch_add(if parked { 1 } else { -1 }, Ordering::SeqCst);
+                parks.most.fetch_max(was + 1, Ordering::SeqCst);
+            }
+        });
+    }
+}
+
+/// [`Parks`] read by an oracle, paired unseated as an oracle pairs every
+/// source, its parks counted off that owner.
+struct Oracled(Arc<Parks>);
+
+impl Oracle for Oracled {
+    fn oracle(&self) -> OwnedSource {
+        let owned = OwnedSource::unseated(Arc::clone(&self.0) as _);
+        self.0.count(owned.holdings());
+        owned
     }
 }
 
@@ -282,9 +309,6 @@ impl ByteRangeSource for Parks {
     ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
         self.inner.modified()
     }
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
     /// Forwarded, or the leader declines every region and no reader is
     /// ever later than another.
     fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
@@ -292,17 +316,6 @@ impl ByteRangeSource for Parks {
     }
     fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
-    }
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
-    }
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.inner.hint_wait_policy(policy);
-    }
-    fn hint_parked(&self, parked: bool) {
-        let now = self.parked.fetch_add(if parked { 1 } else { -1 }, Ordering::SeqCst);
-        self.most.fetch_max(now + 1, Ordering::SeqCst);
-        self.inner.hint_parked(parked);
     }
 }
 
@@ -374,7 +387,7 @@ async fn a_back_fill_parking_its_readers_checks_every_block() {
             assert!(!block.record.checked_in_full, "{table}");
             let request = &StatisticsRequest::DATA;
             let filled = pgdt_fixtures::backfill_block(
-                &shared,
+                &Oracled(Arc::clone(&source)),
                 read,
                 &arrangement,
                 strict,

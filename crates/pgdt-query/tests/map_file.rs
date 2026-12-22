@@ -29,7 +29,7 @@ use pgdt_dump::{ReadOptions, ScanOptions, cache, check_tiling, preamble_only};
 use pgdt_fixtures::build_index;
 use pgdt_fixtures::{INSERT_FLAG_SETS, arranged};
 use pgdt_io::OwnedSource;
-use pgdt_io::{ByteRangeSource, LocalFileSource, ReadingRun};
+use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{StoppedIn, map_file};
 use pgdt_model::PostgresInvalidValues;
@@ -810,14 +810,9 @@ impl ByteRangeSource for CancelsPast {
         self.inner.modified()
     }
 
-    /// The three the leader reads, forwarded so that a scan stating a
-    /// `Parallelism` through this wrapper is cut exactly as it would be through
-    /// the file itself — the default `partitions` declines to advise, and a
-    /// source that declines is never split.
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-
+    /// Forwarded so that a scan stating a `Parallelism` through this wrapper
+    /// is cut exactly as it would be through the file itself — the default
+    /// declines to advise, and a source that declines is never split.
     fn partitions(
         &self,
         range: std::ops::Range<u64>,
@@ -825,10 +820,6 @@ impl ByteRangeSource for CancelsPast {
         budget: u64,
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
-    }
-
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
     }
 }
 
@@ -889,11 +880,7 @@ impl ByteRangeSource for Drops {
         self.inner.modified()
     }
 
-    /// Forwarded for the reason [`CancelsPast`] forwards them.
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-
+    /// Forwarded for the reason [`CancelsPast`] forwards it.
     fn partitions(
         &self,
         range: std::ops::Range<u64>,
@@ -901,10 +888,6 @@ impl ByteRangeSource for Drops {
         budget: u64,
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
-    }
-
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
     }
 }
 
@@ -1027,14 +1010,7 @@ impl ByteRangeSource for FailsOutOfOrder {
         self.inner.modified()
     }
 
-    /// Forwarded for the reason [`CancelsPast`] forwards them: a scan stating a
-    /// `Parallelism` through this wrapper must be cut exactly as it would be
-    /// through the file itself, and the default `partitions` declines to
-    /// advise.
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-
+    /// Forwarded for the reason [`CancelsPast`] forwards it.
     fn partitions(
         &self,
         range: std::ops::Range<u64>,
@@ -1042,10 +1018,6 @@ impl ByteRangeSource for FailsOutOfOrder {
         budget: u64,
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
-    }
-
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
     }
 }
 

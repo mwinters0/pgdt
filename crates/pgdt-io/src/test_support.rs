@@ -1,5 +1,5 @@
 //! Fixtures more than one module's tests build: a file to read, a source
-//! that implements nothing it need not, one counting its parked readers, an
+//! that implements nothing it need not, a run registered by hand, an
 //! `.xz` file and its seek table, a
 //! gzip and a BGZF file, a gzip file's index and its windows, an lz4 file and
 //! its index, a zstd file and its index, and a fake filesystem root.
@@ -15,6 +15,7 @@ use bytes::Bytes;
 
 use pgdt_core::Result;
 
+use crate::source::Readers;
 use crate::source::gzip_indexed_in_memory as indexed_in_memory;
 use crate::source::{lz4_indexed_in_memory, zstd_indexed_in_memory};
 use crate::{
@@ -64,104 +65,56 @@ impl ByteRangeSource for BareSource {
     }
 }
 
-/// A source counting the readers parked on it ([`ByteRangeSource::hint_parked`])
-/// and those registered with it ([`ByteRangeSource::hint_run`]), reading
-/// nothing, to pin who announces a park and a resume, a begin and an end.
-#[derive(Default)]
-pub(crate) struct ParkCounting {
-    pub(crate) parked: std::sync::atomic::AtomicIsize,
-    runs: std::sync::atomic::AtomicIsize,
-}
-
-impl ParkCounting {
-    pub(crate) fn parked(&self) -> isize {
-        self.parked.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// The registrations begun and not ended.
-    pub(crate) fn runs(&self) -> isize {
-        self.runs.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
-impl crate::Ownerless for ParkCounting {}
-
-impl ByteRangeSource for ParkCounting {
-    fn read_range(
-        &self,
-        offset: u64,
-        len: usize,
-    ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        BareSource.read_range(offset, len)
-    }
-    fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
-        Box::pin(async { Ok(Extent::Exact(0)) })
-    }
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        Box::pin(async { Ok(None) })
-    }
-    fn hint_parked(&self, parked: bool) {
-        let step = if parked { 1 } else { -1 };
-        self.parked.fetch_add(step, std::sync::atomic::Ordering::Relaxed);
-    }
-    fn hint_run(&self, _run: ReadingRun, reading: bool) {
-        let step = if reading { 1 } else { -1 };
-        self.runs.fetch_add(step, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-/// **What a test registers a run with**: a source and the owner it was built
-/// over, which the guard registering a reader tells both of
-/// ([`ReadingRun::register`]).
+/// **What a test registers a run with**: the owner a source was built over,
+/// and what the source holds for its own readers, which the guard registering
+/// a reader tells ([`ReadingRun::register`]).
 pub(crate) trait Registers {
-    /// The owner, and the source.
-    fn registers(&self) -> (&crate::Holdings, &dyn ByteRangeSource);
+    /// The owner, and what the source holds for its own readers.
+    fn registers(&self) -> (&crate::Holdings, Option<Arc<dyn Readers>>);
 }
 
 impl<S: crate::BuiltOver> Registers for S {
-    fn registers(&self) -> (&crate::Holdings, &dyn ByteRangeSource) {
-        (self.owner(), self)
+    fn registers(&self) -> (&crate::Holdings, Option<Arc<dyn Readers>>) {
+        (self.owner(), self.readers())
     }
 }
 
 impl Registers for crate::OwnedSource {
-    fn registers(&self) -> (&crate::Holdings, &dyn ByteRangeSource) {
-        (self.holdings(), &**self)
+    fn registers(&self) -> (&crate::Holdings, Option<Arc<dyn Readers>>) {
+        (self.holdings(), self.source_readers())
     }
 }
 
 /// `source` read by a run of `parallelism` for the rest of its life: what a
 /// test reading it outside any run's read loop reads it under, told its owner
-/// and it as the guard tells them.
+/// and what it holds for its readers as the guard tells them.
 pub(crate) fn read_under(source: &impl Registers, parallelism: Parallelism) {
-    let run = ReadingRun::new(parallelism);
-    let (holdings, source) = source.registers();
-    holdings.hear(run, true);
-    source.hint_run(run, true);
+    std::mem::forget(heard(ReadingRun::new(parallelism), source));
 }
 
 /// **`source` read by one reader of `run` until what this answers is
-/// dropped**, told its owner and it as the guard registering a run tells them
-/// ([`ReadingRun::register`]), for a test holding the source rather than the
-/// pair.
+/// dropped**, told its owner and what it holds for its own readers as the
+/// guard registering a run tells them ([`ReadingRun::register`]), for a test
+/// holding the source rather than the pair.
 pub(crate) fn heard(run: ReadingRun, source: &impl Registers) -> Heard<'_> {
-    let (holdings, source) = source.registers();
+    let (holdings, readers) = source.registers();
     holdings.hear(run, true);
-    source.hint_run(run, true);
-    Heard { holdings, source, run }
+    readers.iter().for_each(|readers| readers.hear(run, true));
+    Heard { holdings, readers, run }
 }
 
-/// A run [`heard`] by a source and its owner, until this is dropped.
+/// A run [`heard`] by a source's owner and its readers, until this is
+/// dropped.
 #[must_use = "a run is heard only while this lives"]
 pub(crate) struct Heard<'a> {
     holdings: &'a crate::Holdings,
-    source: &'a dyn ByteRangeSource,
+    readers: Option<Arc<dyn Readers>>,
     run: ReadingRun,
 }
 
 impl Drop for Heard<'_> {
     fn drop(&mut self) {
-        self.source.hint_run(self.run, false);
+        self.readers.iter().for_each(|readers| readers.hear(self.run, false));
         self.holdings.hear(self.run, false);
     }
 }

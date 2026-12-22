@@ -1,4 +1,4 @@
-//! **A run is registered with its source from its first read until its last
+//! **A run is registered with its dump's owner from its first read until its last
 //! reader ends** (`docs/design/decisions.md`, "D324"): a mapping pass and a
 //! query's scan each one run however many readers and read loops it has, every
 //! read made while one is registered, and none left registered by a run that
@@ -16,7 +16,8 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Opened, colocated_path};
-use pgdt_io::OwnedSource;
+use pgdt_io::internal::Told;
+use pgdt_io::{BuiltOver, OwnedSource};
 use pgdt_io::{ByteRangeSource, Extent, LocalFileSource, Parallelism, Partitioning, ReadingRun};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
@@ -27,17 +28,43 @@ use tokio_util::sync::CancellationToken;
 mod common;
 use common::{arranged, arranged_as, sandboxed_edge_cases, selector};
 
-/// A plain file noting which runs are registered with it, every read checked
-/// to be made while one is, and answering the reads at or past `trip` as
-/// `beyond` says.
+/// A plain file noting which runs its owner hears registered, every read
+/// checked to be made while one is, and answering the reads at or past
+/// `trip` as `beyond` says.
 struct Registered {
     inner: Arc<LocalFileSource>,
+    heard: Arc<Heard>,
+    trip: AtomicU64,
+    beyond: Beyond,
+}
+
+/// The runs a file's owner hears registered.
+#[derive(Default)]
+struct Heard {
     /// Each run registered now, with how many times it is.
     now: Mutex<Vec<(ReadingRun, usize)>>,
     /// Each run registered, once, in the order it first was.
     seen: Mutex<Vec<ReadingRun>>,
-    trip: AtomicU64,
-    beyond: Beyond,
+}
+
+impl Heard {
+    fn hear(&self, run: ReadingRun, reading: bool) {
+        let mut now = self.now.lock().unwrap();
+        let at = now.iter().position(|(held, _)| *held == run);
+        match (at, reading) {
+            (Some(at), true) => now[at].1 += 1,
+            (None, true) => {
+                now.push((run, 1));
+                let mut seen = self.seen.lock().unwrap();
+                if !seen.contains(&run) {
+                    seen.push(run);
+                }
+            }
+            (Some(at), false) if now[at].1 > 1 => now[at].1 -= 1,
+            (Some(at), false) => _ = now.remove(at),
+            (None, false) => panic!("an end past every beginning"),
+        }
+    }
 }
 
 /// What a read past the trip does.
@@ -49,13 +76,15 @@ enum Beyond {
 
 impl Registered {
     fn over(path: &std::path::Path, beyond: Beyond) -> Arc<Self> {
-        Arc::new(Self {
-            inner: Arc::new(LocalFileSource::open(path).unwrap()),
-            now: Mutex::default(),
-            seen: Mutex::default(),
-            trip: AtomicU64::new(u64::MAX),
-            beyond,
-        })
+        let inner = Arc::new(LocalFileSource::open(path).unwrap());
+        let heard = Arc::new(Heard::default());
+        let ear = Arc::clone(&heard);
+        BuiltOver::owner(inner.as_ref()).tap(move |told| {
+            if let Told::Run(run, reading) = told {
+                ear.hear(run, reading);
+            }
+        });
+        Arc::new(Self { inner, heard, trip: AtomicU64::new(u64::MAX), beyond })
     }
 
     /// It, paired with its file's owner.
@@ -65,13 +94,13 @@ impl Registered {
 
     /// How many runs are registered now.
     fn runs(&self) -> usize {
-        self.now.lock().unwrap().len()
+        self.heard.now.lock().unwrap().len()
     }
 
     /// How many runs have been registered, and none is now.
     fn ended(&self) -> usize {
         assert_eq!(self.runs(), 0, "a run is registered past its end");
-        std::mem::take(&mut *self.seen.lock().unwrap()).len()
+        std::mem::take(&mut *self.heard.seen.lock().unwrap()).len()
     }
 }
 
@@ -96,29 +125,8 @@ impl ByteRangeSource for Registered {
     fn modified(&self) -> BoxFuture<'_, Result<Option<SystemTime>>> {
         self.inner.modified()
     }
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.inner.partitions(range, chunk, budget)
-    }
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        let mut now = self.now.lock().unwrap();
-        let at = now.iter().position(|(held, _)| *held == run);
-        match (at, reading) {
-            (Some(at), true) => now[at].1 += 1,
-            (None, true) => {
-                now.push((run, 1));
-                let mut seen = self.seen.lock().unwrap();
-                if !seen.contains(&run) {
-                    seen.push(run);
-                }
-            }
-            (Some(at), false) if now[at].1 > 1 => now[at].1 -= 1,
-            (Some(at), false) => _ = now.remove(at),
-            (None, false) => panic!("an end past every beginning"),
-        }
-        self.inner.hint_run(run, reading);
     }
 }
 

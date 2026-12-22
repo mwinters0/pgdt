@@ -70,8 +70,7 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{
     ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, KnownCompression,
-    LocalFileSource, Origin, Parallelism, ReadingRun, Recognized, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-    WaitPolicy,
+    LocalFileSource, Origin, Parallelism, Recognized, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{StoppedIn, map_file};
@@ -520,15 +519,6 @@ impl ByteRangeSource for StopAfter {
     }
     fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
         self.inner.stored_size()
-    }
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
-    }
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.inner.hint_wait_policy(policy);
     }
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.inner.hint_cancellation(cancel);

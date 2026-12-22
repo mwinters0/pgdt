@@ -336,13 +336,9 @@ impl ByteRangeSource for DropsPast {
         self.inner.modified()
     }
 
-    /// The three the leader reads, forwarded so the re-read is cut as it would
-    /// be through the file itself: the default `partitions` declines to advise,
-    /// and a source that declines is never split.
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-
+    /// Forwarded so the re-read is cut as it would be through the file
+    /// itself: the default declines to advise, and a source that declines is
+    /// never split.
     fn partitions(
         &self,
         range: std::ops::Range<u64>,
@@ -350,10 +346,6 @@ impl ByteRangeSource for DropsPast {
         budget: u64,
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
-    }
-
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
     }
 }
 

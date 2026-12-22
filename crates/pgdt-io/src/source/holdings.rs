@@ -15,7 +15,7 @@ use super::{ReadingRun, WaitPolicy};
 
 mod owned;
 
-pub(crate) use self::owned::sealed::Sealed;
+pub(crate) use self::owned::sealed::{Readers, Sealed};
 pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, RegisteredRun};
 
 /// **The owner of what the readers of one opened dump hold**: made beside the
@@ -44,7 +44,9 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 ///
 /// **A run registers with it, never with a source** ([`ReadingRun::register`],
 /// [`ParkedReader`](crate::ParkedReader)), and a read loop states its read size
-/// and its wait to it; no source built over it hears any of that for it.
+/// and its wait to it; no source built over it hears any of that, but for
+/// what an archive's compressed entry holds for its own readers, its decode,
+/// which the guard registering or parking one of them tells beside it.
 #[derive(Clone, Default)]
 pub struct Holdings(Arc<Owned>);
 
@@ -86,6 +88,28 @@ struct Owned {
     /// What the compressed sources built over it hold, as long as each lives
     /// ([`Holdings::hold`]).
     held: Mutex<Vec<Weak<dyn Held>>>,
+    /// What each test tapping it hears ([`Holdings::tap`]).
+    #[cfg(any(test, feature = "test-support"))]
+    taps: Mutex<Vec<Tap>>,
+}
+
+/// A test's ear on an owner ([`Holdings::tap`]).
+#[cfg(any(test, feature = "test-support"))]
+type Tap = Arc<dyn Fn(Told) + Send + Sync>;
+
+/// **What an owner is told**, by the guards a reader registers and parks
+/// with and by a read loop, as a test tapping it hears it ([`Holdings::tap`]).
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    /// One reader of a run begins (`true`), or ends ([`ReadingRun::register`]).
+    Run(ReadingRun, bool),
+    /// One reader parks (`true`), or resumes ([`ParkedReader`](crate::ParkedReader)).
+    Parked(bool),
+    /// The read length a loop is about to repeat ([`Holdings::set_read_size`]).
+    ReadSize(usize),
+    /// What the read loop about to start permits ([`Holdings::set_policy`]).
+    Policy(WaitPolicy),
 }
 
 impl Holdings {
@@ -161,6 +185,8 @@ impl Holdings {
     /// `POOL_DEPTH` readers the depth is the *replay* path's, which retains
     /// chunks past the read that produced them.
     pub(crate) fn hear(&self, run: ReadingRun, reading: bool) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.told(Told::Run(run, reading));
         self.0.seats.hear(run, reading, || {
             self.settle_limits();
             self.each_held(|held| held.settle(&self.0.seats, !reading));
@@ -182,6 +208,8 @@ impl Holdings {
     // room, or a phase reworking the pool's depth, the fix a floor the
     // replay's retention alone states.
     pub(crate) fn park(&self, parked: bool) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.told(Told::Parked(parked));
         self.0.seats.park(parked, || {
             self.each(|pool| pool.set_depth(self.0.seats.depth()));
             self.each_held(|held| held.settle(&self.0.seats, parked));
@@ -199,6 +227,8 @@ impl Holdings {
     /// fresh `calloc` per chunk, at a bounded cost and the caller's own number:
     /// `BufferPool::slots` buffers of the size it asked for.
     pub fn set_read_size(&self, len: usize) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.told(Told::ReadSize(len));
         self.0.read_size.store(len, Ordering::Relaxed);
         self.each(|pool| pool.hint(len));
         let seats = &*self.0.seats;
@@ -216,9 +246,27 @@ impl Holdings {
     /// the buffers it holds being perhaps the only ones that could free a
     /// slot.
     pub fn set_policy(&self, policy: WaitPolicy) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.told(Told::Policy(policy));
         self.0.policy.store(policy as usize, Ordering::Relaxed);
         self.each(|pool| pool.set_policy(policy));
         self.each_held(|held| held.policy(policy));
+    }
+
+    /// **`tap` hears everything this owner is told from now on**, as it is
+    /// told: what a test recording a run's registrations, its parks, its read
+    /// size or its wait reads, none of them reaching a source
+    /// (`docs/design/decisions.md`, "D327").
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn tap(&self, tap: impl Fn(Told) + Send + Sync + 'static) {
+        self.0.taps.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::new(tap));
+    }
+
+    /// Each tap told `told`.
+    #[cfg(any(test, feature = "test-support"))]
+    fn told(&self, told: Told) {
+        let taps = self.0.taps.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        taps.iter().for_each(|tap| tap(told));
     }
 
     /// `settle` each pool made so far.
@@ -254,13 +302,13 @@ impl Holdings {
 
     /// The readers still reading.
     #[cfg(test)]
-    pub(super) fn seated(&self) -> usize {
+    pub(crate) fn seated(&self) -> usize {
         self.0.seats.reading()
     }
 
     /// The readers parked now.
     #[cfg(test)]
-    pub(super) fn parked(&self) -> usize {
+    pub(crate) fn parked(&self) -> usize {
         self.0.seats.parked()
     }
 

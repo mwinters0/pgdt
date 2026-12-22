@@ -5,6 +5,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use pgdt_core::{BlockHeader, Error, Position};
 use pgdt_dump::{ReadOptions, ScanOptions};
+use pgdt_io::internal::Told;
 use pgdt_io::{BlockingRead, ByteRangeSource};
 use pgdt_model::Block;
 
@@ -404,13 +405,14 @@ async fn idle_blocking_threads(threads: usize) {
 }
 
 /// Answers exactly what it wraps, recording the thread each synchronous read
-/// ran on and what it is told, or declining that read, as a fetched source does.
+/// ran on and what it and its owner are told, or declining that read, as a
+/// fetched source does.
 struct Recording {
     inner: Arc<dyn ByteRangeSource>,
     threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
-    /// The read sizes announced to it, each a read loop's.
+    /// The read sizes announced to its owner, each a read loop's.
     chunks: Arc<std::sync::Mutex<Vec<usize>>>,
-    /// Each registration of a run with it, and each one's end.
+    /// Each registration of a run with its owner, and each one's end.
     runs: Arc<std::sync::Mutex<Vec<(pgdt_io::ReadingRun, bool)>>>,
     /// The floors it was told of, each a replay's.
     floors: Arc<std::sync::atomic::AtomicUsize>,
@@ -420,9 +422,17 @@ struct Recording {
 impl Recording {
     /// `file` recorded, and the recording paired with `file`'s owner.
     fn new(file: pgdt_io::LocalFileSource, blocking: bool) -> (Arc<Self>, OwnedSource) {
-        OwnedSource::from(file).wrapped(|inner| {
-            let (threads, chunks) = (Arc::default(), Arc::default());
-            let (runs, floors) = (Arc::default(), Arc::default());
+        let chunks: Arc<std::sync::Mutex<Vec<usize>>> = Arc::default();
+        let runs: Arc<std::sync::Mutex<Vec<_>>> = Arc::default();
+        let (heard_chunks, heard_runs) = (Arc::clone(&chunks), Arc::clone(&runs));
+        let file = OwnedSource::from(file);
+        file.holdings().tap(move |told| match told {
+            Told::ReadSize(len) => heard_chunks.lock().unwrap().push(len),
+            Told::Run(run, reading) => heard_runs.lock().unwrap().push((run, reading)),
+            Told::Parked(_) | Told::Policy(_) => {}
+        });
+        file.wrapped(|inner| {
+            let (threads, floors) = (Arc::default(), Arc::default());
             Self { inner, threads, chunks, runs, floors, blocking }
         })
     }
@@ -471,18 +481,7 @@ impl ByteRangeSource for Recording {
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
     }
-    fn hint_read_size(&self, len: usize) {
-        self.chunks.lock().unwrap().push(len);
-        self.inner.hint_read_size(len);
-    }
     fn hint_floor(&self, _floor: Option<pgdt_io::RunFloor>) {
         self.floors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-    fn hint_run(&self, run: pgdt_io::ReadingRun, reading: bool) {
-        self.runs.lock().unwrap().push((run, reading));
-        self.inner.hint_run(run, reading);
-    }
-    fn hint_wait_policy(&self, policy: pgdt_io::WaitPolicy) {
-        self.inner.hint_wait_policy(policy);
     }
 }

@@ -125,22 +125,34 @@ fn a_park_through_any_source_comes_off_the_owner_s_depth() {
     assert_eq!(one.pool.slots(), 5);
 }
 
-/// **A source over the owner hears none of what governs its pools**: a run,
-/// a park, the read size or the wait told to it, and not the owner, moves
-/// nothing (`docs/design/decisions.md`, "D327").
+/// **A tap on an owner hears what it is told, as it is told** — a reader
+/// beginning and ending, a park and a resume, a read size and a wait — and a
+/// source over it is told none of them, having no hint to be told them by
+/// (`docs/design/decisions.md`, "D327").
 #[test]
-fn a_source_over_the_owner_forwards_nothing_to_it() {
+fn a_tap_hears_what_the_owner_is_told_in_order() {
     let (_dir, path) = file_of(b"x");
     let holdings = Holdings::new();
-    let file = LocalFileSource::open_in(&path, &holdings).unwrap();
-    let before = (file.pool.slots(), file.pool.slot_bytes(), file.pool.policy());
+    let (_file, owned) = over(&path, &holdings);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let ear = Arc::clone(&heard);
+    holdings.tap(move |told| ear.lock().unwrap().push(told));
     let run = ReadingRun::new(Parallelism::workers(6, 64 << 20));
-    file.hint_run(run, true);
-    file.hint_read_size(1 << 10);
-    file.hint_wait_policy(WaitPolicy::MayWait);
-    file.hint_parked(true);
-    assert_eq!(holdings.seated(), 0, "no run seated");
-    assert_eq!((file.pool.slots(), file.pool.slot_bytes(), file.pool.policy()), before);
+    holdings.set_read_size(1 << 10);
+    let registered = run.register(&owned);
+    let parked = ParkedReader::park(&owned);
+    holdings.set_policy(WaitPolicy::MayWait);
+    drop(parked);
+    drop(registered);
+    let told = [
+        Told::ReadSize(1 << 10),
+        Told::Run(run, true),
+        Told::Parked(true),
+        Told::Policy(WaitPolicy::MayWait),
+        Told::Parked(false),
+        Told::Run(run, false),
+    ];
+    assert_eq!(*heard.lock().unwrap(), told);
 }
 
 /// **A source and its owner travel as one value, made only where the pairing

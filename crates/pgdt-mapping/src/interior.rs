@@ -358,21 +358,18 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
 
 /// **Run `leading`, a leader's windows, granting the wait**
 /// (`docs/design/decisions.md`, "D5"): the one place it is granted, to the
-/// dump's owner and the source read. Each worker holds exactly one read at a
+/// owner of the dump read. Each worker holds exactly one read at a
 /// time, so a worker blocked for a slot is always waiting on a sibling that
 /// will finish. **It is restored on the way out**: a leader runs inside a
-/// top-level loop and must leave the owner and the source as it found them,
+/// top-level loop and must leave the owner as it found it,
 /// and each top-level loop announces `NeverWait` afresh, which covers a region
 /// dropped mid-await.
 pub(crate) async fn granting_wait<T>(ctx: &ReadContext<'_>, leading: impl Future<Output = T>) -> T {
     let _registered = ctx.run.register(ctx.source);
-    let grant = |policy| {
-        ctx.source.holdings().set_policy(policy);
-        ctx.source.hint_wait_policy(policy);
-    };
-    grant(WaitPolicy::MayWait);
+    let holdings = ctx.source.holdings();
+    holdings.set_policy(WaitPolicy::MayWait);
     let led = leading.await;
-    grant(WaitPolicy::NeverWait);
+    holdings.set_policy(WaitPolicy::NeverWait);
     led
 }
 

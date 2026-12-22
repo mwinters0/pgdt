@@ -1991,8 +1991,8 @@ pub struct ScanOptions {
     /// path this build has rather than a pool of one
     /// (`docs/design/decisions.md`, "D1").
     ///
-    /// The pass registers it with its dump's owner and the source as one run
-    /// ([`pgdt_io::ReadingRun`]), which sizes their pools
+    /// The pass registers it with its dump's owner as one run
+    /// ([`pgdt_io::ReadingRun`]), which sizes its pools
     /// from the byte half and — for a compressed source — decides from it
     /// whether a whole block can be decoded at all. The `jobs` half is that
     /// source's retention depth, one decoded block per concurrent reader, and
@@ -2002,14 +2002,14 @@ pub struct ScanOptions {
     pub parallelism: Parallelism,
 }
 
-/// **What every top-level read loop tells `source` and its dump's owner
+/// **What every top-level read loop tells the owner of `source`'s dump
 /// before its first read**: the chunk length it repeats until it
 /// stops, so a buffer-recycling pool can keep one of that size whatever it is
-/// ([`Holdings::set_read_size`](pgdt_io::Holdings::set_read_size), [`ByteRangeSource::hint_read_size`](pgdt_io::ByteRangeSource::hint_read_size)); that a
+/// ([`Holdings::set_read_size`](pgdt_io::Holdings::set_read_size)); that a
 /// reader of `run` reads it, until what this answers is dropped, which the
 /// loop holds past its last read ([`ReadingRun::register`]); and that the
-/// loop grants no wait ([`Holdings::set_policy`](pgdt_io::Holdings::set_policy),
-/// [`ByteRangeSource::hint_wait_policy`](pgdt_io::ByteRangeSource::hint_wait_policy)): the leader's fused worker is the
+/// loop grants no wait ([`Holdings::set_policy`](pgdt_io::Holdings::set_policy)):
+/// the leader's fused worker is the
 /// holder that needs the bound and is where one is granted (`pgdt_mapping`'s
 /// `scan_region` and `scan_run`, and `docs/design/decisions.md`, "D5"). `run`
 /// is the mapping pass the loop is one of, or a query's replay, apart from its
@@ -2021,10 +2021,8 @@ pub fn announce_read_loop<'a>(
 ) -> RegisteredRun<'a> {
     let holdings = source.holdings();
     holdings.set_read_size(read.chunk());
-    source.hint_read_size(read.chunk());
     let registered = run.register(source);
     holdings.set_policy(WaitPolicy::NeverWait);
-    source.hint_wait_policy(WaitPolicy::NeverWait);
     registered
 }
 

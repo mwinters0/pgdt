@@ -10,11 +10,7 @@
 //! chunk the `types` fixture both waits and gives up, at sixteen nothing gives
 //! up, so a changed chunk or fixture can stop exercising give-up unseen. A test
 //! wanting a ledger with no room states its floor (`pgdt_fixtures::floored`),
-//! never a small allowance, under which the floor is zero. Some test sources
-//! forward `hint_run` and not `hint_parked` — pgdt-query's
-//! `map_file.rs`, `identity.rs`, `wait_policy.rs` and `partitioned_replay.rs`,
-//! pgdt's `determinism.rs`, pgdt-mapping's `backfill/tests.rs` — so a parking
-//! test through one gives nothing back.
+//! never a small allowance, under which the floor is zero.
 
 use std::future::Future;
 use std::num::NonZeroU64;
@@ -33,11 +29,12 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::Position;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
-use pgdt_io::OwnedSource;
+use pgdt_io::internal::Told;
 use pgdt_io::{
     Admission, Allowance, Arrangement, ArrangementRequest, BatchSpan, ByteRangeSource, Extent,
-    Jobs, LocalFileSource, Partitioning, ReadingRun, WaitPolicy, WorkerMemory,
+    Jobs, LocalFileSource, Partitioning, WorkerMemory,
 };
+use pgdt_io::{BuiltOver, Holdings, OwnedSource};
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_query::{Expr, Predicate, PredicateOp, QueryOptions, ScanExtent, Table, TablePartitions};
 use tokio_util::sync::CancellationToken;
@@ -840,7 +837,7 @@ fn parking(source: &dyn ByteRangeSource, jobs: usize, span: BatchSpan) -> Arrang
     arrangement
 }
 
-/// The readers parked on a source, now and at most at once.
+/// The readers the owners it hears park, now and at most at once.
 #[derive(Default)]
 struct ParkCount {
     now: AtomicIsize,
@@ -848,15 +845,29 @@ struct ParkCount {
 }
 
 impl ParkCount {
-    fn hint(&self, parked: bool) {
-        let now = self.now.fetch_add(if parked { 1 } else { -1 }, Ordering::SeqCst);
-        self.most.fetch_max(now + 1, Ordering::SeqCst);
+    /// Count each park `owner` hears from now on.
+    fn hear(self: &Arc<Self>, owner: &Holdings) {
+        let ear = Arc::clone(self);
+        owner.tap(move |told| {
+            if let Told::Parked(parked) = told {
+                let now = ear.now.fetch_add(if parked { 1 } else { -1 }, Ordering::SeqCst);
+                ear.most.fetch_max(now + 1, Ordering::SeqCst);
+            }
+        });
     }
 }
 
 /// A plain file stating that each of its workers holds [`PARKED_TERM`],
-/// counting the readers parked on it.
+/// counting the readers its owner hears parked.
 impl Parks {
+    /// It over the file at `dump`, its owner heard.
+    fn open(dump: &Path) -> Arc<Self> {
+        let inner = Arc::new(LocalFileSource::open(dump).unwrap());
+        let parked = Arc::new(ParkCount::default());
+        parked.hear(BuiltOver::owner(inner.as_ref()));
+        Arc::new(Self { inner, parked })
+    }
+
     /// It, paired with its file's owner.
     fn owned(self: &Arc<Self>) -> OwnedSource {
         OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
@@ -865,7 +876,7 @@ impl Parks {
 
 struct Parks {
     inner: Arc<LocalFileSource>,
-    parked: ParkCount,
+    parked: Arc<ParkCount>,
 }
 
 impl ByteRangeSource for Parks {
@@ -884,9 +895,6 @@ impl ByteRangeSource for Parks {
     ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
         self.inner.modified()
     }
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
     /// Forwarded, or the plan is never cut and no reader is later than
     /// another.
     fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
@@ -894,16 +902,6 @@ impl ByteRangeSource for Parks {
     }
     fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
-    }
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
-    }
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.inner.hint_wait_policy(policy);
-    }
-    fn hint_parked(&self, parked: bool) {
-        self.parked.hint(parked);
-        self.inner.hint_parked(parked);
     }
 }
 
@@ -926,10 +924,7 @@ async fn a_query_parking_its_sub_streams_answers_as_on_an_unlimited_ledger() {
         for table in TABLES.iter().filter(|&&table| version >= 14 || table != "public.t_multirange")
         {
             let at = format!("{table} on {version}");
-            let source = Arc::new(Parks {
-                inner: Arc::new(LocalFileSource::open(&dump).unwrap()),
-                parked: ParkCount::default(),
-            });
+            let source = Parks::open(&dump);
             let shared = || source.owned();
             let settled = settled(shared(), table, CHUNK, &arranged(JOBS)).await;
             let unlimited = settled.plan(reads(CHUNK), QueryOptions::default(), &arranged(JOBS));
@@ -963,14 +958,15 @@ async fn a_query_parking_its_sub_streams_answers_as_on_an_unlimited_ledger() {
 
 /// A dump held in memory whose reads from `gate` on wait until it is
 /// opened, stating that each of its workers holds [`PARKED_TERM`], counting
-/// the readers parked on it and the reads it handed out still held.
+/// the readers parked on it, as the owners it is paired with hear them, and
+/// the reads it handed out still held.
 impl pgdt_io::Ownerless for Gated {}
 
 struct Gated {
     bytes: Bytes,
     gate: u64,
     open: AtomicBool,
-    parked: ParkCount,
+    parked: Arc<ParkCount>,
     live: Arc<AtomicIsize>,
 }
 
@@ -1020,9 +1016,6 @@ impl ByteRangeSource for Gated {
     }
     fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
-    }
-    fn hint_parked(&self, parked: bool) {
-        self.parked.hint(parked);
     }
 }
 
@@ -1097,10 +1090,14 @@ async fn parks_keeping_its_batch(
         bytes: Bytes::from(file),
         gate,
         open: AtomicBool::new(true),
-        parked: ParkCount::default(),
+        parked: Arc::default(),
         live: Arc::default(),
     });
-    let shared = || OwnedSource::ownerless(Arc::clone(&source));
+    let shared = || {
+        let owned = OwnedSource::ownerless(Arc::clone(&source));
+        source.parked.hear(owned.holdings());
+        owned
+    };
     let table = settled(shared(), "public.t", chunk, &arranged(1)).await;
     let every = QueryOptions::default();
     let unlimited = table.plan(reads(chunk), every.clone(), &arranged(1)).unwrap();

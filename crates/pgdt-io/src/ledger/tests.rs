@@ -471,12 +471,12 @@ fn parking_gives_back_the_budget_s_fall() {
 /// **A line alone past the room parks the latest reader first**, and is
 /// admitted once what it gives back covers the line; a reader reading
 /// before the line is never asked; the parked reader resumes as the line's
-/// draw is returned, announcing its park and its resume to its source.
+/// draw is returned, announcing its park and its resume to its dump's owner.
 #[test]
 fn a_line_alone_past_the_room_parks_the_latest_reader_until_it_fits() {
     let ledger = parking(10);
-    let source = Arc::new(crate::test_support::ParkCounting::default());
-    let owned = crate::OwnedSource::ownerless(Arc::clone(&source));
+    let owned = crate::OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
+    let owner = owned.holdings();
     let (mut line, mut before, mut early, mut late) =
         (ledger.holder(), ledger.holder(), ledger.holder(), ledger.holder());
     assert!(!before.stand(at(50)) && !early.stand(at(200)) && !late.stand(at(300)));
@@ -491,12 +491,12 @@ fn a_line_alone_past_the_room_parks_the_latest_reader_until_it_fits() {
         );
         let mut parked = pin!(late.park(&owned, 0));
         assert_eq!(parked_woken.poll(parked.as_mut()), Poll::Pending);
-        assert_eq!((ledger.parked(), source.parked()), (1, 1));
+        assert_eq!((ledger.parked(), owner.parked()), (1, 1));
         assert_eq!(woken.times(), 1, "the park wakes the line");
         assert_eq!(woken.poll(draw), Poll::Ready(Admission::Held));
         assert_eq!(ledger.drawn(), 60);
     }
-    assert_eq!((ledger.parked(), source.parked()), (0, 0), "dropped, it resumes");
+    assert_eq!((ledger.parked(), owner.parked()), (0, 0), "dropped, it resumes");
     assert!(late.stand(at(320)), "still asked while the line holds");
     {
         let mut parked = pin!(late.park(&owned, 0));
@@ -505,7 +505,7 @@ fn a_line_alone_past_the_room_parks_the_latest_reader_until_it_fits() {
         assert_eq!(parked_woken.times(), 1, "the release resumes it");
         assert_eq!(parked_woken.poll(parked), Poll::Ready(()));
     }
-    assert_eq!((ledger.parked(), source.parked()), (0, 0));
+    assert_eq!((ledger.parked(), owner.parked()), (0, 0));
     assert!(!late.stand(at(330)));
 }
 
@@ -516,8 +516,7 @@ fn a_line_alone_past_the_room_parks_the_latest_reader_until_it_fits() {
 #[test]
 fn a_line_alone_is_admitted_once_none_is_left_reading_to_ask() {
     let ledger = parking(10);
-    let source = Arc::new(crate::test_support::ParkCounting::default());
-    let owned = crate::OwnedSource::ownerless(Arc::clone(&source));
+    let owned = crate::OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
     let (woken, parked_woken) = (Woken::new(), Woken::new());
     let (mut line, mut leaves, mut parks) = (ledger.holder(), ledger.holder(), ledger.holder());
     assert!(!leaves.stand(at(200)) && !parks.stand(at(300)));
@@ -602,8 +601,8 @@ fn a_line_alone_parks_no_reader_whose_parking_gives_nothing_back() {
 #[test]
 fn statistics_past_the_room_park_the_latest_reader_until_a_later_line_gives_up() {
     let ledger = parking(100);
-    let source = Arc::new(crate::test_support::ParkCounting::default());
-    let owned = crate::OwnedSource::ownerless(Arc::clone(&source));
+    let owned = crate::OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
+    let owner = owned.holdings();
     let (mut first, mut later, mut before, mut late) =
         (ledger.holder(), ledger.holder(), ledger.holder(), ledger.holder());
     assert_eq!(drawn_now(&mut first, 100, 30), Admission::Held);
@@ -624,14 +623,14 @@ fn statistics_past_the_room_park_the_latest_reader_until_a_later_line_gives_up()
     {
         let mut parked = pin!(late.park(&owned, 0));
         assert_eq!(parked_woken.poll(parked.as_mut()), Poll::Pending);
-        assert_eq!((ledger.parked(), source.parked()), (1, 1));
+        assert_eq!((ledger.parked(), owner.parked()), (1, 1));
         assert_eq!(drawn_now(&mut first, 100, 30), Admission::Held, "the earliest is never asked");
         assert_eq!(drawn_now(&mut later, 200, 30), Admission::GiveUp);
         assert_eq!(ledger.drawn(), 90);
         assert_eq!(parked_woken.times(), 1, "the give-up lets it go");
         assert_eq!(parked_woken.poll(parked), Poll::Ready(()));
     }
-    assert_eq!((ledger.parked(), source.parked()), (0, 0));
+    assert_eq!((ledger.parked(), owner.parked()), (0, 0));
     assert!(!late.stand(at(320)));
 }
 
@@ -642,8 +641,8 @@ fn statistics_past_the_room_park_the_latest_reader_until_a_later_line_gives_up()
 #[test]
 fn statistics_past_the_room_beside_a_line_alone_park_the_latest_readers() {
     let ledger = parking(100);
-    let source = Arc::new(crate::test_support::ParkCounting::default());
-    let owned = crate::OwnedSource::ownerless(Arc::clone(&source));
+    let owned = crate::OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
+    let owner = owned.holdings();
     let (mut line, mut mid, mut late) = (ledger.holder(), ledger.holder(), ledger.holder());
     assert_eq!(drawn_now(&mut line, 100, 60), Admission::Held);
     assert!(!line.stand(at(160)) && !mid.stand(at(200)) && !late.stand(at(300)));
@@ -669,7 +668,7 @@ fn statistics_past_the_room_beside_a_line_alone_park_the_latest_readers() {
     ledger.draw_statistics(0);
     assert_eq!(parked_woken.times(), 1);
     assert_eq!(parked_woken.poll(parked), Poll::Ready(()));
-    assert_eq!((ledger.parked(), source.parked()), (0, 0));
+    assert_eq!((ledger.parked(), owner.parked()), (0, 0));
 }
 
 /// **A parked reader is credited its term less what it keeps**: a line
@@ -680,8 +679,8 @@ fn statistics_past_the_room_beside_a_line_alone_park_the_latest_readers() {
 #[test]
 fn a_parked_reader_is_credited_its_term_less_what_it_keeps() {
     let ledger = parking(10);
-    let source = Arc::new(crate::test_support::ParkCounting::default());
-    let owned = crate::OwnedSource::ownerless(Arc::clone(&source));
+    let owned = crate::OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
+    let owner = owned.holdings();
     let (mut line, mut mid, mut late) = (ledger.holder(), ledger.holder(), ledger.holder());
     assert!(!mid.stand(at(200)) && !late.stand(at(300)));
     let (woken, mid_woken, late_woken) = (Woken::new(), Woken::new(), Woken::new());
@@ -705,7 +704,7 @@ fn a_parked_reader_is_credited_its_term_less_what_it_keeps() {
         let returned = ledger.returned();
         assert_eq!(returned, 130, "keeping past its batch's term, it gives back its chunk");
         assert_eq!(woken.poll(draw), Poll::Ready(Admission::Held));
-        assert_eq!((ledger.parked(), source.parked()), (2, 2));
+        assert_eq!((ledger.parked(), owner.parked()), (2, 2));
     }
     line.release();
     assert_eq!(late_woken.poll(late_parked.as_mut()), Poll::Ready(()));
@@ -718,8 +717,7 @@ fn a_parked_reader_is_credited_its_term_less_what_it_keeps() {
 #[test]
 fn what_a_parked_reader_keeps_asks_none_once_nothing_passes() {
     let ledger = parking(100);
-    let source = Arc::new(crate::test_support::ParkCounting::default());
-    let owned = crate::OwnedSource::ownerless(Arc::clone(&source));
+    let owned = crate::OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
     let (mut line, mut mid, mut late) = (ledger.holder(), ledger.holder(), ledger.holder());
     assert_eq!(drawn_now(&mut line, 100, 60), Admission::Held);
     assert!(!mid.stand(at(200)) && !late.stand(at(300)));
@@ -749,8 +747,7 @@ async fn concurrent_parking_readers_all_finish() {
         terms,
         Refusing::default(),
     );
-    let counting = Arc::new(crate::test_support::ParkCounting::default());
-    let source = crate::OwnedSource::ownerless(Arc::clone(&counting));
+    let source = crate::OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
     let readers = (0..8u64).map(|reader| {
         let (mut holder, source) = (ledger.holder(), source.clone());
         tokio::spawn(async move {
@@ -777,7 +774,7 @@ async fn concurrent_parking_readers_all_finish() {
         .await
         .expect("every reader finishes")
         .unwrap();
-    assert_eq!((ledger.drawn(), ledger.parked(), counting.parked()), (0, 0, 0));
+    assert_eq!((ledger.drawn(), ledger.parked(), source.holdings().parked()), (0, 0, 0));
 }
 
 /// **An instrumented binary hears a line's first admission and its return**,

@@ -389,11 +389,7 @@ async fn every_method_of_the_trait_is_answered() {
     ];
     assert_eq!(asked, forwarded);
     // The rest are the entry's own, the file hearing none of them.
-    entry.hint_read_size(1 << 10);
     read_under(&entry, Parallelism::workers(3, 1 << 20));
-    entry.hint_wait_policy(WaitPolicy::MayWait);
-    entry.hint_parked(true);
-    entry.hint_parked(false);
     let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
     assert_eq!(advice.max_partitions(), Some(1));
     assert_eq!(advice.partition_bytes(), 1 << 10);

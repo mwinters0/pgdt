@@ -40,8 +40,8 @@ pub struct ReadContext<'a> {
     pub archive: Option<&'a Archive>,
     /// The chunk every read loop reads with.
     pub options: ReadOptions,
-    /// The pass, which every read loop registers with the source it reads and
-    /// its owner, and the concurrency the leader may use.
+    /// The pass, which every read loop registers with the owner of the source
+    /// it reads, and the concurrency the leader may use.
     pub run: ReadingRun,
     /// The run's ledger.
     pub ledger: &'a Ledger,

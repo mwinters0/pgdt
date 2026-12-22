@@ -173,15 +173,15 @@ at the run's start, its earliest line all run long. Code: `draw_absorbed`, `Scan
 `a_drawing_loop_stops_at_a_run_s_opening_line`, `a_run_s_reader_draws_its_line_s_rows_per_chunk`.
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
-A reader parks holding no read (`ParkedReader`, `hint_parked`), and its source sizes its pools for the readers still
-reading (`Seats`): a compressed source's parcel-pool depth and a plain source's chunk-pool depth are theirs (but
+A reader parks holding no read (`ParkedReader`), and its dump's owner sizes its pools for the readers still reading
+(`Seats`): a compressed source's parcel-pool depth and a plain source's chunk-pool depth are theirs (but
 `KD203`), retained parcels drained to one below it at the park, and any pool's free buffers over a lowered limit dropped
 then. Why: a ledger lending a parked reader's term needs its bytes gone now, not at the next decode. Rejected:
 registering a narrower run (D324), which moves the budget `parcel_path` and the cut read mid-run; a compressed
 source's chunk pool shrinking per reader, its depth flat in the count, its readers seated by the parcel pool (`KD24`); a
 count the pass sets, which concurrent parkers overwrite; giving up its carry, a line under its chunk term sitting in a
-buffer the per-worker term bills. Code: `DecodeBudget::hint_parked`, `LocalFileSource::hint_parked`,
-`ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
+buffer the per-worker term bills. Code: `Holdings::park`, `ParcelCache::give_back`. Evidence: `parcels/tests.rs`,
+`local/tests.rs`, `pool/tests.rs`.
 
 ### D324 A run registers its readers with its dump's owner, which sums the runs reading
 A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader
@@ -197,13 +197,13 @@ Evidence: `runs/tests.rs`, `two_runs_reading_at_once_each_keep_a_decoder_a_reade
 ### D327 An opened dump's sources read into its owner's pools, one a read unit, and travel paired with it
 `pgdt_io::open` answers the root source and a `Holdings` as one `OwnedSource`; every source of the dump is built over
 it, which holds its pools: stored bytes' one, entries' plaintext another, a compressed source's budget and decoders, a
-first pass's and its hand-over's. Runs register, park, and state read size and wait through the pair. A source built
-over an owner pairs with its own (sealed `BuiltOver`); a wrapper keeps its inner's and one over none takes a fresh one
-(`Ownerless`), on unchecked contracts; any a fresh one, the suite alone (`unseated`). Why: each entry held a pool sized
-to the whole run though one reader read it; a decode holds its plaintext while asking for input (D5). Rejected: one
-pool; an accessor on `ByteRangeSource`; the owner beside the source; a hand-over replaying runs; a pass's pool its
-indexed source's, a fetched one's never waiting. Reopens: an archive's figure slower for one free list. Code:
-`source/holdings/`. Evidence: `bills.rs`, `the_indexed_source_is_built_over_the_pass_s_owner`.
+first pass's and its hand-over's. Runs register, park, state read size and wait to it alone, the guard telling an
+entry's decode. A source built over one pairs with it (sealed `BuiltOver`); a wrapper keeps its inner's and one over
+none takes a fresh one (`Ownerless`), on unchecked contracts; any a fresh one, the suite alone (`unseated`). Why: each
+entry held a pool sized to the whole run, read by one reader; a decode holds its plaintext while asking for input (D5).
+Rejected: one pool; an accessor or the pool's hints on `ByteRangeSource`; the owner beside the source; a hand-over
+replaying runs; a pass's pool its indexed source's, a fetched one's never waiting. Reopens: an archive's figure slower
+for one free list. Code: `source/holdings/`. Evidence: `bills.rs`, `holdings/tests.rs`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as

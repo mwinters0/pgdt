@@ -2,28 +2,33 @@ use std::sync::Mutex;
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use pgdt_io::{ByteRangeSource, Ownerless, Parallelism, RunFloor};
+use pgdt_io::{ByteRangeSource, Ownerless, Parallelism, RunFloor, WaitPolicy, internal};
 
 use super::*;
 
-/// What a source was told before a read loop, in order.
+/// What a source and its owner were told before a read loop, in order.
 #[derive(Debug, PartialEq)]
 enum Told {
-    Chunk(usize),
-    Run(ReadingRun, bool),
+    Owner(internal::Told),
     Floor(bool),
     Cancellation,
 }
 
-/// A source of `len` bytes nothing reads, recording what it is told.
+/// A source of `len` bytes nothing reads, recording what it and its owner
+/// are told.
 struct Announced {
     len: u64,
     told: Mutex<Vec<Told>>,
 }
 
 impl Announced {
-    fn new(len: u64) -> Arc<Self> {
-        Arc::new(Self { len, told: Mutex::default() })
+    /// It, and it paired with a fresh owner it hears.
+    fn new(len: u64) -> (Arc<Self>, OwnedSource) {
+        let announced = Arc::new(Self { len, told: Mutex::default() });
+        let owned = OwnedSource::ownerless(Arc::clone(&announced));
+        let ear = Arc::clone(&announced);
+        owned.holdings().tap(move |told| ear.tell(Told::Owner(told)));
+        (announced, owned)
     }
 
     fn tell(&self, told: Told) {
@@ -43,12 +48,6 @@ impl ByteRangeSource for Announced {
     fn modified(&self) -> BoxFuture<'_, Result<Option<std::time::SystemTime>>> {
         Box::pin(async { Ok(None) })
     }
-    fn hint_read_size(&self, len: usize) {
-        self.tell(Told::Chunk(len));
-    }
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.tell(Told::Run(run, reading));
-    }
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.tell(Told::Floor(floor.is_some()));
     }
@@ -63,9 +62,7 @@ impl ByteRangeSource for Announced {
 /// the pass's own is the context as it stands, told nothing twice.
 #[tokio::test]
 async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
-    let (file, entry) = (Announced::new(1000), Announced::new(70));
-    let (shared, own) =
-        (OwnedSource::ownerless(file.clone()), OwnedSource::ownerless(entry.clone()));
+    let ((file, shared), (entry, own)) = (Announced::new(1000), Announced::new(70));
     let run = ReadingRun::new(Parallelism::workers(3, 1 << 20));
     let (ledger, cancel) = (Ledger::unlimited(), CancellationToken::new());
     let width = crate::interior::width::Width::fixed();
@@ -90,10 +87,16 @@ async fn a_block_s_own_source_is_announced_to_and_read_to_its_own_end() {
     assert!(Arc::ptr_eq(over.source.source(), own.source()));
     assert_eq!(over.extent, Extent::Exact(70));
     let floor = Told::Floor(ledger.run_floor().is_some());
-    assert_eq!(
-        *entry.told.lock().unwrap(),
-        [Told::Chunk(16), Told::Run(run, true), floor, Told::Cancellation]
-    );
+    let owner = |told| Told::Owner(told);
+    let told = [
+        owner(internal::Told::ReadSize(16)),
+        owner(internal::Told::Run(run, true)),
+        owner(internal::Told::Policy(WaitPolicy::NeverWait)),
+        floor,
+        Told::Cancellation,
+    ];
+    assert_eq!(*entry.told.lock().unwrap(), told);
     drop(registered);
-    assert_eq!(entry.told.lock().unwrap().last(), Some(&Told::Run(run, false)));
+    let ended = Told::Owner(internal::Told::Run(run, false));
+    assert_eq!(entry.told.lock().unwrap().last(), Some(&ended));
 }

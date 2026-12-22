@@ -23,12 +23,12 @@ use crate::partition::Partitioning;
 use self::decode::{Decode, decode_bytes};
 use self::walk::Entry;
 use super::compressed::ZSTD_HEADER_MAX;
-use super::holdings::{Holdings, OwnedSource};
+use super::holdings::{Holdings, OwnedSource, Readers};
 use super::pool::BufferPool;
 use super::runs::Seats;
 use super::{
     BlockingRead, ByteRangeSource, EntryCodec, Extent, ReadingRun, RemoteIdentity,
-    SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
+    SCAN_CHUNK_DEFAULT_SIZE_BYTES,
 };
 
 mod decode;
@@ -56,8 +56,9 @@ pub use self::walk::{entry_end, large_objects_end};
 pub struct EntrySource {
     file: Arc<dyn ByteRangeSource>,
     entry: Arc<Entry>,
-    /// What decodes it, where it is compressed.
-    decode: Option<Arc<Decode>>,
+    /// What decodes it, where it is compressed, and the readers it is kept
+    /// for.
+    decode: Option<Arc<Decoding>>,
     /// What the dump's readers hold, whose plaintext pool it reads into
     /// (`docs/design/decisions.md`, "D327").
     holdings: Holdings,
@@ -68,8 +69,38 @@ pub struct EntrySource {
     /// framed bytes out of the owner's stored bytes' pool,
     /// [`walk::FRAMED_READ`] at most at a time.
     pool: OnceLock<Arc<BufferPool>>,
+}
+
+/// **A compressed entry's decode and the readers reading it**, told one
+/// begins, ends, parks or resumes by the guard registering or parking it with
+/// the entry's owner (`docs/design/decisions.md`, "D327"): the last reader's
+/// end gives the decode back until another registers, an entry being one of
+/// many a run goes through, and a park gives it back at once, the entry decoded
+/// again from its start as the reader resumes ("D162").
+///
+/// It compares nothing: a read meeting the entry's end has, and one stopped
+/// short of it would have the rest to decode, as a first pass would. The file
+/// the entry lies in hears the run from its owner, not from here.
+struct Decoding {
+    decode: Arc<Decode>,
     /// The readers reading it, whose last's end gives back its decode.
     seats: Seats,
+}
+
+impl Readers for Decoding {
+    fn hear(&self, run: ReadingRun, reading: bool) {
+        self.seats.hear(run, reading, || {
+            if self.seats.reading() == 0 {
+                self.decode.drop_live();
+            }
+        });
+    }
+
+    fn park(&self, parked: bool) {
+        if parked {
+            self.decode.drop_live();
+        }
+    }
 }
 
 impl EntrySource {
@@ -102,10 +133,11 @@ impl EntrySource {
             // Its decode alone, the same at every chunk.
             let memory = file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES);
             let charged = memory.map_or(0, WorkerMemory::decoder);
-            Arc::new(Decode::new(codec, charged))
+            let decode = Arc::new(Decode::new(codec, charged));
+            Arc::new(Decoding { decode, seats: Seats::default() })
         });
-        let (holdings, pool, seats) = (holdings.clone(), OnceLock::new(), Seats::default());
-        Self { file, entry: Arc::new(entry), decode, holdings, pool, seats }
+        let (holdings, pool) = (holdings.clone(), OnceLock::new());
+        Self { file, entry: Arc::new(entry), decode, holdings, pool }
     }
 
     /// **What a reader of an archive's entries holds to decode one**, its
@@ -138,7 +170,7 @@ impl EntrySource {
     fn reader_bytes(&self, chunk: usize) -> u64 {
         match &self.decode {
             None => chunk as u64,
-            Some(decode) => 2 * chunk as u64 + decode.charged(),
+            Some(decoding) => 2 * chunk as u64 + decoding.decode.charged(),
         }
     }
 
@@ -146,7 +178,7 @@ impl EntrySource {
     /// synchronous read.
     async fn fill(&self, offset: u64, len: usize) -> Result<Bytes> {
         let mut out = vec![0; len];
-        if let Some(decode) = &self.decode {
+        if let Some(Decoding { decode, .. }) = self.decode.as_deref() {
             if self.entry.end().is_some_and(|end| offset >= end) {
                 return Ok(Bytes::new());
             }
@@ -232,7 +264,12 @@ impl super::BuiltOver for EntrySource {
     }
 }
 
-impl super::Sealed for EntrySource {}
+impl super::Sealed for EntrySource {
+    /// Its decode, where it is compressed.
+    fn readers(&self) -> Option<Arc<dyn Readers>> {
+        self.decode.clone().map(|decoding| decoding as Arc<dyn Readers>)
+    }
+}
 
 impl ByteRangeSource for EntrySource {
     fn read_range(
@@ -257,7 +294,8 @@ impl ByteRangeSource for EntrySource {
     }
 
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
-        let (file, decode) = (self.file.blocking_read()?, self.decode.clone());
+        let file = self.file.blocking_read()?;
+        let decode = self.decode.as_ref().map(|decoding| Arc::clone(&decoding.decode));
         let pool = Arc::clone(self.pool.get_or_init(|| self.holdings.plaintext()));
         let entry = Arc::clone(&self.entry);
         Some(Arc::new(EntryRead { file, entry, decode, pool }))
@@ -279,9 +317,6 @@ impl ByteRangeSource for EntrySource {
     fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
         self.file.stored_size()
     }
-
-    /// Nothing: its pools are its owner's, which the loop states it to.
-    fn hint_read_size(&self, _len: usize) {}
 
     /// None: no entry's is kept (`docs/design/decisions.md`, "D306").
     fn compression_index(&self) -> Option<super::CompressionIndex> {
@@ -305,7 +340,7 @@ impl ByteRangeSource for EntrySource {
 
     /// A chunk, as a plain file's reader holds, and what a decode adds.
     fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        let decoder = self.decode.as_ref().map_or(0, |decode| decode.charged());
+        let decoder = self.decode.as_ref().map_or(0, |decoding| decoding.decode.charged());
         Some(WorkerMemory::per_worker(self.reader_bytes(chunk)).decoding(decoder))
     }
 
@@ -314,39 +349,12 @@ impl ByteRangeSource for EntrySource {
         self.file.hint_entry_decode(decoder);
     }
 
-    /// **The last run's end here gives back the decode** until another
-    /// registers, an entry being one of many a run goes through; the chunks
-    /// are its owner's pools', which the guard registers the run with. It
-    /// compares nothing: a read meeting the entry's end has, and one stopped
-    /// short of it would have the rest to decode, as a first pass would. The
-    /// file the entry lies in hears the run from its reader, not from here.
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.seats.hear(run, reading, || {
-            let read = self.seats.reading() > 0;
-            if let Some(decode) = self.decode.as_ref().filter(|_| !read) {
-                decode.drop_live();
-            }
-        });
-    }
-
     /// Its decode hears it too, which its stream may size as it is read.
     fn hint_floor(&self, floor: Option<RunFloor>) {
-        if let Some(decode) = &self.decode {
-            decode.bound(floor.clone());
+        if let Some(decoding) = &self.decode {
+            decoding.decode.bound(floor.clone());
         }
         self.file.hint_floor(floor);
-    }
-
-    /// Nothing: its pools are its owner's, which the loop states it to.
-    fn hint_wait_policy(&self, _policy: WaitPolicy) {}
-
-    /// A parked reader's decode goes with its seat, the entry decoded again
-    /// from its start as it resumes; its seat in its owner's pools is the
-    /// guard's to give back.
-    fn hint_parked(&self, parked: bool) {
-        if let Some(decode) = self.decode.as_ref().filter(|_| parked) {
-            decode.drop_live();
-        }
     }
 
     fn hint_cancellation(&self, cancel: CancellationToken) {

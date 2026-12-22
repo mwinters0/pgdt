@@ -20,8 +20,7 @@ use crate::partition::Partitioning;
 use super::super::holdings::{Holdings, OwnedSource};
 use super::super::local::LocalFileSource;
 use super::super::{
-    BlockingRead, ByteRangeSource, CompressionIndex, Extent, ReadingRun, Recommendation,
-    RemoteIdentity, WaitPolicy,
+    BlockingRead, ByteRangeSource, CompressionIndex, Extent, Recommendation, RemoteIdentity,
 };
 use super::DirectoryFiles;
 
@@ -95,11 +94,6 @@ impl ByteRangeSource for EntryFileSource {
         self.archive.stored_size()
     }
 
-    /// Nothing, nor a run, a park or a wait: its pool is its owner's, which
-    /// the read loop and the guard registering a reader tell
-    /// (`docs/design/decisions.md`, "D327").
-    fn hint_read_size(&self, _len: usize) {}
-
     fn compression_index(&self) -> Option<CompressionIndex> {
         None
     }
@@ -127,12 +121,6 @@ impl ByteRangeSource for EntryFileSource {
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.archive.hint_floor(floor);
     }
-
-    fn hint_run(&self, _run: ReadingRun, _reading: bool) {}
-
-    fn hint_wait_policy(&self, _policy: WaitPolicy) {}
-
-    fn hint_parked(&self, _parked: bool) {}
 
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.archive.hint_cancellation(cancel);

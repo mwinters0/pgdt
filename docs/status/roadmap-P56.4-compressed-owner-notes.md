@@ -2,7 +2,8 @@
 
 What the next slices inherit. The spec is [`../design/roadmap-P56-one-owner.md`](../design/roadmap-P56-one-owner.md),
 "Settled"; "D324" and "D327" ([`../design/decisions.md`](../design/decisions.md)) are rewritten to it. The row was
-split at the read contract: 56.4.1 is the remainder (STATUS, "Decisions worth another look").
+split at the read contract: 56.4.1 is the remainder ([2026-12-22](history/2026-12-22.md), "56.4 split at the read
+contract").
 
 ## What is there to build on
 

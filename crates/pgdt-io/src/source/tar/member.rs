@@ -16,7 +16,7 @@ use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 
 use super::super::{
     BlockingRead, BuiltOver, ByteRangeSource, CompressionIndex, DirectoryFiles, Extent, Holdings,
-    OwnedSource, ReadingRun, Recommendation, RemoteIdentity, Sealed, WaitPolicy,
+    OwnedSource, Recommendation, RemoteIdentity, Sealed,
 };
 use super::{Hop, Member, TAR_BLOCK};
 use crate::ledger::RunFloor;
@@ -191,11 +191,6 @@ impl ByteRangeSource for MemberSource {
         self.file.stored_size()
     }
 
-    /// Nothing, nor a run, a park or a wait: what the file reads into, plain
-    /// or compressed, is its owner's, which the read loop and the guard
-    /// registering a reader tell (`docs/design/decisions.md`, "D327").
-    fn hint_read_size(&self, _len: usize) {}
-
     /// None: what indexes the file is the file's to save.
     fn compression_index(&self) -> Option<CompressionIndex> {
         None
@@ -225,15 +220,9 @@ impl ByteRangeSource for MemberSource {
         self.file.hint_entry_decode(decoder);
     }
 
-    fn hint_run(&self, _run: ReadingRun, _reading: bool) {}
-
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.file.hint_floor(floor);
     }
-
-    fn hint_wait_policy(&self, _policy: WaitPolicy) {}
-
-    fn hint_parked(&self, _parked: bool) {}
 
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.file.hint_cancellation(cancel);

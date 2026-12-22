@@ -112,42 +112,39 @@ fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
 }
 
 /// **A parked reader resumes as its guard drops**, however it leaves —
-/// each park announced once and each resume once, to the source and to its
-/// dump's owner, so neither keeps a park nobody holds
-/// (`docs/design/decisions.md`, "D162").
+/// each park announced once and each resume once, to its dump's owner, so
+/// it keeps no park nobody holds (`docs/design/decisions.md`, "D162").
 #[test]
 fn a_parked_reader_resumes_as_its_guard_drops() {
-    let source = Arc::new(ParkCounting::default());
-    let owned = OwnedSource::ownerless(Arc::clone(&source));
+    let owned = OwnedSource::ownerless(Arc::new(BareSource));
     let owner_parked = || owned.holdings().parked();
     let first = ParkedReader::park(&owned);
     let second = ParkedReader::park(&owned);
-    assert_eq!((source.parked(), owner_parked()), (2, 2));
+    assert_eq!(owner_parked(), 2);
     drop(first);
-    assert_eq!((source.parked(), owner_parked()), (1, 1));
+    assert_eq!(owner_parked(), 1);
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _parked = ParkedReader::park(&owned);
         panic!("a reader failing while parked");
     }));
     assert!(unwound.is_err());
-    assert_eq!((source.parked(), owner_parked()), (1, 1), "the failed reader resumed");
+    assert_eq!(owner_parked(), 1, "the failed reader resumed");
     drop(second);
-    assert_eq!((source.parked(), owner_parked()), (0, 0));
+    assert_eq!(owner_parked(), 0);
 }
 
-/// **A registered reader is heard by its dump's owner and its source until
-/// its guard drops**, however it leaves (`docs/design/decisions.md`, "D327").
+/// **A registered reader is heard by its dump's owner until its guard
+/// drops**, however it leaves (`docs/design/decisions.md`, "D327").
 #[test]
-fn a_registered_reader_ends_at_the_owner_and_the_source_as_its_guard_drops() {
-    let source = Arc::new(ParkCounting::default());
-    let owned = OwnedSource::ownerless(Arc::clone(&source));
+fn a_registered_reader_ends_at_the_owner_as_its_guard_drops() {
+    let owned = OwnedSource::ownerless(Arc::new(BareSource));
     let holdings = owned.holdings();
     let run = ReadingRun::new(Parallelism::workers(3, 64 << 20));
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _registered = run.register(&owned);
-        assert_eq!((holdings.seated(), source.runs()), (3, 1));
+        assert_eq!(holdings.seated(), 3);
         panic!("a reader failing while registered");
     }));
     assert!(unwound.is_err());
-    assert_eq!((holdings.seated(), source.runs()), (0, 0), "ended as it unwound");
+    assert_eq!(holdings.seated(), 0, "ended as it unwound");
 }

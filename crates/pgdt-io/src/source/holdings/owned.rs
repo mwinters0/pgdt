@@ -30,6 +30,11 @@ use crate::source::{ByteRangeSource, ReadingRun};
 pub struct OwnedSource {
     source: Arc<dyn ByteRangeSource>,
     holdings: Holdings,
+    /// What the source holds for its own readers alone, which the guards
+    /// tell beside the owner (`sealed::Sealed::readers`): taken where the
+    /// source is built over its owner, and kept by a wrapper reading through
+    /// it.
+    readers: Option<Arc<dyn sealed::Readers>>,
 }
 
 /// **A source built over an owner, which it answers**: the plain file, a
@@ -53,15 +58,39 @@ pub trait BuiltOver: ByteRangeSource + sealed::Sealed + 'static {
 pub trait Ownerless: ByteRangeSource + 'static {}
 
 pub(crate) mod sealed {
+    use std::sync::Arc;
+
+    use crate::source::ReadingRun;
+
     /// What keeps [`BuiltOver`](super::BuiltOver) this crate's.
-    pub trait Sealed {}
+    pub trait Sealed {
+        /// **What this source holds for the readers reading it alone**, apart
+        /// from its owner's pools, which the guard registering or parking
+        /// one of them tells as it tells the owner
+        /// ([`ReadingRun::register`], [`ParkedReader`](super::ParkedReader)):
+        /// an archive's compressed entry's decode. `None`, the default, for
+        /// every other source.
+        fn readers(&self) -> Option<Arc<dyn Readers>> {
+            None
+        }
+    }
+
+    /// **What a source holds for its own readers**, told one begins, ends,
+    /// parks or resumes by the guard that tells its owner
+    /// (`docs/design/decisions.md`, "D327").
+    pub trait Readers: Send + Sync {
+        /// One reader of `run` begins reading the source (`true`), or ends.
+        fn hear(&self, run: ReadingRun, reading: bool);
+        /// One of its readers parks (`true`), or a parked one resumes.
+        fn park(&self, parked: bool);
+    }
 }
 
 impl OwnedSource {
     /// `source`, paired with the owner it was built over.
     pub fn built<S: BuiltOver>(source: Arc<S>) -> Self {
-        let holdings = source.owner().clone();
-        Self { source, holdings }
+        let (holdings, readers) = (source.owner().clone(), source.readers());
+        Self { source, holdings, readers }
     }
 
     /// **`source`, built over no owner, paired with a fresh one**, which
@@ -85,11 +114,12 @@ impl OwnedSource {
     /// `source`, paired with `holdings`, the owner it was built over: this
     /// crate's, where it built the one and the other.
     pub(crate) fn paired(source: Arc<dyn ByteRangeSource>, holdings: Holdings) -> Self {
-        Self { source, holdings }
+        Self { source, holdings, readers: None }
     }
 
-    /// **A wrapper over this source, keeping its owner**: `wrap` given the
-    /// source answers the wrapper, whose reads are this source's.
+    /// **A wrapper over this source, keeping its owner**, and what the source
+    /// holds for its own readers: `wrap` given the source answers the
+    /// wrapper, whose reads are this source's.
     ///
     /// **The caller promises the wrapper reads through the source it is
     /// handed**, or through that source by another handle, so the owner kept
@@ -99,7 +129,7 @@ impl OwnedSource {
         &self,
         wrap: impl FnOnce(Arc<dyn ByteRangeSource>) -> Arc<dyn ByteRangeSource>,
     ) -> Self {
-        Self { source: wrap(Arc::clone(&self.source)), holdings: self.holdings.clone() }
+        Self { source: wrap(Arc::clone(&self.source)), ..self.clone() }
     }
 
     /// [`OwnedSource::wrap`], the wrapper `wrap` answers kept as its own
@@ -111,7 +141,7 @@ impl OwnedSource {
     ) -> (Arc<W>, Self) {
         let wrapper = Arc::new(wrap(Arc::clone(&self.source)));
         let source = Arc::clone(&wrapper) as Arc<dyn ByteRangeSource>;
-        (wrapper, Self { source, holdings: self.holdings.clone() })
+        (wrapper, Self { source, ..self.clone() })
     }
 
     /// The source.
@@ -123,6 +153,12 @@ impl OwnedSource {
     /// (`docs/design/decisions.md`, "D327").
     pub fn holdings(&self) -> &Holdings {
         &self.holdings
+    }
+
+    /// What the source holds for its own readers, which the guards tell.
+    #[cfg(test)]
+    pub(crate) fn source_readers(&self) -> Option<Arc<dyn sealed::Readers>> {
+        self.readers.clone()
     }
 }
 
@@ -157,21 +193,21 @@ impl ReadingRun {
     /// **Register one reader of this run with the owner of what the readers
     /// of its dump hold, as it reads `source`**, before that reader's first
     /// read of it and until what this answers is dropped: the owner's pools
-    /// and a compressed source's budget seat it, and the source hears it for
-    /// what it holds of its own, an archive's compressed entry its decode
-    /// (`docs/design/decisions.md`, "D327").
+    /// and a compressed source's budget seat it, and what `source` holds for
+    /// its own readers hears it, an archive's compressed entry its decode,
+    /// given back as its last reader ends (`docs/design/decisions.md`,
+    /// "D327"). The source itself hears nothing.
     pub fn register<'a>(&self, source: &'a OwnedSource) -> RegisteredRun<'a> {
         source.holdings().hear(*self, true);
-        source.hint_run(*self, true);
+        source.readers.iter().for_each(|readers| readers.hear(*self, true));
         RegisteredRun { source, run: *self }
     }
 }
 
 /// **One reader of a [`ReadingRun`] registered with its dump's owner and the
 /// source it reads** for as long as this lives: made by
-/// [`ReadingRun::register`], its drop announcing the end
-/// ([`ByteRangeSource::hint_run`](crate::ByteRangeSource::hint_run)) — so a
-/// reader leaving by an error or a cancellation is registered no longer, as a
+/// [`ReadingRun::register`], its drop announcing the end — so a reader leaving
+/// by an error or a cancellation is registered no longer, as a
 /// [`ParkedReader`] resumes. A run ends at the owner, and at a source, with
 /// the last of these.
 #[must_use = "a run is registered only while this lives"]
@@ -182,7 +218,7 @@ pub struct RegisteredRun<'a> {
 
 impl Drop for RegisteredRun<'_> {
     fn drop(&mut self) {
-        self.source.hint_run(self.run, false);
+        self.source.readers.iter().for_each(|readers| readers.hear(self.run, false));
         self.source.holdings().hear(self.run, false);
     }
 }
@@ -194,12 +230,11 @@ impl std::fmt::Debug for RegisteredRun<'_> {
 }
 
 /// **One reader of a dump parked** for as long as this lives: made by
-/// [`ParkedReader::park`], which tells the dump's owner of the park, and the
-/// source the reader reads
-/// ([`ByteRangeSource::hint_parked`](crate::ByteRangeSource::hint_parked)),
-/// and dropped as the reader resumes, which tells them that — so a reader
-/// leaving its pass by an error or a cancellation resumes too, and nothing
-/// keeps a park nobody holds.
+/// [`ParkedReader::park`], which tells the dump's owner of the park, and what
+/// the source the reader reads holds for its own readers, and dropped as the
+/// reader resumes, which tells them that — so a reader leaving its pass by an
+/// error or a cancellation resumes too, and nothing keeps a park nobody
+/// holds.
 ///
 /// **Parking is the reader's to keep**: it holds no read of the source while
 /// this lives, the promise that lets the owner and the source give back what
@@ -214,14 +249,14 @@ impl<'a> ParkedReader<'a> {
     /// this is dropped.
     pub fn park(source: &'a OwnedSource) -> Self {
         source.holdings().park(true);
-        source.hint_parked(true);
+        source.readers.iter().for_each(|readers| readers.park(true));
         Self { source }
     }
 }
 
 impl Drop for ParkedReader<'_> {
     fn drop(&mut self) {
-        self.source.hint_parked(false);
+        self.source.readers.iter().for_each(|readers| readers.park(false));
         self.source.holdings().park(false);
     }
 }

@@ -76,6 +76,11 @@ pub mod internal {
     /// pass is still adding to.
     #[cfg(feature = "serde")]
     pub use crate::source::IndexTail;
+    /// What an opened dump's owner is told, as a test tapping it hears it
+    /// (`Holdings::tap`): what a test records a run's registrations, parks,
+    /// read size and wait by.
+    #[cfg(feature = "test-support")]
+    pub use crate::source::Told;
     /// A gzip file's complete index, built by a forward pass over the file
     /// held in memory at a spacing the test states, its windows held beside
     /// it: what a test above this crate builds an index through.

@@ -389,8 +389,17 @@ impl Owned for Recording {
 }
 
 impl Owned for ShortPool {
+    /// Unseated, the read size and the grant its owner hears stated on to its
+    /// file's.
     fn owned(self: &Arc<Self>) -> OwnedSource {
-        OwnedSource::unseated(Arc::clone(self) as _)
+        let owned = OwnedSource::unseated(Arc::clone(self) as _);
+        let file = pgdt_io::BuiltOver::owner(self.inner.as_ref()).clone();
+        owned.holdings().tap(move |told| match told {
+            pgdt_io::internal::Told::ReadSize(len) => file.set_read_size(len),
+            pgdt_io::internal::Told::Policy(policy) => file.set_policy(policy),
+            pgdt_io::internal::Told::Run(..) | pgdt_io::internal::Told::Parked(_) => {}
+        });
+        owned
     }
 }
 
@@ -465,7 +474,7 @@ async fn region_recorded<S: Owned>(
 /// the sweeps below, which assert a closed region and a non-empty read list
 /// for every block, would fail on it.
 pub(crate) fn scheduled(source: &LocalFileSource, jobs: usize) -> ScanOptions {
-    source.hint_read_size(8);
+    pgdt_io::BuiltOver::owner(source).set_read_size(8);
     ScanOptions {
         read: ReadOptions::default().with_chunk_size(8),
         parallelism: Parallelism::workers(jobs, pgdt_io::DEFAULT_MEMORY_BUDGET),
@@ -613,9 +622,6 @@ impl pgdt_io::ByteRangeSource for ShortPool {
     > {
         self.inner.modified()
     }
-    fn hint_read_size(&self, len: usize) {
-        self.inner.holdings().set_read_size(len);
-    }
     fn partitions(
         &self,
         range: std::ops::Range<u64>,
@@ -623,9 +629,6 @@ impl pgdt_io::ByteRangeSource for ShortPool {
         budget: u64,
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
-    }
-    fn hint_wait_policy(&self, policy: pgdt_io::WaitPolicy) {
-        self.inner.holdings().set_policy(policy);
     }
 }
 
@@ -782,9 +785,6 @@ impl pgdt_io::ByteRangeSource for Recording {
         let inner = self.inner.blocking_read().filter(|_| self.blocking)?;
         let (reads, threads) = (Arc::clone(&self.reads), Arc::clone(&self.threads));
         Some(Arc::new(RecordedRead { inner, reads, threads }))
-    }
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
     }
     fn partitions(
         &self,

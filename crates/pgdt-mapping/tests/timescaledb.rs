@@ -325,7 +325,7 @@ async fn a_parallel_pass_records_the_catalog_and_its_cache_keeps_it() {
     assert_ne!(serial_findings.0, BTreeMap::new(), "2.31's stray root row");
     let (_dir, dump) = sandboxed(&timescaledb_fixture(18, "default"), "default.sql");
     let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
-    source.hint_read_size(64);
+    source.holdings().set_read_size(64);
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
     let request =
         ArrangementRequest { jobs: Jobs::Stated(4), ..ArrangementRequest::recommended(4, None) };

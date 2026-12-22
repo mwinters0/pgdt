@@ -8,7 +8,9 @@ use flate2::write::{GzEncoder, ZlibEncoder};
 
 use super::*;
 use crate::test_support::{lz4_frame, zstd_frame};
-use crate::{Allowance, Arrangement, ArrangementRequest, LocalFileSource};
+use crate::{
+    Allowance, Arrangement, ArrangementRequest, LocalFileSource, ParkedReader, WaitPolicy,
+};
 
 const CODECS: [EntryCodec; 3] = [EntryCodec::Gzip, EntryCodec::Lz4, EntryCodec::Zstd];
 
@@ -100,7 +102,9 @@ async fn a_short_read_inside_the_last_moves_nothing_after_it() {
 /// **An entry is decoded from its start once by a reader going on through
 /// it**, one reading again what its last read answered included, and again
 /// only by one going back past that, or by one whose source gave its decode
-/// back: as it parked, or as its reads of the entry were over.
+/// back: as it parked, or as its reads of the entry were over, each told by
+/// the guard parking or registering a reader with the entry's owner, through
+/// the entry paired or a wrapper over it.
 #[tokio::test]
 async fn only_a_read_going_back_decodes_the_start_again() {
     let plain = plaintext(4 << 20);
@@ -131,8 +135,7 @@ async fn only_a_read_going_back_decodes_the_start_again() {
         file.read();
         check((2 << 20) + 5).await;
         assert!(!again(), "{codec:?}");
-        entry.hint_parked(true);
-        entry.hint_parked(false);
+        drop(ParkedReader::park(&OwnedSource::built(Arc::clone(&entry))));
         check((2 << 20) + 10).await;
         assert!(again(), "{codec:?}: parked");
         file.read();
@@ -142,6 +145,11 @@ async fn only_a_read_going_back_decodes_the_start_again() {
         );
         check((2 << 20) + 15).await;
         assert!(again(), "{codec:?}: left");
+        file.read();
+        let wrapped = OwnedSource::built(Arc::clone(&entry)).wrap(|inner| inner);
+        drop(ParkedReader::park(&wrapped));
+        check((2 << 20) + 20).await;
+        assert!(again(), "{codec:?}: parked through a wrapper");
     }
 }
 

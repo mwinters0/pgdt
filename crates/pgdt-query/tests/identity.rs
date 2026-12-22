@@ -25,7 +25,7 @@ use pgdt_dump::cache::{
 };
 use pgdt_dump::{ReadOptions, ScanOptions, cache, preamble_only};
 use pgdt_io::OwnedSource;
-use pgdt_io::{ByteRangeSource, LocalFileSource, Partitioning, ReadingRun};
+use pgdt_io::{ByteRangeSource, LocalFileSource, Partitioning};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::DiagnosticKind;
@@ -144,20 +144,12 @@ impl ByteRangeSource for Shifting {
         self.inner.extent()
     }
 
-    /// The three the leader reads, forwarded so a scan through this wrapper
-    /// is cut exactly as it would be through the file itself — the default
-    /// `partitions` declines to advise, and a source that declines is never
-    /// split, so a dropped read would never reach a worker.
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-
+    /// Forwarded so a scan through this wrapper is cut exactly as it would be
+    /// through the file itself — the default declines to advise, and a source
+    /// that declines is never split, so a dropped read would never reach a
+    /// worker.
     fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.inner.partitions(range, chunk, budget)
-    }
-
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
     }
 
     fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {

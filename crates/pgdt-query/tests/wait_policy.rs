@@ -2,7 +2,7 @@
 //! (`docs/design/decisions.md`, "D5").
 //!
 //! **The claim these tests exist for**: none of the three top-level read loops
-//! grants [`WaitPolicy::MayWait`], so nothing a `build_index` or a
+//! grants [`WaitPolicy::MayWait`], so nothing a structural scan or a
 //! cold query does can block on a slot. The one loop that grants it is the
 //! leader's fused worker, which runs *inside* the mapping pass and restores
 //! `NeverWait` on its way out — so the only invocation that reaches it is a
@@ -19,6 +19,7 @@
 //! modules.
 
 use std::future::Future;
+use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -27,10 +28,10 @@ use std::time::SystemTime;
 use bytes::Bytes;
 use futures::StreamExt;
 use pgdt_dump::cache::CacheMode;
-use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_fixtures::build_index;
-use pgdt_io::OwnedSource;
-use pgdt_io::{ByteRangeSource, LocalFileSource, ReadingRun, WaitPolicy};
+use pgdt_dump::{Event, ReadOptions, ScanOptions, scan};
+use pgdt_io::internal::Told;
+use pgdt_io::{BuiltOver, OwnedSource};
+use pgdt_io::{ByteRangeSource, LocalFileSource, WaitPolicy};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 
@@ -40,16 +41,23 @@ use pgdt_fixtures::arranged;
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
-/// A `ByteRangeSource` wrapper that records every wait policy stated to it, in
-/// order, and otherwise is the local file underneath.
+/// A `ByteRangeSource` wrapper over the local file underneath, recording
+/// every wait policy stated to its owner, in order.
 struct RecordingSource {
     inner: Arc<LocalFileSource>,
-    stated: Mutex<Vec<WaitPolicy>>,
+    stated: Arc<Mutex<Vec<WaitPolicy>>>,
 }
 
 impl RecordingSource {
     fn wrap(inner: LocalFileSource) -> Self {
-        Self { inner: Arc::new(inner), stated: Mutex::new(Vec::new()) }
+        let stated = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&stated);
+        BuiltOver::owner(&inner).tap(move |told| {
+            if let Told::Policy(policy) = told {
+                heard.lock().unwrap().push(policy);
+            }
+        });
+        Self { inner: Arc::new(inner), stated }
     }
 
     /// It, paired with its file's owner.
@@ -94,10 +102,6 @@ impl ByteRangeSource for RecordingSource {
         self.inner.modified()
     }
 
-    fn hint_read_size(&self, len: usize) {
-        self.inner.hint_read_size(len);
-    }
-
     /// Forwarded, and it has to be: the default declines to advise, and a
     /// source that declines is never cut — so a wrapper that stopped here would
     /// make the leader decline every region and quietly turn the test below
@@ -110,15 +114,6 @@ impl ByteRangeSource for RecordingSource {
     ) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
     }
-
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.inner.hint_run(run, reading);
-    }
-
-    fn hint_wait_policy(&self, policy: WaitPolicy) {
-        self.stated.lock().unwrap().push(policy);
-        self.inner.hint_wait_policy(policy);
-    }
 }
 
 /// A structural scan states the policy explicitly rather than falling through
@@ -127,7 +122,8 @@ impl ByteRangeSource for RecordingSource {
 #[tokio::test]
 async fn a_structural_scan_grants_no_wait() {
     let source = Arc::new(RecordingSource::wrap(LocalFileSource::open(edge_cases()).unwrap()));
-    build_index(&source, &ScanOptions::default()).await.unwrap();
+    let on_event = |_: &mut (), _: Event<'_>| ControlFlow::Continue(());
+    scan(&source.owned(), &ScanOptions::default(), (), on_event).await.unwrap();
     assert_eq!(source.policies(), vec![WaitPolicy::NeverWait]);
 }
 

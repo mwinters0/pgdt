@@ -23,7 +23,7 @@ use pgdt_dump::cache::CacheMode;
 use pgdt_io::OwnedSource;
 use pgdt_io::{
     ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, LocalFileSource, Origin,
-    Partitioning, ReadingRun, Recommendation, WorkerMemory,
+    Partitioning, Recommendation, WorkerMemory,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_mapping::{MapRun, map_file};
@@ -178,12 +178,6 @@ impl ByteRangeSource for Recorded {
     }
     fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         self.file.default_worker_memory(chunk)
-    }
-    fn hint_read_size(&self, len: usize) {
-        self.file.hint_read_size(len);
-    }
-    fn hint_run(&self, run: ReadingRun, reading: bool) {
-        self.file.hint_run(run, reading);
     }
 }
 

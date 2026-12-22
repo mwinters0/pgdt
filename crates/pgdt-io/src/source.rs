@@ -50,7 +50,11 @@ pub use self::directory::{
     CONTENTS_FILE, DirectoryFiles, DirectorySource, EntryFileSource, FoundFile,
 };
 pub use self::entry::{EntrySource, entry_end, large_objects_end};
+#[cfg(test)]
+pub(crate) use self::holdings::Readers;
 pub(crate) use self::holdings::Sealed;
+#[cfg(feature = "test-support")]
+pub use self::holdings::Told;
 pub use self::holdings::{
     BuiltOver, Holdings, OwnedSource, Ownerless, ParkedReader, RegisteredRun,
 };
@@ -78,9 +82,12 @@ pub enum Recommendation {
 /// Minimal async byte-range read abstraction.
 ///
 /// The three required methods mirror `object_store`'s `get_range`/`head`
-/// semantics, `extent` answering `head`'s size where the end is known.
-/// [`ByteRangeSource::hint_read_size`] sits outside that mirror and is
-/// defaulted, so an implementation need not know it exists.
+/// semantics, `extent` answering `head`'s size where the end is known. The
+/// hints sit outside that mirror and are defaulted, so an implementation need
+/// not know they exist; what sizes the pools of an opened dump's readers — a
+/// run's readers, their parks, a loop's read size and its wait — is told to
+/// its owner, never to a source ([`Holdings`], `docs/design/decisions.md`,
+/// "D327").
 ///
 /// **Dyn-compatible on purpose**: each async method returns a boxed future rather
 /// than `impl Future` (RPITIT), so callers can hold `&dyn ByteRangeSource` /
@@ -182,17 +189,6 @@ pub trait ByteRangeSource: Send + Sync {
     fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
         Box::pin(async move { self.extent().await?.require_exact("stored_size") })
     }
-    /// The read length this caller is about to ask for over and over — a
-    /// read loop's `ReadOptions::chunk_size_bytes`, announced once before the loop
-    /// starts.
-    ///
-    /// **Advisory, and it defaults to doing nothing.** One-off-ness is a
-    /// property of the *caller* and nothing in a `read_range` call carries it,
-    /// so a source that recycles buffers cannot otherwise tell a repeating
-    /// chunk read from `map::attach_text`'s one coalesced span read. Every
-    /// source of this crate holds its pools at its owner, which the loop
-    /// states it to ([`Holdings::set_read_size`]), so none acts on it here.
-    fn hint_read_size(&self, _len: usize) {}
     /// The compression index behind this source, for a caller building a
     /// cache envelope to persist alongside it. See
     /// `docs/design/decisions.md`, "D18".
@@ -216,10 +212,10 @@ pub trait ByteRangeSource: Send + Sync {
     /// `budget` bytes at most, and what one of those readers costs it
     /// resident.
     ///
-    /// **Both are the question's, never what the source was told**
-    /// ([`ByteRangeSource::hint_read_size`], [`ByteRangeSource::hint_run`]): a
-    /// plan asks under the terms it will read in and leaves the source, which
-    /// another run may be reading, as it was. The answer holds for a run
+    /// **Both are the question's, never what its owner was told**
+    /// ([`Holdings::set_read_size`], [`ReadingRun::register`]): a plan asks
+    /// under the terms it will read in and leaves the source, which another
+    /// run may be reading, as it was. The answer holds for a run
     /// reading under those terms, but that a compressed source's read takes
     /// its parcel path where the largest budget of the runs then reading
     /// affords it (`docs/design/decisions.md`, "D7", "D324").
@@ -296,6 +292,12 @@ pub trait ByteRangeSource: Send + Sync {
     /// read it to say whether a larger allowance would raise a budget.
     /// It is a [`WorkerMemory`] rather than a scalar because one source's cost
     /// is not linear in the count (`docs/design/decisions.md`, "D4").
+    ///
+    /// **A parked reader's share of it is lent on**, a park's `Terms` crediting
+    /// it ("D162"): every source of this crate holds it at its owner, or for
+    /// its own readers, where the guard parking a reader reaches it
+    /// ([`ParkedReader`]). A source of a caller's, which nothing parking
+    /// reaches, credits bytes it never frees.
     fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         None
     }
@@ -310,32 +312,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// but the local file's, which an arrangement is carved by, and those
     /// passing it on to one.
     fn hint_entry_decode(&self, _decoder: u64) {}
-    /// **One reader of `run` begins reading this source (`true`), or ends
-    /// (`false`)**: how many readers the run has and how many bytes the source
-    /// may hold while serving them. Called in pairs, through
-    /// [`ReadingRun::register`], whose guard's drop is the end.
-    ///
-    /// **The runs reading at once are summed, and each counted once** however
-    /// many of its readers are here: their readers and their bytes size the
-    /// source's pools and its decoders, and the largest of their budgets
-    /// decides which arm a read takes, so no run reads by an arm none was
-    /// planned for. As a run ends the source gives back what the runs left do
-    /// not need, and after the last keeps four parcels at most and no decoder
-    /// standing (`docs/design/decisions.md`, "D324"). **Every other hint is the
-    /// last announced**, unsummed: a parse and a scan never overlap in our
-    /// front ends, and an embedder overlapping them gets the later's.
-    ///
-    /// **Advisory, and it defaults to doing nothing.** Every source of this
-    /// crate holds its pools at its owner, which the guard registers the run
-    /// with ([`Holdings`]) — a compressed file's budget among them, divided
-    /// between its two pools and deciding whether a whole parcel is
-    /// affordable at all — so only an archive's compressed entry acts on it
-    /// here, giving back its decode as its last run ends. A [`Parallelism`]
-    /// that states no byte count is
-    /// [`DEFAULT_MEMORY_BUDGET`](crate::DEFAULT_MEMORY_BUDGET), as is no run.
-    fn hint_run(&self, _run: ReadingRun, _reading: bool) {}
     /// **The floor of the run about to read**, announced once before its
-    /// first read, beside [`ByteRangeSource::hint_run`]: what the
+    /// first read, beside its registration ([`ReadingRun::register`]): what the
     /// run's ledger leaves one reader past the decode it was carved with, and
     /// how a refusal past it names the allowance, `None` without limit
     /// ([`Ledger::run_floor`](crate::Ledger::run_floor)).
@@ -348,39 +326,6 @@ pub trait ByteRangeSource: Send + Sync {
     /// it (`docs/design/decisions.md`, "D289"). The latest run's floor
     /// replaces an earlier's.
     fn hint_floor(&self, _floor: Option<RunFloor>) {}
-    /// How long the read loop about to start will hold the bytes it gets back
-    /// — announced once, beside the loop's other hints, and only for a holder
-    /// that drops each read before it takes the next
-    /// (`docs/design/decisions.md`, "D5").
-    ///
-    /// **Advisory, and it defaults to doing nothing** — which is
-    /// [`WaitPolicy::NeverWait`]'s behaviour. Every source of this crate holds
-    /// its pools at its owner, which the loop states it to
-    /// ([`Holdings::set_policy`]), and which applies it only where the loop is
-    /// the holder: a wait on a pool a source retains from blocks on a slot the
-    /// loop could never free, so a compressed file's parcel pool is left at
-    /// [`WaitPolicy::NeverWait`] however a loop announces itself.
-    fn hint_wait_policy(&self, _policy: WaitPolicy) {}
-    /// **One of the readers of a run registered here
-    /// ([`ByteRangeSource::hint_run`]) parks (`true`), or a parked one
-    /// resumes (`false`)**: a parked reader holds no read of this source until
-    /// it resumes, so the source gives back what it keeps for that reader, and
-    /// takes it again as the reader resumes. Called in pairs, through
-    /// [`ParkedReader`], whose drop is the resume.
-    ///
-    /// **Advisory, and it defaults to doing nothing**, which is right for a
-    /// source whose pools no reader count sizes. Every source of this crate
-    /// holds its pools at its owner, which the guard tells ([`ParkedReader`]):
-    /// a plain or archive source's lose the parked reader's seat off their
-    /// depth, and a compressed file's give back its share of the retained
-    /// pallets and its standing decoder, each at once but where its pool
-    /// keeps a fewest (`KD203`, `KD21`), and move nothing else: the runs'
-    /// budgets, and with them which arm a read takes, stand
-    /// (`docs/design/decisions.md`, "D162"). Only an archive's compressed
-    /// entry acts on it here, dropping its decode. **A source stating a
-    /// `WorkerMemory` holds its pools where a park reaches them**, or a park's
-    /// `Terms` credit bytes its pools never free.
-    fn hint_parked(&self, _parked: bool) {}
     /// The caller's ask that reading stop, announced beside the other hints
     /// for a source whose own wait needs it.
     ///
@@ -458,7 +403,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// is not a mid-run call: finishing a pallet a forward scan sits inside
     /// makes the scan's next read start that pallet again. It gives back no
     /// decoder standing for another reader, which is the end of a run's to do
-    /// ([`ByteRangeSource::hint_run`]).
+    /// ([`RegisteredRun`]).
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async { Ok(()) })
     }
@@ -619,7 +564,7 @@ pub enum WaitPolicy {
     /// each read before taking the next, so it holds **one** buffer at a time.
     /// A loop that grants this and then keeps two reads alive at once against
     /// a one-slot pool blocks forever. The promise binds the loop and nothing
-    /// else ([`ByteRangeSource::hint_wait_policy`]).
+    /// else ([`Holdings::set_policy`]).
     MayWait,
 }
 
@@ -662,7 +607,7 @@ impl ReadingRun {
 /// defaults to and what callers scale from.
 ///
 /// **Raising it costs memory, not pooling.** Every read loop announces the
-/// size it is about to repeat ([`crate::ByteRangeSource::hint_read_size`]), so
+/// size it is about to repeat ([`crate::Holdings::set_read_size`]), so
 /// a chunk of any size is kept and reused by the local source's buffer pool.
 /// What a larger chunk costs is the pool holding four buffers of it, or one a
 /// reader on a plain file read by more ([`crate::LocalFileSource`]), or the

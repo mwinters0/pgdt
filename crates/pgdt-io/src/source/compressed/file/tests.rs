@@ -686,9 +686,6 @@ fn a_compressed_source_built_while_a_run_reads_is_sized_for_it() {
     assert_eq!((chunks.slot_bytes(), chunks.policy()), (1 << 10, WaitPolicy::MayWait));
     assert_eq!(parcels.policy(), WaitPolicy::NeverWait, "the retention list never waits");
 
-    source.hint_run(ReadingRun::new(Parallelism::workers(2, 1 << 30)), true);
-    source.hint_parked(false);
-    assert_eq!(parcels.slots(), 7, "told to the source, nothing moves");
     holdings.park(false);
     assert_eq!(parcels.slots(), 8, "told to the owner, resumed");
     holdings.hear(run, false);
