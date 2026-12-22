@@ -40,6 +40,15 @@ apply unchanged. The tree usually reaches past the entry — the call sits in a
 mechanism, whose adjacent holes are in scope. **Do not invoke the `process` skill
 to grill**; step 4 is its moment.
 
+**In-phase scheduling is yours to decide, not to ask.** When the tree reaches
+which slice of the open phase comes first, whether one splits, or where a
+reordering is recorded, settle it and give the call and its reason in the round
+as decided, not as a question. What counts as scheduling is `gosub`'s test
+("Scheduling and labelling are yours"): an order that changes what the phase
+delivers, or binds beyond it, is not scheduling and is asked. Two calls stay the
+maintainer's even though they look like scheduling: **whether the work is a slice
+or out-of-band**, and **whether an out-of-band item blocks** the open phase.
+
 ## 4. Close every entry you grilled, in this session
 
 **Invoke the `process` skill before the first edit** and follow its rules as
