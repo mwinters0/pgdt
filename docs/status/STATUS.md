@@ -132,10 +132,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **56.4 split at the read contract: 56.4 landed, 56.4.1 earned.** The call: 56.4 lands the compressed arms and the
-  first pass under the owner, and leaves the pool's hints on `ByteRangeSource`, the guards still telling a source,
-  for 56.4.1. Why: the first half reworks the compressed sources' tested pools and their hand-over, all inside
-  `pgdt-io`; the second changes the public read contract, the entry's decode and every wrapper in the suite recording
-  the hints, across four crates — two reviews of different confidence, and this slice's diff is already the larger
-  of them ([2026-12-22](history/2026-12-22.md), "56.4 split at the read contract"). Reconsidering means folding
-  56.4.1 back into 56.4 before it is committed, one review of both.
+*(None open.)*
