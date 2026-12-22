@@ -3,8 +3,8 @@
 //! [`Positioned`] read to the bytes a `pgdt_gzip_seek` decode is fed, and the
 //! plaintext spacing this crate hands `pgdt_gzip_seek` — with its submodules, the
 //! first pass and the BGZF walk that find a file's checkpoints and an archive
-//! entry's zlib stream, the only modules of the compressed layer naming
-//! `pgdt_gzip_seek`.
+//! entry's stream, zlib-framed or a directory's gzip file, the only production
+//! modules of the compressed layer naming `pgdt_gzip_seek`.
 //!
 //! **The codec is deflate; gzip is the framing**, as a custom-format
 //! archive's zlib-framed entries are another framing over the same inflater,

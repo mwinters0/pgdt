@@ -137,7 +137,8 @@ impl<'a> PassContext<'a> {
     }
 
     /// [`PassContext::save`], the run's last: a finished parse's map goes inside
-    /// the cache's file ([`CacheWriter::finish`]).
+    /// the cache's file, and a map short of that, an interrupted run's, is
+    /// saved as any other ([`CacheWriter::finish`]).
     pub(crate) async fn finish(&self, index: &DumpIndex) -> Result<()> {
         self.cache.finish(self.watch, self.source().as_ref(), index).await
     }

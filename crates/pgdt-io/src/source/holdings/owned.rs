@@ -111,8 +111,8 @@ impl OwnedSource {
         Self::paired(source, Holdings::new())
     }
 
-    /// `source`, paired with `holdings`, the owner it was built over: this
-    /// crate's, where it built the one and the other.
+    /// `source`, paired with `holdings`: this crate's, where it built the one
+    /// over the other, or the fresh owner `ownerless` and `unseated` state.
     pub(crate) fn paired(source: Arc<dyn ByteRangeSource>, holdings: Holdings) -> Self {
         Self { source, holdings, readers: None }
     }

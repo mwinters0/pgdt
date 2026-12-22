@@ -183,7 +183,7 @@ pub struct Preamble {
 /// "D61", `--preamble-only`): reuse the opened cache's already-known metadata
 /// when present, falling back to a fresh [`scan_preamble`] otherwise and
 /// persisting the result when the cache is enabled (a no-op when it isn't —
-/// see [`CacheWriter::save`]). Bounded to the file's first `COPY` block or
+/// see [`CacheWriter::finish`]). Bounded to the file's first `COPY` block or
 /// `INSERT` run regardless of dump size (I1) — independent of
 /// `pgdt_fixtures::build_index`'s full structural scan.
 ///

@@ -8,9 +8,9 @@
 //! to the indexed source once there is one and to the pass until then, the
 //! owner both are built over, the one download a
 //! fetched file's frontier and tasks read (`download.rs`), the provider
-//! reading the windows it stored (`window/store.rs`) beside a resumed index's
-//! (`windows.rs`), and the kept thread a local file's async
-//! reads run on. What a codec's pass decides — where a checkpoint lies, what
+//! (`windows.rs`) serving both the windows it placed, from the store's file
+//! (`window/store.rs`), and a resumed index's, and the kept thread a local
+//! file's async reads run on. What a codec's pass decides — where a checkpoint lies, what
 //! it carries, which decode serves a read and what runs ahead of the frontier
 //! — is its adapter's.
 //!

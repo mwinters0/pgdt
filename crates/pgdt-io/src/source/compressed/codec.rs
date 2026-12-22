@@ -127,8 +127,8 @@ impl Positioned for DumpFile {
 }
 
 /// One compressed file's pallets, as both arms read them: an `.xz` file's
-/// blocks or the spans between a gzip file's checkpoints, numbered in file
-/// order, and the parcels they hold ([`Parcels`]).
+/// blocks or the spans between a gzip, lz4 or zstd file's checkpoints,
+/// numbered in file order, and the parcels they hold ([`Parcels`]).
 ///
 /// **What the arms need and nothing else** — each pallet's plaintext and
 /// compressed ranges, its parcels, what a decoder holds, a pallet decoded whole

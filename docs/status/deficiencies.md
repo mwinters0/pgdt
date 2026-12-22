@@ -159,8 +159,8 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
-  table, a gzip, lz4 or zstd index — the only
-  unbilled term in the account that grows with the file rather than the count —
+  table, a gzip, lz4 or zstd index — nor the parcel table read off it, the only
+  unbilled terms in the account that grow with the file rather than the count —
   3.33 MiB on koji's download against 4.11 KiB on the fixtures the bound was
   read off. **(c) unowned**; promoted by a source whose index is not small
   beside `MEMORY_UNPOOLED_BOUND`, or by a phase reworking `WorkerMemory`, which

@@ -3,7 +3,7 @@
 //! bridge from a [`Positioned`] read to the bytes a `pgdt_lz4_seek` decode is
 //! fed — with its submodules, what the serial first pass finding a file's
 //! checkpoints reads of `pgdt_lz4_seek`, the layout the index names and an archive entry's stream, the
-//! only modules of the compressed layer naming `pgdt_lz4_seek`.
+//! only production modules of the compressed layer naming `pgdt_lz4_seek`.
 
 use std::ops::Range;
 

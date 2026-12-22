@@ -67,8 +67,8 @@ pub(crate) enum RunScan {
 /// is: one entered at a guess the piece before refutes, or past the piece
 /// reading the run's end, read past it, and its read's failure is discarded
 /// with it — a failure finding its cut line is the window's, raised before
-/// its guess is tested — as a `COPY` piece past the terminator's is (`docs/design/decisions.md`,
-/// "D52").
+/// its guess is tested unless a piece before it read the run's end — as a
+/// `COPY` piece past the terminator's is (`docs/design/decisions.md`, "D52").
 pub(crate) async fn scan_run(
     ctx: &ReadContext<'_>,
     arrangement: &Arrangement,

@@ -411,7 +411,8 @@ impl Recognized {
 /// one: the two below it each answer for one kind of place and refuse the
 /// other, so dispatching here is what keeps a caller from having to know which
 /// it has. Every argument and every answer is the same whichever it dispatches
-/// to, both acting on one verdict over the probe's first bytes.
+/// to, a file's acting on one verdict over the probe's first bytes and a local
+/// directory's on none.
 ///
 /// **`store` is where a gzip, lz4 or zstd file's first pass keeps the windows
 /// it places** ([`WindowStore`]), asked at the first window holding any bytes:

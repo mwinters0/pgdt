@@ -76,7 +76,7 @@ impl PassWindows {
     /// bytes into the stream: appended to the store's file where the budget
     /// affords it, or `false` where it does not, its pass then withdrawing the
     /// checkpoint. One before `base`, which the resumed index already held, is
-    /// placed again and kept, and an empty window costs nothing.
+    /// kept as it is, nothing written, and an empty window costs nothing.
     ///
     /// **The append is made with no lock of this pass's held**, a keeper
     /// holding its own over a save that reads these windows; one pass places

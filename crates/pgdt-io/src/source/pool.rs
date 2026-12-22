@@ -142,8 +142,7 @@ pub(crate) struct BufferPool {
     /// [`BufferPool::keeps`] and [`BufferPool::slot_bytes`], and a pool asked
     /// to serve two units is wrong for one of them either way, so a source
     /// with a second unit it retains takes a second pool rather than a second
-    /// hint, as an opened dump's owner holds its stored bytes' pool apart
-    /// from its entries' plaintext pool (`docs/design/decisions.md`, "D327").
+    /// hint.
     hinted: AtomicUsize,
     /// What the read loop currently reading through this pool permits, as
     /// [`WaitPolicy`] encodes it — [`WaitPolicy::NeverWait`] until one is

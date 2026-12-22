@@ -25,7 +25,7 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 /// chunk pools, sized by every run reading any of them, where each had its own
 /// (`docs/design/decisions.md`, "D327").
 ///
-/// **A pool a read unit**, as `BufferPool::hinted` describes one: the stored bytes' —
+/// **A pool a read unit**: the stored bytes' —
 /// the plain file's reads, `toc.dat`'s, a directory's entry files' and a
 /// custom archive's framed reads — and its entries' plaintext, which a reader
 /// decoding one holds while it asks for the input, so a wait granted to a

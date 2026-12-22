@@ -39,7 +39,7 @@ pub use self::files::{CONTENTS_FILE, DirectoryFiles, FoundFile};
 /// span; a read past it answers that the source ends there. A compressed one
 /// is decoded whole as it is opened, the schema's size bounding it, and read
 /// from memory. An entry's file is read through a source of its own. What it
-/// recommends a reader is a plain file's.
+/// recommends a reader is `toc.dat`'s source's, an entry's decode told to it.
 pub struct DirectorySource {
     files: DirectoryFiles,
     /// The file `toc.dat` was found in, which every hint is the file's to hear.

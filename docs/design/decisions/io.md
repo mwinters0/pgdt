@@ -26,7 +26,7 @@ one less, neither beating the physical. Reopens: `KD57` closing (D7); a compress
 Under `Jobs::Ceiling` the split's climb sets each window's width (`Climb`): a step wider kept past `PROBE_MARGIN` over
 the width kept, one short of it and no loss passed through once; with none kept, the rung under the width entered at
 kept at no loss; each width kept a rung on the one it beat, a shape's ladder carried across the pass (`Ladder`), a block
-entered at its widest rung under the ceiling; the readers above the width parked with the source alone (D162). Why: a
+entered at its widest rung under the ceiling; the readers above the width parked with the owner alone (D162). Why: a
 width is what it delivers on one shape's cost curve, never a device's name (D10); each rung beats its step down past the
 margin. Rejected: stopping at the first step under the margin; a step down of half, or the width a kept one beat, lost
 once a step down is kept; a popped-to width given no step down; one carry for both shapes; a lower ceiling entered
@@ -218,13 +218,13 @@ its span whole, admitting a line past the room, or the chunk alone, parking past
 
 ### D4 A budget is solved against a source's cost, never divided by it
 `WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`): the parcel pool's retention list is
-flat below `POOL_DEPTH` and a pallet per reader above, which no scalar expresses. `BufferPool` is bounded in bytes,
-floored at one slot; a pallet the budget cannot hold is refused, never shrunk (`ParcelCache::affordable`). A pool each of
-whose readers holds one buffer while it reads seats them (`Seats::depth`): a parcel pool and a plain source's chunk
-pool are `POOL_DEPTH` or the readers still reading deep, a compressed source's chunk pool `POOL_DEPTH`, its readers
-seated by the parcel pool. Rejected: a plain chunk pool held at `POOL_DEPTH`, its readers past four waiting on slots
-the budget affords (`measure.py --slot-recipe`); capping plain mapping readers at the slots, which builds that
-ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
+flat below `POOL_DEPTH` and a parcel per reader above, which no scalar expresses. `BufferPool` is bounded in bytes,
+floored at one slot; a parcel one reader's budget cannot hold is never decoded whole, never shrunk
+(`ParcelCache::affordable`, D15). A pool each of whose readers holds one buffer while it reads seats them
+(`Seats::depth`): a parcel pool and a plain source's chunk pool are `POOL_DEPTH` or the readers still reading deep, a
+compressed source's chunk pool `POOL_DEPTH`, its readers seated by the parcel pool. Rejected: a plain chunk pool held at
+`POOL_DEPTH`, its readers past four waiting on slots the budget affords (`measure.py --slot-recipe`); capping plain
+mapping readers at the slots, which builds that ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 
 ### D5 A wait is a permission the read loop grants
 `NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,
@@ -265,10 +265,11 @@ Evidence: the readers' `…_on_one_thread` and `…_ends_on_a_draw_that_waits` t
 
 ### D7 `partitions()` says where and at what cost, never whether
 The same file is worth cutting for extraction and not for discovery, so the caller decides. Past a region of open
-extent, which it never cuts, the scheduler's only refusal is a memory floor against the file's remainder, erring serial
-(`KD22`). It is asked at a chunk and under a budget, as what a reader costs is at a chunk, and answers for those,
-announcing nothing: a plan is made while another run reads the source. Rejected: `Anywhere` as "stay serial"; a plan
-announcing its terms before it asks, which resizes that run's pools and moves the arm its reads take. Evidence:
+extent, which it never cuts, the scheduler refuses only a source advising one partition and on memory: a budget
+affording one reader, and a floor against the file's remainder, erring serial (`KD22`). It is asked at a chunk and under
+a budget, as what a reader costs is at a chunk, and answers for those, announcing nothing: a plan is made while another
+run reads the source. Rejected: `Anywhere` as "stay serial"; a plan announcing its terms before it asks, which resizes
+that run's pools and moves the arm its reads take. Evidence:
 `a_plans_question_is_answered_under_its_own_terms_and_moves_no_pool`.
 
 ### D8 The cut is one pallet wide, sized apart from the charge

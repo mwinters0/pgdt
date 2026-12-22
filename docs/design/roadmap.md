@@ -1532,7 +1532,7 @@ which is what makes the difference worth minding at the moment one is found.
   phase finds something it does not use. Known candidates:
   `TableStream::batch_position`, which exists for a merge into file
   order; whether an embedder may implement a source at all, `Ownerless`
-  being its one door to an `OwnedSource` and `ByteRangeSource` unsealed
+  and `wrap` being its doors to an `OwnedSource` and `ByteRangeSource` unsealed
   until then, every type the trait's signatures name becoming a promise with
   it, and closing the door later breaking an embedder where opening it does
   not; and if it may, whether `pgdt-io` re-exports `bytes::Bytes`,

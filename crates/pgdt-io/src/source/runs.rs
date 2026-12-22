@@ -109,7 +109,7 @@ pub(super) struct Seats {
     largest: AtomicUsize,
 }
 
-/// What a source has been told of the runs reading it.
+/// What an owner, or an entry's decode, has been told of the runs reading it.
 #[derive(Debug, Default)]
 struct Heard {
     runs: Runs,
@@ -131,7 +131,7 @@ impl Default for Seats {
 
 impl Seats {
     /// One registration of `run` begins (`reading`) or ends, and `settle`
-    /// sizes what its source holds where that moved which runs are reading.
+    /// sizes what its holder holds where that moved which runs are reading.
     ///
     /// **A run seats the readers it was carved**, where a mapping pass's
     /// budget may deliver fewer: slack a reader never charges, never a wait

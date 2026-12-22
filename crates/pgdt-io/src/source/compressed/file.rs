@@ -257,9 +257,10 @@ impl CompressedFileSource {
     /// registers; one a first pass hands over grew during a run's own
     /// reads, under the budget it registered with the pass, its checkpoints billed by
     /// none of the pass's terms.
-    // Deficiency register: `deficiency: KD26` — this index is the only term in
-    // the memory account that grows with the *file* rather than with the
-    // worker count, and a source whose index is not small beside
+    // Deficiency register: `deficiency: KD26` — this index and the parcel
+    // table read off it (`Parcels`) are the only terms in the memory account
+    // that grow with the *file* rather than with the worker count, and a
+    // source whose index is not small beside
     // [`MEMORY_UNPOOLED_BOUND`] therefore holds bytes no charge names.
     // **(c) unowned**; closing it means a per-source term, which
     // [`WorkerMemory`] does not have. Billing an index built before the run

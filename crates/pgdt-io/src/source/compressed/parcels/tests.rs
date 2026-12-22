@@ -191,7 +191,7 @@ fn a_parcel_too_large_to_hold_refuses_the_parcel_path() {
     // **`POOL_DEPTH` parcels, not one.** A single reader is charged the
     // block it holds *and* the retention list beside it
     // ([`ParcelCache::worker_memory`]), so the default budget declines an
-    // ordinary compressed dump (`docs/design/decisions.md`, "D15").
+    // ordinary compressed dump (`docs/design/decisions.md`, "D15", "D3").
     assert!(!affordable(24 << 20, DEFAULT_MEMORY_BUDGET));
     assert!(affordable(24 << 20, 107 << 20));
     // Larger blocks — `xz --block-size=128MiB`, and `xz -9 -T0` — are

@@ -572,11 +572,11 @@ pub enum WaitPolicy {
 /// pass, and the readers and the byte budget it was carved.
 ///
 /// Made once, where the run is planned, which tells no source of it, and
-/// registered by each of its readers with each source that reader reads
-/// ([`Self::register`]). **A copy is the same run**: a source counts it once
-/// however many readers have it registered, and however many sources reading
-/// through that one pass it on, so what a source is sized by is the run's
-/// readers and bytes and never a multiple of them
+/// registered by each of its readers with the dump's owner
+/// ([`Self::register`]). **A copy is the same run**: the owner counts it once
+/// however many readers have it registered, and an archive's compressed entry
+/// its decode is sized for likewise, so what a pool or a decode is sized by is
+/// the run's readers and bytes and never a multiple of them
 /// (`docs/design/decisions.md`, "D324").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadingRun {
