@@ -29,10 +29,11 @@ dump, the rework of tested paths P50 would otherwise have opened with, reviewed 
   then reading into two. **A source and its owner travel as one value**, `pgdt-io`'s beside the owner: a type pairing
   a source with the owner it was built over, taken wherever the two pass together — `open_source`, `Opened`, a
   pass's read context, a plan's block sources, a reader thread, a scan, the width probe and the guards. A source built
-  over an owner is opened as one, a wrapper maps the source and keeps the owner, a source with none is paired with a
-  fresh one, and an oracle pairs its own fresh one by a constructor named for that. Why: every parse in the suite then
-  runs its pools as `pgdt` does, D5's wait among them, and no caller, a test's helper or an embedder, can state an
-  owner its source was not built over but by that constructor. *Rejected*: the owner stated beside the source, a
+  over an owner is opened as one, a wrapper maps the source and keeps the owner, a source declaring it reads through
+  none of ours is paired with a fresh one, and a source whose runs must size none of its pools — an oracle's, a test
+  seating a pool apart — takes a fresh one by a constructor the suite alone reaches, named for that. Why: every parse
+  in the suite then runs its pools as `pgdt` does, D5's wait among them, and a mismatch is written only by breaking a
+  stated contract or by the suite on purpose. *Rejected*: the owner stated beside the source, a
   helper over an erased source stating a fresh one whose pools the file's reads never reach; the pair at
   `open_source` alone, a test building a pass's read context still stating one; a `test-support` check flagging a
   pool read whose owner heard no run, a read before any run being legitimate.

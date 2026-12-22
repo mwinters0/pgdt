@@ -1531,7 +1531,11 @@ which is what makes the difference worth minding at the moment one is found.
   surface is tightened once, when the feature set is complete, rather than piecemeal as each
   phase finds something it does not use. Known candidates:
   `TableStream::batch_position`, which exists for a merge into file
-  order; and whether `pgdt-io` re-exports `bytes::Bytes`,
+  order; whether an embedder may implement a source at all, `Ownerless`
+  being its one door to an `OwnedSource` and `ByteRangeSource` unsealed
+  until then, every type the trait's signatures name becoming a promise with
+  it, and closing the door later breaking an embedder where opening it does
+  not; and if it may, whether `pgdt-io` re-exports `bytes::Bytes`,
   which `ByteRangeSource::read_range` names in its signature so that an
   embedder implementing a source must depend on `bytes` in step with us.
 
