@@ -222,20 +222,21 @@ impl CompressedFileSource {
     ///
     /// It is built over an owner made for it alone.
     pub fn with_index(path: impl AsRef<Path>, index: CompressionIndex) -> Result<Self> {
-        Self::with_index_in(path.as_ref(), index, &Holdings::new())
+        let file = Arc::new(DumpFile::open(path.as_ref())?);
+        Self::with_index_in(file, index, &Holdings::new())
     }
 
-    /// [`CompressedFileSource::with_index`], built over `holdings`: the
-    /// indexed source a first pass hands over to, over the pass's owner.
+    /// [`CompressedFileSource::with_index`] over `file`, already open, built
+    /// over `holdings`: the indexed source a first pass hands over to, reading
+    /// the pass's descriptor over the pass's owner.
     pub(crate) fn with_index_in(
-        path: &Path,
+        file: Arc<DumpFile>,
         index: CompressionIndex,
         holdings: &Holdings,
     ) -> Result<Self> {
-        let file = DumpFile::open(path)?;
         let stored_size = file.metadata()?.len();
         let codec = codec_over(index, stored_size)?;
-        Ok(Self::over_in(Arc::new(file), codec, holdings))
+        Ok(Self::over_in(file, codec, holdings))
     }
 
     /// The one place the constructors agree: the budget policy is built over

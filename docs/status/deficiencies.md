@@ -842,14 +842,6 @@ than reading as a phase nobody has sliced.
   cache. Nothing scanned is lost. **(c) unowned**; promoted by the next change
   to either step. Detail: `crates/pgdt-dump/src/cache/file/write.rs`.
 
-- **KD250** — a local gzip, lz4 or zstd file replaced by rename while a first
-  pass reads it is opened again by its path as the pass ends, so what is read
-  after is the new file through the old one's index: refused as damaged where a
-  check or a length disagrees, and never said to have changed. **(b) owned by
-  P56**, whose slice 56.5 reads the hand-over through the pass's descriptor.
-  Detail:
-  `crates/pgdt-io/src/source/compressed/first_pass.rs`.
-
 - **KD252** — a `COPY` block or `INSERT` run split among readers over a
   compressed file leaves all but one idle at each window's end, the last piece
   decoding the next window's first parcel alone to finish its last line: where a

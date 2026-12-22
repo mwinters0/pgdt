@@ -100,7 +100,7 @@ at the wrap; P50's grilling resumes once it wraps.
 - [x] **56.6.1** A mismatched owner by contract or by the suite alone: `oracle` behind `test-support` and named for a source whose runs size none of its pools, the fixtures' oracles and the interior tests' `ShortPool` taking it, `ShortPool` no longer `Ownerless`; `Ownerless` and `wrap` stating what a caller promises; D327 rewritten — [notes](roadmap-P56.6.1-unseated-notes.md)
 - [x] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool held by it; every compressed source built over it, the hand-over over the pass's, replaying nothing — [notes](roadmap-P56.4-compressed-owner-notes.md)
 - [x] **56.4.1** The pool's hints off the read contract: `hint_run`, `hint_parked`, `hint_read_size` and `hint_wait_policy` leave `ByteRangeSource`, the guards and loops telling the owner alone, an entry's decode hearing a reader begin, end and park on it from the guard registering it, and the suite's wrappers recording them reading the pair's owner — [notes](roadmap-P56.4.1-hints-off-notes.md)
-- [ ] **56.5** The hand-over reads through the pass's descriptor (`KD250`)
+- [x] **56.5** The hand-over reads through the pass's descriptor (`KD250`) — [notes](roadmap-P56.5-descriptor-notes.md)
 
 ## Not started
 

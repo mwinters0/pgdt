@@ -556,14 +556,10 @@ impl<P: CodecPass> Shared<P> {
     /// so nothing is replayed on it; a cancellation and the in-flight
     /// identity are the transport's, which the pass told already.
     ///
-    /// Deficiency register: `deficiency: KD250` — a local file is opened again
-    /// here by its path, where the watch goes on asking the pass's descriptor
-    /// (`pgdt_dump::cache::SourceWatch`). So one replaced by rename during the
-    /// pass is read from here on as the new file through the old one's index:
-    /// refused as damaged where a check or a length disagrees, and never as a
-    /// source that changed. Handing over the pass's own open file closes it.
-    /// **(c) unowned**; promoted by the next change to this hand-over, or a user
-    /// replacing a dump under a running query.
+    /// **A local file's indexed source reads the pass's descriptor**, never
+    /// its path again, so a file replaced by rename during the pass is read as
+    /// the file the pass opened, and the identity the watch asks of the pass
+    /// (`pgdt_dump::cache::SourceWatch`) is that of the bytes read.
     fn hand_over(&self, pass: &P) -> Result<()> {
         self.kept.retire();
         #[cfg(any(feature = "http", test))]
@@ -572,9 +568,11 @@ impl<P: CodecPass> Shared<P> {
         }
         let index = pass.complete().expect("the frontier reached the end");
         let done: Arc<dyn ByteRangeSource> = match &self.feed {
-            Feed::File(file) => {
-                Arc::new(CompressedFileSource::with_index_in(file.path(), index, &self.holdings)?)
-            }
+            Feed::File(file) => Arc::new(CompressedFileSource::with_index_in(
+                Arc::clone(file),
+                index,
+                &self.holdings,
+            )?),
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(raw) => Arc::new(FetchedCompressedSource::with_index_in(
                 Arc::clone(raw),

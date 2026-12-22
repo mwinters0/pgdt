@@ -210,3 +210,36 @@ async fn no_budget_keeps_only_the_checkpoints_needing_no_window() {
         assert_eq!(at, [(0, 0), (payload.len() as u64, once.len() as u64)], "{codec}");
     }
 }
+
+/// **A file replaced by rename during its pass is read as the file the pass
+/// opened, whatever the codec**: the indexed source it hands over to reads the
+/// pass's descriptor, not the path, so reads behind the end read the original's
+/// bytes, and the length and time the pass answers are the original's.
+#[tokio::test]
+async fn a_file_renamed_over_during_its_pass_is_read_as_opened() {
+    let payload = lz4_test_payload();
+    let half = payload.len() / 2;
+    for passes in Passes::all(&payload) {
+        let codec = passes.codec;
+        let (stored, modified) = {
+            let meta = std::fs::metadata(passes.file.path()).unwrap();
+            (meta.len(), meta.modified().unwrap())
+        };
+        let pass = passes.fresh(&WindowStore::default());
+        let read = pass.read_range(0, half).await.unwrap();
+        assert!(read[..] == payload[..half], "{codec}");
+
+        let replacement = written(b"another file entirely, of another length");
+        std::fs::rename(replacement.path(), passes.file.path()).unwrap();
+
+        read_out(&*pass, half, &payload, codec).await;
+        let extent = pass.extent().await.unwrap();
+        assert_eq!(extent, Extent::Exact(payload.len() as u64), "{codec}: handed over");
+        for at in (0..payload.len() - 100).step_by(70_001).rev() {
+            let read = pass.read_range(at as u64, 100).await.unwrap();
+            assert!(read[..] == payload[at..at + 100], "{codec}: at {at}");
+        }
+        assert_eq!(pass.stored_size().await.unwrap(), stored, "{codec}");
+        assert_eq!(pass.modified().await.unwrap(), Some(modified), "{codec}");
+    }
+}
