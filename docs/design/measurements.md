@@ -1266,7 +1266,14 @@ windows and settled widths under either build, as it keeps its resident set
 and count.
 
 **A gate holds every cell to the change.** It times every figure timing a
-path the change moves, a figure joining it where none does, and a figure new
+path the change moves, but a figure choosing a setting the shipped build fixes
+— an allocator, a profile, a delay, a size, an engine — only where the change
+moves that setting's paths: such a figure declares them and the workload
+figures timing its shipped leg, which declare every other path it does but its
+apparatus's (`declaration.Setting`, held by `test_register.SettingFigures`), so
+the change is timed on the shipped leg either way. `--stale` prints what a gate
+over its range takes, as `--figure` takes it, and each setting it leaves out
+(`stale.gated`). A figure joins it where none does, and a figure new
 to two builds has an A/A of its own first, the reading that can say its reps
 are not exchangeable and so never its own evidence. A cell separating slower
 stops the change, never a price recorded, and no probed cell is excused by

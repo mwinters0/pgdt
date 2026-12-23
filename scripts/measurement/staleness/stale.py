@@ -31,6 +31,17 @@ def declared_hits(fig: Figure | outside_sections.Outside, changed: Iterable[str]
     return sorted({c for c in changed for d in fig.depends if c == d or c.startswith(d)})
 
 
+def gated(fig: Figure, hits: Iterable[str]) -> bool:
+    """Whether a gate takes `fig`, stale over `hits`: every workload figure, and a figure
+    choosing a setting only where a hit moves one of its setting's paths, matched by prefix
+    as `declared_hits` matches. Its other paths are a workload figure's too
+    (`declaration.Setting`), so the change is still timed on the shipped leg. The rule is
+    `measurements.md`, "The apparatus", "A gate holds every cell to the change"."""
+    if fig.setting is None:
+        return True
+    return any(h == s or h.startswith(s) for h in hits for s in fig.setting.paths)
+
+
 def figures_touched(changed: Iterable[str]) -> list[tuple[Figure, list[str]]]:
     """Figures whose declared paths a diff touches.
 
@@ -47,6 +58,24 @@ def figures_touched(changed: Iterable[str]) -> list[tuple[Figure, list[str]]]:
         if hits:
             out.append((fig, hits))
     return out
+
+
+def report_gate(stale: list[tuple[Figure, list[str]]]) -> None:
+    """The figures a gate over this range sits (`gated`), as `--figure` takes them, and each
+    stale figure choosing a setting it leaves out, with the figures timing its shipped leg.
+    A derived figure is no gate's: it measures nothing."""
+    takes = [fig.id for fig, hits in stale if fig.id in register.SELECTABLE_BY_ID and gated(fig, hits)]
+    left = [fig for fig, hits in stale if fig.id in register.SELECTABLE_BY_ID and not gated(fig, hits)]
+    print(
+        f"\nA gate over this range takes {len(takes)} of them, a figure choosing a setting only "
+        "where the range moves the setting:"
+    )
+    print(f"  --figure {','.join(takes)}" if takes else "  none")
+    if left:
+        print("Left out of it, each setting unmoved, its shipped leg timed by the figures named:")
+        for fig in left:
+            assert fig.setting is not None
+            print(f"  {fig.id:<24} {', '.join(fig.setting.shipped_by)}")
 
 
 def cmd_stale(since: str | None) -> int:
@@ -228,6 +257,7 @@ def cmd_stale(since: str | None) -> int:
         )
         report_outside()
         return 1
+    report_gate(stale)
     # `--figure` is what takes one on its own, so a derived figure is not in
     # this list however few edges it stands in: `--drift` is how it moves.
     alone = sorted(

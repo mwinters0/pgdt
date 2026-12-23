@@ -715,6 +715,9 @@ def cmd_list() -> None:
         if closure:
             print(f"  {'':<24}  re-take it with: {', '.join(closure)}")
         print(f"  {'':<24}  invalidated by: {', '.join(fig.depends)}")
+        if fig.setting is not None:
+            print(f"  {'':<24}  gated only by its setting: {', '.join(fig.setting.paths)}")
+            print(f"  {'':<24}  its shipped leg timed by: {', '.join(fig.setting.shipped_by)}")
         print(f"  {'':<24}  quoted by: {', '.join(consumers.consumers(fig)) or '(nothing else)'}")
         reproduce = (
             "--drift <sweep> <sweep>" if fig.stage == "derived" else f"--figure {fig.id}"

@@ -146,6 +146,71 @@ class Untaken(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
 
 
+def _within(path: str, declared: tuple[str, ...]) -> bool:
+    """Whether `path` is one of `declared` or under one, the prefix match `depends` takes."""
+    return any(path == d or path.startswith(d) for d in declared)
+
+
+class SettingFigures(unittest.TestCase):
+    """A figure choosing a setting, which a gate takes only where a change moves it
+    (`declaration.Setting`)."""
+
+    SETTING_FIGURES = (
+        "allocator",
+        "release-profile",
+        "purge-delay",
+        "purge-delay-resident",
+        "chunk-size",
+        "gzseek-backend",
+        "gzseek-spacing",
+        "xzseek-backend",
+    )
+
+    def test_these_figures_and_no_others_choose_a_setting(self):
+        # `xzseek-checks` and `xzseek-decoder-reuse` vary the unsafe-free
+        # build's options, under a decoder `pgdt` does not ship, so no workload
+        # figure times a leg of theirs: a gate takes them as a workload's.
+        got = tuple(f.id for f in register.EVERY_FIGURE if f.setting is not None)
+        self.assertEqual(sorted(got), sorted(self.SETTING_FIGURES))
+
+    def test_a_setting_lies_inside_what_its_figure_declares(self):
+        for fig in register.EVERY_FIGURE:
+            if fig.setting is None:
+                continue
+            for path in fig.setting.paths:
+                with self.subTest(figure=fig.id, path=path):
+                    self.assertTrue((config.REPO / path).exists(), path)
+                    self.assertTrue(_within(path, fig.depends), path)
+            for path in fig.setting.apparatus:
+                with self.subTest(figure=fig.id, apparatus=path):
+                    self.assertIn(path, fig.depends)
+
+    def test_its_shipped_leg_is_timed_by_a_workload_figure_the_gate_takes(self):
+        for fig in register.EVERY_FIGURE:
+            if fig.setting is None:
+                continue
+            self.assertTrue(fig.setting.shipped_by, fig.id)
+            for wid in fig.setting.shipped_by:
+                with self.subTest(figure=fig.id, shipped_by=wid):
+                    self.assertIn(wid, register.FIGURES_BY_ID)
+                    self.assertIsNone(register.FIGURES_BY_ID[wid].setting)
+
+    def test_every_other_path_it_declares_moves_a_workload_figure_too(self):
+        # So a change it is left out of the gate for still reaches the gate,
+        # through a figure timing the shipped leg.
+        for fig in register.EVERY_FIGURE:
+            if fig.setting is None:
+                continue
+            workload = tuple(
+                d for wid in fig.setting.shipped_by for d in register.FIGURES_BY_ID[wid].depends
+            )
+            for path in fig.depends:
+                if path in fig.setting.paths or path in fig.setting.apparatus:
+                    continue
+                with self.subTest(figure=fig.id, path=path):
+                    self.assertTrue(_within(path, workload), path)
+
+
 class SharedSections(unittest.TestCase):
     def test_the_two_throughput_tables_share_one_section(self):
         # The INSERT path's per-byte CPU is then a division within one place,

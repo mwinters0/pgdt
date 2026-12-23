@@ -76,7 +76,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "whose tables carry the partial-sweep note and the NOT PUBLISHABLE banner",
     )
     parser.add_argument("--all", action="store_true", help="the whole sweep — what the doc's session stamp means")
-    parser.add_argument("--stale", action="store_true", help="say which figures a diff has invalidated")
+    parser.add_argument("--stale", action="store_true", help="say which figures a diff has invalidated, and which of them a gate over it takes")
     parser.add_argument(
         "--render",
         metavar="RUN_DIR",

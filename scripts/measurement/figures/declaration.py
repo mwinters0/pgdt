@@ -46,6 +46,29 @@ class Prebuilt:
     builder: str
 
 
+@dataclass(frozen=True)
+class Setting:
+    """What a figure choosing a setting declares (`Figure.setting`): one whose legs vary
+    something the shipped build fixes — an allocator, a profile, a delay, a size, an engine —
+    so that a gate takes it only where a change moves that setting (`measurements.md`, "The
+    apparatus", "A gate holds every cell to the change"; `stale.gated`).
+
+    **Every path the figure declares is one of three things**, which
+    `test_register.SettingFigures` holds: the setting's, the apparatus's, or one a figure in
+    `shipped_by` declares too — so a change moving the shipped binary under such a figure
+    reaches a figure the gate does take."""
+
+    #: Where the setting and its shipped value live, each matched by prefix as `depends` is and
+    #: inside a path the figure declares.
+    paths: tuple[str, ...]
+    #: The workload figures timing the shipped leg — the shipped value, over this figure's
+    #: shapes — none of them choosing a setting.
+    shipped_by: tuple[str, ...]
+    #: The declared paths the shipped binary does not build: an instrument, its harness, an
+    #: input only this figure's instrument reads.
+    apparatus: tuple[str, ...] = ()
+
+
 @dataclass
 class Figure:
     id: str
@@ -138,6 +161,10 @@ class Figure:
     #: The cache this figure's legs read built ahead of the sweep, where a
     #: cold leg cannot build it in its own timed container.
     prebuilt: Prebuilt | None = None
+    #: The setting this figure's legs choose, where they vary one the shipped build fixes;
+    #: `None` for a workload figure, which a gate takes wherever a change moves a path it
+    #: declares.
+    setting: Setting | None = None
 
     @property
     def requires(self) -> tuple[str, ...]:

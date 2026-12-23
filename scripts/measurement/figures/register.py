@@ -171,6 +171,29 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
     for command, _, source in _ALLOCATOR_SHAPES
 )
 
+#: Where mimalloc's purge delay is decided: the default and the shim naming it
+#: (`src/alloc.rs`, `src/alloc/purge.c`), the build compiling the shim, the
+#: manifest linking mimalloc, and the lock file pinning its version. The
+#: `purge-delay` figures' setting (`declaration.Setting`).
+PURGE_DELAY_SETTING: tuple[str, ...] = (
+    "crates/pgdt/src/alloc.rs",
+    "crates/pgdt/src/alloc/",
+    "crates/pgdt/build.rs",
+    "crates/pgdt/Cargo.toml",
+    "Cargo.lock",
+)
+
+#: The shipped checkpoint spacing, which `gzseek-spacing`'s legs vary.
+SPACING = "crates/pgdt-io/src/source/compressed/spacing.rs"
+
+#: What the `gzseek-*` figures run that `pgdt` does not build: the example
+#: driving the crate, and the inflate instrument behind the reference rows.
+GZSEEK_APPARATUS: tuple[str, ...] = (
+    "crates/pgdt-gzip-seek/examples/gz_read.rs",
+    "crates/gzip-inflate/src/",
+    "crates/gzip-inflate/Cargo.toml",
+)
+
 #: The one reading this figure does not take on the budget axis: the shipped
 #: serial arrangement, at the library's own `DEFAULT_MEMORY_BUDGET`.
 #:
@@ -397,6 +420,19 @@ FIGURES: list[declaration.Figure] = [
         warm_inputs=("control",),
         cold_inputs=("control",),
         nvme_inputs=("control",),
+        # The default is `SCAN_CHUNK_DEFAULT_SIZE_BYTES`, and the throughput
+        # tables read the control at it in all three regimes, as
+        # `inflate-throughput`'s plain `parse` does under the CLI they leave
+        # undeclared.
+        setting=declaration.Setting(
+            paths=("crates/pgdt-io/src/source.rs",),
+            shipped_by=(
+                "scan-throughput-cold",
+                "scan-throughput-warm",
+                "scan-throughput-nvme",
+                "inflate-throughput",
+            ),
+        ),
     ),
     declaration.Figure(
         id="nested-end-to-end",
@@ -588,6 +624,11 @@ FIGURES: list[declaration.Figure] = [
         ),
         warm_inputs=("control",),
         shares=ALLOCATOR_SHARES,
+        # The shipped leg is the one it borrows.
+        setting=declaration.Setting(
+            paths=("crates/pgdt/Cargo.toml", "crates/pgdt/src/alloc.rs", "crates/pgdt/src/alloc/"),
+            shipped_by=tuple(dict.fromkeys(source for _, _, source in _ALLOCATOR_SHAPES)),
+        ),
     ),
     # What link-time optimization buys the shipped build, read once on the
     # one-crate tree and once on the split one. `depends` is `allocator`'s,
@@ -620,6 +661,15 @@ FIGURES: list[declaration.Figure] = [
         ),
         warm_inputs=("control",),
         counts_instructions=True,
+        # Every figure times the shipped profile; these time its shapes.
+        setting=declaration.Setting(
+            paths=("Cargo.toml", "crates/pgdt/build.rs", "crates/pgdt/Cargo.toml"),
+            shipped_by=(
+                *dict.fromkeys(source for _, _, source in _ALLOCATOR_SHAPES),
+                "parallel-scan-throughput",
+            ),
+            apparatus=declaration.COUNTER_INSTRUMENT,
+        ),
     ),
     declaration.Figure(
         id="xz-decode-scaling",
@@ -689,6 +739,13 @@ FIGURES: list[declaration.Figure] = [
             *declaration.GEN_PERF,
         ),
         warm_inputs=("control_gz",),
+        # The manifest names the engines and the default; `zlib.rs` is what
+        # each is driven through.
+        setting=declaration.Setting(
+            paths=("crates/pgdt-gzip-seek/Cargo.toml", "crates/pgdt-gzip-seek/src/zlib.rs"),
+            shipped_by=("gzip-first-pass",),
+            apparatus=GZSEEK_APPARATUS,
+        ),
     ),
     # gzip's own costs at each candidate checkpoint spacing, on the engine
     # `pgdt-gzip-seek` ships. What can move it is the crate and its example, the
@@ -707,8 +764,15 @@ FIGURES: list[declaration.Figure] = [
             "crates/gzip-inflate/Cargo.toml",
             "scripts/generate_gzip_input.py",
             *declaration.GEN_PERF,
+            # Where the shipped spacing is, which the example is told by flag.
+            SPACING,
         ),
         warm_inputs=("control_gz",),
+        setting=declaration.Setting(
+            paths=(SPACING,),
+            shipped_by=("gzip-first-pass",),
+            apparatus=GZSEEK_APPARATUS,
+        ),
     ),
     # `pgdt-xz-seek`'s backend ratio, one build carrying both, over the hub.
     declaration.Figure(
@@ -719,6 +783,25 @@ FIGURES: list[declaration.Figure] = [
         depends=declaration.XZSEEK,
         warm_inputs=("xzseek_hub",),
         counts_instructions=True,
+        # The manifest names the backends and the default, the lock file their
+        # versions; the parallel scan reads `.xz` through the shipped one.
+        setting=declaration.Setting(
+            paths=(
+                "crates/pgdt-xz-seek/Cargo.toml",
+                "crates/pgdt-xz-seek/src/backend.rs",
+                "crates/pgdt-xz-seek/src/backend/",
+                "Cargo.lock",
+            ),
+            shipped_by=("parallel-scan-throughput",),
+            apparatus=(
+                "crates/pgdt-xz-seek-harness/src/",
+                "crates/pgdt-xz-seek-harness/Cargo.toml",
+                "crates/pgdt-xz-seek-fixtures/src/",
+                "crates/pgdt-xz-seek-fixtures/Cargo.toml",
+                "scripts/generate_xzseek_bench.py",
+                *declaration.COUNTER_INSTRUMENT,
+            ),
+        ),
     ),
     # `check::safe` against `check::fast` under `xz4rust`, a file a check and
     # the `none` control, each check's per-byte cost its count less the
@@ -1207,13 +1290,19 @@ FIGURES: list[declaration.Figure] = [
             *declaration.STATISTICS,
             "crates/pgdt-query/src/prune.rs",
             *declaration.DATAFUSION,
-            "crates/pgdt/Cargo.toml",
-            "Cargo.lock",
+            *PURGE_DELAY_SETTING,
         ),
         warm_inputs=("control",),
         # The parallel scan's rows run in that figure's container, the rest in
         # the register's.
         leg_memory=(shapes.PARALLEL_MEMORY,),
+        setting=declaration.Setting(
+            paths=PURGE_DELAY_SETTING,
+            shipped_by=(
+                *dict.fromkeys(source for _, _, source in _ALLOCATOR_SHAPES),
+                "parallel-scan-throughput",
+            ),
+        ),
     ),
     # What each purge delay leaves resident over `long-line-resident`'s legs:
     # that figure's paths, and the allocator's as above.
@@ -1238,12 +1327,12 @@ FIGURES: list[declaration.Figure] = [
             *declaration.DATAFUSION,
             *declaration.QUERY_CLI,
             "scripts/generate_long_lines.py",
-            "crates/pgdt/Cargo.toml",
-            "Cargo.lock",
+            *PURGE_DELAY_SETTING,
         ),
         warm_inputs=inputs.LONG_LINE_INPUTS,
         warm_groups=purge_delay_resident_groups(),
         memory=shapes.LONG_LINE_MEMORY,
+        setting=declaration.Setting(paths=PURGE_DELAY_SETTING, shipped_by=("long-line-resident",)),
     ),
     # A strict parse's check over a default parse's cache, a back-fill's
     # re-read where the split declines it: what the timed parse reads — the
