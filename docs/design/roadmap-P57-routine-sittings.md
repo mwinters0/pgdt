@@ -109,7 +109,11 @@ Evidence first; each slice rewrites its own part of "The apparatus" as it lands.
 2. **`session-drift` re-taken**: two sittings of one binary back to back under today's apparatus, each regime's
    threshold read off them.
 3. **The screen**: a sitting read against each figure's reference and anchors, an anchor's medians committed in its
-   marker; seeded from P56's wrap sitting, its tree's arm the figures' anchor and its baseline's the arc's.
+   marker; seeded from P56's wrap sitting, its tree's arm the figures' anchor and its baseline's the arc's. That
+   sitting predates slice 1 and names no machine: the seeding states the machine it is taken on, its hardware
+   unchanged until then by the maintainer's word. A figure whose cell it separated slower seeds no figure anchor, and
+   the figures it did not take (those P56's diff left fresh, and `reserve`) none from it at all: where their arc
+   anchors come from is this slice's to state.
 4. **The A/A**: a third sitting of that binary screened against the second.
 5. **The routine sitting**: `--routine` in urgency order, each figure screened as it finishes, a flag sat with two
    builds at once, published figure by figure.
