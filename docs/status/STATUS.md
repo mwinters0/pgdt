@@ -88,7 +88,7 @@ commits the same way, as the account their pairs must sum to.
 ## Not started
 
 - **No phase is current**: P56 is complete
-  ([`roadmap-P56-one-owner-notes.md`](roadmap-P56-one-owner-notes.md)). `M411` and `M412` are next, then P57,
+  ([`roadmap-P56-one-owner-notes.md`](roadmap-P56-one-owner-notes.md)). `M412` is next, then P57,
   specified, whose checklist is written here when it is taken up, then P50.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as

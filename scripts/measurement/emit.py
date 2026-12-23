@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import sys
 import tempfile
 import time
@@ -129,6 +130,33 @@ def partial_lead(
         f"{taken_against(dirty, allocator, glibc)} — so this run does not stamp the document. "
         + fold_in
     )
+
+
+def stopped_lead(finished: int, selected: int) -> str:
+    """The sentence ahead of the lead in a record written while the sitting ran.
+
+    A sitting that ends writes over that record, so one still carrying this
+    sentence stopped where it says. What it did not take is a sitting of its
+    own, never a resume (`measurements.md`, "The apparatus")."""
+    return (
+        f"**A sitting stopped short of its selection.** This record was written once {finished} of the "
+        f"{selected} figures it selected had finished, and a sitting that ends writes over it, so one "
+        "still carrying this sentence stopped there. What it did not take (`raw.json`'s `selected` less "
+        "its `figures`) is a sitting of its own, never a resume of this one."
+    )
+
+
+def write_synced(path: Path, text: str) -> None:
+    """`text` at `path`, whole or not at all, and on the disk before the next
+    figure's first run: written beside it, synced, then renamed over it, so a
+    sitting stopped mid-write keeps its last record and no writeback of it
+    overlaps a timed run."""
+    part = path.with_name(path.name + ".part")
+    with part.open("w") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(part, path)
 
 
 def censored_note(kills: Mapping[str, int]) -> str:
@@ -398,7 +426,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
 
     #: One entry per figure that produced a table: its id, the section heading
     #: it opens (empty where it shares one), and everything below the marker.
-    #: Assembled into `parts` after the loop, when the marker is decidable.
+    #: Assembled into `parts` by `record`, when the marker is decidable.
     rendered: list[tuple[str, str, str]] = []
     sections_seen: set[str] = set()
     failures: list[tuple[str, str]] = []
@@ -408,7 +436,175 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     # censored cell is a bound rather than a number and the table would read as
     # though the arrangement had been measured.
     censored: list[tuple[str, int]] = []
+
+    def record(taken: Sequence[Figure], whole_sweep: bool, finished: bool) -> None:
+        """`tables.md` and `raw.json` over the figures `taken` so far: after
+        each figure, so a sitting stopped past one keeps what it finished, and
+        once more as the sitting ends, over the whole selection.
+
+        **What a record not `finished` says is true of the sitting stopped
+        there**: its lead names how many of the selection had finished, and its
+        borrow and derivation notes are the finished figures' own, a selection
+        whose closure was whole being short of it once stopped inside it."""
+        # The glibc each figure's programs ran under, from the places the
+        # sitting recorded; its marker names it wherever the stamp does not.
+        ran_under = {
+            fid: leg_binaries.glibc_named(session.places.get(fid, ()), session.glibcs) for fid, _, _ in rendered
+        }
+        markers = {
+            fid: doc_markers.figure_marker(
+                fid,
+                None if whole_sweep else head,
+                glibc=doc_markers.marker_glibc(whole_sweep, glibc, ran_under[fid]),
+            )
+            for fid, _, _ in rendered
+        }
+        parts = [f"{heading}{markers[fid]}\n\n{tail}" for fid, heading, tail in rendered]
+        gaps = borrowing.closure_gaps(taken)
+        derivations = borrowing.derivation_gaps(taken)
+        # A whole sweep stamps the document; a sitting of its own does not, and
+        # says what it is instead of writing a stamp nobody may paste.
+        if whole_sweep:
+            # What the doc still carries from somewhere other than this
+            # sitting: the markers already in it, minus what this run replaced.
+            doc = config.REPO / "docs/design/measurements.md"
+            ids = {f.id for f in taken}
+            outside = sorted(
+                (fid, sha)
+                for fid, sha in (doc_markers.figure_sittings(doc.read_text()) if doc.exists() else {}).items()
+                if fid not in ids
+            )
+            lead = session_stamp(head, dirty, allocator, outside, glibc)
+        else:
+            # `len(rendered)`, not `len(taken)`: the lead counts the tables
+            # below it, and a figure that failed produced none.
+            lead = partial_lead(len(rendered), head, dirty, allocator, unpublishable, glibc)
+        if not finished:
+            lead = stopped_lead(len(taken), len(figures)) + " " + lead
+        header = [
+            "# measure.py output",
+            "",
+            lead,
+            "",
+            "Each section below is one figure, ready to paste under its heading in "
+            "`docs/design/measurements.md`.",
+            "",
+        ]
+        if unpublishable:
+            header += ["> **NOT PUBLISHABLE.** " + unpublishable, ""]
+        elif governor is not None and not governor.ok:
+            # The governor is part of the recorded apparatus, so failing to pin it
+            # departs from that apparatus exactly as a resized input does.
+            header += [
+                f"> **NOT PUBLISHABLE.** The `{machine_state.SWEEP_GOVERNOR}` governor could not be pinned "
+                f"({governor.error}), so these readings were taken under whatever scaling "
+                "policy the machine was left in. Fix that and re-run.",
+                "",
+            ]
+        if gaps:
+            header += [
+                "> **Short of the set it shares readings with.** Each of these publishes a reading "
+                "a figure this sitting did not take also publishes, so their absolutes may not be "
+                "set beside those tables' until all of them are re-taken together: "
+                + "; ".join(gaps)
+                + ".",
+                "",
+            ]
+        if derivations:
+            header += [
+                "> **A table this sitting did not take is derived from these reps.** Its published "
+                "row is computed over readings replaced below, so folding one of these in without "
+                "re-taking that table leaves a difference over reps the doc no longer holds: "
+                + "; ".join(derivations)
+                + ".",
+                "",
+            ]
+        if censored:
+            header += [
+                "> **NOT PUBLISHABLE — a leg was OOM-killed.** "
+                + "; ".join(f"`{fid}` lost {n} rep(s)" for fid, n in censored)
+                + ". The kill is a reading and is recorded as one, but a censored cell is a "
+                "bound on a peak the process never reached rather than the peak the "
+                "arrangement holds, so the table above it describes an arrangement that was "
+                "not measured. Fix what kills it, or state the finding from the kill itself, "
+                "and re-take the figure.",
+                "",
+            ]
+        if failures:
+            header += ["> **Figures that failed:** " + ", ".join(f"`{f}` ({m})" for f, m in failures), ""]
+
+        # `raw.json` first: it is the record, and `--render` rebuilds a
+        # `tables.md` a stop between the two left a figure behind.
+        write_synced(
+            out_root / "raw.json",
+            json.dumps(
+                {
+                    "commit": head,
+                    "dirty": dirty,
+                    "date": date.today().isoformat(),
+                    "config": {k: str(v) for k, v in dataclasses.asdict(cfg).items()},
+                    # The figures the record covers; a stopped sitting's
+                    # selection is beside it, so what it did not take is named.
+                    "figures": [f.id for f in taken],
+                    "selected": [f.id for f in figures],
+                    "failures": failures,
+                    # Everything below this line exists so `--render` can rebuild
+                    # `tables.md` from this file alone, measuring nothing. A
+                    # presentation-only change to a renderer is folded in by
+                    # re-rendering the sitting, never by hand-editing the pasted
+                    # table -- which is how a table came to disagree with the
+                    # harness that would have produced it.
+                    "allocator": allocator,
+                    "glibc": glibc,
+                    "figure_glibc": ran_under,
+                    "places": {fid: sorted(where) for fid, where in session.places.items()},
+                    "glibcs": session.glibcs,
+                    "whole_sweep": whole_sweep,
+                    "header": header,
+                    "input_sizes": recorded_input_sizes(stager, taken),
+                    "readings": session.readings,
+                    "rss": session.rss,
+                    "instructions": session.instructions,
+                    "killed": session.killed,
+                    "reported": session.reported,
+                    "instrument": session.instrument,
+                    "windows": session.windows,
+                    "statuses": session.statuses,
+                    "telemetry": session.telemetry,
+                    # Every arm's readings, where a leg was taken under more than
+                    # one; `readings` above is the first arm's (`Arm`).
+                    **(
+                        {
+                            "arms": {
+                                "primary": cfg.arms[0].name,
+                                "names": [a.name for a in cfg.arms],
+                                "readings": session.arm_readings,
+                            }
+                        }
+                        if len(cfg.arms) > 1
+                        else {}
+                    ),
+                    # A two-build sitting's two builds, read by `--separation`.
+                    **({"builds": builds} if builds is not None else {}),
+                    "governor": {
+                        "requested": machine_state.SWEEP_GOVERNOR if cfg.pin_governor else None,
+                        "pinned": bool(governor and governor.ok),
+                        "error": governor.error if governor else None,
+                    },
+                    "cpufreq_policy": cpufreq_policy,
+                    "llc_balancing": llc_balancing,
+                    "runs": session.records,
+                },
+                indent=1,
+            )
+            + "\n",
+        )
+        write_synced(out_root / "tables.md", "\n".join(header) + "\n" + "\n".join(parts))
+
     for i, fig in enumerate(figures):
+        if i:
+            record(figures[:i], whole_sweep=False, finished=False)
+            log(f"    recorded {i} of {len(figures)} figure(s) in {out_root / 'raw.json'}")
         blocked = [r for r, _ in failures if r in fig.requires]
         if blocked:
             # A figure that borrows a reading from one that failed cannot be
@@ -473,7 +669,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
         sections_seen.add(fig.section)
         label = f"**{fig.table_label}**\n\n" if fig.table_label else ""
         bar = censored_note(kills) if kills else ""
-        # The marker is filled in below, not here: whether this run re-stamps
+        # The marker is filled in by `record`, not here: whether this run re-stamps
         # the document is a fact about the *whole* sitting, and a figure taken
         # third cannot know that the nineteenth will fail.
         rendered.append((fig.id, heading, f"{label}{bar}{body}\n{apparatus}{note}"))
@@ -489,21 +685,6 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
             "produced a table, so this sitting does not re-stamp the document: each table it "
             "did take declares this commit inside its own marker instead"
         )
-    # The glibc each figure's programs ran under, from the places the sitting
-    # recorded; its marker names it wherever the stamp does not speak for it.
-    ran_under = {
-        fid: leg_binaries.glibc_named(session.places.get(fid, ()), session.glibcs) for fid, _, _ in rendered
-    }
-    markers = {
-        fid: doc_markers.figure_marker(
-            fid,
-            None if whole_sweep else head,
-            glibc=doc_markers.marker_glibc(whole_sweep, glibc, ran_under[fid]),
-        )
-        for fid, _, _ in rendered
-    }
-    parts = [f"{heading}{markers[fid]}\n\n{tail}" for fid, heading, tail in rendered]
-
     stager.cleanup()
     if session.groups:
         session.place_harness(session._harness_home)
@@ -513,136 +694,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
         governor.__exit__()
     stops.__exit__()
 
-    # What the doc still carries from somewhere other than this sitting: the
-    # markers already in it, minus whatever this run just replaced.
-    doc = config.REPO / "docs/design/measurements.md"
-    taken = {f.id for f in figures}
-    outside = sorted(
-        (fid, sha)
-        for fid, sha in (doc_markers.figure_sittings(doc.read_text()) if doc.exists() else {}).items()
-        if fid not in taken
-    )
-    # A whole sweep stamps the document; a sitting of its own does not, and
-    # says what it is instead of writing a stamp nobody may paste.
-    if whole_sweep:
-        lead = session_stamp(head, dirty, allocator, outside, glibc)
-    else:
-        # `len(rendered)`, not `len(figures)`: the lead counts the tables below
-        # it, and a selected figure that failed produced none.
-        lead = partial_lead(len(rendered), head, dirty, allocator, unpublishable, glibc)
-    header = [
-        "# measure.py output",
-        "",
-        lead,
-        "",
-        "Each section below is one figure, ready to paste under its heading in "
-        "`docs/design/measurements.md`.",
-        "",
-    ]
-    if unpublishable:
-        header += ["> **NOT PUBLISHABLE.** " + unpublishable, ""]
-    elif governor is not None and not governor.ok:
-        # The governor is part of the recorded apparatus, so failing to pin it
-        # departs from that apparatus exactly as a resized input does.
-        header += [
-            f"> **NOT PUBLISHABLE.** The `{machine_state.SWEEP_GOVERNOR}` governor could not be pinned "
-            f"({governor.error}), so these readings were taken under whatever scaling "
-            "policy the machine was left in. Fix that and re-run.",
-            "",
-        ]
-    if gaps:
-        header += [
-            "> **Short of the set it shares readings with.** Each of these publishes a reading "
-            "a figure this sitting did not take also publishes, so their absolutes may not be "
-            "set beside those tables' until all of them are re-taken together: "
-            + "; ".join(gaps)
-            + ".",
-            "",
-        ]
-    if derivations:
-        header += [
-            "> **A table this sitting did not take is derived from these reps.** Its published "
-            "row is computed over readings replaced below, so folding one of these in without "
-            "re-taking that table leaves a difference over reps the doc no longer holds: "
-            + "; ".join(derivations)
-            + ".",
-            "",
-        ]
-    if censored:
-        header += [
-            "> **NOT PUBLISHABLE — a leg was OOM-killed.** "
-            + "; ".join(f"`{fid}` lost {n} rep(s)" for fid, n in censored)
-            + ". The kill is a reading and is recorded as one, but a censored cell is a "
-            "bound on a peak the process never reached rather than the peak the "
-            "arrangement holds, so the table above it describes an arrangement that was "
-            "not measured. Fix what kills it, or state the finding from the kill itself, "
-            "and re-take the figure.",
-            "",
-        ]
-    if failures:
-        header += ["> **Figures that failed:** " + ", ".join(f"`{f}` ({m})" for f, m in failures), ""]
-
-    (out_root / "tables.md").write_text("\n".join(header) + "\n" + "\n".join(parts))
-    (out_root / "raw.json").write_text(
-        json.dumps(
-            {
-                "commit": head,
-                "dirty": dirty,
-                "date": date.today().isoformat(),
-                "config": {k: str(v) for k, v in dataclasses.asdict(cfg).items()},
-                "figures": [f.id for f in figures],
-                "failures": failures,
-                # Everything below this line exists so `--render` can rebuild
-                # `tables.md` from this file alone, measuring nothing. A
-                # presentation-only change to a renderer is folded in by
-                # re-rendering the sitting, never by hand-editing the pasted
-                # table -- which is how a table came to disagree with the
-                # harness that would have produced it.
-                "allocator": allocator,
-                "glibc": glibc,
-                "figure_glibc": ran_under,
-                "places": {fid: sorted(where) for fid, where in session.places.items()},
-                "glibcs": session.glibcs,
-                "whole_sweep": whole_sweep,
-                "header": header,
-                "input_sizes": recorded_input_sizes(stager, figures),
-                "readings": session.readings,
-                "rss": session.rss,
-                "instructions": session.instructions,
-                "killed": session.killed,
-                "reported": session.reported,
-                "instrument": session.instrument,
-                "windows": session.windows,
-                "statuses": session.statuses,
-                "telemetry": session.telemetry,
-                # Every arm's readings, where a leg was taken under more than
-                # one; `readings` above is the first arm's (`Arm`).
-                **(
-                    {
-                        "arms": {
-                            "primary": cfg.arms[0].name,
-                            "names": [a.name for a in cfg.arms],
-                            "readings": session.arm_readings,
-                        }
-                    }
-                    if len(cfg.arms) > 1
-                    else {}
-                ),
-                # A two-build sitting's two builds, read by `--separation`.
-                **({"builds": builds} if builds is not None else {}),
-                "governor": {
-                    "requested": machine_state.SWEEP_GOVERNOR if cfg.pin_governor else None,
-                    "pinned": bool(governor and governor.ok),
-                    "error": governor.error if governor else None,
-                },
-                "cpufreq_policy": cpufreq_policy,
-                "llc_balancing": llc_balancing,
-                "runs": session.records,
-            },
-            indent=1,
-        )
-        + "\n"
-    )
+    record(figures, whole_sweep=whole_sweep, finished=True)
     log(f"\nwrote {out_root / 'tables.md'} and {out_root / 'raw.json'}")
     log_file.close()
     # A censored sitting exits non-zero like a failed one. It *completed*, and

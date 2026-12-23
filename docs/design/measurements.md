@@ -479,6 +479,17 @@ sitting's own `raw.json`, which means the document holding a resolvable link
 back to run artifacts that `runs/` does not keep — a much larger mechanism than
 the markers it would police. So this boundary is discipline, recorded here.
 
+**A sitting keeps each figure as it finishes**: `raw.json` and `tables.md` are
+rewritten over the figures finished so far before each next one starts
+(`record`, inside `measurement.emit.emit`), so a sitting stopped past a figure
+renders what it finished, for `--render` and `--separation`, under a lead naming
+how many of the figures it selected that is, and its borrow notes are the
+finished figures' own. That is a sitting of its own, whatever it selected, and
+**what it did not take is another sitting, never a resume of this one**, reps
+being exchangeable only within one interleave (the two-build rule below).
+*Rejected:* a resume appending the rest to the stopped sitting's record, which
+would present two sessions' readings as one sitting's absolutes.
+
 **One line, in every regime: 3.00 GiB inputs, unless a figure names its own,
 read at `--jobs 1` by a `glibc` binary staged on tmpfs, in a 2 GB container of the pinned image, timed by
 that container's own `bash`.** The container is the shipped build's carve

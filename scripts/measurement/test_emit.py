@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import inspect
+import tempfile
 import unittest
 import unittest.mock
+from pathlib import Path
 
 from measurement import emit
 from measurement import replay
@@ -78,6 +80,58 @@ class CensoredSittingsBarPublication(unittest.TestCase):
         self.assertIn('"killed": session.killed', inspect.getsource(emit.emit))
         self.assertIn('raw.get("killed"', inspect.getsource(replay.ReplaySession.__init__))
         self.assertIn("censored_note(kills)", inspect.getsource(emit.render))
+
+
+class AStoppedSittingKeepsWhatItFinished(unittest.TestCase):
+    """`emit` records each figure as it finishes, so a sitting stopped past one
+    renders what it finished; it wrote `raw.json` only once every figure had
+    run, and a sitting stopped at its nineteenth figure of 32 kept nothing."""
+
+    def test_a_record_is_written_before_each_figure_after_the_first(self):
+        source = inspect.getsource(emit.emit)
+        loop = source.index("for i, fig in enumerate(figures):")
+        interim = source.index("record(figures[:i], whole_sweep=False, finished=False)")
+        self.assertLess(loop, interim)
+        # Ahead of every way an iteration can end, the skip included.
+        self.assertLess(interim, source.index("blocked = [r for r, _ in failures"))
+        self.assertLess(interim, source.index("runners.RUNS[fig.id](session)"))
+
+    def test_the_last_record_covers_the_selection_after_the_teardown(self):
+        source = inspect.getsource(emit.emit)
+        final = source.index("record(figures, whole_sweep=whole_sweep, finished=True)")
+        self.assertLess(source.index("whole_sweep = stamps_the_document"), final)
+        self.assertLess(source.index("stops.__exit__()"), final)
+
+    def test_a_record_reads_its_borrows_over_what_it_took(self):
+        """A selection whose closure was whole is short of it once stopped
+        inside it, so the notes are the record's, not the selection's."""
+        source = inspect.getsource(emit.emit)
+        body = source[source.index("def record(") : source.index("for i, fig in enumerate(figures):")]
+        self.assertIn("borrowing.closure_gaps(taken)", body)
+        self.assertIn("borrowing.derivation_gaps(taken)", body)
+        self.assertIn('"figures": [f.id for f in taken]', body)
+        self.assertIn('"selected": [f.id for f in figures]', body)
+        self.assertIn("recorded_input_sizes(stager, taken)", body)
+        self.assertIn("stopped_lead(len(taken), len(figures))", body)
+
+    def test_the_lead_names_how_many_of_how_many(self):
+        lead = emit.stopped_lead(19, 32)
+        self.assertIn("19 of the 32 figures it selected", lead)
+        self.assertIn("never a resume", lead)
+
+    def test_a_write_is_whole_or_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "raw.json"
+            emit.write_synced(path, "first\n")
+            self.assertEqual(path.read_text(), "first\n")
+            emit.write_synced(path, "second\n")
+            self.assertEqual(path.read_text(), "second\n")
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["raw.json"])
+            # A write stopped before its rename leaves the last record.
+            with unittest.mock.patch.object(emit.os, "replace", side_effect=SystemExit(143)):
+                with self.assertRaises(SystemExit):
+                    emit.write_synced(path, "third\n")
+            self.assertEqual(path.read_text(), "second\n")
 
 
 class TheCpufreqStateIsRecorded(unittest.TestCase):
