@@ -968,7 +968,7 @@ a red figure**: a session about to quote, compare, difference or derive a
 constant from one runs `--stale` first and re-takes it — `--figure <id>`, or a
 sweep where the figure is one only a sweep takes — or, where an oracle above
 settles every commit holding it red, acknowledges those commits instead. A full
-sweep is about two hours of a machine that has to be quiet, and taking one at
+sweep holds a machine that has to be quiet for many hours, and taking one at
 each wrap spends it on a stamp the next phase invalidates
 ([`../status/history/2026-08-31.md`](../status/history/2026-08-31.md), "A sweep
 at every wrap buys a stamp the next phase invalidates"). A fresh figure is still

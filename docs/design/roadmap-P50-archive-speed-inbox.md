@@ -203,3 +203,17 @@ cut at its places, is read without that copy; otherwise its plaintext needs the 
 plaintext pool gives it, once the entry's own decode is gone.
 
 **Origin.** The review of 56.3's calls, 2026-12-22. *Contingent on* `EntryRead::read_at_most`'s copy.
+
+---
+
+## No figure reads an archive
+
+**Fact.** No shape or figure under `scripts/measurement/` names a custom, directory or tar dump, so no sitting times an
+archive's read: P56's archive pools falling to two are pinned by `crates/pgdt-query/tests/bills.rs` alone. Each wrap
+of the arc rebuilds its baseline, the commit before P56, from git ([`roadmap.md`](roadmap.md), "P50"), so a figure
+landed by P50 times P56's archive change too, wherever that build runs the figure's command.
+
+**Why P50 cares.** Its "what is checked and timed" designs the archive figure, which workload it times (an entry's
+first read, a read again by index, many entries under one query) being P50's question, by the maintainer's word.
+
+**Origin.** P56's wrap sitting, 2026-12-23. *Contingent on* the register having no archive shape.

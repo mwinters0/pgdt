@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M410 are spent**, and nothing at or below `M410` is reused; those the
+**M1–M412 are spent**, and nothing at or below `M412` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -78,3 +78,5 @@ table as a work queue.
 | M406 | | A figure's rendered labels and prose say "parcel" and "pallet" at once, their `M404:` markers gone, folded into `measurements.md` by `--render` of `parallel-scan-throughput`'s stored sitting; the id, commands, shapes and printed or recorded keys still wait for a sitting | | [2026-12-18](history/2026-12-18.md), "`M404`'s rendered words reviewed", "55.6's instrument landed"; [2026-12-20](history/2026-12-20.md), "55.9's instrument landed" |
 | M409 | | A plain file holding a `pg_dump` invocation without `\connect` beside another, found by I9's header pair, is refused by the mapping pass, naming `--create` and `pg_dumpall`; a fixture test of each shape; a `D<k>`; `KD253` rewritten to reading such a file, **(c) unowned**, promoted by a user with one; `KD6` widened to a cold query answering before the second invocation | | [2026-12-21](history/2026-12-21.md), "A file of invocations without `\connect`, admitted as `M409`" |
 | M410 | 2026-12-21 | Outside `pool.rs` a `BufferPool` is made only by `BufferPool::chunks` and `BufferPool::parcels`, which the census counts: `Default` replaced by a private constructor, which `pool.rs`'s own tests call | | [2026-12-21](history/2026-12-21.md), "56.1's census reviewed: `M410` admitted", "`M410` landed" |
+| M411 | | `measure.py` records each figure as it finishes, so a sitting stopped past a figure renders what it finished under a lead naming how many of how many, for `--render` and `--separation`; the rest is a sitting of its own, no resume | P50 | [2026-12-23](history/2026-12-23.md), "A sitting keeps nothing until it ends: `M411` admitted" |
+| M412 | | A figure choosing a setting (`allocator`, `release-profile`, `purge-delay`, `purge-delay-resident`, `chunk-size`, the `gzseek-*` and `xzseek-*` backends) declares its setting's paths, and `--stale`'s gate takes it only where a change moves them; each one's shipped leg shown timed by a workload figure, or one added; the apparatus's "A gate holds every cell to the change" rewritten to it | P50 | [2026-12-23](history/2026-12-23.md), "A gate's figures: `M412` admitted" |

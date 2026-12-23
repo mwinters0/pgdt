@@ -17,6 +17,7 @@ reused, including a struck phase's.
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P56 — what a run's readers hold, owned by the opened dump | **Current** | [roadmap-P56-one-owner.md](roadmap-P56-one-owner.md); [`STATUS.md`](../status/STATUS.md), "P56 progress" — ahead of P50, which lands on it |
+| P57 — readings compared across sittings, so a few figures can be sat routinely | Specified | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md) — after `M411` and `M412`, before P50 |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
@@ -55,7 +56,7 @@ The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
 centering"). In git, a notes doc and the out-of-band ledger are under
-`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P56`** — nothing at or below it
+`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P57`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -759,6 +760,14 @@ Specified in [`roadmap-P56-one-owner.md`](roadmap-P56-one-owner.md), and current
 its standing decoders, and the count of the runs reading ([`decisions.md`](decisions.md), "D322", "D324"), a run
 registering with it once; and **lz4's and zstd's first passes become one pass**. The rework of tested paths P50 would
 have opened with, reviewed apart from P50's new reads.
+
+## P57 — Readings compared across sittings, so a few figures can be sat routinely
+
+Specified in [`roadmap-P57-routine-sittings.md`](roadmap-P57-routine-sittings.md), taken up after `M411` and `M412`.
+
+**A sitting's readings are compared with an earlier sitting's on the same machine**, a loss past its regime's drift sat
+again with two builds interleaved, so a few figures can be sat routinely and the two-build sitting is kept for the
+figures that comparison flags.
 
 ## P50 — An archive's large entries read again by index
 
