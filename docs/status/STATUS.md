@@ -85,25 +85,11 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
-## P56 progress
-
-One owner of what a run's readers hold, per opened dump
-([`../design/roadmap-P56-one-owner.md`](../design/roadmap-P56-one-owner.md)). No run's bill rises, and it is timed once,
-at the wrap; P50's grilling resumes once it wraps.
-
-- [x] **56.1** The bills pinned: tests stating what a run is billed and what its pools hold and how many, over a custom, a directory and a tar archive of several entries under one query, a compressed file across its hand-over, and a plain file; no production behaviour — [notes](roadmap-P56.1-bills-notes.md)
-- [x] **56.2** lz4's and zstd's first passes one serial pass, generic over a trait each adapter implements, zstd's window ceiling and seek-table warning its hooks — [notes](roadmap-P56.2-serial-pass-notes.md)
-- [x] **56.3** The owner, over the plain file and the archives: its chunk pool, runs and parks, read size and wait policy; every plain and archive source built over it, passing the pool's hints on to it; `block_source` building an entry's source over the opened dump's owner, which `Opened`, a mapped run, a dump, a table and a pass carry — [notes](roadmap-P56.3-owner-notes.md)
-- [x] **56.3.2** A pool per read unit: the owner's stored bytes' pool, the plain file's, `toc.dat`'s, a directory's entry files' and a custom archive's framed reads, apart from its entries' plaintext pool; a test of a reader decoding a directory's compressed entry while another's file is cut under a granted wait; the bills' pools two where 56.3 made one — [notes](roadmap-P56.3.2-read-units-notes.md)
-- [x] **56.3.1** Runs registered with the owner: `block_source`'s callers, the query's plan and the mapping pass register, park, and state the read size and wait policy with it, the plain and archive sources forwarding none of it; `CacheMode::open_source` taking the owner beside the source in hand, its caller stating it: a plain file's own, a wrapper's inner source's, a fresh one for a source with none — [notes](roadmap-P56.3.1-registered-runs-notes.md)
-- [x] **56.6** A source and its owner one value: `open_source`, `Opened`, a pass's read context, a plan's block sources, a reader thread, a scan, the width probe and the guards taking it; a source built over an owner opened as one, a wrapper keeping its inner's, a fresh one paired for a source with none and by a constructor named for an oracle's; the suite's helpers carrying the file's own, so their parses run its pools as `pgdt` does — [notes](roadmap-P56.6-source-owner-notes.md)
-- [x] **56.6.1** A mismatched owner by contract or by the suite alone: `oracle` behind `test-support` and named for a source whose runs size none of its pools, the fixtures' oracles and the interior tests' `ShortPool` taking it, `ShortPool` no longer `Ownerless`; `Ownerless` and `wrap` stating what a caller promises; D327 rewritten — [notes](roadmap-P56.6.1-unseated-notes.md)
-- [x] **56.4** The compressed arms and the first pass under the owner: budget, parcel cache, standing decoders and the pass's pool held by it; every compressed source built over it, the hand-over over the pass's, replaying nothing — [notes](roadmap-P56.4-compressed-owner-notes.md)
-- [x] **56.4.1** The pool's hints off the read contract: `hint_run`, `hint_parked`, `hint_read_size` and `hint_wait_policy` leave `ByteRangeSource`, the guards and loops telling the owner alone, an entry's decode hearing a reader begin, end and park on it from the guard registering it, and the suite's wrappers recording them reading the pair's owner — [notes](roadmap-P56.4.1-hints-off-notes.md)
-- [x] **56.5** The hand-over reads through the pass's descriptor (`KD250`) — [notes](roadmap-P56.5-descriptor-notes.md)
-
 ## Not started
 
+- **No phase is current**: P56 is complete
+  ([`roadmap-P56-one-owner-notes.md`](roadmap-P56-one-owner-notes.md)). `M411` and `M412` are next, then P57,
+  specified, whose checklist is written here when it is taken up, then P50.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.

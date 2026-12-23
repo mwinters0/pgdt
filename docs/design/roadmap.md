@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P56 — what a run's readers hold, owned by the opened dump | **Current** | [roadmap-P56-one-owner.md](roadmap-P56-one-owner.md); [`STATUS.md`](../status/STATUS.md), "P56 progress" — ahead of P50, which lands on it |
+| P56 — what a run's readers hold, owned by the opened dump | Complete | [spec](roadmap-P56-one-owner.md), [notes](../status/roadmap-P56-one-owner-notes.md) |
 | P57 — readings compared across sittings, so a few figures can be sat routinely | Specified | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md) — after `M411` and `M412`, before P50 |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
@@ -754,7 +754,8 @@ item; see below.
 
 ## P56 — What a run's readers hold, owned by the opened dump
 
-Specified in [`roadmap-P56-one-owner.md`](roadmap-P56-one-owner.md), and current.
+Specified in [`roadmap-P56-one-owner.md`](roadmap-P56-one-owner.md), and complete, its notes
+[`../status/roadmap-P56-one-owner-notes.md`](../status/roadmap-P56-one-owner-notes.md).
 
 **One owner holds what every source of an opened dump draws from**: the budget, the chunk pool, the parcel cache with
 its standing decoders, and the count of the runs reading ([`decisions.md`](decisions.md), "D322", "D324"), a run
@@ -771,7 +772,7 @@ figures that comparison flags.
 
 ## P50 — An archive's large entries read again by index
 
-Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest once P56 wraps.
+Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest after P57.
 **Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — drained as it is grilled.
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four

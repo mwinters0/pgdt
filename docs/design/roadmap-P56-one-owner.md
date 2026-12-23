@@ -1,7 +1,7 @@
 # P56 — What a run's readers hold, owned by the opened dump
 
-**Specified**: settled with the maintainer, and current; its slices are [`STATUS.md`](../status/STATUS.md), "P56
-progress".
+**Specified**: settled with the maintainer, and complete; its notes are
+[`../status/roadmap-P56-one-owner-notes.md`](../status/roadmap-P56-one-owner-notes.md).
 
 ## What it does, and why first
 
