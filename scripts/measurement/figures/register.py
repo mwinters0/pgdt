@@ -423,9 +423,18 @@ FIGURES: list[declaration.Figure] = [
         # The default is `SCAN_CHUNK_DEFAULT_SIZE_BYTES`, and the throughput
         # tables read the control at it in all three regimes, as
         # `inflate-throughput`'s plain `parse` does under the CLI they leave
-        # undeclared.
+        # undeclared. The curve the default is chosen from also turns on the
+        # pool's ceiling, which the legs bracket (`shapes.CHUNK_SIZES`), and on
+        # the partition multiple the default sits on: `POOL_MAX_BYTES` in
+        # `pool.rs`, `PLAIN_PARTITION_CHUNKS` in `local.rs`. The setting is
+        # those three constants; until a setting can name a constant, it is
+        # the three files holding them.
         setting=declaration.Setting(
-            paths=("crates/pgdt-io/src/source.rs",),
+            paths=(
+                "crates/pgdt-io/src/source.rs",
+                "crates/pgdt-io/src/source/pool.rs",
+                "crates/pgdt-io/src/source/local.rs",
+            ),
             shipped_by=(
                 "scan-throughput-cold",
                 "scan-throughput-warm",
@@ -806,6 +815,12 @@ FIGURES: list[declaration.Figure] = [
     # `check::safe` against `check::fast` under `xz4rust`, a file a check and
     # the `none` control, each check's per-byte cost its count less the
     # control's, so the four files are one sweep.
+    #
+    # **No `setting`, here or on `xzseek-decoder-reuse`, though `fast` is the
+    # check `pgdt` ships**: they are the only timing of the unsafe-free build
+    # (`xz4rust`, `check::safe`), a configuration `pgdt-xz-seek` ships
+    # (`docs/design/decisions.md`, "D268"), and `xzseek-backend` is gated on its
+    # backend alone, so a gate takes them wherever the crate moves.
     declaration.Figure(
         id="xzseek-checks",
         stand_in=stand_ins.xzseek,

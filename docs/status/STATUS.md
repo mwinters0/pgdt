@@ -118,13 +118,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **`M412`'s settings: which figures declare one, and how fine a setting's path is.** Two calls the row left open.
-  *First*, `xzseek-checks` and `xzseek-decoder-reuse` declare no setting, though the row's "`xzseek-*`" may have meant
-  them: both vary the unsafe-free build's options under `xz4rust`, a decoder `pgdt` does not ship, so no workload
-  figure times a shipped leg of theirs and a gate takes them wherever `pgdt-xz-seek` moves, as before.
-  *Second*, a setting's path is a file, as every declared path is: `chunk-size`'s is `pgdt-io`'s `source.rs`, where
-  `SCAN_CHUNK_DEFAULT_SIZE_BYTES` sits among much else, so a gate takes it on any change there, P56's included.
-  Narrowing it means moving the constant into a leaf module of its own, as `CHECKPOINT_SPACING` is, a library
-  change the row did not name. Reconsidering either: give the two `xzseek-*` figures a setting with an `xz4rust`
-  workload figure added for their shipped leg, or move the constant and point `chunk-size`'s setting at its file
-  (`scripts/measurement/figures/register.py`).
+*(None open.)*

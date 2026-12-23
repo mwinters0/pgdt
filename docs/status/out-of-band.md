@@ -48,7 +48,7 @@ until a keystone, which strikes it along with the phase docs and leaves a
 watermark saying which numbers are spent (`../process.md`, "The out-of-band
 ledger is struck too").
 
-**M1–M412 are spent**, and nothing at or below `M412` is reused; those the
+**M1–M413 are spent**, and nothing at or below `M413` is reused; those the
 table below carries are outstanding, and the rest are struck. That is a
 high-water mark rather than a claim that every one of them landed: some were
 absorbed into a neighbour, folded into a phase slice or withdrawn, and their
@@ -80,3 +80,4 @@ table as a work queue.
 | M410 | 2026-12-21 | Outside `pool.rs` a `BufferPool` is made only by `BufferPool::chunks` and `BufferPool::parcels`, which the census counts: `Default` replaced by a private constructor, which `pool.rs`'s own tests call | | [2026-12-21](history/2026-12-21.md), "56.1's census reviewed: `M410` admitted", "`M410` landed" |
 | M411 | 2026-12-23 | `measure.py` records each figure as it finishes, so a sitting stopped past a figure renders what it finished under a lead naming how many of how many, for `--render` and `--separation`; the rest is a sitting of its own, no resume | | [2026-12-23](history/2026-12-23.md), "A sitting keeps nothing until it ends: `M411` admitted", "`M411` landed: a sitting keeps each figure as it finishes" |
 | M412 | 2026-12-23 | A figure choosing a setting (`allocator`, `release-profile`, `purge-delay`, `purge-delay-resident`, `chunk-size`, `gzseek-backend`, `gzseek-spacing`, `xzseek-backend`) declares the setting's paths, its apparatus and the workload figures timing its shipped leg (`declaration.Setting`), which declare every other path it does; `--stale` prints what a gate takes, such a figure only where its setting moves; the apparatus's "A gate holds every cell to the change" rewritten to it | | [2026-12-23](history/2026-12-23.md), "A gate's figures: `M412` admitted", "`M412` landed: a gate takes a setting where it moves" |
+| M413 | | A setting names the parts of a file holding it — a constant in a `.rs`, a table in a manifest, a package in `Cargo.lock` — matched against a range's changed lines rather than its file list (`stale.gated`); `chunk-size`'s the default, `POOL_MAX_BYTES` and `PLAIN_PARTITION_CHUNKS`, each other setting narrowed to its parts, `test_register.SettingFigures` holding each part to its file; the apparatus's "A gate holds every cell to the change" rewritten to it | | [2026-12-23](history/2026-12-23.md), "`M412`'s settings reviewed: `M413` admitted" |

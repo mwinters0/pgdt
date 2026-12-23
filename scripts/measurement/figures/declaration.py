@@ -56,7 +56,8 @@ class Setting:
     **Every path the figure declares is one of three things**, which
     `test_register.SettingFigures` holds: the setting's, the apparatus's, or one a figure in
     `shipped_by` declares too — so a change moving the shipped binary under such a figure
-    reaches a figure the gate does take."""
+    reaches a figure the gate does take. A figure whose legs time a configuration nothing else
+    times is a workload figure for it and declares none (`register`, `xzseek-checks`)."""
 
     #: Where the setting and its shipped value live, each matched by prefix as `depends` is and
     #: inside a path the figure declares.
