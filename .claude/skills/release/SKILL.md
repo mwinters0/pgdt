@@ -74,7 +74,8 @@ V=<the version>; mkdir -p runs/release-v$V
 ID=$(git rev-parse HEAD)
 setsid bash -c "set -euo pipefail
 trap 'echo REHEARSAL FAILED $ID' EXIT
-(cd scripts && uv run release.py image && uv run release.py build --release \
+(cd scripts && uv run release.py image \
+  && uv run release.py build --release --target=x86_64-unknown-linux-gnu --target=aarch64-unknown-linux-gnu \
   && uv run release.py notices && uv run release.py suite \
   && uv run python -m unittest test_release test_release_ci test_release_container test_debian_window)
 python3 scripts/release_ci.py archive

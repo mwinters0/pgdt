@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The release build: its image, `pgdt` built in it for both targets, and the
-suite run there.
+"""The release build: its image, `pgdt` built in it for each release target, and
+the suite run there.
 
 `docs/design/decisions.md`, "D104", is what this implements: one image,
 `release/Dockerfile`, pinned by digest, builds every binary and notice a
@@ -80,10 +80,10 @@ the target's `pgdt` links and adds what `cargo-about` does not carry.
 Usage:
 
     cd scripts && uv run release.py image                 # build the image, unless built
-    cd scripts && uv run release.py build [--target T]    # release-build pgdt, each held to the floor
+    cd scripts && uv run release.py build [--target T]    # release-build pgdt for x86-64, or each T
     cd scripts && uv run release.py build --no-default-features --features system --target-dir D
     cd scripts && uv run release.py build --profile release-fat --target-dir D
-    cd scripts && uv run release.py build --release       # a release's build: names the version
+    cd scripts && uv run release.py build --release --target T   # a release's build: names the version
     cd scripts && uv run release.py suite                 # the host-native suite, in the image
     cd scripts && uv run release.py run --cwd=scripts -- uv run module_graph.py   # one command, in the image
     cd scripts && uv run release.py notices [--target T]  # each target's THIRD-PARTY-NOTICES, beside its binary
@@ -1284,9 +1284,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("image", help="build the release image, unless one of these inputs is built")
     b = sub.add_parser("build", help="release-build pgdt in the image, each binary held to the floor")
+    # Not every target: a cross-built fat link takes most of the build's memory
+    # limit and only a release ships what it makes, so it is asked for by name.
     b.add_argument(
         "--target", action="append", choices=sorted(TARGETS),
-        help="one target (repeatable); every release target by default",
+        help=f"one target (repeatable; default: {NATIVE_TARGET})",
     )  # fmt: skip
     b.add_argument("--package", default="pgdt", help="the package (default: pgdt)")
     b.add_argument("--example", help="an example of the package, in place of its binary")
@@ -1367,7 +1369,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     t, args.package, args.example, features, not args.no_default_features,
                     args.profile, args.rustflags, args.bin,
                 )
-                for t in (args.target or TARGETS)
+                for t in (args.target or [NATIVE_TARGET])
             ]
             target = args.target_dir
             if args.inside and args.release:

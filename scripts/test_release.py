@@ -1000,6 +1000,25 @@ class ThisRepo(unittest.TestCase):
         with self.assertRaises(release.ReleaseError):
             release.build_step([release.Build(), release.Build(features=("system",))])
 
+    def test_a_build_naming_no_target_builds_the_native_one_alone(self):
+        """An arm64 fat link has taken this machine's memory in a round that
+        had no use for it, so it is only ever built by name."""
+        seen = []
+        with unittest.mock.patch.object(release, "ready_inside"), \
+                unittest.mock.patch.object(
+                    release, "step_build", lambda b: seen.append([x.target for x in b]) or 0
+                ):
+            self.assertEqual(release.main(["build", "--inside"]), 0)
+            self.assertEqual(
+                release.main(["build", *(f"--target={t}" for t in release.TARGETS), "--inside"]), 0
+            )
+        self.assertEqual(seen, [[release.NATIVE_TARGET], list(release.TARGETS)])
+
+    def test_the_rehearsal_builds_every_target_by_name(self):
+        skill = (release.REPO / ".claude/skills/release/SKILL.md").read_text()
+        (build,) = re.findall(r"release\.py build --release((?:[^&]|\\\n)*)&&", skill)
+        self.assertEqual(sorted(re.findall(r"--target=(\S+)", build)), sorted(release.TARGETS))
+
     def test_a_bench_is_built_and_run_as_the_release_build_is(self):
         bench = release.Bench("pgdt-codec", "decoders", "nested")
         argv = bench.cargo_argv()
