@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **20 of the 42 figures below come from that sitting.** The other 22 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `backfill-reread` (`d049b525`), `cache-written` (`bbe8cb92`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`d361a236`), `preamble-prepass` (`d361a236`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`f062fa87`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **20 of the 43 figures below come from that sitting.** The other 23 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `archive-entries` (`671d76d2`), `backfill-reread` (`d049b525`), `cache-written` (`bbe8cb92`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`d361a236`), `preamble-prepass` (`d361a236`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`f062fa87`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -5489,6 +5489,71 @@ build and the Rust heap's peaks off the introspection build
 **The lz4 parcel path's readers hold within their charge.** Each reader added
 between four and twenty-four held 54.2 MiB against the 58.1 MiB it was
 charged: its 4 MiB blocks' decode, and the parcel its pool grows by.
+
+## What a custom archive costs beside its plain dump
+
+<!-- figure: archive-entries — taken at `671d76d2` — under glibc 2.41 — beside `671d76d2d7`'s build — reproduce with `cd scripts && uv run measure.py --figure archive-entries` -->
+
+| Read, method | Archive | Plain dump | Archive over plain | Beside it |
+|---|---|---|---|---|
+| first parse, gzip | **3.10 s** (2.97–3.13) · ~1039 MB/s | **2.11 s** (2.09–2.13) · ~1525 MB/s | 1.47× | **slower** |
+| first parse, zstd | **7.86 s** (7.76–8.18) · ~410 MB/s | **8.93 s** (8.68–8.98) · ~361 MB/s | 0.88× | faster |
+| repeat typed query, gzip | **5.60 s** (5.46–5.76) · ~575 MB/s | **1.618 s** (1.567–1.626) · ~1991 MB/s | 3.46× | **slower** |
+| repeat typed query, zstd | **10.52 s** (10.15–10.77) · ~306 MB/s | **3.04 s** (2.98–3.11) · ~1059 MB/s | 3.46× | **slower** |
+
+Each cell is wall clock and the rate it implies per byte of `control`'s plaintext, whose rows every file holds; a row is **slower** or faster where one file's leg beats the other's in all its pairs but 1 and by over 3%, else level. The first parse is `pgdt parse --jobs 4 --statistics-level metadata`, no cache preceding it; the repeat query is `pgdt sql`'s count of every column, every one decoded typed, at `target_partitions` 4, over a cache an untimed `parse --statistics-level data --row-group-size 1048576` wrote. Each states a 2550136832 byte allowance, in a 4g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows.
+
+**A query of many entries**: the same count over 32 tables at once, each an entry of `split_fc_gz`, held **1569.48 MiB** (1496.33–1685.20) at its peak. It stayed inside the allowance it stated, by 746.8 MiB.
+
+- `control_fc_gz`, `pg_dump -Fc --compress=gzip`: 755.6 MiB
+- `control_gz`, the plain dump, gzip: 754.7 MiB
+- `control_fc_zst`, `pg_dump -Fc --compress=zstd`: 801.3 MiB
+- `control_zst`, the plain dump, zstd: 801.1 MiB
+- `split_fc_gz`, `pg_dump -Fc --compress=gzip` of 32 tables: 755.6 MiB
+
+Per-rep readings (s):
+- gzip archive, first parse: 3.12, 3.10, 3.05, 2.97, 3.13
+- gzip plain dump, first parse: 2.10, 2.13, 2.09, 2.12, 2.11
+- zstd archive, first parse: 8.18, 7.95, 7.86, 7.76, 7.86
+- zstd plain dump, first parse: 8.93, 8.98, 8.90, 8.97, 8.68
+- gzip archive, repeat typed query: 5.76, 5.54, 5.67, 5.60, 5.46
+- gzip plain dump, repeat typed query: 1.613, 1.626, 1.567, 1.620, 1.618
+- zstd archive, repeat typed query: 10.15, 10.52, 10.42, 10.71, 10.77
+- zstd plain dump, repeat typed query: 3.04, 3.05, 3.02, 3.11, 2.98
+- 32 entries, one query: 3.28, 3.22, 3.08, 3.24, 3.28
+
+Apparatus over every run in this table: CPU stall ≤1.05%, I/O stall ≤2.42%, machine ≤14% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤70°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `671d76d2d7`'s build, whose runs neither the table nor this line reads.
+
+**Taken as the figure's own A/A**, `measure.py --baseline HEAD`: over one file's
+bytes under two labels, 0 of the 9 cells separate either way, no median paired
+change is past 2.5%, and the resident leg held 1594 to 1657 MiB in the other arm
+(`--separation runs/measure-20261224T174858`).
+
+**A repeat query over an archive is slower by its readers, not by its work.** An
+entry is decoded by one reader ([`decisions.md`](decisions.md), "D306"), and each
+archive's query spends CPU equal to its wall clock, where its twin's four readers
+keep 3.8 cores busy. Summed, user and system, the archive's query spends less
+than its twin's: 5.6 s against 6.1 under gzip, 10.5 against 11.6 under zstd.
+What the twin's tenth more is spent on is unattributed.
+
+**A first parse's two rows differ for two reasons.** Each archive's is one
+reader's and all CPU (each run's `cpu_seconds` in the sitting's `raw.json`, by
+median):
+
+- **gzip's twin is read by the parallel first pass**, which spends twice the
+  archive's CPU, 6.3 s against 3.1, over three cores: faster by the workers and
+  not by the work.
+- **zstd's twin has a serial first pass at any count** ("D326"), so both are one
+  thread's, and the pass spends 1.05 s more, 8.9 s against 7.8. The code names
+  two things it does that an entry's decode does not: each checkpoint's window
+  compressed as it is placed ("D114"), and the state a checkpoint carries walked
+  beside libzstd ("D286"). How the second divides between them is unattributed;
+  a profile of the two parses would say.
+
+**The resident leg says the query fits this allowance, and not that every scan
+was charged**: a scan planned once the others drew the allowance holds a batch
+nothing bills (`KD38`, `KD220`), whichever file it reads.
 
 ## What a held line holds resident
 

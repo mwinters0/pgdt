@@ -1,7 +1,24 @@
 # P50.1 — The archive figure: notes
 
-The instrument has landed and no sitting is published: `archive-entries` waits in `register.UNTAKEN`. No code of the
-library moved.
+The figure is `archive-entries` ([`../design/measurements.md`](../design/measurements.md), "What a custom archive costs
+beside its plain dump"), taken before anything it reads moved. No code of the library moved.
+
+## What it says to the slices after
+
+- **The A/A is clean, so the figure may gate two builds**: 0 of its 9 cells separate, in the published sitting
+  (`runs/measure-20261224T174858/`) and in the one its check refused (`runs/measure-20261224T145929/`), which publishes
+  nothing.
+- **For 50.7, the repeat query's gap to its twin is its readers, not its work**: an archive's spends no more CPU than
+  its twin's, so an indexed entry split among as many readers has the twin's wall clock to reach, line 5 of the spec.
+- **For 50.7, zstd's first parse is where line 6 is likely to be past small.** The archive's is faster than its twin's
+  today, by what the twin's first pass does beside its decode. The entry read by that same pass takes the twin's time
+  if nothing else moves, about 14% over its own today. The spec sends that to the maintainer and P58; no call is owed
+  before it is read.
+- **For 50.6, gzip's row does not say what the serial adapter will cost**: its twin is read by the parallel pass, so
+  line 6 there is read between builds alone.
+- **For the wrap, the resident leg's reps range by 189 MiB in one arm and 63 in the other, over one program**, so a rise
+  between builds inside the wider is not told from spread.
+- **The sitting is inside the arc's fifteen-minute cut**, 10.5 minutes with a baseline beside it, the builds left out.
 
 ## What is there to build on
 
@@ -39,21 +56,5 @@ library moved.
   archive's until the other two files are read beside it.
 - **For 50.9**: an entry's scan draws for `target_partitions` readers and plans one, so five scans take nearly the whole
   allowance. Capped by its stream, each would draw one reader's, and more of them be billed.
-
-## What remains
-
-1. **The A/A taken from the commit holding the corrected check, its sitting the figure's first**: `archive-entries`
-   borrows nothing, so without `--alone` the tree's arm publishes. A separated cell is re-taken once.
-
-   ```sh
-   cd scripts && uv run measure.py --baseline HEAD --figure archive-entries
-   cd scripts && uv run measure.py --separation ../runs/measure-<the sitting>
-   ```
-
-   About twenty minutes, ten of them the baseline's build; the timed runs took under nine, inside the arc's
-   fifteen-minute cut (`docs/design/roadmap.md`, "P50"). **The refused sitting, `runs/measure-20261224T145929/`, is
-   evidence and publishes nothing**: it kept whole-CSV digests and no row, so the figure's check cannot read it.
-2. **The figure's section in `measurements.md`**, its entry moved from `UNTAKEN` to `FIGURES`, the box ticked, and
-   `p50.1/` on the SSD scratch volume deleted.
 
 **Build nothing for arm64 here.** `release.py build` makes x86-64 alone; arm64's fat link fills the machine (`M421`).

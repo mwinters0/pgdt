@@ -90,11 +90,9 @@ commits the same way, as the account their pairs must sum to.
 Spec: [`../design/roadmap-P50-indexed-entries.md`](../design/roadmap-P50-indexed-entries.md). After 50.5 the tree
 ships a directory archive's entries indexed and split, and the phase may wrap there (its spec, "Its slices").
 
-- [ ] **50.1** The archive figure: the harness starting a server, `control` dumped `-Fc` with gzip and with zstd and
-  `split`'s archive, a first parse and a repeat typed query beside each plain twin, one resident leg, its A/A. The
-  instrument has landed, its resident leg's allowance settled and its check of what the legs report corrected. Only the
-  readings remain: the A/A taken from a commit holding that check, and published
-  ([notes](roadmap-P50.1-archive-figure-notes.md), "What remains").
+- [x] **50.1** The archive figure: the harness starting a server, `control` dumped `-Fc` with gzip and with zstd and
+  `split`'s archive, a first parse and a repeat typed query beside each plain twin, one resident leg, its A/A:
+  `archive-entries` ([notes](roadmap-P50.1-archive-figure-notes.md)).
 - [ ] **50.2** The read contract narrowed, behaviour kept: identity's methods and what the dump is asked of the opened
   dump, the table of indexes by stream with them.
 - [ ] **50.3** A stream's stored bytes: the positioned read beside the contract, its end possibly unmet, a first pass

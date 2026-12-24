@@ -31,9 +31,10 @@ class ArchiveEntries(unittest.TestCase):
     FIGURE = ae.FIGURE
 
     def setUp(self):
-        self.fig = register.SELECTABLE_BY_ID[self.FIGURE]
+        self.fig = register.FIGURES_BY_ID[self.FIGURE]
 
-    def test_it_borrows_nothing_and_is_bound_to_its_run(self):
+    def test_it_is_taken_borrows_nothing_and_is_bound_to_its_run(self):
+        self.assertNotIn(self.fig, register.UNTAKEN)
         self.assertEqual(self.fig.shares, ())
         self.assertEqual(self.fig.memory, shapes.PARALLEL_MEMORY)
         self.assertEqual(self.fig.stage, ae.REGIME)
