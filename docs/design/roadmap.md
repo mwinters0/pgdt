@@ -17,11 +17,12 @@ reused, including a struck phase's.
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P56 — what a run's readers hold, owned by the opened dump | Complete | [spec](roadmap-P56-one-owner.md), [notes](../status/roadmap-P56-one-owner-notes.md) |
-| P57 — readings compared across sittings, so a few figures can be sat routinely | Specified | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md) — after `M411` and `M412`, before P50 |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
 | P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
+| P57 — readings compared across sittings, so a few figures can be sat routinely | Specified; grilled again when taken up | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md), "Open" — after P53 |
+| P58 — the shape read against what it costs | Sketched; not grilled | this file, below; [inbox](roadmap-P58-cost-of-shape-inbox.md) — after P57 |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below — after every dump format and codec is at production level, by the maintainer's order |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
@@ -56,7 +57,7 @@ The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
 centering"). In git, a notes doc and the out-of-band ledger are under
-`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P57`** — nothing at or below it
+`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P58`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -762,17 +763,9 @@ its standing decoders, and the count of the runs reading ([`decisions.md`](decis
 registering with it once; and **lz4's and zstd's first passes become one pass**. The rework of tested paths P50 would
 have opened with, reviewed apart from P50's new reads.
 
-## P57 — Readings compared across sittings, so a few figures can be sat routinely
-
-Specified in [`roadmap-P57-routine-sittings.md`](roadmap-P57-routine-sittings.md), taken up after `M411` and `M412`.
-
-**A sitting's readings are compared with an earlier sitting's on the same machine**, a loss past its regime's drift sat
-again with two builds interleaved, so a few figures can be sat routinely and the two-build sitting is kept for the
-figures that comparison flags.
-
 ## P50 — An archive's large entries read again by index
 
-Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest after P57.
+Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest next.
 **Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — drained as it is grilled.
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four
@@ -786,6 +779,21 @@ duplicate may slow any one figure by less than small with nothing owed**, no att
 setting trades one workload for another, the typed DataFusion query wins"). Each phase's wrap reads its figures
 against what they were before P56, and one slower by 5% or more comes to the maintainer. Time alone is traded: no
 run's bill rises for a cleaner shape.
+
+**A wrap inside the arc sits part of the gate, and P53's the whole** ([`measurements.md`](measurements.md), "The
+apparatus", "A gate holds every cell to the change"). A wrap's two-build sitting against the commit before P56 takes
+each gated figure whose last two-build sitting ran fifteen minutes or less, and each longer one its phase's spec names
+against its own must-pass lines, named at its grilling. By P56's wrap sitting the longer ones are `long-line-resident`,
+`parallel-scan-throughput`, `zstd-resident`, `parallel-peak-rss`, `gzip-first-pass`, `backfill-reread` and `chunk-size`;
+a figure no two-build sitting has timed is longer until one has. P53's wrap sits every gated figure, before the release,
+so each cell is read against that commit once. A longer figure found slower there is attributed by two-build sittings of
+it alone at each phase's last commit. The exception ends with the arc: what a wrap sits after it is P57's to settle.
+**What a wrap accepts is filed for P58**, at the wrap: each cell slower by 5% or more that the maintainer accepts, and
+each archive cell slower than its plain twin
+([`roadmap-P58-cost-of-shape-inbox.md`](roadmap-P58-cost-of-shape-inbox.md)). *Rejected:* the whole gate at every wrap,
+nine hours or more each; a spec naming all of its wrap's figures by judgement; a budget of hours filled cheapest first,
+which moves the cut with every figure added; a one-build re-take of what is red after each unattended loop, which holds
+the machine for tables the next wrap's sitting publishes.
 
 ## P51 — A first parse shared among readers
 
@@ -827,6 +835,29 @@ batches, one diagram, each house term beside the field's, the compressed arms na
 ("D15"), and pointers into the concept map and the register. It is held to a blind read, a reader given the page alone
 saying where three features would go, and kept true by repoints. *Rejected*: the house terms renamed, each of the
 field's meaning another thing in the tree; the README, the concept map and the code handed over as they are.
+
+## P57 — Readings compared across sittings, so a few figures can be sat routinely
+
+Specified in [`roadmap-P57-routine-sittings.md`](roadmap-P57-routine-sittings.md), taken up after P53 and grilled again
+then, on what its "Open" lists.
+
+**A sitting's readings are compared with an earlier sitting's on the same machine**, a loss past its regime's drift sat
+again with two builds interleaved, so a few figures can be sat routinely and the two-build sitting is kept for the
+figures that comparison flags.
+
+## P58 — The shape read against what it costs
+
+**Inbox:** [`roadmap-P58-cost-of-shape-inbox.md`](roadmap-P58-cost-of-shape-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+
+**The cost of the shape the archive arc leaves is found, attributed, then closed or kept by a decision.** It opens with
+what the arc filed, each cell a wrap accepted slower and each archive cell slower than its plain twin, attributing each
+with an instrument, a profile pair or an instruction count, before any sitting ("Attribution is introspective; only the
+gate is blind"). It then searches each workload by profile, over koji's plain dump and its archives, for what no wrap
+could file: a cost already in the code before P56, or one an archive shares with its plain twin. A cause in the shape is
+reworked at whatever size it has, no design being decided on what it costs to build; a cost that is kept is a `D<k>`, or
+a `KD<k>` at its mechanism. It follows P57, whose routine sittings read what it changes. *Rejected:* the filed cells
+alone, which hold only what moved against the commit before P56; each accepted cell an unowned `KD<k>`, which has no
+mechanism to be marked at while its cause is unknown; each left in its phase's notes, where no later session is sent.
 
 ## P49 — PostgreSQL 19
 

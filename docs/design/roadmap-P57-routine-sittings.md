@@ -1,7 +1,7 @@
 # P57 — Readings compared across sittings, so a few figures can be sat routinely
 
 **Specified**, grilled with the maintainer 2026-12-23. Its checklist is written into `STATUS.md` when it is taken up,
-after `M411` and `M412`.
+after P53.
 
 ## What it does, and why
 
@@ -13,8 +13,8 @@ same machine, so a few figures can be sat routinely, and the two-build sitting i
 flags. It reverses the apparatus's "*Rejected:* the change's sitting held to an earlier sitting's range": that reading
 holds a cell to complete separation, where this one holds a figure to its regime's drift.
 
-It runs before P50, after `M411` (a sitting keeps each figure as it finishes) and `M412` (a gate takes a figure choosing
-a setting only where the change moves that setting) ([`../status/out-of-band.md`](../status/out-of-band.md)).
+It runs after P53: the archive arc's wraps sit their gates by the arc's own rule, two builds against the commit before
+P56, which needs no reading kept between sittings ([`roadmap.md`](roadmap.md), "P50").
 
 ## Settled
 
@@ -32,23 +32,20 @@ a setting only where the change moves that setting) ([`../status/out-of-band.md`
   where the drift allows it. A figure is tested by the median change of its cells, and a cell past its regime's floor
   is flagged alone. *Rejected:* one flat 1% per cell, which the drift between two sweeps of one binary passes in about
   half the warm cells.
-- **Sat again is a two-build `--baseline` sitting of the flagged figure**, against the commit its reference was
-  taken at: a cell separating slower is held by the gate's rule ("A gate holds every cell to the change") and the arc's
-  5% ([`roadmap.md`](roadmap.md), "P50"); none separating, the new reading is the reference. *Rejected:* the one-build
-  sitting again, whose drift can repeat.
+- **Sat again is a two-build `--baseline` sitting of the flagged figure**, against the commit its reference was taken
+  at: a cell separating slower is held by the gate's rule ("A gate holds every cell to the change"); none separating,
+  the new reading is the reference. *Rejected:* the one-build sitting again, whose drift can repeat.
 - **An anchor stands beside the rolling reference**, held to 5%, so losses each under the threshold cannot add up
   unseen. A figure's anchor is the tree's reading in the last two-build sitting that did not separate it slower, and
-  only such a sitting moves it; inside the archive arc a second anchor is the reading before P56 each of its wraps reads
-  against ([`roadmap.md`](roadmap.md), "P50"), the baseline's in P56's wrap sitting, kept until P53 wraps. An anchor's
-  cell medians are committed beside its table, which a later sitting replaces. A wrap then sits two builds only for the
-  figures an anchor flags. *Rejected:* the creep left to a wrap's whole two-build gate, which is the cost P57 removes; a
-  reference that never rolls, every sitting held to one reading until a two-build sitting replaces it; one anchor, the
-  arc's rule rewritten to it, creep restarting at each confirmed wrap; the arc's alone.
+  only such a sitting moves it. An anchor's cell medians are committed beside its table, which a later sitting replaces.
+  A wrap then sits two builds only for the figures an anchor flags. *Rejected:* the creep left to a wrap's whole
+  two-build gate, which is the cost P57 removes; a reference that never rolls, every sitting held to one reading until a
+  two-build sitting replaces it.
 - **Every sitting but an `--alone` one publishes figure by figure**, each figure sat with those whose readings it
   shares, so none is short of its set. The whole-document session stamp retires: each table's marker names its commit
-  and machine, which `--stale` reads figure by figure. A two-build sitting publishes the tree's arm, and moves the
-  anchor where it confirms. *Rejected:* the stamp and partial-sitting markers kept, the machine added, a stamp no
-  longer naming one commit once sittings are small.
+  and machine, which `--stale` reads figure by figure. A two-build sitting publishes the tree's arm, a figure's in no
+  borrow edge ahead of this phase (`M414`), and moves the anchor where it confirms. *Rejected:* the stamp and
+  partial-sitting markers kept, the machine added, a stamp no longer naming one commit once sittings are small.
 - **A routine sitting is launched by `/gosub` at its natural stop**, its round cap or no work left to take, and runs
   until it ends or the maintainer has it stopped, which they mostly will: so no time box, and the figures go in the
   order of what is most urgently owed, most stale or most likely moved by the work just landed. A stopped sitting keeps
@@ -70,10 +67,9 @@ a setting only where the change moves that setting) ([`../status/out-of-band.md`
   routine sitting, screens each figure against its reference and anchors, sits a flag again with two builds and keeps
   each figure as it finishes. `/sitting` launches one from a clean tree, detached, with its `HANDOFF.md`, watched to its
   first timed reading; `/sitting stop` stops it by process group, folds and commits; `/sitting fold` folds one that
-  ended. A wrap's sitting is `/sitting` with the anchors' test, two builds sat only for what an anchor flags, read by
-  the arc's rule. The skill cites "The apparatus" and restates none of it; `CLAUDE.md`'s "Long-running processes"
-  points at it for any sitting. *Rejected:* the order and the screen as prose an agent applies by hand, which nothing
-  checks.
+  ended. A wrap's sitting is `/sitting` with the anchors' test, two builds sat only for what an anchor flags. The skill
+  cites "The apparatus" and restates none of it; `CLAUDE.md`'s "Long-running processes" points at it for any sitting.
+  *Rejected:* the order and the screen as prose an agent applies by hand, which nothing checks.
 - **A gain whose answers, readers and windows hold is accepted** and is the reference, the anchor unmoved: it did the
   same work, and one that was the environment's reads as a loss when it reverses, settled by two builds. *Rejected:* a
   gain past its regime's floor sat with two builds, spending a sitting on good news; any gain unchecked.
@@ -82,6 +78,21 @@ a setting only where the change moves that setting) ([`../status/out-of-band.md`
   from (`.claude/skills/evidence/SKILL.md`); past that the rule returns to the maintainer. *Rejected:* the fit alone.
 - **It is a phase**: it changes standing apparatus rules and spans more than a session. *Rejected:* out-of-band rows;
   folding it into P50, whose mechanisms are the archive's.
+
+## Open
+
+Read again with the maintainer when the phase is taken up, before its checklist is written.
+
+- **Whether the screen resolves what "Settled" asks of it.** The `da05a72` pair of sweeps `session-drift` is read off
+  (`runs/measure-20260928T203548`, `…T222848`), put to this spec's own test, the median change of a figure's cells on
+  the shipped binary, has 7 of 25 figures slower by more than 1% and 4 moved by more than 3%, `scan-throughput-warm`
+  by 8.6% and `predicate-terms` by 6.8%, both following the `control` file's warm floor. It is one pair under
+  September's apparatus, and what a figure read against its co-measured floor shows is unread.
+- **Whether the evidence comes first**: slices 2 and 4 ahead of slice 1, which gives up the session stamp before the
+  comparison is proved, and over which figures they are sat.
+- **What the archive arc leaves of it**: a two-build sitting already publishes a figure in no borrow edge (`M414`),
+  the seven sharing a reading waiting on this phase; what a wrap sits once the arc's exception ends
+  ([`roadmap.md`](roadmap.md), "P50"); and what P58 needs of a routine sitting ("P58").
 
 ## Where it lives
 
@@ -109,11 +120,10 @@ Evidence first; each slice rewrites its own part of "The apparatus" as it lands.
 2. **`session-drift` re-taken**: two sittings of one binary back to back under today's apparatus, each regime's
    threshold read off them.
 3. **The screen**: a sitting read against each figure's reference and anchors, an anchor's medians committed in its
-   marker; seeded from P56's wrap sitting, its tree's arm the figures' anchor and its baseline's the arc's. That
-   sitting predates slice 1 and names no machine: the seeding states the machine it is taken on, its hardware
-   unchanged until then by the maintainer's word. A figure whose cell it separated slower seeds no figure anchor, and
-   the figures it did not take (those P56's diff left fresh, and `reserve`) none from it at all: where their arc
-   anchors come from is this slice's to state.
+   marker; seeded from P53's wrap sitting, the arc's whole gate ([`roadmap.md`](roadmap.md), "P50"), its tree's arm
+   each figure's anchor. That sitting predates slice 1 and names no machine: the seeding states the machine it was
+   taken on, and seeds nothing where the machine has changed since. A figure whose cell it separated slower seeds no
+   anchor, and a figure it did not take none.
 4. **The A/A**: a third sitting of that binary screened against the second.
 5. **The routine sitting**: `--routine` in urgency order, each figure screened as it finishes, a flag sat with two
    builds at once, published figure by figure.

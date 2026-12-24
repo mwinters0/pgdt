@@ -214,6 +214,10 @@ of the arc rebuilds its baseline, the commit before P56, from git ([`roadmap.md`
 landed by P50 times P56's archive change too, wherever that build runs the figure's command.
 
 **Why P50 cares.** Its "what is checked and timed" designs the archive figure, which workload it times (an entry's
-first read, a read again by index, many entries under one query) being P50's question, by the maintainer's word.
+first read, a read again by index, many entries under one query) being P50's question, by the maintainer's word. The
+figure is the phase's first slice, so every later slice is read by it, and a figure new to two builds has an A/A of its
+own before it gates ([`measurements.md`](measurements.md), "The apparatus", "A gate holds every cell to the change").
+Its must-pass wants a twin line as P51's has, an archive cell beside its plain twin's in one sitting on one build: a
+cell slower than its twin is what a wrap files for P58 ([`roadmap.md`](roadmap.md), "P50").
 
 **Origin.** P56's wrap sitting, 2026-12-23. *Contingent on* the register having no archive shape.

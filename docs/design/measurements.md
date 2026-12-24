@@ -1273,7 +1273,8 @@ figures timing its shipped leg, which declare every other path it does but its
 apparatus's (`declaration.Setting`, held by `test_register.SettingFigures`), so
 the change is timed on the shipped leg either way. `--stale` prints what a gate
 over its range takes, as `--figure` takes it, and each setting it leaves out
-(`stale.gated`). A figure joins it where none does, and a figure new
+(`stale.gated`). Inside the archive arc a wrap sits part of it and the
+arc's last wrap the whole ([`roadmap.md`](roadmap.md), "P50"). A figure joins it where none does, and a figure new
 to two builds has an A/A of its own first, the reading that can say its reps
 are not exchangeable and so never its own evidence. A cell separating slower
 stops the change, never a price recorded, and no probed cell is excused by
