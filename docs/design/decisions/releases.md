@@ -78,7 +78,8 @@ Every container `release.py` and `contained.py` start states an `oom_score_adj` 
 carry (RT38). The score is what protects: a check at the start sees nothing launched after it. A `build` is refused as
 well where its limit is past `host_room`, so that limit is its own target's; a profile with line tables keeps `MEMORY`.
 Rejected: refusing a check or the suite so (the suite's build fills whatever limit it has with cache the kernel takes
-back, so its limit says nothing of its need, and a round would stop where it now passes); one limit for every build
-(refusing x86-64's for want of arm64's room); a refusal on a host reserving no core (a CI runner, the build's alone).
-Reopens: an x86-64 build's `memory.peak` nearing its limit; a reading of what the suite's build cannot give back. Code:
-`OOM_SCORE_ADJ`, `Build.memory`, `refuse_short`. Evidence: `test_release`'s refusal test.
+back, so its limit says nothing of its need, and a round would stop where it now passes), or having it wait (on load
+nobody unattended ends); one limit for every build (refusing x86-64's for want of arm64's room); a refusal on a host
+reserving no core (a CI runner, the build's alone). Reopens: an x86-64 build's `memory.peak` nearing its limit; a
+reading of what the suite's build cannot give back. Code: `OOM_SCORE_ADJ`, `Build.memory`, `refuse_short`. Evidence:
+`test_release`'s refusal test.

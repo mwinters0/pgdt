@@ -98,10 +98,12 @@ suite, `tested`, the doctests, rustdoc and the module graph, whose rust-analyzer
 scripts. A whole-workspace test build compiles and links dozens of binaries at
 once, and on a host without swap one outgrowing memory stalls the whole machine
 rather than failing; under the limit the kernel kills a compiler or a linker
-inside the container, and the check fails naming it, as it does where the host
-itself runs out, the container killed before the session
-(`memory_limits.OOM_SCORE_ADJ`). **No check is refused for want of room**, as a
-build is (`docs/design/decisions.md`, "D329"). The image is where CI's
+inside the container, and the check fails, as it does where the host itself runs
+out, the container killed before the session (`memory_limits.OOM_SCORE_ADJ`).
+**The check's log says a compiler or a linker was killed; its summary does not**,
+keeping cargo's `error` lines alone, which read as a build's own failure.
+**No check is refused for want of room**, as a build is
+(`docs/design/decisions.md`, "D329"). The image is where CI's
 suite runs too (`docs/design/decisions.md`, "D104"), so the round builds what
 CI builds, in the release state's target directory (`target/release-image/`),
 never the host's `target/`, which a session's own `cargo` keeps. The scripts'
