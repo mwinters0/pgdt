@@ -550,3 +550,89 @@ fn a_database_s_collation_is_the_one_it_is_created_with() {
     // No `\connect`: which database the statements declare is not said.
     assert_eq!(collations(&[create("a", "C")]), [named("", None)]);
 }
+
+/// [`span`] at `start`, which [`Invocations`] names a refusal by.
+fn at(start: u64, body: SpanBody) -> pgdt_model::Span {
+    pgdt_model::Span { start, ..span(body) }
+}
+
+fn header_at(start: u64) -> pgdt_model::Span {
+    at(
+        start,
+        SpanBody::VersionHeader {
+            server_version: Some("18.6".to_string()),
+            pg_dump_version: Some("18.6".to_string()),
+        },
+    )
+}
+
+fn connect_at(start: u64, database: &str) -> pgdt_model::Span {
+    at(start, SpanBody::Connect { database: database.to_string() })
+}
+
+fn data_at(start: u64) -> pgdt_model::Span {
+    pgdt_model::Span { start, ..dummy_data_span() }
+}
+
+/// The offset an [`Invocations`] refusal names, or `None` where `spans` read.
+fn refused_at(spans: &[pgdt_model::Span]) -> Option<u64> {
+    match Invocations::over(spans) {
+        Ok(_) => None,
+        Err(pgdt_core::Error::InvocationWithoutConnect { offset }) => Some(offset.offset()),
+        Err(other) => panic!("not the refusal: {other}"),
+    }
+}
+
+/// What `pg_dump` and `pg_dumpall` write is read (I9, I58): one invocation
+/// with or without `--create`, its reconnect, `--create` invocations end to end,
+/// and `pg_dumpall`'s `\connect` written ahead of an invocation's pair.
+#[test]
+fn what_pg_dump_and_pg_dumpall_write_is_not_refused() {
+    let plain = [header_at(0), data_at(10)];
+    let create = [header_at(0), connect_at(5, "one"), connect_at(8, "one"), data_at(10)];
+    let two_created =
+        [header_at(0), connect_at(5, "one"), data_at(10), header_at(20), connect_at(25, "two")];
+    let dumpall = [
+        connect_at(0, "template1"),
+        header_at(5),
+        header_at(10),
+        connect_at(15, "one"),
+        data_at(20),
+        connect_at(30, "postgres"),
+        header_at(35),
+        data_at(40),
+    ];
+    for spans in [&plain[..], &create, &two_created, &dumpall] {
+        assert_eq!(refused_at(spans), None, "{spans:?}");
+    }
+}
+
+/// An invocation writing no `\connect` beside another is refused at its pair:
+/// ahead of a `--create` one, after one's data, or two of them.
+#[test]
+fn an_invocation_without_connect_beside_another_is_refused_at_its_header() {
+    let ahead = [header_at(0), data_at(10), header_at(20), connect_at(25, "two")];
+    let ahead_without_data = [header_at(0), header_at(20), connect_at(25, "two")];
+    let after = [header_at(0), connect_at(5, "one"), data_at(10), header_at(20), data_at(30)];
+    let two_plain = [header_at(0), data_at(10), header_at(20), data_at(30)];
+    assert_eq!(refused_at(&ahead), Some(0));
+    assert_eq!(refused_at(&ahead_without_data), Some(0));
+    assert_eq!(refused_at(&after), Some(20));
+    assert_eq!(refused_at(&two_plain), Some(20));
+    // Data ahead of `pg_dumpall`'s first `\connect`, which writes no pair
+    // before it, is a dump of no named database too.
+    assert_eq!(refused_at(&[header_at(0), data_at(10), connect_at(20, "template1")]), Some(0));
+    assert_eq!(refused_at(&[data_at(10), connect_at(20, "template1")]), Some(10));
+}
+
+/// A block a pass opens, its span not closed yet, is refused as its span
+/// would be.
+#[test]
+fn a_block_opening_under_a_staged_pair_is_refused() {
+    let mut invocations = Invocations::over(&[header_at(0), data_at(10), header_at(20)]).unwrap();
+    let err = invocations.opens_data(30).unwrap_err();
+    assert!(
+        matches!(&err, pgdt_core::Error::InvocationWithoutConnect { offset } if offset.offset() == 20),
+        "{err}"
+    );
+}

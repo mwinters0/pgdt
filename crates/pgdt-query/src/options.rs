@@ -358,7 +358,9 @@ pub enum ScanExtent {
     ///
     /// Deficiency register: `deficiency: KD6` — so a second, conflicting
     /// table past the stopping point is never seen, `Error::AmbiguousTable` is
-    /// not raised for it, and the query answers with the candidate it found.
+    /// not raised for it, and the query answers with the candidate it found;
+    /// nor is a second dump writing no `\connect`, which a pass reaching it
+    /// refuses (`docs/design/decisions.md`, "D328").
     /// **(c) unowned**; promoted by a concatenated or `pg_dumpall`-style file
     /// reaching a user through a cold query. [`Self::Full`], or a query after
     /// `pgdt parse`, gives exact detection today, which is why the DataFusion

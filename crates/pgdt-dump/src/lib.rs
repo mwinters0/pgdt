@@ -43,6 +43,7 @@ pub mod internal {
     /// watched save.
     #[cfg(any(test, feature = "test-support"))]
     pub use crate::cache::store::{load, load_offline, save};
+    pub use crate::ddl::Invocations;
     pub use crate::insert::DeclaredColumn;
     pub use crate::lex::Entry;
     pub use crate::map::{Builder, derived_diagnostics, finish_block, finish_run, line_at};

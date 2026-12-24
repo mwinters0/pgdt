@@ -19,10 +19,11 @@ use pgdt_io::Origin;
 /// nothing being able to tell whether the source moves
 /// (`SourceUncheckable`). None of those places has a name for what was being
 /// read, and the user typed one. A sixth finds another run writing the cache,
-/// which it names alone. Four more are classified so for the same
+/// which it names alone. Five more are classified so for the same
 /// reason: a caller's map short of the file's end, which no command here meets,
 /// one holding a table at the metadata level or a block no pass has read, which
-/// `pgdt sql` alone does, and an archive that is not read.
+/// `pgdt sql` alone does, an archive that is not read, and a plain file holding
+/// a dump that names no database beside another.
 ///
 /// **A cache's own name is not the source's.** Three of the four name the
 /// cache, which settles nothing where that path was *derived*: a remote dump's
@@ -63,7 +64,7 @@ pub(crate) fn about_the_source(err: &pgdt_core::Error) -> bool {
         // map is short, whichever file it is of.
         Lib::BlocksNotRead { .. } => true,
         // What the file is, or why it does not read as that.
-        Lib::ArchiveRefused(_) => true,
+        Lib::ArchiveRefused(_) | Lib::InvocationWithoutConnect { .. } => true,
         // Named by the library itself: each of these carries the origin, the
         // URL or the file's path in its own sentence.
         Lib::SourceNotReadable { .. } | Lib::Remote { .. } | Lib::File { .. } => false,
@@ -174,6 +175,7 @@ pub(crate) fn spelling(err: &pgdt_core::Error) -> Option<String> {
         // beside the request it refuses.
         Lib::CachedBlockChanged { path: None, .. }
         | Lib::ArchiveRefused(_)
+        | Lib::InvocationWithoutConnect { .. }
         | Lib::LineOutgrowsMemory {
             from: AllowanceFrom::Limit | AllowanceFrom::HalfAvailable,
             ..

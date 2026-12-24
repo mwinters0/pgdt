@@ -471,9 +471,9 @@ pair *then* its own `\connect`.
 `fixtures/{13..18}/edge_cases/dumpall.sql`, a real `pg_dumpall` run at
 every major (`tests/preamble.rs`,
 `every_dumpall_database_keeps_its_own_version_headers`).
-**Relied on by:** `decisions.md` ("D36"); `ddl/metadata.rs`'s
+**Relied on by:** `decisions.md` ("D36", "D328"); `ddl/metadata.rs`'s
 `dump_metadata_from_spans`, which gives each header pair to the `\connect`
-segment it heads.
+segment it heads, and `Invocations`, which refuses a pair no `\connect` takes.
 **Re-verify:** `grep -n 'Dumped from database version' -B5
 src/bin/pg_dump/pg_backup_archiver.c` — confirm it's still inside
 `RestoreArchive()` and still unconditional-per-call; `grep -n
@@ -4169,7 +4169,8 @@ two dumps of one database names it twice across two invocations.
 
 **Relied on by:** `ddl::dump_metadata_from_spans`, which continues the
 current database at a `\connect` naming it when no header pair is staged and
-no block has been read.
+no block has been read, and `ddl::Invocations`, which follows it alike
+(`decisions.md`, "D328").
 
 **Re-verify.**
 

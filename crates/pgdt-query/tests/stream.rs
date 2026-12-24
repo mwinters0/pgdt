@@ -693,3 +693,29 @@ async fn a_block_naming_no_columns_copies_rows_of_no_fields() {
         other => panic!("the wrong answer: {other:?}"),
     }
 }
+
+/// **A cold query may answer before it meets a second dump** (`KD6`): over
+/// a plain dump with a `--create` one after it, a query of a table the first
+/// holds stops at its block, no `\connect` having been met, and answers its
+/// rows; a full scan meets the second and refuses the file
+/// (`docs/design/decisions.md`, "D328").
+#[tokio::test]
+async fn a_cold_query_answers_before_the_dump_without_connect_is_found() {
+    for version in [13, 16, 18] {
+        let plain = edge_cases_fixture(version, "default");
+        let expected = all_rows(&plain, "public.widgets").await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("concatenated.sql");
+        let create = std::fs::read(edge_cases_fixture(version, "create")).unwrap();
+        std::fs::write(&path, [std::fs::read(&plain).unwrap(), create].concat()).unwrap();
+
+        assert_eq!(all_rows(&path, "public.widgets").await, expected, "pg_dump {version}");
+        let full = Cold { extent: pgdt_query::ScanExtent::Full, ..Cold::default() };
+        let err = full.stream(open(&path), "public.widgets", QueryOptions::default()).await;
+        assert!(
+            matches!(err, Err(pgdt_core::Error::InvocationWithoutConnect { .. })),
+            "pg_dump {version}: {:?}",
+            err.map(|s| s.is_some())
+        );
+    }
+}

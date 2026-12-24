@@ -499,10 +499,10 @@ impl DumpIndex {
 
     /// The databases the map holds, each once: every one the DDL names, in
     /// the order it states them, then any a block or an `INSERT` run holds
-    /// rows in that it does not — the unnamed database of a plain dump, or one whose catalog blocks
-    /// alone name it (TS2). So an unnamed database is one only where a block
-    /// is in it: the stretch of a `pg_dumpall` file before its first
-    /// `\connect`, holding roles and no table, is not one.
+    /// rows in that it does not — the unnamed database of a plain dump. So an
+    /// unnamed database is one only where a block is in it: the stretch of a
+    /// `pg_dumpall` file before its first `\connect`, holding roles and no
+    /// table, is not one.
     pub fn databases(&self) -> Vec<Option<&str>> {
         let named = self
             .metadata

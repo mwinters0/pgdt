@@ -703,3 +703,55 @@ async fn a_header_shaped_line_inside_a_quoted_region_is_not_a_block() {
         assert_eq!(headers_of(&text).await, ["public.a"], "after {ddl:?}");
     }
 }
+
+/// Where the first version header (I9) of the dump at `path` lies.
+async fn version_header_at(path: &Path) -> u64 {
+    let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let index = build_index(&source, &ScanOptions::default()).await.unwrap();
+    let header =
+        index.spans.iter().find(|s| matches!(s.body, pgdt_model::SpanBody::VersionHeader { .. }));
+    header.expect("every pg_dump writes its version header").start
+}
+
+/// **A file holding a dump without `\connect` beside another is refused by
+/// the mapping pass** (`docs/design/decisions.md`, "D328"), serially and
+/// split, at that dump's version header: ahead of a `--create` dump, after
+/// one, and two plain dumps end to end — none a file `pg_dump` or
+/// `pg_dumpall` writes.
+#[tokio::test]
+async fn a_dump_without_connect_beside_another_is_refused_at_its_header() {
+    let dir = tempfile::tempdir().unwrap();
+    for version in [13, 16, 18] {
+        let plain = edge_cases_fixture(version, "default");
+        let create = edge_cases_fixture(version, "create");
+        let types = types_fixture(version, "default");
+        for (first, second, refused) in
+            [(&plain, &create, &plain), (&create, &types, &types), (&plain, &types, &types)]
+        {
+            let (head, tail) = (std::fs::read(first).unwrap(), std::fs::read(second).unwrap());
+            let path = dir.path().join("concatenated.sql");
+            std::fs::write(&path, [head.as_slice(), tail.as_slice()].concat()).unwrap();
+            let past = if refused == second { head.len() as u64 } else { 0 };
+            let expected = past + version_header_at(refused).await;
+            for (read, jobs) in serial_and_split() {
+                let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+                let mapped = map_file(
+                    CacheMode::DISABLED.open_source(source.clone()).await.unwrap(),
+                    read,
+                    &arranged(jobs),
+                    PostgresInvalidValues::Default,
+                    &StatisticsRequest::DATA,
+                    &CancellationToken::new(),
+                )
+                .await;
+                let case = format!("{} then {}, {jobs} job(s)", first.display(), second.display());
+                match mapped {
+                    Err(pgdt_core::Error::InvocationWithoutConnect { offset }) => {
+                        assert_eq!(offset.offset(), expected, "{case}");
+                    }
+                    other => panic!("{case}: {:?}", other.map(|_| ())),
+                }
+            }
+        }
+    }
+}

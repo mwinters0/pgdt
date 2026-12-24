@@ -69,8 +69,7 @@ struct IndexJson<'a> {
     /// Per TimescaleDB database, what its catalog concludes — a model
     /// conclusion the index has no field for, its rows being the catalog
     /// blocks' `recorded_rows` — over the databases the text listing walks
-    /// (`DumpIndex::databases`), so one only its catalog blocks name
-    /// (TS2) is here too.
+    /// (`DumpIndex::databases`), so a plain dump's unnamed one is here too.
     timescaledb: Vec<TimescaleJson<'a>>,
 }
 

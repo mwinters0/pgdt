@@ -9,8 +9,8 @@ use bytes::Bytes;
 use pgdt_core::{BlockHeader, Error, Position, Result};
 use pgdt_dump::attach_text;
 use pgdt_dump::dump_metadata_from_spans;
-use pgdt_dump::internal::Builder;
 use pgdt_dump::internal::derived_diagnostics;
+use pgdt_dump::internal::{Builder, Invocations};
 use pgdt_dump::internal::{Drawing, FieldFold, ReadsChunks, announce_read_loop, finish_block};
 use pgdt_dump::{ChunkedScanner, CopyEnd, CopyStart, Event, RunStart, Scanner};
 use pgdt_io::internal::{ReaderThread, memory_budget_display};
@@ -238,6 +238,10 @@ pub(crate) async fn forward(
     if target.is_some_and(|target| target_settled(index, target)) {
         return Ok(MapStop::Reached);
     }
+    // **A file holding a dump that names no database beside another is
+    // refused before a block past it is mapped** (`docs/design/decisions.md`,
+    // "D328"): the map so far, then each span as the builder recognizes it.
+    let mut invocations = Invocations::over(mapped(&index.spans))?;
 
     // The two checks above are "nothing to do" and earn no line
     // (`docs/manual/dump-inspection.md`, "`parse`: reading the dump"). Past
@@ -370,6 +374,8 @@ pub(crate) async fn forward(
                     let line = start.line;
                     let header = start.header.clone();
                     builder.on_copy_start(*start);
+                    invocations.observe_all(builder.spans())?;
+                    invocations.opens_data(header_offset)?;
                     let db = builder.database().map(str::to_owned);
                     // Whether this block can be the one that settles
                     // `target` — the close's reason to walk the map for
@@ -495,6 +501,8 @@ pub(crate) async fn forward(
                     serial.run = Some(OpenRun::new(&start, &Position::in_file(0)));
                     let opened = (*start).clone();
                     builder.on_run_start(*start);
+                    invocations.observe_all(builder.spans())?;
+                    invocations.opens_data(opened.offset)?;
                     restate_metadata(index, &mut metadata_covers, builder);
                     serial.metadata = index.metadata.clone();
                     let db = serial.builder.database();
@@ -596,7 +604,9 @@ pub(crate) async fn forward(
     let (roles, tablespaces) = builder.take_cross_refs();
     let size = chunked.end().expect("a scan out of its loop reached the end");
     let closed = mapped(&index.spans).len();
-    splice(&mut index.spans, builder.finish(size), size, Some(size));
+    let tail = builder.finish(size);
+    invocations.observe_all(&tail)?;
+    splice(&mut index.spans, tail, size, Some(size));
     // **The map advances only with its text attached**: a read failing here,
     // one dropped ([`cancelled_read`]) among them, puts it back where the last
     // block or run closed, rather than leave it whole with spans holding no

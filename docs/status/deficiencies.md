@@ -72,7 +72,8 @@ than reading as a phase nobody has sliced.
 
 - **KD6** — a conflicting table past a query's stopping point is never seen, so
   `Error::AmbiguousTable` is not raised for it and the query returns the
-  candidate it found. The DataFusion provider never shows it, reading only a
+  candidate it found, nor a dump without `\connect` past it, which a mapping
+  pass refuses (D328). The DataFusion provider never shows it, reading only a
   complete map. **(c) unowned**; promoted by a concatenated or
   `pg_dumpall`-style file reaching a user through a cold query. Detail:
   `crates/pgdt-query/src/options.rs`.
@@ -850,10 +851,8 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`
-  beside another is mis-read: one ahead of the first `\connect` is left out of
-  the metadata, so after a `parse` a typed read of its tables is
-  `MetadataNotScanned`, and one after a database's data joins that database,
-  its tables untyped, with no error. **(b) owned by `M409`.** Detail:
+  beside another is refused by the mapping pass, not read. **(c) unowned**;
+  promoted by a user with such a file. Detail:
   `crates/pgdt-dump/src/ddl/metadata.rs`.
 
 - **KD254** — a fetched read cancelled while its parcel's decode runs leaves

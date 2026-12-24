@@ -490,6 +490,16 @@ pub enum Error {
         database.as_deref().unwrap_or("(unnamed)")
     )]
     MetadataNotScanned { database: Option<String> },
+    /// **A plain file holding a `pg_dump` invocation's output with no
+    /// `\connect` beside another's**, which neither `pg_dump` nor `pg_dumpall`
+    /// writes: nothing names the database that invocation's blocks are of
+    /// (`docs/design/decisions.md`, "D328"). `offset` is where its version
+    /// header lies (I9), or its first data where it states none. Raised by a
+    /// mapping pass before it opens a block past it, or at the file's end.
+    #[error(
+        "the `pg_dump` output at offset {offset} names no database by a `\\connect`, and this file holds another dump's output beside it, so which database its rows are of cannot be told — dump each database to a file of its own, or each with `pg_dump --create`, or the cluster with `pg_dumpall`"
+    )]
+    InvocationWithoutConnect { offset: Position },
     /// A field a query decodes that does not parse as its column's mapped
     /// type. The line is named by its position alone: a query
     /// reading from a kept row group or a parallel partition starts mid-block,

@@ -71,6 +71,17 @@ an enum's label completeness, a collation's `deterministic` (I42), a database's 
 type's `typdelim`, `,` unstated (I22). Rejected: a name's parts dequoted (`"a.b".c` is `a."b.c"`); references flattened
 in at the fold, which a later `ADD COLUMN` misses.
 
+### D328 A plain file holding a dump that names no database by `\connect` beside another is refused, at its version header
+A mapping pass keeps the segmenting `dump_metadata_from_spans` does as it recognizes each span (`Invocations`), and
+refuses where a later dump's header pair (I9) still waits for its `\connect` when data arrives, or a `\connect` follows
+data or a second pair with none ahead of it. Why: `pg_dump` and `pg_dumpall` write no such file (I9, I58), and nothing
+in it names the database such a dump's blocks are of. Rejected: reading it as an unnamed database, which wants metadata
+keyed by segment (`KD133`) and a selector for a database nothing names (`KD253`); refusing in
+`dump_metadata_from_spans`, restated once per database, so a second dump's blocks under the first's name pass unseen;
+walking the map at each block. Code: `ddl/metadata.rs` (`Invocations`), `forward.rs`. Evidence:
+`a_dump_without_connect_beside_another_is_refused_at_its_header`,
+`a_cold_query_answers_before_the_dump_without_connect_is_found`.
+
 ### D133 TimescaleDB's catalog rows are recorded as text on their own blocks, on the leader's loop, at every level
 A `_timescaledb_catalog` block a conclusion reads keeps its rows as unescaped text (a field not UTF-8 as escaped) on its
 `Block`, recorded by every mapping pass at every statistics level, never by an interior worker; what they conclude

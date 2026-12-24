@@ -67,17 +67,10 @@ pub fn dump_metadata_from_spans<'a>(spans: impl IntoIterator<Item = &'a Span>) -
                 let created = created.get(database).copied();
                 let next = Segment { stated: next, created, start: at, first_data: None };
                 let finished = std::mem::replace(&mut current, next);
-                // deficiency: KD253 — an invocation without `--create` writes
-                // no `\connect`, so this reads a file holding one beside
-                // another wrongly. Ahead of the first `\connect`, its segment
-                // is dropped here as `CREATE DATABASE` noise though it holds
-                // data, so a typed read of its tables over the finished map is
-                // `MetadataNotScanned`; after a database's data, its header
-                // pair waits in `pending_headers` for a `\connect` that never
-                // comes, so its blocks join that database, its DDL past the
-                // fold's cut-off and its tables untyped, with no error. I9's
-                // pair marks every invocation, which is what lets one be
-                // found.
+                // An invocation without `--create` writes no `\connect`, so a
+                // file holding one beside another is segmented wrongly here,
+                // which a mapping pass refuses before it maps a block past it
+                // ([`Invocations`]).
                 if seen_connect {
                     databases.push(finished.fold(&spans[..at]));
                 }
@@ -118,6 +111,107 @@ pub fn dump_metadata_from_spans<'a>(spans: impl IntoIterator<Item = &'a Span>) -
     }
     databases.push(current.fold(&spans));
     DumpMetadata { databases }
+}
+
+/// **Where a plain dump's `pg_dump` invocations are, as far as a `\connect`
+/// names each one's database**, fed a map's spans in file order — the
+/// segmenting [`dump_metadata_from_spans`] does, by the same I9 and I58 rules,
+/// kept as it goes so a mapping pass can ask of each span as it is recognized
+/// (`docs/design/decisions.md`, "D328").
+///
+/// It refuses a file holding an invocation that writes no `\connect` beside
+/// another, which [`dump_metadata_from_spans`] would read wrongly: a header
+/// pair (I9) still waiting for its `\connect` when data arrives, or a
+/// `\connect` past the first invocation's data or another's pair with none
+/// ahead of it.
+///
+/// deficiency: KD253 — such a file is refused, not read. Reading it wants the
+/// metadata keyed by segment rather than by name (`KD133`) and a way to select
+/// a database no `\connect` names; nothing else in the file says which
+/// database an invocation without one dumped.
+#[derive(Debug, Default)]
+pub struct Invocations {
+    /// Whether a `\connect` has been met.
+    connected: bool,
+    /// The database the segment in hand is named for, by its `\connect`.
+    database: Option<String>,
+    /// Where the segment in hand's header pair lies, where it holds one.
+    stated: Option<u64>,
+    /// Where the segment in hand's first data lies, where it holds some.
+    data: Option<u64>,
+    /// Where a later invocation's header pair lies, staged for the
+    /// `\connect` naming its database.
+    pending: Option<u64>,
+}
+
+impl Invocations {
+    /// The invocations `spans` hold, refused as [`Self::observe`] refuses.
+    pub fn over<'a>(spans: impl IntoIterator<Item = &'a Span>) -> pgdt_core::Result<Self> {
+        let mut invocations = Self::default();
+        invocations.observe_all(spans)?;
+        Ok(invocations)
+    }
+
+    /// The next spans, in file order, each as [`Self::observe`] takes it.
+    pub fn observe_all<'a>(
+        &mut self,
+        spans: impl IntoIterator<Item = &'a Span>,
+    ) -> pgdt_core::Result<()> {
+        spans.into_iter().try_for_each(|span| self.observe(span))
+    }
+
+    /// The next span, in file order.
+    pub fn observe(&mut self, span: &Span) -> pgdt_core::Result<()> {
+        match &span.body {
+            // I58's reconnect, as `dump_metadata_from_spans` continues it.
+            SpanBody::Connect { database }
+                if self.connected
+                    && self.database.as_deref() == Some(database.as_str())
+                    && self.pending.is_none()
+                    && self.data.is_none() => {}
+            SpanBody::Connect { database } => {
+                // Ahead of the first `\connect`, a segment holding data, or a
+                // second invocation's pair, is an invocation that wrote none.
+                if !self.connected && (self.pending.is_some() || self.data.is_some()) {
+                    return Err(refused(self.stated.or(self.data)));
+                }
+                let carried = if self.connected { None } else { self.stated };
+                self.stated = self.pending.take().or(carried);
+                self.database = Some(database.clone());
+                self.data = None;
+                self.connected = true;
+            }
+            SpanBody::VersionHeader { .. } => match self.stated {
+                Some(_) => {
+                    self.pending.get_or_insert(span.start);
+                }
+                None => self.stated = Some(span.start),
+            },
+            SpanBody::Data(_) => self.opens_data(span.start)?,
+            SpanBody::Statement(_)
+            | SpanBody::Framing
+            | SpanBody::Unparsed
+            | SpanBody::Unscanned => {}
+        }
+        Ok(())
+    }
+
+    /// A block or run opening at `at`, whose span its builder has not closed
+    /// yet: refused where a later invocation's pair is still waiting for its
+    /// `\connect`, which no `pg_dump` writes after data.
+    pub fn opens_data(&mut self, at: u64) -> pgdt_core::Result<()> {
+        if let Some(pending) = self.pending {
+            return Err(refused(Some(pending)));
+        }
+        self.data.get_or_insert(at);
+        Ok(())
+    }
+}
+
+/// The refusal of an invocation naming no database, its output at `at`.
+fn refused(at: Option<u64>) -> pgdt_core::Error {
+    let offset = pgdt_core::Position::in_file(at.unwrap_or(0));
+    pgdt_core::Error::InvocationWithoutConnect { offset }
 }
 
 /// One database's stretch of a plain dump's spans, as
