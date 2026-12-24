@@ -13,8 +13,10 @@ use super::pool::BufferPool;
 use super::runs::Seats;
 use super::{ReadingRun, WaitPolicy};
 
+mod dump;
 mod owned;
 
+pub use self::dump::OpenedDump;
 pub(crate) use self::owned::sealed::{Readers, Sealed};
 pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, RegisteredRun};
 
@@ -53,8 +55,15 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 /// what a compressed source holds, which it tells (`Held`), and what an
 /// archive's compressed entry holds for its own readers, its decode, which
 /// the guard registering or parking one of them tells beside it.
-#[derive(Clone, Default)]
-pub struct Holdings(Arc<Owned>);
+///
+/// **It holds what the dump is beside them** ([`OpenedDump`]), so a source
+/// built over it, or paired with it, knows the dump without a source to ask
+/// (`docs/design/decisions.md`, "D330").
+#[derive(Clone)]
+pub struct Holdings {
+    owned: Arc<Owned>,
+    dump: OpenedDump,
+}
 
 /// **What a compressed source built over an owner holds, sized by its own
 /// rule** from the readers the owner seats: a decode budget's chunk and parcel
@@ -119,22 +128,27 @@ pub enum Told {
 }
 
 impl Holdings {
-    /// An owner of nothing yet, for a dump about to be opened.
-    pub fn new() -> Self {
-        Self::default()
+    /// An owner of nothing yet, for `dump` as its root source is made.
+    pub(crate) fn of(dump: OpenedDump) -> Self {
+        Self { owned: Arc::default(), dump }
+    }
+
+    /// The dump whose readers' holdings these are.
+    pub fn dump(&self) -> &OpenedDump {
+        &self.dump
     }
 
     /// **The pool every source built over this owner reads its stored bytes
     /// into**, made at the first ask and sized as the runs heard so far have
     /// it, the read size and the wait announced so far stated to it.
     pub(super) fn stored(&self) -> Arc<BufferPool> {
-        self.made(&self.0.stored)
+        self.made(&self.owned.stored)
     }
 
     /// **The pool every entry built over this owner reads its plaintext
     /// into**, made and sized so.
     pub(super) fn plaintext(&self) -> Arc<BufferPool> {
-        self.made(&self.0.plaintext)
+        self.made(&self.owned.plaintext)
     }
 
     /// **Hold what a compressed source built over this owner holds**, as long
@@ -143,11 +157,11 @@ impl Holdings {
     /// built while a run reads, an indexed one a first pass hands over to,
     /// reads as the runs registered have it, nothing replayed.
     pub(in crate::source) fn hold<H: Held + 'static>(&self, held: &Arc<H>) {
-        let seats = &*self.0.seats;
+        let seats = &*self.owned.seats;
         seats.settle(|| {
             let weak: Weak<dyn Held> = Arc::downgrade(held) as Weak<dyn Held>;
-            self.0.held.lock().unwrap_or_else(|e| e.into_inner()).push(weak);
-            if let len @ 1.. = self.0.read_size.load(Ordering::Relaxed) {
+            self.owned.held.lock().unwrap_or_else(|e| e.into_inner()).push(weak);
+            if let len @ 1.. = self.owned.read_size.load(Ordering::Relaxed) {
                 held.read_size(len, seats);
             }
             held.policy(self.policy());
@@ -158,22 +172,24 @@ impl Holdings {
     /// **The readers this owner seats**, which what a compressed source holds
     /// counts its decoders and its parcels by.
     pub(in crate::source) fn seats(&self) -> Arc<Seats> {
-        Arc::clone(&self.0.seats)
+        Arc::clone(&self.owned.seats)
     }
 
     /// The runs reading as one, their readers inside their bytes, or the
     /// serial path stating nothing where none is: what a first pass's tasks
     /// ahead are afforded by.
     pub(in crate::source) fn together(&self) -> Parallelism {
-        self.0.seats.together()
+        self.owned.seats.together()
     }
 
     fn made(&self, unit: &OnceLock<Arc<BufferPool>>) -> Arc<BufferPool> {
         let pool = Arc::clone(unit.get_or_init(BufferPool::chunks));
         // Settled once it is published, so a change heard meanwhile is
         // settled on it either by that change or here.
-        self.0.seats.settle(|| pool.set_limits(self.0.seats.bytes(), self.0.seats.depth()));
-        match self.0.read_size.load(Ordering::Relaxed) {
+        self.owned
+            .seats
+            .settle(|| pool.set_limits(self.owned.seats.bytes(), self.owned.seats.depth()));
+        match self.owned.read_size.load(Ordering::Relaxed) {
             0 => {}
             len => pool.hint(len),
         }
@@ -193,9 +209,9 @@ impl Holdings {
     pub(crate) fn hear(&self, run: ReadingRun, reading: bool) {
         #[cfg(any(test, feature = "test-support"))]
         self.told(Told::Run(run, reading));
-        self.0.seats.hear(run, reading, || {
+        self.owned.seats.hear(run, reading, || {
             self.settle_limits();
-            self.each_held(|held| held.settle(&self.0.seats, !reading));
+            self.each_held(|held| held.settle(&self.owned.seats, !reading));
         });
     }
 
@@ -216,9 +232,9 @@ impl Holdings {
     pub(crate) fn park(&self, parked: bool) {
         #[cfg(any(test, feature = "test-support"))]
         self.told(Told::Parked(parked));
-        self.0.seats.park(parked, || {
-            self.each(|pool| pool.set_depth(self.0.seats.depth()));
-            self.each_held(|held| held.settle(&self.0.seats, parked));
+        self.owned.seats.park(parked, || {
+            self.each(|pool| pool.set_depth(self.owned.seats.depth()));
+            self.each_held(|held| held.settle(&self.owned.seats, parked));
         });
     }
 
@@ -235,9 +251,9 @@ impl Holdings {
     pub fn set_read_size(&self, len: usize) {
         #[cfg(any(test, feature = "test-support"))]
         self.told(Told::ReadSize(len));
-        self.0.read_size.store(len, Ordering::Relaxed);
+        self.owned.read_size.store(len, Ordering::Relaxed);
         self.each(|pool| pool.hint(len));
-        let seats = &*self.0.seats;
+        let seats = &*self.owned.seats;
         seats.settle(|| self.each_held(|held| held.read_size(len, seats)));
     }
 
@@ -254,7 +270,7 @@ impl Holdings {
     pub fn set_policy(&self, policy: WaitPolicy) {
         #[cfg(any(test, feature = "test-support"))]
         self.told(Told::Policy(policy));
-        self.0.policy.store(policy as usize, Ordering::Relaxed);
+        self.owned.policy.store(policy as usize, Ordering::Relaxed);
         self.each(|pool| pool.set_policy(policy));
         self.each_held(|held| held.policy(policy));
     }
@@ -267,19 +283,19 @@ impl Holdings {
     /// nothing, and loses the order of what was told.
     #[cfg(any(test, feature = "test-support"))]
     pub fn tap(&self, tap: impl Fn(Told) + Send + Sync + 'static) {
-        self.0.taps.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::new(tap));
+        self.owned.taps.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::new(tap));
     }
 
     /// Each tap told `told`.
     #[cfg(any(test, feature = "test-support"))]
     fn told(&self, told: Told) {
-        let taps = self.0.taps.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let taps = self.owned.taps.lock().unwrap_or_else(|e| e.into_inner()).clone();
         taps.iter().for_each(|tap| tap(told));
     }
 
     /// `settle` each pool made so far.
     fn each(&self, settle: impl Fn(&BufferPool)) {
-        [&self.0.stored, &self.0.plaintext]
+        [&self.owned.stored, &self.owned.plaintext]
             .into_iter()
             .filter_map(OnceLock::get)
             .for_each(|pool| settle(pool));
@@ -289,7 +305,7 @@ impl Holdings {
     /// those gone.
     fn each_held(&self, mut settle: impl FnMut(&dyn Held)) {
         let live: Vec<Arc<dyn Held>> = {
-            let mut held = self.0.held.lock().unwrap_or_else(|e| e.into_inner());
+            let mut held = self.owned.held.lock().unwrap_or_else(|e| e.into_inner());
             held.retain(|weak| weak.strong_count() > 0);
             held.iter().filter_map(Weak::upgrade).collect()
         };
@@ -297,7 +313,7 @@ impl Holdings {
     }
 
     fn policy(&self) -> WaitPolicy {
-        match self.0.policy.load(Ordering::Relaxed) {
+        match self.owned.policy.load(Ordering::Relaxed) {
             n if n == WaitPolicy::MayWait as usize => WaitPolicy::MayWait,
             _ => WaitPolicy::NeverWait,
         }
@@ -305,19 +321,19 @@ impl Holdings {
 
     /// Each pool sized for the runs reading now.
     fn settle_limits(&self) {
-        self.each(|pool| pool.set_limits(self.0.seats.bytes(), self.0.seats.depth()));
+        self.each(|pool| pool.set_limits(self.owned.seats.bytes(), self.owned.seats.depth()));
     }
 
     /// The readers still reading.
     #[cfg(test)]
     pub(crate) fn seated(&self) -> usize {
-        self.0.seats.reading()
+        self.owned.seats.reading()
     }
 
     /// The readers parked now.
     #[cfg(test)]
     pub(crate) fn parked(&self) -> usize {
-        self.0.seats.parked()
+        self.owned.seats.parked()
     }
 
     /// How many compressed sources' holdings it holds, alive.
@@ -331,7 +347,8 @@ impl Holdings {
 
 impl std::fmt::Debug for Holdings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (stored, plaintext) = (self.0.stored.get().is_some(), self.0.plaintext.get().is_some());
+        let (stored, plaintext) =
+            (self.owned.stored.get().is_some(), self.owned.plaintext.get().is_some());
         f.debug_struct("Holdings").field("stored", &stored).field("plaintext", &plaintext).finish()
     }
 }

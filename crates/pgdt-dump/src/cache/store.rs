@@ -21,7 +21,7 @@ use super::identity::{OriginMatch, SourceIdentity, WeakIdentity};
 use crate::map::derived_diagnostics;
 use pgdt_core::internal::StatisticsScope;
 use pgdt_core::{Result, Unusable};
-use pgdt_io::{ByteRangeSource, KnownCompression, Origin};
+use pgdt_io::{KnownCompression, OpenedDump, Origin, OwnedSource};
 use pgdt_model::{CACHE_FORMAT_VERSION, DataBlock, DumpIndex, SpanBody, calendar_end};
 
 /// The default cache location when no explicit path is given:
@@ -45,20 +45,20 @@ pub fn colocated_path(dump_path: &Path) -> PathBuf {
     }
 }
 
-/// Load a cache from `path` and validate it against `source`'s current
+/// Load a cache from `path` and validate it against `dump`'s current
 /// identity. See [`CacheStatus`] and the module docs for what "validate"
 /// means. A hard I/O error reading `path` (anything but "not found") still
 /// propagates; what the file *holds* is answered as a status. A test's
 /// alone: a caller opens through [`CacheMode::open`](super::CacheMode::open).
 #[cfg(any(test, feature = "test-support"))]
-pub async fn load(path: &Path, source: &dyn ByteRangeSource) -> Result<CacheStatus> {
+pub async fn load(path: &Path, dump: &OpenedDump) -> Result<CacheStatus> {
     match read_cache_file(path)? {
-        Ok(file) => against_source(file, source).await,
+        Ok(file) => against_source(file, dump).await,
         Err(status) => Ok(status),
     }
 }
 
-/// A decoded cache file checked against `source`'s current identity: the
+/// A decoded cache file checked against `dump`'s current identity: the
 /// stored size, or a directory archive's files, which refuse, then the weak
 /// signals, which do not. A directory's source is told of them first, by the
 /// cache's map ([`archive::lay`](crate::archive::lay)), which is the open's to do.
@@ -68,11 +68,8 @@ pub async fn load(path: &Path, source: &dyn ByteRangeSource) -> Result<CacheStat
 /// where the origin could not be probed ([`settled_by`]) — would otherwise be handed offsets
 /// another file's seek table produced ([`Unusable::CompressionContradicted`];
 /// `docs/design/decisions.md`, "D20").
-pub(super) async fn against_source(
-    file: CacheFile,
-    source: &dyn ByteRangeSource,
-) -> Result<CacheStatus> {
-    let live = SourceIdentity::observe(source).await?;
+pub(super) async fn against_source(file: CacheFile, dump: &OpenedDump) -> Result<CacheStatus> {
+    let live = SourceIdentity::observe(dump).await?;
     if let Some(found) = file.identity.directory_change(&live) {
         return Ok(CacheStatus::Unusable(Unusable::DirectoryChanged { found }));
     }
@@ -83,7 +80,7 @@ pub(super) async fn against_source(
             live_stored_size,
         }));
     }
-    if file.compression() != source.compression_index().as_ref() {
+    if file.compression() != dump.compression_index().as_ref() {
         return Ok(CacheStatus::Unusable(Unusable::CompressionContradicted));
     }
     let weak = file.identity.weak_against(&live);
@@ -185,14 +182,11 @@ fn loaded_from_file(file: CacheFile, weak: WeakIdentity, origin: OriginMatch) ->
 
 /// `index`, a whole map of `source` no cache holds, as a cache of it saved now
 /// would be loaded.
-pub(super) async fn as_loaded(
-    source: &dyn ByteRangeSource,
-    index: DumpIndex,
-) -> Result<LoadedCache> {
+pub(super) async fn as_loaded(source: &OwnedSource, index: DumpIndex) -> Result<LoadedCache> {
     let file = CacheFile {
         container_kind: ContainerKind::of(&index),
-        streams: StreamIndex::of_file(source.compression_index()),
-        identity: SourceIdentity::observe(source).await?,
+        streams: StreamIndex::of_dump(source.dump()),
+        identity: SourceIdentity::observe(source.dump()).await?,
         extent: source.extent().await?,
         calendar_end: calendar_end(),
         index,
@@ -211,14 +205,14 @@ pub(super) async fn as_loaded(
 /// The index is encoded straight into its file (`docs/design/decisions.md`,
 /// "D78"), so no encoded copy of the cache is held in memory.
 pub(super) async fn head_of<'a>(
-    source: &dyn ByteRangeSource,
+    source: &OwnedSource,
     index: &'a DumpIndex,
 ) -> Result<CacheFileRef<'a>> {
     Ok(CacheFileRef {
         container_kind: ContainerKind::of(index),
-        identity: SourceIdentity::observe(source).await?,
+        identity: SourceIdentity::observe(source.dump()).await?,
         extent: source.extent().await?,
-        streams: StreamIndex::of_file(source.compression_index()),
+        streams: StreamIndex::of_dump(source.dump()),
         calendar_end: calendar_end(),
         index,
     })
@@ -234,7 +228,7 @@ pub(super) fn is_finished(cache: &CacheFileRef<'_>) -> bool {
 /// Write a cache of `index` at `path`, in place of any there, as a run over
 /// `source` would leave it: with no lock and no watch, so a test's alone.
 #[cfg(any(test, feature = "test-support"))]
-pub async fn save(path: &Path, source: &dyn ByteRangeSource, index: &DumpIndex) -> Result<()> {
+pub async fn save(path: &Path, source: &OwnedSource, index: &DumpIndex) -> Result<()> {
     let mut cache = head_of(source, index).await?;
     let finished = is_finished(&cache);
     super::file::write_cache_file(path, &mut cache, finished)

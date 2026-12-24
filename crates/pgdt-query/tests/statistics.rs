@@ -14,7 +14,6 @@ use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use pgdt_core::Position;
@@ -22,7 +21,9 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
 use pgdt_fixtures::backfill_block;
 use pgdt_io::OwnedSource;
-use pgdt_io::{Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Jobs, LocalFileSource};
+use pgdt_io::{
+    Allowance, Arrangement, ArrangementRequest, BuiltOver, ByteRangeSource, Jobs, LocalFileSource,
+};
 use pgdt_mapping::statistics::{
     BLOCK_MAX_ROW_GROUPS, ROW_GROUP_DEFAULT_MIN_ROWS, ROW_GROUP_DEFAULT_SIZE_BYTES, RowGroupSize,
     StatisticsLevel, StatisticsRequest, StatisticsSelection, StatisticsSizing, StatisticsTarget,
@@ -593,7 +594,7 @@ async fn statistics_round_trip_through_the_cache() {
         index: loaded,
         extent: pgdt_io::Extent::Exact(total_size),
         ..
-    }) = pgdt_dump::internal::load(&cache::colocated_path(&dump), source.as_ref()).await.unwrap()
+    }) = pgdt_dump::internal::load(&cache::colocated_path(&dump), source.dump()).await.unwrap()
     else {
         panic!("a finished parse leaves a valid cache");
     };
@@ -883,12 +884,6 @@ impl ByteRangeSource for RecordingSource {
     ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>> {
         self.inner.extent()
     }
-
-    fn modified(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
 }
 
 /// [`mapped_into_cache`] through a [`RecordingSource`], serially, and the
@@ -964,7 +959,9 @@ async fn a_block_lacking_the_requested_statistics_is_reread_into_what_one_pass_g
                 index: loaded,
                 extent: pgdt_io::Extent::Exact(total_size),
                 ..
-            }) = pgdt_dump::internal::load(&cache::colocated_path(&dump), &source).await.unwrap()
+            }) = pgdt_dump::internal::load(&cache::colocated_path(&dump), source.dump())
+                .await
+                .unwrap()
             else {
                 panic!("{label}: a back-filled parse leaves a valid cache");
             };
@@ -1131,9 +1128,7 @@ async fn a_text_column_held_without_bounds_is_reread_for_them() {
     let read = backfilled(&source, &serial(), &request, metadata, &mut unbounded).await;
     assert!(read.unwrap(), "a bounded column held without bounds lacks them");
     assert_eq!(&unbounded, block(&fresh, "public.ordered"));
-    pgdt_dump::internal::save(&cache::colocated_path(&dump), source.as_ref(), &older)
-        .await
-        .unwrap();
+    pgdt_dump::internal::save(&cache::colocated_path(&dump), &source, &older).await.unwrap();
 
     let run = mapped_into_cache(
         &dump,
@@ -1193,7 +1188,7 @@ async fn an_undeclared_column_held_without_bounds_is_reread_for_them() {
         }
     }
     assert!(blocks > 0);
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     pgdt_dump::internal::save(&cache::colocated_path(&dump), &source, &older).await.unwrap();
 
     let run = mapped_into_cache(
@@ -2431,12 +2426,6 @@ impl ByteRangeSource for CancelsPast {
         &self,
     ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>> {
         self.inner.extent()
-    }
-
-    fn modified(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
     }
 }
 

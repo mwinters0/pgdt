@@ -148,7 +148,7 @@ impl PgDump {
         let opened = mode.open(&origin).await?;
         // Every scan reads, so a source its in-flight check cannot cover is
         // refused at registration rather than at a scan.
-        opened.watch.require_checkable(opened.source.as_ref())?;
+        opened.watch.require_checkable(opened.source.dump())?;
         let shown = || mode.path().map(Path::display).expect("a resolved cache has a path");
         match &opened.cache {
             Held::Loaded(loaded) if loaded.is_complete() => {}

@@ -1,12 +1,12 @@
 //! **One entry's file in a directory archive, read as its entry**: a plain
-//! run of bytes, so read and advised as a plain file is, what the archive is
-//! asked of its own (`docs/design/decisions.md`, "D311").
+//! run of bytes, so read and advised as a plain file is, its readers
+//! recommended and charged as the archive's (`docs/design/decisions.md`,
+//! "D311").
 
 use std::future::Future;
 use std::ops::Range;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
@@ -19,10 +19,7 @@ use crate::partition::Partitioning;
 
 use super::super::holdings::{Holdings, OwnedSource};
 use super::super::local::LocalFileSource;
-use super::super::{
-    BlockingRead, ByteRangeSource, CompressionIndex, Extent, Recommendation, RemoteIdentity,
-};
-use super::DirectoryFiles;
+use super::super::{BlockingRead, ByteRangeSource, Extent, Recommendation};
 
 /// **The file of one entry of a directory archive, its offsets the entry's**:
 /// read from its first byte, never through the place the archive's map lays it
@@ -30,9 +27,9 @@ use super::DirectoryFiles;
 ///
 /// **How it is read is the file's**: its reads, its extent and how it would be
 /// cut among readers, as many as a plain dump's block where the archive is
-/// read by as many. **What the archive is, the archive's**: its identity, what
-/// a reader of it is recommended and charged — one reader, and a decode, where
-/// any of its files of rows is compressed — and what a run's watch asks of it.
+/// read by as many. **What the archive's readers are, the archive's**: what
+/// one is recommended and charged — one reader, and a decode, where any of its
+/// files of rows is compressed — and what a run tells it.
 /// A test holds it to answering every method of the trait itself.
 pub struct EntryFileSource {
     file: LocalFileSource,
@@ -47,7 +44,7 @@ impl EntryFileSource {
     ///
     /// Where `archive` is no directory's.
     pub fn open(archive: &OwnedSource, name: &str) -> Result<Self> {
-        let files: &DirectoryFiles = archive.directory().expect("an entry's file is a directory's");
+        let files = archive.dump().directory().expect("an entry's file is a directory's");
         let file = LocalFileSource::open_in(files.path().join(name), archive.holdings())?;
         Ok(Self { file, archive: Arc::clone(archive.source()) })
     }
@@ -86,18 +83,6 @@ impl ByteRangeSource for EntryFileSource {
         self.file.extent()
     }
 
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.archive.modified()
-    }
-
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.archive.stored_size()
-    }
-
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        None
-    }
-
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.file.partitions(range, chunk, budget)
     }
@@ -114,32 +99,12 @@ impl ByteRangeSource for EntryFileSource {
         self.archive.default_worker_memory(chunk)
     }
 
-    fn hint_entry_decode(&self, decoder: u64) {
-        self.archive.hint_entry_decode(decoder);
-    }
-
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.archive.hint_floor(floor);
     }
 
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.archive.hint_cancellation(cancel);
-    }
-
-    fn remote_identity(&self) -> Option<RemoteIdentity> {
-        self.archive.remote_identity()
-    }
-
-    fn directory(&self) -> Option<&DirectoryFiles> {
-        self.archive.directory()
-    }
-
-    fn hint_in_flight_identity(&self, binds: bool) {
-        self.archive.hint_in_flight_identity(binds);
-    }
-
-    fn in_flight_unchecked(&self) -> Option<String> {
-        self.archive.in_flight_unchecked()
     }
 
     /// Nothing of a plain file's is left to compare.

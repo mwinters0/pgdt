@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use futures::StreamExt;
 use pgdt_dump::{ReadOptions, ScanOptions};
-use pgdt_io::OwnedSource;
+use pgdt_io::{BuiltOver, OwnedSource};
 use pgdt_io::{
     ByteRangeSource, CompressedFileSource, DEFAULT_MEMORY_BUDGET, LocalFileSource, Parallelism,
 };
@@ -694,7 +694,7 @@ async fn a_seekable_xz_splits_at_its_own_block_boundaries() {
     let compressed = xz_compress(&edge_cases(), &["--block-size=64"]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
     assert!(
-        xz.compression_index().unwrap().is_seekable(),
+        xz.dump().compression_index().unwrap().is_seekable(),
         "a single-block fixture would advise one partition and pass for the wrong reason"
     );
 
@@ -754,7 +754,7 @@ async fn a_block_shaped_source_is_not_charged_the_batch_span() {
     let compressed = xz_compress(&edge_cases(), &["--block-size=64"]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
     assert!(
-        xz.compression_index().unwrap().is_seekable(),
+        xz.dump().compression_index().unwrap().is_seekable(),
         "a single-block fixture would advise one partition and pass for the wrong reason"
     );
     // **The budget is four of the compressed source's own reader charges**,
@@ -832,7 +832,7 @@ async fn a_single_block_xz_declines_to_be_split() {
     let compressed = xz_compress(&edge_cases(), &[]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
     assert!(
-        !xz.compression_index().unwrap().is_seekable(),
+        !xz.dump().compression_index().unwrap().is_seekable(),
         "fixture must actually be single-block for this test to mean anything"
     );
 
@@ -860,7 +860,7 @@ async fn a_single_block_xz_declines_to_be_split() {
 async fn a_budget_declined_parcel_path_announces_the_pallet_to_budget_for() {
     let compressed = xz_compress(&edge_cases(), &["--block-size=512"]);
     let xz = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
-    let index = xz.compression_index().unwrap();
+    let index = xz.dump().compression_index().unwrap();
     assert!(index.is_seekable(), "the decline is only interesting on a file with blocks to lose");
 
     // A budget below one block, so no whole block can be held.
@@ -1066,7 +1066,7 @@ async fn a_gzip_first_pass_plan_says_it_reads_serially_until_the_end() {
         }
         offset += read.len() as u64;
     }
-    assert!(source.compression_index().unwrap().is_complete());
+    assert!(source.dump().compression_index().unwrap().is_complete());
     let plan = plan_of(source, "public.small", ScanOptions::default(), options, replay).await;
     assert!(first_pass(plan.plan_notes()).is_none(), "{:?}", plan.plan_notes());
     assert_eq!(drained(&plan, 8192).await, expected);
@@ -1306,7 +1306,7 @@ async fn a_plan_over_a_complete_cache_prices_its_own_chunk() {
     let replay = arranged_as(Parallelism::workers(8, 14 * unit));
 
     let mapper = local(&path);
-    let index = pgdt_fixtures::build_index(&mapper, &ScanOptions::default()).await.unwrap();
+    let index = pgdt_fixtures::build_index(mapper.as_ref(), &ScanOptions::default()).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let dump =
         dump_over(pgdt_io::OwnedSource::built(local(&path)), &index, dir.path()).await.unwrap();
@@ -1469,17 +1469,6 @@ impl ByteRangeSource for Recording {
         Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
     > {
         self.inner.extent()
-    }
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
     }
     fn partitions(
         &self,

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pgdt_core::{BlockHeader, EntryName};
-use pgdt_io::{CompressionIndex, Extent, LocalFileSource};
+use pgdt_io::{BuiltOver, CompressionIndex, Extent, LocalFileSource};
 use pgdt_model::{
     Block, BlockCensus, BlockRecord, BlockStart, DataBlock, DumpIndex, DumpMetadata, FileLine,
     RowSyntax, Span, SpanBody, SpanText, StandardStrings, UnreadBlock, calendar_end,
@@ -29,7 +29,7 @@ impl Writing {
         let dump = dir.path().join("dump.sql");
         std::fs::write(&dump, b"-- a dump\n").unwrap();
         let source = LocalFileSource::open(&dump).unwrap();
-        let identity = SourceIdentity::observe(&source).await.unwrap();
+        let identity = SourceIdentity::observe(source.dump()).await.unwrap();
         let path = dir.path().join("dump.sql.pgdt");
         let file =
             std::fs::File::options().read(true).write(true).create_new(true).open(&path).unwrap();

@@ -620,8 +620,4 @@ impl ByteRangeSource for StopsAt {
     fn extent(&self) -> Reading<'_, pgdt_io::Extent> {
         self.file.extent()
     }
-
-    fn modified(&self) -> Reading<'_, Option<std::time::SystemTime>> {
-        self.file.modified()
-    }
 }

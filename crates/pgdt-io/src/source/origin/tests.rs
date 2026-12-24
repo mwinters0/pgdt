@@ -95,7 +95,7 @@ async fn open_local_recognizes_xz_content_with_no_xz_name() {
     assert_ne!(compressed.path().extension(), Some(std::ffi::OsStr::new("xz")));
 
     let source = recognize(compressed.path()).await;
-    assert!(source.compression_index().is_some(), "content-sniffed as .xz");
+    assert!(source.dump().compression_index().is_some(), "content-sniffed as .xz");
     assert_eq!(source.extent().await.unwrap().exact().unwrap(), payload.len() as u64);
     let got = source.read_range(0, payload.len()).await.unwrap();
     assert_eq!(&got[..], &payload[..]);
@@ -110,7 +110,7 @@ async fn open_local_opens_a_dot_xz_named_file_with_plain_content_as_plain() {
     file.flush().unwrap();
 
     let source = recognize(file.path()).await;
-    assert!(source.compression_index().is_none(), "no compression layer — read as plain");
+    assert!(source.dump().compression_index().is_none(), "no compression layer — read as plain");
     let got = source.read_range(0, 23).await.unwrap();
     assert_eq!(&got[..], b"not actually compressed");
 }
@@ -122,7 +122,7 @@ async fn open_local_treats_a_file_shorter_than_the_magic_as_plain() {
     let (_file, plain) = source_of(b"ab");
     let path = plain.path().to_path_buf();
     let source = recognize(&path).await;
-    assert!(source.compression_index().is_none());
+    assert!(source.dump().compression_index().is_none());
     assert_eq!(source.extent().await.unwrap().exact().unwrap(), 2);
 }
 
@@ -132,7 +132,7 @@ async fn open_local_treats_a_file_shorter_than_the_magic_as_plain() {
 async fn open_local_builds_an_xz_source_from_a_handed_back_table() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
-    let table = seek_table_of(&CompressedFileSource::open(compressed.path()).unwrap());
+    let table = seek_table_of(CompressedFileSource::open(compressed.path()).unwrap().dump());
 
     let source = match open_local(
         &Origin::local(compressed.path()),
@@ -145,7 +145,7 @@ async fn open_local_builds_an_xz_source_from_a_handed_back_table() {
         Recognized::Source(source) => source,
         Recognized::Mismatch => panic!("the file's own table must describe it"),
     };
-    assert_eq!(seek_table_of(&*source), table);
+    assert_eq!(seek_table_of(source.dump()), table);
     assert_eq!(source.extent().await.unwrap().exact().unwrap(), payload.len() as u64);
     let got = source.read_range(9_000, 4000).await.unwrap();
     assert_eq!(&got[..], &payload[9_000..13_000]);
@@ -161,7 +161,7 @@ async fn open_local_builds_an_xz_source_from_a_handed_back_table() {
 async fn a_handed_back_table_is_used_rather_than_re_walked() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
-    let mut table = seek_table_of(&CompressedFileSource::open(compressed.path()).unwrap());
+    let mut table = seek_table_of(CompressedFileSource::open(compressed.path()).unwrap().dump());
     let real = table.0.streams[0].check;
     let wrong = if real == pgdt_xz_seek::Check::Crc32 {
         pgdt_xz_seek::Check::Crc64
@@ -199,7 +199,7 @@ async fn open_local_reports_a_table_that_does_not_describe_the_file() {
     // A second, shorter file's table: `validate` compares the table's
     // recorded compressed length against this source's.
     let other = xz_compress(&payload[..5_000], &["--block-size=4096"]);
-    let other_table = seek_table_of(&CompressedFileSource::open(other.path()).unwrap());
+    let other_table = seek_table_of(CompressedFileSource::open(other.path()).unwrap().dump());
 
     assert!(matches!(
         open_local(
@@ -220,7 +220,7 @@ async fn open_local_reports_a_table_that_does_not_describe_the_file() {
 async fn open_local_reports_a_compression_claim_the_file_contradicts() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
-    let table = seek_table_of(&CompressedFileSource::open(compressed.path()).unwrap());
+    let table = seek_table_of(CompressedFileSource::open(compressed.path()).unwrap().dump());
     let (plain_file, _plain) = source_of(&payload);
 
     assert!(matches!(
@@ -260,7 +260,7 @@ async fn open_local_accepts_a_plain_claim_about_a_plain_file() {
         Recognized::Source(source) => source,
         Recognized::Mismatch => panic!("a plain file is what the claim said"),
     };
-    assert!(source.compression_index().is_none());
+    assert!(source.dump().compression_index().is_none());
     assert_eq!(source.extent().await.unwrap().exact().unwrap(), 16);
 }
 

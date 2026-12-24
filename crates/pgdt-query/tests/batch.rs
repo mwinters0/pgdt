@@ -679,6 +679,22 @@ async fn escapes_table_round_trips_through_postgres_batched() {
 /// Its file is in memory, so it is built over no owner.
 impl pgdt_io::Ownerless for LiveReads {}
 
+impl pgdt_io::Identity for LiveReads {
+    fn modified(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>> + Send + '_>,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+    fn stored_size(
+        &self,
+    ) -> std::pin::Pin<Box<dyn Future<Output = pgdt_core::Result<u64>> + Send + '_>> {
+        let len = self.file.len() as u64;
+        Box::pin(async move { Ok(len) })
+    }
+}
+
 struct LiveReads {
     file: bytes::Bytes,
     live: Arc<std::sync::atomic::AtomicUsize>,
@@ -724,14 +740,6 @@ impl ByteRangeSource for LiveReads {
     {
         let len = self.file.len() as u64;
         Box::pin(async move { Ok(pgdt_io::Extent::Exact(len)) })
-    }
-
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>> + Send + '_>,
-    > {
-        Box::pin(async { Ok(None) })
     }
 }
 

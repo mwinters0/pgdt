@@ -11,7 +11,7 @@ use super::*;
 async fn opened(flag_set: &str) -> (OwnedSource, DumpIndex) {
     let path = archive_fixture(16, "edge_cases", flag_set).0;
     let file = OwnedSource::from(LocalFileSource::open(&path).unwrap());
-    let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
+    let index = crate::archive::open(&file).await.unwrap().unwrap();
     (file, index)
 }
 
@@ -32,7 +32,7 @@ async fn rows(file: &OwnedSource, index: &DumpIndex) -> Vec<Vec<u8>> {
 
 /// What `file` is told a decode takes of an archive whose map is `index`.
 async fn announced(file: &OwnedSource, index: &DumpIndex) -> u64 {
-    file.hint_entry_decode(0);
+    file.dump().set_entry_decode(0);
     announce_entry_decode(file, index).await;
     file.default_worker_memory(1 << 10).unwrap().decoder()
 }
@@ -109,7 +109,7 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
     let piped = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(piped.path(), bytes).unwrap();
     let file = OwnedSource::from(LocalFileSource::open(piped.path()).unwrap());
-    let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
+    let index = crate::archive::open(&file).await.unwrap().unwrap();
     assert!(index.archive.as_ref().unwrap().unplaced());
     assert_eq!(announced(&file, &index).await, sized);
 }
@@ -120,7 +120,7 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
 async fn a_directory_announces_its_first_file_s_decode() {
     let path = pgdt_fixtures::directory_fixture(16, "edge_cases", "directory-zstd");
     let file = OwnedSource::from(pgdt_io::DirectorySource::open(&path).unwrap());
-    let index = crate::archive::open(file.as_ref()).await.unwrap().unwrap();
+    let index = crate::archive::open(&file).await.unwrap().unwrap();
     let first = index.archive.as_ref().unwrap().entries.iter().find(|e| e.name.table.is_some());
     let found = first.unwrap().file.as_ref().unwrap().found.clone().unwrap();
     let own = EntryFileSource::open(&file, &found).unwrap();

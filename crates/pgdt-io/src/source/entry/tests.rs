@@ -120,37 +120,11 @@ impl ByteRangeSource for Watched {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         panic!("the file's extent is not its entry's")
     }
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.note("modified");
-        self.file.modified()
-    }
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.note("stored_size");
-        self.file.stored_size()
-    }
     fn hint_floor(&self, _: Option<RunFloor>) {
         self.note("hint_floor");
     }
-    fn hint_entry_decode(&self, _: u64) {
-        self.note("hint_entry_decode");
-    }
     fn hint_cancellation(&self, _: CancellationToken) {
         self.note("hint_cancellation");
-    }
-    fn directory(&self) -> Option<&crate::DirectoryFiles> {
-        self.note("directory");
-        self.file.directory()
-    }
-    fn remote_identity(&self) -> Option<RemoteIdentity> {
-        self.note("remote_identity");
-        None
-    }
-    fn hint_in_flight_identity(&self, _: bool) {
-        self.note("hint_in_flight_identity");
-    }
-    fn in_flight_unchecked(&self) -> Option<String> {
-        self.note("in_flight_unchecked");
-        None
     }
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         self.note("complete_reads");
@@ -357,36 +331,18 @@ async fn every_method_of_the_trait_is_answered() {
         names
     }
     let methods = declared(include_str!("../../source.rs"), "pub trait ByteRangeSource");
-    assert!(methods.len() > 15, "{methods:?}");
+    assert!(methods.len() > 10, "{methods:?}");
     let answered = declared(include_str!("../entry.rs"), "impl ByteRangeSource for EntrySource");
     assert_eq!(answered, methods);
 
     let (_file, local) = source_of(&framed(b"1\n", 2, 0, 1));
     let file = Watched::over(local, true);
     let entry = plain_entry(&file.owned(), 0, 1);
-    entry.modified().await.unwrap();
-    entry.stored_size().await.unwrap();
     entry.hint_floor(None);
-    entry.hint_entry_decode(1);
     entry.hint_cancellation(CancellationToken::new());
-    entry.remote_identity();
-    entry.directory();
-    entry.hint_in_flight_identity(true);
-    entry.in_flight_unchecked();
     entry.complete_reads().await.unwrap();
     let asked = file.heard.lock().unwrap().asked.clone();
-    let forwarded = [
-        "modified",
-        "stored_size",
-        "hint_floor",
-        "hint_entry_decode",
-        "hint_cancellation",
-        "remote_identity",
-        "directory",
-        "hint_in_flight_identity",
-        "in_flight_unchecked",
-        "complete_reads",
-    ];
+    let forwarded = ["hint_floor", "hint_cancellation", "complete_reads"];
     assert_eq!(asked, forwarded);
     // The rest are the entry's own, the file hearing none of them.
     read_under(&entry, Parallelism::workers(3, 1 << 20));
@@ -395,6 +351,6 @@ async fn every_method_of_the_trait_is_answered() {
     assert_eq!(advice.partition_bytes(), 1 << 10);
     assert_eq!(entry.default_worker_memory(1 << 10).unwrap().bytes_per_worker(), 1 << 10);
     assert_eq!(entry.default_workers(), super::super::Recommendation::Workers(1));
-    assert!(entry.compression_index().is_none() && entry.parcel_decode_bytes(1 << 10).is_none());
+    assert!(entry.parcel_decode_bytes(1 << 10).is_none());
     assert_eq!(file.heard.lock().unwrap().asked, forwarded);
 }

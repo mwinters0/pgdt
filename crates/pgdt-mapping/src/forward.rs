@@ -626,12 +626,13 @@ pub(crate) async fn forward(
     index.scanned_through = size;
     index.standard_strings = chunked.scanner().standard_strings();
     index.line = chunked.scanner().line();
-    index.diagnostics = derived_diagnostics(index, size, source.compression_index().as_ref());
+    index.diagnostics =
+        derived_diagnostics(index, size, source.dump().compression_index().as_ref());
     // **The watch is finished before the save**, which records the map as
     // complete, so a later run never trusts bytes that fail their own check
     // ([`SourceWatch::finish`]) — the file's last pallet, which the scan's last
     // read stopped inside, above all.
-    ctx.watch.finish(source.as_ref()).await?;
+    ctx.watch.finish(source).await?;
     // A parse has the whole file's finishing still to do and saves again; a
     // query's cold pass ends here.
     match mapping {

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::identity::{OriginMatch, SourceIdentity, WeakIdentity};
 use pgdt_core::{EntryName, Unusable};
-use pgdt_io::{CompressionIndex, Extent, WindowPlace};
+use pgdt_io::{CompressionIndex, Extent, OpenedDump, WindowPlace};
 use pgdt_model::{ArchiveFormat, DumpIndex};
 
 mod journal;
@@ -86,12 +86,10 @@ pub struct CacheFile {
     /// (`docs/design/decisions.md`, "D21"). A sibling of [`ContainerKind`],
     /// not a value of it: see that type's docs.
     ///
-    /// Saved from
-    /// [`ByteRangeSource::compression_index`](pgdt_io::ByteRangeSource::compression_index),
-    /// which a compressed source answers from the index it has built — at
-    /// open, or a first pass's as far as it has read — so persisting a cache
-    /// never rebuilds it; read back
-    /// before any source exists ([`CacheMode::open`](super::CacheMode::open)),
+    /// Saved from [`OpenedDump::compression_indexes`], which a compressed
+    /// source answers from the index it has built — at open, or a first
+    /// pass's as far as it has read — so persisting a cache never rebuilds
+    /// it; read back before any source exists ([`CacheMode::open`](super::CacheMode::open)),
     /// which spares every later command that build.
     pub streams: Vec<StreamIndex>,
     pub identity: SourceIdentity,
@@ -132,8 +130,14 @@ pub struct StreamIndex {
 }
 
 impl StreamIndex {
-    /// The file's own compression, where it has any, its windows not yet
-    /// placed: every stream a cache holds today.
+    /// Every index `dump` answers, in its order, their windows not yet placed.
+    pub fn of_dump(dump: &OpenedDump) -> Vec<StreamIndex> {
+        let stream = |(entry, index)| StreamIndex { entry, index, windows: Vec::new() };
+        dump.compression_indexes().into_iter().map(stream).collect()
+    }
+
+    /// The file's own alone, where it is compressed whole by `index`.
+    #[cfg(test)]
     pub fn of_file(index: Option<CompressionIndex>) -> Vec<StreamIndex> {
         let stream = |index| StreamIndex { entry: None, index, windows: Vec::new() };
         index.into_iter().map(stream).collect()

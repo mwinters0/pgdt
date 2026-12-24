@@ -85,7 +85,7 @@ async fn write_truncated_cache(
 async fn saved(path: &Path, dump: &Path, index: &DumpIndex) {
     let mode = cache::CacheMode::enabled(path);
     let opened = mode.open(&pgdt_io::Origin::local(dump)).await.unwrap();
-    opened.writer.finish(&opened.watch, opened.source.as_ref(), index).await.unwrap();
+    opened.writer.finish(&opened.watch, &opened.source, index).await.unwrap();
 }
 
 /// The `end_offset` of the `n`-th `COPY` block, as a truncation point that is

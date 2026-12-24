@@ -1,3 +1,4 @@
+use crate::test_support::bare_holdings;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -274,7 +275,7 @@ fn decode_through(budget: &DecodeBudget, first: usize, count: usize) {
 #[test]
 fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
     let pallet = 4096;
-    let owner = Holdings::new();
+    let owner = bare_holdings();
     let budget = DecodeBudget::over(pallet as u64, 0, 0, true, &owner);
     owner.set_read_size(1024);
     owner.hear(ReadingRun::new(Parallelism::workers(8, 1 << 20)), true);
@@ -310,7 +311,7 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
 /// rather than at the next decode; a resume past every park is no resume.
 #[test]
 fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
-    let owner = Holdings::new();
+    let owner = bare_holdings();
     let budget = DecodeBudget::over(4096, 0, 0, true, &owner);
     owner.set_read_size(1024);
     owner.hear(ReadingRun::new(Parallelism::workers(2, 1 << 20)), true);
@@ -339,7 +340,7 @@ fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
 /// all but [`POOL_DEPTH`] slots' worth.
 #[test]
 fn runs_at_once_share_the_pools_and_take_the_larger_s_arm() {
-    let owner = Holdings::new();
+    let owner = bare_holdings();
     let budget = DecodeBudget::over(4096, 0, 0, true, &owner);
     owner.set_read_size(1024);
     let cache = budget.parcels.as_ref().expect("a file with blocks");

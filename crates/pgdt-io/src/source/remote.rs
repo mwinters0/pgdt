@@ -22,11 +22,12 @@ use super::compressed::{
     CompressionIndex, Feed, FetchedCompressedSource, Format, GzipFirstPass, Lz4FirstPass,
     Skippable, WindowStore, ZstdFirstPass, fetch_zstd_table, walk_seek_table,
 };
+use super::identity::{Identity, RemoteIdentity, is_weak_tag};
 use super::origin::{
     KnownCompression, Location, ORIGIN_LEADING_BYTES, Origin, OriginProbe, Recognized, Verdict,
     over_known_index,
 };
-use super::{ByteRangeSource, Extent, RemoteIdentity, is_weak_tag};
+use super::{ByteRangeSource, Extent, OwnedSource};
 
 /// How long a remote request may go without delivering a byte before it is
 /// abandoned.
@@ -125,7 +126,7 @@ impl RemoteObject {
     /// pins a read — read off the precondition itself, so the rule stays
     /// stated once. A source over this object freezes its size and
     /// modification time at the probe, so where nothing is pinned nothing in
-    /// the run can see a rewrite ([`ByteRangeSource::in_flight_unchecked`]).
+    /// the run can see a rewrite ([`Identity::in_flight_unchecked`]).
     fn unpinned(&self) -> Option<String> {
         let pinned = self.precondition();
         if pinned.if_match.is_some() || pinned.if_unmodified_since.is_some() {
@@ -313,7 +314,7 @@ fn remote_failure(url: &url::Url, error: &object_store::Error) -> Error {
 /// (`docs/design/decisions.md`, "D2"): one worker, no
 /// partitioning advice, no memory recommendation, no read-size hint — this
 /// source recycles no buffer, so there is nothing for one to size — and an
-/// exact size, which is also the stored size. Each is the conservative answer,
+/// exact size, which is also the stored size ([`Identity::stored_size`]). Each is the conservative answer,
 /// and the phase that tunes the network is where a reading would replace one.
 ///
 /// **Size and weak identity come from the origin's probe**, so neither costs a
@@ -326,14 +327,14 @@ pub struct RemoteSource {
     modified: Option<SystemTime>,
     /// What the server called this version of the object at the probe — the
     /// half of a remote cache's identity a file has no equivalent of
-    /// ([`ByteRangeSource::remote_identity`]).
+    /// ([`Identity::remote_identity`]).
     etag: Option<String>,
     /// The caller's ask that reading stop, where one has been announced
     /// ([`ByteRangeSource::hint_cancellation`]). Behind a lock because a hint
     /// arrives through `&self`, as every other hint does.
     cancel: Mutex<Option<CancellationToken>>,
     /// Whether every ranged GET pins the object to the version the probe saw
-    /// ([`ByteRangeSource::hint_in_flight_identity`]). **It starts bound**:
+    /// ([`Identity::hint_in_flight_identity`]). **It starts bound**:
     /// the hint arrives once a run has opened its watch, and a read taken
     /// before then must already be pinned.
     precondition: AtomicBool,
@@ -451,12 +452,20 @@ impl ByteRangeSource for RemoteSource {
         Box::pin(async move { Ok(Extent::Exact(self.size)) })
     }
 
+    fn hint_cancellation(&self, cancel: CancellationToken) {
+        *self.cancel.lock().unwrap() = Some(cancel);
+    }
+}
+
+/// The probe's answers, but for the pin every request carries.
+impl Identity for RemoteSource {
     fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
         Box::pin(async move { Ok(self.modified) })
     }
 
-    fn hint_cancellation(&self, cancel: CancellationToken) {
-        *self.cancel.lock().unwrap() = Some(cancel);
+    /// The object's length, as [`ByteRangeSource::extent`] answers it.
+    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
+        Box::pin(async move { Ok(self.size) })
     }
 
     /// The URL without its query, and the entity tag, which is what a remote
@@ -501,7 +510,7 @@ impl ByteRangeSource for RemoteSource {
 ///
 /// Deficiency register: `deficiency: KD51` — a run that
 /// `pgdt_dump::cache::SourceWatch::require_checkable` will refuse for a server
-/// nothing can pin ([`ByteRangeSource::in_flight_unchecked`]) pays that walk
+/// nothing can pin ([`Identity::in_flight_unchecked`]) pays that walk
 /// first, the refusal coming only where a read of the source this returns
 /// begins, or where the DataFusion provider registers it. Refusing here would need the
 /// strictness passed to every open for the sake of one pairing — an uncached
@@ -519,8 +528,7 @@ pub(crate) async fn open_remote(
         });
     };
     let probe = origin.probe().await?;
-    let fetched =
-        || -> Arc<dyn ByteRangeSource> { Arc::new(RemoteSource::new(Arc::clone(object), probe)) };
+    let fetched = || OwnedSource::ownerless(Arc::new(RemoteSource::new(Arc::clone(object), probe)));
     match Verdict::of(probe, known) {
         // A gzip, lz4 or zstd index a first pass stopped short of the end
         // saved, resumed from its last checkpoint.
@@ -562,7 +570,7 @@ pub(crate) async fn open_remote(
         // rather than refusing: an index from a previous build over this
         // object costs no round trip at all (`docs/design/decisions.md`, "D18").
         Verdict::Known(index) => over_known_index(FetchedCompressedSource::with_index(
-            fetched(),
+            &fetched(),
             probe.stored_size(),
             index,
         )),
@@ -579,7 +587,7 @@ pub(crate) async fn open_remote(
                 "seek table build complete",
             );
             Ok(Recognized::built(FetchedCompressedSource::with_index(
-                source,
+                &source,
                 probe.stored_size(),
                 CompressionIndex::Xz(table),
             )?))
@@ -620,7 +628,7 @@ pub(crate) async fn open_remote(
             )?))
         }
         Verdict::Mismatch => Ok(Recognized::Mismatch),
-        Verdict::Plain => Ok(Recognized::alone(fetched())),
+        Verdict::Plain => Ok(Recognized::Source(fetched())),
     }
 }
 
@@ -650,7 +658,7 @@ pub(crate) async fn open_remote(
 /// property of the file, and [`pgdt_dump::cache::CompressionShape`] is the
 /// projection that carries it to a caller as data — `pgdt info --detail` and
 /// `--json` both print it — beside the source's own
-/// [`ByteRangeSource::compression_index`].
+/// [`OpenedDump::compression_index`](crate::OpenedDump::compression_index).
 /// What this line adds is neither of those, but its timing.
 fn announce_remote_walk(origin: &Origin) {
     tracing::warn!(

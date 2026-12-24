@@ -23,7 +23,7 @@ use pgdt_dump::internal::load;
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_fixtures::{build_index, remove_cache};
 use pgdt_io::OwnedSource;
-use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
+use pgdt_io::{LocalFileSource, Parallelism};
 use pgdt_model::{BlockCensus, DumpIndex};
 use pgdt_query::{QueryOptions, ScanExtent};
 
@@ -82,13 +82,13 @@ async fn cold_query(path: &Path, jobs: usize, cache: &Path) -> (usize, usize, Bl
     }
     drop(stream);
     let resident = status_bytes("VmHWM:").saturating_sub(before);
-    let index = loaded(cache, source.as_ref()).await;
+    let index = loaded(cache, &source).await;
     (rows, resident, census(&index, "public.t"))
 }
 
 /// The map a query saved to `cache`.
-async fn loaded(cache: &Path, source: &dyn ByteRangeSource) -> DumpIndex {
-    let CacheStatus::Loaded(loaded) = load(cache, source).await.unwrap() else {
+async fn loaded(cache: &Path, source: &OwnedSource) -> DumpIndex {
+    let CacheStatus::Loaded(loaded) = load(cache, source.dump()).await.unwrap() else {
         panic!("the query wrote a cache")
     };
     loaded.index
@@ -178,7 +178,7 @@ async fn a_streamed_census_is_the_census_held() {
                 batch.unwrap();
             }
             drop(stream);
-            let index = loaded(&cache, source.as_ref()).await;
+            let index = loaded(&cache, &source).await;
             let blocks = reference.blocks().zip(index.blocks());
             for (want, got) in blocks {
                 let table = want.header.qualified_name();

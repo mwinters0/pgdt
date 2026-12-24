@@ -6,7 +6,6 @@ use std::future::Future;
 use std::ops::Range;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
@@ -18,7 +17,7 @@ use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 use crate::source::holdings::{Holdings, Sealed};
 use crate::source::pool::PooledBuffer;
-use crate::source::{BuiltOver, ByteRangeSource, Extent, Recommendation, RemoteIdentity};
+use crate::source::{BuiltOver, ByteRangeSource, Extent, OwnedSource, Recommendation};
 
 use super::parcels::{Claim, DecodeBudget, DecodedParcel, InHand, ParcelCache, Standing};
 use super::{
@@ -123,30 +122,21 @@ impl FetchedCompressedSource {
     /// [`Recognized::Mismatch`](crate::Recognized::Mismatch) rather than a
     /// rebuild.
     ///
-    /// It is built over an owner made for it alone.
+    /// It is built over the owner `source` was, one dump having one.
     pub fn with_index(
-        source: Arc<dyn ByteRangeSource>,
+        source: &OwnedSource,
         stored_size: u64,
         index: CompressionIndex,
     ) -> Result<Self> {
-        Self::with_index_in(source, stored_size, index, &Holdings::new())
-    }
-
-    /// [`FetchedCompressedSource::with_index`], built over `holdings`: the
-    /// indexed source a fetched first pass hands over to, over the pass's
-    /// owner.
-    pub(crate) fn with_index_in(
-        source: Arc<dyn ByteRangeSource>,
-        stored_size: u64,
-        index: CompressionIndex,
-        holdings: &Holdings,
-    ) -> Result<Self> {
-        Ok(Self::assembled(source, codec_over(index, stored_size)?, holdings))
+        let codec = codec_over(index, stored_size)?;
+        Ok(Self::assembled(Arc::clone(source.source()), codec, source.holdings()))
     }
 
     /// The one place a constructor's pieces are put together: the budget
     /// policy is built over the codec's largest parcel, the slot a reader
-    /// decodes into, with this source's own decoder charge ([`DecodeBudget`]).
+    /// decodes into, with this source's own decoder charge ([`DecodeBudget`]);
+    /// and its index filed as the dump's own file's (`docs/design/decisions.md`,
+    /// "D330").
     fn assembled(
         source: Arc<dyn ByteRangeSource>,
         codec: Arc<dyn Codec>,
@@ -168,6 +158,8 @@ impl FetchedCompressedSource {
         let budget = DecodeBudget::over(parcels.largest(), decode_bytes, decoder, false, holdings);
         let (held, decodes, standing) =
             (Mutex::new(None), DecodeCounter::default(), Arc::clone(budget.standing()));
+        let indexed = Arc::clone(&codec);
+        holdings.dump().file_index(None, move || indexed.index());
         Self { source, codec, held, decodes, budget, standing, holdings: holdings.clone() }
     }
 
@@ -717,46 +709,11 @@ impl ByteRangeSource for FetchedCompressedSource {
         Box::pin(async move { Ok(Extent::Exact(self.codec.plaintext_size())) })
     }
 
-    /// The transport's, unchanged: the compression layer moves no file and
-    /// changes no identity (`docs/design/decisions.md`, "D21").
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.source.modified()
-    }
-
-    /// The compressed object's own stored length — the transport's `size`,
-    /// never the index total [`FetchedCompressedSource::extent`] answers.
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.source.stored_size()
-    }
-
     /// Announced to the transport rather than kept here: what a cancellation
     /// interrupts is the fetch, and a decode between two fetches is bounded by
     /// one pallet.
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.source.hint_cancellation(cancel);
-    }
-
-    /// The transport's, unchanged — the object's identity is the object's,
-    /// whatever is compressed inside it.
-    fn remote_identity(&self) -> Option<RemoteIdentity> {
-        self.source.remote_identity()
-    }
-
-    /// Announced to the transport, which is what carries the precondition on
-    /// every fetch — so every window a pallet decode asks for is pinned to the
-    /// version this run opened on, without it knowing
-    /// (`docs/design/decisions.md`, "D21").
-    fn hint_in_flight_identity(&self, binds: bool) {
-        self.source.hint_in_flight_identity(binds);
-    }
-
-    /// The transport's: what pins a fetch is what checks a decoded pallet.
-    fn in_flight_unchecked(&self) -> Option<String> {
-        self.source.in_flight_unchecked()
-    }
-
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        Some(self.codec.index())
     }
 
     /// `partition_advice`, as the local

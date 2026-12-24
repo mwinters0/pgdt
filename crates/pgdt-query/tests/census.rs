@@ -149,7 +149,7 @@ async fn every_mapping_pass_censuses_whatever_its_extent() {
         while let Some(batch) = stream.next().await {
             batch.unwrap();
         }
-        let CacheStatus::Loaded(loaded) = load(&path, source.as_ref()).await.unwrap() else {
+        let CacheStatus::Loaded(loaded) = load(&path, source.dump()).await.unwrap() else {
             panic!("the query wrote a cache: {extent:?}")
         };
         let index = loaded.index;

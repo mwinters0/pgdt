@@ -15,7 +15,7 @@ fn sandbox() -> (tempfile::TempDir, pgdt_io::Origin, PathBuf) {
 }
 
 async fn save_through(opened: &Opened, index: &DumpIndex) {
-    opened.writer.save(&opened.watch, opened.source.as_ref(), index).await.unwrap();
+    opened.writer.save(&opened.watch, &opened.source, index).await.unwrap();
 }
 
 /// A map told from [`DumpIndex::default`] by what it has scanned.
@@ -176,7 +176,8 @@ async fn a_filesystem_that_takes_no_lock_is_written_without_one() {
     // Each of two writers there saves, and what is left is one's whole save or a
     // pair refused, never one's map read with the other's file.
     let source = pgdt_io::LocalFileSource::open(origin.local_path().unwrap()).unwrap();
-    let watch = SourceWatch::open(&source, StrictIdentity::ADVISORY).await.unwrap();
+    let source = pgdt_io::OwnedSource::from(source);
+    let watch = SourceWatch::open(source.dump(), StrictIdentity::ADVISORY).await.unwrap();
     let writer = || {
         let Ok(Asked::Held(hold, _)) =
             ask(&path, None, |_| Err(TryLockError::Error(IoError::from(ErrorKind::Unsupported))))
@@ -247,7 +248,7 @@ async fn a_cache_removed_while_it_is_written_is_begun_again() {
     let other = dir.path().join("other.pgdt");
     let another = CacheMode::enabled(&other).open(&origin).await.unwrap();
     let map = scanned_through(10);
-    another.writer.finish(&another.watch, another.source.as_ref(), &map).await.unwrap();
+    another.writer.finish(&another.watch, &another.source, &map).await.unwrap();
     std::fs::rename(&other, &path).unwrap();
     save_through(&opened, &scanned_through(3)).await;
     assert_eq!(saved(&path), 10, "the one put there");

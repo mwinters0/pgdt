@@ -21,7 +21,7 @@ use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_fixtures::arranged;
 use pgdt_io::{
-    ByteRangeSource, CompressionIndex, Extent, KnownCompression, Origin, Parallelism, ReadingRun,
+    BuiltOver, CompressionIndex, Extent, KnownCompression, Origin, Parallelism, ReadingRun,
     Recognized, open,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -204,7 +204,7 @@ async fn a_retried_probe_pins_its_skippable_reads_to_its_own_validators() {
             _ => panic!("the origin opens as an lz4 file's first pass"),
         };
     assert_eq!(
-        source.remote_identity().unwrap().etag(),
+        source.dump().identity().remote_identity().unwrap().etag(),
         Some(oracle.changed_etag()),
         "the identity is the retry's"
     );
@@ -220,7 +220,7 @@ async fn a_server_sending_no_modification_time_reads_as_silence() {
     assert_eq!(origin.probe().await.unwrap().modified(), None);
 
     let source = source_of(&oracle.url()).await;
-    assert_eq!(source.modified().await.unwrap(), None);
+    assert_eq!(source.dump().identity().modified().await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -230,8 +230,8 @@ async fn the_source_answers_its_size_and_identity_without_asking_again() {
     let after_open = oracle.request_count();
 
     assert_eq!(source.extent().await.unwrap(), Extent::Exact(oracle.body().len() as u64));
-    assert_eq!(source.stored_size().await.unwrap(), oracle.body().len() as u64);
-    assert!(source.modified().await.unwrap().is_some());
+    assert_eq!(source.dump().identity().stored_size().await.unwrap(), oracle.body().len() as u64);
+    assert!(source.dump().identity().modified().await.unwrap().is_some());
     assert_eq!(oracle.request_count(), after_open, "the probe already answered all three");
 }
 
@@ -250,7 +250,7 @@ async fn the_source_declines_every_advisory_answer_it_has_no_reading_for() {
     assert!(source.parcel_decode_bytes(1 << 10).is_none(), "there is no parcel path to price");
     let advice = source.partitions(0..size, 1 << 10, pgdt_io::DEFAULT_MEMORY_BUDGET);
     assert_eq!(advice.max_partitions(), Some(1), "one partition");
-    assert!(source.compression_index().is_none());
+    assert!(source.dump().compression_index().is_none());
 }
 
 #[tokio::test]
@@ -676,7 +676,11 @@ fn the_shell_s_refusals_print_no_query() {
 async fn every_ranged_get_after_the_probe_pins_the_object() {
     let oracle = serving_dump();
     let source = source_of(&oracle.url()).await;
-    assert_eq!(source.in_flight_unchecked(), None, "a strong tag pins every read");
+    assert_eq!(
+        source.dump().identity().in_flight_unchecked(),
+        None,
+        "a strong tag pins every read"
+    );
     source.read_range(0, 32).await.unwrap();
     source.read_range(64, 32).await.unwrap();
 
@@ -726,13 +730,17 @@ async fn a_server_stating_a_weak_entity_tag_is_pinned_by_its_modification_time()
     // refused on the first read after the probe, the object unchanged.
     let oracle = Oracle::serving(dump_bytes()).with_weak_etag().start();
     let source = source_of(&oracle.url()).await;
-    assert_eq!(source.in_flight_unchecked(), None, "`Last-Modified` pins every read");
+    assert_eq!(
+        source.dump().identity().in_flight_unchecked(),
+        None,
+        "`Last-Modified` pins every read"
+    );
     assert_eq!(source.read_range(0, 32).await.unwrap().len(), 32);
     let requests = oracle.requests();
     assert_eq!(requests[1].header("if-match"), None, "{requests:?}");
     assert!(requests[1].header("if-unmodified-since").is_some(), "{requests:?}");
     assert_eq!(
-        source.remote_identity().unwrap().etag(),
+        source.dump().identity().remote_identity().unwrap().etag(),
         Some(oracle.etag()),
         "the tag is still what the server called this version, between runs"
     );
@@ -747,7 +755,11 @@ async fn a_server_stating_a_weak_entity_tag_is_pinned_by_its_modification_time()
 async fn a_weak_entity_tag_with_no_modification_time_is_read_unpinned() {
     let oracle = Oracle::serving(dump_bytes()).with_weak_etag().without_last_modified().start();
     let source = source_of(&oracle.url()).await;
-    let why = source.in_flight_unchecked().expect("nothing pins a read, so nothing checks one");
+    let why = source
+        .dump()
+        .identity()
+        .in_flight_unchecked()
+        .expect("nothing pins a read, so nothing checks one");
     assert!(why.contains("only a weak entity tag"), "{why}");
     assert_eq!(source.read_range(0, 32).await.unwrap().len(), 32);
     for request in &oracle.requests() {
@@ -763,7 +775,11 @@ async fn a_server_that_states_neither_validator_is_read_unpinned() {
     // confirm nothing has changed since 1970 would refuse every read.
     let oracle = Oracle::serving(dump_bytes()).without_etag().without_last_modified().start();
     let source = source_of(&oracle.url()).await;
-    let why = source.in_flight_unchecked().expect("nothing pins a read, so nothing checks one");
+    let why = source
+        .dump()
+        .identity()
+        .in_flight_unchecked()
+        .expect("nothing pins a read, so nothing checks one");
     assert!(why.contains("neither an entity tag nor a `Last-Modified`"), "{why}");
     assert_eq!(source.read_range(0, 32).await.unwrap().len(), 32);
     for request in &oracle.requests() {
@@ -1005,7 +1021,7 @@ async fn a_remote_xz_source_reads_the_plain_bytes_the_file_holds() {
     let source = source_of(&xz_url(&oracle)).await;
     let plain = dump_bytes();
 
-    let Some(CompressionIndex::Xz(table)) = source.compression_index() else {
+    let Some(CompressionIndex::Xz(table)) = source.dump().compression_index() else {
         panic!("a fetched `.xz` source carries its table")
     };
     assert_eq!(table.stream_count(), 2, "the fixture is two concatenated streams");
@@ -1016,7 +1032,7 @@ async fn a_remote_xz_source_reads_the_plain_bytes_the_file_holds() {
         "the uncompressed length"
     );
     assert_eq!(
-        source.stored_size().await.unwrap(),
+        source.dump().identity().stored_size().await.unwrap(),
         oracle.body().len() as u64,
         "and the stored length is the compressed object's",
     );
@@ -1050,7 +1066,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_fetches_it_once() {
     let source = source_of(&xz_url(&oracle)).await;
     let _run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) }).register(&source);
     let plain = dump_bytes();
-    let Some(CompressionIndex::Xz(table)) = source.compression_index() else {
+    let Some(CompressionIndex::Xz(table)) = source.dump().compression_index() else {
         panic!("a fetched `.xz` source carries its table")
     };
     let blocks: Vec<_> = table.block_ranges().collect();
@@ -1089,7 +1105,7 @@ async fn every_fetch_a_footer_walk_makes_is_pinned_to_the_probes_version() {
     // knowing it exists (D21).
     let oracle = serving_xz_dump();
     let source = source_of(&xz_url(&oracle)).await;
-    assert!(source.compression_index().is_some());
+    assert!(source.dump().compression_index().is_some());
 
     let requests = oracle.requests();
     assert!(requests.len() > 2, "the walk fetched more than the probe: {requests:?}");
@@ -1186,7 +1202,8 @@ async fn open_remote_reports_a_compression_claim_the_object_contradicts() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     std::io::Write::write_all(&mut file, &xz_dump_bytes()).unwrap();
     std::io::Write::flush(&mut file).unwrap();
-    let index = pgdt_io::CompressedFileSource::open(file.path()).unwrap().compression_index();
+    let index =
+        pgdt_io::CompressedFileSource::open(file.path()).unwrap().dump().compression_index();
 
     let plain = serving_dump();
     let origin = Origin::resolve(&plain.url()).unwrap();
@@ -1246,7 +1263,7 @@ async fn a_remote_gzip_member_reads_by_its_first_pass_and_then_by_its_index() {
     .unwrap();
     assert_eq!(plaintext, expected);
     assert_eq!(source.extent().await.unwrap(), Extent::Exact(expected.len() as u64));
-    let Some(CompressionIndex::Gzip(index)) = source.compression_index() else {
+    let Some(CompressionIndex::Gzip(index)) = source.dump().compression_index() else {
         panic!("a fetched gzip source answers its index");
     };
     assert!(index.is_complete() && index.has_windows());
@@ -1345,10 +1362,10 @@ async fn a_remote_bgzf_file_is_read_once_by_a_first_pass_that_builds_the_walk_s_
     let local_dir = tempfile::tempdir().unwrap();
     let local = local_dir.path().join("dump.sql.bgz");
     std::fs::write(&local, &bytes).unwrap();
-    let Some(CompressionIndex::Gzip(index)) = source.compression_index() else {
+    let Some(CompressionIndex::Gzip(index)) = source.dump().compression_index() else {
         panic!("a fetched BGZF source answers its index");
     };
-    let walked = pgdt_io::CompressedFileSource::open(&local).unwrap().compression_index();
+    let walked = pgdt_io::CompressedFileSource::open(&local).unwrap().dump().compression_index();
     assert_eq!(Some(CompressionIndex::Gzip(index.clone())), walked, "the walk's index");
     assert!(index.member_count() > index.pallet_count(), "{} members", index.member_count());
     assert_eq!(&source.read_range(100, 50).await.unwrap()[..], &expected[100..150]);
@@ -1533,7 +1550,7 @@ async fn a_remote_lz4_frame_reads_by_its_first_pass_and_then_by_its_index() {
         let fetched: u64 = passed.iter().map(|r| range(r).1 - range(r).0).sum();
         assert_eq!(fetched, bytes.len() as u64, "{name}: the pass downloads it once: {requests:?}");
         assert_eq!(source.extent().await.unwrap(), Extent::Exact(expected.len() as u64));
-        let Some(CompressionIndex::Lz4(index)) = source.compression_index() else {
+        let Some(CompressionIndex::Lz4(index)) = source.dump().compression_index() else {
             panic!("{name}: a fetched lz4 source answers its index");
         };
         assert!(index.is_complete() && index.has_windows(), "{name}");
@@ -1630,7 +1647,7 @@ async fn a_remote_zstd_frame_reads_by_its_first_pass_and_then_by_its_index() {
         let fetched: u64 = passed.iter().map(|r| range(r).1 - range(r).0).sum();
         assert_eq!(fetched, bytes.len() as u64, "{name}: the pass downloads it once: {requests:?}");
         assert_eq!(source.extent().await.unwrap(), Extent::Exact(expected.len() as u64));
-        let Some(CompressionIndex::Zstd(index)) = source.compression_index() else {
+        let Some(CompressionIndex::Zstd(index)) = source.dump().compression_index() else {
             panic!("{name}: a fetched zstd source answers its index");
         };
         assert!(index.is_complete() && index.has_windows(), "{name}");

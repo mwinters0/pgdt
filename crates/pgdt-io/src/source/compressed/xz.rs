@@ -9,9 +9,8 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::{
-    Codec, CompressionIndex, DumpFile, PalletRead, ParcelMark, Parcels, Positioned, short_read,
-};
+use super::{Codec, CompressionIndex, PalletRead, ParcelMark, Parcels, Positioned, short_read};
+use crate::source::local::DumpFile;
 
 mod table;
 

@@ -328,14 +328,6 @@ impl ByteRangeSource for DropsPast {
         self.inner.extent()
     }
 
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<Option<std::time::SystemTime>>> + Send + '_>,
-    > {
-        self.inner.modified()
-    }
-
     /// Forwarded so the re-read is cut as it would be through the file
     /// itself: the default declines to advise, and a source that declines is
     /// never split.

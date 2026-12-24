@@ -1,4 +1,4 @@
-use pgdt_io::LocalFileSource;
+use pgdt_io::{BuiltOver, LocalFileSource};
 use pgdt_model::{CACHE_FORMAT_VERSION, calendar_end};
 
 use super::layout::{HEADER_LEN, TRAILER_LEN};
@@ -20,7 +20,7 @@ async fn an_encoding_its_checksum_was_not_taken_over_is_unreadable() {
     let file = CacheFile {
         container_kind: ContainerKind::Plain,
         streams: Vec::new(),
-        identity: SourceIdentity::observe(&source).await.unwrap(),
+        identity: SourceIdentity::observe(source.dump()).await.unwrap(),
         extent: Extent::Exact(10),
         calendar_end: calendar_end(),
         index: DumpIndex::default(),

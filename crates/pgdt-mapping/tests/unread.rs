@@ -185,10 +185,6 @@ impl ByteRangeSource for StopsAt {
     fn extent(&self) -> Reading<'_, pgdt_io::Extent> {
         self.inner.extent()
     }
-
-    fn modified(&self) -> Reading<'_, Option<std::time::SystemTime>> {
-        self.inner.modified()
-    }
 }
 
 /// **A field PostgreSQL refuses fails the read of a listed block as it fails

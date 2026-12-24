@@ -10,7 +10,7 @@ use pgdt_core::Position;
 use pgdt_dump::cache::{CacheMode, CacheStatus};
 use pgdt_dump::{ReadOptions, ScanOptions};
 use pgdt_io::OwnedSource;
-use pgdt_io::{ByteRangeSource, LocalFileSource, Parallelism};
+use pgdt_io::{BuiltOver, ByteRangeSource, LocalFileSource, Parallelism};
 use pgdt_query::PredicateOp;
 use pgdt_query::{BlockingTableIter, QueryOptions, TablePartitions, TableStream};
 
@@ -400,7 +400,7 @@ async fn an_unmarked_target_still_stops_early_in_a_file_containing_marked_blocks
     assert_eq!(rows, vec![vec![Some("unrelated".to_string())]]);
 
     let CacheStatus::Loaded(loaded) =
-        pgdt_dump::internal::load(&cache_path, &source).await.unwrap()
+        pgdt_dump::internal::load(&cache_path, source.dump()).await.unwrap()
     else {
         panic!("the query wrote a cache")
     };

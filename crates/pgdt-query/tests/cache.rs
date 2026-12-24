@@ -15,7 +15,8 @@ use pgdt_dump::{ScanOptions, cache, check_tiling, preamble_only};
 use pgdt_fixtures::build_index;
 use pgdt_io::OwnedSource;
 use pgdt_io::{
-    ByteRangeSource, CompressedFileSource, CompressionIndex, LocalFileSource, Origin, Parallelism,
+    BuiltOver, ByteRangeSource, CompressedFileSource, CompressionIndex, LocalFileSource, Origin,
+    Parallelism,
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -54,15 +55,18 @@ fn colocated_path_appends_the_cache_suffix() {
 #[tokio::test]
 async fn an_unusable_cache_says_which_kind_of_unusable_it_is() {
     let dir = tempfile::tempdir().unwrap();
-    let source = LocalFileSource::open(edge_cases()).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
 
     let missing = dir.path().join("nonexistent.pgdt");
-    assert_eq!(pgdt_dump::internal::load(&missing, &source).await.unwrap(), CacheStatus::Missing);
+    assert_eq!(
+        pgdt_dump::internal::load(&missing, source.dump()).await.unwrap(),
+        CacheStatus::Missing
+    );
 
     let foreign = dir.path().join("garbage.pgdt");
     std::fs::write(&foreign, b"not a cache file").unwrap();
     assert_eq!(
-        pgdt_dump::internal::load(&foreign, &source).await.unwrap(),
+        pgdt_dump::internal::load(&foreign, source.dump()).await.unwrap(),
         CacheStatus::Unusable(Unusable::NotACache)
     );
     assert!(!Unusable::NotACache.overwritable());
@@ -74,7 +78,7 @@ async fn an_unusable_cache_says_which_kind_of_unusable_it_is() {
     bytes.truncate(bytes.len() / 2);
     std::fs::write(&damaged, &bytes).unwrap();
     assert_eq!(
-        pgdt_dump::internal::load(&damaged, &source).await.unwrap(),
+        pgdt_dump::internal::load(&damaged, source.dump()).await.unwrap(),
         CacheStatus::Unusable(Unusable::Unreadable)
     );
     assert!(Unusable::Unreadable.overwritable());
@@ -97,7 +101,7 @@ fn restamp(path: &Path, version: u32) {
 #[tokio::test]
 async fn a_cache_from_another_build_is_told_apart_from_foreign_bytes() {
     let dir = tempfile::tempdir().unwrap();
-    let source = LocalFileSource::open(edge_cases()).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     let path = dir.path().join("edge_cases.sql.pgdt");
     pgdt_dump::internal::save(&path, &source, &index).await.unwrap();
@@ -105,12 +109,12 @@ async fn a_cache_from_another_build_is_told_apart_from_foreign_bytes() {
     restamp(&path, CACHE_FORMAT_VERSION - 1);
     let other_build =
         CacheStatus::Unusable(Unusable::UnsupportedVersion { found: CACHE_FORMAT_VERSION - 1 });
-    assert_eq!(pgdt_dump::internal::load(&path, &source).await.unwrap(), other_build);
+    assert_eq!(pgdt_dump::internal::load(&path, source.dump()).await.unwrap(), other_build);
 
     let mut bytes = std::fs::read(&path).unwrap();
     bytes.truncate(12);
     std::fs::write(&path, &bytes).unwrap();
-    assert_eq!(pgdt_dump::internal::load(&path, &source).await.unwrap(), other_build);
+    assert_eq!(pgdt_dump::internal::load(&path, source.dump()).await.unwrap(), other_build);
 }
 
 /// A saved index round-trips exactly. `DumpIndex::metadata` is populated by
@@ -119,7 +123,7 @@ async fn a_cache_from_another_build_is_told_apart_from_foreign_bytes() {
 /// `tests/statistics.rs`.
 #[tokio::test]
 async fn saved_index_round_trips_exactly() {
-    let source = LocalFileSource::open(edge_cases()).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     assert!(index.blocks().next().is_some());
     assert!(index.metadata.is_some());
@@ -127,7 +131,7 @@ async fn saved_index_round_trips_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edge_cases.sql.pgdt");
     pgdt_dump::internal::save(&path, &source, &index).await.unwrap();
-    let loaded = match pgdt_dump::internal::load(&path, &source).await.unwrap() {
+    let loaded = match pgdt_dump::internal::load(&path, source.dump()).await.unwrap() {
         CacheStatus::Loaded(loaded) => {
             assert!(loaded.is_complete(), "build_index always scans the whole file");
             let LoadedCache { index, weak, extent, compression, .. } = loaded;
@@ -172,7 +176,7 @@ async fn preamble_only_persists_a_real_unscanned_tail() {
     // `pgdt info`'s default listing uses to decide whether to trust a cache
     // as the whole file's map — and not missing either, since it's a real,
     // usable partial scan (`docs/design/decisions.md`, "D22").
-    let index = match pgdt_dump::internal::load(&path, source.as_ref()).await.unwrap() {
+    let index = match pgdt_dump::internal::load(&path, source.dump()).await.unwrap() {
         CacheStatus::Loaded(loaded) => {
             assert!(!loaded.is_complete(), "a preamble-only scan cannot reach EOF");
             loaded.index
@@ -191,7 +195,7 @@ async fn preamble_only_persists_a_real_unscanned_tail() {
 
 #[tokio::test]
 async fn save_overwrites_an_existing_cache() {
-    let source = LocalFileSource::open(edge_cases()).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
 
     let dir = tempfile::tempdir().unwrap();
@@ -200,7 +204,8 @@ async fn save_overwrites_an_existing_cache() {
     pgdt_dump::internal::save(&path, &source, &index).await.unwrap();
 
     let extent = source.extent().await.unwrap();
-    let CacheStatus::Loaded(loaded) = pgdt_dump::internal::load(&path, &source).await.unwrap()
+    let CacheStatus::Loaded(loaded) =
+        pgdt_dump::internal::load(&path, source.dump()).await.unwrap()
     else {
         panic!("the overwritten cache must load as the fresh save");
     };
@@ -214,7 +219,7 @@ async fn save_overwrites_an_existing_cache() {
 /// the cache's file, its OS message displayed once and not chained.
 #[tokio::test]
 async fn save_propagates_write_failures() {
-    let source = LocalFileSource::open(edge_cases()).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
 
     let dir = tempfile::tempdir().unwrap();
@@ -235,7 +240,7 @@ async fn save_propagates_write_failures() {
 /// a reporting caller has to print and those two numbers are its evidence.
 #[tokio::test]
 async fn size_mismatch_invalidates_the_cache() {
-    let source = LocalFileSource::open(edge_cases()).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
 
     let dir = tempfile::tempdir().unwrap();
@@ -254,10 +259,10 @@ async fn size_mismatch_invalidates_the_cache() {
     );
 
     assert_eq!(
-        pgdt_dump::internal::load(&path, &grown_source).await.unwrap(),
+        pgdt_dump::internal::load(&path, grown_source.dump()).await.unwrap(),
         CacheStatus::Unusable(Unusable::SourceChanged {
-            cached_stored_size: source.stored_size().await.unwrap(),
-            live_stored_size: grown_source.stored_size().await.unwrap(),
+            cached_stored_size: source.dump().identity().stored_size().await.unwrap(),
+            live_stored_size: grown_source.dump().identity().stored_size().await.unwrap(),
         })
     );
 }
@@ -273,7 +278,7 @@ async fn size_mismatch_invalidates_the_cache() {
 #[tokio::test]
 async fn an_open_names_each_unusable_status() {
     let dir = tempfile::tempdir().unwrap();
-    let source = LocalFileSource::open(edge_cases()).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     let reason = |held: pgdt_core::Result<Held>| match held {
         Err(Error::CacheUnusable { unusable, .. }) => unusable,
@@ -308,8 +313,8 @@ async fn an_open_names_each_unusable_status() {
     assert_eq!(
         reason(held(&CacheMode::enabled(path), &grown).await),
         Unusable::SourceChanged {
-            cached_stored_size: source.stored_size().await.unwrap(),
-            live_stored_size: grown_source.stored_size().await.unwrap(),
+            cached_stored_size: source.dump().identity().stored_size().await.unwrap(),
+            live_stored_size: grown_source.dump().identity().stored_size().await.unwrap(),
         },
         "the two sizes are the evidence a caller states the mismatch with"
     );
@@ -333,7 +338,7 @@ async fn an_open_names_each_unusable_status() {
 async fn a_scan_refuses_a_cache_that_records_another_source_and_leaves_it_alone() {
     let (_dir, dump) = sandboxed();
     let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
-    let cached_stored_size = source.stored_size().await.unwrap();
+    let cached_stored_size = source.dump().identity().stored_size().await.unwrap();
     let path = cache::colocated_path(&dump);
     let mode = CacheMode::enabled(path.clone());
     map_file(
@@ -355,7 +360,7 @@ async fn a_scan_refuses_a_cache_that_records_another_source_and_leaves_it_alone(
     grown.push(b'\n');
     std::fs::write(&dump, &grown).unwrap();
     let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
-    let live_stored_size = source.stored_size().await.unwrap();
+    let live_stored_size = source.dump().identity().stored_size().await.unwrap();
     assert_ne!(live_stored_size, cached_stored_size);
 
     let expected = |what: &str, e: Error| match e {
@@ -388,7 +393,7 @@ async fn mtime_mismatch_alone_does_not_invalidate_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let dump = dir.path().join("edge_cases.sql");
     std::fs::copy(edge_cases(), &dump).unwrap();
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
 
     let path = cache::colocated_path(&dump);
@@ -397,7 +402,7 @@ async fn mtime_mismatch_alone_does_not_invalidate_the_cache() {
     let future = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
     std::fs::File::options().write(true).open(&dump).unwrap().set_modified(future).unwrap();
 
-    match pgdt_dump::internal::load(&path, &source).await.unwrap() {
+    match pgdt_dump::internal::load(&path, source.dump()).await.unwrap() {
         CacheStatus::Loaded(LoadedCache {
             index: loaded,
             weak,
@@ -443,7 +448,7 @@ fn cache_mode_resolves_the_default_and_an_explicit_path() {
 
 #[tokio::test]
 async fn disabled_cache_ignores_an_existing_file_and_persists_nothing() {
-    let source = LocalFileSource::open(edge_cases()).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
 
     let dir = tempfile::tempdir().unwrap();
@@ -487,7 +492,7 @@ async fn a_changed_mtime_is_a_diagnostic_not_an_invalidation() {
     let dump = dir.path().join("edge_cases.sql");
     std::fs::copy(edge_cases(), &dump).unwrap();
     let cache_path = pgdt_dump::cache::colocated_path(&dump);
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
 
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     pgdt_dump::internal::save(&cache_path, &source, &index).await.unwrap();
@@ -524,7 +529,7 @@ async fn diagnostics_do_not_round_trip_through_the_cache() {
     let dump = dir.path().join("edge_cases.sql");
     std::fs::copy(edge_cases(), &dump).unwrap();
     let cache_path = pgdt_dump::cache::colocated_path(&dump);
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
 
     let mut index = build_index(&source, &ScanOptions::default()).await.unwrap();
     // `build_index` always reports a `TocCoverage` figure — cleared here so
@@ -622,7 +627,7 @@ async fn an_offline_load_always_pushes_the_cache_offline_diagnostic() {
     let dir = tempfile::tempdir().unwrap();
     let full_path = dir.path().join("full.pgdt");
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
-    pgdt_dump::internal::save(&full_path, source.as_ref(), &index).await.unwrap();
+    pgdt_dump::internal::save(&full_path, &source, &index).await.unwrap();
 
     let status = OfflineCache::new(full_path).load().await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
@@ -707,9 +712,9 @@ async fn xz_source_produces_the_same_index_and_cache_as_the_plain_file() {
     let plain_index = build_index(&plain, &ScanOptions::default()).await.unwrap();
 
     let compressed = xz_compress(&edge_cases());
-    let xz = CompressedFileSource::open(compressed.path()).unwrap();
+    let xz = OwnedSource::from(CompressedFileSource::open(compressed.path()).unwrap());
     assert!(
-        xz.compression_index().unwrap().is_seekable(),
+        xz.dump().compression_index().unwrap().is_seekable(),
         "this test's whole point is the seekable shape — a non-seekable fixture would earn a \
          D19 diagnostic the plain file's index does not have, and pass for the wrong reason"
     );
@@ -718,8 +723,8 @@ async fn xz_source_produces_the_same_index_and_cache_as_the_plain_file() {
         plain.extent().await.unwrap().exact().unwrap()
     );
     assert_ne!(
-        xz.stored_size().await.unwrap(),
-        plain.stored_size().await.unwrap(),
+        xz.dump().identity().stored_size().await.unwrap(),
+        plain.dump().identity().stored_size().await.unwrap(),
         "the compressed file's on-disk size must not be reported as the plain one's"
     );
 
@@ -729,7 +734,7 @@ async fn xz_source_produces_the_same_index_and_cache_as_the_plain_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edge_cases.sql.xz.pgdt");
     pgdt_dump::internal::save(&path, &xz, &xz_index).await.unwrap();
-    match pgdt_dump::internal::load(&path, &xz).await.unwrap() {
+    match pgdt_dump::internal::load(&path, xz.dump()).await.unwrap() {
         CacheStatus::Loaded(LoadedCache {
             index,
             weak,
@@ -748,13 +753,16 @@ async fn xz_source_produces_the_same_index_and_cache_as_the_plain_file() {
             // reader learns what to raise a budget to without `xz --list`.
             let shape = compression.expect("an .xz source records its container's shape");
             assert_eq!(shape.container, "xz");
-            assert_eq!(shape.parcels, xz.compression_index().unwrap().pallet_count());
+            assert_eq!(shape.parcels, xz.dump().compression_index().unwrap().pallet_count());
             assert_eq!(shape.pallets, shape.parcels, "an `.xz` block is one pallet, one parcel");
-            let Some(CompressionIndex::Xz(table)) = xz.compression_index() else {
+            let Some(CompressionIndex::Xz(table)) = xz.dump().compression_index() else {
                 panic!("an `.xz` source's index is its seek table")
             };
             assert_eq!(shape.streams, table.stream_count());
-            assert_eq!(shape.largest_pallet, xz.compression_index().unwrap().largest_pallet());
+            assert_eq!(
+                shape.largest_pallet,
+                xz.dump().compression_index().unwrap().largest_pallet()
+            );
             assert!(shape.parcels > 1, "the --block-size=512 fixture is multi-block");
         }
         other => panic!("a freshly saved cache must load, got {other:?}"),
@@ -790,7 +798,7 @@ async fn build_index_warns_about_a_non_seekable_xz_source() {
     let non_seekable = xz_compress_single_block(&edge_cases());
     let xz = CompressedFileSource::open(non_seekable.path()).unwrap();
     assert!(
-        !xz.compression_index().unwrap().is_seekable(),
+        !xz.dump().compression_index().unwrap().is_seekable(),
         "fixture must actually be single-block for this test to mean anything"
     );
     let index = build_index(&xz, &ScanOptions::default()).await.unwrap();
@@ -799,7 +807,7 @@ async fn build_index_warns_about_a_non_seekable_xz_source() {
     let seekable = xz_compress(&edge_cases());
     let xz_seekable = CompressedFileSource::open(seekable.path()).unwrap();
     assert!(
-        xz_seekable.compression_index().unwrap().is_seekable(),
+        xz_seekable.dump().compression_index().unwrap().is_seekable(),
         "fixture must actually be seekable"
     );
     let seekable_index = build_index(&xz_seekable, &ScanOptions::default()).await.unwrap();
@@ -813,13 +821,13 @@ async fn build_index_warns_about_a_non_seekable_xz_source() {
 #[tokio::test]
 async fn a_non_seekable_warning_survives_the_cache_round_trip() {
     let non_seekable = xz_compress_single_block(&edge_cases());
-    let xz = CompressedFileSource::open(non_seekable.path()).unwrap();
+    let xz = OwnedSource::from(CompressedFileSource::open(non_seekable.path()).unwrap());
     let index = build_index(&xz, &ScanOptions::default()).await.unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("single_block.xz.pgdt");
     pgdt_dump::internal::save(&path, &xz, &index).await.unwrap();
-    match pgdt_dump::internal::load(&path, &xz).await.unwrap() {
+    match pgdt_dump::internal::load(&path, xz.dump()).await.unwrap() {
         CacheStatus::Loaded(LoadedCache {
             index,
             extent: pgdt_io::Extent::Exact(total_size),
@@ -914,8 +922,11 @@ async fn preamble_only_warns_without_duplicating_across_calls() {
 #[tokio::test]
 async fn a_saved_cache_hands_its_seek_table_back_to_recognition() {
     let compressed = xz_compress(&edge_cases());
-    let xz = CompressedFileSource::open(compressed.path()).unwrap();
-    assert!(xz.compression_index().unwrap().is_seekable(), "fixture must actually be seekable");
+    let xz = OwnedSource::from(CompressedFileSource::open(compressed.path()).unwrap());
+    assert!(
+        xz.dump().compression_index().unwrap().is_seekable(),
+        "fixture must actually be seekable"
+    );
     let index = build_index(&xz, &ScanOptions::default()).await.unwrap();
 
     let dir = tempfile::tempdir().unwrap();
@@ -925,7 +936,7 @@ async fn a_saved_cache_hands_its_seek_table_back_to_recognition() {
     let opened = CacheMode::enabled(&path).open(&Origin::local(compressed.path())).await.unwrap();
     assert!(matches!(opened.cache, Held::Loaded(_)), "the file's own cache describes it");
     let source = opened.source;
-    assert_eq!(source.compression_index(), xz.compression_index());
+    assert_eq!(source.dump().compression_index(), xz.dump().compression_index());
     assert_eq!(
         source.extent().await.unwrap().exact().unwrap(),
         xz.extent().await.unwrap().exact().unwrap()
@@ -940,14 +951,14 @@ async fn a_saved_cache_hands_its_seek_table_back_to_recognition() {
 /// loaded beside it.
 #[tokio::test]
 async fn a_cache_saved_from_a_plain_source_opens_plain() {
-    let plain = LocalFileSource::open(edge_cases()).unwrap();
+    let plain = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&plain, &ScanOptions::default()).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edge_cases.sql.pgdt");
     pgdt_dump::internal::save(&path, &plain, &index).await.unwrap();
 
     let opened = CacheMode::enabled(&path).open(&Origin::local(edge_cases())).await.unwrap();
-    assert_eq!(opened.source.compression_index(), None);
+    assert_eq!(opened.source.dump().compression_index(), None);
     let Held::Loaded(loaded) = opened.cache else { panic!("the file's own cache describes it") };
     assert_eq!(loaded.index.statistics_heap_bytes(), index.statistics_heap_bytes());
 }
@@ -978,8 +989,7 @@ async fn an_open_sizes_the_statistics_the_parse_left() {
     };
     let held = loaded.index.statistics_heap_bytes();
     assert!(held > 0, "a default parse gathers statistics");
-    let CacheStatus::Loaded(load) =
-        pgdt_dump::internal::load(&path, source.as_ref()).await.unwrap()
+    let CacheStatus::Loaded(load) = pgdt_dump::internal::load(&path, source.dump()).await.unwrap()
     else {
         panic!("the file's own cache loads")
     };
@@ -996,9 +1006,9 @@ async fn an_open_settles_nothing_wherever_nothing_is_cached_to_compare() {
     let missing = CacheMode::enabled(dir.path().join("nothing.pgdt"));
     let opened = missing.open(&Origin::local(edge_cases())).await.unwrap();
     assert_eq!(opened.cache, Held::Missing);
-    assert_eq!(opened.source.compression_index(), None);
+    assert_eq!(opened.source.dump().compression_index(), None);
 
-    let plain = LocalFileSource::open(edge_cases()).unwrap();
+    let plain = OwnedSource::from(LocalFileSource::open(edge_cases()).unwrap());
     let index = build_index(&plain, &ScanOptions::default()).await.unwrap();
     let path = dir.path().join("edge_cases.sql.pgdt");
     pgdt_dump::internal::save(&path, &plain, &index).await.unwrap();
@@ -1020,7 +1030,7 @@ async fn an_open_settles_nothing_wherever_nothing_is_cached_to_compare() {
 async fn a_cache_recorded_against_another_file_is_settled_before_any_source_exists() {
     let dir = tempfile::tempdir().unwrap();
     let compressed = xz_compress(&edge_cases());
-    let xz = CompressedFileSource::open(compressed.path()).unwrap();
+    let xz = OwnedSource::from(CompressedFileSource::open(compressed.path()).unwrap());
     let index = build_index(&xz, &ScanOptions::default()).await.unwrap();
     let path = dir.path().join("edge_cases.sql.xz.pgdt");
     pgdt_dump::internal::save(&path, &xz, &index).await.unwrap();
@@ -1044,7 +1054,7 @@ async fn a_cache_recorded_against_another_file_is_settled_before_any_source_exis
     // makes the early refusal a pre-emption rather than a second rule.
     let plain = LocalFileSource::open(edge_cases()).unwrap();
     assert_eq!(
-        pgdt_dump::internal::load(&path, &plain).await.unwrap(),
+        pgdt_dump::internal::load(&path, plain.dump()).await.unwrap(),
         CacheStatus::Unusable(Unusable::SourceChanged {
             cached_stored_size: std::fs::metadata(compressed.path()).unwrap().len(),
             live_stored_size: std::fs::metadata(edge_cases()).unwrap().len(),
@@ -1062,22 +1072,23 @@ async fn a_cache_recorded_against_another_file_is_settled_before_any_source_exis
 async fn a_load_refuses_a_cache_whose_compression_layer_is_not_the_sources() {
     let dir = tempfile::tempdir().unwrap();
     let compressed = xz_compress(&edge_cases());
-    let xz = CompressedFileSource::open(compressed.path()).unwrap();
-    let as_plain = LocalFileSource::open(compressed.path()).unwrap();
-    assert_eq!(xz.stored_size().await.unwrap(), as_plain.stored_size().await.unwrap());
+    let xz = OwnedSource::from(CompressedFileSource::open(compressed.path()).unwrap());
+    let as_plain = OwnedSource::from(LocalFileSource::open(compressed.path()).unwrap());
+    assert_eq!(
+        xz.dump().identity().stored_size().await.unwrap(),
+        as_plain.dump().identity().stored_size().await.unwrap()
+    );
 
     let index = pgdt_model::DumpIndex::default();
-    for (saved_by, loaded_by) in
-        [(&xz as &dyn ByteRangeSource, &as_plain as &dyn ByteRangeSource), (&as_plain, &xz)]
-    {
+    for (saved_by, loaded_by) in [(&xz, &as_plain), (&as_plain, &xz)] {
         let path = dir.path().join("layer.pgdt");
         pgdt_dump::internal::save(&path, saved_by, &index).await.unwrap();
         assert!(matches!(
-            pgdt_dump::internal::load(&path, saved_by).await.unwrap(),
+            pgdt_dump::internal::load(&path, saved_by.dump()).await.unwrap(),
             CacheStatus::Loaded(_)
         ));
         assert_eq!(
-            pgdt_dump::internal::load(&path, loaded_by).await.unwrap(),
+            pgdt_dump::internal::load(&path, loaded_by.dump()).await.unwrap(),
             CacheStatus::Unusable(Unusable::CompressionContradicted)
         );
     }
@@ -1110,7 +1121,7 @@ async fn an_unusable_cache_is_refused_unless_it_may_be_replaced() {
 
     let other = dir.path().join("other.sql");
     std::fs::write(&other, b"-- a dump of another size\n").unwrap();
-    let other_source = LocalFileSource::open(&other).unwrap();
+    let other_source = OwnedSource::from(LocalFileSource::open(&other).unwrap());
     let other_path = dir.path().join("other.pgdt");
     let whole = pgdt_model::DumpIndex {
         scanned_through: std::fs::metadata(&other).unwrap().len(),
@@ -1128,7 +1139,7 @@ async fn an_unusable_cache_is_refused_unless_it_may_be_replaced() {
             &std::fs::read(&other_path).unwrap(),
             Unusable::SourceChanged {
                 cached_stored_size: std::fs::metadata(&other).unwrap().len(),
-                live_stored_size: source.stored_size().await.unwrap(),
+                live_stored_size: source.dump().identity().stored_size().await.unwrap(),
             },
         ),
     ];
@@ -1164,7 +1175,7 @@ async fn an_unusable_cache_is_refused_unless_it_may_be_replaced() {
             run.unwrap();
             assert!(
                 matches!(
-                    pgdt_dump::internal::load(&path, source.as_ref()).await.unwrap(),
+                    pgdt_dump::internal::load(&path, source.dump()).await.unwrap(),
                     CacheStatus::Loaded(loaded) if loaded.is_complete()
                 ),
                 "{why:?}: replaced by a cache of this source"
@@ -1236,7 +1247,7 @@ async fn an_open_hands_back_what_the_cache_holds() {
 async fn an_open_refuses_an_unusable_cache_unless_it_may_be_replaced() {
     let (dir, dump) = sandboxed();
     let origin = Origin::local(&dump);
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let path = cache::colocated_path(&dump);
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     pgdt_dump::internal::save(&path, &source, &index).await.unwrap();
@@ -1245,7 +1256,7 @@ async fn an_open_refuses_an_unusable_cache_unless_it_may_be_replaced() {
     let other = dir.path().join("other.sql");
     std::fs::write(&other, b"-- a dump of another size\n").unwrap();
     let other_path = dir.path().join("other.pgdt");
-    let other_source = LocalFileSource::open(&other).unwrap();
+    let other_source = OwnedSource::from(LocalFileSource::open(&other).unwrap());
     let whole = pgdt_model::DumpIndex {
         scanned_through: std::fs::metadata(&other).unwrap().len(),
         ..pgdt_model::DumpIndex::default()
@@ -1261,7 +1272,7 @@ async fn an_open_refuses_an_unusable_cache_unless_it_may_be_replaced() {
             &std::fs::read(&other_path).unwrap(),
             Unusable::SourceChanged {
                 cached_stored_size: std::fs::metadata(&other).unwrap().len(),
-                live_stored_size: source.stored_size().await.unwrap(),
+                live_stored_size: source.dump().identity().stored_size().await.unwrap(),
             },
         ),
     ];
@@ -1279,7 +1290,7 @@ async fn an_open_refuses_an_unusable_cache_unless_it_may_be_replaced() {
             Ok(opened) => {
                 assert!(why.overwritable(), "{why:?}");
                 assert_eq!(opened.cache, Held::Replacing(why.clone()));
-                assert_eq!(opened.source.compression_index(), None, "claiming nothing");
+                assert_eq!(opened.source.dump().compression_index(), None, "claiming nothing");
             }
             Err(Error::CacheUnusable { unusable, .. }) => {
                 assert!(!why.overwritable(), "{why:?}");
@@ -1299,16 +1310,16 @@ async fn an_open_builds_the_source_on_the_layer_the_cache_settles() {
     let dir = tempfile::tempdir().unwrap();
     let compressed = xz_compress(&edge_cases());
     let origin = Origin::local(compressed.path());
-    let xz = CompressedFileSource::open(compressed.path()).unwrap();
+    let xz = OwnedSource::from(CompressedFileSource::open(compressed.path()).unwrap());
     let path = dir.path().join("layer.pgdt");
     let index = pgdt_model::DumpIndex::default();
 
     pgdt_dump::internal::save(&path, &xz, &index).await.unwrap();
     let opened = CacheMode::enabled(path.clone()).open(&origin).await.unwrap();
-    assert_eq!(opened.source.compression_index(), xz.compression_index());
+    assert_eq!(opened.source.dump().compression_index(), xz.dump().compression_index());
     assert!(matches!(opened.cache, Held::Loaded(_)));
 
-    let as_plain = LocalFileSource::open(compressed.path()).unwrap();
+    let as_plain = OwnedSource::from(LocalFileSource::open(compressed.path()).unwrap());
     pgdt_dump::internal::save(&path, &as_plain, &index).await.unwrap();
     assert!(matches!(
         CacheMode::enabled(path.clone()).open(&origin).await,
@@ -1323,7 +1334,7 @@ async fn an_open_builds_the_source_on_the_layer_the_cache_settles() {
 async fn an_open_judges_a_moved_modification_time_as_a_load_does() {
     let (_dir, dump) = sandboxed();
     let origin = Origin::local(&dump);
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let path = cache::colocated_path(&dump);
     let index = build_index(&source, &ScanOptions::default()).await.unwrap();
     pgdt_dump::internal::save(&path, &source, &index).await.unwrap();
@@ -1359,7 +1370,7 @@ async fn a_query_stopping_inside_a_block_fails_on_the_block_s_check() {
     let dir = tempfile::tempdir().unwrap();
     let mode = CacheMode::enabled(dir.path().join("single_block.xz.pgdt"));
     let intact = CompressedFileSource::open(compressed.path()).unwrap();
-    let index = intact.compression_index().unwrap();
+    let index = intact.dump().compression_index().unwrap();
     map_file(
         mode.open_source(pgdt_io::OwnedSource::built(Arc::new(intact))).await.unwrap(),
         ReadOptions::default(),
@@ -1553,14 +1564,14 @@ mod encoding {
                 )),
                 "{name}: the encoding under test must carry statistics"
             );
-            assert_eq!(source.compression_index().is_some(), name == "xz");
+            assert_eq!(source.dump().compression_index().is_some(), name == "xz");
 
             let path = dir.path().join(format!("{name}.pgdt"));
-            save(&path, source.as_ref(), &run.index).await.unwrap();
+            save(&path, &source, &run.index).await.unwrap();
             let whole = CacheFile {
                 container_kind: ContainerKind::Plain,
-                streams: StreamIndex::of_file(source.compression_index()),
-                identity: SourceIdentity::observe(source.as_ref()).await.unwrap(),
+                streams: StreamIndex::of_dump(source.dump()),
+                identity: SourceIdentity::observe(source.dump()).await.unwrap(),
                 extent: source.extent().await.unwrap(),
                 calendar_end: calendar_end(),
                 index: run.index.clone(),
@@ -1642,7 +1653,7 @@ mod encoding {
 
         let opened = mode.open(&Origin::local(&dump)).await.unwrap();
         assert!(matches!(&opened.cache, Held::Loaded(loaded) if loaded.is_complete()));
-        let Some(CompressionIndex::Gzip(cached)) = opened.source.compression_index() else {
+        let Some(CompressionIndex::Gzip(cached)) = opened.source.dump().compression_index() else {
             panic!("a gzip source")
         };
         assert!(cached.has_windows(), "the cache's own windows");
@@ -1715,13 +1726,13 @@ mod encoding {
                 let mut file = CacheFileRef {
                     container_kind: ContainerKind::Plain,
                     streams: Vec::new(),
-                    identity: SourceIdentity::observe(source.as_ref()).await.unwrap(),
+                    identity: SourceIdentity::observe(source.dump()).await.unwrap(),
                     extent: source.extent().await.unwrap(),
                     calendar_end: other,
                     index,
                 };
                 write_cache_file(&path, &mut file, true).unwrap();
-                let status = load(&path, source.as_ref()).await.unwrap();
+                let status = load(&path, source.dump()).await.unwrap();
                 if refused {
                     let why =
                         Unusable::CalendarChanged { counted_under: other, build: calendar_end() };

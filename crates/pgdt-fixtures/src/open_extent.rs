@@ -8,7 +8,6 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use pgdt_core::Result;
@@ -85,13 +84,5 @@ impl ByteRangeSource for OpenUntilEnd {
                 Extent::Open { at_least: self.seen.load(Ordering::SeqCst) }
             })
         })
-    }
-
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.inner.stored_size()
-    }
-
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
     }
 }

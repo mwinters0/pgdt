@@ -14,7 +14,7 @@ use pgdt_codec::ResolvedSchema;
 use pgdt_core::{Error, Result};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::SourceWatch;
-use pgdt_io::{Arrangement, ByteRangeSource, Ledger, OwnedSource, Partitioning};
+use pgdt_io::{Arrangement, Ledger, OwnedSource, Partitioning};
 use pgdt_model::{Archive, Block, BlockId, BlockRecord, DumpMetadata, Sortedness, TableName};
 
 use super::merge;
@@ -41,7 +41,7 @@ use crate::summary::partition_orders;
 /// ([`Table::settle`](crate::Table::settle)).
 ///
 /// The cut is made where the source said it was willing to be cut
-/// ([`ByteRangeSource::partitions`]) and no finer than the parallelism of
+/// ([`pgdt_io::ByteRangeSource::partitions`]) and no finer than the parallelism of
 /// the arrangement it was planned under allows; **what N sub-streams cost
 /// resident is N times one, beside a pool term they share**,
 /// N solved against what the source charges concurrent readers
@@ -93,7 +93,7 @@ use crate::summary::partition_orders;
 /// of the replay's own is threads by surprise (`docs/design/decisions.md`,
 /// "D1").
 pub struct TablePartitions {
-    source: Arc<dyn ByteRangeSource>,
+    source: OwnedSource,
     watch: Arc<SourceWatch>,
     plan: Arc<ReplayPlan>,
     /// The planned cut: each sub-stream's segments, over the row groups the
@@ -139,7 +139,7 @@ impl TablePartitions {
         arrangement: &Arrangement,
     ) -> Result<Self> {
         query_options.validate()?;
-        watch.require_checkable(source.as_ref())?;
+        watch.require_checkable(source.dump())?;
         let PlannedReplay { plan, groups, plan_notes, advice } = plan_replay(
             &source,
             archive,
@@ -175,7 +175,7 @@ impl TablePartitions {
         let records =
             matches.iter().map(|block| (block.address.id(), Arc::clone(&block.record))).collect();
         Ok(Self {
-            source: Arc::clone(source.source()),
+            source,
             watch,
             plan,
             groups: Arc::new(groups),
@@ -329,7 +329,7 @@ impl TablePartitions {
         let settled = self.settled(plan.notes().collect());
         let shared = StreamShared::new(token.clone());
         let shared_for_stream = shared.clone();
-        let (source, watch) = (Arc::clone(&self.source), Arc::clone(&self.watch));
+        let (source, watch) = (self.source.clone(), Arc::clone(&self.watch));
         let ledger = self.ledger.clone();
         let inner = try_stream! {
             let mut rows = Box::pin(replay(
@@ -343,10 +343,10 @@ impl TablePartitions {
                 None,
             ));
             while let Some(batch) = rows.next().await {
-                yield watch.attribute(source.as_ref(), batch).await?;
+                yield watch.attribute(source.dump(), batch).await?;
             }
             drop(rows);
-            watch.finish(source.as_ref()).await?;
+            watch.finish(&source).await?;
         };
         Ok(shared.into_stream(Box::pin(inner), settled))
     }
@@ -485,7 +485,7 @@ impl TablePartitions {
         let planned = Arc::clone(&self.groups);
         let records = Arc::clone(&self.records);
         let shared_for_stream = shared.clone();
-        let source = Arc::clone(&self.source);
+        let source = self.source.clone();
         let watch = Arc::clone(&self.watch);
         let ledger = self.ledger.clone();
         let inner = try_stream! {
@@ -514,10 +514,10 @@ impl TablePartitions {
                 dynamic,
             ));
             while let Some(batch) = rows.next().await {
-                yield watch.attribute(source.as_ref(), batch).await?;
+                yield watch.attribute(source.dump(), batch).await?;
             }
             drop(rows);
-            watch.finish(source.as_ref()).await?;
+            watch.finish(&source).await?;
         };
         shared.into_stream(Box::pin(inner), settled)
     }

@@ -137,12 +137,9 @@ async fn every_table_of_a_wrapped_archive_reads_as_its_plain_twin_s() {
 
 /// A compressed file telling where each read of its plaintext started.
 struct Recorded {
-    file: CompressedFileSource,
+    file: Arc<dyn ByteRangeSource>,
     reads: Mutex<Vec<u64>>,
 }
-
-/// A compressed file's, whose pools are its own.
-impl pgdt_io::Ownerless for Recorded {}
 
 type Reading<'a, T> = Pin<Box<dyn Future<Output = pgdt_core::Result<T>> + Send + 'a>>;
 
@@ -158,15 +155,6 @@ impl ByteRangeSource for Recorded {
     fn extent(&self) -> Reading<'_, Extent> {
         self.file.extent()
     }
-    fn modified(&self) -> Reading<'_, Option<std::time::SystemTime>> {
-        self.file.modified()
-    }
-    fn stored_size(&self) -> Reading<'_, u64> {
-        self.file.stored_size()
-    }
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        self.file.compression_index()
-    }
     fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.file.partitions(range, chunk, budget)
     }
@@ -181,15 +169,14 @@ impl ByteRangeSource for Recorded {
     }
 }
 
-fn recorded(path: &Path) -> Arc<Recorded> {
-    let file = CompressedFileSource::open(path).unwrap();
-    Arc::new(Recorded { file, reads: Mutex::default() })
+fn recorded(path: &Path) -> (Arc<Recorded>, OwnedSource) {
+    let file = OwnedSource::from(CompressedFileSource::open(path).unwrap());
+    file.wrapped(|file| Recorded { file, reads: Mutex::default() })
 }
 
 /// What `source` reads, parsed whole by `jobs` readers of 1,000 bytes a read.
-async fn parsed(source: &Arc<Recorded>, jobs: usize) -> MapRun {
-    let opened =
-        CacheMode::DISABLED.open_source(OwnedSource::ownerless(Arc::clone(source))).await.unwrap();
+async fn parsed(source: &OwnedSource, jobs: usize) -> MapRun {
+    let opened = CacheMode::DISABLED.open_source(source.clone()).await.unwrap();
     let (read, token) = (ReadOptions::default().with_chunk_size(1000), CancellationToken::new());
     let (invalid, request) = (PostgresInvalidValues::Default, StatisticsRequest::default());
     map_file(opened, read, &arranged(jobs), invalid, &request, &token).await.unwrap()
@@ -229,12 +216,12 @@ async fn a_compressed_tar_s_tables_are_cut_at_its_pallets() {
     }
     let bytes = tar_of(&members, true);
     let compressed = in_small_blocks(&bytes);
-    let one = parsed(&recorded(compressed.path()), 1).await.index;
-    let source = recorded(compressed.path());
-    let run = parsed(&source, 4).await;
+    let one = parsed(&recorded(compressed.path()).1, 1).await.index;
+    let (source, shared) = recorded(compressed.path());
+    let run = parsed(&shared, 4).await;
     assert!(run.index == one, "a parse by four is one reader's");
 
-    let pallets: Vec<u64> = match source.compression_index() {
+    let pallets: Vec<u64> = match shared.dump().compression_index() {
         Some(CompressionIndex::Xz(table)) => {
             table.block_ranges().map(|pallet| pallet.start).collect()
         }

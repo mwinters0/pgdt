@@ -34,7 +34,7 @@ pub(super) fn decode_bytes(codec: EntryCodec, head: &[u8]) -> u64 {
 pub(super) struct Decode {
     codec: EntryCodec,
     /// What each reader of the archive's entries is charged for a decode
-    /// ([`ByteRangeSource::hint_entry_decode`]).
+    /// ([`OpenedDump::set_entry_decode`](crate::OpenedDump::set_entry_decode)).
     charged: u64,
     /// The run's floor, where it has a limit.
     floor: Mutex<Option<RunFloor>>,

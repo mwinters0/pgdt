@@ -6,7 +6,8 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
-use super::Holdings;
+use super::{Holdings, OpenedDump};
+use crate::source::identity::Identity;
 use crate::source::{ByteRangeSource, ReadingRun};
 
 /// **A source paired with the owner of what its dump's readers hold**, the
@@ -47,18 +48,24 @@ pub struct OwnedSource {
 pub trait BuiltOver: ByteRangeSource + sealed::Sealed + 'static {
     /// The owner it was built over.
     fn owner(&self) -> &Holdings;
+
+    /// The dump it is a source of ([`OwnedSource::dump`]).
+    fn dump(&self) -> &OpenedDump {
+        self.owner().dump()
+    }
 }
 
 /// **A source built over no owner**, which reads into no pool of ours: the
 /// remote object, and a caller's source holding its bytes itself
-/// ([`OwnedSource::ownerless`]).
+/// ([`OwnedSource::ownerless`]). It says what identifies what it reads, a
+/// source built over an owner having been given one that does.
 ///
 /// **Implementing it promises that the source reads through none of this
 /// crate's sources built over an owner** — not by wrapping one, nor by
 /// holding one to read — so the fresh owner it is paired with leaves no pool
 /// of a file unseated. Nothing checks the promise: a source breaking it reads
 /// what it always did, into a pool its runs never size.
-pub trait Ownerless: ByteRangeSource + 'static {}
+pub trait Ownerless: ByteRangeSource + Identity + 'static {}
 
 pub(crate) mod sealed {
     use std::sync::Arc;
@@ -98,13 +105,14 @@ impl OwnedSource {
 
     /// **`source`, built over no owner, paired with a fresh one**, which
     /// nothing is built over: the readers registering with it seat no pool
-    /// of a file.
+    /// of a file. It is a dump of its own, identified by the source.
     pub fn ownerless<S: Ownerless>(source: Arc<S>) -> Self {
-        Self::paired(source, Holdings::new())
+        let identity = Arc::clone(&source) as Arc<dyn Identity>;
+        Self::paired(source, Holdings::of(OpenedDump::of(identity)))
     }
 
-    /// **`source`, whose runs size none of its pools**, paired with a fresh
-    /// owner whatever it was built over: its reads go into the pools they
+    /// **This source, whose runs size none of its pools**, paired with a fresh
+    /// owner of the same dump: its reads go into the pools they
     /// always did, and the runs registered through the pair seat none of
     /// them. The suite's alone, for an oracle reading a file apart from its
     /// dump's readers and a test seating a pool apart from the pass it runs;
@@ -113,8 +121,18 @@ impl OwnedSource {
     /// entry paired so keeps its decode until it drops, no guard reaching it:
     /// what it holds changes, never what it reads.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn unseated(source: Arc<dyn ByteRangeSource>) -> Self {
-        Self::paired(source, Holdings::new())
+    pub fn unseated(&self) -> Self {
+        Self::paired(Arc::clone(&self.source), Holdings::of(self.dump().clone()))
+    }
+
+    /// **This source, its dump identified by `identity`**, the owner's pools
+    /// and everything else known of the dump kept: the suite's, for a dump
+    /// changing under a run or fetched from where a test says.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn identified(&self, identity: Arc<dyn Identity>) -> Self {
+        let owned = Arc::clone(&self.holdings.owned);
+        let dump = self.dump().identified(identity);
+        Self { holdings: Holdings { owned, dump }, ..self.clone() }
     }
 
     /// `source`, paired with `holdings`: this crate's, where it built the one
@@ -159,6 +177,12 @@ impl OwnedSource {
     /// (`docs/design/decisions.md`, "D327").
     pub fn holdings(&self) -> &Holdings {
         &self.holdings
+    }
+
+    /// **The dump it is a source of**: what identifies it and what it is,
+    /// whichever source of it this is (`docs/design/decisions.md`, "D330").
+    pub fn dump(&self) -> &OpenedDump {
+        self.holdings.dump()
     }
 
     /// What the source holds for its own readers, which the guards tell.

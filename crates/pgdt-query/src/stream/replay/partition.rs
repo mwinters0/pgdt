@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use pgdt_dump::internal::block_source;
 use pgdt_io::{
-    BatchSpan, ByteRangeSource, DEFAULT_MEMORY_BUDGET, OwnedSource, Parallelism, Partitioning,
+    BatchSpan, DEFAULT_MEMORY_BUDGET, OpenedDump, OwnedSource, Parallelism, Partitioning,
     RetainedUnit,
     internal::{cut, worker_count},
 };
@@ -86,11 +86,11 @@ impl BlockSources {
 /// together, and for an incomplete index, whose source is a first
 /// pass advising one partition whatever the budget ([`compressed_first_pass`]).
 fn compressed_parcel_path_declined(
-    source: &dyn ByteRangeSource,
+    source: &OwnedSource,
     chunk: usize,
     parallelism: Parallelism,
 ) -> Option<PlanNote> {
-    let index = source.compression_index()?;
+    let index = source.dump().compression_index()?;
     if !index.is_complete() || !index.is_seekable() || index.pallet_count() < 2 {
         return None;
     }
@@ -115,15 +115,14 @@ fn compressed_parcel_path_declined(
     ))
 }
 
-/// Whether this source is a compressed one still building its index — a
+/// Whether this dump is a compressed one still building its index — a
 /// gzip, lz4 or zstd first pass, its index stopping short of the file's end — and so read
 /// with one reader until a read reaches it, whatever the budget
-/// (`PlanNoteKind::CompressedFirstPass`). Read off the index the source
+/// (`PlanNoteKind::CompressedFirstPass`). Read off the index the dump
 /// answers when the plan is made, so a cold query whose mapping pass reached
 /// the end, the pass having handed over to the indexed source, says nothing.
-fn compressed_first_pass(source: &dyn ByteRangeSource) -> Option<PlanNote> {
-    let index = source.compression_index()?;
-    (!index.is_complete()).then(|| PlanNote::compressed_first_pass(index.codec()))
+fn compressed_first_pass(dump: &OpenedDump) -> Option<PlanNote> {
+    dump.in_first_pass().map(PlanNote::compressed_first_pass)
 }
 
 /// Split `matches` into the pieces `parallelism` and the source between them
@@ -217,7 +216,7 @@ pub(super) fn plan_partitions(
     // widest footprint what the notes say.
     let advice = sources.advice(matches, chunk_size, parallelism.budget_bytes());
     // What the arrangement was carved by, and what the notes say of the file.
-    let source = sources.file().as_ref();
+    let source = sources.file();
     let widest = advice.iter().max_by_key(|advice| advice.partition_bytes());
     let footprint = widest.map_or(0, Partitioning::partition_bytes);
     // What the notes below offer, read off the source's cost and the budget
@@ -259,7 +258,7 @@ pub(super) fn plan_partitions(
     // A first pass, or else the decline, comes first because it is the wider
     // fact: how every read of this file is served, where the count below is
     // how many readers there are. The two never fire together.
-    let mut notes: Vec<PlanNote> = compressed_first_pass(source)
+    let mut notes: Vec<PlanNote> = compressed_first_pass(source.dump())
         .or_else(|| compressed_parcel_path_declined(source, chunk_size, parallelism))
         .into_iter()
         .collect();

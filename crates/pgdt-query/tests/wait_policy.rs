@@ -23,7 +23,6 @@ use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use futures::StreamExt;
@@ -94,12 +93,6 @@ impl ByteRangeSource for RecordingSource {
         &self,
     ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>> {
         self.inner.extent()
-    }
-
-    fn modified(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
     }
 
     /// Forwarded, and it has to be: the default declines to advise, and a

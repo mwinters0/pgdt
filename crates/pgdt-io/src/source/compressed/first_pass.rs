@@ -40,29 +40,29 @@ use std::ops::Range;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use pgdt_core::{Error, Result};
+#[cfg(any(feature = "http", test))]
+use pgdt_core::Error;
+use pgdt_core::Result;
 
 use crate::cores::physical_cores;
 use crate::kept::Kept;
 use crate::ledger::RunFloor;
 use crate::parallelism::{WorkerMemory, worker_count};
 use crate::partition::Partitioning;
-use crate::source::holdings::{Held, Holdings, Sealed};
+use crate::source::holdings::{Held, Holdings, OpenedDump, Sealed};
 use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
 use crate::source::runs::Seats;
-use crate::source::{
-    BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation, RemoteIdentity, WaitPolicy,
-};
+use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation, WaitPolicy};
 
 #[cfg(any(feature = "http", test))]
 use super::FetchedCompressedSource;
-use super::{CompressedFileSource, CompressionIndex, DumpFile, short_read};
+use super::{CompressedFileSource, short_read};
+use crate::source::local::DumpFile;
 
 mod codec_pass;
 #[cfg(any(feature = "http", test))]
@@ -90,10 +90,12 @@ pub(crate) use self::windows::PassWindows;
 /// pass's kept thread by its async read ([`Shared::read_pulled`];
 /// `docs/design/decisions.md`, "D126", "D280").
 ///
-/// **Built over an owner of its own**, which holds its chunk pool and, from
-/// the hand-over, the indexed source's budget: a run registers with it once,
-/// and the indexed source is sized for the runs reading as it is built,
-/// nothing replayed on it (`docs/design/decisions.md`, "D327").
+/// **Built over its dump's owner** ([`Feed::owner`]), which holds its chunk
+/// pool and, from the hand-over, the indexed source's budget: a run registers
+/// with it once, and the indexed source is sized for the runs reading as it is
+/// built, nothing replayed on it (`docs/design/decisions.md`, "D327"). The
+/// index as far as the pass has got is filed with the dump, and the indexed
+/// source's in its place at the hand-over ("D330").
 pub(crate) struct FirstPass<P: CodecPass> {
     shared: Arc<Shared<P>>,
 }
@@ -162,13 +164,23 @@ pub(crate) enum Started {
 pub(crate) enum Feed {
     File(Arc<DumpFile>),
     #[cfg(any(feature = "http", test))]
-    Fetched(Arc<dyn ByteRangeSource>),
+    Fetched(crate::source::OwnedSource),
 }
 
 impl Feed {
     /// The local file at `path`.
     pub(crate) fn file(path: &Path) -> Result<Feed> {
         Ok(Feed::File(Arc::new(DumpFile::open(path)?)))
+    }
+
+    /// The owner a pass over it is built over: one made for the file alone, or
+    /// the transport's, one dump having one.
+    fn owner(&self) -> Holdings {
+        match self {
+            Feed::File(file) => Holdings::of(OpenedDump::of(Arc::new((**file).clone()))),
+            #[cfg(any(feature = "http", test))]
+            Feed::Fetched(raw) => raw.holdings().clone(),
+        }
     }
 }
 
@@ -189,18 +201,22 @@ impl<P: CodecPass> FirstPass<P> {
         let download = match &feed {
             Feed::File(_) => None,
             Feed::Fetched(raw) => {
-                Some(Arc::new(Download::new(Arc::clone(raw), sizing.piece, stored_size)))
+                Some(Arc::new(Download::new(Arc::clone(raw.source()), sizing.piece, stored_size)))
             }
         };
+        let holdings = feed.owner();
+        let inner = Arc::new(Mutex::new(pass));
+        let indexing = Arc::clone(&inner);
+        holdings.dump().file_index(None, move || locked(&indexing).compression_index());
         let shared = Shared {
             feed,
             named,
             stored_size,
-            inner: Arc::new(Mutex::new(pass)),
+            inner,
             #[cfg(any(feature = "http", test))]
             turn: tokio::sync::Mutex::new(()),
             pool: BufferPool::chunks(),
-            holdings: Holdings::new(),
+            holdings,
             done: OnceLock::new(),
             sizing,
             started: Mutex::new(Some(started)),
@@ -232,7 +248,9 @@ impl<P: CodecPass> FirstPass<P> {
                     .await?
             }
             #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => self.read_fetched(Arc::clone(raw), offset, len, strict).await,
+            Feed::Fetched(raw) => {
+                self.read_fetched(Arc::clone(raw.source()), offset, len, strict).await
+            }
         }
     }
 
@@ -262,7 +280,7 @@ impl<P: CodecPass> FirstPass<P> {
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(raw) => {
                 let _turn = self.turn.lock().await;
-                self.run_fetched(Arc::clone(raw), Job::Leave, 0).await.map(|_| ())
+                self.run_fetched(Arc::clone(raw.source()), Job::Leave, 0).await.map(|_| ())
             }
         }
     }
@@ -431,7 +449,7 @@ impl<P: CodecPass> Shared<P> {
 
     /// The codec's pass, locked.
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, P> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        locked(&self.inner)
     }
 
     /// A fetched feed's read of up to `len` bytes at `offset`, one read at a
@@ -489,7 +507,7 @@ impl<P: CodecPass> Shared<P> {
             let carried = state.take();
             let lift = Arc::clone(&lift);
             let stepped = tokio::task::spawn_blocking(move || {
-                let mut pass = inner.lock().unwrap_or_else(|e| e.into_inner());
+                let mut pass = locked(&inner);
                 pass.lift(&lift);
                 let (mut out, mut filled, leg) = match carried {
                     Some(carried) => carried,
@@ -548,18 +566,18 @@ impl<P: CodecPass> Shared<P> {
 
     /// The pass has reached the end, `pass` holding its complete index: the
     /// indexed source over it, its windows still read out of the pass's store,
-    /// which every read, partitioning and index answer is from now on — the
-    /// identity answers staying the feed's — saying what the index holds.
+    /// which every read, partitioning and index answer is from now on, saying
+    /// what the index holds.
     ///
     /// **Built over the pass's owner**, which holds its budget sized for the
     /// runs registered, their parks, the read size and the wait as they stand,
-    /// so nothing is replayed on it; a cancellation and the in-flight
-    /// identity are the transport's, which the pass told already.
+    /// so nothing is replayed on it; a cancellation is the transport's, which
+    /// the pass told already.
     ///
     /// **A local file's indexed source reads the pass's descriptor**, never
     /// its path again, so a file replaced by rename during the pass is read as
-    /// the file the pass opened, and the identity the watch asks of the pass
-    /// (`pgdt_dump::cache::SourceWatch`) is that of the bytes read.
+    /// the file the pass opened, and the dump's identity, which a run's watch
+    /// asks (`pgdt_dump::cache::SourceWatch`), is that of the bytes read.
     fn hand_over(&self, pass: &P) -> Result<()> {
         self.kept.retire();
         #[cfg(any(feature = "http", test))]
@@ -574,25 +592,13 @@ impl<P: CodecPass> Shared<P> {
                 &self.holdings,
             )?),
             #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => Arc::new(FetchedCompressedSource::with_index_in(
-                Arc::clone(raw),
-                self.stored_size,
-                index,
-                &self.holdings,
-            )?),
+            Feed::Fetched(raw) => {
+                Arc::new(FetchedCompressedSource::with_index(raw, self.stored_size, index)?)
+            }
         };
         pass.say_complete(&self.named);
         let _ = self.done.set(done);
         Ok(())
-    }
-
-    /// The raw transport, for what this source answers by it.
-    fn fetched(&self) -> Option<&Arc<dyn ByteRangeSource>> {
-        match &self.feed {
-            #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => Some(raw),
-            Feed::File(_) => None,
-        }
     }
 
     /// The kept thread a local file's async reads run on.
@@ -612,6 +618,11 @@ impl<P: CodecPass> Shared<P> {
     pub(crate) fn served_on(&self) -> std::collections::HashSet<std::thread::ThreadId> {
         self.served_on.lock().unwrap().clone()
     }
+}
+
+/// `pass`, a codec's, locked.
+fn locked<P>(pass: &Mutex<P>) -> std::sync::MutexGuard<'_, P> {
+    pass.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A read's buffer filled to `filled` where `served` answers it, which an
@@ -845,39 +856,6 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
         })
     }
 
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        Box::pin(async move {
-            match &self.feed {
-                #[cfg(any(feature = "http", test))]
-                Feed::Fetched(raw) => raw.modified().await,
-                Feed::File(file) => {
-                    let file = Arc::clone(file);
-                    let mtime = tokio::task::spawn_blocking(move || file.modified())
-                        .await
-                        .map_err(Error::join)??;
-                    Ok(Some(mtime))
-                }
-            }
-        })
-    }
-
-    /// The compressed file's own length, live: a `stat` on the file, or the
-    /// transport's answer (`docs/design/decisions.md`, "D21").
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        Box::pin(async move {
-            match &self.feed {
-                #[cfg(any(feature = "http", test))]
-                Feed::Fetched(raw) => raw.stored_size().await,
-                Feed::File(file) => {
-                    let file = Arc::clone(file);
-                    tokio::task::spawn_blocking(move || file.metadata().map(|m| m.len()))
-                        .await
-                        .map_err(Error::join)?
-                }
-            }
-        })
-    }
-
     /// **The codec's pass hears it, and the indexed source never does**: once
     /// the pass has ended, every decode is charged its widest at open.
     fn hint_floor(&self, floor: Option<RunFloor>) {
@@ -887,43 +865,10 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// The transport's, which the indexed source reads through too: a local
     /// file's pass and its indexed source keep none.
     fn hint_cancellation(&self, cancel: CancellationToken) {
-        if let Some(raw) = self.fetched() {
-            raw.hint_cancellation(cancel);
-        }
-    }
-
-    fn remote_identity(&self) -> Option<RemoteIdentity> {
-        self.fetched().and_then(|raw| raw.remote_identity())
-    }
-
-    /// The transport's, as a cancellation is.
-    fn hint_in_flight_identity(&self, binds: bool) {
-        if let Some(raw) = self.fetched() {
-            raw.hint_in_flight_identity(binds);
-        }
-    }
-
-    fn in_flight_unchecked(&self) -> Option<String> {
-        self.fetched().and_then(|raw| raw.in_flight_unchecked())
-    }
-
-    /// The index as far as the pass has got — its last pallet open until the
-    /// end — which a save persists and a later pass resumes from.
-    ///
-    /// Deficiency register: `deficiency: KD156` — a pass stopped by its
-    /// window store refusing a window's write answers the index holding that window's
-    /// checkpoint, which the pass placed before handing it out (each codec's
-    /// `Pass::serve_frontier`'s `stopped`) — but a gzip pass resumed and
-    /// placing none since, which answers the index it resumed over — so a save of it
-    /// refuses at that checkpoint's window, and a pass resumed from it would.
-    /// `pgdt` saves nothing after the failure; a library caller saving or
-    /// resuming does. **(c) unowned**; promoted by a caller that saves after a
-    /// failed read. Closed by each codec's pass withdrawing such a checkpoint
-    /// (`Forward::withdraw`), as it withdraws one its budget refuses.
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        match self.done.get() {
-            Some(done) => done.compression_index(),
-            None => Some(self.lock().compression_index()),
+        match &self.feed {
+            #[cfg(any(feature = "http", test))]
+            Feed::Fetched(raw) => raw.hint_cancellation(cancel),
+            Feed::File(_) => drop(cancel),
         }
     }
 

@@ -8,7 +8,7 @@ use std::num::NonZeroU64;
 use super::super::super::codec::Parcels;
 use super::super::super::parcels::DecodeBudget;
 use super::super::super::{Feed, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
-use crate::{CheckpointBudget, WindowStore};
+use crate::{CheckpointBudget, OwnedSource, WindowStore};
 
 use super::*;
 
@@ -56,14 +56,12 @@ impl Coded {
         };
         let (named, stored) = (self.codec.to_string(), self.stored());
         let feed = Feed::file(self.file.path()).unwrap();
-        let pass: Box<dyn ByteRangeSource> = match self.codec {
-            "gzip" => {
-                Box::new(GzipFirstPass::spaced(named, feed, stored, spacing, &store).unwrap())
-            }
-            "lz4" => Box::new(Lz4FirstPass::spaced(named, feed, stored, spacing, &store)),
+        let pass: OwnedSource = match self.codec {
+            "gzip" => GzipFirstPass::spaced(named, feed, stored, spacing, &store).unwrap().into(),
+            "lz4" => Lz4FirstPass::spaced(named, feed, stored, spacing, &store).into(),
             _ => {
                 let spacing = pgdt_zstd_seek::Spacing::uniform(spacing);
-                Box::new(ZstdFirstPass::spaced(named, feed, stored, spacing, 2 << 20, None, &store))
+                ZstdFirstPass::spaced(named, feed, stored, spacing, 2 << 20, None, &store).into()
             }
         };
         let mut at = 0;
@@ -74,7 +72,7 @@ impl Coded {
             }
             at += got as u64;
         }
-        pass.compression_index().unwrap()
+        pass.dump().compression_index().unwrap()
     }
 
     /// The source over this file and `index`.
@@ -426,9 +424,8 @@ async fn a_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     assert_eq!(slot, largest_parcel);
     let (decode, decoder) = (source.budget.decode_bytes, source.codec.lending_footprint());
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-    let by_pallet =
-        DecodeBudget::over(largest_pallet, decode, decoder, true, &crate::Holdings::new())
-            .parcel_decode_bytes(chunk);
+    let by_pallet = DecodeBudget::over(largest_pallet, decode, decoder, true, &bare_holdings())
+        .parcel_decode_bytes(chunk);
     let saved = by_pallet.unwrap() - source.parcel_decode_bytes(chunk).unwrap();
     assert_eq!(saved, POOL_DEPTH as u64 * (largest_pallet - largest_parcel), "slots of a parcel");
     let got = source.read_at_most(0, payload.len() + 1).await.unwrap();

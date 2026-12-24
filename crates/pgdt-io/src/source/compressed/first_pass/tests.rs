@@ -1,8 +1,8 @@
 use std::num::NonZeroU64;
 
-use super::super::{FrameHead, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
+use super::super::{CompressionIndex, FrameHead, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
 use crate::test_support::{gzip_compress, lz4_indexed, lz4_test_payload, written, zstd_indexed};
-use crate::{CheckpointBudget, Parallelism, ReadingRun, WindowStore};
+use crate::{CheckpointBudget, OwnedSource, Parallelism, ReadingRun, WindowStore};
 
 use super::*;
 
@@ -59,35 +59,35 @@ impl Passes {
         std::fs::metadata(self.file.path()).unwrap().len()
     }
 
-    fn fresh(&self, store: &WindowStore) -> Box<dyn ByteRangeSource> {
+    fn fresh(&self, store: &WindowStore) -> OwnedSource {
         let (named, stored) = (self.codec.to_string(), self.stored());
         let feed = Feed::file(self.file.path()).unwrap();
         match self.codec {
-            "gzip" => Box::new(GzipFirstPass::spaced(named, feed, stored, SPACING, store).unwrap()),
-            "lz4" => Box::new(Lz4FirstPass::spaced(named, feed, stored, SPACING, store)),
+            "gzip" => GzipFirstPass::spaced(named, feed, stored, SPACING, store).unwrap().into(),
+            "lz4" => Lz4FirstPass::spaced(named, feed, stored, SPACING, store).into(),
             _ => {
                 let window = 2 << 20;
                 let spacing = pgdt_zstd_seek::Spacing::uniform(SPACING);
-                Box::new(ZstdFirstPass::spaced(named, feed, stored, spacing, window, None, store))
+                ZstdFirstPass::spaced(named, feed, stored, spacing, window, None, store).into()
             }
         }
     }
 
-    fn resumed(&self, index: CompressionIndex, store: &WindowStore) -> Box<dyn ByteRangeSource> {
+    fn resumed(&self, index: CompressionIndex, store: &WindowStore) -> OwnedSource {
         let (named, stored) = (self.codec.to_string(), self.stored());
         let feed = Feed::file(self.file.path()).unwrap();
         match index {
             CompressionIndex::Gzip(index) => {
-                Box::new(GzipFirstPass::resumed(named, feed, stored, index, store).unwrap())
+                GzipFirstPass::resumed(named, feed, stored, index, store).unwrap().into()
             }
             CompressionIndex::Lz4(index) => {
-                Box::new(Lz4FirstPass::resumed(named, feed, stored, index, store).unwrap())
+                Lz4FirstPass::resumed(named, feed, stored, index, store).unwrap().into()
             }
             CompressionIndex::Zstd(index) => {
                 let bytes = std::fs::read(self.file.path()).unwrap();
                 let head = FrameHead { leading: &bytes[..32], behind: &[], behind_at: 0 };
                 let pass = ZstdFirstPass::resumed(named, feed, stored, index, head, None, store);
-                Box::new(pass.unwrap())
+                pass.unwrap().into()
             }
             CompressionIndex::Xz(_) => unreachable!("no first pass builds an xz table"),
         }
@@ -139,7 +139,7 @@ async fn a_pass_places_its_checkpoints_within_its_budget() {
         let codec = passes.codec;
         let pass = passes.fresh(&WindowStore::default().unbudgeted());
         read_out(&*pass, 0, &payload, codec).await;
-        let every = pass.compression_index().unwrap();
+        let every = pass.dump().compression_index().unwrap();
         let spend = every.window_spend().unwrap();
         assert_eq!(spend.stored, stored_windows(&every).iter().sum::<u64>(), "{codec}");
         assert_eq!(spend.passed_over, 0, "{codec}");
@@ -150,7 +150,7 @@ async fn a_pass_places_its_checkpoints_within_its_budget() {
         let store = WindowStore::default().budgeted(budget);
         let pass = passes.fresh(&store);
         read_out(&*pass, 0, &payload, codec).await;
-        let within = pass.compression_index().unwrap();
+        let within = pass.dump().compression_index().unwrap();
         let (placed, windows) = (checkpoints(&within), stored_windows(&within));
         let mut taken = 0;
         for (&(_, passed), window) in placed.iter().zip(&windows) {
@@ -171,11 +171,11 @@ async fn a_pass_places_its_checkpoints_within_its_budget() {
             let what = format!("{codec}, stopped at {stop}");
             let stopped = passes.fresh(&store);
             stopped.read_range(0, stop).await.unwrap();
-            let partial = stopped.compression_index().unwrap();
+            let partial = stopped.dump().compression_index().unwrap();
             let resumes = checkpoints(&partial).last().unwrap().0 as usize;
             let resumed = passes.resumed(partial, &WindowStore::default().unbudgeted());
             read_out(&*resumed, resumes, &payload, &what).await;
-            let index = resumed.compression_index().unwrap();
+            let index = resumed.dump().compression_index().unwrap();
             assert_eq!(index, within, "{what}");
             assert_eq!(index.window_spend(), within.window_spend(), "{what}");
         }
@@ -194,7 +194,7 @@ async fn no_budget_keeps_only_the_checkpoints_needing_no_window() {
         let codec = passes.codec;
         let pass = passes.fresh(&store);
         read_out(&*pass, 0, &payload, codec).await;
-        let index = pass.compression_index().unwrap();
+        let index = pass.dump().compression_index().unwrap();
         assert_eq!(index.pallet_count(), 1, "{codec}");
         let spend = index.window_spend().unwrap();
         assert_eq!((spend.budget, spend.stored), (CheckpointBudget::NONE, 0), "{codec}");
@@ -205,7 +205,7 @@ async fn no_budget_keeps_only_the_checkpoints_needing_no_window() {
         let twice = Passes { codec, file: written(&[&once[..], &once].concat()) };
         let pass = twice.fresh(&store);
         read_out(&*pass, 0, &[&payload[..], &payload].concat(), codec).await;
-        let index = pass.compression_index().unwrap();
+        let index = pass.dump().compression_index().unwrap();
         let at = checkpoints(&index);
         assert_eq!(at, [(0, 0), (payload.len() as u64, once.len() as u64)], "{codec}");
     }
@@ -239,7 +239,7 @@ async fn a_file_renamed_over_during_its_pass_is_read_as_opened() {
             let read = pass.read_range(at as u64, 100).await.unwrap();
             assert!(read[..] == payload[at..at + 100], "{codec}: at {at}");
         }
-        assert_eq!(pass.stored_size().await.unwrap(), stored, "{codec}");
-        assert_eq!(pass.modified().await.unwrap(), Some(modified), "{codec}");
+        assert_eq!(pass.dump().identity().stored_size().await.unwrap(), stored, "{codec}");
+        assert_eq!(pass.dump().identity().modified().await.unwrap(), Some(modified), "{codec}");
     }
 }

@@ -397,9 +397,6 @@ impl ByteRangeSource for Recorded {
     fn extent(&self) -> Reading<'_, pgdt_io::Extent> {
         self.file.extent()
     }
-    fn modified(&self) -> Reading<'_, Option<std::time::SystemTime>> {
-        self.file.modified()
-    }
 }
 
 /// **A cold query of an archive stating no place walks to its table and no

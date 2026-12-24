@@ -17,7 +17,7 @@ use super::identity::SourceWatch;
 use super::mode::CacheMode;
 use super::store::{head_of, is_finished};
 use pgdt_core::{Error, OtherWriter, Result};
-use pgdt_io::{ByteRangeSource, KeptWindow, PlacedWindow, WindowKeeper, WindowStore};
+use pgdt_io::{KeptWindow, OwnedSource, PlacedWindow, WindowKeeper, WindowStore};
 use pgdt_model::DumpIndex;
 
 /// What [`Error::File`] says was being done to a cache that could not be made.
@@ -239,7 +239,7 @@ impl CacheWriter {
     pub async fn save(
         &self,
         watch: &SourceWatch,
-        source: &dyn ByteRangeSource,
+        source: &OwnedSource,
         index: &DumpIndex,
     ) -> Result<()> {
         self.put(watch, source, index, false).await
@@ -255,7 +255,7 @@ impl CacheWriter {
     pub async fn finish(
         &self,
         watch: &SourceWatch,
-        source: &dyn ByteRangeSource,
+        source: &OwnedSource,
         index: &DumpIndex,
     ) -> Result<()> {
         self.put(watch, source, index, true).await
@@ -264,7 +264,7 @@ impl CacheWriter {
     async fn put(
         &self,
         watch: &SourceWatch,
-        source: &dyn ByteRangeSource,
+        source: &OwnedSource,
         index: &DumpIndex,
         last: bool,
     ) -> Result<()> {
@@ -276,7 +276,7 @@ impl CacheWriter {
         // underneath it (`docs/design/decisions.md`, "D21") writes no partial
         // map and no statistics, and leaves the map already at the path
         // exactly as it is (`docs/design/decisions.md`, "D20").
-        watch.check(source).await?;
+        watch.check(source.dump()).await?;
         if !shared.may_write(&mut shared.state())? {
             return Ok(());
         }

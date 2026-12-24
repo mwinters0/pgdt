@@ -205,6 +205,15 @@ Rejected: one pool; an accessor or the pool's hints on `ByteRangeSource`; the ow
 replaying runs; a pass's pool its indexed source's, a fetched one's never waiting. Reopens: an archive's figure slower
 for one free list. Code: `source/holdings/`. Evidence: `bills.rs`, `holdings/tests.rs`.
 
+### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
+`OpenedDump`, which a dump's owner carries (D327), answers what identifies it (`Identity`), a directory's files, what
+decoding an entry takes (D306) and each compressed stream's index, laid out as the cache's table. `ByteRangeSource`
+keeps what a reader and a planner ask. A compressed source, and a first pass until it hands over, file what answers
+their index, called with the table unlocked, a pass handing over under the lock it answers under. A fetched compressed
+source is built over its transport's owner, a dump having one. Why: a source over another would forward all of it, a
+forgotten forward compiling and answering a default. Rejected: an index filed by value, stale as a pass reads on or
+copied at each read. Code: `source/holdings/dump.rs`, `source/identity.rs`. Evidence: `holdings/dump/tests.rs`.
+
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as
 few as cover it: the carve's fall (`Terms`) less what each parked keeps, to its batch term, a sub-stream its batch,
@@ -234,11 +243,12 @@ waits on a sibling that finishes. A loop retaining into a batch holds the buffer
 never waits whatever the loop said. Rejected: gating on `Parallelism`.
 
 ### D6 `ByteRangeSource` mirrors `object_store` and is dyn-compatible
-`read_range`/`extent`/`modified` mirror `object_store`'s `get_range`/`head`, so a remote source is additive behind a
-feature without the dependency; futures are boxed, so the trait is dyn-compatible and wrappers compose. `extent()` is
-`Exact` or `Open`, a type rather than a size beside a flag, so each site needing the end says what it does without one.
-Rejected: generics per command; `enum AnySource`; `size()` beside a flag each site must remember; a counting pre-pass;
-an `Unscanned` tail to the bound, which each save re-reads, or open-ended, a case for every span consumer.
+`read_range`/`extent`, and `Identity`'s `modified` (D330), mirror `object_store`'s `get_range`/`head`, so a remote
+source is additive behind a feature without the dependency; futures are boxed, so the trait is dyn-compatible and
+wrappers compose. `extent()` is `Exact` or `Open`, a type rather than a size beside a flag, so each site needing the end
+says what it does without one. Rejected: generics per command; `enum AnySource`; `size()` beside a flag each site must
+remember; a counting pre-pass; an `Unscanned` tail to the bound, which each save re-reads, or open-ended, a case for
+every span consumer.
 
 ### D280 A source's synchronous read is optional, one body with its async read; a fetched source declines
 `blocking_read` hands a reader's own blocking thread a read it makes there: a chunk is read and scanned on one thread. A

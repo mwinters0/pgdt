@@ -267,7 +267,8 @@ async fn read_block(
         let read = run::read_unread_run(ctx, (metadata, database), block, pass, moved).await?;
         if let Some(read) = &read {
             let end = read.address.end_offset;
-            if let Some(name) = block.start.entry.as_ref().filter(|_| own.directory().is_some())
+            if let Some(name) =
+                block.start.entry.as_ref().filter(|_| own.dump().directory().is_some())
                 && !inserts_whole(own.as_ref(), end).await?
             {
                 return Err(Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(name))));

@@ -1,16 +1,15 @@
 //! The byte-range read every source implements, the vocabulary a reader and
-//! a source exchange through it — identity, wait policy and the run reading — the read size a
-//! caller scales from, and beneath it the sources themselves: the plain file,
+//! a source exchange through it — wait policy and the run reading — what identifies a
+//! dump, the read size a caller scales from, and beneath it the sources themselves: the plain file,
 //! the compressed file pulled or fetched, the remote object, a directory
 //! archive, an archive's entry, the origin a `--source` argument resolves to, the buffer pool
-//! a read of a local file goes into, and the owner of an opened dump's.
+//! a read of a local file goes into, and the owner of an opened dump's and what the dump is.
 
 use std::future::Future;
 use std::ops::Range;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
@@ -25,6 +24,7 @@ pub(crate) mod compressed;
 mod directory;
 mod entry;
 mod holdings;
+mod identity;
 pub(crate) mod local;
 mod origin;
 pub(crate) mod pool;
@@ -56,8 +56,9 @@ pub(crate) use self::holdings::Sealed;
 #[cfg(feature = "test-support")]
 pub use self::holdings::Told;
 pub use self::holdings::{
-    BuiltOver, Holdings, OwnedSource, Ownerless, ParkedReader, RegisteredRun,
+    BuiltOver, Holdings, OpenedDump, OwnedSource, Ownerless, ParkedReader, RegisteredRun,
 };
+pub use self::identity::{Identity, RemoteIdentity, is_weak_tag};
 pub use self::local::LocalFileSource;
 pub use self::origin::{KnownCompression, Origin, OriginProbe, Recognized, open};
 #[cfg(feature = "http")]
@@ -81,15 +82,19 @@ pub enum Recommendation {
 
 /// Minimal async byte-range read abstraction.
 ///
-/// The three required methods mirror `object_store`'s `get_range`/`head`
-/// semantics, `extent` answering `head`'s size where the end is known. The
-/// hints sit outside that mirror and are defaulted, so an implementation need
-/// not know they exist; what sizes the pools of an opened dump's readers — a
-/// run's readers, their parks, a loop's read size and its wait — is told to
-/// its owner, never to a source ([`Holdings`], `docs/design/decisions.md`,
-/// "D327"). The hints left govern a source's own decode or transport.
-/// *Rejected:* every hint leaving, the owner then holding a decode's floor and
-/// a transport's token.
+/// **What a reader and a planner ask, and nothing else**
+/// (`docs/design/decisions.md`, "D330"): its bytes and how many there are, how
+/// it would be split and what a reader of it holds, and what a run tells a
+/// source's own decode or transport. What identifies the dump, and what it is,
+/// are the opened dump's to answer ([`OpenedDump`]), so a source over another
+/// forwards neither; what sizes the pools of its readers — a run's readers,
+/// their parks, a loop's read size and its wait — is told to its owner
+/// ([`Holdings`], "D327"). *Rejected:* every hint leaving, the owner then
+/// holding a decode's floor and a transport's token.
+///
+/// The two required methods mirror `object_store`'s `get_range` and `head`,
+/// `extent` answering `head`'s size where the end is known; the rest are
+/// defaulted, so an implementation need not know they exist.
 ///
 /// **Dyn-compatible on purpose**: each async method returns a boxed future rather
 /// than `impl Future` (RPITIT), so callers can hold `&dyn ByteRangeSource` /
@@ -170,45 +175,6 @@ pub trait ByteRangeSource: Send + Sync {
     /// partitions requires `Exact`, and a cache records the extent as
     /// it was (`docs/design/decisions.md`, "D6").
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>>;
-    /// Last-modified time, if the source exposes one — `object_store`'s
-    /// `head` carries this too. `None` rather than an error for a source that
-    /// genuinely has no notion of one; the structure cache treats an absent
-    /// mtime as nothing to compare against rather than as a mismatch, except
-    /// under `pgdt_dump::cache::StrictIdentity::time`, where a source that can
-    /// offer no such signal is refused. See
-    /// `docs/design/decisions.md`, "D21".
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>>;
-    /// Bytes as stored on the device — what a `stat` reports — as opposed to
-    /// [`ByteRangeSource::extent`]'s addressable (possibly decompressed)
-    /// length. This is the structure cache's staleness check. See
-    /// `docs/design/decisions.md`, "D21".
-    ///
-    /// Defaults to the exact extent, right for a source that does not
-    /// decompress, whose extent is always `Exact`; a decompressing source
-    /// overrides it to the compressed file's own length. A directory archive's
-    /// is the default too, each of its files being identified by itself
-    /// ([`DirectoryFiles::identified`]).
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        Box::pin(async move { self.extent().await?.require_exact("stored_size") })
-    }
-    /// The compression index behind this source, for a caller building a
-    /// cache envelope to persist alongside it. See
-    /// `docs/design/decisions.md`, "D18".
-    ///
-    /// `None` by default, right for a source with no compression layer, and for
-    /// an archive's entry, whose decode keeps no index. Every source of a file
-    /// compressed whole answers `Some` — a gzip file's first pass the index
-    /// as far as it has got — and the index is otherwise either the one built
-    /// at open ([`CompressedFileSource::open`](crate::CompressedFileSource::open),
-    /// [`open`](crate::open) over a URL) or the one handed in from a cache
-    /// ([`CompressedFileSource::with_index`](crate::CompressedFileSource::with_index),
-    /// [`FetchedCompressedSource::with_index`](crate::FetchedCompressedSource::with_index)),
-    /// which builds nothing at all — that saving being the point. A cloned
-    /// value rather than a borrow: a caller building a `CacheFile` needs to
-    /// own it across an `await`.
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        None
-    }
     /// How this source would like `range` split across concurrent readers,
     /// each reading `chunk` bytes at a time and the run of them holding
     /// `budget` bytes at most, and what one of those readers costs it
@@ -303,17 +269,6 @@ pub trait ByteRangeSource: Send + Sync {
     fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         None
     }
-    /// **What a reader of the archive this file holds must hold to decode one
-    /// of its entries**, the plaintext aside, announced once as the archive is
-    /// opened: part of what this source then recommends a reader is charged
-    /// ([`ByteRangeSource::default_worker_memory`]), an arrangement being
-    /// carved by the file's source whatever its readers read through
-    /// (`docs/design/decisions.md`, "D299", "D306").
-    ///
-    /// **Advisory, and it defaults to doing nothing**, right for every source
-    /// but the local file's, which an arrangement is carved by, and those
-    /// passing it on to one.
-    fn hint_entry_decode(&self, _decoder: u64) {}
     /// **The floor of the run about to read**, announced once before its
     /// first read, beside its registration ([`ReadingRun::register`]): what the
     /// run's ledger leaves one reader past the decode it was carved with, and
@@ -338,54 +293,6 @@ pub trait ByteRangeSource: Send + Sync {
     /// such bound and keeps the token so it can drop the request in flight
     /// (`docs/design/decisions.md`, "D26").
     fn hint_cancellation(&self, _cancel: CancellationToken) {}
-    /// Where this source was fetched from and which version of the object it
-    /// is reading — the half of a cache's identity a source reached over a
-    /// network has and a file does not
-    /// (`docs/design/decisions.md`, "D87").
-    ///
-    /// **`None` is a statement, not a gap**: a local cache records no origin,
-    /// because its default path sits *beside* the dump, so the pairing is the
-    /// filesystem's rather than a name we derived, and
-    /// `pgdt_dump::cache::StrictIdentity::location` binds nothing there
-    /// (`docs/design/decisions.md`, "D87").
-    fn remote_identity(&self) -> Option<RemoteIdentity> {
-        None
-    }
-    /// The files of the directory archive this source is, or reads an entry's
-    /// file of; `None`, the default, for every other.
-    fn directory(&self) -> Option<&DirectoryFiles> {
-        None
-    }
-    /// Whether a source that changes under an in-flight read must fail this
-    /// run — announced by `pgdt_dump::cache::SourceWatch` beside the other hints,
-    /// for a source that enforces it at a finer cadence than the watch's own.
-    ///
-    /// **Advisory, and it defaults to doing nothing**: a local file is
-    /// re-checked by the watch itself, which holds the same answer. A source
-    /// whose server can do the comparing pins the object on every request
-    /// instead, and this is the only thing that turns that off
-    /// (`docs/design/decisions.md`, "D21").
-    ///
-    /// **It is announced late, so the default must be the binding one.** A
-    /// read taken before the watch opens — an origin probe, a cache claim —
-    /// has never heard it.
-    fn hint_in_flight_identity(&self, _binds: bool) {}
-    /// Why nothing during a run can tell this source changed under it, or
-    /// `None` where something can — asked by
-    /// `pgdt_dump::cache::SourceWatch::require_checkable`, which refuses a run
-    /// binding the in-flight identity over a source answering `Some` before it
-    /// reads anything
-    /// (`docs/design/decisions.md`, "D21").
-    ///
-    /// **The default is `None`: the watch's own re-read is the check**, which
-    /// holds wherever [`ByteRangeSource::stored_size`] and
-    /// [`ByteRangeSource::modified`] answer live. A source whose two answers
-    /// are frozen at open, and that cannot have its reads compared some other
-    /// way, is the one that must say otherwise — the sentence it returns is
-    /// the refusal's reason, naming what is missing rather than the source.
-    fn in_flight_unchecked(&self) -> Option<String> {
-        None
-    }
     /// Compare the integrity check of every byte this source has already
     /// handed out and not yet compared — called once as a run's reading ends,
     /// before the run reports success (`pgdt_dump::cache::SourceWatch::finish`).
@@ -494,46 +401,6 @@ impl std::fmt::Display for Extent {
             Self::Open { at_least } => write!(f, "at least {at_least}"),
         }
     }
-}
-
-/// Where a source was fetched from and which version of it is being read:
-/// [`ByteRangeSource::remote_identity`]'s answer, and the two fields a
-/// remote cache records that a local one has no equivalent of
-/// (`docs/design/decisions.md`, "D87").
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RemoteIdentity {
-    origin: String,
-    etag: Option<String>,
-}
-
-impl RemoteIdentity {
-    /// Build one from where the object is and what the server called this
-    /// version of it.
-    pub fn new(origin: impl Into<String>, etag: Option<String>) -> Self {
-        Self { origin: origin.into(), etag }
-    }
-
-    /// Where the object was fetched from: its URL without the query, the
-    /// fragment and any username and password, so a presigned URL's signature
-    /// is in no cache and the object signed again is the same origin. Two
-    /// objects a query alone tells apart are then one origin
-    /// (`docs/design/decisions.md`, "D87").
-    pub fn origin(&self) -> &str {
-        &self.origin
-    }
-
-    /// The server's entity tag for this version of the object, `None` where
-    /// it sent none. Opaque but for a weak tag's `W/`: it is compared, never
-    /// otherwise parsed.
-    pub fn etag(&self) -> Option<&str> {
-        self.etag.as_deref()
-    }
-}
-
-/// Whether an entity tag is weak: `W/`, case-sensitively, before the quoted
-/// tag (RFC 9110, §8.8.3). `object_store` hands the header over verbatim.
-pub fn is_weak_tag(tag: &str) -> bool {
-    tag.starts_with("W/")
 }
 
 /// Whether a read loop's acquisitions may be made to **wait** for a pooled

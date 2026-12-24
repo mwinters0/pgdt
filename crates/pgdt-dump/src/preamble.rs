@@ -102,7 +102,7 @@ pub async fn scan_preamble(
         })
         .await?;
     if is_archive {
-        return Ok(Prepass::Archive(archive::met(source.as_ref()).await?));
+        return Ok(Prepass::Archive(archive::met(source).await?));
     }
     // Where the scan stopped for a block, or the end it reached.
     let (end, line) = match stop {
@@ -207,11 +207,11 @@ pub async fn preamble_only(
     options: &ScanOptions,
 ) -> Result<(DumpMetadata, Vec<Diagnostic>)> {
     let Opened { source, watch, cache, contents, writer, .. } = opened;
-    watch.require_checkable(source.as_ref())?;
+    watch.require_checkable(source.dump())?;
     writer.require()?;
     let held = (cache, contents);
     let answer = preamble_only_watched(&source, options, &writer, held, &watch).await;
-    watch.attribute(source.as_ref(), answer).await
+    watch.attribute(source.dump(), answer).await
 }
 
 /// [`preamble_only`] once its watch is open, which then attributes any
@@ -277,27 +277,27 @@ async fn preamble_only_watched(
             // Before the save, which records the preamble as complete, so a later
             // run never re-reads bytes that failed their own check
             // (`crate::cache::SourceWatch::finish`).
-            watch.finish(source.as_ref()).await?;
-            cache.finish(watch, source.as_ref(), &base_index).await?;
+            watch.finish(source).await?;
+            cache.finish(watch, source, &base_index).await?;
         }
         // The archive the scan met, whole as one an open reads is, and saved
         // as that is.
         Some(Prepass::Archive(index)) => {
             base_index = index;
-            cache.finish(watch, source.as_ref(), &base_index).await?;
+            cache.finish(watch, source, &base_index).await?;
         }
-        None if unsaved => cache.finish(watch, source.as_ref(), &base_index).await?,
+        None if unsaved => cache.finish(watch, source, &base_index).await?,
         None => {}
     }
     // A preamble-only run over a complete cache saves nothing, so this is
     // where it says the file did not move underneath it
     // (`crate::cache::SourceWatch`).
-    watch.check(source.as_ref()).await?;
+    watch.check(source.dump()).await?;
     // A loaded cache already carries this diagnostic, computed by
     // `cache::store::loaded_from_file` off the persisted index — so this is
     // idempotent rather than gated on `!known`, which would add it twice to
     // a cache that exists but whose preamble was not yet complete.
-    if let Some(d) = non_seekable_compression_diagnostic(source.compression_index().as_ref())
+    if let Some(d) = non_seekable_compression_diagnostic(source.dump().compression_index().as_ref())
         && !base_index.diagnostics.contains(&d)
     {
         base_index.diagnostics.push(d);

@@ -7,7 +7,6 @@
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use futures::StreamExt;
@@ -121,9 +120,6 @@ impl ByteRangeSource for Registered {
     }
     fn extent(&self) -> BoxFuture<'_, Result<Extent>> {
         self.inner.extent()
-    }
-    fn modified(&self) -> BoxFuture<'_, Result<Option<SystemTime>>> {
-        self.inner.modified()
     }
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.inner.partitions(range, chunk, budget)

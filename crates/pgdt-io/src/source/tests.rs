@@ -3,16 +3,6 @@ use crate::*;
 
 use super::*;
 
-/// `LocalFileSource` never overrides [`ByteRangeSource::stored_size`], so
-/// its default — the exact extent — is what a non-decompressing source is
-/// meant to answer.
-#[tokio::test]
-async fn stored_size_defaults_to_the_exact_extent() {
-    let (_file, source) = source_of(b"0123456789abcdef");
-    assert_eq!(source.extent().await.unwrap(), Extent::Exact(16));
-    assert_eq!(source.stored_size().await.unwrap(), 16);
-}
-
 /// The default short read answers within the exact extent: whole inside
 /// it, short across its end, empty at or past it — never an error, which is
 /// what `read_range` answers past the end.
@@ -26,11 +16,10 @@ async fn read_at_most_defaults_to_a_read_within_the_exact_extent() {
     assert!(source.read_range(12, 8).await.is_err(), "the strict read stays strict");
 }
 
-/// A source answering an open extent that leaves the two defaults reading
-/// it alone has broken their contract, and each refuses rather than
-/// guessing an end.
+/// A source answering an open extent that leaves the default reading within
+/// it alone has broken its contract, which refuses rather than guess an end.
 #[tokio::test]
-async fn the_defaults_refuse_an_open_extent() {
+async fn the_default_refuses_an_open_extent() {
     struct Open;
     impl ByteRangeSource for Open {
         fn read_range(
@@ -43,13 +32,7 @@ async fn the_defaults_refuse_an_open_extent() {
         fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
             Box::pin(async { Ok(Extent::Open { at_least: 8 }) })
         }
-        fn modified(
-            &self,
-        ) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-            Box::pin(async { Ok(None) })
-        }
     }
-    assert!(Open.stored_size().await.is_err());
     assert!(Open.read_at_most(0, 4).await.is_err());
 }
 

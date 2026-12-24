@@ -1,13 +1,13 @@
 use std::io::Write;
 use std::num::NonZeroU64;
 use std::ops::Range;
-use std::sync::Arc;
 
-use crate::source::compressed::{CHECKPOINT_SPACING, DumpFile};
+use crate::source::compressed::CHECKPOINT_SPACING;
+use crate::source::local::DumpFile;
 use crate::test_support::*;
 use crate::{
-    ByteRangeSource, CompressedFileSource, Extent, FetchedCompressedSource, KnownCompression,
-    LocalFileSource, Origin, Parallelism, Recognized, WindowStore,
+    CompressedFileSource, Extent, FetchedCompressedSource, KnownCompression, LocalFileSource,
+    Origin, OwnedSource, Parallelism, Recognized, WindowStore,
 };
 
 use super::*;
@@ -137,10 +137,10 @@ fn a_damaged_pallet_is_refused() {
 /// and the same file fetched through a plain source.
 async fn arms(path: &std::path::Path, layout: &Lz4Index) -> [crate::OwnedSource; 2] {
     let local = CompressedFileSource::with_index(path, CompressionIndex::Lz4(layout.clone()));
-    let transport: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let stored_size = transport.stored_size().await.unwrap();
+    let transport = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let stored_size = transport.dump().identity().stored_size().await.unwrap();
     let fetched = FetchedCompressedSource::with_index(
-        transport,
+        &transport,
         stored_size,
         CompressionIndex::Lz4(layout.clone()),
     );
@@ -172,7 +172,10 @@ async fn an_lz4_file_read_through_its_index_is_its_plaintext_on_every_arm() {
                 Some(_) => assert_eq!(partitions, Some(1), "in pieces"),
             }
             assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
-            assert_eq!(source.compression_index(), Some(CompressionIndex::Lz4(layout.clone())));
+            assert_eq!(
+                source.dump().compression_index(),
+                Some(CompressionIndex::Lz4(layout.clone()))
+            );
             let mut offset = 0u64;
             for len in [100usize, 400_000, 3000, 700_000, 1] {
                 let at = offset as usize;
@@ -252,7 +255,7 @@ async fn recognition_reads_lz4_through_its_first_pass_behind_skippable_frames() 
         assert_eq!(first.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{name}");
         let read = first.read_at_most(0, payload.len() + 1).await.unwrap();
         assert!(read[..] == payload[..], "{name}");
-        let Some(CompressionIndex::Lz4(built)) = first.compression_index() else {
+        let Some(CompressionIndex::Lz4(built)) = first.dump().compression_index() else {
             panic!("{name}: a first pass answers an lz4 index");
         };
         assert!(built.is_complete() && built.has_windows(), "{name}");
@@ -293,7 +296,7 @@ async fn recognition_reads_lz4_through_its_first_pass_behind_skippable_frames() 
         else {
             panic!("{name}: claiming nothing is never a mismatch");
         };
-        assert!(plain.compression_index().is_none(), "{name}: read as plain");
+        assert!(plain.dump().compression_index().is_none(), "{name}: read as plain");
         assert_eq!(&plain.read_range(0, bytes.len()).await.unwrap()[..], &bytes[..], "{name}");
     }
 }

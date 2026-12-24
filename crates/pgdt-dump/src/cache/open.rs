@@ -14,7 +14,7 @@ use super::writer::CacheWriter;
 use crate::archive;
 use crate::block_source::announce_entry_decode;
 use pgdt_core::{ArchiveRefusal, Error, Result, Unusable};
-use pgdt_io::{ByteRangeSource, KnownCompression, Origin, OwnedSource, Recognized, WindowStore};
+use pgdt_io::{KnownCompression, OpenedDump, Origin, OwnedSource, Recognized, WindowStore};
 use pgdt_model::DumpIndex;
 
 /// A source opened through its cache: the source, the watch its run keeps on
@@ -209,7 +209,7 @@ impl CacheMode {
             }
             Claimed::Nothing(held) => (open_claiming_nothing(origin, &windows).await?, held),
         };
-        let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
+        let watch = SourceWatch::open(source.dump(), self.strict_identity()).await?;
         self.opened(source, watch, cache, writer).await
     }
 
@@ -225,9 +225,9 @@ impl CacheMode {
         file: CacheFile,
         writer: CacheWriter,
     ) -> Result<Opened> {
-        lay_files(source.as_ref(), &file.index);
-        let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
-        match against_source(file, source.as_ref()).await? {
+        lay_files(source.dump(), &file.index);
+        let watch = SourceWatch::open(source.dump(), self.strict_identity()).await?;
+        match against_source(file, source.dump()).await? {
             CacheStatus::Loaded(loaded) => {
                 self.opened(source, watch, Held::Loaded(self.judged(loaded)?), writer).await
             }
@@ -238,7 +238,7 @@ impl CacheMode {
             CacheStatus::Unusable(why) => {
                 let cache = self.replacing(why, &writer)?;
                 let source = open_claiming_nothing(origin, windows).await?;
-                let watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
+                let watch = SourceWatch::open(source.dump(), self.strict_identity()).await?;
                 self.opened(source, watch, cache, writer).await
             }
             CacheStatus::Missing => unreachable!("a decoded file is never missing"),
@@ -265,14 +265,14 @@ impl CacheMode {
     /// then reading into two.
     pub async fn open_source(&self, source: OwnedSource) -> Result<Opened> {
         let writer = CacheWriter::opening(self)?;
-        let mut watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;
+        let mut watch = SourceWatch::open(source.dump(), self.strict_identity()).await?;
         let cache = match self.path() {
             None => Held::Disabled,
             Some(_) => match writer.read()? {
                 Ok(file) => {
-                    lay_files(source.as_ref(), &file.index);
-                    watch.widen(source.as_ref()).await?;
-                    match against_source(file, source.as_ref()).await? {
+                    lay_files(source.dump(), &file.index);
+                    watch.widen(source.dump()).await?;
+                    match against_source(file, source.dump()).await? {
                         CacheStatus::Loaded(loaded) => Held::Loaded(self.judged(loaded)?),
                         CacheStatus::Unusable(why) => self.replacing(why, &writer)?,
                         CacheStatus::Missing => unreachable!("a decoded file is never missing"),
@@ -309,15 +309,15 @@ impl CacheMode {
         cache: Held,
         writer: CacheWriter,
     ) -> Result<Opened> {
-        self.warn_of_another_budget(source.as_ref());
+        self.warn_of_another_budget(source.dump());
         let contents = match &cache {
             Held::Loaded(_) => None,
             Held::Missing | Held::Disabled | Held::Replacing(_) => {
-                let read = archive::open(source.as_ref()).await;
-                match watch.attribute(source.as_ref(), read).await? {
+                let read = archive::open(&source).await;
+                match watch.attribute(source.dump(), read).await? {
                     Some(index) => {
-                        watch.widen(source.as_ref()).await?;
-                        Some(as_loaded(source.as_ref(), index).await?)
+                        watch.widen(source.dump()).await?;
+                        Some(as_loaded(&source, index).await?)
                     }
                     None => None,
                 }
@@ -333,12 +333,12 @@ impl CacheMode {
         Ok(Opened { source, watch, cache, contents, writer })
     }
 
-    /// Say where this mode states a share `source`'s checkpoints were not
+    /// Say where this mode states a share `dump`'s checkpoints were not
     /// placed within, a first pass having begun its index at another: the index
     /// is used, and gone on with, as it is (`docs/design/decisions.md`, "D319").
-    fn warn_of_another_budget(&self, source: &dyn ByteRangeSource) {
+    fn warn_of_another_budget(&self, dump: &OpenedDump) {
         let Some(stated) = self.checkpoint_budget() else { return };
-        let spend = source.compression_index().and_then(|index| index.window_spend());
+        let spend = dump.compression_index().and_then(|index| index.window_spend());
         if let Some(begun) = spend.map(|spend| spend.budget).filter(|begun| *begun != stated) {
             tracing::warn!(
                 %begun,
@@ -362,10 +362,10 @@ impl CacheMode {
     }
 }
 
-/// Tell `source`, where it is a directory archive's, of the files a cache's
+/// Tell `dump`, where it is a directory archive, of the files a cache's
 /// `index` maps.
-fn lay_files(source: &dyn ByteRangeSource, index: &DumpIndex) {
-    if let Some(directory) = source.directory() {
+fn lay_files(dump: &OpenedDump, index: &DumpIndex) {
+    if let Some(directory) = dump.directory() {
         archive::lay(directory, index);
     }
 }

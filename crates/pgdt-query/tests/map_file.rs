@@ -55,9 +55,9 @@ use tokio_util::sync::CancellationToken;
 
 /// What `mode`'s cache holds for `source`, as a run saved it — `None` where
 /// nothing readable is there.
-async fn saved(mode: &CacheMode, source: &dyn ByteRangeSource) -> Option<DumpIndex> {
+async fn saved(mode: &CacheMode, source: &OwnedSource) -> Option<DumpIndex> {
     let path = mode.path().expect("an enabled cache");
-    match pgdt_dump::internal::load(path, source).await.unwrap() {
+    match pgdt_dump::internal::load(path, source.dump()).await.unwrap() {
         CacheStatus::Loaded(loaded) => Some(loaded.index),
         _ => None,
     }
@@ -197,9 +197,7 @@ async fn a_partial_cache_is_finished_into_the_same_index_an_eager_scan_builds() 
     let stream = cold.stream(source.clone(), "public.widgets", QueryOptions::default()).await;
     let mut stream = stream.unwrap().unwrap();
     while stream.next().await.is_some() {}
-    let Some(partial) = saved(&mode, source.as_ref()).await else {
-        panic!("the query wrote a cache")
-    };
+    let Some(partial) = saved(&mode, &source).await else { panic!("the query wrote a cache") };
     assert!(partial.scanned_through < size, "sanity: the query really did stop short");
 
     let run = map_file(
@@ -221,9 +219,7 @@ async fn a_partial_cache_is_finished_into_the_same_index_an_eager_scan_builds() 
     assert_matches_eager(&run.index, &eager, "resumed from a query's partial cache");
 
     // And what landed on disk is the finished index, not the partial one.
-    let Some(reloaded) = saved(&mode, source.as_ref()).await else {
-        panic!("the map wrote a cache")
-    };
+    let Some(reloaded) = saved(&mode, &source).await else { panic!("the map wrote a cache") };
     assert_eq!(reloaded.scanned_through, size);
     assert_eq!(without_statistics(&reloaded).spans, eager.spans);
 }
@@ -255,7 +251,7 @@ async fn a_cold_query_of_a_run_s_table_stops_at_its_end() {
             rows += batch.unwrap().num_rows() as u64;
         }
         assert_eq!(rows, run.record.row_count, "{label}: {name}'s rows");
-        let partial = saved(&mode, source.as_ref()).await.expect("the query wrote a cache");
+        let partial = saved(&mode, &source).await.expect("the query wrote a cache");
         assert_eq!(partial.scanned_through, run.address.end_offset, "{label}: {name}");
         assert!(partial.scanned_through < size, "{label}: the query stopped short");
         let text = std::fs::read(&dump).unwrap();
@@ -329,9 +325,7 @@ async fn a_query_settles_on_a_late_block_and_banks_every_block_before_it() {
     let last_end = eager.blocks().last().expect("40 blocks").address.end_offset;
     assert!(last_end < size, "sanity: the file does not end at the last block");
 
-    let Some(banked) = saved(&mode, source.as_ref()).await else {
-        panic!("the query wrote a cache")
-    };
+    let Some(banked) = saved(&mode, &source).await else { panic!("the query wrote a cache") };
     assert_eq!(banked.scanned_through, last_end, "stopped on the settling block, not at EOF");
     assert_eq!(banked.blocks().count(), 40, "every block before it is in the map too");
 
@@ -377,7 +371,7 @@ async fn an_interrupt_banks_every_block_that_closed() {
     .await
     .unwrap();
     assert_eq!(run.interrupted, Some(StoppedIn::Mapping));
-    let saved = saved(&mode, source.as_ref()).await.expect("the interrupt banked the map");
+    let saved = saved(&mode, &source).await.expect("the interrupt banked the map");
     for (index, which) in [(&run.index, "the map"), (&saved, "the cache")] {
         assert_eq!(index.scanned_through, last_closed, "{which}");
         assert_eq!(index.blocks().count(), 30, "{which}");
@@ -432,7 +426,7 @@ async fn a_read_dropped_attaching_the_text_leaves_the_map_at_its_last_block() {
     .await
     .expect("a dropped read is an interrupted run, not an error");
     assert_eq!(run.interrupted, Some(StoppedIn::Mapping));
-    let saved = saved(&mode, source.as_ref()).await.expect("the interrupt banked the map");
+    let saved = saved(&mode, &source).await.expect("the interrupt banked the map");
     for (index, which) in [(&run.index, "the map"), (&saved, "the cache")] {
         assert_eq!(index.scanned_through, last_end, "{which}");
         assert_eq!(check_tiling(&index.spans, size), vec![], "{which}");
@@ -491,7 +485,7 @@ async fn a_preamble_only_cache_is_finished_into_the_same_index() {
     preamble_only(mode.open_source(source.clone()).await.unwrap(), &ScanOptions::default())
         .await
         .unwrap();
-    let Some(preamble_cache) = saved(&mode, source.as_ref()).await else {
+    let Some(preamble_cache) = saved(&mode, &source).await else {
         panic!("preamble_only wrote a cache")
     };
     assert!(preamble_cache.scanned_through > 0);
@@ -586,18 +580,6 @@ impl ByteRangeSource for FailsPast {
     > {
         self.inner.extent()
     }
-
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
-    }
 }
 
 /// **The write-per-block claim, and the reason resuming is worth building.**
@@ -635,7 +617,7 @@ async fn an_interrupted_map_file_leaves_a_resumable_cache() {
     .expect_err("the source dies mid-scan");
     assert!(matches!(err, pgdt_core::Error::Io(_)), "{err:?}");
 
-    let status = pgdt_dump::internal::load(&cache_path, source.as_ref()).await.unwrap();
+    let status = pgdt_dump::internal::load(&cache_path, source.dump()).await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
         index, extent: pgdt_io::Extent::Exact(total_size), ..
     }) = status
@@ -717,7 +699,7 @@ async fn a_resumed_pass_lexes_under_the_strings_the_file_stated() {
     let died = map(dying, ReadOptions::default().with_chunk_size(1)).await;
     assert!(matches!(died, Err(pgdt_core::Error::Io(_))), "{:?}", died.map(|_| ()));
     let mode = CacheMode::enabled(cache::colocated_path(&dump));
-    let banked = saved(&mode, source.as_ref()).await.expect("the dying pass banked a cache");
+    let banked = saved(&mode, &source).await.expect("the dying pass banked a cache");
     assert_eq!(
         (banked.scanned_through, banked.standard_strings),
         (first_end, StandardStrings::Off),
@@ -798,18 +780,6 @@ impl ByteRangeSource for CancelsPast {
         self.inner.extent()
     }
 
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
-    }
-
     /// Forwarded so that a scan stating a `Parallelism` through this wrapper
     /// is cut exactly as it would be through the file itself — the default
     /// declines to advise, and a source that declines is never split.
@@ -866,18 +836,6 @@ impl ByteRangeSource for Drops {
         Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
     > {
         self.inner.extent()
-    }
-
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
     }
 
     /// Forwarded for the reason [`CancelsPast`] forwards it.
@@ -998,18 +956,6 @@ impl ByteRangeSource for FailsOutOfOrder {
         self.inner.extent()
     }
 
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
-    }
-
     /// Forwarded for the reason [`CancelsPast`] forwards it.
     fn partitions(
         &self,
@@ -1110,7 +1056,7 @@ async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
     assert_eq!(run.index.scanned_through, first_block_end, "banked the first block");
     assert!(!run.index.is_complete(size), "and does not claim the whole file");
 
-    let status = pgdt_dump::internal::load(&cache_path, source.as_ref()).await.unwrap();
+    let status = pgdt_dump::internal::load(&cache_path, source.dump()).await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
         index, extent: pgdt_io::Extent::Exact(total_size), ..
     }) = status
@@ -1174,7 +1120,7 @@ async fn a_dropped_read_is_the_same_interrupt_as_the_flag() {
     assert_eq!(run.index.scanned_through, first_block_end, "banked the first block");
     assert!(!run.index.is_complete(size), "and does not claim the whole file");
 
-    let status = pgdt_dump::internal::load(&cache_path, source.as_ref()).await.unwrap();
+    let status = pgdt_dump::internal::load(&cache_path, source.dump()).await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
         index, extent: pgdt_io::Extent::Exact(total_size), ..
     }) = status
@@ -1331,7 +1277,7 @@ async fn an_interrupt_as_the_map_reaches_the_end_names_the_mapping() {
         assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "{invalid}");
         assert!(run.index.is_complete(size), "{invalid}: the map reached the end");
         assert_eq!((run.lacking_statistics, run.backfilled, run.checked), (0, 0, 0), "{invalid}");
-        let saved = saved(&mode, source.as_ref()).await.expect("the close banked the map");
+        let saved = saved(&mode, &source).await.expect("the close banked the map");
         assert!(saved.is_complete(size), "{invalid}: the cache holds the whole map");
 
         let resumed = map_file(
@@ -1393,7 +1339,7 @@ async fn an_interrupted_backfill_banks_the_blocks_it_reread() {
     assert_eq!(run.interrupted, Some(StoppedIn::Backfill), "a cancelled back-fill says so");
     assert_eq!((run.lacking_statistics, run.backfilled), (blocks, 1));
 
-    let status = pgdt_dump::internal::load(&cache_path, source.as_ref()).await.unwrap();
+    let status = pgdt_dump::internal::load(&cache_path, source.dump()).await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
         index, extent: pgdt_io::Extent::Exact(total_size), ..
     }) = status
@@ -1469,9 +1415,7 @@ async fn a_scan_cancelled_before_it_starts_maps_only_the_preamble() {
     assert!(metadata.databases.first().unwrap().preamble_complete);
 
     // On disk, and resumable from where the prepass stopped.
-    let Some(reloaded) = saved(&mode, source.as_ref()).await else {
-        panic!("the prepass wrote a cache")
-    };
+    let Some(reloaded) = saved(&mode, &source).await else { panic!("the prepass wrote a cache") };
     assert_eq!(reloaded.scanned_through, run.index.scanned_through);
     assert_eq!(reloaded.metadata, run.index.metadata);
 }

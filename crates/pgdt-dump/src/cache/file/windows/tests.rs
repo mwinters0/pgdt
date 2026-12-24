@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 
 use pgdt_core::{Error, Unusable};
 use pgdt_io::{
-    ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, GzipIndex, WindowStore,
+    BuiltOver, ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, GzipIndex,
+    WindowStore,
 };
 use pgdt_model::{DumpIndex, calendar_end};
 
@@ -59,7 +60,7 @@ async fn cache_of(dump: &Path, compression: CompressionIndex) -> (CacheFile, Ext
     let file = CacheFile {
         container_kind: ContainerKind::Plain,
         streams: StreamIndex::of_file(Some(compression)),
-        identity: SourceIdentity::observe(&source).await.unwrap(),
+        identity: SourceIdentity::observe(source.dump()).await.unwrap(),
         extent,
         calendar_end: calendar_end(),
         index: DumpIndex::default(),
@@ -333,7 +334,7 @@ async fn a_seekable_zstd_file_s_table_is_saved_as_its_windows() {
     else {
         panic!("a seekable file opens");
     };
-    let index = source.compression_index().unwrap();
+    let index = source.dump().compression_index().unwrap();
     let count = index.window_count().unwrap();
     let windows: Vec<Vec<u8>> = (0..count)
         .map(|c| {

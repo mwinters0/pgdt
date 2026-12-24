@@ -7,7 +7,6 @@ use std::ops::Range;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 
@@ -15,7 +14,7 @@ use pgdt_core::{Error, Result};
 
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
-use crate::source::holdings::{Holdings, Sealed};
+use crate::source::holdings::{Holdings, OpenedDump, Sealed};
 use crate::source::pool::BufferPool;
 use crate::source::{
     BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation, read_within,
@@ -26,16 +25,16 @@ use super::parcels::{Claim, DecodeBudget, DecodedParcel, ParcelCache, Standing};
 use super::xz::XzCodec;
 use super::zstd::{Table, ZstdCodec, read_table};
 use super::{
-    Codec, CompressionIndex, DumpFile, Format, LivePallet, Positioned, RECOGNITION_BYTES,
-    Skippable, codec_over, piece_of, short_read,
+    Codec, CompressionIndex, Format, LivePallet, Positioned, RECOGNITION_BYTES, Skippable,
+    codec_over, piece_of, short_read,
 };
+use crate::source::local::DumpFile;
 
 /// A `ByteRangeSource` decoding a compressed local file on the fly, whatever
 /// its codec (`docs/design/decisions.md`, "D14", "D15").
 ///
 /// **One file handle, positioned reads only.** Nothing here holds a cursor:
-/// `stat` answers
-/// [`ByteRangeSource::stored_size`]/[`ByteRangeSource::modified`], and every
+/// a `stat` of it is the dump's identity, and every
 /// decode reads its compressed bytes through `pread`, so the handle is shared
 /// by everything and disturbs nothing. A decode pulls from it as a
 /// `Positioned` read, which is where this source and
@@ -222,8 +221,9 @@ impl CompressedFileSource {
     ///
     /// It is built over an owner made for it alone.
     pub fn with_index(path: impl AsRef<Path>, index: CompressionIndex) -> Result<Self> {
-        let file = Arc::new(DumpFile::open(path.as_ref())?);
-        Self::with_index_in(file, index, &Holdings::new())
+        let file = DumpFile::open(path.as_ref())?;
+        let holdings = Holdings::of(OpenedDump::of(Arc::new(file.clone())));
+        Self::with_index_in(Arc::new(file), index, &holdings)
     }
 
     /// [`CompressedFileSource::with_index`] over `file`, already open, built
@@ -269,18 +269,22 @@ impl CompressedFileSource {
     // buys accuracy and no protection, the build having already happened; a
     // first pass's grows while the run reads.
     fn over(file: Arc<DumpFile>, codec: Arc<dyn Codec>) -> Self {
-        Self::over_in(file, codec, &Holdings::new())
+        let holdings = Holdings::of(OpenedDump::of(Arc::new((*file).clone())));
+        Self::over_in(file, codec, &holdings)
     }
 
     /// [`CompressedFileSource::over`], its budget held by `holdings`, the owner
     /// it is built over (`docs/design/decisions.md`, "D327"): a local file's
     /// reads take their buffers off the runtime's tasks, so a loop's wait
-    /// reaches its chunk pool.
+    /// reaches its chunk pool. **Its index is the dump's own file's**, filed
+    /// with it, what answered before it no longer asked ("D330").
     fn over_in(file: Arc<DumpFile>, codec: Arc<dyn Codec>, holdings: &Holdings) -> Self {
         let (parcel, decoder) = (codec.parcels().largest(), codec.lending_footprint());
         let pulling = codec.pulling_footprint();
         let budget = DecodeBudget::over(parcel, pulling, decoder, true, holdings);
         let (live, standing) = (Arc::new(Mutex::new(None)), Arc::clone(budget.standing()));
+        let indexed = Arc::clone(&codec);
+        holdings.dump().file_index(None, move || indexed.index());
         Self { file, codec, live, budget, standing, holdings: holdings.clone() }
     }
 
@@ -519,33 +523,6 @@ impl ByteRangeSource for CompressedFileSource {
     /// decode, no I/O, and no lock, and exact, the index being complete.
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         Box::pin(async move { Ok(Extent::Exact(self.codec.plaintext_size())) })
-    }
-
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        Box::pin(async move {
-            let file = Arc::clone(&self.file);
-            let mtime = tokio::task::spawn_blocking(move || file.modified())
-                .await
-                .map_err(Error::join)??;
-            Ok(Some(mtime))
-        })
-    }
-
-    /// The compressed file's own on-disk length — a `stat` on the handle every
-    /// decode also reads through, never the compressed length the index
-    /// answers from memory (`docs/design/decisions.md`, "D21").
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        Box::pin(async move {
-            let file = Arc::clone(&self.file);
-            let len = tokio::task::spawn_blocking(move || file.metadata().map(|m| m.len()))
-                .await
-                .map_err(Error::join)??;
-            Ok(len)
-        })
-    }
-
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        Some(self.codec.index())
     }
 
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {

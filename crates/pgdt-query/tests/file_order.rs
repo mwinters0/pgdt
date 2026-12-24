@@ -204,10 +204,6 @@ impl ByteRangeSource for FailsWithin {
         self.inner.extent()
     }
 
-    fn modified(&self) -> Boxed<'_, Option<std::time::SystemTime>> {
-        self.inner.modified()
-    }
-
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> pgdt_io::Partitioning {
         self.inner.partitions(range, chunk, budget)
     }

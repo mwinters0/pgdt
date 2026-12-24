@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use pgdt_core::{Error, Result};
-use pgdt_io::{ByteRangeSource, internal::is_weak_tag};
+use pgdt_io::{OpenedDump, OwnedSource, internal::is_weak_tag};
 use pgdt_model::Diagnostic;
 use pgdt_model::internal::DiagnosticExt;
 
@@ -321,12 +321,11 @@ impl std::fmt::Display for StrictIdentity {
 /// returned some of them stop the run instead of producing a map or a row set
 /// mixed from two versions of the file.
 ///
-/// **It reads the source, not the path.** The comparison is made through the
-/// `ByteRangeSource` this run is already holding, which for a local file is an
-/// `fstat` on the descriptor it opened: that detects the dangerous case — the
-/// file modified in place, truncated or rewritten — and ignores the harmless
-/// one, a file replaced by rename, where the descriptor goes on reading the
-/// intact inode. A directory archive's files are each a `stat` by name, so one
+/// **It asks the opened dump, not the path** ([`OpenedDump::identity`]), which
+/// for a local file is an `fstat` on the descriptor this run already reads:
+/// that detects the dangerous case — the file modified in place, truncated or
+/// rewritten — and ignores the harmless one, a file replaced by rename, where
+/// the descriptor goes on reading the intact inode. A directory archive's files are each a `stat` by name, so one
 /// `pg_dump` is still writing is met as one changing. It is deliberately *not*
 /// [`pgdt_io::Origin`]'s probe, which is taken before the run and re-opens the
 /// path.
@@ -347,23 +346,22 @@ pub struct SourceWatch {
 }
 
 impl SourceWatch {
-    /// Observe `source`'s identity as this run's baseline, before it has read
+    /// Observe `dump`'s identity as this run's baseline, before it has read
     /// anything it would have to distrust.
-    /// **The source is told whether the in-flight identity binds**, because on
+    /// **The dump is told whether the in-flight identity binds**, because on
     /// a provider that can have the server do the comparing the check is a
     /// precondition on every request rather than this watch's own re-read, and
     /// `--strict-identity=none` has to reach both
     /// (`docs/design/decisions.md`, "D21",
-    /// [`ByteRangeSource::hint_in_flight_identity`]).
-    ///
+    /// [`pgdt_io::Identity::hint_in_flight_identity`]).
     ///
     /// **A source nothing can check opens all the same**: the watch is taken
     /// by whatever opens a dump, and a caller that reads nothing of it past
     /// the open — `pgdt info` — has no read for the check to protect. The
     /// refusal is [`Self::require_checkable`], where a read begins.
-    pub async fn open(source: &dyn ByteRangeSource, strict: StrictIdentity) -> Result<Self> {
-        source.hint_in_flight_identity(strict.in_flight());
-        Ok(Self { baseline: SourceIdentity::observe(source).await?, strict })
+    pub async fn open(dump: &OpenedDump, strict: StrictIdentity) -> Result<Self> {
+        dump.identity().hint_in_flight_identity(strict.in_flight());
+        Ok(Self { baseline: SourceIdentity::observe(dump).await?, strict })
     }
 
     /// **The baseline taken again over every file of a directory archive**, once
@@ -372,10 +370,10 @@ impl SourceWatch {
     /// any other source, nothing. A file that grew since the map looked for it
     /// is taken as grown, its block's stored size then short; a read of it takes
     /// its end from the file.
-    pub(super) async fn widen(&mut self, source: &dyn ByteRangeSource) -> Result<()> {
+    pub(super) async fn widen(&mut self, dump: &OpenedDump) -> Result<()> {
         let SourceIdentity::Directory { files } = &mut self.baseline else { return Ok(()) };
         files.truncate(1);
-        let live = SourceIdentity::observe(source).await?;
+        let live = SourceIdentity::observe(dump).await?;
         if let SourceIdentity::Directory { files: now } = &live {
             files.extend_from_slice(now.get(1..).unwrap_or_default());
         }
@@ -384,26 +382,26 @@ impl SourceWatch {
         Ok(())
     }
 
-    /// Refuse a read of `source` that this watch's in-flight check binds and
+    /// Refuse a read of `dump` that this watch's in-flight check binds and
     /// nothing can make ([`Error::SourceUncheckable`],
-    /// [`ByteRangeSource::in_flight_unchecked`]): called where a read begins —
+    /// [`pgdt_io::Identity::in_flight_unchecked`]): called where a read begins —
     /// the mapping pass and `crate::preamble_only` at their start, a query's
     /// mapping pass at its, a replay as it is planned and a provider as it is
     /// registered — before it reads a byte. Under
     /// [`StrictIdentity::NONE`] it answers `Ok`, there being no check to turn
     /// off.
-    pub fn require_checkable(&self, source: &dyn ByteRangeSource) -> Result<()> {
-        match source.in_flight_unchecked() {
+    pub fn require_checkable(&self, dump: &OpenedDump) -> Result<()> {
+        match dump.identity().in_flight_unchecked() {
             Some(why) if self.strict.in_flight() => Err(Error::SourceUncheckable { why }),
             _ => Ok(()),
         }
     }
 
-    /// Re-observe `source` and compare. A change is
+    /// Re-observe `dump` and compare. A change is
     /// [`Error::SourceChangedWhileRead`] unless [`StrictIdentity::NONE`] was
     /// asked for, where it is a warning on the status channel instead.
-    pub async fn check(&self, source: &dyn ByteRangeSource) -> Result<()> {
-        self.compare(&SourceIdentity::observe(source).await?)
+    pub async fn check(&self, dump: &OpenedDump) -> Result<()> {
+        self.compare(&SourceIdentity::observe(dump).await?)
     }
 
     /// [`Self::check`] of what `live` observed.
@@ -421,14 +419,14 @@ impl SourceWatch {
 
     /// The run's last word before it reports success: the source compares
     /// every check its handed-out bytes still owe
-    /// ([`ByteRangeSource::complete_reads`]), then [`Self::check`]. A check
+    /// ([`pgdt_io::ByteRangeSource::complete_reads`]), then [`Self::check`]. A check
     /// that fails is attributed like any failure ([`Self::attribute`]), a
     /// rewritten block failing its own check being as often the change as a
     /// short read is.
-    pub async fn finish(&self, source: &dyn ByteRangeSource) -> Result<()> {
+    pub async fn finish(&self, source: &OwnedSource) -> Result<()> {
         let completed = source.complete_reads().await;
-        self.attribute(source, completed).await?;
-        self.check(source).await
+        self.attribute(source.dump(), completed).await?;
+        self.check(source.dump()).await
     }
 
     /// `result`, re-checked where it failed. A read or a decode is often the
@@ -439,12 +437,12 @@ impl SourceWatch {
     /// finds none, where `StrictIdentity::NONE` makes it a warning, or where
     /// the re-check itself cannot be made, the failure is reported as it was
     /// (`docs/design/decisions.md`, "D21").
-    pub async fn attribute<T>(&self, source: &dyn ByteRangeSource, result: Result<T>) -> Result<T> {
+    pub async fn attribute<T>(&self, dump: &OpenedDump, result: Result<T>) -> Result<T> {
         let failure = match result {
             Err(failure) if !matches!(failure, Error::SourceChangedWhileRead { .. }) => failure,
             answered => return answered,
         };
-        match self.check(source).await {
+        match self.check(dump).await {
             Err(changed @ Error::SourceChangedWhileRead { .. }) => Err(changed),
             _ => Err(failure),
         }
@@ -464,7 +462,7 @@ impl SourceWatch {
 /// kind is one (`SourceIdentity::directory_change`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceIdentity {
-    /// Backed by [`ByteRangeSource::stored_size`]/`modified` — a source that
+    /// Backed by [`pgdt_io::Identity::stored_size`]/`modified` — a source that
     /// was not fetched from anywhere, decompressing or not.
     LocalFile {
         stored_size: u64,
@@ -555,8 +553,8 @@ fn time_of((seconds, nanoseconds): (u64, u32)) -> SystemTime {
 }
 
 impl SourceIdentity {
-    pub async fn observe(source: &dyn ByteRangeSource) -> Result<Self> {
-        if let Some(directory) = source.directory() {
+    pub async fn observe(dump: &OpenedDump) -> Result<Self> {
+        if let Some(directory) = dump.directory() {
             let files = directory.identified().await?.into_iter().map(|(stated, found)| {
                 let found = found.map(|found| FoundIdentity {
                     name: found.name,
@@ -567,12 +565,13 @@ impl SourceIdentity {
             });
             return Ok(SourceIdentity::Directory { files: files.collect() });
         }
-        let stored_size = source.stored_size().await?;
-        let modified = source.modified().await?.map(stamp_of);
+        let identity = dump.identity();
+        let stored_size = identity.stored_size().await?;
+        let modified = identity.modified().await?.map(stamp_of);
         // A source that was fetched from somewhere says so; every other one
         // records no origin, which is the decision rather than a gap
-        // (`ByteRangeSource::remote_identity`).
-        Ok(match source.remote_identity() {
+        // (`pgdt_io::Identity::remote_identity`).
+        Ok(match identity.remote_identity() {
             Some(remote) => SourceIdentity::Remote {
                 origin: remote.origin().to_string(),
                 etag: remote.etag().map(ToOwned::to_owned),

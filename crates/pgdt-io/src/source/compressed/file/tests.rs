@@ -30,9 +30,9 @@ async fn xz_source_stored_size_is_the_compressed_files_on_disk_length() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let on_disk = std::fs::metadata(compressed.path()).unwrap().len();
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    assert_eq!(source.stored_size().await.unwrap(), on_disk);
+    assert_eq!(source.dump().identity().stored_size().await.unwrap(), on_disk);
     assert_ne!(
-        source.stored_size().await.unwrap(),
+        source.dump().identity().stored_size().await.unwrap(),
         source.extent().await.unwrap().exact().unwrap()
     );
 }
@@ -45,7 +45,7 @@ async fn xz_source_seek_table_reports_every_block() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let table = seek_table_of(&source);
+    let table = seek_table_of(source.dump());
     assert!(table.is_seekable(), "block_count = {}", table.block_count());
     assert_eq!(table.uncompressed_size(), payload.len() as u64);
 
@@ -470,7 +470,7 @@ async fn xz_source_reads_a_single_block_non_seekable_file() {
     let compressed = xz_compress(&payload, &[]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
 
-    let table = seek_table_of(&source);
+    let table = seek_table_of(source.dump());
     assert_eq!(table.block_count(), 1);
     assert!(!table.is_seekable());
     assert!(source.budget.parcel_path().is_some(), "the one block fits the default budget");
@@ -561,7 +561,7 @@ async fn an_xz_source_advises_its_block_boundaries() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let table = seek_table_of(&source);
+    let table = seek_table_of(source.dump());
     let starts: Vec<u64> = table.block_ranges().map(|r| r.start).collect();
     assert!(starts.len() > 2, "this test needs several blocks, got {}", starts.len());
 
@@ -670,8 +670,8 @@ pub(in crate::source::compressed) mod parcels;
 #[test]
 fn a_compressed_source_built_while_a_run_reads_is_sized_for_it() {
     let compressed = xz_compress(&xz_test_payload(), &["--block-size=4096"]);
-    let index = CompressedFileSource::open(compressed.path()).unwrap().compression_index();
-    let holdings = crate::Holdings::new();
+    let index = CompressedFileSource::open(compressed.path()).unwrap().dump().compression_index();
+    let holdings = bare_holdings();
     let run = ReadingRun::new(Parallelism::workers(8, 1 << 30));
     holdings.hear(run, true);
     holdings.park(true);

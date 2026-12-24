@@ -21,7 +21,7 @@ use std::process::Command;
 
 use pgdt_dump::{ScanOptions, cache};
 use pgdt_fixtures::build_index;
-use pgdt_io::{ByteRangeSource, CompressedFileSource, LocalFileSource};
+use pgdt_io::{BuiltOver, CompressedFileSource, LocalFileSource};
 use pgdt_model::{BlockStatistics, DumpIndex, Span, SpanBody};
 
 mod common;
@@ -99,7 +99,7 @@ async fn write_truncated_cache(dump: &Path, frontier: u64) -> PathBuf {
 async fn saved(path: &Path, dump: &Path, index: &DumpIndex) {
     let mode = cache::CacheMode::enabled(path);
     let opened = mode.open(&pgdt_io::Origin::local(dump)).await.unwrap();
-    opened.writer.finish(&opened.watch, opened.source.as_ref(), index).await.unwrap();
+    opened.writer.finish(&opened.watch, &opened.source, index).await.unwrap();
 }
 
 /// The `end_offset` of the `n`-th `COPY` block — a real resumable watermark
@@ -656,6 +656,7 @@ fn an_xz_parse_defaults_to_the_cores_its_blocks_cap_and_a_plain_one_to_the_cores
     let (_dir, xz_path) = seekable_xz();
     let blocks = CompressedFileSource::open(&xz_path)
         .unwrap()
+        .dump()
         .compression_index()
         .expect("a compressed source always has an index")
         .pallet_count();

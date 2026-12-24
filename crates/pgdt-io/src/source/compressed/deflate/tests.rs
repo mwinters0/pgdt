@@ -2,12 +2,12 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use crate::memory::DEFAULT_MEMORY_BUDGET;
-use crate::source::compressed::DumpFile;
 use crate::source::compressed::parcels::ParcelCache;
+use crate::source::local::DumpFile;
 use crate::test_support::*;
 use crate::{
     ByteRangeSource, CompressedFileSource, Extent, FetchedCompressedSource, KnownCompression,
-    LocalFileSource, Origin, Parallelism, Recognized, WindowStore,
+    LocalFileSource, Origin, OwnedSource, Parallelism, Recognized, WindowStore,
 };
 
 use super::*;
@@ -195,10 +195,10 @@ fn a_failing_read_of_the_dump_names_it() {
 /// and the same file fetched through a plain source.
 async fn arms(path: &std::path::Path, layout: &GzipIndex) -> [crate::OwnedSource; 2] {
     let local = CompressedFileSource::with_index(path, CompressionIndex::Gzip(layout.clone()));
-    let transport: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
-    let stored_size = transport.stored_size().await.unwrap();
+    let transport = OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let stored_size = transport.dump().identity().stored_size().await.unwrap();
     let fetched = FetchedCompressedSource::with_index(
-        transport,
+        &transport,
         stored_size,
         CompressionIndex::Gzip(layout.clone()),
     );
@@ -232,9 +232,12 @@ async fn a_gzip_file_read_through_its_index_is_its_plaintext_on_every_arm() {
                 Some(_) => assert_eq!(partitions, Some(1), "in pieces"),
             }
             assert_eq!(source.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
-            assert_eq!(source.compression_index(), Some(CompressionIndex::Gzip(layout.clone())));
             assert_eq!(
-                source.stored_size().await.unwrap(),
+                source.dump().compression_index(),
+                Some(CompressionIndex::Gzip(layout.clone()))
+            );
+            assert_eq!(
+                source.dump().identity().stored_size().await.unwrap(),
                 std::fs::metadata(compressed.path()).unwrap().len()
             );
             let mut offset = 0u64;
@@ -334,7 +337,7 @@ async fn recognition_reads_gzip_through_an_index_or_its_first_pass() {
     let read = first.read_at_most(0, payload.len() + 1).await.unwrap();
     assert_eq!(&read[..], &payload[..]);
     assert_eq!(first.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
-    let Some(CompressionIndex::Gzip(built)) = first.compression_index() else {
+    let Some(CompressionIndex::Gzip(built)) = first.dump().compression_index() else {
         panic!("a first pass answers a gzip index");
     };
     assert!(built.is_complete() && built.has_windows());

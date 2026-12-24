@@ -260,7 +260,7 @@ pub enum Error {
     /// what an open reads to address the file (`KD51`), since the
     /// promise [`Error::SourceChangedWhileRead`] makes would otherwise be
     /// stated and not kept (`docs/design/decisions.md`, "D21"). `why` is the
-    /// source's own sentence (`pgdt_io::ByteRangeSource::in_flight_unchecked`).
+    /// source's own sentence (`pgdt_io::Identity::in_flight_unchecked`).
     #[error(
         "nothing can tell whether the dump changes while it is being read — {why} — so the run was refused before reading it; read it anyway binding no identity signal"
     )]
@@ -917,7 +917,7 @@ pub enum Unusable {
     UnsupportedVersion { found: u32 },
     /// A readable cache whose recorded *stored* size disagrees with the live
     /// source's, so every byte offset in it could be wrong — the staleness
-    /// check reads `pgdt_io::ByteRangeSource::stored_size`, not the addressable
+    /// check reads `pgdt_io::Identity::stored_size`, not the addressable
     /// length (`docs/design/decisions.md`, "D21"). Both stored sizes are
     /// carried: they are the evidence a refusal states.
     SourceChanged { cached_stored_size: u64, live_stored_size: u64 },

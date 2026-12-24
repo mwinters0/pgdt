@@ -9,7 +9,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 
@@ -283,11 +282,11 @@ impl Parks {
 
 /// [`Parks`] read by an oracle, paired unseated as an oracle pairs every
 /// source, its parks counted off that owner.
-struct Oracled(Arc<Parks>);
+struct Oracled(Arc<Parks>, OwnedSource);
 
 impl Oracle for Oracled {
     fn oracle(&self) -> OwnedSource {
-        let owned = OwnedSource::unseated(Arc::clone(&self.0) as _);
+        let owned = self.1.unseated();
         self.0.count(owned.holdings());
         owned
     }
@@ -303,11 +302,6 @@ impl ByteRangeSource for Parks {
     }
     fn extent(&self) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Extent>> + Send + '_>> {
         self.inner.extent()
-    }
-    fn modified(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
     }
     /// Forwarded, or the leader declines every region and no reader is
     /// ever later than another.
@@ -387,7 +381,7 @@ async fn a_back_fill_parking_its_readers_checks_every_block() {
             assert!(!block.record.checked_in_full, "{table}");
             let request = &StatisticsRequest::DATA;
             let filled = pgdt_fixtures::backfill_block(
-                &Oracled(Arc::clone(&source)),
+                &Oracled(Arc::clone(&source), shared.clone()),
                 read,
                 &arrangement,
                 strict,

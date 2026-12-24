@@ -12,15 +12,11 @@ use std::time::SystemTime;
 
 use pgdt_core::{Error, Result};
 
-#[cfg(feature = "http")]
-use super::ByteRangeSource;
 use super::compressed::{
     CompressedFileSource, CompressionIndex, Feed, Format, FrameHead, GzipFirstPass, Lz4FirstPass,
     RECOGNITION_BYTES, Skippable, WindowStore, ZstdFirstPass, index_refused, is_bgzf,
 };
 use super::directory::DirectorySource;
-#[cfg(feature = "http")]
-use super::holdings::Holdings;
 use super::holdings::{BuiltOver, OwnedSource};
 use super::local::{LocalFileSource, OPEN_DUMP, READ_DUMP, dump_failure};
 #[cfg(feature = "http")]
@@ -100,7 +96,8 @@ pub struct OriginProbe {
 
 impl OriginProbe {
     /// Bytes as stored, the number `cache::claim` compares against what a
-    /// cache recorded — [`ByteRangeSource::stored_size`] without a source.
+    /// cache recorded — [`Identity::stored_size`](crate::Identity::stored_size)
+    /// without a source.
     pub fn stored_size(&self) -> u64 {
         self.stored_size
     }
@@ -395,13 +392,6 @@ impl Recognized {
     pub(super) fn built<S: BuiltOver>(source: S) -> Self {
         Self::Source(OwnedSource::from(source))
     }
-
-    /// `source`, an owner made beside it that nothing is built over: a plain
-    /// remote object's, which reads into no pool of ours.
-    #[cfg(feature = "http")]
-    pub(super) fn alone(source: Arc<dyn ByteRangeSource>) -> Self {
-        Self::Source(OwnedSource::paired(source, Holdings::new()))
-    }
 }
 
 /// Open whatever `origin` names, choosing the source kind by where the dump
@@ -432,8 +422,8 @@ pub async fn open(
     }
 }
 
-/// Open `origin` as a [`ByteRangeSource`], choosing among
-/// [`LocalFileSource`], [`CompressedFileSource`] and a gzip, lz4 or zstd
+/// Open `origin` as a [`ByteRangeSource`](crate::ByteRangeSource), choosing
+/// among [`LocalFileSource`], [`CompressedFileSource`] and a gzip, lz4 or zstd
 /// file's first pass by **content**, not by
 /// name (`docs/design/decisions.md`, "D14"): the first bytes are checked
 /// against each format's magic, whatever the file is called. A file that

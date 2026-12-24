@@ -62,14 +62,13 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use pgdt_core::Result;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::CacheMode;
 use pgdt_io::{
-    ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, KnownCompression,
+    BuiltOver, ByteRangeSource, CompressedFileSource, CompressionIndex, Extent, KnownCompression,
     LocalFileSource, Origin, Parallelism, Recognized, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
 };
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -414,7 +413,7 @@ async fn an_xz_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     let xz = xz_beside(&dump, &["-0", "--block-size=1MiB"]);
 
     let source = CompressedFileSource::open(&xz).unwrap();
-    let index = source.compression_index().expect("an `.xz` source has an index");
+    let index = source.dump().compression_index().expect("an `.xz` source has an index");
     let whole = 0..index.uncompressed_size();
     let advice =
         source.partitions(whole, SCAN_CHUNK_DEFAULT_SIZE_BYTES, pgdt_io::DEFAULT_MEMORY_BUDGET);
@@ -514,17 +513,8 @@ impl ByteRangeSource for StopAfter {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         self.inner.extent()
     }
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.inner.stored_size()
-    }
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.inner.hint_cancellation(cancel);
-    }
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        self.inner.compression_index()
     }
     fn partitions(
         &self,
@@ -554,7 +544,8 @@ async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionInd
     };
     let cancel = CancellationToken::new();
     let stop = cancel.clone();
-    let (stopping, source) = source.wrapped(|inner| StopAfter { inner, after, cancel: stop });
+    let dump = source.dump().clone();
+    let source = source.wrap(|inner| Arc::new(StopAfter { inner, after, cancel: stop }));
     let run = map_file(
         CacheMode::enabled(cache).open_source(source).await.unwrap(),
         ReadOptions::default(),
@@ -566,7 +557,7 @@ async fn interrupted_at(dump: &Path, cache: &Path, after: u64) -> CompressionInd
     .await
     .unwrap();
     assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "the pass stops where it was asked to");
-    stopping.compression_index().expect("a first pass answers its index")
+    dump.compression_index().expect("a first pass answers its index")
 }
 
 /// **A gzip dump writes one cache however its first pass ran**, byte for
@@ -790,7 +781,7 @@ async fn a_bgzf_dump_writes_the_serial_cache_at_every_stated_parallelism() {
     std::fs::write(&dump, writer.finish().unwrap()).unwrap();
 
     let source = CompressedFileSource::open(&dump).unwrap();
-    let Some(CompressionIndex::Gzip(index)) = source.compression_index() else {
+    let Some(CompressionIndex::Gzip(index)) = source.dump().compression_index() else {
         panic!("a BGZF file opens over its walked gzip index");
     };
     assert!(index.pallet_count() > 2, "{} pallets", index.pallet_count());
@@ -823,7 +814,7 @@ async fn a_seekable_zstd_dump_writes_the_serial_cache_at_every_stated_parallelis
     std::fs::write(&dump, zstd_seekable(dump_text(6, 10 << 20).as_bytes(), 2 << 20, None)).unwrap();
 
     let source = CompressedFileSource::open(&dump).unwrap();
-    let Some(CompressionIndex::Zstd(index)) = source.compression_index() else {
+    let Some(CompressionIndex::Zstd(index)) = source.dump().compression_index() else {
         panic!("a seekable zstd file opens over the index its table gives");
     };
     assert!(index.is_from_seek_table(), "read off its table, not passed");

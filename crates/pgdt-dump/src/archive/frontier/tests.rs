@@ -17,7 +17,7 @@ use crate::map::check_tiling;
 async fn opened(bytes: &[u8]) -> DumpIndex {
     let file = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(file.path(), bytes).unwrap();
-    super::super::open(&LocalFileSource::open(file.path()).unwrap()).await.unwrap().unwrap()
+    super::super::open(&LocalFileSource::open(file.path()).unwrap().into()).await.unwrap().unwrap()
 }
 
 /// `bytes`' map, as its open builds it where the file's length is not known.

@@ -38,15 +38,21 @@ impl Announced {
 
 impl Ownerless for Announced {}
 
+impl pgdt_io::Identity for Announced {
+    fn modified(&self) -> BoxFuture<'_, Result<Option<std::time::SystemTime>>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn stored_size(&self) -> BoxFuture<'_, Result<u64>> {
+        Box::pin(async { Ok(self.len) })
+    }
+}
+
 impl ByteRangeSource for Announced {
     fn read_range(&self, _offset: u64, _len: usize) -> BoxFuture<'_, Result<Bytes>> {
         panic!("nothing is read of it")
     }
     fn extent(&self) -> BoxFuture<'_, Result<Extent>> {
         Box::pin(async { Ok(Extent::Exact(self.len)) })
-    }
-    fn modified(&self) -> BoxFuture<'_, Result<Option<std::time::SystemTime>>> {
-        Box::pin(async { Ok(None) })
     }
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.tell(Told::Floor(floor.is_some()));

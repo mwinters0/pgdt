@@ -15,8 +15,8 @@ use super::*;
 use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
 use crate::{
-    CheckpointBudget, CompressedFileSource, FetchedCompressedSource, LocalFileSource, Parallelism,
-    ReadingRun,
+    CheckpointBudget, CompressedFileSource, FetchedCompressedSource, LocalFileSource, OwnedSource,
+    Parallelism, ReadingRun,
 };
 
 /// How many decoders are alive, and the most there have been.
@@ -158,9 +158,9 @@ impl Arm {
         let (local_alive, fetched_alive) = (Arc::default(), Arc::default());
         let mut local = CompressedFileSource::with_index(path, index.clone()).unwrap();
         local.codec = counting(&local.codec, &local_alive);
-        let transport = Arc::new(LocalFileSource::open(path).unwrap());
+        let transport = OwnedSource::from(LocalFileSource::open(path).unwrap());
         let mut fetched =
-            FetchedCompressedSource::with_index(transport, coded.stored(), index).unwrap();
+            FetchedCompressedSource::with_index(&transport, coded.stored(), index).unwrap();
         fetched.codec = counting(&fetched.codec, &fetched_alive);
         let parcels = local.codec.parcels().clone();
         let standing = [Arc::clone(&local.standing), Arc::clone(&fetched.standing)];

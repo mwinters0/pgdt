@@ -55,10 +55,6 @@ impl ByteRangeSource for StopsAfter {
     fn extent(&self) -> Reading<'_, pgdt_io::Extent> {
         self.file.extent()
     }
-
-    fn modified(&self) -> Reading<'_, Option<std::time::SystemTime>> {
-        self.file.modified()
-    }
 }
 
 /// A parse of `dump` over the cache beside it, stopped past `reads` of its

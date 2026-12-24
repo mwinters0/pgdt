@@ -31,11 +31,12 @@ use tokio::sync::Notify;
 
 use pgdt_core::{Error, Result};
 
+use super::super::super::Positioned;
 #[cfg(any(feature = "http", test))]
 use super::super::super::first_pass::Download;
 use super::super::super::first_pass::{Lift, Reads};
-use super::super::super::{DumpFile, Positioned};
 use super::super::{INPUT_CHUNK, gzip_error};
+use crate::source::local::DumpFile;
 
 /// How many decodes a task may have handed out or held for the frontier,
 /// and how many speculations or their guesses: what `Ahead::top_up` hands out

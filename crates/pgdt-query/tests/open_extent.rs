@@ -25,7 +25,7 @@ use pgdt_fixtures::{
     tar_fixture, unplaced_archive,
 };
 use pgdt_io::OwnedSource;
-use pgdt_io::{Extent, LocalFileSource, Origin};
+use pgdt_io::{BuiltOver, Extent, LocalFileSource, Origin};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::{DiagnosticKind, DumpIndex, EntryData, PostgresInvalidValues, SpanBody};
@@ -64,7 +64,7 @@ async fn parsed(
 /// The cache beside `dump`, loaded against the plain file.
 async fn loaded(dump: &Path) -> LoadedCache {
     let plain = LocalFileSource::open(dump).unwrap();
-    match pgdt_dump::internal::load(&cache::colocated_path(dump), &plain).await.unwrap() {
+    match pgdt_dump::internal::load(&cache::colocated_path(dump), plain.dump()).await.unwrap() {
         CacheStatus::Loaded(loaded) => loaded,
         other => panic!("a saved cache loads, got {other:?}"),
     }

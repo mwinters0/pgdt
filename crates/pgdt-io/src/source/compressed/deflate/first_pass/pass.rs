@@ -21,11 +21,12 @@ use pgdt_core::{Error, Result};
 
 use super::super::super::WindowProvider;
 use super::super::super::first_pass::{CodecPass, Lift, PassWindows, Route, Served};
-use super::super::super::{CompressionIndex, DumpFile, Positioned};
+use super::super::super::{CompressionIndex, Positioned};
 use super::super::{GZIP, GzipIndex, gzip_error};
 use super::ahead::Frontier;
 use super::inflating::{Decode, Filled, Inflating, Step};
 use crate::source::Extent;
+use crate::source::local::DumpFile;
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
 /// throws away per decoder call: the pass's one scratch buffer, which its

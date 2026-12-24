@@ -19,7 +19,7 @@ pub(crate) use self::directory::lay;
 pub use self::frontier::{Frontier, mark_cut, reach};
 
 use pgdt_core::{ArchiveRefusal, Error, Result};
-use pgdt_io::{ByteRangeSource, TAR_BLOCK, TarBlock};
+use pgdt_io::{OwnedSource, TAR_BLOCK, TarBlock};
 use pgdt_model::{ArchiveFormat, ArchiveMethod, DumpIndex};
 
 use self::contents::{Contents, MAGIC, Stop};
@@ -43,8 +43,9 @@ pub(crate) fn opens(leading: &[u8]) -> bool {
 /// none: a directory, or a file on this machine under no compression. A source
 /// of either other kind answers `None` unread, a read of it costing a request
 /// or a decode, and a scan from its start meets what it holds ([`met`]).
-pub(crate) async fn open(source: &dyn ByteRangeSource) -> Result<Option<DumpIndex>> {
-    if source.remote_identity().is_some() || source.compression_index().is_some() {
+pub(crate) async fn open(source: &OwnedSource) -> Result<Option<DumpIndex>> {
+    let dump = source.dump();
+    if dump.is_fetched() || dump.is_compressed() {
         return Ok(None);
     }
     read(source).await
@@ -58,8 +59,8 @@ pub(crate) async fn open(source: &dyn ByteRangeSource) -> Result<Option<DumpInde
 /// too, its reader holding two decoders ([`compressed_twice`]); one whose
 /// first bytes are an archive's and the rest of whose header is not, as
 /// damaged.
-pub(crate) async fn met(source: &dyn ByteRangeSource) -> Result<DumpIndex> {
-    if source.remote_identity().is_some() {
+pub(crate) async fn met(source: &OwnedSource) -> Result<DumpIndex> {
+    if source.dump().is_fetched() {
         return Err(Error::ArchiveRefused(ArchiveRefusal::Remote));
     }
     let Some(index) = read(source).await? else {
@@ -88,8 +89,8 @@ fn compressed_twice(index: &DumpIndex) -> bool {
 /// whose length is not known yet is mapped as far as it is shown to run**,
 /// the rest of it placed as a pass finds it (`docs/design/decisions.md`,
 /// "D315").
-async fn read(source: &dyn ByteRangeSource) -> Result<Option<DumpIndex>> {
-    let directory = source.directory();
+async fn read(source: &OwnedSource) -> Result<Option<DumpIndex>> {
+    let directory = source.dump().directory();
     let leading = source.read_at_most(0, TAR_BLOCK + MAGIC.len() + 1).await?;
     // The format, where its table of contents opens, and where it ends where
     // the format says.

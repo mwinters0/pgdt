@@ -17,7 +17,7 @@ use super::*;
 /// A transport over a local file that records the longest fetch made through
 /// it, so a test can say what one window holds.
 struct Widest {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     widest: Arc<AtomicU64>,
 }
 
@@ -33,19 +33,16 @@ impl ByteRangeSource for Widest {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<crate::Extent>> + Send + '_>> {
         self.inner.extent()
     }
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
 }
 
 /// The fetched source over the file at `path` and `index`, and the longest
 /// fetch it has made.
 fn fetched(path: &Path, index: CompressionIndex) -> (FetchedCompressedSource, Arc<AtomicU64>) {
     let widest = Arc::new(AtomicU64::new(0));
-    let inner = LocalFileSource::open(path).unwrap();
+    let file = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let stored = std::fs::metadata(path).unwrap().len();
-    let transport = Arc::new(Widest { inner, widest: Arc::clone(&widest) });
-    (FetchedCompressedSource::with_index(transport, stored, index).unwrap(), widest)
+    let transport = file.wrap(|inner| Arc::new(Widest { inner, widest: Arc::clone(&widest) }));
+    (FetchedCompressedSource::with_index(&transport, stored, index).unwrap(), widest)
 }
 
 /// Offsets every parcel boundary of `source` is near: each parcel's start
@@ -268,7 +265,7 @@ async fn a_fetched_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
         decoder + pallet_window,
         decoder,
         false,
-        &crate::Holdings::new(),
+        &bare_holdings(),
     );
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     assert!(by_pallet.parcel_decode_bytes(chunk) > source.parcel_decode_bytes(chunk));

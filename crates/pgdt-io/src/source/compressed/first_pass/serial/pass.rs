@@ -22,7 +22,8 @@ use super::feeding::{Feeding, Filled};
 use super::{Decode, SerialCodec, SerialForward, SerialIndex, SerialRead, Step};
 use crate::ledger::RunFloor;
 use crate::source::Extent;
-use crate::source::compressed::{CompressionIndex, DumpFile, Positioned, WindowProvider};
+use crate::source::compressed::{CompressionIndex, Positioned, WindowProvider};
+use crate::source::local::DumpFile;
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
 /// throws away per decoder call: the pass's one scratch buffer, which its

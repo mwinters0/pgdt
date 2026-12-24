@@ -93,7 +93,7 @@ impl Table {
         cancel: &CancellationToken,
     ) -> Result<Option<Table>> {
         let Opened { source, watch, cache, contents, writer, .. } = opened;
-        watch.require_checkable(source.as_ref())?;
+        watch.require_checkable(source.dump())?;
         // Before the first read: a source whose decode the file sizes as it
         // reads checks it against the pass's floor (`docs/design/decisions.md`, "D289").
         source.hint_floor(arrangement.ledger().run_floor());
@@ -111,7 +111,7 @@ impl Table {
         };
         let index = cache.into_map(contents);
         let settled = pass.settle(index, selector, extent, schema_mode).await;
-        let settled = watch.attribute(source.as_ref(), settled).await?;
+        let settled = watch.attribute(source.dump(), settled).await?;
         let watch = Arc::new(watch);
         Ok(settled.map(|(name, read, metadata, archive)| Table {
             source,
@@ -198,7 +198,7 @@ impl ColdPass<'_> {
                 // (`docs/design/decisions.md`, "D316").
                 Prepass::Archive(archive) => index = archive,
             }
-            writer.save(watch, source.as_ref(), &index).await?;
+            writer.save(watch, source, &index).await?;
         }
         // Extend the map until the selected table is settled. No rows come
         // out of this.
@@ -256,7 +256,7 @@ impl ColdPass<'_> {
             (read, saves) = (table_read(&index, name), true);
         }
         if saves {
-            ctx.cache.finish(watch, source.as_ref(), &index).await?;
+            ctx.cache.finish(watch, source, &index).await?;
         }
         if schema_mode == SchemaMode::Typed && read.refused.reads_either() {
             let database = name.database.as_deref();

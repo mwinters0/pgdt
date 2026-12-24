@@ -177,7 +177,7 @@ pub(crate) async fn announce_entry_decode(file: &OwnedSource, index: &DumpIndex)
         most = most.max(Some(EntrySource::decode_bytes(codec, stream.as_deref()).await));
     }
     if let Some(most) = most {
-        file.hint_entry_decode(most);
+        file.dump().set_entry_decode(most);
     }
 }
 

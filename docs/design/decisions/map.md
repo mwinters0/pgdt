@@ -196,7 +196,7 @@ last answer is kept, so a chunk searched for a row then read, or dropped and rea
 is kept, so all a plan reads of an entry is one sub-stream's (`by_one_reader`). Rows end before the trailer, so a
 reader of them all reads to the end (`read_out`) before it saves or a replay leaves; one stopped short compares
 nothing. The file's source carves the arrangement, so opening an archive tells it what a decode takes
-(`hint_entry_decode`, D308), zstd's by its first entry's window; a wider one past the floor is refused by name (D289).
+(`set_entry_decode`, D308), zstd's by its first entry's window; a wider one past the floor is refused by name (D289).
 Rejected: a decode a sub-stream, quadratic in a pruned entry's runs; decoding the rest of an entry a query left; a
 charge by the widest window, a seek an entry. Reopens: P50. Code: `source/entry/decode.rs`, `block_source.rs`.
 Evidence: `only_a_read_going_back_decodes_the_start_again`, `an_entry_s_check_is_compared_past_its_rows`.
@@ -236,9 +236,9 @@ the directory. Code: `source/directory/`, `archive/directory.rs`, `info/files.rs
 
 ### D311 A directory's entry is read through its own file, advised as a plain file and recommended as its archive
 `EntryFileSource` reads the file an entry's `EntryFile::found` names from its first byte: its reads, extent and cut are
-that file's, so an uncompressed one is read by as many readers as a plain block is; what the archive is, its identity,
-the readers recommended and the decode charged, is the archive's, so one compressed file of rows makes an unstated count
-one reader for every file (D308), and one compressed is decoded (D313). Opened as its block is read. Rejected:
+that file's, so an uncompressed one is read by as many readers as a plain block is; the readers recommended and the
+decode charged are the archive's, so one compressed file of rows makes an unstated count one reader for every file
+(D308), and one compressed is decoded (D313). Opened as its block is read. Rejected:
 `EntrySource` given the file, walking chunks nothing frames, one partition an entry; the file's own recommendation, a
 mixed directory's plain files then charged no decode; a descriptor held an entry from the open, as many as tables. Code:
 `source/directory/entry.rs`, `entry_source`. Evidence: `every_directory_s_rows_are_its_plain_twin_s`,

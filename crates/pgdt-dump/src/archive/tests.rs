@@ -22,7 +22,7 @@ async fn opened(bytes: &[u8]) -> pgdt_core::Result<Option<DumpIndex>> {
     let file = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(file.path(), bytes).unwrap();
     let source = OwnedSource::from(LocalFileSource::open(file.path()).unwrap());
-    open(source.as_ref()).await
+    open(&source).await
 }
 
 /// Why `bytes` are not read.

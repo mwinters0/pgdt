@@ -1,7 +1,6 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex as StdMutex;
-use std::time::SystemTime;
 
 use crate::Extent;
 
@@ -37,14 +36,6 @@ impl ByteRangeSource for Recording {
 
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         Box::pin(async move { Ok(Extent::Exact(self.bytes.len() as u64)) })
-    }
-
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        Box::pin(async move { Ok(None) })
-    }
-
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        Box::pin(async move { Ok(self.bytes.len() as u64) })
     }
 }
 

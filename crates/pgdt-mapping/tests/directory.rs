@@ -46,7 +46,7 @@ async fn refused(path: &Path) -> ArchiveRefusal {
 async fn saved(path: &Path) -> DumpIndex {
     let opened = opened(path).await.unwrap();
     let index = opened.contents.unwrap().index;
-    opened.writer.finish(&opened.watch, opened.source.as_ref(), &index).await.unwrap();
+    opened.writer.finish(&opened.watch, &opened.source, &index).await.unwrap();
     index
 }
 
@@ -101,7 +101,8 @@ async fn a_file_is_the_first_of_its_names_there_is() {
     assert_eq!(check_tiling(&index.spans, index.scanned_through), []);
     // The finder itself, over a name in no directory.
     let source = opened(&path).await.unwrap().source;
-    let looked = source.directory().unwrap().find(vec!["none".into(), gz.clone()]).await.unwrap();
+    let looked =
+        source.dump().directory().unwrap().find(vec!["none".into(), gz.clone()]).await.unwrap();
     assert!(looked[0].is_none());
     assert_eq!(looked[1].as_ref().unwrap().codec, Some(EntryCodec::Gzip));
 }
@@ -287,7 +288,7 @@ async fn a_cache_is_refused_by_the_file_that_changed() {
                 assert!(matches!(replacing.cache, Held::Replacing(_)), "{:?}", replacing.cache);
                 let now = replacing.contents.unwrap();
                 assert_ne!(now.index, index);
-                replacing.watch.check(replacing.source.as_ref()).await.unwrap();
+                replacing.watch.check(replacing.source.dump()).await.unwrap();
             }
         }
     }
@@ -361,8 +362,8 @@ async fn a_file_changing_under_a_run_stops_it() {
     };
     for name in names {
         let opened = opened(&path).await.unwrap();
-        let (source, index) = (opened.source.as_ref(), opened.contents.unwrap().index);
-        opened.watch.check(source).await.unwrap();
+        let (source, index) = (&opened.source, opened.contents.unwrap().index);
+        opened.watch.check(source.dump()).await.unwrap();
         touch(&path.join(&name), SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000));
         match opened.writer.save(&opened.watch, source, &index).await {
             Err(Error::SourceChangedWhileRead { differences }) => {
@@ -401,13 +402,11 @@ async fn a_file_and_a_directory_are_not_each_other() {
 async fn a_source_in_hand_opens_as_its_path_does() {
     let (_dir, path) = copy();
     let index = saved(&path).await;
-    let holdings = pgdt_io::Holdings::new();
-    let source =
-        || pgdt_io::OwnedSource::from(pgdt_io::DirectorySource::open_in(&path, &holdings).unwrap());
+    let source = || pgdt_io::OwnedSource::from(pgdt_io::DirectorySource::open(&path).unwrap());
     let held = caching(&path).open_source(source()).await.unwrap();
     let Held::Loaded(loaded) = &held.cache else { panic!("{:?}", held.cache) };
     assert_eq!(loaded.index, index);
-    held.watch.check(held.source.as_ref()).await.unwrap();
+    held.watch.check(held.source.dump()).await.unwrap();
 
     let name = found(rows(&index)[0]).unwrap();
     std::fs::write(path.join(name), "\\.\n\n\n").unwrap();
@@ -418,5 +417,5 @@ async fn a_source_in_hand_opens_as_its_path_does() {
     let replacing = caching(&path).with_overwrite_unusable(true);
     let replacing = replacing.open_source(source()).await.unwrap();
     assert!(matches!(replacing.cache, Held::Replacing(_)));
-    replacing.watch.check(replacing.source.as_ref()).await.unwrap();
+    replacing.watch.check(replacing.source.dump()).await.unwrap();
 }

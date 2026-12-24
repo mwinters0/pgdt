@@ -466,9 +466,6 @@ impl ByteRangeSource for Recording {
     fn extent(&self) -> BoxFuture<'_, pgdt_core::Result<pgdt_io::Extent>> {
         self.inner.extent()
     }
-    fn modified(&self) -> BoxFuture<'_, pgdt_core::Result<Option<std::time::SystemTime>>> {
-        self.inner.modified()
-    }
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         let inner = self.inner.blocking_read().filter(|_| self.blocking)?;
         Some(Arc::new(RecordedRead { inner, threads: Arc::clone(&self.threads) }))

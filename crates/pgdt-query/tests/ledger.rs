@@ -19,7 +19,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::task::{Context, Poll, Waker};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use arrow::array::{ArrayRef, AsArray, RecordBatch};
 use arrow::compute::concat_batches;
@@ -141,6 +141,22 @@ struct Memory(Bytes);
 
 impl pgdt_io::Ownerless for Memory {}
 
+impl pgdt_io::Identity for Memory {
+    fn modified(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>> + Send + '_>,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+    fn stored_size(
+        &self,
+    ) -> std::pin::Pin<Box<dyn Future<Output = pgdt_core::Result<u64>> + Send + '_>> {
+        let len = self.0.len() as u64;
+        Box::pin(async move { Ok(len) })
+    }
+}
+
 impl ByteRangeSource for Memory {
     fn read_range(
         &self,
@@ -155,12 +171,6 @@ impl ByteRangeSource for Memory {
     fn extent(&self) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Extent>> + Send + '_>> {
         let len = self.0.len() as u64;
         Box::pin(async move { Ok(Extent::Exact(len)) })
-    }
-
-    fn modified(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
-        Box::pin(async { Ok(None) })
     }
 }
 
@@ -890,11 +900,6 @@ impl ByteRangeSource for Parks {
     fn extent(&self) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Extent>> + Send + '_>> {
         self.inner.extent()
     }
-    fn modified(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
     /// Forwarded, or the plan is never cut and no reader is later than
     /// another.
     fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
@@ -962,6 +967,22 @@ async fn a_query_parking_its_sub_streams_answers_as_on_an_unlimited_ledger() {
 /// the reads it handed out still held.
 impl pgdt_io::Ownerless for Gated {}
 
+impl pgdt_io::Identity for Gated {
+    fn modified(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>> + Send + '_>,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+    fn stored_size(
+        &self,
+    ) -> std::pin::Pin<Box<dyn Future<Output = pgdt_core::Result<u64>> + Send + '_>> {
+        let len = self.bytes.len() as u64;
+        Box::pin(async move { Ok(len) })
+    }
+}
+
 struct Gated {
     bytes: Bytes,
     gate: u64,
@@ -1008,11 +1029,6 @@ impl ByteRangeSource for Gated {
     fn extent(&self) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Extent>> + Send + '_>> {
         let len = self.bytes.len() as u64;
         Box::pin(async move { Ok(Extent::Exact(len)) })
-    }
-    fn modified(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<SystemTime>>> + Send + '_>> {
-        Box::pin(async { Ok(None) })
     }
     fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))

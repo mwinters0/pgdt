@@ -133,14 +133,14 @@ impl<'a> PassContext<'a> {
     /// Persist `index` through the pass's writer, checking the source first
     /// where one is written ([`CacheWriter::save`]).
     pub(crate) async fn save(&self, index: &DumpIndex) -> Result<()> {
-        self.cache.save(self.watch, self.source().as_ref(), index).await
+        self.cache.save(self.watch, self.source(), index).await
     }
 
     /// [`PassContext::save`], the run's last: a finished parse's map goes inside
     /// the cache's file, and a map short of that, an interrupted run's, is
     /// saved as any other ([`CacheWriter::finish`]).
     pub(crate) async fn finish(&self, index: &DumpIndex) -> Result<()> {
-        self.cache.finish(self.watch, self.source().as_ref(), index).await
+        self.cache.finish(self.watch, self.source(), index).await
     }
 }
 

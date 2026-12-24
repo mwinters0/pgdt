@@ -275,7 +275,7 @@ pub async fn map_file(
     // observation compares against what this run started from
     // (`pgdt_dump::cache::SourceWatch`).
     let Opened { source, watch, cache, contents, writer, .. } = opened;
-    watch.require_checkable(source.as_ref())?;
+    watch.require_checkable(source.dump())?;
     // The run exists to write the cache, so it holds it or does not begin.
     writer.require()?;
     // Before the first read, the prepass's included: it polls nothing, so a
@@ -284,7 +284,7 @@ pub async fn map_file(
     // Before the first read too: a source whose decode the file sizes as it
     // reads checks it against the run's floor (`docs/design/decisions.md`, "D289").
     source.hint_floor(arrangement.ledger().run_floor());
-    let extent = watch.attribute(source.as_ref(), source.extent().await).await?;
+    let extent = watch.attribute(source.dump(), source.extent().await).await?;
     let width = Width::of(arrangement);
     let ctx = PassContext {
         read: ReadContext {
@@ -302,7 +302,7 @@ pub async fn map_file(
     };
     let allowance = arrangement.statistics_allowance();
     let run = map_file_watched(&ctx, (cache, contents), statistics, invalid, allowance).await;
-    let mapped = watch.attribute(source.as_ref(), run).await?;
+    let mapped = watch.attribute(source.dump(), run).await?;
     Ok(mapped.handing_back(source, watch))
 }
 
@@ -472,7 +472,11 @@ async fn map_file_watched(
     // After that read, the runs and the catalog the findings are of being
     // among what it reads.
     let mut diagnostics = carried;
-    diagnostics.extend(derived_diagnostics(&index, size, source.compression_index().as_ref()));
+    diagnostics.extend(derived_diagnostics(
+        &index,
+        size,
+        source.dump().compression_index().as_ref(),
+    ));
     index.diagnostics = diagnostics;
     if unread.interrupted {
         return interrupted(ctx, index, resumed_from, &account).await;
@@ -482,7 +486,7 @@ async fn map_file_watched(
     let checked = checked_before + backfill.checked;
     let mut declined_statistics = 0;
     if backfill.interrupted {
-        watch.check(source.as_ref()).await?;
+        watch.check(source.dump()).await?;
     } else {
         // Before the save, so this save of a complete map is never written
         // from bytes that fail their own check ([`SourceWatch::finish`]): the
@@ -490,7 +494,7 @@ async fn map_file_watched(
         // re-reads only pallets a forward pass checked, but a map `KD178`
         // saved. An interrupted run
         // leaves the block it stopped inside for the resume to re-read.
-        watch.finish(source.as_ref()).await?;
+        watch.finish(source).await?;
         ctx.finish(&index).await?;
         report_density_shortfall(statistics, &index);
         declined_statistics = report_statistics_declines(statistics, allowance, &index);
@@ -526,7 +530,7 @@ async fn interrupted(
     resumed_from: u64,
     account: &StatisticsAccount,
 ) -> Result<Mapped> {
-    ctx.watch.check(ctx.source().as_ref()).await?;
+    ctx.watch.check(ctx.source().dump()).await?;
     Ok(Mapped {
         index,
         resumed_from,

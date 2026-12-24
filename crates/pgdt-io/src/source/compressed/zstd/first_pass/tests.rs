@@ -2,8 +2,8 @@ use crate::source::compressed::index_refused;
 use crate::source::compressed::zstd::held::indexed_in_memory;
 use crate::test_support::*;
 use crate::{
-    ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource, Origin,
-    Recognized, Recommendation, WindowStore,
+    BuiltOver, ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource,
+    OpenedDump, Origin, Recognized, Recommendation, WindowStore,
 };
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -25,7 +25,7 @@ const FEEDS: [&str; 2] = ["pulled", "fetched"];
 fn feed(name: &str, path: &Path) -> Feed {
     match name {
         "pulled" => Feed::file(path).unwrap(),
-        _ => Feed::Fetched(Arc::new(LocalFileSource::open(path).unwrap())),
+        _ => Feed::Fetched(LocalFileSource::open(path).unwrap().into()),
     }
 }
 
@@ -69,8 +69,8 @@ fn head(bytes: &[u8]) -> FrameHead<'_> {
 }
 
 /// `source`'s zstd index.
-fn zstd_index_of(source: &dyn ByteRangeSource) -> ZstdIndex {
-    match source.compression_index() {
+fn zstd_index_of(dump: &OpenedDump) -> ZstdIndex {
+    match dump.compression_index() {
         Some(CompressionIndex::Zstd(index)) => index,
         other => panic!("a zstd first pass answers a zstd index, not {other:?}"),
     }
@@ -109,13 +109,13 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
             panic!("{feed_name}: the end is not known halfway");
         };
         assert_eq!(at_least, payload.len() as u64 / 2, "{feed_name}");
-        let partial = zstd_index_of(&pass);
+        let partial = zstd_index_of(pass.dump());
         assert!(!partial.is_complete() && partial.pallet_count() >= 1, "{feed_name}");
 
         let rest = scanned(&pass, half.len() as u64, 7919).await;
         assert!(rest[..] == payload[half.len()..], "{feed_name}");
         assert_eq!(pass.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
-        let built = zstd_index_of(&pass);
+        let built = zstd_index_of(pass.dump());
         assert_eq!(built, expected, "{feed_name}");
         assert_eq!(windows_of(&built), windows_of(&expected), "{feed_name}");
         pass.complete_reads().await.unwrap();
@@ -136,7 +136,7 @@ async fn reads_behind_the_frontier_are_the_plaintext() {
         let pass = spaced(feed_name, compressed.path());
         let ahead = payload.len() * 3 / 5;
         pass.read_range(0, ahead).await.unwrap();
-        let partial = zstd_index_of(&pass);
+        let partial = zstd_index_of(pass.dump());
         let open = partial.pallet_ranges().last().unwrap().end;
         assert!(open < ahead as u64, "{feed_name}: the frontier has closed some pallets");
         for at in [10_000u64, open - 50_000, 300_000, open + 10, open - 5, 1] {
@@ -152,7 +152,7 @@ async fn reads_behind_the_frontier_are_the_plaintext() {
         assert_eq!(pass.lock().behind_is_closed(), None, "{feed_name}: left on completion");
         let rest = scanned(&pass, ahead as u64, 1 << 20).await;
         assert!(rest[..] == payload[ahead..], "{feed_name}");
-        assert_eq!(zstd_index_of(&pass), expected, "{feed_name}");
+        assert_eq!(zstd_index_of(pass.dump()), expected, "{feed_name}");
     }
 }
 
@@ -173,7 +173,7 @@ async fn a_read_from_behind_the_frontier_meeting_the_end_completes_the_index() {
         assert!(read[..] == payload[from..], "{feed_name}");
         let exact = Extent::Exact(payload.len() as u64);
         assert_eq!(pass.extent().await.unwrap(), exact, "{feed_name}");
-        assert_eq!(zstd_index_of(&pass), expected, "{feed_name}");
+        assert_eq!(zstd_index_of(pass.dump()), expected, "{feed_name}");
         pass.complete_reads().await.unwrap();
     }
 }
@@ -193,7 +193,7 @@ async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_non
     let (compressed, _) = zstd_indexed(&payload, SPACING.get());
     let pass = spaced("pulled", compressed.path());
     pass.read_range(0, payload.len() * 3 / 5).await.unwrap();
-    let open = zstd_index_of(&pass).pallet_ranges().last().unwrap().end;
+    let open = zstd_index_of(pass.dump()).pallet_ranges().last().unwrap().end;
     let before = behind_reading();
     for (at, len) in [(10_000u64, 20_000), (open - 50_000, 20_000), (open - 5, 20_000)] {
         let got = pass.read_range(at, len).await.unwrap();
@@ -218,7 +218,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     let interrupted = spaced("pulled", compressed.path());
     interrupted.read_range(0, payload.len() / 2).await.unwrap();
-    let saved = zstd_index_of(&interrupted);
+    let saved = zstd_index_of(interrupted.dump());
     let resumed_at = saved.pallet_ranges().last().unwrap().end;
     assert!(resumed_at > 0, "the interrupted pass placed checkpoints");
     for feed_name in FEEDS {
@@ -240,7 +240,7 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
         );
         let rest = scanned(&pass, resumed_at, 7919).await;
         assert!(rest[..] == payload[resumed_at as usize..], "{feed_name}");
-        let built = zstd_index_of(&pass);
+        let built = zstd_index_of(pass.dump());
         assert_eq!(built, expected, "{feed_name}");
         assert_eq!(windows_of(&built), windows_of(&expected), "{feed_name}");
         let early = pass.read_range(1000, 500).await.unwrap();
@@ -292,12 +292,12 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
             &WindowStore::nameless_in(dir.path()).unbudgeted(),
         );
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
-        let partial = zstd_index_of(&pass);
+        let partial = zstd_index_of(pass.dump());
         assert!(partial.checkpoint_count() > 1, "{feed_name}: windows were placed");
         assert_eq!(windows_of(&partial), windows_of(&expected)[..partial.checkpoint_count()]);
         assert_eq!(left_in(dir.path()), 0, "{feed_name}: the file has no name");
         scanned(&pass, half.len() as u64, 1 << 20).await;
-        assert_eq!(windows_of(&zstd_index_of(&pass)), windows_of(&expected), "{feed_name}");
+        assert_eq!(windows_of(&zstd_index_of(pass.dump())), windows_of(&expected), "{feed_name}");
         assert_eq!(left_in(dir.path()), 0, "{feed_name}");
     }
 }
@@ -373,7 +373,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         assert!(charged > 3 * window, "{name}: three windows a decode");
         let read = fresh.read_at_most(0, payload.len() + 1).await.unwrap();
         assert!(read[..] == payload[..], "{name}");
-        let built = zstd_index_of(&fresh);
+        let built = zstd_index_of(fresh.dump());
         assert_eq!(built.spacing(), spacing, "{name}");
         assert_eq!(built.index.spacing().parcel, CHECKPOINT_SPACING, "{name}: parcels at gzip's");
         assert_eq!(built.frame_count(), if window == 2 << 20 { 1 } else { 2 }, "{name}");
@@ -604,7 +604,7 @@ async fn a_pass_held_to_its_seek_table_checks_each_frame_s_checksum() {
         let (_file, pass) = held_pass(feed_name, &bytes).await;
         let got = pass.read_at_most(0, payload.len() + 1).await.unwrap();
         assert!(got[..] == payload[..], "{feed_name}");
-        assert_eq!(zstd_index_of(&pass), expected, "{feed_name}");
+        assert_eq!(zstd_index_of(pass.dump()), expected, "{feed_name}");
 
         let (_file, pass) = held_pass(feed_name, &listing(&bytes, frames, Some(3), None)).await;
         let before = pass.read_range(0, 3 * FRAME).await.unwrap();
@@ -630,7 +630,7 @@ async fn a_resumed_pass_held_to_its_seek_table_checks_the_frames_after_it() {
     let bytes = zstd_seekable(&payload, FRAME, true);
     let (_file, interrupted) = held_pass("pulled", &bytes).await;
     interrupted.read_range(0, payload.len() / 2).await.unwrap();
-    let saved = zstd_index_of(&interrupted);
+    let saved = zstd_index_of(interrupted.dump());
     let resumed_at = saved.pallet_ranges().last().unwrap().end;
     assert!(resumed_at > 0 && (resumed_at as usize) < (frames - 1) * FRAME);
 

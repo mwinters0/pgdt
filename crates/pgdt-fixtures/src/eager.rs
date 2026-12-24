@@ -21,9 +21,7 @@ use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, ScanOptions, Scanner, attach_text, dump_metadata_from_spans,
 };
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{
-    Arrangement, ByteRangeSource, CompressedFileSource, LocalFileSource, OwnedSource, ReadingRun,
-};
+use pgdt_io::{Arrangement, CompressedFileSource, LocalFileSource, OwnedSource, ReadingRun};
 use pgdt_mapping::internal::{
     OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
 };
@@ -49,32 +47,20 @@ pub trait Oracle {
 impl Oracle for LocalFileSource {
     fn oracle(&self) -> OwnedSource {
         let again = LocalFileSource::open(self.path()).expect("a file in hand opens again");
-        OwnedSource::unseated(Arc::new(again))
+        OwnedSource::from(again)
     }
 }
 
 impl Oracle for CompressedFileSource {
     fn oracle(&self) -> OwnedSource {
         let again = CompressedFileSource::open(self.path()).expect("a file in hand opens again");
-        OwnedSource::unseated(Arc::new(again))
+        OwnedSource::from(again)
     }
 }
 
 impl Oracle for OwnedSource {
     fn oracle(&self) -> OwnedSource {
-        OwnedSource::unseated(Arc::clone(self.source()))
-    }
-}
-
-impl Oracle for Arc<dyn ByteRangeSource> {
-    fn oracle(&self) -> OwnedSource {
-        OwnedSource::unseated(Arc::clone(self))
-    }
-}
-
-impl<S: ByteRangeSource + 'static> Oracle for Arc<S> {
-    fn oracle(&self) -> OwnedSource {
-        OwnedSource::unseated(Arc::clone(self) as _)
+        self.unseated()
     }
 }
 
@@ -113,7 +99,8 @@ pub async fn build_index(
         tablespaces,
         diagnostics: Vec::new(),
     };
-    index.diagnostics = derived_diagnostics(&index, size, source.compression_index().as_ref());
+    index.diagnostics =
+        derived_diagnostics(&index, size, source.dump().compression_index().as_ref());
     Ok(index)
 }
 

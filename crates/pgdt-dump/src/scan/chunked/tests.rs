@@ -395,6 +395,23 @@ impl InMemory {
 
 impl Ownerless for InMemory {}
 
+/// Its bytes', none of which moves.
+impl pgdt_io::Identity for InMemory {
+    fn modified(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Option<std::time::SystemTime>>> + Send + '_>,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+    fn stored_size(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64>> + Send + '_>> {
+        let len = self.file.len() as u64;
+        Box::pin(async move { Ok(len) })
+    }
+}
+
 impl ByteRangeSource for InMemory {
     fn read_range(
         &self,
@@ -425,13 +442,6 @@ impl ByteRangeSource for InMemory {
         Box::pin(async move {
             Ok(if known { Extent::Exact(len) } else { Extent::Open { at_least: 0 } })
         })
-    }
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<Option<std::time::SystemTime>>> + Send + '_>,
-    > {
-        Box::pin(async { Ok(None) })
     }
 }
 
@@ -503,13 +513,6 @@ impl ByteRangeSource for Recording {
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Extent>> + Send + '_>> {
         self.inner.extent()
-    }
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<Option<std::time::SystemTime>>> + Send + '_>,
-    > {
-        self.inner.modified()
     }
     fn blocking_read(&self) -> Option<Arc<dyn pgdt_io::BlockingRead>> {
         let inner = self.inner.blocking_read().filter(|_| self.blocking)?;
@@ -1848,6 +1851,23 @@ impl BlockingRead for Counting {
 
 impl Ownerless for Counting {}
 
+/// Its bytes', none of which moves.
+impl pgdt_io::Identity for Counting {
+    fn modified(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Option<std::time::SystemTime>>> + Send + '_>,
+    > {
+        Box::pin(async { Ok(None) })
+    }
+    fn stored_size(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64>> + Send + '_>> {
+        let len = self.file.len() as u64;
+        Box::pin(async move { Ok(len) })
+    }
+}
+
 impl ByteRangeSource for Counting {
     fn read_range(
         &self,
@@ -1861,13 +1881,6 @@ impl ByteRangeSource for Counting {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Extent>> + Send + '_>> {
         let len = self.file.len() as u64;
         Box::pin(async move { Ok(Extent::Exact(len)) })
-    }
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<Option<std::time::SystemTime>>> + Send + '_>,
-    > {
-        Box::pin(async { Ok(None) })
     }
     fn default_worker_memory(&self, _chunk: usize) -> Option<pgdt_io::WorkerMemory> {
         Some(pgdt_io::WorkerMemory::per_worker(1 << 20))

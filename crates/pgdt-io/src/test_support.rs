@@ -19,8 +19,8 @@ use crate::source::Readers;
 use crate::source::gzip_indexed_in_memory as indexed_in_memory;
 use crate::source::{lz4_indexed_in_memory, zstd_indexed_in_memory};
 use crate::{
-    ByteRangeSource, CompressionIndex, Extent, GzipIndex, LocalFileSource, Lz4Index, Parallelism,
-    ReadingRun, SeekTable, ZstdIndex,
+    ByteRangeSource, CompressionIndex, Extent, GzipIndex, Holdings, Identity, LocalFileSource,
+    Lz4Index, OpenedDump, Parallelism, ReadingRun, SeekTable, ZstdIndex,
 };
 
 pub(crate) fn source_of(bytes: &[u8]) -> (tempfile::NamedTempFile, LocalFileSource) {
@@ -42,7 +42,7 @@ pub(crate) fn owned_of(
     (file, source, owned)
 }
 
-/// A source implementing nothing but the three required methods, to pin
+/// A source implementing nothing but the two required methods, to pin
 /// what the *defaults* answer apart from any shipped source,
 /// `CompressedFileSource` overriding them and `LocalFileSource` free to.
 pub(crate) struct BareSource;
@@ -60,9 +60,22 @@ impl ByteRangeSource for BareSource {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         Box::pin(async { Ok(Extent::Exact(0)) })
     }
+}
+
+/// Of nothing: no time and no bytes.
+impl Identity for BareSource {
     fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
         Box::pin(async { Ok(None) })
     }
+    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
+        Box::pin(async { Ok(0) })
+    }
+}
+
+/// An owner of a dump of nothing, for a test building sources over one it
+/// holds itself.
+pub(crate) fn bare_holdings() -> Holdings {
+    Holdings::of(OpenedDump::of(Arc::new(BareSource)))
 }
 
 /// **What a test registers a run with**: the owner a source was built over,
@@ -119,10 +132,10 @@ impl Drop for Heard<'_> {
     }
 }
 
-/// The `.xz` seek table a compressed source answers, for a test reading what
+/// The `.xz` seek table a dump compressed so answers, for a test reading what
 /// only that layout states — streams, block ranges, the compressed length.
-pub(crate) fn seek_table_of(source: &dyn ByteRangeSource) -> SeekTable {
-    match source.compression_index() {
+pub(crate) fn seek_table_of(dump: &OpenedDump) -> SeekTable {
+    match dump.compression_index() {
         Some(CompressionIndex::Xz(table)) => table,
         other => panic!("an `.xz` source always has a table, not {other:?}"),
     }

@@ -1,7 +1,7 @@
 use crate::source::compressed::CompressedFileSource;
 use crate::test_support::*;
 use crate::{
-    ByteRangeSource, CompressionIndex, Extent, KnownCompression, Origin, Recognized,
+    BuiltOver, ByteRangeSource, CompressionIndex, Extent, KnownCompression, Origin, Recognized,
     Recommendation, WindowStore,
 };
 
@@ -142,7 +142,7 @@ async fn open_reads_a_seekable_file_s_table() {
     .unwrap() else {
         panic!("claiming nothing is never a mismatch");
     };
-    let Some(CompressionIndex::Zstd(index)) = source.compression_index() else {
+    let Some(CompressionIndex::Zstd(index)) = source.dump().compression_index() else {
         panic!("a seekable file is opened over its zstd index");
     };
     assert!(index.is_complete() && index.has_windows());
@@ -151,7 +151,7 @@ async fn open_reads_a_seekable_file_s_table() {
     assert!(got[..] == payload[..]);
 
     let direct = CompressedFileSource::open(file.path()).unwrap();
-    assert_eq!(direct.compression_index(), Some(CompressionIndex::Zstd(index)));
+    assert_eq!(direct.dump().compression_index(), Some(CompressionIndex::Zstd(index)));
     let streamed = written(&zstd_frame(&payload));
     let refused = CompressedFileSource::open(streamed.path()).err().unwrap().to_string();
     assert!(refused.contains("not in the seekable format"), "{refused}");

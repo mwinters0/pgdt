@@ -32,12 +32,12 @@ pub use source::{
     BlockingRead, BuiltOver, ByteRangeSource, CONTENTS_FILE, CheckpointBudget,
     CompressedFileSource, CompressionIndex, DirectoryFiles, DirectorySource, EntryCodec,
     EntryFileSource, EntrySource, Extent, FetchedCompressedSource, FewPlaces, FoundFile, GzipIndex,
-    Holdings, KeptWindow, KnownCompression, LocalFileSource, Lz4Index, MemberSource, Origin,
-    OriginProbe, OwnedSource, Ownerless, ParkedReader, PlacedWindow, ReadingRun, Recognized,
-    Recommendation, RegisteredRun, RemoteIdentity, SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable,
-    TAR_BLOCK, TarBlock, WaitPolicy, WindowFile, WindowKeeper, WindowPlace, WindowProvider,
-    WindowSpend, WindowStore, ZstdIndex, entry_end, large_objects_end, member_end, open,
-    tar_ends_whole,
+    Holdings, Identity, KeptWindow, KnownCompression, LocalFileSource, Lz4Index, MemberSource,
+    OpenedDump, Origin, OriginProbe, OwnedSource, Ownerless, ParkedReader, PlacedWindow,
+    ReadingRun, Recognized, Recommendation, RegisteredRun, RemoteIdentity,
+    SCAN_CHUNK_DEFAULT_SIZE_BYTES, SeekTable, TAR_BLOCK, TarBlock, WaitPolicy, WindowFile,
+    WindowKeeper, WindowPlace, WindowProvider, WindowSpend, WindowStore, ZstdIndex, entry_end,
+    large_objects_end, member_end, open, tar_ends_whole,
 };
 #[cfg(feature = "http")]
 pub use source::{REMOTE_READ_TIMEOUT, RemoteSource};

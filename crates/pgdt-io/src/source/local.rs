@@ -7,8 +7,6 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 
@@ -17,9 +15,13 @@ use pgdt_core::{Error, Result};
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
-use super::holdings::Holdings;
+use super::holdings::{Holdings, OpenedDump};
 use super::pool::{BufferPool, POOL_MAX_BYTES};
 use super::{BlockingRead, ByteRangeSource, Extent, Recommendation, read_within};
+
+mod file;
+
+pub(crate) use self::file::{DumpFile, OPEN_DUMP, READ_DUMP, dump_failure};
 
 /// How many read chunks one piece of a plain file's window covers
 /// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
@@ -46,22 +48,6 @@ use super::{BlockingRead, ByteRangeSource, Extent, Recommendation, read_within};
 /// *Rejected:* deriving this from [`POOL_MAX_BYTES`].
 pub(crate) const PLAIN_PARTITION_CHUNKS: usize = 8;
 
-/// What [`Error::File`] says was being done to a local dump that failed to
-/// open — every opener's, compressed or not.
-pub(crate) const OPEN_DUMP: &str = "open the dump at";
-/// What [`Error::File`] says was being done to a local dump a read or a
-/// `stat` of failed.
-pub(crate) const READ_DUMP: &str = "read the dump at";
-
-/// `cause`, met doing `doing` to the dump at `path`.
-pub(crate) fn dump_failure(
-    doing: &'static str,
-    path: &Path,
-) -> impl FnOnce(std::io::Error) -> Error {
-    let path = path.to_path_buf();
-    move |cause| Error::file(doing, path, cause)
-}
-
 /// A local file, read by blocking positioned reads: on a `spawn_blocking`
 /// task for the async read (`tokio` has no native async positioned-read), or
 /// on the caller's own blocking thread through
@@ -72,41 +58,35 @@ pub(crate) fn dump_failure(
 /// which hears what it is told of the runs reading it
 /// (`docs/design/decisions.md`, "D327").
 pub struct LocalFileSource {
-    path: Arc<Path>,
-    file: Arc<std::fs::File>,
+    file: DumpFile,
     /// What the dump's readers hold, its pool among it.
     holdings: Holdings,
     /// Its owner's stored bytes' pool.
     pub(super) pool: Arc<BufferPool>,
-    /// What a reader of the archive this holds decodes an entry in, zero where
-    /// it holds none or decodes nothing
-    /// ([`ByteRangeSource::hint_entry_decode`]).
-    entry_decode: AtomicU64,
 }
 
 impl LocalFileSource {
     /// The file at `path`, the root of a dump of its own: an owner made for
-    /// it alone.
+    /// it alone, the dump identified by it.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::open_in(path, &Holdings::new())
+        let file = DumpFile::open(path.as_ref())?;
+        let holdings = Holdings::of(OpenedDump::of(Arc::new(file.clone())));
+        Ok(Self::over(file, &holdings))
     }
 
     /// The file at `path`, read into what `holdings` owns: a source of the
     /// dump it owns what that dump's readers hold for.
-    pub fn open_in(path: impl AsRef<Path>, holdings: &Holdings) -> Result<Self> {
-        let path = path.as_ref();
-        let file = std::fs::File::open(path).map_err(dump_failure(OPEN_DUMP, path))?;
-        Ok(Self {
-            path: Arc::from(path),
-            file: Arc::new(file),
-            holdings: holdings.clone(),
-            pool: holdings.stored(),
-            entry_decode: AtomicU64::new(0),
-        })
+    pub(super) fn open_in(path: impl AsRef<Path>, holdings: &Holdings) -> Result<Self> {
+        Ok(Self::over(DumpFile::open(path.as_ref())?, holdings))
+    }
+
+    /// `file`, already open, read so.
+    pub(super) fn over(file: DumpFile, holdings: &Holdings) -> Self {
+        Self { file, holdings: holdings.clone(), pool: holdings.stored() }
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
+        self.file.path()
     }
 
     /// What the readers of the dump it is part of hold, its pool among it.
@@ -123,19 +103,14 @@ impl LocalFileSource {
     /// The read both [`ByteRangeSource::read_range`] and
     /// [`ByteRangeSource::blocking_read`] make.
     fn plain_read(&self) -> PlainRead {
-        PlainRead {
-            path: Arc::clone(&self.path),
-            file: Arc::clone(&self.file),
-            pool: Arc::clone(&self.pool),
-        }
+        PlainRead { file: self.file.clone(), pool: Arc::clone(&self.pool) }
     }
 }
 
 /// A positioned read into the buffer pool, on the calling thread: the one
 /// body of this source's reads (`docs/design/decisions.md`, "D280").
 struct PlainRead {
-    path: Arc<Path>,
-    file: Arc<std::fs::File>,
+    file: DumpFile,
     pool: Arc<BufferPool>,
 }
 
@@ -148,8 +123,9 @@ impl BlockingRead for PlainRead {
     fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
         let mut slot = self.pool.obtain(len);
         self.file
+            .file()
             .read_exact_at(&mut slot.as_mut()[..len], offset)
-            .map_err(dump_failure(READ_DUMP, &self.path))?;
+            .map_err(dump_failure(READ_DUMP, self.file.path()))?;
         #[cfg(feature = "introspect")]
         slot.wrote(len, pgdt_core::internal::Wrote::Read);
         Ok(Bytes::from_owner(slot).slice(..len))
@@ -158,8 +134,7 @@ impl BlockingRead for PlainRead {
     /// Within the file's length as it stands, as the async read's default
     /// reads within [`ByteRangeSource::extent`]'s.
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
-        let end = self.file.metadata().map_err(dump_failure(READ_DUMP, &self.path))?.len();
-        read_within(self, end, offset, len)
+        read_within(self, self.file.metadata()?.len(), offset, len)
     }
 }
 
@@ -190,26 +165,7 @@ impl ByteRangeSource for LocalFileSource {
     }
 
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
-        Box::pin(async move {
-            let file = Arc::clone(&self.file);
-            let len = tokio::task::spawn_blocking(move || file.metadata().map(|m| m.len()))
-                .await
-                .map_err(Error::join)?
-                .map_err(dump_failure(READ_DUMP, &self.path))?;
-            Ok(Extent::Exact(len))
-        })
-    }
-
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        Box::pin(async move {
-            let file = Arc::clone(&self.file);
-            let mtime =
-                tokio::task::spawn_blocking(move || file.metadata().and_then(|m| m.modified()))
-                    .await
-                    .map_err(Error::join)?
-                    .map_err(dump_failure(READ_DUMP, &self.path))?;
-            Ok(Some(mtime))
-        })
+        Box::pin(async move { Ok(Extent::Exact(self.file.stat().await?.len())) })
     }
 
     /// **Anywhere, pieces `PLAIN_PARTITION_CHUNKS` read chunks wide, one
@@ -244,7 +200,7 @@ impl ByteRangeSource for LocalFileSource {
     /// charged its decode and read nothing (`docs/design/decisions.md`,
     /// "D306").
     fn default_workers(&self) -> Recommendation {
-        if self.entry_decode.load(Ordering::Relaxed) > 0 {
+        if self.holdings.dump().entry_decode() > 0 {
             return Recommendation::Workers(1);
         }
         let cpus = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
@@ -262,14 +218,10 @@ impl ByteRangeSource for LocalFileSource {
     /// chunk it kept beside the one it reads ([`EntrySource`](crate::EntrySource)).
     fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         let chunk = chunk as u64;
-        Some(match self.entry_decode.load(Ordering::Relaxed) {
+        Some(match self.holdings.dump().entry_decode() {
             0 => WorkerMemory::per_worker(chunk),
             decoder => WorkerMemory::per_worker(2 * chunk + decoder).decoding(decoder),
         })
-    }
-
-    fn hint_entry_decode(&self, decoder: u64) {
-        self.entry_decode.store(decoder, Ordering::Relaxed);
     }
 }
 

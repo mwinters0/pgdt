@@ -450,7 +450,7 @@ than reading as a phase nobody has sliced.
   but a gzip pass where it resumed and has placed none since, so a library
   caller saving or resuming from it is refused there. **(c)
   unowned**; promoted by a caller that saves after a failed read. Detail:
-  `crates/pgdt-io/src/source/compressed/first_pass.rs`.
+  `crates/pgdt-io/src/source/compressed/first_pass/codec_pass.rs`.
 
 - **KD157** — an open gzip, lz4 or zstd first pass's one partition costs one decode and the
   skip scratch, where a pass read behind its frontier holds two, so a budget

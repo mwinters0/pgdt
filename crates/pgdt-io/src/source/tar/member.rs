@@ -7,7 +7,6 @@ use std::io::{Error as IoError, ErrorKind};
 use std::ops::Range;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
@@ -15,8 +14,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 
 use super::super::{
-    BlockingRead, BuiltOver, ByteRangeSource, CompressionIndex, DirectoryFiles, Extent, Holdings,
-    OwnedSource, Recommendation, RemoteIdentity, Sealed,
+    BlockingRead, BuiltOver, ByteRangeSource, Extent, Holdings, OwnedSource, Recommendation, Sealed,
 };
 use super::{Hop, Member, TAR_BLOCK};
 use crate::ledger::RunFloor;
@@ -28,7 +26,7 @@ use crate::partition::Partitioning;
 /// first read or its extent, and its data read from there as the file's bytes,
 /// never past its stated size.
 ///
-/// **What it is, how it is read and cut among readers, is the file's**: as
+/// **How it is read and cut among readers is the file's**: as
 /// many readers as a plain dump's block, a tar's members being uncompressed
 /// (I119). A read the file ends inside is the entry cut short
 /// ([`ArchiveRefusal::EntryCut`]). A test holds it to answering every method
@@ -183,19 +181,6 @@ impl ByteRangeSource for MemberSource {
         Box::pin(async move { Ok(Extent::Exact(self.member().await?.size)) })
     }
 
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.file.modified()
-    }
-
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.file.stored_size()
-    }
-
-    /// None: what indexes the file is the file's to save.
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        None
-    }
-
     /// The file's over the member's bytes, its offsets the member's own
     /// (`Found::data`): a compressed file's are its pallets' starts.
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
@@ -216,32 +201,12 @@ impl ByteRangeSource for MemberSource {
         self.file.default_worker_memory(chunk)
     }
 
-    fn hint_entry_decode(&self, decoder: u64) {
-        self.file.hint_entry_decode(decoder);
-    }
-
     fn hint_floor(&self, floor: Option<RunFloor>) {
         self.file.hint_floor(floor);
     }
 
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.file.hint_cancellation(cancel);
-    }
-
-    fn remote_identity(&self) -> Option<RemoteIdentity> {
-        self.file.remote_identity()
-    }
-
-    fn directory(&self) -> Option<&DirectoryFiles> {
-        self.file.directory()
-    }
-
-    fn hint_in_flight_identity(&self, binds: bool) {
-        self.file.hint_in_flight_identity(binds);
-    }
-
-    fn in_flight_unchecked(&self) -> Option<String> {
-        self.file.in_flight_unchecked()
     }
 
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {

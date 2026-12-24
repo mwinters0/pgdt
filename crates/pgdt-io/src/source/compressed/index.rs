@@ -1,12 +1,12 @@
 //! The compression index: what a compressed source answers
-//! ([`ByteRangeSource::compression_index`]), what a caller hands back to skip
+//! ([`OpenedDump::compression_index`]), what a caller hands back to skip
 //! rebuilding it ([`KnownCompression::Compressed`]), and what a cache persists
 //! between the two (`docs/design/decisions.md`, "D18"), whole or a tail at a
 //! time (`IndexTail`) — one vocabulary, a
 //! variant per codec layout; and the formats recognition tells apart by their
 //! first bytes.
 //!
-//! [`ByteRangeSource::compression_index`]: crate::ByteRangeSource::compression_index
+//! [`OpenedDump::compression_index`]: crate::OpenedDump::compression_index
 //! [`KnownCompression::Compressed`]: crate::KnownCompression::Compressed
 
 use std::sync::Arc;

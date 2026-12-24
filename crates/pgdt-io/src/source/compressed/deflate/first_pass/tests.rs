@@ -3,7 +3,6 @@ use std::future::Future;
 use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 
@@ -11,8 +10,9 @@ use crate::WindowProvider;
 use crate::source::compressed::index_refused;
 use crate::test_support::*;
 use crate::{
-    BlockingRead, ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource,
-    Origin, Parallelism, Recognized, Recommendation, WindowStore,
+    BlockingRead, BuiltOver, ByteRangeSource, CompressionIndex, Extent, KnownCompression,
+    LocalFileSource, OpenedDump, Origin, OwnedSource, Parallelism, Recognized, Recommendation,
+    WindowStore,
 };
 
 use super::*;
@@ -29,7 +29,7 @@ const FEEDS: [&str; 2] = ["pulled", "fetched"];
 fn feed(name: &str, path: &std::path::Path) -> Feed {
     match name {
         "pulled" => Feed::file(path).unwrap(),
-        _ => Feed::Fetched(Arc::new(LocalFileSource::open(path).unwrap())),
+        _ => Feed::Fetched(LocalFileSource::open(path).unwrap().into()),
     }
 }
 
@@ -51,9 +51,9 @@ async fn scanned(source: &dyn ByteRangeSource, from: u64, chunk: usize) -> Vec<u
     }
 }
 
-/// `source`'s gzip index.
-fn gzip_index_of(source: &dyn ByteRangeSource) -> GzipIndex {
-    match source.compression_index() {
+/// `dump`'s gzip index.
+fn gzip_index_of(dump: &OpenedDump) -> GzipIndex {
+    match dump.compression_index() {
         Some(CompressionIndex::Gzip(index)) => index,
         other => panic!("a gzip first pass answers a gzip index, not {other:?}"),
     }
@@ -97,13 +97,13 @@ async fn a_first_pass_reads_the_file_and_builds_its_index() {
             panic!("{feed_name}: the end is not known halfway");
         };
         assert_eq!(at_least, payload.len() as u64 / 2, "{feed_name}");
-        let partial = gzip_index_of(&pass);
+        let partial = gzip_index_of(pass.dump());
         assert!(!partial.is_complete() && partial.pallet_count() >= 1, "{feed_name}");
 
         let rest = scanned(&pass, half.len() as u64, 7919).await;
         assert_eq!(&rest[..], &payload[half.len()..], "{feed_name}");
         assert_eq!(pass.extent().await.unwrap(), Extent::Exact(payload.len() as u64));
-        let built = gzip_index_of(&pass);
+        let built = gzip_index_of(pass.dump());
         assert_eq!(built, expected, "{feed_name}");
         assert_eq!(windows_of(&built), windows_of(&expected), "{feed_name}");
     }
@@ -133,12 +133,12 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
         )
         .unwrap();
         let half = pass.read_range(0, payload.len() / 2).await.unwrap();
-        let partial = gzip_index_of(&pass);
+        let partial = gzip_index_of(pass.dump());
         assert!(partial.checkpoint_count() > 1, "{feed_name}: windows were placed");
         assert_eq!(windows_of(&partial), windows_of(&expected)[..partial.checkpoint_count()]);
         assert_eq!(left_in(dir.path()), 0, "{feed_name}: the file has no name");
         scanned(&pass, half.len() as u64, 1 << 20).await;
-        assert_eq!(windows_of(&gzip_index_of(&pass)), windows_of(&expected), "{feed_name}");
+        assert_eq!(windows_of(&gzip_index_of(pass.dump())), windows_of(&expected), "{feed_name}");
         assert_eq!(left_in(dir.path()), 0, "{feed_name}: the file has no name");
     }
 
@@ -266,8 +266,8 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
         .unwrap();
         let ahead = payload.len() * 2 / 3;
         pass.read_range(0, ahead).await.unwrap();
-        let open_pallet = gzip_index_of(&pass).pallet_ranges().last().unwrap().end;
-        let second = gzip_index_of(&pass).pallet_ranges().nth(1).unwrap();
+        let open_pallet = gzip_index_of(pass.dump()).pallet_ranges().last().unwrap().end;
+        let second = gzip_index_of(pass.dump()).pallet_ranges().nth(1).unwrap();
         let across = second.end as usize - 50;
         for (from, len) in [
             (10, 5000),
@@ -288,7 +288,7 @@ async fn a_read_behind_the_frontier_reads_from_its_checkpoint() {
         assert_eq!(&read[..], &payload[ahead - 100..ahead + 200], "{feed_name}");
         let rest = scanned(&pass, ahead as u64, 4096).await;
         assert_eq!(&rest[..], &payload[ahead..], "{feed_name}");
-        assert_eq!(gzip_index_of(&pass), expected, "{feed_name}");
+        assert_eq!(gzip_index_of(pass.dump()), expected, "{feed_name}");
     }
 }
 
@@ -317,7 +317,7 @@ async fn a_read_from_behind_the_frontier_meeting_the_end_completes_the_index() {
         assert_eq!(&read[..], &payload[from..], "{feed_name}");
         let exact = Extent::Exact(payload.len() as u64);
         assert_eq!(pass.extent().await.unwrap(), exact, "{feed_name}");
-        assert_eq!(gzip_index_of(&pass), expected, "{feed_name}");
+        assert_eq!(gzip_index_of(pass.dump()), expected, "{feed_name}");
         pass.complete_reads().await.unwrap();
     }
 }
@@ -344,7 +344,7 @@ async fn an_instrumented_pass_begins_each_decode_behind_its_frontier_holding_non
     )
     .unwrap();
     pass.read_range(0, payload.len() * 2 / 3).await.unwrap();
-    let second = gzip_index_of(&pass).pallet_ranges().nth(1).unwrap();
+    let second = gzip_index_of(pass.dump()).pallet_ranges().nth(1).unwrap();
     let before = behind_reading();
     for (from, len) in
         [(10, 5000), (second.start as usize + 3, 10), (second.end as usize - 50, 100)]
@@ -381,7 +381,7 @@ async fn a_kept_forward_decode_is_left_once_its_pallet_closes() {
         .unwrap();
         let ahead = payload.len() * 2 / 3;
         pass.read_range(0, ahead).await.unwrap();
-        let open = gzip_index_of(&pass).pallet_ranges().last().unwrap().end;
+        let open = gzip_index_of(pass.dump()).pallet_ranges().last().unwrap().end;
         assert!(open + 300 <= ahead as u64, "{feed_name}: {open} against {ahead}");
 
         let read = pass.read_range(open + 7, 100).await.unwrap();
@@ -393,7 +393,7 @@ async fn a_kept_forward_decode_is_left_once_its_pallet_closes() {
         );
 
         let mut frontier = ahead as u64;
-        while !gzip_index_of(&pass).pallet_ranges().any(|pallet| pallet.start == open) {
+        while !gzip_index_of(pass.dump()).pallet_ranges().any(|pallet| pallet.start == open) {
             frontier += pass.read_range(frontier, 4096).await.unwrap().len() as u64;
         }
 
@@ -407,15 +407,16 @@ async fn a_kept_forward_decode_is_left_once_its_pallet_closes() {
 /// `path` read through a transport that, once told to, never answers its
 /// next fetch, saying when that fetch has been asked for.
 struct Stalling {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     stall: Mutex<bool>,
     stalled: tokio::sync::Notify,
 }
 
 impl Stalling {
-    fn over(path: &std::path::Path) -> Arc<Stalling> {
-        let inner = LocalFileSource::open(path).unwrap();
-        Arc::new(Stalling { inner, stall: Mutex::new(false), stalled: tokio::sync::Notify::new() })
+    fn over(path: &std::path::Path) -> (Arc<Stalling>, OwnedSource) {
+        let file = OwnedSource::from(LocalFileSource::open(path).unwrap());
+        let stalled = tokio::sync::Notify::new();
+        file.wrapped(|inner| Stalling { inner, stall: Mutex::new(false), stalled })
     }
 
     /// Drop `run` once it has asked for a fetch, which never answers.
@@ -444,10 +445,6 @@ impl ByteRangeSource for Stalling {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         self.inner.extent()
     }
-
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
 }
 
 /// **A read the kept decode continues is served from it, whatever was left
@@ -463,17 +460,17 @@ async fn a_read_continuing_the_kept_decode_ignores_a_dropped_runs_leaving() {
     let (compressed, _) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for dropped in ["a read elsewhere", "the reads completing"] {
-        let raw = Stalling::over(compressed.path());
+        let (raw, transport) = Stalling::over(compressed.path());
         let pass = GzipFirstPass::spaced(
             named(compressed.path()),
-            Feed::Fetched(Arc::clone(&raw) as Arc<dyn ByteRangeSource>),
+            Feed::Fetched(transport),
             stored,
             SPACING,
             &WindowStore::default().unbudgeted(),
         )
         .unwrap();
         pass.read_range(0, payload.len() * 2 / 3).await.unwrap();
-        let pallets: Vec<_> = gzip_index_of(&pass).pallet_ranges().collect();
+        let pallets: Vec<_> = gzip_index_of(pass.dump()).pallet_ranges().collect();
         assert!(pallets.len() >= 2, "{pallets:?}");
         let (kept, open) = (pallets[1].clone(), pallets.last().unwrap().end);
 
@@ -521,7 +518,7 @@ async fn a_read_behind_the_frontier_is_checked_against_its_pallets_crc() {
     )
     .unwrap();
     interrupted.read_range(0, payload.len() - 1000).await.unwrap();
-    let saved = gzip_index_of(&interrupted);
+    let saved = gzip_index_of(interrupted.dump());
     let pallets: Vec<_> = saved.pallet_ranges().collect();
     assert!(pallets.len() >= 3, "{pallets:?}");
     let damaged = 1;
@@ -591,7 +588,7 @@ async fn a_resumed_pass_builds_the_uninterrupted_index() {
         )
         .unwrap();
         interrupted.read_range(0, stop).await.unwrap();
-        let saved = gzip_index_of(&interrupted);
+        let saved = gzip_index_of(interrupted.dump());
         let last = saved.pallet_ranges().last().map_or(0, |pallet| pallet.end);
         for feed_name in FEEDS {
             for from in [last.saturating_sub(50), last + 3] {
@@ -603,11 +600,11 @@ async fn a_resumed_pass_builds_the_uninterrupted_index() {
                     &WindowStore::default().unbudgeted(),
                 )
                 .unwrap();
-                assert_eq!(gzip_index_of(&resumed), saved, "{feed_name} from {from}");
-                assert_eq!(windows_of(&gzip_index_of(&resumed)), windows_of(&saved));
+                assert_eq!(gzip_index_of(resumed.dump()), saved, "{feed_name} from {from}");
+                assert_eq!(windows_of(&gzip_index_of(resumed.dump())), windows_of(&saved));
                 let rest = scanned(&resumed, from, 5003).await;
                 assert_eq!(&rest[..], &payload[from as usize..], "{feed_name} from {from}");
-                let built = gzip_index_of(&resumed);
+                let built = gzip_index_of(resumed.dump());
                 assert_eq!(built, expected, "{feed_name} stopped at {stop}, read from {from}");
                 assert_eq!(windows_of(&built), windows_of(&expected), "{feed_name}");
             }
@@ -633,7 +630,7 @@ async fn a_saved_index_past_the_files_end_is_a_mismatch() {
     )
     .unwrap();
     pass.read_range(0, payload.len() - 1).await.unwrap();
-    let saved = gzip_index_of(&pass);
+    let saved = gzip_index_of(pass.dump());
 
     let (shorter, _) = gzip_indexed(&payload[..payload.len() / 4], SPACING.get());
     let short_size = std::fs::metadata(shorter.path()).unwrap().len();
@@ -751,7 +748,7 @@ async fn a_pass_inflates_ahead_on_either_feed_and_builds_the_serial_index() {
 
             let most = scanned(&pass, 0, 7919).await;
             assert_eq!(most, payload, "{what}");
-            let built = gzip_index_of(&pass);
+            let built = gzip_index_of(pass.dump());
             assert_eq!(built, expected, "{what}");
             assert_eq!(windows_of(&built), windows_of(&expected), "{what}");
         }
@@ -760,14 +757,14 @@ async fn a_pass_inflates_ahead_on_either_feed_and_builds_the_serial_index() {
 
 /// `path` read through a transport recording every range asked of it.
 struct Recording {
-    inner: LocalFileSource,
+    inner: Arc<dyn ByteRangeSource>,
     asked: Mutex<Vec<(u64, usize)>>,
 }
 
 impl Recording {
-    fn over(path: &std::path::Path) -> Arc<Recording> {
-        let inner = LocalFileSource::open(path).unwrap();
-        Arc::new(Recording { inner, asked: Mutex::new(Vec::new()) })
+    fn over(path: &std::path::Path) -> (Arc<Recording>, OwnedSource) {
+        let file = OwnedSource::from(LocalFileSource::open(path).unwrap());
+        file.wrapped(|inner| Recording { inner, asked: Mutex::default() })
     }
 
     /// Every range asked for, in file order.
@@ -791,10 +788,6 @@ impl ByteRangeSource for Recording {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         self.inner.extent()
     }
-
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
 }
 
 /// **A fetched pass downloads the object once, whatever runs ahead**: at
@@ -806,10 +799,10 @@ async fn a_fetched_pass_downloads_the_object_once_with_tasks_ahead() {
     let (compressed, expected) = gzip_indexed(&payload, SPACING.get());
     let stored = std::fs::metadata(compressed.path()).unwrap().len();
     for jobs in [1, 2, 4, 8] {
-        let raw = Recording::over(compressed.path());
+        let (raw, transport) = Recording::over(compressed.path());
         let pass = GzipFirstPass::chunked(
             named(compressed.path()),
-            Feed::Fetched(Arc::clone(&raw) as Arc<dyn ByteRangeSource>),
+            Feed::Fetched(transport),
             stored,
             SPACING,
             CHUNKING,
@@ -821,7 +814,7 @@ async fn a_fetched_pass_downloads_the_object_once_with_tasks_ahead() {
         let mut got = pass.read_range(0, most).await.unwrap().to_vec();
         got.extend_from_slice(&scanned(&pass, most as u64, 7919).await);
         assert_eq!(got, payload, "at {jobs}");
-        assert_eq!(gzip_index_of(&pass), expected, "at {jobs}");
+        assert_eq!(gzip_index_of(pass.dump()), expected, "at {jobs}");
 
         let mut next = 0;
         for (offset, len) in raw.asked() {
@@ -919,7 +912,7 @@ async fn a_lifted_frontier_takes_the_chunks_its_tasks_decoded() {
                 assert!(taken(&pass) > 0, "{what}: every chunk decoded by the frontier");
                 got.extend_from_slice(&scanned(&pass, most as u64, read).await);
                 assert_eq!(got, payload, "{what}");
-                assert_eq!(gzip_index_of(&pass), expected, "{what}");
+                assert_eq!(gzip_index_of(pass.dump()), expected, "{what}");
             }
         }
     }
@@ -947,7 +940,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
             .unwrap();
             read_under(&interrupted, lifted(4));
             interrupted.read_range(0, stop).await.unwrap();
-            let saved = gzip_index_of(&interrupted);
+            let saved = gzip_index_of(interrupted.dump());
             let resumed = GzipFirstPass::resumed_chunked(
                 named(compressed.path()),
                 feed(feed_name, compressed.path()),
@@ -960,7 +953,7 @@ async fn a_lifted_pass_resumes_into_the_uninterrupted_index() {
             read_under(&resumed, lifted(4));
             let rest = scanned(&resumed, 0, 6007).await;
             assert_eq!(rest, payload, "{what}");
-            let built = gzip_index_of(&resumed);
+            let built = gzip_index_of(resumed.dump());
             assert_eq!(built, expected, "{what}");
             assert_eq!(windows_of(&built), windows_of(&expected), "{what}");
         }
@@ -1057,7 +1050,7 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
             }
             got.extend_from_slice(&scanned(&pass, got.len() as u64, 1 << 20).await);
             assert!(got == payload, "{feed_name}");
-            assert_eq!(gzip_index_of(&pass), expected, "{feed_name}");
+            assert_eq!(gzip_index_of(pass.dump()), expected, "{feed_name}");
         });
     }
 }
@@ -1088,10 +1081,10 @@ async fn a_fetched_bgzf_file_inflates_ahead_over_one_download() {
     let stored = bytes.len() as u64;
     assert!(BGZF_CHUNKING.chunks(stored) > 8, "{stored} bytes");
     for jobs in [2, 4, 8] {
-        let raw = Recording::over(file.path());
+        let (raw, transport) = Recording::over(file.path());
         let pass = GzipFirstPass::chunked(
             named(file.path()),
-            Feed::Fetched(Arc::clone(&raw) as Arc<dyn ByteRangeSource>),
+            Feed::Fetched(transport),
             stored,
             SPACING,
             BGZF_CHUNKING,
@@ -1109,7 +1102,7 @@ async fn a_fetched_bgzf_file_inflates_ahead_over_one_download() {
         assert!(taken(&pass) > 0, "at {jobs}: every chunk decoded by the frontier");
         got.extend_from_slice(&scanned(&pass, most as u64, 4099).await);
         assert!(got == payload, "at {jobs}");
-        assert_eq!(gzip_index_of(&pass), expected, "at {jobs}");
+        assert_eq!(gzip_index_of(pass.dump()), expected, "at {jobs}");
 
         let mut next = 0;
         for (offset, len) in raw.asked() {
@@ -1177,7 +1170,7 @@ async fn a_local_pass_reads_on_the_calling_thread_until_it_hands_over() {
         .join()
         .unwrap();
         assert_eq!(got, payload, "at {jobs}");
-        assert_eq!(gzip_index_of(&pass), expected, "at {jobs}");
+        assert_eq!(gzip_index_of(pass.dump()), expected, "at {jobs}");
         assert_eq!(served_on(&pass), HashSet::from([reader]), "at {jobs}: every job, there");
         let (past, refused, behind) = after;
         assert!(past.is_empty(), "at {jobs}");

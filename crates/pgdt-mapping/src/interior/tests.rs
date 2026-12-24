@@ -392,8 +392,9 @@ impl Owned for ShortPool {
     /// Unseated, the read size and the grant its owner hears stated on to its
     /// file's.
     fn owned(self: &Arc<Self>) -> OwnedSource {
-        let owned = OwnedSource::unseated(Arc::clone(self) as _);
-        let file = pgdt_io::BuiltOver::owner(self.inner.as_ref()).clone();
+        let file = OwnedSource::built(Arc::clone(&self.inner));
+        let owned = file.unseated().wrap(|_| Arc::clone(self) as _);
+        let file = file.holdings().clone();
         owned.holdings().tap(move |told| match told {
             pgdt_io::internal::Told::ReadSize(len) => file.set_read_size(len),
             pgdt_io::internal::Told::Policy(policy) => file.set_policy(policy),
@@ -611,17 +612,6 @@ impl pgdt_io::ByteRangeSource for ShortPool {
     > {
         self.inner.extent()
     }
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
-    }
     fn partitions(
         &self,
         range: std::ops::Range<u64>,
@@ -769,17 +759,6 @@ impl pgdt_io::ByteRangeSource for Recording {
         Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
     > {
         self.inner.extent()
-    }
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
     }
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         let inner = self.inner.blocking_read().filter(|_| self.blocking)?;

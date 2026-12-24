@@ -11,7 +11,8 @@ use std::sync::Arc;
 use super::Download;
 use crate::ledger::RunFloor;
 use crate::source::Extent;
-use crate::source::compressed::{CompressionIndex, DumpFile};
+use crate::source::compressed::CompressionIndex;
+use crate::source::local::DumpFile;
 
 /// A codec's first pass, as the shell runs it: the decode at the frontier
 /// placing checkpoints, any behind it reading what the frontier has passed,
@@ -85,8 +86,21 @@ pub(crate) trait CodecPass: Send + 'static {
     /// open at nothing once the pass has failed.
     fn extent(&self) -> Extent;
 
-    /// The index as far as the pass has got, its windows read through the
-    /// pass's own provider.
+    /// The index as far as the pass has got — its last pallet open until the
+    /// end — its windows read through the pass's own provider: what a save
+    /// persists and a later pass resumes from
+    /// ([`OpenedDump::compression_index`](crate::OpenedDump::compression_index)).
+    ///
+    /// Deficiency register: `deficiency: KD156` — a pass stopped by its
+    /// window store refusing a window's write answers the index holding that window's
+    /// checkpoint, which the pass placed before handing it out (each codec's
+    /// `Pass::serve_frontier`'s `stopped`) — but a gzip pass resumed and
+    /// placing none since, which answers the index it resumed over — so a save of it
+    /// refuses at that checkpoint's window, and a pass resumed from it would.
+    /// `pgdt` saves nothing after the failure; a library caller saving or
+    /// resuming does. **(c) unowned**; promoted by a caller that saves after a
+    /// failed read. Closed by each codec's pass withdrawing such a checkpoint
+    /// (`Forward::withdraw`), as it withdraws one its budget refuses.
     fn compression_index(&self) -> CompressionIndex;
 
     /// The complete index, once the frontier has reached the end.

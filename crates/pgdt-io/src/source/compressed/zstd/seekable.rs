@@ -24,8 +24,9 @@ use std::sync::Arc;
 use pgdt_core::{Error, Result};
 
 use super::super::window::{WindowProvider, stored};
-use super::super::{CHECKPOINT_SPACING, DumpFile, INPUT_CHUNK, Positioned};
+use super::super::{CHECKPOINT_SPACING, INPUT_CHUNK, Positioned};
 use super::{ZSTD, ZstdIndex, zstd_error};
+use crate::source::local::DumpFile;
 
 /// How far one read of the frames' heads reaches: every head ending within
 /// an input chunk of the first's start is read with it, so a file of small

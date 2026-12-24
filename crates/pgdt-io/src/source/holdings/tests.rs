@@ -1,4 +1,5 @@
 use crate::source::pool::POOL_DEPTH;
+use crate::test_support::bare_holdings;
 use crate::*;
 
 use super::*;
@@ -24,7 +25,7 @@ fn over(path: &std::path::Path, holdings: &Holdings) -> (Arc<LocalFileSource>, O
 #[test]
 fn two_sources_over_one_owner_share_its_pool() {
     let (_dir, path) = file_of(b"0123456789abcdef");
-    let holdings = Holdings::new();
+    let holdings = bare_holdings();
     let ((one, owned), (two, _)) = (over(&path, &holdings), over(&path, &holdings));
     assert!(Arc::ptr_eq(&one.pool, &two.pool), "one pool");
 
@@ -40,7 +41,7 @@ fn two_sources_over_one_owner_share_its_pool() {
 #[test]
 fn a_run_registered_through_two_sources_is_counted_once() {
     let (_dir, path) = file_of(b"x");
-    let holdings = Holdings::new();
+    let holdings = bare_holdings();
     let ((_, one), (_, two)) = (over(&path, &holdings), over(&path, &holdings));
     let run = ReadingRun::new(Parallelism::workers(5, 64 << 20));
     let (_on_one, on_two) = (run.register(&one), run.register(&two));
@@ -55,7 +56,7 @@ fn a_run_registered_through_two_sources_is_counted_once() {
 #[test]
 fn a_pool_made_late_is_sized_for_the_runs_reading() {
     let (_dir, path) = file_of(b"x");
-    let holdings = Holdings::new();
+    let holdings = bare_holdings();
     let run = ReadingRun::new(Parallelism::workers(6, 6 << 20));
     holdings.hear(run, true);
     holdings.set_read_size(1 << 20);
@@ -71,11 +72,11 @@ fn a_pool_made_late_is_sized_for_the_runs_reading() {
 /// none.
 #[test]
 fn an_owner_nothing_is_built_over_holds_no_pool() {
-    let holdings = Holdings::new();
+    let holdings = bare_holdings();
     let _run = ReadingRun::new(Parallelism::workers(2, 2 << 20));
     holdings.hear(_run, true);
     holdings.park(true);
-    assert!(holdings.0.stored.get().is_none() && holdings.0.plaintext.get().is_none());
+    assert!(holdings.owned.stored.get().is_none() && holdings.owned.plaintext.get().is_none());
     assert_eq!(holdings.held(), 0);
 }
 
@@ -86,12 +87,12 @@ fn an_owner_nothing_is_built_over_holds_no_pool() {
 #[test]
 fn an_entry_s_plaintext_is_a_pool_apart_from_the_stored_bytes() {
     let (_dir, path) = file_of(b"x");
-    let holdings = Holdings::new();
+    let holdings = bare_holdings();
     let (file, owned) = over(&path, &holdings);
     holdings.set_read_size(1 << 10);
     let run = ReadingRun::new(Parallelism::workers(6, 64 << 20));
     let _run = run.register(&owned);
-    assert!(holdings.0.plaintext.get().is_none(), "no entry, no plaintext pool");
+    assert!(holdings.owned.plaintext.get().is_none(), "no entry, no plaintext pool");
 
     let name = Arc::new(pgdt_core::EntryName {
         place: 3,
@@ -100,9 +101,9 @@ fn an_entry_s_plaintext_is_a_pool_apart_from_the_stored_bytes() {
         table: Some("public.t".into()),
     });
     let entry = EntrySource::new(&owned, 0, name, None);
-    assert!(holdings.0.plaintext.get().is_none(), "an entry unread, none");
+    assert!(holdings.owned.plaintext.get().is_none(), "an entry unread, none");
     let _read = entry.blocking_read().expect("a local file reads synchronously");
-    let plaintext = Arc::clone(holdings.0.plaintext.get().expect("an entry read, one"));
+    let plaintext = Arc::clone(holdings.owned.plaintext.get().expect("an entry read, one"));
     assert!(!Arc::ptr_eq(&plaintext, &file.pool), "two pools");
     assert_eq!((plaintext.slots(), plaintext.slot_bytes()), (6, 1 << 10));
     let _parked = ParkedReader::park(&owned);
@@ -114,7 +115,7 @@ fn an_entry_s_plaintext_is_a_pool_apart_from_the_stored_bytes() {
 #[test]
 fn a_park_through_any_source_comes_off_the_owner_s_depth() {
     let (_dir, path) = file_of(b"x");
-    let holdings = Holdings::new();
+    let holdings = bare_holdings();
     let ((one, on_one), (_, two)) = (over(&path, &holdings), over(&path, &holdings));
     holdings.set_read_size(1 << 10);
     let _run = ReadingRun::new(Parallelism::workers(6, 64 << 20)).register(&on_one);
@@ -132,7 +133,7 @@ fn a_park_through_any_source_comes_off_the_owner_s_depth() {
 #[test]
 fn a_tap_hears_what_the_owner_is_told_in_order() {
     let (_dir, path) = file_of(b"x");
-    let holdings = Holdings::new();
+    let holdings = bare_holdings();
     let (_file, owned) = over(&path, &holdings);
     let heard = Arc::new(Mutex::new(Vec::new()));
     let ear = Arc::clone(&heard);
@@ -163,8 +164,8 @@ fn a_tap_hears_what_the_owner_is_told_in_order() {
 #[test]
 fn a_source_is_paired_with_the_owner_it_was_built_over() {
     let (_dir, path) = file_of(b"x");
-    let holdings = Holdings::new();
-    let same = |owned: &OwnedSource| Arc::ptr_eq(&owned.holdings().0, &holdings.0);
+    let holdings = bare_holdings();
+    let same = |owned: &OwnedSource| Arc::ptr_eq(&owned.holdings().owned, &holdings.owned);
     let file = OwnedSource::from(LocalFileSource::open_in(&path, &holdings).unwrap());
     assert!(same(&file), "a file, its own");
     assert!(same(&file.wrap(|inner| inner)), "a wrapper, its inner's");
@@ -179,7 +180,7 @@ fn a_source_is_paired_with_the_owner_it_was_built_over() {
         "an entry, its file's"
     );
     assert!(same(&OwnedSource::from(MemberSource::new(&file, 0, named_member()))), "a member");
-    assert!(!same(&OwnedSource::unseated(Arc::clone(file.source()))), "an unseated one's, its own");
+    assert!(!same(&file.unseated()), "an unseated one's, its own");
     let bare = OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
     assert!(!same(&bare), "a source over none, a fresh one");
 }

@@ -1066,7 +1066,7 @@ async fn statistics_gathered_under_another_declared_type_prune_nothing() {
             Arc::make_mut(&mut block.record).statistics = Some(Arc::new(statistics));
         }
     }
-    let source = LocalFileSource::open(&dump).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     pgdt_dump::internal::save(&cache::colocated_path(&dump), &source, &index).await.unwrap();
     let (_, notes, ..) =
         answer(&dump, &cache::colocated_path(&dump), "public.ordered", with(absent, true, 1))
@@ -1168,18 +1168,6 @@ impl pgdt_io::ByteRangeSource for Recording {
         Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
     > {
         self.inner.extent()
-    }
-
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
     }
 }
 

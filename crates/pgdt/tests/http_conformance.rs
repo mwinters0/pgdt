@@ -289,7 +289,7 @@ fn query_over_a_real_origin_streams_the_same_rows_a_local_query_streams() {
 /// passes.
 async fn xz_source_of(url: &str) -> pgdt_io::OwnedSource {
     let source = source_of(url).await;
-    let Some(pgdt_io::CompressionIndex::Xz(table)) = source.compression_index() else {
+    let Some(pgdt_io::CompressionIndex::Xz(table)) = source.dump().compression_index() else {
         panic!(
             "{XZ_URL_VAR} names {url}, whose bytes are not `.xz` — this half of the file reads a \
              compressed object, and the plain one is {URL_VAR}"
@@ -333,7 +333,7 @@ async fn the_footer_walk_over_a_real_origin_builds_the_index_the_object_declares
     let Some(url) = conformance_xz_url() else { return };
     let body = dump_bytes();
     let source = xz_source_of(&url).await;
-    let Some(pgdt_io::CompressionIndex::Xz(table)) = source.compression_index() else {
+    let Some(pgdt_io::CompressionIndex::Xz(table)) = source.dump().compression_index() else {
         unreachable!("`xz_source_of` already required one")
     };
 
@@ -343,7 +343,7 @@ async fn the_footer_walk_over_a_real_origin_builds_the_index_the_object_declares
     // cannot produce an index that adds up.
     assert_eq!(
         table.compressed_size(),
-        source.stored_size().await.unwrap(),
+        source.dump().identity().stored_size().await.unwrap(),
         "the index the walk built describes another object's length",
     );
     assert_eq!(
@@ -361,7 +361,7 @@ async fn a_ranged_read_of_the_compressed_object_answers_the_plaintext_at_the_off
     let Some(url) = conformance_xz_url() else { return };
     let body = dump_bytes();
     let source = xz_source_of(&url).await;
-    let Some(pgdt_io::CompressionIndex::Xz(table)) = source.compression_index() else {
+    let Some(pgdt_io::CompressionIndex::Xz(table)) = source.dump().compression_index() else {
         unreachable!("`xz_source_of` already required one")
     };
 

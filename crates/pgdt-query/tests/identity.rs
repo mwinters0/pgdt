@@ -25,7 +25,7 @@ use pgdt_dump::cache::{
 };
 use pgdt_dump::{ReadOptions, ScanOptions, cache, preamble_only};
 use pgdt_io::OwnedSource;
-use pgdt_io::{ByteRangeSource, LocalFileSource, Partitioning};
+use pgdt_io::{BuiltOver, ByteRangeSource, Identity, LocalFileSource, Partitioning};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::DiagnosticKind;
@@ -46,7 +46,9 @@ use tokio_util::sync::CancellationToken;
 impl Shifting {
     /// It, paired with its file's owner.
     fn owned(self: &Arc<Self>) -> OwnedSource {
-        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+        OwnedSource::built(Arc::clone(&self.inner))
+            .wrap(|_| Arc::clone(self) as _)
+            .identified(Arc::clone(self) as _)
     }
 }
 
@@ -152,17 +154,6 @@ impl ByteRangeSource for Shifting {
         self.inner.partitions(range, chunk, budget)
     }
 
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        Box::pin(async move {
-            if self.silent {
-                return Ok(None);
-            }
-            self.seen.fetch_add(1, Ordering::SeqCst);
-            let real = self.inner.modified().await?;
-            Ok(real.map(|t| if self.shifted() { t + Duration::from_secs(1) } else { t }))
-        })
-    }
-
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let refusal = self.refusing.then(|| {
             Error::Io(std::io::Error::new(
@@ -174,17 +165,35 @@ impl ByteRangeSource for Shifting {
     }
 }
 
+impl Identity for Shifting {
+    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
+        Box::pin(async move {
+            if self.silent {
+                return Ok(None);
+            }
+            self.seen.fetch_add(1, Ordering::SeqCst);
+            let real = self.inner.dump().identity().modified().await?;
+            Ok(real.map(|t| if self.shifted() { t + Duration::from_secs(1) } else { t }))
+        })
+    }
+
+    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
+        self.inner.dump().identity().stored_size()
+    }
+}
+
 /// The three states the comparison has, at the level the library sees them.
 #[tokio::test]
 async fn a_watch_answers_the_identity_it_was_opened_on() {
     let source = LocalFileSource::open(edge_cases()).unwrap();
-    let watch = SourceWatch::open(&source, StrictIdentity::ADVISORY).await.unwrap();
-    watch.check(&source).await.expect("an unchanged source passes every check");
+    let watch = SourceWatch::open(source.dump(), StrictIdentity::ADVISORY).await.unwrap();
+    watch.check(source.dump()).await.expect("an unchanged source passes every check");
 
     // The first observation is the baseline, so the shift lands on the check.
-    let shifting = Shifting::new(edge_cases(), 1);
-    let watch = SourceWatch::open(&shifting, StrictIdentity::ADVISORY).await.unwrap();
-    let err = watch.check(&shifting).await.expect_err("a moved identity is an error by default");
+    let shifting = Arc::new(Shifting::new(edge_cases(), 1)).owned();
+    let watch = SourceWatch::open(shifting.dump(), StrictIdentity::ADVISORY).await.unwrap();
+    let err =
+        watch.check(shifting.dump()).await.expect_err("a moved identity is an error by default");
     let Error::SourceChangedWhileRead { differences } = &err else {
         panic!("the in-flight refusal, got {err:?}")
     };
@@ -198,9 +207,9 @@ async fn a_watch_answers_the_identity_it_was_opened_on() {
     );
 
     // `none` is the only opt-out, and it makes the same condition a warning.
-    let shifting = Shifting::new(edge_cases(), 1);
-    let watch = SourceWatch::open(&shifting, StrictIdentity::NONE).await.unwrap();
-    watch.check(&shifting).await.expect("`none` turns the abort into a diagnostic");
+    let shifting = Arc::new(Shifting::new(edge_cases(), 1)).owned();
+    let watch = SourceWatch::open(shifting.dump(), StrictIdentity::NONE).await.unwrap();
+    watch.check(shifting.dump()).await.expect("`none` turns the abort into a diagnostic");
 }
 
 /// **A run whose source moves saves nothing and removes nothing.** The change
@@ -231,7 +240,7 @@ async fn an_aborted_run_leaves_the_cache_on_disk_exactly_as_it_was() {
     // identity moves after the baseline aborts at the check ahead of its save.
     let shifting = Shifting::new(dump.clone(), 1);
     let err = map_file(
-        CacheMode::enabled(&path).open_source(source.wrap(|_| Arc::new(shifting))).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::new(shifting).owned()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -362,8 +371,7 @@ async fn a_run_that_saves_nothing_is_checked_when_it_finishes() {
 
     // `preamble_only` over that same complete cache saves nothing either.
     let shifting = Shifting::new(dump.clone(), 1);
-    let opened =
-        CacheMode::enabled(&path).open_source(source.wrap(|_| Arc::new(shifting))).await.unwrap();
+    let opened = CacheMode::enabled(&path).open_source(Arc::new(shifting).owned()).await.unwrap();
     let err = preamble_only(opened, &ScanOptions::default())
         .await
         .expect_err("a preamble-only run over a complete cache is checked too");
@@ -635,7 +643,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let path = cache::colocated_path(&dump);
     let silent = Shifting::silent(dump.clone());
     map_file(
-        CacheMode::enabled(&path).open_source(source.wrap(|_| Arc::new(silent))).await.unwrap(),
+        CacheMode::enabled(&path).open_source(Arc::new(silent).owned()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -647,7 +655,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let silent = Shifting::silent(dump);
     let err = CacheMode::enabled(&path)
         .with_strict_identity(StrictIdentity::binding(true, false))
-        .open_source(source.wrap(|_| Arc::new(silent)))
+        .open_source(Arc::new(silent).owned())
         .await
         .expect_err("absence is a failure under a selected term");
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
@@ -679,7 +687,7 @@ async fn strict_time_refuses_a_moved_mtime_and_a_missing_one() {
     let silent = Shifting::silent(dump);
     let err = CacheMode::enabled(&path)
         .with_strict_identity(StrictIdentity::binding(true, false))
-        .open_source(source.wrap(|_| Arc::new(silent)))
+        .open_source(Arc::new(silent).owned())
         .await
         .expect_err("a source that has gone silent cannot give the guarantee either");
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
@@ -735,20 +743,13 @@ async fn location_binds_nothing_on_a_local_source() {
 // and "D21")
 // ---------------------------------------------------------------------------
 
-/// A source that reports having been fetched from an origin, with a stated
-/// entity tag — every `ByteRangeSource` may, so the identity rules below are
-/// pinned here with no server in the way. The bytes and the stored size are a
-/// real local file's throughout, which is what keeps the *refusing* half of
-/// identity out of these tests.
-impl Fetched {
-    /// It, paired with its file's owner.
-    fn owned(self: &Arc<Self>) -> OwnedSource {
-        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
-    }
-}
-
+/// A dump that reports having been fetched from an origin, with a stated
+/// entity tag, so the identity rules below are pinned here with no server in
+/// the way. The bytes and the stored size are a real local file's throughout,
+/// which is what keeps the *refusing* half of identity out of these tests.
+#[derive(Clone)]
 struct Fetched {
-    inner: Arc<LocalFileSource>,
+    file: OwnedSource,
     origin: String,
     etag: Option<String>,
     /// What `modified` answers, so a test can make the modification time
@@ -759,29 +760,26 @@ struct Fetched {
 impl Fetched {
     fn new(path: &std::path::Path, origin: &str, etag: Option<&str>) -> Self {
         Self {
-            inner: Arc::new(LocalFileSource::open(path).unwrap()),
+            file: LocalFileSource::open(path).unwrap().into(),
             origin: origin.to_string(),
             etag: etag.map(ToOwned::to_owned),
             modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_784_764_800)),
         }
     }
+
+    /// The file, identified as this says.
+    fn owned(&self) -> OwnedSource {
+        self.file.identified(Arc::new(self.clone()))
+    }
 }
 
-impl ByteRangeSource for Fetched {
-    fn read_range(
-        &self,
-        offset: u64,
-        len: usize,
-    ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
-        self.inner.read_range(offset, len)
-    }
-
-    fn extent(&self) -> Pin<Box<dyn Future<Output = Result<pgdt_io::Extent>> + Send + '_>> {
-        self.inner.extent()
-    }
-
+impl Identity for Fetched {
     fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
         Box::pin(async move { Ok(self.modified) })
+    }
+
+    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
+        self.file.dump().identity().stored_size()
     }
 
     fn remote_identity(&self) -> Option<pgdt_io::RemoteIdentity> {
@@ -816,10 +814,10 @@ async fn a_cache_written_for_another_origin_loads_with_a_warning() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let here = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    mapped(Arc::new(here).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(here.owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
 
     let elsewhere = Fetched::new(&dump, "https://two.example/koji.dump", Some("\"abc\""));
-    let status = pgdt_dump::internal::load(&path, &elsewhere).await.unwrap();
+    let status = pgdt_dump::internal::load(&path, elsewhere.owned().dump()).await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
         origin,
         weak,
@@ -841,7 +839,7 @@ async fn a_cache_written_for_another_origin_loads_with_a_warning() {
     // And the advisory answer reaches a scan as a diagnostic rather than
     // stopping it.
     let run = map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(elsewhere).owned()).await.unwrap(),
+        CacheMode::enabled(&path).open_source(elsewhere.owned()).await.unwrap(),
         ReadOptions::default(),
         &arranged(1),
         PostgresInvalidValues::Default,
@@ -864,12 +862,11 @@ async fn location_refuses_a_cache_written_for_another_origin() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let here = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    mapped(Arc::new(here).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(here.owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
 
     let elsewhere = Fetched::new(&dump, "https://two.example/koji.dump", Some("\"abc\""));
-    let err = mapped(Arc::new(elsewhere).owned(), &path, StrictIdentity::binding(false, true))
-        .await
-        .unwrap_err();
+    let err =
+        mapped(elsewhere.owned(), &path, StrictIdentity::binding(false, true)).await.unwrap_err();
     let Error::StrictIdentityUnmet { term, unmet, .. } = &err else {
         panic!("`location` refuses a differing origin, got {err:?}")
     };
@@ -891,7 +888,7 @@ async fn a_local_cache_read_over_a_fetched_source_differs_in_origin() {
         .unwrap();
 
     let fetched = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    let status = pgdt_dump::internal::load(&path, &fetched).await.unwrap();
+    let status = pgdt_dump::internal::load(&path, fetched.owned().dump()).await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
         origin,
         index,
@@ -920,11 +917,11 @@ async fn an_entity_tag_outranks_a_modification_time_that_agrees_with_nothing() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let first = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    mapped(Arc::new(first).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(first.owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
 
     // Same origin, same `Last-Modified`, a tag the server has changed.
     let second = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"def\""));
-    let status = pgdt_dump::internal::load(&path, &second).await.unwrap();
+    let status = pgdt_dump::internal::load(&path, second.owned().dump()).await.unwrap();
     let CacheStatus::Loaded(LoadedCache {
         weak,
         origin,
@@ -942,9 +939,8 @@ async fn an_entity_tag_outranks_a_modification_time_that_agrees_with_nothing() {
         WeakIdentity::TagDiffers { cached: "\"abc\"".to_string(), live: "\"def\"".to_string() }
     );
 
-    let err = mapped(Arc::new(second).owned(), &path, StrictIdentity::binding(true, false))
-        .await
-        .unwrap_err();
+    let err =
+        mapped(second.owned(), &path, StrictIdentity::binding(true, false)).await.unwrap_err();
     let Error::StrictIdentityUnmet { term, unmet, .. } = &err else {
         panic!("`time` binds the entity tag too, got {err:?}")
     };
@@ -960,17 +956,17 @@ async fn a_missing_entity_tag_falls_back_to_the_modification_time() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let tagged = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));
-    mapped(Arc::new(tagged).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(tagged.owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
 
     let mut untagged = Fetched::new(&dump, "https://one.example/koji.dump", None);
-    let status = pgdt_dump::internal::load(&path, &untagged).await.unwrap();
+    let status = pgdt_dump::internal::load(&path, untagged.owned().dump()).await.unwrap();
     assert!(
         matches!(&status, CacheStatus::Loaded(LoadedCache { weak: WeakIdentity::Agrees, .. })),
         "the two `Last-Modified`s agree, got {status:?}"
     );
 
     untagged.modified = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_784_768_400));
-    let status = pgdt_dump::internal::load(&path, &untagged).await.unwrap();
+    let status = pgdt_dump::internal::load(&path, untagged.owned().dump()).await.unwrap();
     assert!(
         matches!(
             &status,
@@ -999,16 +995,14 @@ async fn a_weak_entity_tag_decides_only_where_no_modification_time_is_stated() {
     let weak_of = |source: Fetched| {
         let path = path.clone();
         async move {
-            match pgdt_dump::internal::load(&path, &source).await.unwrap() {
+            match pgdt_dump::internal::load(&path, source.owned().dump()).await.unwrap() {
                 CacheStatus::Loaded(LoadedCache { weak, .. }) => weak,
                 other => panic!("a weak difference never invalidates the cache, got {other:?}"),
             }
         }
     };
 
-    mapped(Arc::new(weak("W/\"abc\"", then)).owned(), &path, StrictIdentity::ADVISORY)
-        .await
-        .unwrap();
+    mapped(weak("W/\"abc\"", then).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
     assert_eq!(
         weak_of(weak("W/\"def\"", then)).await,
         WeakIdentity::Agrees,
@@ -1026,9 +1020,7 @@ async fn a_weak_entity_tag_decides_only_where_no_modification_time_is_stated() {
         "one side stating a `Last-Modified` leaves the weak tag undeciding"
     );
 
-    mapped(Arc::new(weak("W/\"abc\"", None)).owned(), &path, StrictIdentity::ADVISORY)
-        .await
-        .unwrap();
+    mapped(weak("W/\"abc\"", None).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
     assert_eq!(
         weak_of(weak("W/\"def\"", None)).await,
         WeakIdentity::TagDiffers { cached: "W/\"abc\"".to_string(), live: "W/\"def\"".to_string() },
@@ -1053,7 +1045,7 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
     let weak_of = |source: Fetched| {
         let path = path.clone();
         async move {
-            match pgdt_dump::internal::load(&path, &source).await.unwrap() {
+            match pgdt_dump::internal::load(&path, source.owned().dump()).await.unwrap() {
                 CacheStatus::Loaded(LoadedCache { weak, .. }) => weak,
                 other => panic!("a weak tag never invalidates the cache, got {other:?}"),
             }
@@ -1061,7 +1053,7 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
     };
     let time = StrictIdentity::binding(true, false);
 
-    mapped(Arc::new(tagged("W/\"abc\"")).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
+    mapped(tagged("W/\"abc\"").owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
     for live in ["W/\"abc\"", "\"abc\""] {
         let weak = weak_of(tagged(live)).await;
         assert_eq!(
@@ -1074,7 +1066,7 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
             0,
             "silent under the default: nothing shows a change"
         );
-        let err = mapped(Arc::new(tagged(live)).owned(), &path, time).await.unwrap_err();
+        let err = mapped(tagged(live).owned(), &path, time).await.unwrap_err();
         let Error::StrictIdentityUnmet { term, unmet, .. } = &err else {
             panic!("`time` wants a guarantee a weak tag cannot give, got {err:?}")
         };
@@ -1086,8 +1078,8 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
     // source's, and the cache is not called silent.
     let strong = tempfile::tempdir().unwrap();
     let path = strong.path().join("strong.pgdt");
-    mapped(Arc::new(tagged("\"abc\"")).owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
-    let err = mapped(Arc::new(tagged("W/\"abc\"")).owned(), &path, time).await.unwrap_err();
+    mapped(tagged("\"abc\"").owned(), &path, StrictIdentity::ADVISORY).await.unwrap();
+    let err = mapped(tagged("W/\"abc\"").owned(), &path, time).await.unwrap_err();
     let Error::StrictIdentityUnmet { unmet, .. } = &err else {
         panic!("`time` refuses a live weak tag too, got {err:?}")
     };
@@ -1101,7 +1093,9 @@ async fn an_equal_weak_entity_tag_confirms_nothing() {
 impl Unpinnable {
     /// It, paired with its file's owner.
     fn owned(self: &Arc<Self>) -> OwnedSource {
-        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+        OwnedSource::built(Arc::clone(&self.inner))
+            .wrap(|_| Arc::clone(self) as _)
+            .identified(Arc::clone(self) as _)
     }
 }
 
@@ -1123,9 +1117,15 @@ impl ByteRangeSource for Unpinnable {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<pgdt_io::Extent>> + Send + '_>> {
         self.inner.extent()
     }
+}
 
+impl Identity for Unpinnable {
     fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
+        self.inner.dump().identity().modified()
+    }
+
+    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
+        self.inner.dump().identity().stored_size()
     }
 
     fn in_flight_unchecked(&self) -> Option<String> {
@@ -1188,7 +1188,7 @@ async fn a_source_nothing_can_check_is_refused_where_a_read_begins_unless_nothin
     let path = cache::colocated_path(&dump);
     mapped(source.clone().owned(), &path, StrictIdentity::NONE).await.unwrap();
     assert!(matches!(
-        pgdt_dump::internal::load(&path, source.as_ref()).await.unwrap(),
+        pgdt_dump::internal::load(&path, source.owned().dump()).await.unwrap(),
         CacheStatus::Loaded(loaded) if loaded.is_complete()
     ));
 }

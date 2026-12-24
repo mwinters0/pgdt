@@ -2,6 +2,7 @@
 //! archive's files are found as is `pgdt-mapping`'s `tests/directory.rs`.
 
 use super::*;
+use crate::BuiltOver;
 use crate::source::{EntryCodec, OwnedSource};
 
 /// **The source reads `toc.dat` alone and spans what it was told is laid after
@@ -91,11 +92,11 @@ async fn the_files_watched_are_found_again_at_each_ask() {
 }
 
 /// **An entry's file is read from its own first byte**, advised as a plain
-/// file is, and answers what the archive is by the archive: its readers
-/// recommended one where the archive decodes an entry. Every method of the
+/// file is, its readers recommended what the archive's are: one, where the
+/// archive decodes an entry. Every method of the
 /// trait is its own.
 #[tokio::test]
-async fn an_entry_s_file_reads_its_own_bytes_and_the_archive_answers_for_it() {
+async fn an_entry_s_file_reads_its_own_bytes_and_is_charged_as_the_archive() {
     fn declared<'t>(text: &'t str, opening: &str) -> Vec<&'t str> {
         let body = text.split_once(opening).unwrap().1.split_once("\n}\n").unwrap().0;
         let names = body.lines().filter_map(|line| line.strip_prefix("    fn "));
@@ -112,17 +113,15 @@ async fn an_entry_s_file_reads_its_own_bytes_and_the_archive_answers_for_it() {
     std::fs::write(dir.path().join(CONTENTS_FILE), "contents").unwrap();
     std::fs::write(dir.path().join("1.dat"), "rows\n\\.\n\n\n").unwrap();
     let archive = OwnedSource::from(DirectorySource::open(dir.path()).unwrap());
-    archive.directory().unwrap().lay(vec!["1.dat".into()], 18);
+    archive.dump().directory().unwrap().lay(vec!["1.dat".into()], 18);
     let entry = EntryFileSource::open(&archive, "1.dat").unwrap();
     assert_eq!(entry.extent().await.unwrap(), Extent::Exact(10));
     assert_eq!(&entry.read_at_most(0, 4).await.unwrap()[..], b"rows");
-    assert_eq!(entry.stored_size().await.unwrap(), 18);
-    assert!(entry.directory().is_some());
     let anywhere = crate::PartitionBoundaries::Anywhere;
     let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
     assert_eq!(*advice.boundaries(), anywhere);
     assert!(matches!(entry.default_workers(), Recommendation::Ceiling(_)));
-    entry.hint_entry_decode(1);
+    entry.dump().set_entry_decode(1);
     assert_eq!(archive.default_workers(), Recommendation::Workers(1));
     assert!(EntryFileSource::open(&archive, "2.dat").is_err());
 }

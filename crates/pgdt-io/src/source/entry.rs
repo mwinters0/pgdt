@@ -9,7 +9,6 @@ use std::io::{Error as IoError, ErrorKind};
 use std::ops::Range;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
@@ -27,8 +26,7 @@ use super::holdings::{Holdings, OwnedSource, Readers};
 use super::pool::BufferPool;
 use super::runs::Seats;
 use super::{
-    BlockingRead, ByteRangeSource, EntryCodec, Extent, ReadingRun, RemoteIdentity,
-    SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+    BlockingRead, ByteRangeSource, EntryCodec, Extent, ReadingRun, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
 };
 
 mod decode;
@@ -144,8 +142,9 @@ impl EntrySource {
 
     /// **What a reader of an archive's entries holds to decode one**, its
     /// plaintext aside, `stream` the first of them under `codec` where it is
-    /// known, read from its stream's first byte undecoded: what its file is
-    /// told ([`ByteRangeSource::hint_entry_decode`]) before a run is carved.
+    /// known, read from its stream's first byte undecoded: what its dump is
+    /// told ([`OpenedDump::set_entry_decode`](crate::OpenedDump::set_entry_decode))
+    /// before a run is carved.
     /// Its first bytes are read where `codec` sizes a decode by them, as zstd
     /// does its window (`docs/design/decisions.md`, "D306"); one that does not
     /// read is taken to ask the least, the read of its rows saying why.
@@ -256,10 +255,6 @@ impl BlockingRead for EntryRead {
     }
 }
 
-/// **Every method is answered here, none left to the trait's default**, which
-/// a test holds it to: what the file is — its identity, its stored bytes, a
-/// caller's ask that reading stop — is the file's to answer, and how the
-/// entry's plaintext is read, its own.
 impl super::BuiltOver for EntrySource {
     fn owner(&self) -> &Holdings {
         &self.holdings
@@ -273,6 +268,10 @@ impl super::Sealed for EntrySource {
     }
 }
 
+/// **Every method is answered here, none left to the trait's default**, which
+/// a test holds it to: what a run tells the file — a caller's ask that reading
+/// stop, its floor — is passed on to it, and how the entry's plaintext is read,
+/// its own.
 impl ByteRangeSource for EntrySource {
     fn read_range(
         &self,
@@ -312,19 +311,6 @@ impl ByteRangeSource for EntrySource {
         })
     }
 
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.file.modified()
-    }
-
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.file.stored_size()
-    }
-
-    /// None: no entry's is kept (`docs/design/decisions.md`, "D306").
-    fn compression_index(&self) -> Option<super::CompressionIndex> {
-        None
-    }
-
     /// One, a reader starting further on walking everything before it, and a
     /// compressed entry's all one reader's, each more decoding it all again.
     fn partitions(&self, _range: Range<u64>, chunk: usize, _budget: u64) -> Partitioning {
@@ -346,11 +332,6 @@ impl ByteRangeSource for EntrySource {
         Some(WorkerMemory::per_worker(self.reader_bytes(chunk)).decoding(decoder))
     }
 
-    /// The file's to hear, whose readers are charged it.
-    fn hint_entry_decode(&self, decoder: u64) {
-        self.file.hint_entry_decode(decoder);
-    }
-
     /// Its decode hears it too, which its stream may size as it is read.
     fn hint_floor(&self, floor: Option<RunFloor>) {
         if let Some(decoding) = &self.decode {
@@ -361,22 +342,6 @@ impl ByteRangeSource for EntrySource {
 
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.file.hint_cancellation(cancel);
-    }
-
-    fn remote_identity(&self) -> Option<RemoteIdentity> {
-        self.file.remote_identity()
-    }
-
-    fn directory(&self) -> Option<&super::DirectoryFiles> {
-        self.file.directory()
-    }
-
-    fn hint_in_flight_identity(&self, binds: bool) {
-        self.file.hint_in_flight_identity(binds);
-    }
-
-    fn in_flight_unchecked(&self) -> Option<String> {
-        self.file.in_flight_unchecked()
     }
 
     /// The file's: an entry's own checks are compared as a read meets its end.

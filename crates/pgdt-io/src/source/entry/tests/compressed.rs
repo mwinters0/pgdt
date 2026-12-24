@@ -7,9 +7,10 @@ use std::io::Write;
 use flate2::write::{GzEncoder, ZlibEncoder};
 
 use super::*;
-use crate::test_support::{lz4_frame, zstd_frame};
+use crate::test_support::{bare_holdings, lz4_frame, zstd_frame};
 use crate::{
-    Allowance, Arrangement, ArrangementRequest, LocalFileSource, ParkedReader, WaitPolicy,
+    Allowance, Arrangement, ArrangementRequest, BuiltOver, LocalFileSource, ParkedReader,
+    WaitPolicy,
 };
 
 const CODECS: [EntryCodec; 3] = [EntryCodec::Gzip, EntryCodec::Lz4, EntryCodec::Zstd];
@@ -280,7 +281,7 @@ fn a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait() {
     let (compressed, cut) = (dir.path().join("7.dat.gz"), dir.path().join("8.dat"));
     std::fs::write(&compressed, file_stream(EntryCodec::Gzip, &plain)).unwrap();
     std::fs::write(&cut, &plain).unwrap();
-    let holdings = Holdings::new();
+    let holdings = bare_holdings();
     let cut = Arc::new(LocalFileSource::open_in(&cut, &holdings).unwrap());
     let file = LocalFileSource::open_in(&compressed, &holdings).unwrap();
     let entry = EntrySource::in_file(&file.into(), named(7), EntryCodec::Gzip);
@@ -335,7 +336,7 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
     let (_file, local) = source_of(b"#");
     let file = OwnedSource::from(local);
     assert_eq!(file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap().decoder(), 0);
-    file.hint_entry_decode(wide);
+    file.dump().set_entry_decode(wide);
     let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
     let memory = file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap();
     assert_eq!((memory.bytes_per_worker(), memory.decoder()), (2 * chunk + wide, wide));
@@ -357,7 +358,7 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
     let file = OwnedSource::from(local);
     let stream = EntrySource::new(&file, 0, named(7), None);
     let wide = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
-    file.hint_entry_decode(wide - 3 * (127 << 20));
+    file.dump().set_entry_decode(wide - 3 * (127 << 20));
     let request = ArrangementRequest::of(&*file, SCAN_CHUNK_DEFAULT_SIZE_BYTES, Some(1));
     let reads = async |allowance: u64| {
         let arrangement = Arrangement::resolve(&Allowance::Stated(allowance), request).unwrap();
@@ -381,6 +382,6 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
 fn a_local_file_takes_the_hint_of_its_archive() {
     let (file, _) = source_of(b"#");
     let file = LocalFileSource::open(file.path()).unwrap();
-    file.hint_entry_decode(5);
+    file.dump().set_entry_decode(5);
     assert_eq!(file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap().decoder(), 5);
 }

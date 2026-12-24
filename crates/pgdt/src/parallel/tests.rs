@@ -61,17 +61,6 @@ impl ByteRangeSource for Recommends {
     > {
         Box::pin(async { Ok(pgdt_io::Extent::Exact(0)) })
     }
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        Box::pin(async { Ok(None) })
-    }
     fn default_workers(&self) -> pgdt_io::Recommendation {
         self.jobs
     }

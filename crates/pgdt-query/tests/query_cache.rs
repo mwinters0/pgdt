@@ -95,7 +95,7 @@ fn open(path: &Path) -> OwnedSource {
 /// What the cache at `path` holds for `source`, as a run saved it — `None`
 /// where nothing readable is there.
 async fn saved(path: &Path, source: &OwnedSource) -> Option<DumpIndex> {
-    match pgdt_dump::internal::load(path, source.as_ref()).await.unwrap() {
+    match pgdt_dump::internal::load(path, source.dump()).await.unwrap() {
         CacheStatus::Loaded(loaded) => Some(loaded.index),
         _ => None,
     }
@@ -135,13 +135,6 @@ impl ByteRangeSource for CountingSource {
     ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>> {
         self.inner.extent()
     }
-
-    fn modified(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>> + Send + '_>>
-    {
-        self.inner.modified()
-    }
 }
 
 /// Once the whole file is cached, querying a table other than the last one
@@ -152,7 +145,7 @@ async fn non_matching_cached_blocks_cost_zero_bytes() {
     let (_dir, dump) = sandboxed_edge_cases();
     let cache_path = cache::colocated_path(&dump);
 
-    let seed_source = LocalFileSource::open(&dump).unwrap();
+    let seed_source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let index = build_index(&seed_source, &ScanOptions::default()).await.unwrap();
     pgdt_dump::internal::save(&cache_path, &seed_source, &index).await.unwrap();
     let empty_table_block = index
@@ -182,7 +175,7 @@ async fn replay_matches_a_fresh_scan() {
     let (_dir, dump) = sandboxed_edge_cases();
     let cache_path = cache::colocated_path(&dump);
 
-    let seed_source = LocalFileSource::open(&dump).unwrap();
+    let seed_source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
     let index = build_index(&seed_source, &ScanOptions::default()).await.unwrap();
     pgdt_dump::internal::save(&cache_path, &seed_source, &index).await.unwrap();
 

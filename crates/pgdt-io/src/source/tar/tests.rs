@@ -5,7 +5,7 @@
 use super::*;
 use crate::source::{CompressedFileSource, OwnedSource};
 use crate::test_support::{gzip_test_payload, seek_table_of, source_of, xz_compress};
-use crate::{Extent, PartitionBoundaries, Recommendation};
+use crate::{BuiltOver, Extent, PartitionBoundaries, Recommendation};
 
 /// A ustar header for the member `name` of `size` bytes, its size written by
 /// `size_field` where given.
@@ -186,7 +186,7 @@ async fn a_member_of_a_compressed_tar_is_cut_at_its_own_offsets() {
         let compressed = xz_compress(&tar(&members), &["--block-size=4096"]);
         let file = Arc::new(CompressedFileSource::open(compressed.path()).unwrap());
         let pallets: Vec<u64> =
-            seek_table_of(file.as_ref()).block_ranges().map(|pallet| pallet.start).collect();
+            seek_table_of(file.dump()).block_ranges().map(|pallet| pallet.start).collect();
         let start = 1024 + 512 + ahead.len() as u64;
         let member = MemberSource::new(&OwnedSource::built(file), start, named(7, true));
         let advised = |range| {
@@ -218,8 +218,8 @@ async fn a_member_of_a_compressed_tar_is_cut_at_its_own_offsets() {
 }
 
 /// **No method of the trait is left to its default here**, each answered by
-/// the file beneath it but the member's own extent and the index it has none
-/// of, and a member is cut among readers as the file is.
+/// the file beneath it but the member's own extent, and a member is cut among
+/// readers as the file is.
 #[tokio::test]
 async fn every_method_of_the_trait_is_the_file_s() {
     fn declared<'t>(text: &'t str, opening: &str) -> Vec<&'t str> {
@@ -236,14 +236,11 @@ async fn every_method_of_the_trait_is_the_file_s() {
 
     let bytes = tar(&[("toc.dat", b"contents"), ("7.dat", b"rows\n\\.\n\n")]);
     let (_held, file) = file_of(&bytes);
-    let stored = file.stored_size().await.unwrap();
     let member = MemberSource::new(&file, 520, named(7, true));
-    assert_eq!(member.stored_size().await.unwrap(), stored);
     let advice =
         member.partitions(0..9, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, crate::DEFAULT_MEMORY_BUDGET);
     assert_eq!(*advice.boundaries(), PartitionBoundaries::Anywhere);
     assert_eq!(member.default_workers(), file.default_workers());
-    member.hint_entry_decode(1);
+    member.dump().set_entry_decode(1);
     assert_eq!(file.default_workers(), Recommendation::Workers(1));
-    assert!(member.compression_index().is_none() && member.directory().is_none());
 }

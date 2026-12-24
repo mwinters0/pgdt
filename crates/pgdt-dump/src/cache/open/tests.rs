@@ -42,7 +42,7 @@ async fn a_first_pass_keeps_its_windows_in_a_cache_its_run_may_write() {
     let path = dir.path().join("dump.sql.zst.pgdt");
     let mode = CacheMode::enabled(&path);
     let reads_back = |opened: &Opened| {
-        let index = opened.source.compression_index().unwrap();
+        let index = opened.source.dump().compression_index().unwrap();
         let last = index.window_count().unwrap() - 1;
         let mut window = vec![0u8; index.window_len(last).unwrap()];
         index.read_window(last, &mut window).unwrap();
@@ -89,7 +89,7 @@ async fn a_damaged_window_an_open_resumes_on_is_the_open_s_refusal() {
 
     let opened = mode.open(&origin).await.unwrap();
     opened.source.read_range(0, READ).await.unwrap();
-    let index = opened.source.compression_index().unwrap();
+    let index = opened.source.dump().compression_index().unwrap();
     let windows = index.window_count().unwrap();
     let last = index.stored_window(windows - 1).unwrap().len();
     assert!(
@@ -97,7 +97,7 @@ async fn a_damaged_window_an_open_resumes_on_is_the_open_s_refusal() {
         "{windows} checkpoints, the last's window stored in {last} bytes"
     );
     let map = pgdt_model::DumpIndex::default();
-    opened.writer.save(&opened.watch, opened.source.as_ref(), &map).await.unwrap();
+    opened.writer.save(&opened.watch, &opened.source, &map).await.unwrap();
     let stored: usize = (0..windows).map(|c| index.stored_window(c).unwrap().len()).sum();
     drop((opened, index));
     assert!(matches!(mode.open(&origin).await.unwrap().cache, Held::Loaded(_)), "as saved");

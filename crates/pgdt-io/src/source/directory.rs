@@ -8,7 +8,6 @@ use std::io::{Error as IoError, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use bytes::Bytes;
 
@@ -18,9 +17,9 @@ use crate::ledger::RunFloor;
 use crate::parallelism::WorkerMemory;
 
 use super::compressed::EntryCodec;
-use super::holdings::Holdings;
-use super::local::LocalFileSource;
-use super::{BlockingRead, ByteRangeSource, CompressionIndex, Extent, Recommendation};
+use super::holdings::{Holdings, OpenedDump};
+use super::local::{DumpFile, LocalFileSource};
+use super::{BlockingRead, ByteRangeSource, Extent, Recommendation};
 
 mod decoded;
 mod entry;
@@ -39,11 +38,11 @@ pub use self::files::{CONTENTS_FILE, DirectoryFiles, FoundFile};
 /// span; a read past it answers that the source ends there. A compressed one
 /// is decoded whole as it is opened, the schema's size bounding it, and read
 /// from memory. An entry's file is read through a source of its own. What it
-/// recommends a reader is `toc.dat`'s source's, an entry's decode told to it.
+/// recommends a reader is `toc.dat`'s source's.
 pub struct DirectorySource {
-    files: DirectoryFiles,
-    /// The file `toc.dat` was found in, which hears the entry decode's and the
-    /// floor's hints, the others falling to the trait's silence.
+    files: Arc<DirectoryFiles>,
+    /// The file `toc.dat` was found in, which hears the floor's hint, the
+    /// others falling to the trait's silence.
     contents: LocalFileSource,
     /// What it holds, where it is compressed.
     decoded: Option<Arc<Plaintext>>,
@@ -52,26 +51,24 @@ pub struct DirectorySource {
 impl DirectorySource {
     /// The archive in the directory at `path`, refused where it holds no
     /// `toc.dat`, or one that does not decode: the root of a dump of its own,
-    /// an owner made for it alone.
-    pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
-        Self::open_in(path, &Holdings::new())
-    }
-
-    /// The archive in the directory at `path`, `toc.dat` read into what
-    /// `holdings` owns, as each of its entries' files is
+    /// an owner made for it alone. `toc.dat` is read into what that owns, as
+    /// each of its entries' files is
     /// ([`EntryFileSource::open`]), but for a compressed one, decoded whole
     /// as it is opened into memory no pool holds.
-    pub fn open_in(path: impl Into<PathBuf>, holdings: &Holdings) -> Result<Self> {
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
         let mut files = DirectoryFiles::in_directory(path);
         let found = files.contents()?;
         let path = files.path().join(&found.name);
-        let contents = LocalFileSource::open_in(&path, holdings)?;
+        let contents = DumpFile::open(&path)?;
         let decoded = match found.codec {
             None => None,
             Some(codec) => Some(Arc::new(Plaintext(decode_contents(&path, codec, found.name)?))),
         };
         let length = decoded.as_ref().map_or(found.stored_size, |held| held.0.len() as u64);
         files.hold_contents(length);
+        let files = Arc::new(files);
+        let dump = OpenedDump::of_directory(Arc::new(contents.clone()), Arc::clone(&files));
+        let contents = LocalFileSource::over(contents, &Holdings::of(dump));
         Ok(Self { files, contents, decoded })
     }
 }
@@ -118,8 +115,6 @@ impl BlockingRead for Plaintext {
     }
 }
 
-/// `toc.dat`'s answers but for the extent, and the stored size it defaults to,
-/// the files laid out's, and the identity, each file's own.
 impl super::BuiltOver for DirectorySource {
     fn owner(&self) -> &Holdings {
         self.contents.holdings()
@@ -128,6 +123,7 @@ impl super::BuiltOver for DirectorySource {
 
 impl super::Sealed for DirectorySource {}
 
+/// `toc.dat`'s answers but for the extent, the files laid out's.
 impl ByteRangeSource for DirectorySource {
     fn read_range(
         &self,
@@ -163,30 +159,12 @@ impl ByteRangeSource for DirectorySource {
         Box::pin(std::future::ready(Ok(Extent::Exact(extent))))
     }
 
-    /// `toc.dat`'s, the archive's being each file's
-    /// ([`DirectoryFiles::identified`]).
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.contents.modified()
-    }
-
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        None
-    }
-
-    fn directory(&self) -> Option<&DirectoryFiles> {
-        Some(&self.files)
-    }
-
     fn default_workers(&self) -> Recommendation {
         self.contents.default_workers()
     }
 
     fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         self.contents.default_worker_memory(chunk)
-    }
-
-    fn hint_entry_decode(&self, decoder: u64) {
-        self.contents.hint_entry_decode(decoder);
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

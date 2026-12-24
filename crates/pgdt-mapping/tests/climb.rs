@@ -31,7 +31,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use bytes::Bytes;
 use pgdt_core::Result;
@@ -40,8 +40,8 @@ use pgdt_dump::cache::CacheMode;
 use pgdt_io::OwnedSource;
 use pgdt_io::internal::Told;
 use pgdt_io::{
-    Allowance, Arrangement, ArrangementRequest, BlockingRead, ByteRangeSource, CompressionIndex,
-    Extent, Jobs, LocalFileSource, Partitioning, WaitPolicy,
+    Allowance, Arrangement, ArrangementRequest, BlockingRead, ByteRangeSource, Extent, Jobs,
+    LocalFileSource, Partitioning, WaitPolicy,
 };
 use pgdt_mapping::internal::windows_timed_by;
 use pgdt_mapping::map_file;
@@ -167,15 +167,6 @@ impl ByteRangeSource for Delayed {
     }
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         self.inner.extent()
-    }
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
-    fn stored_size(&self) -> Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
-        self.inner.stored_size()
-    }
-    fn compression_index(&self) -> Option<CompressionIndex> {
-        self.inner.compression_index()
     }
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.inner.partitions(range, chunk, budget)

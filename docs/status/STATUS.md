@@ -93,8 +93,8 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
 - [x] **50.1** The archive figure: the harness starting a server, `control` dumped `-Fc` with gzip and with zstd and
   `split`'s archive, a first parse and a repeat typed query beside each plain twin, one resident leg, its A/A:
   `archive-entries` ([notes](roadmap-P50.1-archive-figure-notes.md)).
-- [ ] **50.2** The read contract narrowed, behaviour kept: identity's methods and what the dump is asked of the opened
-  dump, the table of indexes by stream with them.
+- [x] **50.2** The read contract narrowed, behaviour kept: identity's methods and what the dump is asked of the opened
+  dump, the table of indexes by stream with them ([notes](roadmap-P50.2-read-contract-notes.md)).
 - [ ] **50.3** A stream's stored bytes: the positioned read beside the contract, its end possibly unmet, a first pass
   fed through it.
 - [ ] **50.4** One decode budget, parcel cache and set of standing decoders, the owner's, a parcel keyed by its

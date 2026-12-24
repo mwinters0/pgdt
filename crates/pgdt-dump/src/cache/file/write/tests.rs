@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 
-use pgdt_io::{Extent, LocalFileSource};
+use pgdt_io::{BuiltOver, Extent, LocalFileSource};
 use pgdt_model::{DumpIndex, calendar_end};
 
 use super::super::layout::PREFIX_LEN;
@@ -80,7 +80,7 @@ fn steps_of(path: &Path, run: impl FnOnce()) -> Vec<Left> {
 async fn identity(dir: &Path) -> SourceIdentity {
     let dump = dir.join("dump.sql");
     std::fs::write(&dump, b"-- a dump\n").unwrap();
-    SourceIdentity::observe(&LocalFileSource::open(&dump).unwrap()).await.unwrap()
+    SourceIdentity::observe(LocalFileSource::open(&dump).unwrap().dump()).await.unwrap()
 }
 
 /// A map told from another by what it has scanned.
@@ -419,7 +419,7 @@ async fn a_pair_that_does_not_match_is_refused() {
         let mode = CacheMode::enabled(&path).with_overwrite_unusable(true);
         let opened = mode.open(&origin).await.unwrap();
         let map = scanned_through(10);
-        opened.writer.finish(&opened.watch, opened.source.as_ref(), &map).await.unwrap();
+        opened.writer.finish(&opened.watch, &opened.source, &map).await.unwrap();
         drop(opened);
         assert_eq!(held(&path).unwrap().0, 10, "{what}");
         assert!(!head_path(&path).exists(), "{what}");

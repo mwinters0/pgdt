@@ -244,9 +244,21 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
 fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
     use PlanLever::{LargerAllowance, SmallerReadChunk};
     use std::future::Future;
-    use std::time::SystemTime;
     struct Unadvised;
     impl pgdt_io::Ownerless for Unadvised {}
+    impl pgdt_io::Identity for Unadvised {
+        fn modified(
+            &self,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Option<std::time::SystemTime>>> + Send + '_>,
+        > {
+            Box::pin(async { Ok(None) })
+        }
+        fn stored_size(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<u64>> + Send + '_>> {
+            let len = 45;
+            Box::pin(async move { Ok(len) })
+        }
+    }
     impl ByteRangeSource for Unadvised {
         fn read_range(
             &self,
@@ -257,11 +269,6 @@ fn the_count_note_offers_the_chunk_only_where_the_span_sits_on_it() {
         }
         fn extent(&self) -> Pin<Box<dyn Future<Output = Result<pgdt_io::Extent>> + Send + '_>> {
             Box::pin(async { Ok(pgdt_io::Extent::Exact(45)) })
-        }
-        fn modified(
-            &self,
-        ) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-            Box::pin(async { Ok(None) })
         }
     }
     let block = Block {

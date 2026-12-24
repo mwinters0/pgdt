@@ -248,7 +248,7 @@ impl Places {
     /// leaves its entry cut. An object's file cut short goes unseen
     /// (`docs/design/decisions.md`, "D312").
     async fn find_objects(&mut self, ctx: &PassContext<'_>, index: &mut DumpIndex) -> Result<()> {
-        let files = ctx.source().directory().expect("a directory archive's source is one");
+        let files = ctx.source().dump().directory().expect("a directory archive's source is one");
         let archive = index.archive.as_deref().expect("a directory archive");
         let listings = archive
             .entries

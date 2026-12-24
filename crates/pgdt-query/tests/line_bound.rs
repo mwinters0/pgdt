@@ -65,18 +65,6 @@ impl ByteRangeSource for FailsPast {
     > {
         self.inner.extent()
     }
-
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
-    }
 }
 
 /// A dump whose `public.t` holds a row whose line is `line` bytes, its LF
@@ -223,7 +211,7 @@ async fn a_resumed_pass_holds_a_line_to_the_bound() {
         // What the second pass resumes from is the cache's frontier, read
         // here offline so a refusal below is shown to be a resumed pass's.
         let cache = mode.path().expect("an enabled cache");
-        let banked = match pgdt_dump::internal::load(cache, source.as_ref()).await.unwrap() {
+        let banked = match pgdt_dump::internal::load(cache, source.dump()).await.unwrap() {
             CacheStatus::Loaded(loaded) => loaded.index.scanned_through,
             _ => panic!("the dying pass banked no cache"),
         };

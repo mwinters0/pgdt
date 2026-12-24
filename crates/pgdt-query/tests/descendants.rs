@@ -538,18 +538,6 @@ impl ByteRangeSource for Counting {
     > {
         self.inner.extent()
     }
-
-    fn modified(
-        &self,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = pgdt_core::Result<Option<std::time::SystemTime>>>
-                + Send
-                + '_,
-        >,
-    > {
-        self.inner.modified()
-    }
 }
 
 /// A dynamic filter whose state never moves.

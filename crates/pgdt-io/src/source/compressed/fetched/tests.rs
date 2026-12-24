@@ -3,7 +3,6 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::SystemTime;
 
 use bytes::Bytes;
 
@@ -52,7 +51,7 @@ async fn the_two_piecewise_arms_and_the_parcel_arm_read_one_file_alike() {
 /// — and so every byte it decodes to — as it was. The check is the last
 /// field of a block's padded extent, so that byte is always the check's.
 fn corrupt_check(path: &Path, index: usize) {
-    let table = seek_table_of(&CompressedFileSource::open(path).unwrap());
+    let table = seek_table_of(CompressedFileSource::open(path).unwrap().dump());
     let block = &table.0.blocks[index];
     let at = usize::try_from(block.compressed_offset + block.total_size() - 1).unwrap();
     let mut bytes = std::fs::read(path).unwrap();
@@ -158,21 +157,18 @@ impl ByteRangeSource for Counting {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<crate::Extent>> + Send + '_>> {
         self.inner.extent()
     }
-    fn modified(&self) -> Pin<Box<dyn Future<Output = Result<Option<SystemTime>>> + Send + '_>> {
-        self.inner.modified()
-    }
 }
 
 /// A fetched source over the compressed file at `path`, walked the way
 /// `open_remote` walks one: the probe's leading bytes first, then whatever
 /// the machine asks for.
 async fn fetched_xz(path: &Path) -> (FetchedCompressedSource, usize) {
-    let transport: Arc<dyn ByteRangeSource> = Arc::new(LocalFileSource::open(path).unwrap());
+    let transport = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let stored_size = transport.extent().await.unwrap().exact().unwrap();
     let leading = transport.read_range(0, ORIGIN_LEADING_BYTES).await.unwrap();
     let (table, fetches) = walk_seek_table(&*transport, stored_size, &leading).await.unwrap();
     (
-        FetchedCompressedSource::with_index(transport, stored_size, CompressionIndex::Xz(table))
+        FetchedCompressedSource::with_index(&transport, stored_size, CompressionIndex::Xz(table))
             .unwrap(),
         fetches,
     )
@@ -189,10 +185,10 @@ async fn a_fetched_xz_source_reads_what_the_file_holds() {
 
     assert_eq!(source.extent().await.unwrap().exact().unwrap(), payload.len() as u64);
     assert_eq!(
-        source.stored_size().await.unwrap(),
+        source.dump().identity().stored_size().await.unwrap(),
         std::fs::metadata(compressed.path()).unwrap().len()
     );
-    assert!(seek_table_of(&source).block_count() > 1, "the fixture must be split");
+    assert!(seek_table_of(source.dump()).block_count() > 1, "the fixture must be split");
     // Inside one block, straddling two, and the whole stream.
     assert_eq!(&source.read_range(100, 200).await.unwrap()[..], &payload[100..300]);
     assert_eq!(&source.read_range(4_000, 4_000).await.unwrap()[..], &payload[4_000..8_000]);
@@ -207,8 +203,8 @@ async fn a_walked_table_is_the_one_the_local_walk_produces() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (source, _) = fetched_xz(compressed.path()).await;
-    let local = seek_table_of(&CompressedFileSource::open(compressed.path()).unwrap());
-    assert_eq!(seek_table_of(&source), local);
+    let local = seek_table_of(CompressedFileSource::open(compressed.path()).unwrap().dump());
+    assert_eq!(seek_table_of(source.dump()), local);
 }
 
 /// **The probe's bytes are the walk's first request**, so a caller holding
@@ -266,7 +262,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_decodes_it_once() {
     let (source, _) = fetched_xz(compressed.path()).await;
     read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
     assert!(source.budget.parcel_path().is_none(), "the piecewise arm, not the parcel cache");
-    let table = seek_table_of(&source);
+    let table = seek_table_of(source.dump());
     let first = table.0.blocks[0].uncompressed_size as usize;
     let step = first / 8;
     assert!(step > 0, "the fixture's blocks hold several reads apiece: {first} byte(s)");
@@ -314,13 +310,12 @@ async fn a_table_from_another_file_is_an_invalid_table_rather_than_a_read() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let other = xz_compress(&payload[..1000], &["--block-size=512"]);
-    let table = seek_table_of(&CompressedFileSource::open(other.path()).unwrap());
+    let table = seek_table_of(CompressedFileSource::open(other.path()).unwrap().dump());
 
-    let transport: Arc<dyn ByteRangeSource> =
-        Arc::new(LocalFileSource::open(compressed.path()).unwrap());
+    let transport = OwnedSource::from(LocalFileSource::open(compressed.path()).unwrap());
     let stored_size = transport.extent().await.unwrap().exact().unwrap();
     let err =
-        FetchedCompressedSource::with_index(transport, stored_size, CompressionIndex::Xz(table))
+        FetchedCompressedSource::with_index(&transport, stored_size, CompressionIndex::Xz(table))
             .unwrap_err();
     assert!(matches!(err.codec_cause(), Some(pgdt_xz_seek::Error::InvalidTable { .. })), "{err:?}");
 }
@@ -334,7 +329,7 @@ async fn a_single_block_file_is_read_by_the_same_two_arms() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &[]);
     let (source, _) = fetched_xz(compressed.path()).await;
-    assert!(!seek_table_of(&source).is_seekable());
+    assert!(!seek_table_of(source.dump()).is_seekable());
     assert_eq!(&source.read_range(1_000, 500).await.unwrap()[..], &payload[1_000..1_500]);
     read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
     assert_eq!(&source.read_range(1_000, 500).await.unwrap()[..], &payload[1_000..1_500]);
@@ -370,7 +365,7 @@ async fn the_compressed_window_is_inside_the_charge() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (source, _) = fetched_xz(compressed.path()).await;
-    let table = seek_table_of(&source);
+    let table = seek_table_of(source.dump());
     let widest = table.0.blocks.iter().map(|b| b.total_size()).max().unwrap();
     assert!(widest > 0);
 
