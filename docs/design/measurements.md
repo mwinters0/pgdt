@@ -480,12 +480,12 @@ back to run artifacts that `runs/` does not keep — a much larger mechanism tha
 the markers it would police. So this boundary is discipline, recorded here.
 
 **A sitting keeps each figure as it finishes**: `raw.json` and `tables.md` are
-rewritten over the figures finished so far before each next one starts
-(`record`, inside `measurement.emit.emit`), so a sitting stopped past a figure
-renders what it finished — but for its last figure, kept only once the
-sitting's teardown ends (`M417`) — for `--render` and `--separation`, under a
-lead naming how many of the figures it selected that is, and its borrow notes
-are the finished figures' own. That is a sitting of its own, whatever it selected, and
+rewritten over the figures finished so far before each next one starts, and
+before the sitting's teardown (`record`, inside `measurement.emit.emit`), so a
+sitting stopped past a figure renders what it finished, for `--render` and
+`--separation`, under a lead naming how many of the figures it selected that
+is, or that its teardown did not end, and its borrow notes are the finished
+figures' own. That is a sitting of its own, whatever it selected, and
 **what it did not take is another sitting, never a resume of this one**, reps
 being exchangeable only within one interleave (the two-build rule below).
 *Rejected:* a resume appending the rest to the stopped sitting's record, which

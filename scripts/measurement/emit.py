@@ -136,8 +136,16 @@ def stopped_lead(finished: int, selected: int) -> str:
     """The sentence ahead of the lead in a record written while the sitting ran.
 
     A sitting that ends writes over that record, so one still carrying this
-    sentence stopped where it says. What it did not take is a sitting of its
-    own, never a resume (`measurements.md`, "The apparatus")."""
+    sentence stopped where it says: past a figure, or, with none left to take,
+    in its teardown. What it did not take is a sitting of its own, never a
+    resume (`measurements.md`, "The apparatus")."""
+    if finished == selected:
+        return (
+            f"**A sitting stopped in its teardown.** This record was written once the last of the {selected} "
+            "figures it selected was over, and a sitting whose teardown ends writes over it, so one still "
+            "carrying this sentence lost no reading, but may have left inputs staged on tmpfs or the "
+            "governor pinned."
+        )
     return (
         f"**A sitting stopped short of its selection.** This record was written once {finished} of the "
         f"{selected} figures it selected had finished, and a sitting that ends writes over it, so one "
@@ -444,14 +452,15 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
 
     def record(taken: Sequence[Figure], whole_sweep: bool, finished: bool) -> None:
         """`tables.md` and `raw.json` over the figures `taken` so far: as each
-        next figure starts, so a sitting stopped past one keeps what it
-        finished, and once more as the sitting ends, over the whole selection,
-        after its teardown, so one stopped inside that loses its last figure.
+        next figure starts and once the last is over, ahead of the teardown,
+        so a sitting stopped anywhere past a figure keeps it; and again once
+        the teardown ends, which says that it did.
 
         **What a record not `finished` says is true of the sitting stopped
-        there**: its lead names how many of the selection had finished, and its
-        borrow and derivation notes are the finished figures' own, a selection
-        whose closure was whole being short of it once stopped inside it."""
+        there**: its lead names how many of the selection had finished, or that
+        the teardown had not, and its borrow and derivation notes are the
+        finished figures' own, a selection whose closure was whole being short
+        of it once stopped inside it."""
         # The glibc each figure's programs ran under, from the places the
         # sitting recorded; its marker names it wherever the stamp does not.
         ran_under = {
@@ -695,6 +704,9 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
             "produced a table, so this sitting does not re-stamp the document: each table it "
             "did take declares this commit inside its own marker instead"
         )
+    # Ahead of the teardown, any step of which can fail or be stopped. Every
+    # figure is over, so the stamp is decided as the last record's is.
+    record(figures, whole_sweep=whole_sweep, finished=False)
     stager.cleanup()
     if session.groups:
         session.place_harness(session._harness_home)

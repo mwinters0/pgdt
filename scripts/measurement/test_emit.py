@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import inspect
+import io
+import json
 import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
 
+from measurement import config
 from measurement import emit
 from measurement import replay
+from measurement import staging
 from measurement.figures import register
+from measurement.figures import runners
 
 
 class StampingTheDocument(unittest.TestCase):
@@ -102,6 +108,43 @@ class AStoppedSittingKeepsWhatItFinished(unittest.TestCase):
         self.assertLess(source.index("whole_sweep = stamps_the_document"), final)
         self.assertLess(source.index("stops.__exit__()"), final)
 
+    def _sit(self, out_dir: Path, **teardown) -> tuple[dict, str]:
+        """One figure's dry sitting under `out_dir`, its body a stand-in and
+        its teardown's `cleanup` as given: the record it left."""
+        fig = register.FIGURES[0]
+        cfg = config.Config(dry_run=True, out_dir=out_dir, cache_dir=out_dir, warm_dir=out_dir)
+        with (
+            unittest.mock.patch.dict(runners.RUNS, {fig.id: lambda _s: "| the table |"}),
+            unittest.mock.patch.object(staging.Stager, "preflight", return_value=[]),
+            unittest.mock.patch.object(staging.Stager, "ensure_generated"),
+            unittest.mock.patch.object(staging.Stager, "cleanup", **teardown),
+            unittest.mock.patch.object(emit.preflight, "apparatus_preflight", return_value=[]),
+            unittest.mock.patch.object(emit.preflight, "memory_preflight", return_value=[]),
+            unittest.mock.patch.object(emit.preflight, "mount_preflight", return_value=[]),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            try:
+                emit.emit(cfg, [fig])
+            except (OSError, SystemExit):
+                pass
+        (run,) = out_dir.glob("measure-*")
+        raw = json.loads((run / "raw.json").read_text())
+        self.assertEqual(raw["figures"], [fig.id])
+        return raw, (run / "tables.md").read_text()
+
+    def test_a_sitting_stopped_or_failing_in_its_teardown_keeps_its_last_figure(self):
+        for stop in (SystemExit(143), OSError("unlink")):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as tmp:
+                raw, tables = self._sit(Path(tmp), side_effect=stop)
+                self.assertIn("| the table |", tables)
+                self.assertIn("stopped in its teardown", "\n".join(raw["header"]))
+
+    def test_a_sitting_whose_teardown_ends_says_nothing_of_a_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, tables = self._sit(Path(tmp))
+            self.assertIn("| the table |", tables)
+            self.assertNotIn("stopped", "\n".join(raw["header"]))
+
     def test_a_record_reads_its_borrows_over_what_it_took(self):
         """A selection whose closure was whole is short of it once stopped
         inside it, so the notes are the record's, not the selection's."""
@@ -118,6 +161,7 @@ class AStoppedSittingKeepsWhatItFinished(unittest.TestCase):
         lead = emit.stopped_lead(19, 32)
         self.assertIn("19 of the 32 figures it selected", lead)
         self.assertIn("never a resume", lead)
+        self.assertNotIn("teardown", lead)
 
     def test_a_write_is_whole_or_absent(self):
         with tempfile.TemporaryDirectory() as tmp:
