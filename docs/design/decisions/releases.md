@@ -70,8 +70,8 @@ start less `HOST_MARGIN`. Why: linking takes far more than the run, so a contain
 beside it; the host's own load (its tmpfs, other containers) is readable at the start. Rejected: lowering a live
 container's limit as its build ends (one runtime's feature); a reserve off `MemTotal` (blind to that load); `check.py`
 stating the build's limit (a copy of `memory_limits.MEMORY`, which `release.py suite` runs the suite under). Reopens:
-a run's `memory.peak` nearing `SUITE_MEMORY`. Code: `suite_check`, `beside_of`, `host_room`. Evidence: `test_check`'s
-`RunAndAnswer`, its beside tests.
+what a run cannot give back nearing `SUITE_MEMORY` (its `anon`, not its `memory.peak`: RT9). Code: `suite_check`,
+`beside_of`, `host_room`. Evidence: `test_check`'s `RunAndAnswer`, its beside tests.
 
 ### D329 A host short of memory loses a container of ours, never the session, and refuses a build it has no room for
 Every container `release.py` and `contained.py` start states an `oom_score_adj` above any a login session's processes

@@ -549,9 +549,13 @@ RUSTDOC = (
 #: The suite, which the checks in `BESIDE` run beside once its build exits
 #: (`run`).
 SUITE = "nextest"
-#: The limit the suite runs under once built (`suite_check`): its run's
-#: container's `memory.peak` with room (`runs/m378-suite-memory/`).
-SUITE_MEMORY = "10g"
+#: The limit the suite runs under once built (`suite_check`): the most its run
+#: holds that the kernel cannot take back, with room. Two pooled tests hold
+#: nearly all of it at once, `pruning`'s and the back-fill sized by its minimum,
+#: mostly heap freed and kept by glibc, so it follows their widths
+#: (`.config/nextest.toml`) and how long they overlap
+#: (`runs/m424-suite-memory/`).
+SUITE_MEMORY = "13g"
 #: The checks run beside the suite, past its build, while its tail leaves
 #: most cores idle; each a few cores at most.
 BESIDE = ("tested", "graph", "unittest")
