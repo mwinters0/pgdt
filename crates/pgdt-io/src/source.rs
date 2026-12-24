@@ -41,6 +41,8 @@ mod tests;
 pub use self::compressed::IndexTail;
 #[cfg(feature = "test-support")]
 pub use self::compressed::index_withdrawing;
+#[cfg(test)]
+pub(crate) use self::compressed::zlib_indexed_in_memory;
 pub use self::compressed::{
     CheckpointBudget, CompressedFileSource, CompressionIndex, EntryCodec, FetchedCompressedSource,
     FewPlaces, GzipIndex, KeptWindow, Lz4Index, PlacedWindow, SeekTable, WindowFile, WindowKeeper,

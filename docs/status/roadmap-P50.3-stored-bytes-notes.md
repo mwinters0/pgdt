@@ -13,12 +13,12 @@ file's reads are what they were.
 - **For 50.7, an entry's stream answers `Positioned::size` with `None`** and falls short of a read's buffer only where
   its zero chunk length is met. It need not keep that end: the pass does, and hands it over with the index. A chunk's
   end is no reason for a short read.
-- **For 50.7, a pass over it is asked for with `end: None`**, `Lz4FirstPass::fresh` and `ZstdFirstPass::fresh` taking
-  it; `resumed` takes a length, as every gzip constructor does.
+- **For 50.7, a pass over it is asked for with `end: None`**, `Lz4FirstPass::fresh`, `ZstdFirstPass::fresh` and
+  `ZlibFirstPass::fresh` taking it; `resumed` takes a length, as every `GzipFirstPass` constructor does.
 - **For 50.7, a refill asks for 1 MiB wherever the stream's end is unmet**, so its last one asks past it: at most one
   such read a pass, and none after a decode has met the end.
-- **For 50.6, the serial pass is the one that can meet an end**: gzip's adapter gets it by answering `SerialCodec`. The
-  parallel pass reads any stream too, but one whose length it is told.
+- **The serial pass is the one that can meet an end.** The parallel pass reads any stream too, but one whose length it
+  is told.
 - **The errors still say "file"**: a stream shorter than its told length is "the lz4 file ended before the length it was
   opened at", which an entry's reader would want named otherwise.
 

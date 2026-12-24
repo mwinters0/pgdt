@@ -398,15 +398,15 @@ generic over the one part each owns; a module of `pgdt-io` (D127); the shell lef
 reaching into gzip's. Reopens: two codecs whose checkpoint state is one. Code: `crates/pgdt-zstd-seek/`,
 `crates/pgdt-lz4-seek/`, `pgdt_io`'s `CodecPass`. Evidence: `scripts/layering.py`.
 
-### D326 lz4's and zstd's first passes are one serial pass, generic over what each adapter reads of its leaf crate
-The frontier, the decode behind it, which of them serves a read and the feed each steps over are written once in
-`pgdt-io`'s first-pass shell, generic over a trait each adapter implements over its leaf crate: its index, its errors and
-its decode step. zstd's window ceiling and its refusal (D289) and its warning on a seek table set aside (D292) are hooks
-lz4 answers with nothing. gzip's pass stays its own. Why: with each codec's name put aside the two passes were one,
-zstd's adding only those hooks. Rejected: gzip's decode behind its frontier joining it, a different decode beside tasks
-run ahead (D125); a trait in a new crate beneath both leaf crates, each licensed apart and naming no other (D296); the
-shell's `CodecPass` taking each codec's pass whole, which wrote this one twice. Reopens: a frame codec whose pass runs
-ahead of its frontier. Code: `pgdt_io`'s `SerialCodec`. Evidence: each codec's `first_pass/tests.rs`.
+### D326 lz4's, zstd's and a zlib stream's first passes are one serial pass, generic over what each adapter reads of its leaf crate
+The frontier, the decode behind it, which of them serves a read and the feed each steps over are written once, over a
+trait each adapter implements: its index, its errors and its decode step. zstd's window refusal (D289) and its warning
+on a seek table set aside (D292) are hooks the others answer with nothing. A gzip file's pass stays its own. Why: the
+codecs' names put aside the passes were one, and an entry's zlib stream, its length unstated (D331), cannot be cut into
+chunks. Rejected: a gzip file's decode behind its frontier joining it, a different decode beside tasks run ahead (D125);
+the parallel pass over an entry with no task, one more framing in the pass that searches for members; a trait in a crate
+beneath the leaf crates, each licensed apart (D296); the shell's `CodecPass` taking each pass whole. Reopens: a pass
+over frames, or an entry, running ahead. Code: `pgdt_io`'s `SerialCodec`. Evidence: each adapter's tests.
 
 ### D331 A stream's end is told or met, and the pass over it keeps which
 A decode pulls its stream's bytes through a positioned read stating a length or none. A serial first pass keeps where
@@ -420,13 +420,13 @@ length. Code: `pgdt_io`'s `Positioned`, `Pass`. Evidence: `first_pass/tests/unme
 
 ### D305 A zlib stream is read as a gzip file of one member, each pallet's Adler-32 beside its CRC-32
 An archive's gzip entry is a zlib stream (I112): the same deflate data in other framing. So the decode, its walk of a
-static block and the placement rule are gzip's, an index states which framing it is of, and its first checkpoint is the
-stream's header. No CRC-32 gives an Adler-32, so each pallet records both and a resumed pass combines them to compare the
-trailer (D297); a pallet decode compares the CRC-32. Bytes after the stream are refused. The walk and the parallel
-pass read gzip's framing alone. Rejected: recognising the framing by its first bytes, which the caller is told; the
-inflater's own zlib mode, whose check is its state and cannot be seeded at a resume; the Adler-32 in place of the
-CRC-32, the weaker check of a pallet. Reopens: P50, whose entries inflate ahead. Code: `pgdt_gzip_seek::Framing`,
-`Check`. Evidence: `a_resumed_pass_compares_the_whole_stream_s_adler`,
+static block and the placement rule are gzip's, an index states, and a cache saves, which framing it is of, and its
+first checkpoint is the stream's header. No CRC-32 gives an Adler-32, so each pallet records both and a resumed decode
+combines them to compare the trailer (D297); a pallet decode compares the CRC-32. Bytes after the stream are refused.
+The BGZF walk and the parallel pass read gzip's framing alone. Rejected: recognising the framing by its first bytes,
+which the caller is told; the inflater's own zlib mode, whose check is its state and cannot be seeded at a resume; the
+Adler-32 in place of the CRC-32, the weaker check of a pallet. Reopens: P51, an entry inflated ahead. Code:
+`pgdt_gzip_seek::Framing`, `Check`. Evidence: `a_resumed_pass_compares_the_whole_stream_s_adler`,
 `a_stream_is_indexed_as_a_member_of_the_same_data_is`.
 
 ### D297 A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks

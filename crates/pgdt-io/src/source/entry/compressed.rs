@@ -19,7 +19,7 @@ use crate::ledger::RunFloor;
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
-use super::super::compressed::{CompressedFileSource, Named, ends_inside};
+use super::super::compressed::{CompressedFileSource, HeldIn, Named, ends_inside};
 use super::super::holdings::{EntryCharge, Holdings, OwnedSource, Readers};
 use super::super::local::DumpFile;
 use super::super::positioned::Positioned;
@@ -116,7 +116,7 @@ impl CompressedEntry {
     /// (`docs/design/decisions.md`, "D306", "D308").
     pub async fn charge(&self, longest: u64) -> Result<EntryCharge> {
         let entry = Arc::clone(&self.entry);
-        let charge = move || entry.codec.pass_charge(&*entry.stream, longest);
+        let charge = move || entry.codec.pass_charge(HeldIn::File, &*entry.stream, longest);
         tokio::task::spawn_blocking(charge).await.map_err(Error::join)
     }
 
@@ -149,7 +149,7 @@ impl Reading {
         let named = Named::entry(self.origin.clone(), Arc::clone(&self.name), spacing);
         let decoder = self.holdings.dump().entry_charge().decoder();
         let stream = Arc::clone(&self.stream);
-        let pass = self.codec.first_pass(named, stream, &self.holdings, decoder)?;
+        let pass = self.codec.first_pass(HeldIn::File, named, stream, &self.holdings, decoder)?;
         pass.hint_floor(passing.floor.clone());
         Ok(Arc::clone(passing.pass.insert(pass)))
     }

@@ -267,15 +267,20 @@ impl CompressionIndex {
         }
     }
 
-    /// Which format the index is a layout of, for recognition to compare
-    /// against the file's own first bytes.
-    pub(crate) fn format(&self) -> Format {
+    /// Which format the index is a layout of.
+    fn format(&self) -> Format {
         match self {
             Self::Xz(_) => Format::Xz,
             Self::Gzip(_) => Format::Gzip,
             Self::Lz4(_) => Format::Lz4,
             Self::Zstd(_) => Format::Zstd,
         }
+    }
+
+    /// Whether the index can be of a file of `format`: a zlib stream's is of
+    /// an archive's entry, and of no file recognition reads.
+    pub(crate) fn describes(&self, format: Format) -> bool {
+        self.format() == format && !matches!(self, Self::Gzip(index) if index.is_zlib())
     }
 }
 

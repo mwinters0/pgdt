@@ -1,12 +1,14 @@
 //! An archive written again with its entries under another method, each in
 //! chunks a test cuts: the shapes `pg_dump` writes that no fixture holds — an
-//! uncompressed, an lz4 and a zstd entry of every schema, and an uncompressed
+//! uncompressed, a gzip, an lz4 and a zstd entry of every schema, and an uncompressed
 //! one of `INSERT` statements, a value a chunk — and one written again as a pipe
 //! takes it, no place stated.
 
 use std::io::{Read, Write};
 
+use flate2::Compression;
 use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
 
 /// The byte of `archive` the last of an entry's compressed bytes is, the
 /// entry's data block starting at `start`: in a gzip one, its check's.
@@ -26,17 +28,24 @@ pub fn last_stored_byte(archive: &[u8], start: u64) -> usize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryMethod {
     None = 0,
+    Gzip = 1,
     Lz4 = 2,
     Zstd = 3,
 }
 
 impl EntryMethod {
-    /// `plain` as `pg_dump` writes an entry under this method: one stream, an
-    /// lz4 frame of 64 KiB linked blocks, a zstd one streamed, neither stating
-    /// a size or a check (I112).
+    /// `plain` as `pg_dump` writes an entry under this method: one stream, a
+    /// zlib one at the default level for gzip, an lz4 frame of 64 KiB linked
+    /// blocks, a zstd one streamed, neither frame stating a size or a check
+    /// (I112).
     fn written(self, plain: Vec<u8>) -> Vec<u8> {
         match self {
             Self::None => plain,
+            Self::Gzip => {
+                let mut out = ZlibEncoder::new(Vec::new(), Compression::default());
+                out.write_all(&plain).unwrap();
+                out.finish().unwrap()
+            }
             Self::Lz4 => {
                 let info = lz4_flex::frame::FrameInfo::new()
                     .block_size(lz4_flex::frame::BlockSize::Max64KB)
@@ -58,8 +67,8 @@ const INTEGER: usize = 5;
 /// contents, its method and each data offset alone changed. `places` is where
 /// each entry's data block starts, in the file's order, as the table of
 /// contents states them, and the archive one `pg_dump` 13 to 18 wrote
-/// uncompressed or under gzip — from 16, where `to` is a method 1.14 does not
-/// name.
+/// uncompressed or under gzip — from 16, where `to` is lz4 or zstd, which 1.14
+/// does not name.
 pub fn recompressed_archive(
     archive: &[u8],
     places: &[u64],
@@ -71,9 +80,13 @@ pub fn recompressed_archive(
     // 1.14 states zlib's level as an integer where later ones name the method.
     let method = if archive[6] < 15 { 11..11 + INTEGER } else { 11..12 };
     let gzip = archive[method.clone()].iter().any(|byte| *byte != 0);
-    assert!(to == EntryMethod::None || method.len() == 1, "1.14 states no other method");
-    out[method.clone()].fill(0);
-    out[method.start] = to as u8;
+    match (method.len(), to) {
+        (1, _) => out[method.start] = to as u8,
+        (_, EntryMethod::None) => out[method].fill(0),
+        // The default level, -1: a sign byte, then its magnitude.
+        (_, EntryMethod::Gzip) => out[method].copy_from_slice(&[1, 1, 0, 0, 0]),
+        (_, EntryMethod::Lz4 | EntryMethod::Zstd) => panic!("1.14 states no other method"),
+    }
     for &place in places {
         let field = offset_field(&archive[..end], place) + 1;
         let now = (out.len() as u64).to_le_bytes();

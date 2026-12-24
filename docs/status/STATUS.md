@@ -102,8 +102,8 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
 - [x] **50.5** A directory's compressed files through the compressed source and first pass, their indexes in the
   cache's table; the path a small file is decoded whole by renamed
   ([notes](roadmap-P50.5-directory-entries-notes.md)).
-- [ ] **50.6** gzip's serial adapter over a zlib stream; the index stating its framing and Adler-32; the cache's
-  format bumped; the fixtures' re-framing writing zlib.
+- [x] **50.6** gzip's serial adapter over a zlib stream; the index stating its framing and Adler-32; the cache's
+  format bumped; the fixtures' re-framing writing zlib ([notes](roadmap-P50.6-zlib-pass-notes.md)).
 - [ ] **50.7** A custom archive's compressed entries: places at each parcel start, saved; the entry's decode of its
   rows gone; `EntryRead` and `Decoding` told apart; `source/`'s doc saying how its sources stack.
 - [ ] **50.8** An uncompressed custom entry cut at its places and split as a tar's member is.

@@ -1,13 +1,14 @@
 use super::held::withdrawing;
 use super::*;
 use crate::source::zstd_indexed_in_memory;
-use crate::test_support::{gzip_indexed, lz4_indexed, lz4_test_payload};
+use crate::test_support::{gzip_indexed, lz4_indexed, lz4_test_payload, zlib_indexed};
 
-/// An index of each codec that places checkpoints, `spacing` apart over
-/// `text`.
+/// An index of each codec that places checkpoints, gzip's in either framing,
+/// `spacing` apart over `text`.
 fn indexes_over(text: &[u8], spacing: u64) -> Vec<CompressionIndex> {
     vec![
         CompressionIndex::Gzip(gzip_indexed(text, spacing).1),
+        CompressionIndex::Gzip(zlib_indexed(text, spacing).1),
         CompressionIndex::Lz4(lz4_indexed(text, spacing).1),
         zstd_over(text, spacing, spacing),
     ]
@@ -90,7 +91,7 @@ fn a_file_no_longer_than_the_line_has_places_enough() {
 
 /// **An index put together a tail at a time is the index**, wherever each tail
 /// begins, one put over what is there already taking its place, its parcel
-/// starts with it; a tail past what is held, or of another codec's index, is
+/// starts with it; a tail past what is held, or of another codec's or framing's index, is
 /// put nowhere, and one with nothing ahead of it is no index. Two indexes whose
 /// pallets hold other parcel starts share nothing past them.
 #[cfg(feature = "serde")]

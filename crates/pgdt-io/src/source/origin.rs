@@ -600,7 +600,7 @@ impl Verdict {
     /// format's magic, and `known` checked against it rather than believed.
     pub(super) fn of(probe: &OriginProbe, known: KnownCompression) -> Self {
         match (Format::recognize(probe.leading(), probe.behind_skippable()), known) {
-            (Some(format), KnownCompression::Compressed(index)) if index.format() == format => {
+            (Some(format), KnownCompression::Compressed(index)) if index.describes(format) => {
                 Self::Known(index)
             }
             (Some(format), KnownCompression::Unknown) => Self::Unknown(format),

@@ -306,8 +306,9 @@ async fn places(path: &Path) -> Vec<u64> {
 /// **Every table of an archive reads as its plain twin's**, over
 /// every generated archive but the cut one, as `pg_dump` wrote it, as a pipe
 /// takes it, its entries uncompressed, cut a row a chunk and a few bytes a
-/// chunk, and under lz4 and zstd where its version names them: each block's rows counted, censused,
-/// gathered and checked alike, its record the plain block's whole, and its
+/// chunk, under gzip, and under lz4 and zstd where its version names them: each
+/// block's rows counted, censused, gathered and checked alike, its record the
+/// plain block's whole, and its
 /// offsets counted from its entry's start where the plain block's are from its
 /// data's. What a parse saves loads as it was, and of an archive stating no
 /// place is the map of the one stating each.
@@ -333,6 +334,7 @@ async fn every_entry_s_rows_are_its_plain_twin_s() {
                 |to, cut: &dyn Fn(&[u8]) -> usize| recompressed_archive(&bytes, &places, to, cut);
             shapes.push(("a row a chunk", under(EntryMethod::None, &row), 1, 1 << 20));
             shapes.push(("7 bytes a chunk", under(EntryMethod::None, &|_| 7), 4, 1 << 10));
+            shapes.push(("gzip", under(EntryMethod::Gzip, &|_| 100), 4, 1 << 10));
             if stated.version.minor > 14 {
                 shapes.push(("lz4", under(EntryMethod::Lz4, &|_| 100), 4, 1 << 10));
                 shapes.push(("zstd", under(EntryMethod::Zstd, &|_| 100), 1, 1 << 12));

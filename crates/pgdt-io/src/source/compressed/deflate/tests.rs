@@ -322,6 +322,25 @@ async fn recognition_reads_gzip_through_an_index_or_its_first_pass() {
         crate::open(&origin, foreign, &WindowStore::default()).await.unwrap(),
         Recognized::Mismatch
     ));
+    // A zlib stream's index of the file's very length is of no gzip file.
+    let (_, stream) = zlib_indexed(&payload, SPACING);
+    let index = &stream.index;
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let end = pgdt_gzip_seek::End { compressed: stored, ..index.end().unwrap() };
+    let index = pgdt_gzip_seek::Index::from_parts(
+        index.framing(),
+        index.spacing(),
+        index.checkpoints().to_vec(),
+        index.parcel_starts().to_vec(),
+        index.member_count(),
+        Some(end),
+    );
+    let stream = GzipIndex { index: index.unwrap(), ..stream };
+    let known = KnownCompression::Compressed(CompressionIndex::Gzip(stream));
+    assert!(matches!(
+        crate::open(&origin, known, &WindowStore::default()).await.unwrap(),
+        Recognized::Mismatch
+    ));
     assert!(matches!(
         crate::open(&origin, KnownCompression::Plain, &WindowStore::default()).await.unwrap(),
         Recognized::Mismatch
@@ -352,24 +371,38 @@ async fn recognition_reads_gzip_through_an_index_or_its_first_pass() {
 /// **An index is persisted as its checkpoints and read back as the same
 /// index**, its provider left behind for the reader to attach; parts
 /// `pgdt_gzip_seek` would refuse are undecodable rather than an index, so a damaged
-/// cache never hands one out.
+/// cache never hands one out. A zlib stream's keeps its framing and every
+/// parcel's Adler-32, and in the other framing is no index.
 #[cfg(feature = "serde")]
 #[test]
 fn an_index_reads_back_as_its_checkpoints_and_refuses_parts_pgdt_gzip_seek_would() {
     let config = bincode::config::standard();
-    let (_, layout) = gzip_indexed(&gzip_test_payload(), SPACING);
-    let persisted = CompressionIndex::Gzip(layout.clone());
-    let bytes = bincode::serde::encode_to_vec(&persisted, config).unwrap();
-    let (back, _): (CompressionIndex, _) =
-        bincode::serde::decode_from_slice(&bytes, config).unwrap();
-    assert_eq!(back, persisted);
-    let CompressionIndex::Gzip(back) = back else { panic!("a gzip index") };
-    assert!(!back.has_windows() && layout.has_windows());
+    let payload = gzip_test_payload();
+    for (zlib, (_, layout)) in
+        [(false, gzip_indexed(&payload, SPACING)), (true, zlib_indexed(&payload, SPACING))]
+    {
+        let persisted = CompressionIndex::Gzip(layout.clone());
+        let bytes = bincode::serde::encode_to_vec(&persisted, config).unwrap();
+        let (back, _): (CompressionIndex, _) =
+            bincode::serde::decode_from_slice(&bytes, config).unwrap();
+        assert_eq!(back, persisted);
+        let CompressionIndex::Gzip(back) = back else { panic!("a gzip index") };
+        assert!(!back.has_windows() && layout.has_windows());
+        assert_eq!(back.is_zlib(), zlib);
+        assert!(back.parcel_count() > 2);
+        let adler = |s: &pgdt_gzip_seek::ParcelStart| s.check.unwrap().adler;
+        assert!(back.index.parcel_starts().iter().all(|s| adler(s).is_some() == zlib));
+
+        let mut parts = checkpoints::Parts::of(&layout, 0);
+        parts.framing = if zlib { checkpoints::Framing::Gzip } else { checkpoints::Framing::Zlib };
+        assert!(parts.index().is_err(), "zlib {zlib}: read in the other framing");
+    }
 
     // The persisted parts, whole, with a first checkpoint past the file's
     // start: well-formed input that only `from_parts` refuses.
     let spacing = NonZeroU64::new(SPACING).unwrap();
     let damaged = checkpoints::Parts {
+        framing: checkpoints::Framing::Gzip,
         spacing,
         checkpoints: vec![checkpoints::Point { plaintext: 1, bit: 0, window: None, symbol: None }],
         parcel_starts: Vec::new(),

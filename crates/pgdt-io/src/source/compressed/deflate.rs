@@ -1,8 +1,8 @@
-//! The gzip adapter: the codec over `pgdt_gzip_seek`'s checkpoints, each pallet decoded
-//! from its checkpoint with the window its provider reads, the bridge from a
-//! [`Positioned`] read to the bytes a `pgdt_gzip_seek` decode is fed, and the
-//! plaintext spacing this crate hands `pgdt_gzip_seek` — with its submodules, the
-//! first pass and the BGZF walk that find a file's checkpoints and an archive
+//! What reads gzip, zlib and BGZF: the codec over `pgdt_gzip_seek`'s
+//! checkpoints, each pallet decoded from its checkpoint with the window its
+//! provider reads, the bridge from a [`Positioned`] read to the bytes a
+//! `pgdt_gzip_seek` decode is fed, and the plaintext spacing this crate hands `pgdt_gzip_seek` — with its submodules, the
+//! first passes and the BGZF walk that find a file's checkpoints and an archive
 //! entry's stream, zlib-framed or a directory's gzip file, the only production
 //! modules of the compressed layer naming `pgdt_gzip_seek`.
 //!
@@ -32,8 +32,8 @@ pub use self::checkpoints::GzipIndex;
 #[cfg(feature = "serde")]
 pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub(crate) use self::checkpoints::{BGZF_HEADER_LEN, GZIP_MAGIC};
-pub(crate) use self::first_pass::GzipFirstPass;
-pub(super) use self::first_pass::shipped_sizing as pass_sizing;
+pub(crate) use self::first_pass::{GzipFirstPass, ZlibFirstPass};
+pub(super) use self::first_pass::{serial_sizing, shipped_sizing as pass_sizing};
 pub(crate) use self::stream::{STREAM_BYTES, entry_stream};
 pub(crate) use self::walk::{is_bgzf, walk_file};
 

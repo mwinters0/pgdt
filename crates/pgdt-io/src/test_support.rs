@@ -1,8 +1,8 @@
 //! Fixtures more than one module's tests build: a file to read, a source
 //! that implements nothing it need not, a run registered by hand, an
 //! `.xz` file and its seek table, a
-//! gzip and a BGZF file, a gzip file's index and its windows, an lz4 file and
-//! its index, a zstd file and its index, and a fake filesystem root.
+//! gzip and a BGZF file, a gzip file's index and its windows, a zlib stream and
+//! its index, an lz4 file and its index, a zstd file and its index, and a fake filesystem root.
 
 use std::future::Future;
 use std::io::Write;
@@ -17,7 +17,7 @@ use pgdt_core::Result;
 
 use crate::source::Readers;
 use crate::source::gzip_indexed_in_memory as indexed_in_memory;
-use crate::source::{lz4_indexed_in_memory, zstd_indexed_in_memory};
+use crate::source::{lz4_indexed_in_memory, zlib_indexed_in_memory, zstd_indexed_in_memory};
 use crate::{
     ByteRangeSource, CompressionIndex, Extent, GzipIndex, Holdings, Identity, LocalFileSource,
     Lz4Index, OpenedDump, Parallelism, ReadingRun, SeekTable, ZstdIndex,
@@ -220,6 +220,22 @@ pub(crate) fn gzip_indexed(bytes: &[u8], spacing: u64) -> (tempfile::NamedTempFi
     let file = gzip_compress(bytes);
     let layout = indexed_in_memory(&std::fs::read(file.path()).unwrap(), spacing);
     (file, layout)
+}
+
+/// `bytes` as one zlib stream, as `pg_dump` writes a custom archive's gzip
+/// entry (`docs/design/postgres-invariants.md`, "I112").
+pub(crate) fn zlib_stream(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// `bytes` as one zlib stream ([`zlib_stream`]) in a file, and its complete
+/// index at `spacing`, its windows held in memory.
+pub(crate) fn zlib_indexed(bytes: &[u8], spacing: u64) -> (tempfile::NamedTempFile, GzipIndex) {
+    let stream = zlib_stream(bytes);
+    let layout = zlib_indexed_in_memory(&stream, spacing);
+    (written(&stream), layout)
 }
 
 /// A payload of many lines, long enough that an lz4 frame holds dozens of

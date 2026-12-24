@@ -10,7 +10,7 @@ use pgdt_core::{Error, Result};
 use super::first_pass::{Feed, Named, Sizing};
 use super::index::{RECOGNITION_BYTES, Skippable};
 use super::zstd::{FrameHead, ZSTD_HEADER_MAX};
-use super::{EntryCodec, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
+use super::{EntryCodec, GzipFirstPass, HeldIn, Lz4FirstPass, ZlibFirstPass, ZstdFirstPass};
 use super::{deflate, lz4, zstd};
 use crate::source::ByteRangeSource;
 use crate::source::holdings::{EntryCharge, Holdings};
@@ -49,13 +49,13 @@ impl Head {
 }
 
 impl EntryCodec {
-    /// **A first pass over the entry whose `stream` is a file**, a gzip one a
-    /// gzip file (`docs/design/postgres-invariants.md`, I116), called `named`
-    /// and built over `owner`, its windows kept where the dump says, charged a
-    /// decode of `decoder` bytes.
+    /// **A first pass over the entry whose `stream` is held in `held`**, which
+    /// says how a gzip one is framed ([`HeldIn`]), called `named` and built over
+    /// `owner`, its windows kept where the dump says, charged a decode of
+    /// `decoder` bytes.
     ///
-    /// **It is told no length**, meeting the stream's end, but for gzip's,
-    /// whose file is cut into the chunks its tasks decode ahead
+    /// **It is told no length**, meeting the stream's end, but for a gzip
+    /// file's, which is cut into the chunks its tasks decode ahead
     /// (`docs/design/decisions.md`, "D331").
     ///
     /// # Errors
@@ -64,6 +64,7 @@ impl EntryCodec {
     /// refusal.
     pub(crate) fn first_pass(
         self,
+        held: HeldIn,
         named: Named,
         stream: Arc<dyn Positioned>,
         owner: &Holdings,
@@ -72,10 +73,15 @@ impl EntryCodec {
         let store = owner.dump().windows();
         let feed = |stream| Feed::Pulled { stream, owner: owner.clone() };
         Ok(match self {
-            Self::Gzip => {
-                let stored = stream.size()?.expect("a gzip file states its length");
-                Arc::new(GzipFirstPass::fresh(named, feed(stream), stored, &store)?)
-            }
+            Self::Gzip => match held {
+                HeldIn::Chunks => {
+                    Arc::new(ZlibFirstPass::fresh(named, feed(stream), None, &store)?)
+                }
+                HeldIn::File => {
+                    let stored = stream.size()?.expect("a gzip file states its length");
+                    Arc::new(GzipFirstPass::fresh(named, feed(stream), stored, &store)?)
+                }
+            },
             Self::Lz4 => Arc::new(Lz4FirstPass::fresh(named, feed(stream), None, &store)),
             Self::Zstd => {
                 let head = Head::read(&*stream)?;
@@ -86,14 +92,22 @@ impl EntryCodec {
     }
 
     /// **What a reader running a first pass over an entry holds**, `stream`
-    /// the first of an archive's under this codec and `longest` how many bytes
-    /// the longest is stored in: zstd's by the window its first frame declares,
+    /// the first of an archive's under this codec, each held in `held`, and
+    /// `longest` how many bytes the longest is stored in: zstd's by the window its first frame declares,
     /// one that does not read taken to ask the least, the read of its rows
-    /// saying why; and gzip's by whether any is long enough that a task decodes
-    /// ahead of the frontier.
-    pub(crate) fn pass_charge(self, stream: &dyn Positioned, longest: u64) -> EntryCharge {
+    /// saying why; and a gzip file's by whether any is long enough that a task
+    /// decodes ahead of the frontier.
+    pub(crate) fn pass_charge(
+        self,
+        held: HeldIn,
+        stream: &dyn Positioned,
+        longest: u64,
+    ) -> EntryCharge {
         let Sizing { chunks, pass_bytes, decoder_bytes, task_bytes, .. } = match self {
-            Self::Gzip => deflate::pass_sizing(longest),
+            Self::Gzip => match held {
+                HeldIn::Chunks => deflate::serial_sizing(),
+                HeldIn::File => deflate::pass_sizing(longest),
+            },
             Self::Lz4 => lz4::pass_sizing(),
             Self::Zstd => {
                 let head = Head::read(stream).and_then(|head| head.frame().descriptor());
@@ -110,3 +124,6 @@ impl EntryCodec {
 pub(crate) fn ends_inside(error: &Error) -> bool {
     deflate::ends_inside(error) || lz4::ends_inside(error) || zstd::ends_inside(error)
 }
+
+#[cfg(test)]
+mod tests;

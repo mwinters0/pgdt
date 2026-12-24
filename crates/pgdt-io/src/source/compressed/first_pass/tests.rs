@@ -1,7 +1,11 @@
 use std::num::NonZeroU64;
 
-use super::super::{CompressionIndex, FrameHead, GzipFirstPass, Lz4FirstPass, ZstdFirstPass};
-use crate::test_support::{gzip_compress, lz4_indexed, lz4_test_payload, written, zstd_indexed};
+use super::super::{
+    CompressionIndex, FrameHead, GzipFirstPass, Lz4FirstPass, ZlibFirstPass, ZstdFirstPass,
+};
+use crate::test_support::{
+    gzip_compress, lz4_indexed, lz4_test_payload, written, zlib_stream, zstd_indexed,
+};
 use crate::{CheckpointBudget, OwnedSource, Parallelism, ReadingRun, WindowStore};
 
 use super::*;
@@ -36,7 +40,8 @@ async fn the_indexed_source_is_built_over_the_pass_s_owner() {
 }
 
 /// A codec's file of one member or frame, and how a test opens a pass over it:
-/// from its start at [`SPACING`], or resumed over an index.
+/// from its start at [`SPACING`], or resumed over an index. "zlib" is gzip's
+/// other framing, one stream and nothing after it.
 struct Passes {
     codec: &'static str,
     file: tempfile::NamedTempFile,
@@ -50,9 +55,17 @@ impl Passes {
     fn all(payload: &[u8]) -> Vec<Passes> {
         vec![
             Passes { codec: "gzip", file: gzip_compress(payload) },
+            Passes { codec: "zlib", file: written(&zlib_stream(payload)) },
             Passes { codec: "lz4", file: lz4_indexed(payload, SPACING.get()).0 },
             Passes { codec: "zstd", file: zstd_indexed(payload, SPACING.get()).0 },
         ]
+    }
+
+    /// Whether an unfinished index of its is ever resumed over: an archive's
+    /// entry's, which a zlib stream is, is saved nowhere
+    /// (`docs/design/decisions.md`, "D333").
+    fn resumes(&self) -> bool {
+        self.codec != "zlib"
     }
 
     fn stored(&self) -> u64 {
@@ -72,10 +85,11 @@ impl Passes {
         }
     }
 
-    /// lz4's or zstd's pass over `feed`, told its stream ends at `end`.
+    /// The serial pass over `feed`, told its stream ends at `end`.
     fn serial(&self, feed: Feed, end: Option<u64>, store: &WindowStore) -> OwnedSource {
         let named = self.codec.into();
         match self.codec {
+            "zlib" => ZlibFirstPass::spaced(named, feed, end, SPACING, store).unwrap().into(),
             "lz4" => Lz4FirstPass::spaced(named, feed, end, SPACING, store).into(),
             "zstd" => {
                 let window = 2 << 20;
@@ -188,6 +202,9 @@ async fn a_pass_places_its_checkpoints_within_its_budget() {
             assert!(read[..] == payload[at..at + 100], "{codec}: at {at}");
         }
 
+        if !passes.resumes() {
+            continue;
+        }
         for stop in (0..payload.len()).step_by(payload.len() / 7) {
             let what = format!("{codec}, stopped at {stop}");
             let stopped = passes.fresh(&store);
@@ -222,6 +239,9 @@ async fn no_budget_keeps_only_the_checkpoints_needing_no_window() {
         assert!(spend.passed_over > 2, "{codec}: {spend:?}");
         assert!(pass.read_range(300_000, 100).await.unwrap()[..] == payload[300_000..300_100]);
 
+        if codec == "zlib" {
+            continue;
+        }
         let once = std::fs::read(passes.file.path()).unwrap();
         let twice = Passes { codec, file: written(&[&once[..], &once].concat()) };
         let pass = twice.fresh(&store);

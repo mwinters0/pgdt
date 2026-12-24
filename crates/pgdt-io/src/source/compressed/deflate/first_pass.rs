@@ -1,6 +1,7 @@
-//! gzip's first pass, run by the codec-neutral shell ([`FirstPass`]): its
-//! decodes, the tasks it runs ahead of its frontier, and what its own window file's
-//! failures say.
+//! gzip's first passes, each run by the codec-neutral shell ([`FirstPass`]):
+//! a gzip file's, its decodes, the tasks it runs ahead of its frontier, and what
+//! its own window file's failures say; and a zlib stream's, the serial pass
+//! (`serial.rs`).
 //!
 //! **The index is the first full pass's by-product**
 //! (`docs/design/decisions.md`, "D128"): a single
@@ -28,10 +29,13 @@ use super::{GzipIndex, INPUT_CHUNK, gzip_error};
 mod ahead;
 mod inflating;
 mod pass;
+mod serial;
 
 use self::ahead::{Chunking, Frontier};
 use self::inflating::Inflating;
 use self::pass::{Pass, SKIP_SCRATCH};
+pub(crate) use self::serial::ZlibFirstPass;
+pub(in crate::source::compressed) use self::serial::serial_sizing;
 
 /// What a failure of a gzip pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {

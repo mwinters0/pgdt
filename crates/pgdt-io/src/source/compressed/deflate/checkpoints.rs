@@ -11,9 +11,9 @@ pub(crate) use pgdt_gzip_seek::{BGZF_HEADER_LEN, GZIP_MAGIC};
 use super::super::WindowProvider;
 use super::super::budget::WindowSpend;
 
-/// Where a gzip file's pallets sit — its checkpoints, each a place a decode can
-/// begin, the span from one to the next a pallet — and where each checkpoint's
-/// window is read from: [`CompressionIndex::Gzip`]'s layout.
+/// Where a gzip file's, or a zlib stream's, pallets sit — its checkpoints, each
+/// a place a decode can begin, the span from one to the next a pallet — and
+/// where each checkpoint's window is read from: [`CompressionIndex::Gzip`]'s layout.
 ///
 /// **Opaque**: `pgdt_gzip_seek`, whose index this wraps, is a leaf crate kept
 /// extractable (`docs/design/decisions.md`, "D127"), so its types are not
@@ -27,8 +27,9 @@ use super::super::budget::WindowSpend;
 /// kept no window of.
 ///
 /// **No window is held**: each checkpoint's offsets, bit, kind and window
-/// length, each parcel start's offsets and CRC-32, and the spacing, member count
-/// and end. A pallet
+/// length, each parcel start's offsets and checks — its CRC-32, and in a zlib
+/// stream its Adler-32 (`docs/design/decisions.md`, "D305") — and the framing,
+/// the spacing, the member count and the end. A pallet
 /// decode inside a member needs the plaintext before its checkpoint, which is
 /// read through the [`WindowProvider`] riding beside the checkpoints as that
 /// decode begins, so the index stays the size of its offsets. The provider is
@@ -55,6 +56,12 @@ impl GzipIndex {
     /// Whether a window provider rides beside the checkpoints.
     pub fn has_windows(&self) -> bool {
         self.windows.is_some()
+    }
+
+    /// Whether this is a zlib stream's, an archive entry's, rather than a gzip
+    /// file's.
+    pub(crate) fn is_zlib(&self) -> bool {
+        self.index.framing() == pgdt_gzip_seek::Framing::Zlib
     }
 
     /// Whether the checkpoints reach the file's end: an index a pass stopped
@@ -232,10 +239,10 @@ pub(in crate::source::compressed) use persisted::Parts;
 /// The persisted form: the parts `pgdt_gzip_seek::Index::from_parts` takes back,
 /// which validates their structure, so a cache damaged there is refused as
 /// undecodable rather than handed out as an index; a damaged CRC-32 is
-/// refused by its pallet's decode. A gzip file's alone: it states no framing.
+/// refused by its pallet's decode.
 /// The parts the cache persists, which the tests build damaged ones from.
 #[cfg(all(test, feature = "serde"))]
-pub(super) use persisted::{End, Point};
+pub(super) use persisted::{End, Framing, Point};
 
 #[cfg(feature = "serde")]
 mod persisted {
@@ -247,12 +254,21 @@ mod persisted {
 
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed) struct Parts {
+        pub(in crate::source::compressed::deflate) framing: Framing,
         pub(in crate::source::compressed::deflate) spacing: NonZeroU64,
         pub(in crate::source::compressed::deflate) checkpoints: Vec<Point>,
         pub(in crate::source::compressed::deflate) parcel_starts: Vec<ParcelStart>,
         pub(in crate::source::compressed::deflate) members: u64,
         pub(in crate::source::compressed::deflate) end: Option<End>,
         pub(in crate::source::compressed::deflate) spend: Option<WindowSpend>,
+    }
+
+    /// What surrounds the deflate data: a gzip file's members, or zlib's one
+    /// stream.
+    #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    pub(in crate::source::compressed::deflate) enum Framing {
+        Gzip,
+        Zlib,
     }
 
     /// A checkpoint: `window` is its length inside a member, `None` at a
@@ -268,13 +284,20 @@ mod persisted {
     }
 
     /// A parcel start: where a parcel begins, at a checkpoint or a place inside
-    /// a pallet no window was kept of, and its CRC-32, none in a pallet of whole
+    /// a pallet no window was kept of, and its checks, none in a pallet of whole
     /// BGZF members.
     #[derive(Serialize, Deserialize)]
     pub(in crate::source::compressed::deflate) struct ParcelStart {
         pub(in crate::source::compressed::deflate) plaintext: u64,
         pub(in crate::source::compressed::deflate) bit: u64,
-        pub(in crate::source::compressed::deflate) crc: Option<u32>,
+        pub(in crate::source::compressed::deflate) check: Option<Check>,
+    }
+
+    /// A parcel's checks: its CRC-32, and in a zlib stream its Adler-32.
+    #[derive(Serialize, Deserialize)]
+    pub(in crate::source::compressed::deflate) struct Check {
+        pub(in crate::source::compressed::deflate) crc: u32,
+        pub(in crate::source::compressed::deflate) adler: Option<u32>,
     }
 
     #[derive(Serialize, Deserialize)]
@@ -313,11 +336,16 @@ mod persisted {
                 .map(|s| ParcelStart {
                     plaintext: s.plaintext,
                     bit: s.bit,
-                    crc: s.check.map(|check| check.crc),
+                    check: s.check.map(|c| Check { crc: c.crc, adler: c.adler }),
                 })
                 .collect();
             let end = index.end().map(|e| End { plaintext: e.plaintext, compressed: e.compressed });
+            let framing = match index.framing() {
+                pgdt_gzip_seek::Framing::Gzip => Framing::Gzip,
+                pgdt_gzip_seek::Framing::Zlib => Framing::Zlib,
+            };
             Parts {
+                framing,
                 spacing: index.spacing(),
                 checkpoints,
                 parcel_starts,
@@ -330,9 +358,9 @@ mod persisted {
         /// `later`, parts of the same index once it had grown, whose first
         /// checkpoint is this one's at `from`: each from there on is `later`'s,
         /// and so is what it states beside them. `false` where `from` is past
-        /// these.
+        /// these, or the two are of different framings.
         pub(in crate::source::compressed) fn extend(&mut self, from: usize, later: Parts) -> bool {
-            if from > self.checkpoints.len() {
+            if from > self.checkpoints.len() || self.framing != later.framing {
                 return false;
             }
             let after = self.checkpoints.get(from).map_or(u64::MAX, |c| c.bit);
@@ -376,11 +404,15 @@ mod persisted {
                 .map(|s| pgdt_gzip_seek::ParcelStart {
                     plaintext: s.plaintext,
                     bit: s.bit,
-                    check: s.crc.map(|crc| pgdt_gzip_seek::Check { crc, adler: None }),
+                    check: s.check.map(|c| pgdt_gzip_seek::Check { crc: c.crc, adler: c.adler }),
                 })
                 .collect();
+            let framing = match self.framing {
+                Framing::Gzip => pgdt_gzip_seek::Framing::Gzip,
+                Framing::Zlib => pgdt_gzip_seek::Framing::Zlib,
+            };
             let index = pgdt_gzip_seek::Index::from_parts(
-                pgdt_gzip_seek::Framing::Gzip,
+                framing,
                 self.spacing,
                 checkpoints,
                 parcel_starts,

@@ -7,9 +7,7 @@ decisions are [`decisions.md`](../design/decisions.md), "D313" and "D333". The c
 ## What the slices after inherit
 
 - **For 50.7, `CompressedEntry` (`source/entry/compressed.rs`) is one opening away from a custom entry's source**: past
-  `open`, all it names of its stream is a `Positioned` and a name for its status lines. gzip's first pass is the
-  exception: `EntryCodec::first_pass` asks the stream its length and fails where it states none, which is where 50.6's
-  serial adapter goes.
+  `open`, all it names of its stream is a `Positioned`, what that is held in and a name for its status lines.
 - **For 50.7, a load asks how many bytes each entry's stream is stored in** (`OpenedDump::load_entry_indexes`), a
   directory's file's size answering it in the cache (`entry_indexes`). An entry with an index and no file of its own
   contradicts the cache today, so a custom entry needs its stored length from its places there.

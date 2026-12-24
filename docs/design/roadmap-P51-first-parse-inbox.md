@@ -10,7 +10,7 @@ from — go re-check the origin rather than trusting an entry that has aged.
 
 ---
 
-## Only gzip's framing is inflated ahead, or persisted
+## Only gzip's framing is inflated ahead
 
 **Fact.** `pgdt-gzip-seek`'s serial pass and pallet decode read a zlib stream
 ([`decisions.md`](decisions.md), "D305"); `Parallel::resume` refuses its index, and
@@ -21,12 +21,10 @@ a symbol only with 64 bits held from its first (`native/inflate.rs`, `SYMBOL_LOO
 zlib trailer holds 32, so a speculation reaching a stream's end is refused; a decode's
 trailer event, and what compares it, hold a CRC-32 and a length (`chunk.rs`, `parallel.rs`).
 The serial pass meets none of these: its walk of a static block needs no bits past a
-symbol. `GzipIndex`'s persisted parts state no framing and no Adler-32
-(`deflate/checkpoints.rs`).
+symbol, and an entry's first pass is that one ("D326").
 
-**Why P51 cares.** A gzip entry's first pass inflating ahead needs each of these taught
-zlib's framing, and a saved index of one needs both fields, the pallets' Adler-32 being what a
-resumed pass compares the trailer by.
+**Why P51 cares.** A custom archive's gzip entry inflating ahead needs each of these taught
+zlib's framing.
 
 **Origin.** The zlib framing's landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D305").

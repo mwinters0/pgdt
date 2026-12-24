@@ -31,6 +31,8 @@ pub use self::budget::{CheckpointBudget, WindowSpend};
 pub use self::deflate::GzipIndex;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::deflate::held::indexed_in_memory as gzip_indexed_in_memory;
+#[cfg(test)]
+pub(crate) use self::deflate::held::zlib_indexed_in_memory;
 pub use self::fetched::FetchedCompressedSource;
 pub use self::file::CompressedFileSource;
 #[cfg(feature = "serde")]
@@ -54,7 +56,7 @@ pub(in crate::source) use self::charge::StreamCost;
 use self::codec::INPUT_CHUNK;
 pub(crate) use self::codec::{Codec, PalletRead, Parcels, short_read};
 use self::codec::{ParcelMark, Steps, read_parcel, skip_parcel};
-pub(crate) use self::deflate::{GzipFirstPass, is_bgzf};
+pub(crate) use self::deflate::{GzipFirstPass, ZlibFirstPass, is_bgzf};
 pub(crate) use self::entry::ends_inside;
 pub(crate) use self::first_pass::{Feed, Named};
 pub(crate) use self::lz4::Lz4FirstPass;

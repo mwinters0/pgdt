@@ -1,14 +1,14 @@
-//! lz4's and zstd's first pass, written once: one forward decode at the
-//! frontier placing checkpoints, one behind it reading what the frontier has
-//! passed, and which of them serves a read — generic over [`SerialCodec`],
+//! The first pass of lz4, zstd and a zlib stream, written once: one forward
+//! decode at the frontier placing checkpoints, one behind it reading what the
+//! frontier has passed, and which of them serves a read — generic over [`SerialCodec`],
 //! what each codec's adapter reads of its leaf crate (`docs/design/decisions.md`,
 //! "D326").
 //!
 //! **The frontier is serial**: one forward decode stepped under the pass's
 //! lock, nothing run ahead of it, so its started line says it reads serially;
 //! it decodes inside its reader's read, no thread ahead of it
-//! (`docs/design/decisions.md`, "D295"). gzip's pass, which runs tasks ahead,
-//! is its own (`deflate/first_pass/`).
+//! (`docs/design/decisions.md`, "D295"). A gzip file's pass, which runs tasks
+//! ahead, is its own (`deflate/first_pass/pass.rs`).
 
 use std::sync::Arc;
 

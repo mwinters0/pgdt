@@ -53,23 +53,34 @@ fn feed(stream: &Arc<Unstated>) -> Feed {
     Feed::Pulled { stream: Arc::clone(stream) as Arc<dyn Positioned>, owner: bare_holdings() }
 }
 
-/// The codecs whose pass is serial, each over `payload` in a frame repeated
-/// until it takes several input chunks, and that plaintext.
+/// The codecs whose pass is serial, each over `payload` repeated until it takes
+/// several input chunks, a frame each time or one zlib stream, and that
+/// plaintext.
 fn long(payload: &[u8]) -> Vec<(Passes, Vec<u8>)> {
     let serial = Passes::all(payload).into_iter().filter(|passes| passes.codec != "gzip");
     let long = serial.map(|passes| {
         let once = std::fs::read(passes.file.path()).unwrap();
-        let frames = (3 * INPUT_CHUNK as usize).div_ceil(once.len());
-        let file = written(&once.repeat(frames));
-        (Passes { codec: passes.codec, file }, payload.repeat(frames))
+        let times = (3 * INPUT_CHUNK as usize).div_ceil(once.len());
+        let plaintext = payload.repeat(times);
+        let file = match passes.codec {
+            "zlib" => written(&zlib_stream(&plaintext)),
+            _ => written(&once.repeat(times)),
+        };
+        (Passes { codec: passes.codec, file }, plaintext)
     });
     long.collect()
 }
 
-/// `bytes` behind a skippable frame, which lz4 and zstd share, making them end
-/// `past` bytes past an input chunk's end.
-fn ending(bytes: &[u8], past: usize) -> Vec<u8> {
+/// `codec`'s `bytes` made to end `past` bytes past an input chunk's end, their
+/// plaintext the same: behind a skippable frame, which lz4 and zstd share, and
+/// a zlib stream by empty stored blocks behind its header, five bytes each.
+fn ending(codec: &str, bytes: &[u8], past: usize) -> Vec<u8> {
     let chunk = INPUT_CHUNK as usize;
+    if codec == "zlib" {
+        let blocks = (0..chunk).find(|n| (bytes.len() + 5 * n) % chunk == past).unwrap();
+        let empty = [0, 0, 0, 0xff, 0xff].repeat(blocks);
+        return [&bytes[..2], &empty, &bytes[2..]].concat();
+    }
     let len = (bytes.len() + 8).next_multiple_of(chunk) + past;
     let body = len - bytes.len() - 8;
     let head = [0x184D_2A50, u32::try_from(body).unwrap()].map(u32::to_le_bytes).concat();
@@ -134,17 +145,16 @@ async fn an_end_is_met_once_whichever_read_meets_it() {
     for (passes, payload) in long(&lz4_test_payload()) {
         let codec = passes.codec;
         let bytes = std::fs::read(passes.file.path()).unwrap();
-        let stream = Unstated::new(&ending(&bytes, 0));
+        let stream = Unstated::new(&ending(codec, &bytes, 0));
         let pass = passes.serial(feed(&stream), None, &store);
         read_out(&*pass, 0, &payload, codec).await;
         assert_eq!(stream.asked_past.load(Ordering::Relaxed), INPUT_CHUNK, "{codec}: one read");
         assert_eq!(pass.extent().await.unwrap(), Extent::Exact(payload.len() as u64), "{codec}");
 
         // Read a little at a time, each followed by one behind it in the open
-        // pallet, whose decode refills from its frame's start and so reaches
-        // the end while the frontier's last refill is still to come.
-        let stream = Unstated::new(&ending(&bytes, 100 << 10));
-        let store = store.clone().budgeted(CheckpointBudget::NONE);
+        // pallet, whose decode refills from its checkpoint and so reaches the
+        // end while the frontier's last refill is still to come.
+        let stream = Unstated::new(&ending(codec, &bytes, 100 << 10));
         let pass = passes.serial(feed(&stream), None, &store);
         let asked_past = || stream.asked_past.load(Ordering::Relaxed);
         let mut at = 0;
@@ -196,8 +206,10 @@ async fn a_failed_read_feeds_the_pass_nothing() {
         let resumes = checkpoints(&partial).last().unwrap().0 as usize;
         let stream = Unstated::new(&std::fs::read(passes.file.path()).unwrap());
         let fresh = passes.fresh_over(feed(&stream), &store);
-        let resumed = passes.resumed_over(feed(&stream), partial, &store);
-        for (pass, from) in [(fresh, 0), (resumed, resumes)] {
+        let resumed = passes
+            .resumes()
+            .then(|| (passes.resumed_over(feed(&stream), partial, &store), resumes));
+        for (pass, from) in [(fresh, 0)].into_iter().chain(resumed) {
             stream.failing.store(true, Ordering::Relaxed);
             let failed = pass.read_range(from as u64, 100).await.unwrap_err().to_string();
             assert!(failed.contains("the read failed"), "{codec}: {failed}");
