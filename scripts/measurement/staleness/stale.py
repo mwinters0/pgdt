@@ -90,6 +90,27 @@ def report_gate(stale: list[tuple[Figure, list[str]]], moved: Callable[[Figure, 
             print(f"  {fig.id:<24} {', '.join(fig.setting.shipped_by)}")
 
 
+def report_retake(stale: list[Figure]) -> None:
+    """How each stale figure is re-taken, by what publishes it: a sitting of its own where it
+    stands in no borrow edge, a sweep where it stands in one (`borrowing.publication_refusals`),
+    and `--drift` where it is derived. Said as what a session reasoning from one does first,
+    red obliging nothing (`measurements.md`, "A stale figure does not oblige a sweep")."""
+    taken = sorted(fig.id for fig in stale if fig.id in register.SELECTABLE_BY_ID)
+    swept = [fid for fid in taken if borrowing.entangled_with(fid)]
+    alone = [fid for fid in taken if fid not in swept]
+    derived = sorted(fig.id for fig in stale if fig.stage == "derived")
+    print("\nNone of these owes a re-take until something reasons from it. To re-take one:")
+    if alone:
+        print("In no borrow edge, so a sitting of the ones wanted publishes them, each marker naming it:")
+        print(f"  uv run measure.py --figure {','.join(alone)}")
+    if swept:
+        print("In a borrow edge, so only a sweep publishes them, replacing every table (`uv run measure.py --all`):")
+        print(f"  {', '.join(swept)}")
+    if derived:
+        print("Derived from two sweeps' records, measuring nothing (`uv run measure.py --drift <sweep> <sweep>`):")
+        print(f"  {', '.join(derived)}")
+
+
 def cmd_stale(since: str | None) -> int:
     """Which figures a diff has invalidated, each argued from its own base —
     and, in a stanza of its own, which section the register does not hold.
@@ -260,29 +281,8 @@ def cmd_stale(since: str | None) -> int:
             names = ", ".join(c[:7] for c in excused)
             held = ", ".join(c[:7] for c in blocking) or "an uncommitted change"
             print(f"      {path}: {names} excused here but inert — held red by {held}")
-    if all(f.stage == "derived" for f, _ in stale):
-        # A derived figure is computed from two sweeps' `raw.json`, so it is
-        # re-taken in seconds and forces no sweep on anything else.
-        print(
-            "\nEvery stale figure here is derived: re-take it with "
-            "`uv run measure.py --drift <sweep> <sweep>`, which measures nothing."
-        )
-        report_outside()
-        return 1
-    report_gate(stale, lambda fig, part: setting_parts.moved(part, bases[fig.id]))
-    # `--figure` is what takes one on its own, so a derived figure is not in
-    # this list however few edges it stands in: `--drift` is how it moves.
-    alone = sorted(
-        fig.id for fig, _ in stale if fig.id in register.SELECTABLE_BY_ID and not borrowing.entangled_with(fig.id)
-    )
-    print(
-        "\nA stale figure is re-taken with the whole doc: one sweep replaces every table "
-        "(`uv run measure.py --all`), because the doc differences across tables."
-    )
-    if alone:
-        print(
-            "These stand in no borrow edge, so each may instead be re-taken on its own and "
-            f"declare the sitting in its marker: {', '.join(alone)}."
-        )
+    if any(fig.id in register.SELECTABLE_BY_ID for fig, _ in stale):
+        report_gate(stale, lambda fig, part: setting_parts.moved(part, bases[fig.id]))
+    report_retake([fig for fig, _ in stale])
     report_outside()
     return 1

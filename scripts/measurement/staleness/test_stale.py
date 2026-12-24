@@ -7,6 +7,7 @@ import io
 import unittest
 import unittest.mock
 
+from measurement import borrowing
 from measurement.figures import register
 from measurement.staleness import stale
 
@@ -120,6 +121,45 @@ class Gate(unittest.TestCase):
         self.assertIn("chunk-size", taken.split()[1].split(","))
         self.assertIn(("chunk-size", "POOL_MAX_BYTES"), asked)
         self.assertNotIn(("chunk-size", "SCAN_CHUNK_DEFAULT_SIZE_BYTES"), asked)
+
+
+class Retake(unittest.TestCase):
+    """What re-takes each stale figure (`stale.report_retake`)."""
+
+    def advice(self, *ids: str) -> str:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            stale.report_retake([register.ALL_BY_ID[fid] for fid in ids])
+        return out.getvalue()
+
+    def test_a_figure_in_no_borrow_edge_is_sent_to_a_sitting_of_its_own(self):
+        text = self.advice("nested-decode-micro")
+        self.assertIn("--figure nested-decode-micro\n", text)
+        self.assertNotIn("--all", text)
+        self.assertNotIn("--drift", text)
+
+    def test_a_figure_in_a_borrow_edge_is_sent_to_a_sweep(self):
+        text = self.advice("peak-rss")
+        self.assertRegex(text, r"--all[^\n]*\n  peak-rss\n")
+        self.assertNotIn("--figure", text)
+
+    def test_a_derived_figure_is_sent_to_drift(self):
+        text = self.advice("session-drift")
+        self.assertRegex(text, r"--drift[^\n]*\n  session-drift\n")
+        self.assertNotIn("--figure", text)
+        self.assertNotIn("--all", text)
+
+    def test_every_figure_is_sent_one_way_and_the_harness_takes_it_that_way(self):
+        # Read back through what refuses a sitting, so the advice cannot name a
+        # selection `measure.py` turns away before its first reading.
+        lines = self.advice(*register.ALL_BY_ID).splitlines()
+        alone = next(line for line in lines if "--figure" in line).split()[-1].split(",")
+        swept, derived = ([*line.split(", ")] for line in (lines[-3].strip(), lines[-1].strip()))
+        self.assertEqual(sorted([*alone, *swept, *derived]), sorted(register.ALL_BY_ID))
+        self.assertEqual(borrowing.publication_refusals([register.ALL_BY_ID[f] for f in alone]), [])
+        self.assertEqual(
+            len(borrowing.publication_refusals([register.ALL_BY_ID[f] for f in swept])), len(swept)
+        )
 
 
 if __name__ == "__main__":
