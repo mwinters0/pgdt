@@ -29,8 +29,8 @@ mod enabled {
     /// Which kind of `BufferPool` a reading is of.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum SlotPool {
-        /// A source's read chunks: a plain file's whole pool, and a compressed
-        /// source's chunk half.
+        /// A source's read chunks: a plain file's whole pool, and a decode
+        /// budget's chunk half.
         Chunk,
         /// A parcel-path source's decoded pallets.
         Parcel,

@@ -309,6 +309,7 @@ READ = tuple(
         "source/pool",
         "source/remote",
         "source/compressed",
+        "source/compressed/charge",
         "source/compressed/parcels",
         "source/compressed/fetched",
         "source/compressed/file",

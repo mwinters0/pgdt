@@ -47,7 +47,7 @@ fn the_pool_keeps_a_buffer_of_the_announced_read_length() {
 /// **The free list holds no more bytes than the pool reports.** Every
 /// buffer it keeps fits a slot and every slot is counted, so
 /// `held_bytes()` is an upper bound — the number that divides one stated
-/// budget between a source's two pools (`DecodeBudget::apportion`).
+/// budget between its two pools (`DecodeBudget::apportion`).
 ///
 /// The buffer it refuses is a whole plain piece against a pool whose
 /// slot is a chunk: a second read unit, which the plain path does not
@@ -104,6 +104,42 @@ fn the_pool_is_bounded_and_takes_the_smallest_that_fits() {
     assert_eq!(thirty_two.as_ref().len(), 32);
     // Nothing left that fits: a fresh allocation, exactly as long as asked.
     assert_eq!(pool.obtain(1024).as_ref().len(), 1024);
+}
+
+/// **A buffer longer than every free one makes its own room**: the free list
+/// full of shorter ones, as a wider stream's parcels find it, gives up its
+/// shortest, so the longer buffer is kept as it comes back rather than
+/// allocated afresh each time. One the pool would not keep drops nothing.
+#[test]
+fn a_take_no_free_buffer_fits_displaces_the_shortest() {
+    let pool = Arc::new(BufferPool::unshared());
+    pool.widen(64);
+    for len in [16usize, 32, 64, 64] {
+        pool.give(vec![0u8; len]);
+    }
+    pool.widen(128);
+    pool.widen(8);
+    assert_eq!((pool.slot_bytes(), pool.free_len()), (128, POOL_DEPTH), "never narrowed");
+    drop(pool.obtain(256));
+    assert_eq!(pool.free_len(), POOL_DEPTH, "longer than a slot, so not kept");
+    let wide = pool.obtain(128);
+    assert_eq!(pool.free_len(), POOL_DEPTH - 1);
+    let at = wide.as_ref().as_ptr();
+    drop(wide);
+    assert_eq!(pool.obtain(128).as_ref().as_ptr(), at, "kept, and taken again");
+    assert_eq!(pool.obtain(32).as_ref().len(), 32, "the shortest went, not this one");
+}
+
+/// **A widened slot gives back the free buffers over the fewer slots at once.**
+#[test]
+fn a_widened_slot_drops_the_free_buffers_over_its_count() {
+    let pool = Arc::new(BufferPool::unshared());
+    pool.set_limits(400, POOL_DEPTH);
+    pool.widen(100);
+    (0..POOL_DEPTH).for_each(|_| pool.give(vec![0u8; 100]));
+    assert_eq!(pool.free_len(), 4);
+    pool.widen(200);
+    assert_eq!((pool.slots(), pool.free_len()), (2, 2));
 }
 
 /// The slot count is a consequence of the announced unit, which is what

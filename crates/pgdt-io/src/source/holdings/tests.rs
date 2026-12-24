@@ -68,8 +68,8 @@ fn a_pool_made_late_is_sized_for_the_runs_reading() {
     assert_eq!(source.pool.policy(), WaitPolicy::MayWait);
 }
 
-/// **An owner nothing is built over holds no pool**: a run it hears makes
-/// none.
+/// **An owner nothing is built over holds no pool and no decode budget**: a run
+/// it hears makes none, nor does a plain file built over it make the second.
 #[test]
 fn an_owner_nothing_is_built_over_holds_no_pool() {
     let holdings = bare_holdings();
@@ -77,7 +77,9 @@ fn an_owner_nothing_is_built_over_holds_no_pool() {
     holdings.hear(_run, true);
     holdings.park(true);
     assert!(holdings.owned.stored.get().is_none() && holdings.owned.plaintext.get().is_none());
-    assert_eq!(holdings.held(), 0);
+    let (_dir, path) = file_of(b"x");
+    let _file = over(&path, &holdings);
+    assert!(holdings.owned.stored.get().is_some() && holdings.owned.decoding.get().is_none());
 }
 
 /// **An entry's plaintext is a pool apart from the stored bytes'**, made

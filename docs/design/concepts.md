@@ -52,13 +52,15 @@ deflate, lz4, zstd or `.xz` block.
   owner or an archive's compressed entry, whose readers and bytes size its pools
   and decoders (D324), the owner of what an opened dump's readers hold, which
   runs register with and whose chunk pools, one a read unit, its plain and
-  archive sources read into, and which holds what a compressed source built
-  over it holds, each source travelling paired with it (D327); what the dump
+  archive sources read into, and which holds the one decode budget its
+  compressed sources draw from (D332), each source travelling paired with it (D327); what the dump
   is, which that owner carries and no source answers: what identifies it, the
   local file or the remote object saying, a directory's files, and the
   compression indexes by stream, each compressed source filing its own
   (D330); and under it the compressed layer: the codec trait both compressed
-  arms are written once over, the arms, the parcel cache and budget they share, the compression index, and each
+  arms are written once over, the arms, the decode budget's chunk pool, parcel
+  cache and standing decoders, what a stream's reader is charged against it and
+  which arm that picks, the compression index, and each
   codec's adapter, the only modules naming its codec's crate — gzip's with
   the BGZF walk that reads a local BGZF file's index at open, and its first
   pass's decodes, which build any other's and run tasks ahead of the frontier

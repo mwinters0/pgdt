@@ -5,10 +5,10 @@
 
 use std::sync::atomic::AtomicU64;
 
+use super::super::super::charge::StreamCharge;
 use super::super::super::file::tests::parcels::{
     Coded, SPACING, first_reads_stay_in_their_parcels, of_either_length,
 };
-use super::super::super::parcels::DecodeBudget;
 use crate::CheckpointBudget;
 use crate::source::pool::POOL_DEPTH;
 
@@ -69,7 +69,7 @@ async fn a_fetched_pallet_of_several_parcels_reads_as_every_checkpoint_kept_read
         for (share, index) in shares {
             let what = format!("{} at {share}", coded.codec);
             let (source, widest) = fetched(coded.file.path(), index);
-            assert!(source.budget.parcel_path().is_some(), "{what}");
+            assert!(source.charge.parcel_path().is_some(), "{what}");
             let mut at = 0;
             while at < payload.len() {
                 let got = source.read_at_most(at as u64, 70_001).await.unwrap();
@@ -107,7 +107,10 @@ async fn a_fetched_pallet_of_several_parcels_reads_as_every_checkpoint_kept_read
             for reader in readers {
                 reader.await.unwrap();
             }
-            assert!(source.standing.len() <= 4, "{what}: one decoder a reader at most");
+            assert!(
+                source.charge.budget.standing.len() <= 4,
+                "{what}: one decoder a reader at most"
+            );
             assert!(widest.load(Ordering::Relaxed) <= window, "{what}: a parcel's extent");
         }
     }
@@ -123,7 +126,7 @@ async fn a_fetched_pieces_first_read_ends_where_its_parcel_does() {
         for (share, index) in of_either_length(&coded).await {
             let what = format!("{} at {share}", coded.codec);
             let (source, _) = fetched(coded.file.path(), index);
-            assert!(source.budget.parcel_path().is_some(), "{what}");
+            assert!(source.charge.parcel_path().is_some(), "{what}");
             let parcels = source.codec.parcels();
             let several = first_reads_stay_in_their_parcels(&source, parcels, &payload, &what);
             assert_eq!(several.await > 0, share != "every", "{what}: a pallet of several parcels");
@@ -151,24 +154,32 @@ async fn a_fetched_read_inside_a_pallet_and_a_read_behind_each_answer() {
         let third = inside(3);
         let got = source.read_range(third, 100).await.unwrap();
         assert!(got[..] == payload[third as usize..third as usize + 100], "{codec}");
-        assert_eq!(source.standing.len(), 1, "{codec}: the decoder stands at the fourth");
+        assert_eq!(
+            source.charge.budget.standing.len(),
+            1,
+            "{codec}: the decoder stands at the fourth"
+        );
         for parcel in 4..parcels.count() {
             let at = inside(parcel);
             let got = source.read_range(at, 10).await.unwrap();
             assert!(got[..] == payload[at as usize..at as usize + 10], "{codec}: {parcel}");
         }
-        assert_eq!(source.standing.len(), 0, "{codec}: the pallet is finished");
-        assert_eq!(source.standing.begun(), 1, "{codec}: one decode read them all");
+        assert_eq!(source.charge.budget.standing.len(), 0, "{codec}: the pallet is finished");
+        assert_eq!(source.charge.budget.standing.begun(), 1, "{codec}: one decode read them all");
 
         let behind = inside(1);
         let got = source.read_range(behind, 100).await.unwrap();
         assert!(got[..] == payload[behind as usize..behind as usize + 100], "{codec}: behind");
-        assert_eq!(source.standing.len(), 1, "{codec}: begun again, standing at the third");
-        assert_eq!(source.standing.begun(), 2, "{codec}");
+        assert_eq!(
+            source.charge.budget.standing.len(),
+            1,
+            "{codec}: begun again, standing at the third"
+        );
+        assert_eq!(source.charge.budget.standing.begun(), 2, "{codec}");
         source.complete_reads().await.unwrap();
-        assert_eq!(source.standing.len(), 1, "{codec}: the run reads on");
+        assert_eq!(source.charge.budget.standing.len(), 1, "{codec}: the run reads on");
         drop(run);
-        assert_eq!(source.standing.len(), 0, "{codec}: dropped as the run ends");
+        assert_eq!(source.charge.budget.standing.len(), 0, "{codec}: dropped as the run ends");
     }
 }
 
@@ -248,10 +259,10 @@ async fn a_fetched_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     let file = written(&frame);
     let (source, widest) = fetched(file.path(), CompressionIndex::Zstd(index));
     let codec = &source.codec;
-    let largest_parcel = codec.parcels().largest();
+    let largest_parcel = codec.parcels().slot().unwrap() as u64;
     let largest_pallet = codec.index().largest_pallet();
     assert!(largest_pallet > 4 * largest_parcel, "{largest_pallet} against {largest_parcel}");
-    assert_eq!(source.budget.parcels.as_ref().unwrap().parcel as u64, largest_parcel);
+    assert_eq!(source.charge.parcel.unwrap() as u64, largest_parcel);
     let pallet_window = (0..codec.pallet_count())
         .map(|pallet| codec.compressed(pallet).map(|c| c.end - c.start).unwrap())
         .max()
@@ -259,13 +270,12 @@ async fn a_fetched_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     let window = codec.parcels().widest_compressed();
     assert!(pallet_window > 2 * window, "{pallet_window} against {window}");
     let decoder = codec.lending_footprint();
-    assert_eq!(source.budget.decode_bytes, decoder + window, "the window a parcel's");
-    let by_pallet = DecodeBudget::over(
-        largest_pallet,
+    assert_eq!(source.charge.decode_bytes, decoder + window, "the window a parcel's");
+    let by_pallet = StreamCharge::over(
+        bare_holdings().decoding(),
+        usize::try_from(largest_pallet).ok(),
         decoder + pallet_window,
         decoder,
-        false,
-        &bare_holdings(),
     );
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     assert!(by_pallet.parcel_decode_bytes(chunk) > source.parcel_decode_bytes(chunk));
@@ -282,7 +292,7 @@ fn fetched_in_pieces(
 ) -> (FetchedCompressedSource, Arc<AtomicU64>) {
     let (source, widest) = fetched(coded.file.path(), index);
     read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(source.budget.parcel_path().is_none(), "{}: the piecewise arm", coded.codec);
+    assert!(source.charge.parcel_path().is_none(), "{}: the piecewise arm", coded.codec);
     (source, widest)
 }
 
@@ -382,16 +392,16 @@ async fn the_piecewise_arm_is_charged_its_chunk_and_its_decode() {
             let (fetched, _) = fetched_in_pieces(&coded, index.clone());
             let local = CompressedFileSource::with_index(coded.file.path(), index).unwrap();
             read_under(&local, Parallelism::Serial { memory_bytes: Some(1) });
-            assert!(local.budget.parcel_path().is_none(), "{codec} at {share}");
+            assert!(local.charge.parcel_path().is_none(), "{codec} at {share}");
             let whole = 0..payload.len() as u64;
-            let charge = |budget: &DecodeBudget, advice: Partitioning| {
+            let charge = |of: &StreamCharge, advice: Partitioning| {
                 assert_eq!(advice.max_partitions(), Some(1), "{codec} at {share}");
-                assert_eq!(advice.partition_bytes(), chunk as u64 + budget.decode_bytes, "{codec}");
+                assert_eq!(advice.partition_bytes(), chunk as u64 + of.decode_bytes, "{codec}");
                 advice.partition_bytes()
             };
             charges.push((
-                charge(&fetched.budget, fetched.partitions(whole.clone(), chunk, 1)),
-                charge(&local.budget, local.partitions(whole, chunk, 1)),
+                charge(&fetched.charge, fetched.partitions(whole.clone(), chunk, 1)),
+                charge(&local.charge, local.partitions(whole, chunk, 1)),
             ));
         }
         assert!(charges.iter().all(|c| *c == charges[0]), "{codec}: {charges:?}");

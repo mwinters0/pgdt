@@ -10,8 +10,9 @@ use pgdt_core::Error;
 
 use super::super::super::file::tests::parcels::Coded;
 use super::super::super::{CompressionIndex, Parcels};
-use super::super::{DecodeBudget, ParcelCache};
+use super::super::ParcelCache;
 use super::*;
+use crate::source::ByteRangeSource;
 use crate::source::pool::POOL_DEPTH;
 use crate::test_support::*;
 use crate::{
@@ -163,10 +164,10 @@ impl Arm {
             FetchedCompressedSource::with_index(&transport, coded.stored(), index).unwrap();
         fetched.codec = counting(&fetched.codec, &fetched_alive);
         let parcels = local.codec.parcels().clone();
-        let standing = [Arc::clone(&local.standing), Arc::clone(&fetched.standing)];
-        let [local_standing, fetched_standing] = standing;
-        let cache = |budget: &Arc<DecodeBudget>| Arc::clone(budget.parcels.as_ref().unwrap());
-        let [local_cache, fetched_cache] = [&local.budget, &fetched.budget].map(cache);
+        let (of_local, of_fetched) = (&local.charge.budget, &fetched.charge.budget);
+        let held = [of_local, of_fetched]
+            .map(|budget| (Arc::clone(&budget.standing), Arc::clone(&budget.parcels)));
+        let [(local_standing, local_cache), (fetched_standing, fetched_cache)] = held;
         [
             Arm {
                 what: format!("{}, local", coded.codec),
@@ -372,4 +373,34 @@ async fn a_decode_outliving_its_run_leaves_no_decoder_and_no_parcel_past_the_dep
             assert!(kept <= POOL_DEPTH, "{what}: {kept} parcels kept, {retained} retained");
         }
     }
+}
+
+/// **A reader's one decoder is one whichever stream it stands in**
+/// (`docs/design/decisions.md`, "D332"): one reader going from one stream of a
+/// dump to another and back, a parcel of each in turn, holds one decoder alive,
+/// the one it left standing in the other freed before the next is made.
+#[tokio::test]
+async fn one_reader_of_two_streams_holds_one_decoder() {
+    let payload = lz4_test_payload();
+    let (owner, alive) = (bare_holdings(), Arc::<Alive>::default());
+    let mut sources = Vec::new();
+    for coded in Coded::all(&payload) {
+        let index = coded.index(Some(CheckpointBudget::NONE)).await;
+        let file = Arc::new(crate::source::local::DumpFile::open(coded.file.path()).unwrap());
+        let over = CompressedFileSource::with_index_in(file, coded.stored(), index, &owner);
+        let mut source = over.unwrap();
+        source.codec =
+            Arc::new(Counting { codec: Arc::clone(&source.codec), alive: Arc::clone(&alive) });
+        sources.push(source);
+    }
+    owner.hear(ReadingRun::new(Parallelism::workers(1, 1 << 30)), true);
+    for parcel in [0, 1, 2, 3] {
+        for source in &sources {
+            let at = source.codec.parcels().plaintext(parcel).unwrap().start + 17;
+            let got = source.read_range(at, 10).await.unwrap();
+            assert!(got[..] == payload[at as usize..at as usize + 10]);
+            assert_eq!(alive.now.load(Ordering::SeqCst), 1, "the one it reads through");
+        }
+    }
+    assert_eq!(alive.most.load(Ordering::SeqCst), 1, "never two");
 }

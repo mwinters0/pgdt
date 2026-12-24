@@ -130,7 +130,7 @@ fn a_source_that_declines_to_be_split_is_not() {
 /// being the case a single aligned window would never show. The advice is a
 /// parcel-path `.xz` source's: a boundary at every 4 KiB block start
 /// inside the range, and a charge of a block, a chunk and the decoder;
-/// that `xz_partition_advice` offers those starts is the parcel cache's to
+/// that `partition_advice` offers those starts is the parcel cache's to
 /// assert.
 #[test]
 fn a_boundaried_partition_spans_at_most_the_cut_width() {

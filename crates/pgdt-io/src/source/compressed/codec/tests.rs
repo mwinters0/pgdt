@@ -12,7 +12,7 @@ fn parcels_are_numbered_across_pallets_an_empty_one_never_first() {
     let parcels = Parcels::of(
         [(0..300, 90, first), (300..400, 120, vec![ParcelMark::at(300, 90)])].into_iter(),
     );
-    assert_eq!((parcels.count(), parcels.largest()), (4, 200));
+    assert_eq!((parcels.count(), parcels.slot()), (4, Some(200)));
     assert_eq!(parcels.plaintext(1), Some(100..100));
     assert_eq!(parcels.plaintext(2), Some(100..300));
     assert_eq!(parcels.plaintext(4), None);

@@ -2,7 +2,7 @@
 //! container format implements, the live piecewise decode, the piece of a read
 //! a pallet answers and the short read — above the two arms, the stream pulled
 //! from and the transport fetched through, the parcel cache and budget
-//! they decode into, the compression index a cache persists, and each
+//! they decode into and what a stream's reader is charged against it, the compression index a cache persists, and each
 //! codec's adapter, holding only what touches its crate
 //! (`docs/design/decisions.md`, "D15").
 
@@ -11,6 +11,7 @@ use std::ops::Range;
 use pgdt_core::{Error, Result};
 
 mod budget;
+mod charge;
 mod codec;
 mod deflate;
 mod fetched;

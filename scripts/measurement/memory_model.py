@@ -65,16 +65,16 @@ def reader_bytes(parcel: int) -> int:
     which is the parcel it then retains — the chunk buffer a straddling read is assembled into, and
     the decoder's own retention.
 
-    `ParcelCache::reader_bytes`, mirrored — the per-worker term of the charge
-    `ParcelCache::affordable` compares a budget against, and what
+    `StreamCharge::reader_bytes`, mirrored — the per-worker term of the charge
+    `StreamCharge::affordable` compares a budget against, and what
     `partition_advice` charges a sub-stream. It is not the whole
     charge: `charge_bytes` adds the retention list the pool shares, which is
     `POOL_DEPTH - 1` parcels at one reader and `jobs - 1` above the depth.
 
-    **It is one number and not two**: `ParcelCache::reader_bytes` takes its
+    **It is one number and not two**: `StreamCharge::reader_bytes` takes its
     chunk term from the chunk the question states, the one the run then reads
     by, so the charge `CompressedFileSource::default_worker_memory` recommends
-    against and the charge `ParcelCache::affordable` compares a budget to are
+    against and the charge `StreamCharge::affordable` compares a budget to are
     the same charge (`docs/design/decisions.md`, "D7"). Every leg here runs at
     the default chunk.
     A flagless run's resolved budget is **never** this number times its count:
@@ -244,12 +244,12 @@ def parcel_path_afforded(parcel: int, budget: int) -> bool:
     `parcel`-sized parcels — so whether a leg ran the parcel path or the streaming
     fallback.
 
-    `ParcelCache::affordable`, mirrored: `worker_memory(..).at(1) <= budget`,
+    `StreamCharge::affordable`, mirrored: `worker_memory(..).at(1) <= budget`,
     which is `charge_bytes(parcel, 1)` — the per-reader charge **plus the
     retention list that one reader leaves standing**, so the line is
     106.03 MiB at 24 MiB blocks and 522.03 at 128 — against 34.03 and 138.03 for
     the per-reader term alone. So `reader_bytes <= budget` is not this
-    comparison (`source/compressed/parcels.rs`, `ParcelCache::affordable`).
+    comparison (`source/compressed/charge.rs`, `StreamCharge::affordable`).
 
     **One function because the renderer asks the question at several places** — the
     flagless cell's own label, the fit's window, the model check's exclusion and

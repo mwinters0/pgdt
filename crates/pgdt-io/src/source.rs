@@ -208,7 +208,7 @@ pub trait ByteRangeSource: Send + Sync {
     /// not it was.
     ///
     /// One reader's charge *plus the retention list it leaves behind*, which
-    /// is the line `ParcelCache::affordable` draws: a pool serving one reader
+    /// is the line `StreamCharge::affordable` draws: a pool serving one reader
     /// still holds `POOL_DEPTH` slots. `None` for a source with no such path
     /// to take: every source but a compressed one, and a compressed one with
     /// no parcel slot, a gzip first pass's before its hand-over included.

@@ -10,15 +10,17 @@ use pgdt_core::Result;
 use crate::source::runs::Seats;
 
 use super::super::{Codec, PalletRead};
+use super::same_index;
 use crate::source::positioned::Positioned;
 
-/// A source's decoders on the parcel path: those standing in their pallets
-/// between reads, least-recently-used first, and how many are in a reader's
+/// The parcel path's decoders, of every stream of the dump: those standing in
+/// their pallets between reads, least-recently-used first, and how many are in a reader's
 /// hand ([`InHand`]), **those standing trimmed to the readers still reading
 /// less those in hand**.
 ///
 /// **Found by where it stands, not by whose it was**: a read of parcel `n` of
-/// a pallet takes the decoder standing furthest into that pallet at or before
+/// a pallet takes the decoder standing furthest into that pallet of its
+/// stream, named by the index it decodes by, at or before
 /// `n`, whichever reader left it there. So a reader whose tail read landed in
 /// its successor's pallet leaves the successor its decoder, and an async read,
 /// which keeps nothing of its own between calls, finds the one its last read
@@ -74,9 +76,10 @@ impl Decoders {
     }
 }
 
-/// One decoder standing in pallet `pallet`, at the start of the parcel its
-/// [`PalletRead::parcel`] names.
+/// One decoder standing in pallet `pallet` of the stream `index` is of, at the
+/// start of the parcel its [`PalletRead::parcel`] names.
 struct Stand {
+    index: Arc<dyn Codec>,
     pallet: usize,
     read: Box<dyn PalletRead>,
 }
@@ -92,12 +95,13 @@ impl Standing {
         }
     }
 
-    /// A decode of parcel `nth` of pallet `pallet`, in the caller's hand until
-    /// it is dropped or stands: the decoder standing furthest into the pallet
+    /// A decode of parcel `nth` of pallet `pallet` of the stream `index` is of,
+    /// in the caller's hand until it is dropped or stands: the decoder standing furthest into the pallet
     /// at or before that parcel, or room for one to begin at the pallet's
     /// start, what stands over it dropped before this returns.
     pub(in crate::source::compressed) fn take(
         self: &Arc<Self>,
+        index: &Arc<dyn Codec>,
         pallet: usize,
         nth: usize,
     ) -> InHand {
@@ -107,7 +111,8 @@ impl Standing {
                 .standing
                 .iter()
                 .enumerate()
-                .filter(|(_, stand)| stand.pallet == pallet && stand.read.parcel() <= nth)
+                .filter(|(_, stand)| stand.pallet == pallet && same_index(&stand.index, index))
+                .filter(|(_, stand)| stand.read.parcel() <= nth)
                 .max_by_key(|(_, stand)| stand.read.parcel())
                 .map(|(at, _)| at)
                 .map(|at| decoders.standing.remove(at).read);
@@ -119,12 +124,13 @@ impl Standing {
         if read.is_none() {
             self.begun.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        InHand { standing: Arc::clone(self), pallet, read, stands: false }
+        let (standing, index) = (Arc::clone(self), Arc::clone(index));
+        InHand { standing, index, pallet, read, stands: false }
     }
 
     /// Drop the least-recently-used decoders standing over the readers still
     /// reading less the decodes in hand: as a reader parks
-    /// and as a run ends, told by its owner (`DecodeBudget`'s `Held::settle`).
+    /// and as a run ends, told by its owner (`DecodeBudget::settle`).
     ///
     /// The count is read under the lock here and as a decode is taken and
     /// given back, so a decoder standing as a reader parks or a run ends is
@@ -169,6 +175,7 @@ impl Standing {
 /// cancelled, leaves no state the next read can reason about.
 pub(in crate::source::compressed) struct InHand {
     standing: Arc<Standing>,
+    index: Arc<dyn Codec>,
     pallet: usize,
     read: Option<Box<dyn PalletRead>>,
     /// Whether the decoder stands when this is dropped ([`InHand::stand`]).
@@ -184,12 +191,11 @@ impl InHand {
     /// The decoder, begun at the pallet's start where none was standing.
     pub(in crate::source::compressed) fn decoder(
         &mut self,
-        codec: &dyn Codec,
         source: &dyn Positioned,
     ) -> Result<&mut dyn PalletRead> {
         let read = match self.read.take() {
             Some(read) => read,
-            None => codec.begin(self.pallet, source)?,
+            None => self.index.begin(self.pallet, source)?,
         };
         Ok(&mut **self.read.insert(read))
     }
@@ -205,7 +211,8 @@ impl Drop for InHand {
     fn drop(&mut self) {
         // A decoder that does not stand is freed here, before it is uncounted.
         let kept = self.read.take().filter(|read| self.stands && !read.is_finished());
-        self.standing.give_back(kept.map(|read| Stand { pallet: self.pallet, read }));
+        let index = Arc::clone(&self.index);
+        self.standing.give_back(kept.map(|read| Stand { index, pallet: self.pallet, read }));
     }
 }
 

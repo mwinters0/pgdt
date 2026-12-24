@@ -20,7 +20,7 @@ addressing layer".
 
 ### D15 A read decodes parcels and retains them; reading one in pieces is the fallback
 A read decodes parcels and retains them, LRU (D322, D323), where the caller's budget affords one reader and the
-retention list beside it, from file-wide inputs (`ParcelCache::affordable`). Rejected: a fixed refusal line; keying on
+retention list beside it, from file-wide inputs (`StreamCharge::affordable`). Rejected: a fixed refusal line; keying on
 block count. Below that line a read goes through one live forward pallet, the local arm's behind a mutex and the fetched
 arm's taken by its read, kept across reads so a forward scan continues, advising one partition (`KD35`) charged its
 chunk and its decode, the fetched arm's window in it, not booked unpooled. Both arms are written once over a `dyn Codec`

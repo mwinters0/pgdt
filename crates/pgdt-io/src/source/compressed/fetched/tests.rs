@@ -30,10 +30,10 @@ async fn the_two_piecewise_arms_and_the_parcel_arm_read_one_file_alike() {
     let whole = CompressedFileSource::open(compressed.path()).unwrap();
     let pieces = CompressedFileSource::open(compressed.path()).unwrap();
     read_under(&pieces, Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(whole.budget.parcel_path().is_some() && pieces.budget.parcel_path().is_none());
+    assert!(whole.charge.parcel_path().is_some() && pieces.charge.parcel_path().is_none());
     let (fetched, _) = fetched_xz(compressed.path()).await;
     read_under(&fetched, Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(fetched.budget.parcel_path().is_none(), "the window-fed twin of `pieces`");
+    assert!(fetched.charge.parcel_path().is_none(), "the window-fed twin of `pieces`");
 
     // Chunks that land inside one block, straddle a boundary and span
     // several, read forward as every real read loop here reads.
@@ -116,7 +116,7 @@ async fn a_block_left_behind_by_a_run_of_a_larger_budget_is_still_compared() {
     read_under(&fetched, Parallelism::Serial { memory_bytes: Some(1) });
     fetched.read_range(4096, 100).await.unwrap();
     let _larger = crate::test_support::heard(ReadingRun::new(Parallelism::default()), &fetched);
-    assert!(fetched.budget.parcel_path().is_some());
+    assert!(fetched.charge.parcel_path().is_some());
     assert!(check_failed(fetched.read_range(0, 100).await));
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
@@ -239,10 +239,10 @@ async fn a_budget_too_small_for_a_block_reads_the_same_bytes_in_pieces() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (source, _) = fetched_xz(compressed.path()).await;
-    assert!(source.budget.parcel_path().is_some(), "the default budget holds a 4 KiB block");
+    assert!(source.charge.parcel_path().is_some(), "the default budget holds a 4 KiB block");
 
     read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(source.budget.parcel_path().is_none(), "a one-byte budget holds no block");
+    assert!(source.charge.parcel_path().is_none(), "a one-byte budget holds no block");
 
     assert_eq!(&source.read_range(100, 200).await.unwrap()[..], &payload[100..300]);
     assert_eq!(&source.read_range(4_000, 4_000).await.unwrap()[..], &payload[4_000..8_000]);
@@ -261,7 +261,7 @@ async fn a_fetched_piecewise_scan_inside_one_block_decodes_it_once() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (source, _) = fetched_xz(compressed.path()).await;
     read_under(&source, Parallelism::Serial { memory_bytes: Some(1) });
-    assert!(source.budget.parcel_path().is_none(), "the piecewise arm, not the parcel cache");
+    assert!(source.charge.parcel_path().is_none(), "the piecewise arm, not the parcel cache");
     let table = seek_table_of(source.dump());
     let first = table.0.blocks[0].uncompressed_size as usize;
     let step = first / 8;
@@ -340,18 +340,23 @@ async fn a_single_block_file_is_read_by_the_same_two_arms() {
 /// `spawn_blocking` closure, so a `Condvar` wait would block the thread a
 /// releasing sibling needs. The local source takes the same grant, which
 /// is what makes this a difference between two transports rather than a
-/// policy nobody implements.
+/// policy nobody implements. Read in pieces, so each read takes one chunk
+/// buffer, and one charged to its pool is one that may have waited.
 #[tokio::test]
 async fn a_fetched_source_never_takes_the_wait_a_loop_grants() {
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let (fetched, _) = fetched_xz(compressed.path()).await;
+    read_under(&fetched, Parallelism::Serial { memory_bytes: Some(1) });
     fetched.owner().set_policy(WaitPolicy::MayWait);
-    assert_eq!(fetched.budget.pool.policy(), WaitPolicy::NeverWait);
+    let _held = fetched.read_range(0, 100).await.unwrap();
+    assert_eq!(fetched.charge.budget.pool.charged(), 0);
 
     let local = CompressedFileSource::open(compressed.path()).unwrap();
+    read_under(&local, Parallelism::Serial { memory_bytes: Some(1) });
     local.owner().set_policy(WaitPolicy::MayWait);
-    assert_eq!(local.budget.pool.policy(), WaitPolicy::MayWait);
+    let _held = local.read_range(0, 100).await.unwrap();
+    assert_eq!(local.charge.budget.pool.charged(), 1);
 }
 
 /// The compressed window is charged rather than left unpooled: the

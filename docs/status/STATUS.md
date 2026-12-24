@@ -97,8 +97,8 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
   dump, the table of indexes by stream with them ([notes](roadmap-P50.2-read-contract-notes.md)).
 - [x] **50.3** A stream's stored bytes: the positioned read beside the contract, its end possibly unmet, a first pass
   fed through it ([notes](roadmap-P50.3-stored-bytes-notes.md)).
-- [ ] **50.4** One decode budget, parcel cache and set of standing decoders, the owner's, a parcel keyed by its
-  stream's index and number.
+- [x] **50.4** One decode budget, parcel cache and set of standing decoders, the owner's, a parcel keyed by its
+  stream's index and number ([notes](roadmap-P50.4-one-decode-budget-notes.md)).
 - [ ] **50.5** A directory's compressed files through the compressed source and first pass, their indexes in the
   cache's table; the path a small file is decoded whole by renamed.
 - [ ] **50.6** gzip's serial adapter over a zlib stream; the index stating its framing and Adler-32; the cache's

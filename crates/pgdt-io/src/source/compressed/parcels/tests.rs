@@ -1,52 +1,25 @@
-use crate::test_support::bare_holdings;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use super::super::charge::StreamCharge;
 use super::*;
-use crate::{DEFAULT_MEMORY_BUDGET, Parallelism, ReadingRun};
+use crate::test_support::{bare_holdings, xz_compress, xz_test_payload};
+use crate::{CompressedFileSource, Parallelism, ReadingRun};
 
-/// A cache for a file whose largest parcel is `parcel` bytes, one run of one
-/// reader reading its source.
-fn cache_of(parcel: u64) -> Option<ParcelCache> {
+/// The parcel these tests decode, in bytes.
+const PARCEL: usize = 4096;
+
+/// A cache one run of one reader reads through.
+fn cache() -> ParcelCache {
     let seats = Arc::<Seats>::default();
     seats.hear(ReadingRun::new(Parallelism::default()), true, || ());
-    ParcelCache::for_parcel(parcel, seats)
+    ParcelCache::over(seats)
 }
 
-/// **Whole-block decode is declined unless the budget affords the one
-/// block a reader holds *and* the retention list beside it**
-/// (`docs/design/decisions.md`, "D15"). A reader's decode buffer and the
-/// block it then retains are the same buffer, and a single reader leaves
-/// `(POOL_DEPTH - 1)` parcels of list nothing else is there to fill, so
-/// [`POOL_DEPTH`] parcels is the line.
-#[test]
-fn the_parcel_path_wants_room_for_one_parcel_and_the_retention_list() {
-    let cache = cache_of(4096).expect("4 KiB blocks have a parcel");
-    // The two terms a decline does not save, held at zero so that this
-    // test is about the parcel slots alone; its last assertion and
-    // `a_parcel_too_large_to_hold_refuses_the_parcel_path` are where they
-    // bind.
-    let parcel = cache.parcel as u64;
-    let retained = POOL_DEPTH as u64 - 1;
-
-    assert!(
-        cache.affordable(0, 0, parcel * (1 + retained)),
-        "one parcel for the reader, and the list the pool retains beside it"
-    );
-    cache.pool.set_limits(cache.parcel * 2, POOL_DEPTH);
-    assert_eq!(cache.pool.slots(), 2);
-
-    assert!(
-        !cache.affordable(0, 0, parcel * (1 + retained) - 1),
-        "a byte short of the list is a pool the budget never granted, so it is declined"
-    );
-    // One parcel alone is the per-reader term, and the retained list is what
-    // it does not carry.
-    assert!(!cache.affordable(0, 0, parcel));
-    // And the reader's other two terms are inside the same number: the
-    // same budget that afforded the blocks declines them once a chunk
-    // buffer and a decoder are charged beside it.
-    assert!(!cache.affordable(1, 1, parcel * (1 + retained)));
+/// An index of a stream, told from every other by being itself.
+fn index() -> Arc<dyn Codec> {
+    let file = xz_compress(&xz_test_payload(), &["--block-size=4096"]);
+    Arc::clone(&CompressedFileSource::open(file.path()).unwrap().codec)
 }
 
 /// **One slot count covers the retained blocks and the free ones
@@ -55,13 +28,14 @@ fn the_parcel_path_wants_room_for_one_parcel_and_the_retention_list() {
 /// then a retention — with the most recent block held live.
 #[test]
 fn a_parcel_pool_holds_one_slot_count_across_both_lists() {
-    let cache = cache_of(4096).expect("4 KiB blocks have a parcel");
-    cache.pool.set_limits(cache.parcel * 3, POOL_DEPTH);
+    let (cache, stream) = (cache(), index());
+    cache.pool.widen(PARCEL);
+    cache.pool.set_limits(PARCEL * 3, POOL_DEPTH);
     assert_eq!(cache.pool.slots(), 3);
 
     let mut live = None;
     for index in 0..12 {
-        let block = decode(&cache, index);
+        let block = decode(&cache, &stream, index);
         live = Some(block);
         let retained = cache.retention.lock().unwrap().parcels.len();
         let free = cache.pool.free_len();
@@ -74,13 +48,23 @@ fn a_parcel_pool_holds_one_slot_count_across_both_lists() {
     drop(live);
 }
 
-/// Block `index` decoded through the calls the decode path makes — a claim,
-/// a slot, a landing — with nothing written into it.
-fn decode(cache: &ParcelCache, index: usize) -> Arc<DecodedParcel> {
-    let Claim::Decode(decoding) = cache.claim(index) else {
-        panic!("block {index} is neither retained nor in flight");
+/// Block `parcel` of `stream` decoded through the calls the decode path makes —
+/// a claim, a slot, a landing — with nothing written into it.
+fn decode(cache: &ParcelCache, stream: &Arc<dyn Codec>, parcel: usize) -> Arc<DecodedParcel> {
+    decode_of(cache, stream, parcel, PARCEL)
+}
+
+/// [`decode`], the stream's largest parcel `len` bytes long.
+fn decode_of(
+    cache: &ParcelCache,
+    stream: &Arc<dyn Codec>,
+    parcel: usize,
+    len: usize,
+) -> Arc<DecodedParcel> {
+    let Claim::Decode(decoding) = cache.claim(stream, parcel) else {
+        panic!("block {parcel} is neither retained nor in flight");
     };
-    decoding.land(DecodedParcel { slot: cache.slot(), len: cache.parcel })
+    decoding.land(DecodedParcel { slot: cache.slot(len), len })
 }
 
 /// **A miss on a block another reader is decoding waits for that decode
@@ -88,18 +72,18 @@ fn decode(cache: &ParcelCache, index: usize) -> Arc<DecodedParcel> {
 /// lands; once landed, the block is a retained hit.
 #[test]
 fn a_second_miss_on_a_block_in_flight_joins_its_decode() {
-    let cache = cache_of(4096).expect("4 KiB blocks have a parcel");
-    let Claim::Decode(decoding) = cache.claim(1) else { panic!("the first miss decodes") };
-    let Claim::Wait(flight) = cache.claim(1) else { panic!("the second miss waits") };
+    let (cache, stream) = (cache(), index());
+    let Claim::Decode(decoding) = cache.claim(&stream, 1) else { panic!("the first miss decodes") };
+    let Claim::Wait(flight) = cache.claim(&stream, 1) else { panic!("the second miss waits") };
     assert!(
-        matches!(cache.claim(2), Claim::Decode(_)),
+        matches!(cache.claim(&stream, 2), Claim::Decode(_)),
         "a different block is not held up by this one"
     );
 
-    let landed = decoding.land(DecodedParcel { slot: cache.slot(), len: cache.parcel });
+    let landed = decoding.land(DecodedParcel { slot: cache.slot(PARCEL), len: PARCEL });
     let joined = flight.wait().expect("the decode landed");
     assert!(Arc::ptr_eq(&landed, &joined), "one decode, handed to both readers");
-    let Claim::Hit(hit) = cache.claim(1) else { panic!("a landed block is retained") };
+    let Claim::Hit(hit) = cache.claim(&stream, 1) else { panic!("a landed block is retained") };
     assert!(Arc::ptr_eq(&landed, &hit));
 }
 
@@ -109,12 +93,15 @@ fn a_second_miss_on_a_block_in_flight_joins_its_decode() {
 /// a cancelled fetched read both drop their claim this way.
 #[test]
 fn a_dropped_decode_hands_its_block_to_the_next_claim() {
-    let cache = cache_of(4096).expect("4 KiB blocks have a parcel");
-    let Claim::Decode(decoding) = cache.claim(0) else { panic!("the first miss decodes") };
-    let Claim::Wait(flight) = cache.claim(0) else { panic!("the second miss waits") };
+    let (cache, stream) = (cache(), index());
+    let Claim::Decode(decoding) = cache.claim(&stream, 0) else { panic!("the first miss decodes") };
+    let Claim::Wait(flight) = cache.claim(&stream, 0) else { panic!("the second miss waits") };
     drop(decoding);
     assert!(flight.wait().is_none(), "the flight comes down empty");
-    assert!(matches!(cache.claim(0), Claim::Decode(_)), "and the block is anyone's to decode");
+    assert!(
+        matches!(cache.claim(&stream, 0), Claim::Decode(_)),
+        "and the block is anyone's to decode"
+    );
     assert!(cache.retention.lock().unwrap().parcels.is_empty());
 }
 
@@ -124,7 +111,7 @@ fn a_dropped_decode_hands_its_block_to_the_next_claim() {
 #[test]
 fn concurrent_misses_on_one_block_decode_it_once() {
     const READERS: usize = 8;
-    let cache = cache_of(4096).expect("4 KiB blocks have a parcel");
+    let (cache, stream) = (cache(), index());
     let decodes = std::sync::atomic::AtomicUsize::new(0);
     let start = std::sync::Barrier::new(READERS);
     let blocks: Vec<_> = std::thread::scope(|scope| {
@@ -133,7 +120,7 @@ fn concurrent_misses_on_one_block_decode_it_once() {
                 scope.spawn(|| {
                     start.wait();
                     loop {
-                        match cache.claim(3) {
+                        match cache.claim(&stream, 3) {
                             Claim::Hit(block) => return block,
                             Claim::Wait(flight) => {
                                 if let Some(block) = flight.wait() {
@@ -144,8 +131,8 @@ fn concurrent_misses_on_one_block_decode_it_once() {
                                 decodes.fetch_add(1, Ordering::Relaxed);
                                 // Long enough that the others arrive mid-decode.
                                 std::thread::sleep(std::time::Duration::from_millis(20));
-                                let slot = cache.slot();
-                                return decoding.land(DecodedParcel { slot, len: cache.parcel });
+                                let slot = cache.slot(PARCEL);
+                                return decoding.land(DecodedParcel { slot, len: PARCEL });
                             }
                         }
                     }
@@ -162,108 +149,36 @@ fn concurrent_misses_on_one_block_decode_it_once() {
 /// parked, which is the fetched source's wait.
 #[tokio::test]
 async fn an_awaiting_miss_is_woken_by_the_landing() {
-    let cache = Arc::new(cache_of(4096).expect("a parcel"));
-    let Claim::Decode(decoding) = cache.claim(2) else { panic!("the first miss decodes") };
-    let Claim::Wait(flight) = cache.claim(2) else { panic!("the second miss waits") };
+    let (cache, stream) = (Arc::new(cache()), index());
+    let Claim::Decode(decoding) = cache.claim(&stream, 2) else { panic!("the first miss decodes") };
+    let Claim::Wait(flight) = cache.claim(&stream, 2) else { panic!("the second miss waits") };
     let waiter = tokio::spawn(async move { flight.landed().await });
     tokio::task::yield_now().await;
-    let landed = decoding.land(DecodedParcel { slot: cache.slot(), len: cache.parcel });
+    let landed = decoding.land(DecodedParcel { slot: cache.slot(PARCEL), len: PARCEL });
     let joined = waiter.await.unwrap().expect("the decode landed");
     assert!(Arc::ptr_eq(&landed, &joined));
-}
-
-/// **A block the stated budget cannot hold is not decoded whole**, and the
-/// line is the budget rather than a constant beside it
-/// (`docs/design/decisions.md`, "D15"). Asserted against a stated parcel,
-/// that being the only way to have a block this size without writing one.
-#[test]
-fn a_parcel_too_large_to_hold_refuses_the_parcel_path() {
-    // A cache exists for any file with blocks; whether the parcel path is
-    // *taken* is the budget's answer, asked again on every read. The
-    // decoder's charge is stated here rather than read off a reader — a
-    // stated parcel has none — and stands for what
-    // `pgdt_xz_seek::Layout::decode_footprint` answers on an 8 MiB-dictionary
-    // file.
-    const DECODE: u64 = 9_471_776;
-    let affordable = |parcel: u64, budget: u64| {
-        let cache = cache_of(parcel).expect("a block to build a parcel from");
-        cache.affordable(crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64, DECODE, budget)
-    };
-    // **`POOL_DEPTH` parcels, not one.** A single reader is charged the
-    // block it holds *and* the retention list beside it
-    // ([`ParcelCache::worker_memory`]), so the default budget declines an
-    // ordinary compressed dump (`docs/design/decisions.md`, "D15", "D3").
-    assert!(!affordable(24 << 20, DEFAULT_MEMORY_BUDGET));
-    assert!(affordable(24 << 20, 107 << 20));
-    // Larger blocks — `xz --block-size=128MiB`, and `xz -9 -T0` — are
-    // declined at the default and taken once the caller allows the room.
-    assert!(!affordable(128 << 20, DEFAULT_MEMORY_BUDGET));
-    assert!(!affordable(192 << 20, DEFAULT_MEMORY_BUDGET));
-    assert!(!affordable(192 << 20, 768 << 20), "four parcels of 192 MiB is 768");
-    assert!(affordable(192 << 20, 779 << 20));
-    // **The unavoidable terms come off the top**: the blocks alone fit
-    // this budget and the file is declined all the same, a reader of it
-    // also holding the chunk buffer and the decoder — both of which the
-    // piecewise arm holds too.
-    assert!(!affordable(24 << 20, 96 << 20));
-    // A file with no blocks at all — `xz -c /dev/null` writes one — has no
-    // parcel to size a slot with, so there is no cache to ask.
-    assert!(cache_of(0).is_none());
-}
-
-/// **A streaming-fallback source advises one partition even though its
-/// file has boundaries** (`docs/design/decisions.md`, "D15"). Asserted
-/// against four 4 KiB pallets' boundaries, `partition_advice` being a free
-/// function precisely so that the fallback arm can be handed a file that
-/// *does* have boundaries.
-#[test]
-fn a_streaming_fallback_source_advises_one_partition() {
-    let starts = || {
-        let pallets = vec![4096, 2 * 4096, 3 * 4096];
-        Starts { parcels: pallets.clone(), pallets }
-    };
-    let cache = cache_of(4096).expect("4 KiB blocks decode whole");
-    let decoding = partition_advice(starts, Some(&cache), 1 << 20, 9 << 20);
-    assert_eq!(decoding.max_partitions(), Some(4));
-    assert_eq!(decoding.retained_unit(), RetainedUnit::Partition);
-    assert_eq!(
-        decoding.partition_bytes(),
-        4096 + (1 << 20) + (9 << 20),
-        "one parcel slot, the chunk buffer, and the decoder's own retention"
-    );
-
-    let streaming = partition_advice(starts, None, 1 << 20, 9 << 20);
-    assert_eq!(streaming.max_partitions(), Some(1));
-    assert_eq!(
-        streaming.partition_bytes(),
-        (1 << 20) + (9 << 20),
-        "the chunk buffer and the decode, without the parcel slot it declined"
-    );
-    assert_eq!(
-        streaming.retained_unit(),
-        RetainedUnit::ReadChunk,
-        "a piecewise read is assembled into a chunk buffer, so chunks are what a batch pins"
-    );
-    // **The read shape is stated apart from both of those**: a
-    // parcel-path piece is read whole and copies nothing, while a
-    // piecewise read is assembled into a chunk buffer whatever length is
-    // asked for.
-    assert_eq!(decoding.partition_read(), &PartitionRead::Whole { starts: starts().parcels });
-    assert_eq!(streaming.partition_read(), &PartitionRead::Chunked);
 }
 
 /// What `budget`'s parcel pool holds now: its retained blocks, and its free
 /// buffers.
 fn held(budget: &DecodeBudget) -> (usize, usize) {
-    let cache = budget.parcels.as_ref().expect("a file with blocks");
+    let cache = &budget.parcels;
     (cache.retention.lock().unwrap().parcels.len(), cache.pool.free_len())
 }
 
-/// `count` blocks from `first` decoded through `budget`'s parcel cache, one
-/// after another, none still viewed.
-fn decode_through(budget: &DecodeBudget, first: usize, count: usize) {
-    let cache = budget.parcels.as_ref().expect("a file with blocks");
-    (first..first + count).for_each(|index| drop(decode(cache, index)));
+/// The one budget of `owner`, its parcel pool's slot a [`PARCEL`] as a first
+/// decode leaves it, and what a reader of a stream of them is charged.
+fn budget_of(owner: &crate::Holdings) -> (Arc<DecodeBudget>, StreamCharge) {
+    let budget = owner.decoding();
+    budget.parcels.pool.widen(PARCEL);
+    (Arc::clone(&budget), StreamCharge::over(budget, Some(PARCEL), 0, 0))
+}
+
+/// `count` blocks of `stream` from `first` decoded through `budget`'s parcel
+/// cache, one after another, none still viewed.
+fn decode_through(budget: &DecodeBudget, stream: &Arc<dyn Codec>, first: usize, count: usize) {
+    let blocks = first..first + count;
+    blocks.for_each(|parcel| drop(decode(&budget.parcels, stream, parcel)));
 }
 
 /// **A reader that parks gives back its share of the retained blocks at
@@ -274,18 +189,17 @@ fn decode_through(budget: &DecodeBudget, first: usize, count: usize) {
 /// a read takes and the cost of a reader stand.
 #[test]
 fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
-    let pallet = 4096;
-    let owner = bare_holdings();
-    let budget = DecodeBudget::over(pallet as u64, 0, 0, true, &owner);
+    let (owner, stream) = (bare_holdings(), index());
+    let (budget, charge) = budget_of(&owner);
     owner.set_read_size(1024);
     owner.hear(ReadingRun::new(Parallelism::workers(8, 1 << 20)), true);
-    let cache = budget.parcels.as_ref().expect("a file with blocks");
+    let cache = &budget.parcels;
     assert_eq!(cache.pool.slots(), 8, "one slot a reader, the budget affording them");
-    let parcel_path = budget.parcel_path().is_some();
-    let parcel_decode_bytes = budget.parcel_decode_bytes(1024);
+    let parcel_path = charge.parcel_path().is_some();
+    let parcel_decode_bytes = charge.parcel_decode_bytes(1024);
     assert!(parcel_path);
 
-    decode_through(&budget, 0, 12);
+    decode_through(&budget, &stream, 0, 12);
     assert_eq!(held(&budget), (8, 0), "a full list, the last decode landed in its last slot");
 
     (0..3).for_each(|_| owner.park(true));
@@ -293,16 +207,16 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
     let (retained, free) = held(&budget);
     assert_eq!(retained, 4, "drained to one below the slots as the readers park");
     assert!(retained + free <= 5, "{retained} retained and {free} free past five slots");
-    assert_eq!(budget.parcel_path().is_some(), parcel_path, "the arm a read takes stands");
-    assert_eq!(budget.parcel_decode_bytes(1024), parcel_decode_bytes, "and what a reader costs");
+    assert_eq!(charge.parcel_path().is_some(), parcel_path, "the arm a read takes stands");
+    assert_eq!(charge.parcel_decode_bytes(1024), parcel_decode_bytes, "and what a reader costs");
 
-    decode_through(&budget, 12, 6);
+    decode_through(&budget, &stream, 12, 6);
     let (retained, free) = held(&budget);
     assert!(retained + free <= 5, "decoding while parked keeps to five slots");
 
     (0..3).for_each(|_| owner.park(false));
     assert_eq!(cache.pool.slots(), 8, "resumed, the depth is back");
-    decode_through(&budget, 18, 12);
+    decode_through(&budget, &stream, 18, 12);
     assert_eq!(held(&budget), (8, 0), "and the list regrows as decodes land");
 }
 
@@ -311,14 +225,14 @@ fn a_parked_reader_gives_back_its_retained_blocks_and_takes_them_again() {
 /// rather than at the next decode; a resume past every park is no resume.
 #[test]
 fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
-    let owner = bare_holdings();
-    let budget = DecodeBudget::over(4096, 0, 0, true, &owner);
+    let (owner, stream) = (bare_holdings(), index());
+    let (budget, _) = budget_of(&owner);
     owner.set_read_size(1024);
     owner.hear(ReadingRun::new(Parallelism::workers(2, 1 << 20)), true);
-    let cache = budget.parcels.as_ref().expect("a file with blocks");
+    let cache = &budget.parcels;
     assert_eq!(cache.pool.slots(), POOL_DEPTH);
 
-    decode_through(&budget, 0, 8);
+    decode_through(&budget, &stream, 0, 8);
     assert_eq!(held(&budget), (POOL_DEPTH, 0));
     owner.park(true);
     assert_eq!(cache.pool.slots(), POOL_DEPTH, "the depth is the pool's own, not a reader's");
@@ -340,29 +254,29 @@ fn a_parked_reader_under_the_pool_depth_gives_back_its_last_block() {
 /// all but [`POOL_DEPTH`] slots' worth.
 #[test]
 fn runs_at_once_share_the_pools_and_take_the_larger_s_arm() {
-    let owner = bare_holdings();
-    let budget = DecodeBudget::over(4096, 0, 0, true, &owner);
+    let (owner, stream) = (bare_holdings(), index());
+    let (budget, charge) = budget_of(&owner);
     owner.set_read_size(1024);
-    let cache = budget.parcels.as_ref().expect("a file with blocks");
-    let cost = budget.parcel_decode_bytes(1024).unwrap();
+    let cache = &budget.parcels;
+    let cost = charge.parcel_decode_bytes(1024).unwrap();
     let wide = ReadingRun::new(Parallelism::workers(8, 1 << 20));
     let other = ReadingRun::new(Parallelism::workers(6, 1 << 20));
     let [short, shorter] = [1, 2].map(|less| ReadingRun::new(Parallelism::workers(2, cost - less)));
 
     owner.hear(short, true);
     owner.hear(shorter, true);
-    assert!(budget.parcel_path().is_none(), "neither affords a parcel, nor both");
+    assert!(charge.parcel_path().is_none(), "neither affords a parcel, nor both");
     owner.hear(shorter, false);
     owner.hear(wide, true);
-    assert!(budget.parcel_path().is_some(), "the larger's arm");
+    assert!(charge.parcel_path().is_some(), "the larger's arm");
     owner.hear(wide, false);
-    assert!(budget.parcel_path().is_none(), "its own again");
+    assert!(charge.parcel_path().is_none(), "its own again");
     owner.hear(short, false);
 
     owner.hear(wide, true);
     owner.hear(other, true);
     assert_eq!(cache.pool.slots(), 14, "a slot a reader of either");
-    decode_through(&budget, 0, 20);
+    decode_through(&budget, &stream, 0, 20);
     assert_eq!(held(&budget), (14, 0));
     owner.hear(wide, false);
     assert_eq!(cache.pool.slots(), 6);
@@ -372,4 +286,52 @@ fn runs_at_once_share_the_pools_and_take_the_larger_s_arm() {
     owner.hear(other, false);
     let (retained, free) = held(&budget);
     assert!(retained + free <= POOL_DEPTH, "{retained} retained and {free} free past the last");
+}
+
+/// **One parcel number names a parcel of each stream**: two streams' first
+/// blocks are two claims, each landed under its own index and answered by it
+/// alone, and one stream's sources, sharing its index, share its parcels
+/// (`docs/design/decisions.md`, "D332").
+#[test]
+fn two_streams_parcels_of_one_number_are_two_parcels() {
+    let (cache, one, other) = (cache(), index(), index());
+    let first = decode(&cache, &one, 0);
+    let Claim::Decode(decoding) = cache.claim(&other, 0) else { panic!("another stream's") };
+    let Claim::Hit(hit) = cache.claim(&one, 0) else { panic!("retained") };
+    assert!(Arc::ptr_eq(&first, &hit), "the first stream's own");
+    let second = decoding.land(DecodedParcel { slot: cache.slot(PARCEL), len: PARCEL });
+    let Claim::Hit(hit) = cache.claim(&Arc::clone(&other), 0) else { panic!("retained") };
+    assert!(Arc::ptr_eq(&second, &hit) && !Arc::ptr_eq(&second, &first));
+    assert!(matches!(cache.claim(&one, 1), Claim::Decode(_)));
+}
+
+/// **Streams cut at several widths hold one budget between them**: the pool
+/// counts its slots at the widest parcel decoded into it, so what it retains
+/// and keeps free is inside what it was given whichever streams it is of, the
+/// narrower buffers giving way to the wider rather than holding their slots
+/// (`docs/design/decisions.md`, "D332").
+#[test]
+fn streams_of_two_widths_are_held_inside_one_budget() {
+    let (cache, narrow, wide) = (cache(), index(), index());
+    let budget = 5 * 4 * PARCEL;
+    cache.pool.set_limits(budget, 8);
+    let within = |what: &str| {
+        let retention = cache.retention.lock().unwrap();
+        let retained: usize = retention.parcels.iter().map(|(_, p)| p.slot.as_ref().len()).sum();
+        let free = cache.pool.free_len() * cache.pool.slot_bytes();
+        assert!(retained + free <= budget, "{what}: {retained} retained, {free} free");
+        retention.parcels.len()
+    };
+    (0..12).for_each(|parcel| drop(decode(&cache, &narrow, parcel)));
+    assert_eq!(within("narrow alone"), 8, "a slot a reader");
+    drop(decode_of(&cache, &wide, 0, 4 * PARCEL));
+    assert_eq!(cache.pool.slots(), 5, "counted at the wider");
+    within("the wider beside them");
+    (1..12).for_each(|parcel| drop(decode_of(&cache, &wide, parcel, 4 * PARCEL)));
+    assert_eq!(within("the wider alone"), 5);
+    let evicted = cache.retention.lock().unwrap().parcels[0].1.slot.as_ref().as_ptr();
+    let last = decode_of(&cache, &wide, 12, 4 * PARCEL);
+    assert_eq!(last.slot.as_ref().as_ptr(), evicted, "an evicted slot is decoded into");
+    (12..24).for_each(|parcel| drop(decode(&cache, &narrow, parcel)));
+    within("the narrower again");
 }

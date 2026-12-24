@@ -123,7 +123,7 @@ fn the_count_answers_to_the_margin_and_not_to_the_recommendation() {
 /// floor is one worker at whatever the cap is, so a limit whose margin
 /// allowance is under one reader's charge still resolves that reader and
 /// still reports the budget it spends — which is what
-/// `ParcelCache::affordable` reads, so the compressed parcel path is not
+/// `StreamCharge::affordable` reads, so the compressed parcel path is not
 /// declined by the margin at any limit.
 ///
 /// The arrangement needs a limit whose margin allowance falls under one

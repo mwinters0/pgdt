@@ -1377,7 +1377,7 @@ RESERVE_FLAGLESS = "parse-rss-discover-"
 #: The command-shape prefix of the **path step**: the same `parse` at a stated
 #: budget either side of what one parcel-decoding reader costs, so that parcel
 #: decode is afforded on one leg and declined on the other
-#: (`ParcelCache::affordable`).
+#: (`StreamCharge::affordable`).
 #:
 #: A family of its own rather than two more entries in `RESERVE_BUDGETS`, whose
 #: four values are crossed with both arena settings and both sources: the step's
@@ -1478,7 +1478,7 @@ RESERVE_MECHANISM_PARCEL = next(
 #: a budget change with a path change inside it.
 #:
 #: **It is `charge_bytes(parcel, 1)` and not `reader_bytes(parcel)`**:
-#: `ParcelCache::affordable` charges that one reader's share of the retention
+#: `StreamCharge::affordable` charges that one reader's share of the retention
 #: list, so a pair straddling the per-reader term alone would run the streaming
 #: decoder on *both* legs and publish their difference as the cost of a path
 #: neither took.
@@ -1792,9 +1792,9 @@ def _script(command: str) -> str:
         )
     if command.startswith(RESERVE_STEP_FAMILY):
         # The path step: a stated budget either side of `charge_bytes(parcel, 1)`
-        # — what `ParcelCache::affordable` charges one reader, pool list
+        # — what `StreamCharge::affordable` charges one reader, pool list
         # included, and not `reader_bytes` alone — one byte
-        # apart, so the two runs differ by whether `ParcelCache::affordable`
+        # apart, so the two runs differ by whether `StreamCharge::affordable`
         # admits a parcel-decoding reader and by nothing else.
         budget = command.removeprefix(RESERVE_STEP_FAMILY)
         if not budget.isdigit() or int(budget) not in RESERVE_STEP_BUDGETS:

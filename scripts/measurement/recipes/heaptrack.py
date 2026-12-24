@@ -89,7 +89,7 @@ HEAPTRACK_BUILD = release.Build(
 #:
 #: `reserve`'s path step: a stated budget either side of the one-reader charge
 #: `charge_bytes(parcel, 1)` — `reader_bytes` plus the pool's retention list — one
-#: byte apart, so the two runs differ by whether `ParcelCache::affordable` admits
+#: byte apart, so the two runs differ by whether `StreamCharge::affordable` admits
 #: a parcel-decoding reader and by nothing else (`RESERVE_STEP_BUDGETS`). Read
 #: as a difference — `heaptrack_print --diff` — that pair names the whole parcel
 #: path's allocation at the `malloc` boundary, decoder included, C and Rust

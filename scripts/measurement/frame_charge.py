@@ -235,7 +235,7 @@ def frame_parcel_reader_bytes(parcel: int, decode: int) -> int:
     the codec's `decode`, its lending footprint, and the input chunk, every
     registered parcel compressing past `INPUT_CHUNK`.
 
-    `ParcelCache::reader_bytes` over `pulling_footprint` (`zstd.rs`,
+    `StreamCharge::reader_bytes` over `pulling_footprint` (`zstd.rs`,
     `lz4.rs`), mirrored, as `gzip_charge.gzip_parcel_reader_bytes` is."""
     return parcel + memory_model.LIBRARY_CHUNK_BYTES + decode + gzip_charge.GZIP_INPUT_CHUNK
 

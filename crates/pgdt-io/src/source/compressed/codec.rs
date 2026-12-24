@@ -241,10 +241,11 @@ impl Parcels {
         self.bounds.len() - 1
     }
 
-    /// The largest parcel's plaintext length: the slot either arm decodes
-    /// into, zero for a file with none.
-    pub(super) fn largest(&self) -> u64 {
-        self.largest
+    /// The slot either arm decodes a parcel into, the largest's length: `None`
+    /// for a file with no parcels, or one whose largest is longer than a
+    /// length on this target.
+    pub(super) fn slot(&self) -> Option<usize> {
+        usize::try_from(self.largest).ok().filter(|slot| *slot > 0)
     }
 
     /// The widest parcel's compressed extent: the widest window the fetched

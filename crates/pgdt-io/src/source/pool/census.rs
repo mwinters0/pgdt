@@ -14,8 +14,8 @@ use super::made;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PoolKind {
     /// Read chunks: an opened dump's owner's, which its plain file and its
-    /// archive's entries read into, a first pass's, and a compressed source's
-    /// chunk half.
+    /// archive's entries read into, and its decode budget's, which every
+    /// compressed source and first pass of it reads into.
     Chunk,
     /// A parcel-path source's decoded parcels.
     Parcel,

@@ -222,17 +222,23 @@ async fn a_tar_archive_holds_its_file_s_pool() {
     assert_eq!(bills_of(&tar_fixture(16, "inheritance", "tar")).await, expected);
 }
 
-/// **A file a first pass reads holds the pass's pool, and from its hand-over
-/// the indexed source's two beside it**: the pass's chunk pool read at the
-/// indexed one's size, both narrowed where a query's budget is.
+/// The decode budget's parcel pool before a parcel is decoded, at the slot it
+/// keeps until one is.
+const UNDECODED: &str = "1 parcel 8388608x4+0";
+
+/// **A file a first pass reads holds its owner's one decode budget from its
+/// open to its end**: the chunk pool the pass answers its reads out of is the
+/// indexed source's from the hand-over on, narrowed where a query's budget is,
+/// and its parcel pool the parcels' that source decodes
+/// (`docs/design/decisions.md`, "D332").
 #[tokio::test]
-async fn a_first_pass_holds_its_pool_beside_the_indexed_source_s() {
+async fn a_first_pass_and_the_indexed_source_hold_one_budget() {
     let _alone = ALONE.lock().await;
     let dir = tempfile::tempdir().unwrap();
-    let handed = alike(&["2 chunk 1048576x4+0", "1 parcel 5968x3+1"]);
-    let narrowed = alike(&["2 chunk 1048576x2+0", "1 parcel 5968x3+1"]);
+    let handed = alike(&["1 chunk 1048576x4+0", "1 parcel 5968x3+1"]);
+    let narrowed = alike(&["1 chunk 1048576x2+0", "1 parcel 5968x3+1"]);
     let expected = |parse, query, reading: &Vec<String>| Bills {
-        opened: alike(&[UNREAD]),
+        opened: alike(&[UNREAD, UNDECODED]),
         parse: (2, Some(parse)),
         parsed: handed.clone(),
         query: (2, Some(query)),
@@ -249,15 +255,15 @@ async fn a_first_pass_holds_its_pool_beside_the_indexed_source_s() {
     }
 }
 
-/// **An `.xz` file holds its chunk pool and its parcel pool from its open**,
-/// its seek table read there.
+/// **An `.xz` file holds a first pass's two pools**, the same decode budget its
+/// source's though no pass reads it, its seek table read at its open.
 #[tokio::test]
 async fn an_xz_file_holds_a_chunk_and_a_parcel_pool() {
     let _alone = ALONE.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let sized = alike(&["1 chunk 1048576x4+0", "1 parcel 4096x2+2"]);
     let expected = Bills {
-        opened: alike(&[UNREAD, "1 parcel 4096x4+0"]),
+        opened: alike(&[UNREAD, UNDECODED]),
         parse: (2, Some(18965920)),
         parsed: sized.clone(),
         query: (2, Some(18965920)),

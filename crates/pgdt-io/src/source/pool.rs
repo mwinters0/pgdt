@@ -1,5 +1,5 @@
-//! The buffer pool every source but the remote one reads into — a source's
-//! chunk pool, and the parcel pool a parcel-path source decodes into.
+//! The buffer pool every source but the remote one reads into — a read unit's
+//! chunk pool, and the parcel pool the parcel path decodes into.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -20,7 +20,7 @@ pub(crate) mod census;
 /// is alive until that batch flushes or its reader parks, which this depth
 /// does not cover (`KD54`).
 ///
-/// **It is a compressed source's chunk pool's ceiling on the slot count, and
+/// **It is the decode budget's chunk pool's ceiling on the slot count, and
 /// a plain one's floor under the readers it seats (`Seats::depth`, `runs`); the
 /// stated budget lowers it**
 /// where a slot is large; the two together are what make a slot able to hold a decoded xz block rather
@@ -100,8 +100,8 @@ pub(crate) struct BufferPool {
     /// What this pool may hold in free buffers at once, in bytes: for a chunk
     /// pool what the runs reading its sources may hold together, or
     /// [`DEFAULT_MEMORY_BUDGET`] while none is registered with their owner
-    /// ([`Holdings`](crate::Holdings)), for a parcel pool what its source's
-    /// chunk pool leaves of that (`DecodeBudget::apportion`).
+    /// ([`Holdings`](crate::Holdings)), for the parcel pool what the decode
+    /// budget's chunk pool leaves of that (`DecodeBudget::apportion`).
     ///
     /// **The pool is bounded in bytes because a parcel pool cannot be bounded
     /// in slots** ([`POOL_DEPTH`] slots of a decoded xz block can be the whole
@@ -112,15 +112,15 @@ pub(crate) struct BufferPool {
     /// it.** [`BufferPool::slots`] clamps to at least one, so a pallet larger
     /// than the budget still gets a slot at that pallet's size; what keeps that
     /// floor from making the budget a fiction is that a decoded xz block is
-    /// refused *before* a slot is asked for ([`ParcelCache::affordable`](crate::source::compressed::parcels::ParcelCache::affordable)).
+    /// refused *before* a slot is asked for (`StreamCharge::affordable`).
     ///
     /// `Relaxed` for the same reason [`BufferPool::hinted`] is.
     budget: AtomicUsize,
     /// The ceiling on the free list in slots, whatever the budget affords:
-    /// [`POOL_DEPTH`], which a compressed source's chunk pool keeps however
+    /// [`POOL_DEPTH`], which the decode budget's chunk pool keeps however
     /// many readers read, and which a pool seating its readers raises to one
     /// slot per reader still reading above it (`Seats::depth`):
-    /// a parcel pool ([`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion))
+    /// the parcel pool ([`DecodeBudget::apportion`](crate::source::compressed::parcels::DecodeBudget::apportion))
     /// and each of an opened dump's owner's chunk pools (`Holdings::hear`).
     depth: AtomicUsize,
     /// How many of [`BufferPool::slots`] are held by a holder outside the free
@@ -128,9 +128,10 @@ pub(crate) struct BufferPool {
     /// own slots of this pool's own unit ([`BufferPool::reserve`]).
     reserved: AtomicUsize,
     /// The read length a caller announced through
-    /// [`Holdings::set_read_size`](crate::Holdings::set_read_size), or `0` for none — the pool's slot
-    /// size, and a buffer of exactly this length is kept past
-    /// [`POOL_MAX_BYTES`].
+    /// [`Holdings::set_read_size`](crate::Holdings::set_read_size), or, of
+    /// the parcel pool, the widest parcel decoded into it
+    /// ([`BufferPool::widen`]), or `0` for none — the pool's slot size, and a
+    /// buffer of exactly this length is kept past [`POOL_MAX_BYTES`].
     ///
     /// It is an atomic rather than part of the `Mutex` because
     /// `set_read_size` takes `&self`: an owner is shared, and the
@@ -193,7 +194,7 @@ impl BufferPool {
         }
     }
 
-    /// **A source's chunk pool**, shared by its reads, and a test's census
+    /// **A read unit's chunk pool**, shared by its reads, and a test's census
     /// counts it: with [`BufferPool::parcels`], the only way to make a pool
     /// outside this module.
     pub(super) fn chunks() -> Arc<Self> {
@@ -203,7 +204,7 @@ impl BufferPool {
         pool
     }
 
-    /// **A parcel-path source's parcel pool**, shared so, and counted so.
+    /// **A decode budget's parcel pool**, shared so, and counted so.
     pub(super) fn parcels() -> Arc<Self> {
         let pool = Arc::new(Self::of_parcels());
         #[cfg(any(test, feature = "test-support"))]
@@ -211,7 +212,7 @@ impl BufferPool {
         pool
     }
 
-    /// A parcel-path source's parcel pool: an unshared pool, but for the
+    /// A decode budget's parcel pool: an unshared pool, but for the
     /// kind an instrumented binary counts it under.
     fn of_parcels() -> Self {
         #[cfg(feature = "introspect")]
@@ -225,10 +226,15 @@ impl BufferPool {
     }
 
     /// The smallest free buffer that fits `len`, or a fresh allocation —
-    /// taken under the guard [`BufferPool::obtain`] is already holding, so
+    /// taken under the guard [`BufferPool::take`] is already holding, so
     /// that a waiting acquisition's wait and its take are one critical
     /// section.
-    fn pick(state: &mut PoolState, len: usize) -> Vec<u8> {
+    ///
+    /// **An allocation this pool will keep makes its own room**: where the
+    /// free list is full of buffers too short for `len`, the shortest is
+    /// dropped, or they would hold the slots for good, every longer buffer
+    /// allocated afresh and refused as it came back.
+    fn pick(&self, state: &mut PoolState, len: usize) -> Vec<u8> {
         let pick = state
             .free
             .iter()
@@ -236,10 +242,16 @@ impl BufferPool {
             .filter(|(_, buf)| buf.len() >= len)
             .min_by_key(|(_, buf)| buf.len())
             .map(|(i, _)| i);
-        match pick {
-            Some(i) => state.free.swap_remove(i),
-            None => vec![0u8; len],
+        if let Some(i) = pick {
+            return state.free.swap_remove(i);
         }
+        if self.keeps(len) && state.free.len() >= self.free_slots() {
+            let shortest = state.free.iter().enumerate().min_by_key(|(_, buf)| buf.len());
+            if let Some((i, _)) = shortest {
+                state.free.swap_remove(i);
+            }
+        }
+        vec![0u8; len]
     }
 
     /// The buffer for one read, waiting or allocating according to what the
@@ -258,8 +270,22 @@ impl BufferPool {
     /// An instrumented binary counts each acquisition, each wait and its
     /// length (`pgdt_core::instrument::SlotReading`).
     pub(super) fn obtain(self: &Arc<Self>, len: usize) -> PooledBuffer {
+        self.take(len, true)
+    }
+
+    /// The buffer for one read taken **without waiting, whatever the read loop
+    /// permitted**, and uncharged: a fetched source's, which takes it on the
+    /// runtime's own task, where a wait would block the thread the release it
+    /// waits for needs (`docs/design/decisions.md`, "D5", "D332").
+    pub(super) fn obtain_now(self: &Arc<Self>, len: usize) -> PooledBuffer {
+        self.take(len, false)
+    }
+
+    /// The buffer for one read, waiting where the loop permits it and the
+    /// caller `may_wait`.
+    fn take(self: &Arc<Self>, len: usize, may_wait: bool) -> PooledBuffer {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let charged = self.policy() == WaitPolicy::MayWait;
+        let charged = may_wait && self.policy() == WaitPolicy::MayWait;
         if charged {
             #[cfg(feature = "introspect")]
             let wait = (state.charged >= self.slots())
@@ -282,7 +308,7 @@ impl BufferPool {
             #[cfg(feature = "introspect")]
             pgdt_core::internal::slot_uncharged(self.role);
         }
-        let buf = Self::pick(&mut state, len);
+        let buf = self.pick(&mut state, len);
         drop(state);
         PooledBuffer {
             buf: Some(buf),
@@ -298,6 +324,19 @@ impl BufferPool {
     /// the unit that loop retains.
     pub(super) fn hint(&self, len: usize) {
         self.hinted.store(len, Ordering::Relaxed);
+    }
+
+    /// Hold a buffer of `len` from now on, the pool's slot size raised to it
+    /// where it is longer than every one before: the parcel pool's, whose
+    /// streams' parcels are of several widths and which no loop announces to.
+    /// The free buffers over the fewer slots are dropped at once.
+    ///
+    /// **It never narrows**, so the slot count stands under what a retained
+    /// parcel holds, whichever stream's it is.
+    pub(super) fn widen(&self, len: usize) {
+        if self.hinted.fetch_max(len, Ordering::Relaxed) < len {
+            self.set_depth(self.depth.load(Ordering::Relaxed));
+        }
     }
 
     /// The pool's slot size: the unit a read loop announced, or
@@ -318,7 +357,7 @@ impl BufferPool {
     /// A read choosing its *arm* and a pool sizing a *slot* want different
     /// answers to "nobody has said": the pool's own is [`POOL_MAX_BYTES`], and
     /// the arm's is the chunk a scan settles at
-    /// ([`DecodeBudget::charged_chunk_bytes`](crate::source::compressed::parcels::DecodeBudget::charged_chunk_bytes)).
+    /// (`StreamCharge::charged_chunk_bytes`).
     pub(super) fn announced_bytes(&self) -> Option<usize> {
         match self.hinted.load(Ordering::Relaxed) {
             0 => None,
@@ -413,7 +452,7 @@ impl BufferPool {
     /// taken — and [`BufferPool::reserve`] takes the retained
     /// blocks out of the free list's share — and only for one reader**: with
     /// several decoding at once the retention list outgrows its share by up to
-    /// their number ([`ParcelCache::worker_memory`](crate::source::compressed::parcels::ParcelCache::worker_memory)). This is what a source with
+    /// their number (`StreamCharge::worker_memory`). This is what a budget of
     /// **two** read units subtracts before handing the remainder to the second
     /// pool.
     ///
@@ -444,10 +483,9 @@ impl BufferPool {
     /// — `pgdt_dump::attach_text`'s run read, which is bounded by the spans
     /// it is filling rather than by the hint — and this rule drops that buffer
     /// instead of pooling it wherever it is longer than a slot; an archive's
-    /// framed reads are shorter, and kept. The two-unit sources are the
-    /// compressed ones, [`CompressedFileSource`](crate::CompressedFileSource) and
-    /// [`FetchedCompressedSource`](crate::FetchedCompressedSource), whose `DecodeBudget` takes
-    /// a second pool rather than a second hint.
+    /// framed reads are shorter, and kept. The compressed sources read in two
+    /// units, and the `DecodeBudget` they draw from takes a second pool rather
+    /// than a second hint.
     fn keeps(&self, len: usize) -> bool {
         len <= self.slot_bytes()
     }

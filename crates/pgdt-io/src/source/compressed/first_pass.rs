@@ -54,13 +54,13 @@ use crate::kept::Kept;
 use crate::ledger::RunFloor;
 use crate::parallelism::{WorkerMemory, worker_count};
 use crate::partition::Partitioning;
-use crate::source::holdings::{Held, Holdings, OpenedDump, Sealed};
-use crate::source::pool::{BufferPool, POOL_DEPTH, PooledBuffer};
-use crate::source::runs::Seats;
-use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation, WaitPolicy};
+use crate::source::holdings::{Holdings, OpenedDump, Sealed};
+use crate::source::pool::{BufferPool, PooledBuffer};
+use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation};
 
 #[cfg(any(feature = "http", test))]
 use super::FetchedCompressedSource;
+use super::parcels::DecodeBudget;
 use super::{CompressedFileSource, short_read};
 use crate::source::local::DumpFile;
 use crate::source::positioned::Positioned;
@@ -91,10 +91,10 @@ pub(crate) use self::windows::PassWindows;
 /// pass's kept thread by its async read ([`Shared::read_pulled`];
 /// `docs/design/decisions.md`, "D126", "D280").
 ///
-/// **Built over its dump's owner** ([`Feed::owner`]), which holds its chunk
-/// pool and, from the hand-over, the indexed source's budget: a run registers
-/// with it once, and the indexed source is sized for the runs reading as it is
-/// built, nothing replayed on it (`docs/design/decisions.md`, "D327"). The
+/// **Built over its dump's owner** ([`Feed::owner`]), whose decode budget it
+/// answers its reads out of, as the indexed source it hands over to does: a run
+/// registers with the owner once, and nothing is replayed on that source
+/// (`docs/design/decisions.md`, "D327", "D332"). The
 /// index as far as the pass has got is filed with the dump, and the indexed
 /// source's in its place at the hand-over ("D330").
 pub(crate) struct FirstPass<P: CodecPass> {
@@ -117,9 +117,9 @@ pub(crate) struct Shared<P: CodecPass> {
     /// the feed releases `inner` while it waits for bytes.
     #[cfg(any(feature = "http", test))]
     turn: tokio::sync::Mutex<()>,
-    /// The plaintext buffers a read is answered in, sized by the runs its
-    /// owner seats ([`Held`]).
-    pool: Arc<BufferPool>,
+    /// The decode budget its owner holds, whose chunk pool a read is answered
+    /// in; its parcels and decoders are the indexed source's to use.
+    budget: Arc<DecodeBudget>,
     /// The owner it is built over, which the indexed source is built over too.
     holdings: Holdings,
     /// The indexed source, once the pass has reached the end.
@@ -226,7 +226,7 @@ impl<P: CodecPass> FirstPass<P> {
             inner,
             #[cfg(any(feature = "http", test))]
             turn: tokio::sync::Mutex::new(()),
-            pool: BufferPool::chunks(),
+            budget: holdings.decoding(),
             holdings,
             done: OnceLock::new(),
             sizing,
@@ -238,9 +238,7 @@ impl<P: CodecPass> FirstPass<P> {
             #[cfg(test)]
             served_on: Mutex::default(),
         };
-        let shared = Arc::new(shared);
-        shared.holdings.hold(&shared);
-        FirstPass { shared }
+        FirstPass { shared: Arc::new(shared) }
     }
 
     /// Up to `len` bytes at `offset`, short only at the file's end: a local
@@ -324,10 +322,13 @@ impl<P: CodecPass> Shared<P> {
         }
         let job = Job::Read { offset, len };
         // Taken before the lock: a wait for a slot holds no other read up.
-        let out = job.obtain(&self.pool);
+        let out = job.obtain(&self.budget.pool);
         let mut pass = self.lock();
         if let Some(done) = self.done.get() {
-            drop(pass);
+            // The buffer too: the indexed source takes its own from the pool
+            // this one is charged to, which is a wait on itself where it is
+            // held (`docs/design/decisions.md`, "D5").
+            drop((pass, out));
             return delegated_here(done, offset, len, strict);
         }
         let tasks = runtime.map_or(0, |_| self.ahead_tasks());
@@ -507,7 +508,7 @@ impl<P: CodecPass> Shared<P> {
         let mut state: Option<(Option<PooledBuffer>, usize, Leg)> = None;
         let mut supply: Option<(u64, Bytes)> = None;
         loop {
-            let (inner, pool) = (Arc::clone(&self.inner), Arc::clone(&self.pool));
+            let (inner, pool) = (Arc::clone(&self.inner), Arc::clone(&self.budget.pool));
             let given = supply.take();
             let carried = state.take();
             let lift = Arc::clone(&lift);
@@ -570,8 +571,8 @@ impl<P: CodecPass> Shared<P> {
     /// which every read, partitioning and index answer is from now on, saying
     /// what the index holds.
     ///
-    /// **Built over the pass's owner**, which holds its budget sized for the
-    /// runs registered, their parks, the read size and the wait as they stand,
+    /// **Built over the pass's owner**, whose budget it draws from as the pass
+    /// did, sized for the runs registered, their parks, the read size and the wait as they stand,
     /// so nothing is replayed on it; a cancellation is the transport's, which
     /// the pass told already.
     ///
@@ -768,28 +769,9 @@ impl<P: CodecPass> BlockingRead for PassRead<P> {
     }
 }
 
-/// **What the owner tells the pass**: its chunk pool keeps the replay path's
-/// depth, which no reader count sizes, under the bytes the runs reading may
-/// hold together; the indexed source's budget, once there is one, is held
-/// beside it.
-impl<P: CodecPass> Held for Shared<P> {
-    fn settle(&self, seats: &Seats, _give_back: bool) {
-        self.pool.set_limits(seats.bytes(), POOL_DEPTH);
-    }
-
-    fn read_size(&self, len: usize, _seats: &Seats) {
-        self.pool.hint(len);
-    }
-
-    fn policy(&self, policy: WaitPolicy) {
-        self.pool.set_policy(policy);
-    }
-}
-
 impl<P: CodecPass> Sealed for FirstPass<P> {}
 
-/// Its pool, and the indexed source's from the hand-over, are held by the
-/// owner it was built over.
+/// The budget it draws from is held by the owner it was built over.
 impl<P: CodecPass + 'static> BuiltOver for FirstPass<P> {
     fn owner(&self) -> &Holdings {
         &self.holdings

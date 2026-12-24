@@ -157,7 +157,7 @@ than reading as a phase nobody has sliced.
   flat in the count and never above the stated budget unless one chunk is. **(c) unowned**;
   promoted by a caller announcing a large chunk, or by a phase reworking
   `WorkerMemory`, which has no count-independent term to bill it with. Detail:
-  `crates/pgdt-io/src/source/compressed/parcels.rs`.
+  `crates/pgdt-io/src/source/compressed/charge.rs`.
 
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
   table, a gzip, lz4 or zstd index — nor the parcel table read off it, the only
@@ -188,7 +188,7 @@ than reading as a phase nobody has sliced.
   at one is one forward-only live pallet on each arm, the fetched arm's
   statelessness spent to stop it re-decoding a block a scan sits inside.
   **(c) unowned**; promoted by a phase taking up compressed scan
-  throughput, which is also what takes the figure. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
+  throughput, which is also what takes the figure. Detail: `crates/pgdt-io/src/source/compressed/charge.rs`.
 
 - **KD36** — a fetched `.xz` file with no cached seek table is walked one
   request at a time, so a cold remote open costs four round trips per stream

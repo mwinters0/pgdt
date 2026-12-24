@@ -1,8 +1,7 @@
 use std::num::NonZeroU64;
-use std::sync::Arc;
 
 use crate::memory::DEFAULT_MEMORY_BUDGET;
-use crate::source::compressed::parcels::ParcelCache;
+use crate::source::compressed::charge::StreamCharge;
 use crate::source::local::DumpFile;
 use crate::test_support::*;
 use crate::{
@@ -23,10 +22,10 @@ const SPACING: u64 = 32 * 1024;
 /// charged, so it holds whatever the inflater's footprint (D113).
 #[test]
 fn the_default_budget_declines_a_pallet_of_the_spacing() {
-    let cache = ParcelCache::for_parcel(CHECKPOINT_SPACING.get(), Arc::default())
-        .expect("a nonzero pallet");
+    let parcel = usize::try_from(CHECKPOINT_SPACING.get()).unwrap();
+    let charge = StreamCharge::over(bare_holdings().decoding(), Some(parcel), 0, 0);
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
-    assert!(!cache.affordable(chunk, 0, DEFAULT_MEMORY_BUDGET));
+    assert!(!charge.affordable(chunk, DEFAULT_MEMORY_BUDGET));
 }
 
 /// **The checkpoints are held at a stated cost per entry** — what is left of

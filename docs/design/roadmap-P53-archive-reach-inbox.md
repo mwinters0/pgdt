@@ -89,3 +89,20 @@ probe's reading.
 
 **Origin.** P50's grilling, 2026-12-24. *Contingent on* the probe having been sat; without it, the probe is this
 phase's first slice.
+
+---
+
+## A compressed source over another would wait on its own pool
+
+**Fact.** Every compressed source of a dump answers its reads out of its owner's one decode budget
+([`decisions.md`](decisions.md), "D332"). A read across parcels, a piecewise read and a first pass's each hold a chunk of
+that budget's pool while they decode. A source whose stored bytes are another compressed source's plaintext, an
+archive's compressed entries inside a compressed file, would ask that pool for the inner read's chunk while holding its
+own: under a granted wait, and one slot, that never ends ("D5"). A nested decode is also a second decoder in one
+reader's hand, where the standing decoders are counted one a reader.
+
+**Why P53 cares.** It lifts the refusal of `pg_dump -Fc | gzip`, the source over itself
+([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). The wait wants a pool a level or an
+inner read that never waits, and the second decoder a charge.
+
+**Origin.** P50's one decode budget, 2026-12-24. *Contingent on* `Holdings::decoding`.

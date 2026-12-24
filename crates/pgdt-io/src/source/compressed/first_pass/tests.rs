@@ -9,11 +9,10 @@ use super::*;
 mod unmet;
 
 /// **The indexed source a pass hands over to is built over the pass's
-/// owner**, which goes on holding the pass's pool beside the indexed source's
-/// budget: a run registered and a reader parked with the pair before the end
-/// reach both with nothing replayed, the tasks ahead of the frontier afforded
+/// owner** and draws from the decode budget the pass did: a run registered and
+/// a reader parked with the pair before the end reach it with nothing replayed, the tasks ahead of the frontier afforded
 /// by the owner's runs, and a run ending after the hand-over is heard there
-/// once (`docs/design/decisions.md`, "D324", "D327").
+/// once (`docs/design/decisions.md`, "D324", "D327", "D332").
 #[tokio::test]
 async fn the_indexed_source_is_built_over_the_pass_s_owner() {
     let payload = lz4_test_payload();
@@ -27,10 +26,9 @@ async fn the_indexed_source_is_built_over_the_pass_s_owner() {
     let registered = run.register(&owned);
     let parked = crate::ParkedReader::park(&owned);
     assert_eq!(pass.holdings.together(), Parallelism::workers(4, 1 << 30), "what tasks see");
-    assert_eq!(owned.holdings().held(), 1, "the pass's pool");
     read_out(&*owned, 0, &payload, "gzip").await;
     assert!(pass.done.get().is_some(), "handed over");
-    assert_eq!(owned.holdings().held(), 2, "the indexed source's budget beside it");
+    assert!(Arc::ptr_eq(&pass.budget, &owned.holdings().decoding()), "one budget");
     assert_eq!((owned.holdings().seated(), owned.holdings().parked()), (3, 1));
     drop(parked);
     drop(registered);
@@ -265,4 +263,48 @@ async fn a_file_renamed_over_during_its_pass_is_read_as_opened() {
         assert_eq!(pass.dump().identity().stored_size().await.unwrap(), stored, "{codec}");
         assert_eq!(pass.dump().identity().modified().await.unwrap(), Some(modified), "{codec}");
     }
+}
+
+/// **A read waiting for the pass while another hands it over answers from the
+/// indexed source without waiting on itself**: the pool the pass answers its
+/// reads out of is the indexed source's too, so a read that took its buffer
+/// before the hand-over gives it back before that source takes its own
+/// (`docs/design/decisions.md`, "D5", "D332"). One slot, a loop that may wait,
+/// and the read made on a thread of its own against a bounded receive, so a
+/// read holding its buffer fails this rather than hanging the suite.
+#[test]
+fn a_read_overtaken_by_the_hand_over_gives_its_buffer_back_first() {
+    let payload = lz4_test_payload();
+    let file = gzip_compress(&payload);
+    let stored = std::fs::metadata(file.path()).unwrap().len();
+    let feed = Feed::file(file.path()).unwrap();
+    let pass = GzipFirstPass::fresh("gzip".into(), feed, stored, &WindowStore::default()).unwrap();
+    let Feed::Pulled { stream, owner } = &pass.feed else { unreachable!("a local file's") };
+    let run = ReadingRun::new(Parallelism::Serial { memory_bytes: Some(1) });
+    owner.hear(run, true);
+    owner.set_policy(crate::WaitPolicy::MayWait);
+    let pool = &pass.budget.pool;
+    assert_eq!(pool.slots(), 1);
+
+    let mut turn = pass.lock();
+    let (sent, received) = std::sync::mpsc::channel();
+    let read = pass.blocking_read().unwrap();
+    std::thread::spawn(move || {
+        let _ = sent.send(read.read_range(300_000, 100).map(|bytes| bytes.to_vec()));
+    });
+    let started = std::time::Instant::now();
+    while pool.charged() == 0 {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "it takes its buffer");
+        std::thread::yield_now();
+    }
+
+    let len = payload.len() + 1;
+    let (job, out) = (Job::Read { offset: 0, len }, pool.obtain_now(len));
+    let (_, filled, ended) = pass.pull(&mut turn, stream, job, Some(out), 0, None).unwrap();
+    assert_eq!((filled, ended), (payload.len(), true));
+    pass.hand_over(&turn).unwrap();
+    drop(turn);
+    let read =
+        received.recv_timeout(std::time::Duration::from_secs(20)).expect("no wait on itself");
+    assert!(read.unwrap() == payload[300_000..300_100]);
 }

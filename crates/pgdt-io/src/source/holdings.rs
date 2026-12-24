@@ -1,14 +1,17 @@
 //! **What the readers of one opened dump hold, and its one owner**: the chunk
 //! pools every plain and archive source of the dump reads into, one a read
-//! unit, what a compressed source built over it holds, and the runs and parks
-//! that size them, which a reader registers and parks with through a source
-//! paired with it (`docs/design/decisions.md`, "D324", "D327").
+//! unit, the one decode budget its compressed sources draw from, and the runs
+//! and parks that size them, which a reader registers and parks with through a
+//! source paired with it (`docs/design/decisions.md`, "D324", "D327", "D332").
 
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
 use crate::parallelism::Parallelism;
 
+use super::compressed::parcels::DecodeBudget;
 use super::pool::BufferPool;
 use super::runs::Seats;
 use super::{ReadingRun, WaitPolicy};
@@ -43,18 +46,19 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 /// and a plaintext one only where an archive inside it is read, and a plain
 /// file's no plaintext pool.
 ///
-/// **What a compressed source holds is sized from here too** (`Held`): its
-/// decode budget's two pools and its standing decoders, and a first pass's
-/// chunk pool, each sized by its own rule from the readers this owner seats,
-/// so a first pass and the indexed source it hands over to hear one
-/// registration, and nothing is replayed.
+/// **And one decode budget** (`DecodeBudget`), every compressed source's of the
+/// dump, a first pass's among them: its chunk pool, its parcel cache and its
+/// standing decoders, sized by its own rule from the readers this owner seats,
+/// so N compressed sources open at once hold what one does, and a first pass
+/// and the indexed source it hands over to hear one registration ("D332"). Made
+/// by the first of them, so an owner nothing compressed is built over holds
+/// none.
 ///
 /// **A run registers with it, never with a source** ([`ReadingRun::register`],
 /// [`ParkedReader`](crate::ParkedReader)), and a read loop states its read size
 /// and its wait to it; no source built over it hears any of that, but for
-/// what a compressed source holds, which it tells (`Held`), and what an
-/// archive's compressed entry holds for its own readers, its decode, which
-/// the guard registering or parking one of them tells beside it.
+/// what an archive's compressed entry holds for its own readers, its decode,
+/// which the guard registering or parking one of them tells beside it.
 ///
 /// **It holds what the dump is beside them** ([`OpenedDump`]), so a source
 /// built over it, or paired with it, knows the dump without a source to ask
@@ -65,44 +69,24 @@ pub struct Holdings {
     dump: OpenedDump,
 }
 
-/// **What a compressed source built over an owner holds, sized by its own
-/// rule** from the readers the owner seats: a decode budget's chunk and parcel
-/// pools and its standing decoders, a first pass's chunk pool. Told under the
-/// lock a change to the readers is made under, so a run registering as
-/// another ends leaves it sized for the runs left; held by the owner weakly,
-/// as long as its source lives ([`Holdings::hold`]).
-pub(in crate::source) trait Held: Send + Sync {
-    /// Size what it holds for the readers `seats` counts and the bytes their
-    /// runs may hold, giving back at once what is held past the readers still
-    /// reading where `give_back`: as a run registers or ends, a reader parks
-    /// or resumes, and as it is first held.
-    fn settle(&self, seats: &Seats, give_back: bool);
-    /// The read length a loop is about to repeat ([`Holdings::set_read_size`]),
-    /// and what follows from it.
-    fn read_size(&self, len: usize, seats: &Seats);
-    /// What the read loop about to start permits ([`Holdings::set_policy`]).
-    fn policy(&self, policy: WaitPolicy);
-}
-
 /// What a [`Holdings`] owns.
 #[derive(Default)]
 struct Owned {
-    /// The readers the pools seat ([`Holdings::hear`]), shared with what a
-    /// compressed source holds ([`Holdings::seats`]).
+    /// The readers the pools seat ([`Holdings::hear`]), shared with the decode
+    /// budget.
     seats: Arc<Seats>,
     /// The stored bytes' chunk pool, once a source reading them is built
     /// over it.
     stored: OnceLock<Arc<BufferPool>>,
     /// The entries' plaintext pool, once an entry built over it reads.
     plaintext: OnceLock<Arc<BufferPool>>,
+    /// The compressed sources' decode budget, once one is built over it.
+    decoding: OnceLock<Arc<DecodeBudget>>,
     /// The read length last stated, `0` for none ([`Holdings::set_read_size`]).
     read_size: AtomicUsize,
     /// The wait last permitted, as [`WaitPolicy`] encodes it
     /// ([`Holdings::set_policy`]).
     policy: AtomicUsize,
-    /// What the compressed sources built over it hold, as long as each lives
-    /// ([`Holdings::hold`]).
-    held: Mutex<Vec<Weak<dyn Held>>>,
     /// What each test tapping it hears ([`Holdings::tap`]).
     #[cfg(any(test, feature = "test-support"))]
     taps: Mutex<Vec<Tap>>,
@@ -151,28 +135,24 @@ impl Holdings {
         self.made(&self.owned.plaintext)
     }
 
-    /// **Hold what a compressed source built over this owner holds**, as long
-    /// as that lives: settled now for the runs reading, the read size and the
-    /// wait announced so far, and from then on as they change — so a source
+    /// **The decode budget every compressed source built over this owner draws
+    /// from**, made at the first ask, and sized as the runs heard so far have
+    /// it, the read size and the wait announced so far stated to it: a source
     /// built while a run reads, an indexed one a first pass hands over to,
-    /// reads as the runs registered have it, nothing replayed.
-    pub(in crate::source) fn hold<H: Held + 'static>(&self, held: &Arc<H>) {
-        let seats = &*self.owned.seats;
-        seats.settle(|| {
-            let weak: Weak<dyn Held> = Arc::downgrade(held) as Weak<dyn Held>;
-            self.owned.held.lock().unwrap_or_else(|e| e.into_inner()).push(weak);
+    /// reads as the runs registered have it, nothing replayed
+    /// (`docs/design/decisions.md`, "D332").
+    pub(in crate::source) fn decoding(&self) -> Arc<DecodeBudget> {
+        let made = || Arc::new(DecodeBudget::over(Arc::clone(&self.owned.seats)));
+        let budget = Arc::clone(self.owned.decoding.get_or_init(made));
+        // Settled once it is published, as a chunk pool is (`made`).
+        self.owned.seats.settle(|| {
             if let len @ 1.. = self.owned.read_size.load(Ordering::Relaxed) {
-                held.read_size(len, seats);
+                budget.read_size(len);
             }
-            held.policy(self.policy());
-            held.settle(seats, false);
+            budget.policy(self.policy());
+            budget.settle(false);
         });
-    }
-
-    /// **The readers this owner seats**, which what a compressed source holds
-    /// counts its decoders and its parcels by.
-    pub(in crate::source) fn seats(&self) -> Arc<Seats> {
-        Arc::clone(&self.owned.seats)
+        budget
     }
 
     /// The runs reading as one, their readers inside their bytes, or the
@@ -211,7 +191,7 @@ impl Holdings {
         self.told(Told::Run(run, reading));
         self.owned.seats.hear(run, reading, || {
             self.settle_limits();
-            self.each_held(|held| held.settle(&self.owned.seats, !reading));
+            self.budgeted(|budget| budget.settle(!reading));
         });
     }
 
@@ -234,13 +214,13 @@ impl Holdings {
         self.told(Told::Parked(parked));
         self.owned.seats.park(parked, || {
             self.each(|pool| pool.set_depth(self.owned.seats.depth()));
-            self.each_held(|held| held.settle(&self.owned.seats, parked));
+            self.budgeted(|budget| budget.settle(parked));
         });
     }
 
     /// **The read length a loop is about to repeat**, which becomes each
     /// chunk pool's slot, stated by the loop before its first read, and what
-    /// a compressed source's budget divides its pools by (`Held`). The last
+    /// the decode budget divides its pools by. The last
     /// stated stands.
     ///
     /// **The pools' one non-size rule**: it is what lets a buffer of that
@@ -253,14 +233,13 @@ impl Holdings {
         self.told(Told::ReadSize(len));
         self.owned.read_size.store(len, Ordering::Relaxed);
         self.each(|pool| pool.hint(len));
-        let seats = &*self.owned.seats;
-        seats.settle(|| self.each_held(|held| held.read_size(len, seats)));
+        self.owned.seats.settle(|| self.budgeted(|budget| budget.read_size(len)));
     }
 
     /// **What the read loop about to start permits**, each chunk pool's
-    /// policy, stated by the loop before its first read, but a fetched file's
-    /// and a parcel pool's, which never wait (`Held`): safe under a grant, a
-    /// reader holding the plaintext pool's buffer while it asks the stored
+    /// policy, stated by the loop before its first read, but the parcel
+    /// pool's, which never waits, as no fetched file's read does: safe under
+    /// a grant, a reader holding the plaintext pool's buffer while it asks the stored
     /// bytes' pool, never one's while it asks the same
     /// (`docs/design/decisions.md`, "D5"). The last stated stands. A loop
     /// that permits a wait gets one: its reads block for a free buffer rather
@@ -272,7 +251,7 @@ impl Holdings {
         self.told(Told::Policy(policy));
         self.owned.policy.store(policy as usize, Ordering::Relaxed);
         self.each(|pool| pool.set_policy(policy));
-        self.each_held(|held| held.policy(policy));
+        self.budgeted(|budget| budget.policy(policy));
     }
 
     /// **`tap` hears everything this owner is told from now on**, as it is
@@ -301,15 +280,9 @@ impl Holdings {
             .for_each(|pool| settle(pool));
     }
 
-    /// `settle` what each compressed source still alive holds, forgetting
-    /// those gone.
-    fn each_held(&self, mut settle: impl FnMut(&dyn Held)) {
-        let live: Vec<Arc<dyn Held>> = {
-            let mut held = self.owned.held.lock().unwrap_or_else(|e| e.into_inner());
-            held.retain(|weak| weak.strong_count() > 0);
-            held.iter().filter_map(Weak::upgrade).collect()
-        };
-        live.iter().for_each(|held| settle(&**held));
+    /// `settle` the decode budget, once there is one.
+    fn budgeted(&self, settle: impl Fn(&DecodeBudget)) {
+        self.owned.decoding.get().into_iter().for_each(|budget| settle(budget));
     }
 
     fn policy(&self) -> WaitPolicy {
@@ -334,14 +307,6 @@ impl Holdings {
     #[cfg(test)]
     pub(crate) fn parked(&self) -> usize {
         self.owned.seats.parked()
-    }
-
-    /// How many compressed sources' holdings it holds, alive.
-    #[cfg(test)]
-    pub(super) fn held(&self) -> usize {
-        let mut count = 0;
-        self.each_held(|_| count += 1);
-        count
     }
 }
 

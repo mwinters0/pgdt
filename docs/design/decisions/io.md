@@ -174,14 +174,13 @@ at the run's start, its earliest line all run long. Code: `draw_absorbed`, `Scan
 
 ### D162 A parked reader's pool share is given back as it parks; the budget and the arm stand
 A reader parks holding no read (`ParkedReader`), and its dump's owner sizes its pools for the readers still reading
-(`Seats`): a compressed source's parcel-pool depth and a plain source's chunk-pool depth are theirs (but
-`KD203`), retained parcels drained to one below it at the park, and any pool's free buffers over a lowered limit dropped
-then. Why: a ledger lending a parked reader's term needs its bytes gone now, not at the next decode. Rejected:
-registering a narrower run (D324), which moves the budget `parcel_path` and the cut read mid-run; a compressed
-source's chunk pool shrinking per reader, its depth flat in the count, its readers seated by the parcel pool (`KD24`); a
-count the pass sets, which concurrent parkers overwrite; giving up its carry, a line under its chunk term sitting in a
-buffer the per-worker term bills. Code: `Holdings::park`, `ParcelCache::give_back`. Evidence: `parcels/tests.rs`,
-`local/tests.rs`, `pool/tests.rs`.
+(`Seats`): the parcel pool's depth and a plain source's chunk pool's are theirs (but `KD203`), retained parcels drained
+to one below it at the park, and any pool's free buffers over a lowered limit dropped then. Why: a ledger lending a
+parked reader's term needs its bytes gone now, not at the next decode. Rejected: registering a narrower run (D324),
+which moves the budget `parcel_path` and the cut read mid-run; the decode budget's chunk pool shrinking per reader, its
+depth flat in the count, its readers seated by the parcel pool (`KD24`); a count the pass sets, which concurrent parkers
+overwrite; giving up its carry, a line under its chunk term sitting in a buffer the per-worker term bills. Code:
+`Holdings::park`, `ParcelCache::give_back`. Evidence: `parcels/tests.rs`, `local/tests.rs`, `pool/tests.rs`.
 
 ### D324 A run registers its readers with its dump's owner, which sums the runs reading
 A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader
@@ -196,14 +195,24 @@ Evidence: `runs/tests.rs`, `two_runs_reading_at_once_each_keep_a_decoder_a_reade
 
 ### D327 An opened dump's sources read into its owner's pools, one a read unit, and travel paired with it
 `pgdt_io::open` answers the root source and a `Holdings` as one `OwnedSource`; every source of the dump is built over
-it, which holds its pools: stored bytes' one, entries' plaintext another, a compressed source's budget and decoders, a
-first pass's and its hand-over's. Runs register, park, state read size and wait to it alone, the guard telling an
-entry's decode. A source built over one pairs with it (sealed `BuiltOver`); a wrapper keeps its inner's and one over
-none takes a fresh one (`Ownerless`), on unchecked contracts; any a fresh one, the suite alone (`unseated`). Why: each
-entry held a pool sized to the whole run, read by one reader; a decode holds its plaintext while asking for input (D5).
-Rejected: one pool; an accessor or the pool's hints on `ByteRangeSource`; the owner beside the source; a hand-over
-replaying runs; a pass's pool its indexed source's, a fetched one's never waiting. Reopens: an archive's figure slower
-for one free list. Code: `source/holdings/`. Evidence: `bills.rs`, `holdings/tests.rs`.
+it, which holds its pools: stored bytes' one, entries' plaintext another, its compressed sources' one decode budget
+(D332). Runs register, park, state read size and wait to it alone, the guard telling an entry's decode. A source built
+over one pairs with it (sealed `BuiltOver`); a wrapper keeps its inner's and one over none takes a fresh one
+(`Ownerless`), on unchecked contracts; any a fresh one, the suite alone (`unseated`). Why: each entry held a pool sized
+to the whole run, read by one reader; a decode holds its plaintext while asking for input (D5). Rejected: one pool; an
+accessor or the pool's hints on `ByteRangeSource`; the owner beside the source; a hand-over replaying runs. Reopens: an
+archive's figure slower for one free list. Code: `source/holdings/`. Evidence: `bills.rs`, `holdings/tests.rs`.
+
+### D332 Every compressed source of a dump draws from its owner's one decode budget
+Every compressed source built over an owner (D327), a first pass among them, draws from the one `DecodeBudget` it holds:
+a chunk pool, a parcel cache, the standing decoders. A parcel retained or in flight, and a decoder standing, is keyed by
+its stream's index, the `Arc` its source decodes by, and its number. What a reader is charged and the arm it takes are
+its stream's own (`StreamCharge`), whatever else is open; the parcel pool counts its slots at the widest parcel decoded
+into it. Why: a query's plan holds a source a block, each filling a budget to every seated run's bytes. Rejected: the
+budget divided among live sources, starving the one read; a key by the stream's name, two indexes of it cut apart; a
+charge at the widest stream open, sending a narrow one's planned readers down the piecewise arm. Reopens: a smaller run
+after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, `charge.rs`. Evidence: `bills.rs`,
+`every_compressed_source_of_a_dump_draws_from_one_budget`.
 
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
 `OpenedDump`, which a dump's owner carries (D327), answers what identifies it (`Identity`), a directory's files, what
@@ -229,18 +238,19 @@ its span whole, admitting a line past the room, or the chunk alone, parking past
 `WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`): the parcel pool's retention list is
 flat below `POOL_DEPTH` and a parcel per reader above, which no scalar expresses. `BufferPool` is bounded in bytes,
 floored at one slot; a parcel one reader's budget cannot hold is never decoded whole, never shrunk
-(`ParcelCache::affordable`, D15). A pool each of whose readers holds one buffer while it reads seats them
-(`Seats::depth`): a parcel pool and a plain source's chunk pool are `POOL_DEPTH` or the readers still reading deep, a
-compressed source's chunk pool `POOL_DEPTH`, its readers seated by the parcel pool. Rejected: a plain chunk pool held at
+(`StreamCharge::affordable`, D15). A pool each of whose readers holds one buffer while it reads seats them
+(`Seats::depth`): the parcel pool and the owner's chunk pools are `POOL_DEPTH` or the readers still reading deep, the
+decode budget's chunk pool `POOL_DEPTH`, its readers seated by the parcel pool. Rejected: a plain chunk pool held at
 `POOL_DEPTH`, its readers past four waiting on slots the budget affords (`measure.py --slot-recipe`); capping plain
 mapping readers at the slots, which builds that ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
 
 ### D5 A wait is a permission the read loop grants
 `NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,
 around a `COPY` region and an `INSERT` run), restoring it on exit, and each top-level loop announces `NeverWait`
-(`announce_read_loop`), a dropped region's included: each leader worker holds one read, so a blocked one
-waits on a sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the parcel pool
-never waits whatever the loop said. Rejected: gating on `Parallelism`.
+(`announce_read_loop`), a dropped region's included: each leader worker holds one read, so a blocked one waits on a
+sibling that finishes. A loop retaining into a batch holds the buffers it would wait on, and the parcel pool never waits
+whatever the loop said, nor does a fetched read, its buffer taken on the runtime's own task (`obtain_now`). Rejected:
+gating on `Parallelism`.
 
 ### D6 `ByteRangeSource` mirrors `object_store` and is dyn-compatible
 `read_range`/`extent`, and `Identity`'s `modified` (D330), mirror `object_store`'s `get_range`/`head`, so a remote

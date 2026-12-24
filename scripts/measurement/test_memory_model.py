@@ -404,7 +404,7 @@ class CompressedAccount(unittest.TestCase):
         # differs in nothing else. A wider gap would be a budget change with a
         # path change inside it — and a pair straddling `reader_bytes` instead
         # would run the streaming decoder on *both* legs, one reader's share of
-        # the pool's retention list being inside `ParcelCache::affordable`.
+        # the pool's retention list being inside `StreamCharge::affordable`.
         afforded, declined = shapes.RESERVE_STEP_BUDGETS
         self.assertEqual(afforded, memory_model.charge_bytes(shapes.RESERVE_MECHANISM_PARCEL, 1))
         self.assertEqual(declined, afforded - 1)
@@ -467,7 +467,7 @@ class CompressedAccount(unittest.TestCase):
     # -- the parcel-path line, mirrored ------------------------------------
 
     def test_the_path_line_is_the_charge_at_one_reader_not_the_reader_term(self):
-        # `ParcelCache::affordable` compares the budget against what one reader
+        # `StreamCharge::affordable` compares the budget against what one reader
         # *costs the rule* — the per-reader term plus that one reader's share of
         # the pool's retention list. `reader_bytes` alone is a different line,
         # and at both registered block sizes the two are far apart, so a mirror
@@ -490,10 +490,10 @@ class CompressedAccount(unittest.TestCase):
         # per-reader term `pooling`ed at `POOL_DEPTH`.
         src = test_support.read_path_source()
         self.assertIn(
-            "self.worker_memory(chunk_bytes, decode_bytes).at(1) <= budget",
+            "self.worker_memory(chunk_bytes).is_some_and(|memory| memory.at(1) <= budget)",
             src,
         )
-        self.assertIn(".pooling(self.parcel as u64, POOL_DEPTH)", src)
+        self.assertIn(".pooling(parcel as u64, POOL_DEPTH)", src)
         self.assertIn(f"const POOL_DEPTH: usize = {memory_model.LIBRARY_POOL_DEPTH};", src)
 
     def test_the_renderer_asks_the_path_question_in_one_way_only(self):
@@ -742,12 +742,12 @@ class CompressedAccount(unittest.TestCase):
         src = test_support.read_path_source()
         self.assertIn(
             "fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {\n"
-            "        self.budget.parcel_worker_memory(chunk)",
+            "        self.charge.parcel_worker_memory(chunk)",
             src,
         )
         self.assertIn(
-            "fn affordable(&self, chunk_bytes: u64, decode_bytes: u64, budget: u64) -> bool {\n"
-            "        self.worker_memory(chunk_bytes, decode_bytes).at(1) <= budget",
+            "fn affordable(&self, chunk_bytes: u64, budget: u64) -> bool {\n"
+            "        self.worker_memory(chunk_bytes).is_some_and(|memory| memory.at(1) <= budget)",
             src,
         )
 
@@ -762,7 +762,7 @@ class CompressedAccount(unittest.TestCase):
             ".saturating_mul(self.pool_unit)",
             src,
         )
-        self.assertIn(".pooling(self.parcel as u64, POOL_DEPTH)", src)
+        self.assertIn(".pooling(parcel as u64, POOL_DEPTH)", src)
 
     # -- the resolution, read back off the run -----------------------------
 

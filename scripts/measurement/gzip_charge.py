@@ -171,7 +171,7 @@ def gzip_parcel_reader_bytes(parcel: int) -> int:
     `GZIP_INPUT_CHUNK` so
     the chunk saturates its cap, as `XZ_DECODE_FOOTPRINT`'s does.
 
-    `ParcelCache::reader_bytes` over `DeflateCodec::pulling_footprint`,
+    `StreamCharge::reader_bytes` over `DeflateCodec::pulling_footprint`,
     mirrored — `reader_bytes` with gzip's decoder in place of liblzma's."""
     return parcel + memory_model.LIBRARY_CHUNK_BYTES + GZIP_PALLET_DECODE + GZIP_INPUT_CHUNK
 

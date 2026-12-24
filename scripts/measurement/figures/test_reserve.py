@@ -756,7 +756,7 @@ class CensoredCells(unittest.TestCase):
         # reads the slope alone, so a secant keeps it. Both sides exclude the
         # pool's retention list, which is what makes them commensurable
         # (`_depooled`).
-        self.assertIn("`ParcelCache::reader_bytes` bills", line)
+        self.assertIn("`StreamCharge::reader_bytes` bills", line)
         self.assertIn("outside the pool", line)
 
     def test_the_guard_is_above_the_arithmetic_floor_it_sits_on(self):

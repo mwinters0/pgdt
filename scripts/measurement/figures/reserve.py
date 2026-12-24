@@ -244,7 +244,7 @@ def _reserve_mechanism_specs() -> list[tuple[str, runspec.RunSpec]]:
 
     The path step is the other exception and states a budget, because the thing
     under test is a comparison the environment cannot express:
-    `ParcelCache::affordable` is read off the budget, so one byte either side of
+    `StreamCharge::affordable` is read off the budget, so one byte either side of
     the one-reader charge it compares against (`charge_bytes(parcel, 1)`, which is
     `reader_bytes` plus the pool's retention list) is the only way to change the
     path and nothing else.
@@ -745,7 +745,7 @@ def run_reserve(session: Session) -> str:
             head = (limit - worst) / limit * 100
             # Whether this leg took the parcel path at all is the budget
             # against what one reader of *this file* costs, which is
-            # `parcel_path_afforded` — `ParcelCache::affordable` exactly. A
+            # `parcel_path_afforded` — `StreamCharge::affordable` exactly. A
             # declined leg is not on the line the fit is over, and the fit
             # leaves it out by name.
             #
@@ -1324,7 +1324,7 @@ def run_reserve(session: Session) -> str:
             f" Against the charge: {live_per_reader:,.1f} MiB of Rust outside the pool plus "
             f"the {formatting._fmt_budget_bytes(memory_model.XZ_DICT_BYTES)} dictionary is "
             f"**{formatting._fmt_budget_bytes(measured_reader)}** a reader, where "
-            f"`ParcelCache::reader_bytes` bills {formatting._fmt_budget_bytes(billed)} a reader — "
+            f"`StreamCharge::reader_bytes` bills {formatting._fmt_budget_bytes(billed)} a reader — "
             f"{measured_reader / billed * 100:.0f}% of it."
         )
     else:
@@ -1530,7 +1530,7 @@ def run_reserve(session: Session) -> str:
         "which is why it is the axis.\n\n**Each cell also names the path it ran**, because the "
         "two hold different things and a column mixing them is two series printed as one: a leg "
         "takes the parcel path only where the budget it resolved affords one parcel-decoding "
-        "reader of that file — `ParcelCache::affordable`, which charges that reader's share "
+        "reader of that file — `StreamCharge::affordable`, which charges that reader's share "
         "of the pool's retention list with it, so the line is "
         f"{formatting._fmt_budget_bytes(memory_model.charge_bytes(shapes.RESERVE_FLAGLESS_INPUTS[0][2], 1))} at "
         f"{shapes.RESERVE_FLAGLESS_INPUTS[0][1]} and "
@@ -1636,7 +1636,7 @@ def run_reserve(session: Session) -> str:
         + "\n\n**What the parcel path costs against the streaming fallback**, one byte of budget "
         f"apart in the same {RESERVE_MECHANISM_LIMIT} allocation at `--jobs {shapes.RESERVE_JOBS}`: "
         f"{formatting.fmt_rss_delta(step_medians[0] - step_medians[-1])} between the two, "
-        f"{step_medians[0] / max(step_medians[-1], 1):.1f}×. `ParcelCache::affordable` compares "
+        f"{step_medians[0] / max(step_medians[-1], 1):.1f}×. `StreamCharge::affordable` compares "
         "the budget against what **one** reader costs — the per-reader term plus that one "
         "reader's share of the pool's retention list — so the pair straddles that "
         f"comparison at {formatting._fmt_budget_bytes(memory_model.charge_bytes(shapes.RESERVE_MECHANISM_PARCEL, 1))} and differs "
