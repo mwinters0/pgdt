@@ -118,20 +118,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A setting's named part is compared by value, not by changed lines** (`M413`; `setting_parts.moved`). The row
-  said "matched against a range's changed lines"; the harness instead reads the part's value at the range's base and
-  in the tree — a `const`'s item text with whitespace folded, a manifest key's parsed value, a lock package's entries
-  — and takes the figure only where they differ. Why: what moves a reading is the value, so a reflow, a comment inside
-  the part, the item moved within its file or a change reverted inside the range would take a figure under hunk
-  matching and moves nothing here, and both ends must be read to place a part anyway. Reconsidering means intersecting
-  `git diff -U0` hunks with the part's span at each end, taking those cases too.
-- **The rest of a manifest a setting narrows reaches no gated figure unless a workload figure declares it** (`M413`;
-  `declaration.Setting`, `test_register.SettingFigures`). A change to `crates/pgdt/Cargo.toml` outside the allocator's
-  and purge delay's entries — a `tokio` feature — took `allocator`, `release-profile` and both `purge-delay` figures;
-  now it takes only the workload figures declaring that manifest (`parallel-peak-rss`, `reserve` and four more), and a
-  change to the root `Cargo.toml` outside its `release*` profiles — a workspace dependency's version — takes none,
-  as a `Cargo.lock` bump outside the named packages takes only the `xzseek-*` figures. The test exempts a manifest's
-  and the lock file's rest as the build's dependencies, which no workload figure declares (`upgrade-deps`'s step 6),
-  rather than requiring a shipped-leg figure to declare it. Reconsidering means declaring `crates/pgdt/Cargo.toml`, and
-  perhaps the root manifest and lock file, on the workload figures timing the binary (`declaration.QUERY_CLI`), which
-  turns every figure whose base predates a change to them red.
+*(None open.)*

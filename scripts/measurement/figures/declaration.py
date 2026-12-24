@@ -79,7 +79,10 @@ class Setting:
     `test_register.SettingFigures` holds: wholly the setting's, the apparatus's, one a figure in
     `shipped_by` declares too — so a change moving the shipped binary under such a figure
     reaches a figure the gate does take — or a manifest or the lock file, whose rest declares
-    the build's dependencies, which no workload figure declares (`upgrade-deps`'s step 6).
+    the build's dependencies, which reach the gate through the workload figures declaring them
+    or not at all (`upgrade-deps`'s step 6). *Rejected:* the manifests and lock file declared
+    on every workload figure timing the binary, the question that step answers; and the rest
+    taking the setting figure, whose legs time its setting over its shapes, not the change.
     A figure whose legs time a configuration nothing else times is a workload figure for it and
     declares none (`register`, `xzseek-checks`)."""
 
