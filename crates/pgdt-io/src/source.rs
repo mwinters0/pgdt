@@ -87,7 +87,9 @@ pub enum Recommendation {
 /// not know they exist; what sizes the pools of an opened dump's readers — a
 /// run's readers, their parks, a loop's read size and its wait — is told to
 /// its owner, never to a source ([`Holdings`], `docs/design/decisions.md`,
-/// "D327").
+/// "D327"). The hints left govern a source's own decode or transport.
+/// *Rejected:* every hint leaving, the owner then holding a decode's floor and
+/// a transport's token.
 ///
 /// **Dyn-compatible on purpose**: each async method returns a boxed future rather
 /// than `impl Future` (RPITIT), so callers can hold `&dyn ByteRangeSource` /

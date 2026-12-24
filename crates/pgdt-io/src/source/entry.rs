@@ -76,7 +76,9 @@ pub struct EntrySource {
 /// the entry's owner (`docs/design/decisions.md`, "D327"): the last reader's
 /// end gives the decode back until another registers, an entry being one of
 /// many a run goes through, and a park gives it back at once, the entry decoded
-/// again from its start as the reader resumes ("D162").
+/// again from its start as the reader resumes ("D162"). *Rejected:* the decode
+/// kept until the entry drops, which a plan holds for its life; a reader's
+/// read handle, sharing the one decode and absent over a fetched file.
 ///
 /// It compares nothing: a read meeting the entry's end has, and one stopped
 /// short of it would have the rest to decode, as a first pass would. The file

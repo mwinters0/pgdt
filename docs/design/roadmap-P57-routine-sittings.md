@@ -44,13 +44,15 @@ P56, which needs no reading kept between sittings ([`roadmap.md`](roadmap.md), "
 - **Every sitting but an `--alone` one publishes figure by figure**, each figure sat with those whose readings it
   shares, so none is short of its set. The whole-document session stamp retires: each table's marker names its commit
   and machine, which `--stale` reads figure by figure. A two-build sitting publishes the tree's arm, a figure's in no
-  borrow edge ahead of this phase (`M414`), and moves the anchor where it confirms. *Rejected:* the stamp and
-  partial-sitting markers kept, the machine added, a stamp no longer naming one commit once sittings are small.
+  borrow edge ahead of this phase ([`measurements.md`](measurements.md), "The apparatus", "A comparison gating a change
+  between two builds"), and moves the anchor where it confirms. *Rejected:* the stamp and partial-sitting markers
+  kept, the machine added, a stamp no longer naming one commit once sittings are small.
 - **A routine sitting is launched by `/gosub` at its natural stop**, its round cap or no work left to take, and runs
   until it ends or the maintainer has it stopped, which they mostly will: so no time box, and the figures go in the
   order of what is most urgently owed, most stale or most likely moved by the work just landed. A stopped sitting keeps
-  what it finished (`M411`). *Rejected:* each landing sitting the figures it made stale, today's halt a slice at a time;
-  a nightly timer, which collides with an unattended loop; a time box of hours, still too long to be routine.
+  what it finished ([`measurements.md`](measurements.md), "The apparatus", "A sitting keeps each figure as it
+  finishes"). *Rejected:* each landing sitting the figures it made stale, today's halt a slice at a time; a nightly
+  timer, which collides with an unattended loop; a time box of hours, still too long to be routine.
 - **Urgency is the count of commits since a figure's reference that moved a path it declares**, highest first, a tie
   to the cheaper figure by its last sitting's duration: one count is both how stale a figure is and how likely the work
   just landed moved it, and a long figure kept being touched keeps climbing. *Rejected:* that count over a figure's
@@ -90,9 +92,9 @@ Read again with the maintainer when the phase is taken up, before its checklist 
   September's apparatus, and what a figure read against its co-measured floor shows is unread.
 - **Whether the evidence comes first**: slices 2 and 4 ahead of slice 1, which gives up the session stamp before the
   comparison is proved, and over which figures they are sat.
-- **What the archive arc leaves of it**: a two-build sitting already publishes a figure in no borrow edge (`M414`),
-  the seven sharing a reading waiting on this phase; what a wrap sits once the arc's exception ends
-  ([`roadmap.md`](roadmap.md), "P50"); and what P58 needs of a routine sitting ("P58").
+- **What the archive arc leaves of it**: a two-build sitting already publishes a figure in no borrow edge
+  (`Config.unpublishable_reason`), the seven sharing a reading waiting on this phase; what a wrap sits once the arc's
+  exception ends ([`roadmap.md`](roadmap.md), "P50"); and what P58 needs of a routine sitting ("P58").
 
 ## Where it lives
 

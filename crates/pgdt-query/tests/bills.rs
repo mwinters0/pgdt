@@ -12,7 +12,8 @@
 //! the pools it moves show here: each count and bound below is what the code
 //! holds, not a target, and a change lowering one rewrites it. Exact under
 //! nextest, which runs each test in its own process; under libtest the tests
-//! here take one lock, the census being the process's.
+//! here take one lock, the census being the process's. *Rejected:*
+//! `introspect`'s slot readings, totals by kind that count no pools.
 
 mod common;
 

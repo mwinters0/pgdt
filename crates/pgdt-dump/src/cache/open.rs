@@ -261,6 +261,8 @@ impl CacheMode {
     /// (`docs/design/decisions.md`, "D18"). **`source` comes paired with the
     /// owner of what its readers hold** ([`OwnedSource`]): an archive's
     /// entries are built over it and every run registers with it.
+    /// *Rejected:* `open_source` making one, a caller's file and its entries
+    /// then reading into two.
     pub async fn open_source(&self, source: OwnedSource) -> Result<Opened> {
         let writer = CacheWriter::opening(self)?;
         let mut watch = SourceWatch::open(source.as_ref(), self.strict_identity()).await?;

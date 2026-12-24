@@ -23,14 +23,16 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 /// the dump built over it — the file's, `toc.dat`'s, an entry's file in a
 /// directory, an entry's plaintext — so a query over N entries reads into two
 /// chunk pools, sized by every run reading any of them, where each had its own
-/// (`docs/design/decisions.md`, "D327").
+/// (`docs/design/decisions.md`, "D327"). *Rejected:* held by `pgdt-dump`'s
+/// `Opened`, the pools and decoders being this crate's ("D68").
 ///
 /// **A pool a read unit**: the stored bytes' —
 /// the plain file's reads, `toc.dat`'s, a directory's entry files' and a
 /// custom archive's framed reads — and its entries' plaintext, which a reader
 /// decoding one holds while it asks for the input, so a wait granted to a
 /// file cut beside it never has it wait on a pool holding its own buffer
-/// ("D5").
+/// ("D5"). *Rejected:* a wait policy per source over one pool, a charge being
+/// the pool's.
 ///
 /// **A clone is the same owner.** Each pool is made by the first source built
 /// over it for that unit, the stored bytes' as a `LocalFileSource` is opened
@@ -260,7 +262,9 @@ impl Holdings {
     /// **`tap` hears everything this owner is told from now on**, as it is
     /// told: what a test recording a run's registrations, its parks, its read
     /// size or its wait reads, none of them reaching a source
-    /// (`docs/design/decisions.md`, "D327").
+    /// (`docs/design/decisions.md`, "D327"). *Rejected:* recording at the
+    /// reads what the owner holds, which misses a run registering and reading
+    /// nothing, and loses the order of what was told.
     #[cfg(any(test, feature = "test-support"))]
     pub fn tap(&self, tap: impl Fn(Told) + Send + Sync + 'static) {
         self.0.taps.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::new(tap));

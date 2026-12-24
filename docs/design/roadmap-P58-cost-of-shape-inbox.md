@@ -13,12 +13,13 @@ from — go re-check the origin rather than trusting an entry that has aged.
 ## P56's wrap accepted three groups of slower cells
 
 **Fact.** Against the commit before P56, `4a9aa2d5`, the tree at `d712d814` reads slower by 5% or more in three groups
-([`../status/roadmap-P56-one-owner-notes.md`](../status/roadmap-P56-one-owner-notes.md), "What the phase's price
-reads"), each accepted by the maintainer and none attributed:
+(`runs/p56-wrap-sitting-20261222-1939/READING.md`, each cell's reading; the readings `runs/measure-20261222T200032/`),
+each accepted by the maintainer and none attributed:
 
-- **A long `bytea` line's parse, at every length**, a constant share of the length under a diff touching no decoder;
-  every other type over the same lengths is level or faster. `measure.py --count-pair 4a9aa2d5..d712d814` over a
-  `long_bytea` strict parse says whether it is instructions.
+- **A long `bytea` line's parse, at every length**, a constant share of the length under a diff touching no decoder,
+  code placement in the shipped build ranked first by that shape and named by nothing; every other type over the same
+  lengths is level or faster, and the DataFusion CLI's `long_int8array_*` query slower. `measure.py --count-pair
+  4a9aa2d5..d712d814` over a `long_bytea` strict parse says whether it is instructions.
 - **Warm runs over many blocks**, in `per-block-quadratic`, `peak-rss`, `rss-attribution` and `map-only`. The phase
   moved `block_source`, the mapping pass and the replay, so a cost per block is a candidate the code could name.
 - **Two scattered cells**: `purge-delay`'s DataFusion CLI query at 24 jobs, of wide spread, and `zstd-resident`'s lz4

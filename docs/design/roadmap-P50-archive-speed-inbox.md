@@ -195,8 +195,7 @@ its extent would want.
 into a slot the length of the read asked for (`crates/pgdt-io/src/source/entry.rs`, `EntryRead::read_at_most`): two
 read units, where `BufferPool` describes one. One pool serving both has a reader holding its slot while it waits for a
 framed read under a wait granted beside it ("D5"), and a framed read taking a free chunk. P56 holds a pool per read
-unit, its entries' plaintext apart from the stored bytes ([`roadmap-P56-one-owner.md`](roadmap-P56-one-owner.md),
-"Settled").
+unit, its entries' plaintext apart from the stored bytes ([`decisions.md`](decisions.md), "D327").
 
 **Why P50 cares.** "The opened dump owns one budget, one chunk pool and one parcel cache" holds only if such an entry,
 cut at its places, is read without that copy; otherwise its plaintext needs the decoded side's pool, as P56's

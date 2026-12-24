@@ -121,7 +121,9 @@ impl FirstPass<Pass<Zstd>> {
     /// `pgdt_zstd_seek` refuses as no checkpoint's (`InvalidIndex`; one whose
     /// entropy will not load is `KD229`'s), does not describe this file, which
     /// [`open`](crate::open) turns into
-    /// [`Recognized::Mismatch`](crate::Recognized::Mismatch).
+    /// [`Recognized::Mismatch`](crate::Recognized::Mismatch). Its body is
+    /// lz4's alike, each refusing in its leaf crate's own error; a hook for the
+    /// refusal would make the two one.
     pub(crate) fn resumed(
         named: String,
         feed: Feed,

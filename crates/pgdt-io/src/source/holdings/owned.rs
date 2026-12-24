@@ -23,7 +23,10 @@ use crate::source::{ByteRangeSource, ReadingRun};
 /// a mismatch costing the pools' sizing and never what a read answers; and
 /// only the suite pairs a source with an owner it was not built over on
 /// purpose, by a constructor behind `test-support`
-/// (`OwnedSource::unseated`). A clone is the same pair.
+/// (`OwnedSource::unseated`). A clone is the same pair. *Rejected:* the pair
+/// at `open_source` alone, a pass's read context still stating an owner of
+/// its own; a `test-support` check flagging a pool read whose owner heard no
+/// run, a read before any run being legitimate.
 ///
 /// It dereferences to the source, so it reads as one.
 #[derive(Clone)]
@@ -105,7 +108,10 @@ impl OwnedSource {
     /// always did, and the runs registered through the pair seat none of
     /// them. The suite's alone, for an oracle reading a file apart from its
     /// dump's readers and a test seating a pool apart from the pass it runs;
-    /// any other caller pairs a source with the owner it was built over.
+    /// any other caller pairs a source with the owner it was built over. What
+    /// its loops state reaches the fresh owner, and an archive's compressed
+    /// entry paired so keeps its decode until it drops, no guard reaching it:
+    /// what it holds changes, never what it reads.
     #[cfg(any(test, feature = "test-support"))]
     pub fn unseated(source: Arc<dyn ByteRangeSource>) -> Self {
         Self::paired(source, Holdings::new())

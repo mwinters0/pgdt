@@ -15,8 +15,7 @@ reused, including a struck phase's.
 
 | Phase | State | Where it is |
 |---|---|---|
-| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P56 — what a run's readers hold, owned by the opened dump | Complete | [spec](roadmap-P56-one-owner.md), [notes](../status/roadmap-P56-one-owner-notes.md) |
+| P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55, P56 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
 | P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
@@ -753,16 +752,6 @@ and "I/O, memory and parallelism").
 Note that CSV-format `COPY` blocks are **not** on this list. They are a Future
 item; see below.
 
-## P56 — What a run's readers hold, owned by the opened dump
-
-Specified in [`roadmap-P56-one-owner.md`](roadmap-P56-one-owner.md), and complete, its notes
-[`../status/roadmap-P56-one-owner-notes.md`](../status/roadmap-P56-one-owner-notes.md).
-
-**One owner holds what every source of an opened dump draws from**: the budget, the chunk pool, the parcel cache with
-its standing decoders, and the count of the runs reading ([`decisions.md`](decisions.md), "D322", "D324"), a run
-registering with it once; and **lz4's and zstd's first passes become one pass**. The rework of tested paths P50 would
-have opened with, reviewed apart from P50's new reads.
-
 ## P50 — An archive's large entries read again by index
 
 Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest next.
@@ -770,7 +759,7 @@ Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four
 phases, each shipping alone, on a cache written once ("D114", "D318") and one owner of what a run's readers hold
-("P56"): P50 a read of an entry already read, P51 the first read of one stream, P52 a run over many entries, P53 an
+("D327"): P50 a read of an entry already read, P51 the first read of one stream, P52 a run over many entries, P53 an
 archive over HTTP or compressed twice.
 
 **The arc, P56 to P53, ends at a design an outside reader can follow**: query engine reviewers read the tree once P53

@@ -21,7 +21,7 @@ DataFusion query wins"), and P51 reusing its codecs' passes over an entry's stre
   An entry with no index has none, and an entry's index is not on the model's `ArchiveEntry`: `CompressionIndex` is
   `pgdt-io`'s, which the model is below ("D68").
 - **It lands on one owner of what a run's readers hold**, split from this phase at a review of the arc
-  ([`roadmap.md`](roadmap.md), "P56"). The line below on the opened dump's one budget, chunk pool and parcel cache
+  ([`decisions.md`](decisions.md), "D327"). The line below on the opened dump's one budget, chunk pool and parcel cache
   says what that owner is to fit, its standing decoders and its count of runs with them ("D322", "D324").
 - **What a stream's stored bytes are read through admits P53's two archives as sources composed**, one fetched and one
   of compressed entries under a whole-file compression: no arm is added for either, and P53 lifts their refusals.

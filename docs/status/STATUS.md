@@ -87,9 +87,8 @@ commits the same way, as the account their pairs must sum to.
 
 ## Not started
 
-- **No phase is current**: P56 is complete
-  ([`roadmap-P56-one-owner-notes.md`](roadmap-P56-one-owner-notes.md)). P50 is next,
-  its grilling resuming; P57, specified, follows P53, its checklist written here when it is taken up.
+- **No phase is current.** P50 is next, its grilling resuming; P57, specified, follows P53, its
+  checklist written here when it is taken up.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
