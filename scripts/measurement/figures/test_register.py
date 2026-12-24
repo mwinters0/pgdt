@@ -11,6 +11,7 @@ from measurement import inputs
 from measurement.figures import declaration
 from measurement.figures import register
 from measurement.staleness import outside_sections
+from measurement.staleness import setting_parts
 
 
 class Register(unittest.TestCase):
@@ -177,13 +178,26 @@ class SettingFigures(unittest.TestCase):
         for fig in register.EVERY_FIGURE:
             if fig.setting is None:
                 continue
-            for path in fig.setting.paths:
-                with self.subTest(figure=fig.id, path=path):
-                    self.assertTrue((config.REPO / path).exists(), path)
-                    self.assertTrue(_within(path, fig.depends), path)
+            for part in fig.setting.parts:
+                with self.subTest(figure=fig.id, path=part.path):
+                    self.assertTrue((config.REPO / part.path).exists(), part.path)
+                    self.assertTrue(_within(part.path, fig.depends), part.path)
             for path in fig.setting.apparatus:
                 with self.subTest(figure=fig.id, apparatus=path):
                     self.assertIn(path, fig.depends)
+
+    def test_each_named_part_is_in_its_file(self):
+        # A part its file no longer holds is a setting no gate can see move.
+        for fig in register.EVERY_FIGURE:
+            if fig.setting is None:
+                continue
+            for part in fig.setting.parts:
+                if not part.name:
+                    continue
+                with self.subTest(figure=fig.id, path=part.path, part=part.name):
+                    self.assertFalse(part.path.endswith("/"))
+                    text = (config.REPO / part.path).read_text()
+                    self.assertIsNotNone(setting_parts.value(part, text))
 
     def test_its_shipped_leg_is_timed_by_a_workload_figure_the_gate_takes(self):
         for fig in register.EVERY_FIGURE:
@@ -197,15 +211,20 @@ class SettingFigures(unittest.TestCase):
 
     def test_every_other_path_it_declares_moves_a_workload_figure_too(self):
         # So a change it is left out of the gate for still reaches the gate,
-        # through a figure timing the shipped leg.
+        # through a figure timing the shipped leg; the rest of a file a part
+        # narrows included, but a manifest's or the lock file's, whose rest is
+        # the build's dependencies (`declaration.Setting`).
         for fig in register.EVERY_FIGURE:
             if fig.setting is None:
                 continue
             workload = tuple(
                 d for wid in fig.setting.shipped_by for d in register.FIGURES_BY_ID[wid].depends
             )
+            whole = tuple(p.path for p in fig.setting.parts if not p.name)
             for path in fig.depends:
-                if path in fig.setting.paths or path in fig.setting.apparatus:
+                if path in whole or path in fig.setting.apparatus:
+                    continue
+                if path.rsplit("/", 1)[-1] in ("Cargo.toml", "Cargo.lock"):
                     continue
                 with self.subTest(figure=fig.id, path=path):
                     self.assertTrue(_within(path, workload), path)

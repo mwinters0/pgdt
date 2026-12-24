@@ -716,7 +716,8 @@ def cmd_list() -> None:
             print(f"  {'':<24}  re-take it with: {', '.join(closure)}")
         print(f"  {'':<24}  invalidated by: {', '.join(fig.depends)}")
         if fig.setting is not None:
-            print(f"  {'':<24}  gated only by its setting: {', '.join(fig.setting.paths)}")
+            parts = (f"{p.path} [{p.name}]" if p.name else p.path for p in fig.setting.parts)
+            print(f"  {'':<24}  gated only by its setting: {', '.join(parts)}")
             print(f"  {'':<24}  its shipped leg timed by: {', '.join(fig.setting.shipped_by)}")
         print(f"  {'':<24}  quoted by: {', '.join(consumers.consumers(fig)) or '(nothing else)'}")
         reproduce = (

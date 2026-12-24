@@ -1,5 +1,6 @@
 """What a figure declares (`Figure`), what a dry run of its legs reports (`StandIn`), the cache its
-legs read built ahead of them (`Prebuilt`), and the library paths its `depends` names."""
+legs read built ahead of them (`Prebuilt`), the setting its legs choose (`Setting`, `Part`), and the
+library paths its `depends` names."""
 
 from __future__ import annotations
 
@@ -47,21 +48,43 @@ class Prebuilt:
 
 
 @dataclass(frozen=True)
+class Part:
+    """One place a setting lives (`Setting.parts`): a whole file or directory, or the part of one
+    file holding it where the file holds more, named by `name` as the file's kind names a part —
+    a `const` item in a `.rs`, a dotted table or key in a TOML manifest, a package in
+    `Cargo.lock`. A named part moves where its value differs between a range's base and the
+    tree (`setting_parts.moved`); a whole one wherever the range changes a file under it."""
+
+    #: Repo-relative, matched by prefix as `depends` is where `name` is empty, and exactly
+    #: otherwise.
+    path: str
+    #: The part of `path`, or empty for all of it.
+    name: str = ""
+
+
+def part_paths(parts: Sequence[Part]) -> tuple[str, ...]:
+    """The files and directories `parts` lie in, each once, as `depends` declares them."""
+    return tuple(dict.fromkeys(p.path for p in parts))
+
+
+@dataclass(frozen=True)
 class Setting:
     """What a figure choosing a setting declares (`Figure.setting`): one whose legs vary
     something the shipped build fixes — an allocator, a profile, a delay, a size, an engine —
     so that a gate takes it only where a change moves that setting (`measurements.md`, "The
-    apparatus", "A gate holds every cell to the change"; `stale.gated`).
+    apparatus", "A gate holds every cell to the change"; `stale.gated`). **A setting names
+    values, not files**: where a file holds more than the setting, a part names what in it does.
 
-    **Every path the figure declares is one of three things**, which
-    `test_register.SettingFigures` holds: the setting's, the apparatus's, or one a figure in
+    **Every path the figure declares is one of four things**, which
+    `test_register.SettingFigures` holds: wholly the setting's, the apparatus's, one a figure in
     `shipped_by` declares too — so a change moving the shipped binary under such a figure
-    reaches a figure the gate does take. A figure whose legs time a configuration nothing else
-    times is a workload figure for it and declares none (`register`, `xzseek-checks`)."""
+    reaches a figure the gate does take — or a manifest or the lock file, whose rest declares
+    the build's dependencies, which no workload figure declares (`upgrade-deps`'s step 6).
+    A figure whose legs time a configuration nothing else times is a workload figure for it and
+    declares none (`register`, `xzseek-checks`)."""
 
-    #: Where the setting and its shipped value live, each matched by prefix as `depends` is and
-    #: inside a path the figure declares.
-    paths: tuple[str, ...]
+    #: Where the setting and its shipped value live, each inside a path the figure declares.
+    parts: tuple[Part, ...]
     #: The workload figures timing the shipped leg — the shipped value, over this figure's
     #: shapes — none of them choosing a setting.
     shipped_by: tuple[str, ...]

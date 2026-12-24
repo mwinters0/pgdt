@@ -173,14 +173,17 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
 
 #: Where mimalloc's purge delay is decided: the default and the shim naming it
 #: (`src/alloc.rs`, `src/alloc/purge.c`), the build compiling the shim, the
-#: manifest linking mimalloc, and the lock file pinning its version. The
-#: `purge-delay` figures' setting (`declaration.Setting`).
-PURGE_DELAY_SETTING: tuple[str, ...] = (
-    "crates/pgdt/src/alloc.rs",
-    "crates/pgdt/src/alloc/",
-    "crates/pgdt/build.rs",
-    "crates/pgdt/Cargo.toml",
-    "Cargo.lock",
+#: manifest's entries linking mimalloc, and the lock file's pinning its version.
+#: The `purge-delay` figures' setting (`declaration.Setting`).
+PURGE_DELAY_SETTING: tuple[declaration.Part, ...] = (
+    declaration.Part("crates/pgdt/src/alloc.rs"),
+    declaration.Part("crates/pgdt/src/alloc/"),
+    declaration.Part("crates/pgdt/build.rs"),
+    *(
+        declaration.Part("crates/pgdt/Cargo.toml", key)
+        for key in ("features.mimalloc", "dependencies.mimalloc", "dependencies.libmimalloc-sys")
+    ),
+    *(declaration.Part("Cargo.lock", name) for name in ("mimalloc", "libmimalloc-sys")),
 )
 
 #: The shipped checkpoint spacing, which `gzseek-spacing`'s legs vary.
@@ -427,13 +430,12 @@ FIGURES: list[declaration.Figure] = [
         # pool's ceiling, which the legs bracket (`shapes.CHUNK_SIZES`), and on
         # the partition multiple the default sits on: `POOL_MAX_BYTES` in
         # `pool.rs`, `PLAIN_PARTITION_CHUNKS` in `local.rs`. The setting is
-        # those three constants; until a setting can name a constant, it is
-        # the three files holding them.
+        # those three constants.
         setting=declaration.Setting(
-            paths=(
-                "crates/pgdt-io/src/source.rs",
-                "crates/pgdt-io/src/source/pool.rs",
-                "crates/pgdt-io/src/source/local.rs",
+            parts=(
+                declaration.Part("crates/pgdt-io/src/source.rs", "SCAN_CHUNK_DEFAULT_SIZE_BYTES"),
+                declaration.Part("crates/pgdt-io/src/source/pool.rs", "POOL_MAX_BYTES"),
+                declaration.Part("crates/pgdt-io/src/source/local.rs", "PLAIN_PARTITION_CHUNKS"),
             ),
             shipped_by=(
                 "scan-throughput-cold",
@@ -635,7 +637,22 @@ FIGURES: list[declaration.Figure] = [
         shares=ALLOCATOR_SHARES,
         # The shipped leg is the one it borrows.
         setting=declaration.Setting(
-            paths=("crates/pgdt/Cargo.toml", "crates/pgdt/src/alloc.rs", "crates/pgdt/src/alloc/"),
+            parts=(
+                *(
+                    declaration.Part("crates/pgdt/Cargo.toml", key)
+                    for key in (
+                        "features.default",
+                        "features.jemalloc",
+                        "features.mimalloc",
+                        "features.system",
+                        "dependencies.mimalloc",
+                        "dependencies.libmimalloc-sys",
+                        "dependencies.tikv-jemallocator",
+                    )
+                ),
+                declaration.Part("crates/pgdt/src/alloc.rs"),
+                declaration.Part("crates/pgdt/src/alloc/"),
+            ),
             shipped_by=tuple(dict.fromkeys(source for _, _, source in _ALLOCATOR_SHAPES)),
         ),
     ),
@@ -672,7 +689,13 @@ FIGURES: list[declaration.Figure] = [
         counts_instructions=True,
         # Every figure times the shipped profile; these time its shapes.
         setting=declaration.Setting(
-            paths=("Cargo.toml", "crates/pgdt/build.rs", "crates/pgdt/Cargo.toml"),
+            parts=(
+                *(
+                    declaration.Part("Cargo.toml", f"profile.{name}")
+                    for name in ("release", "release-default", "release-thin", "release-fat")
+                ),
+                declaration.Part("crates/pgdt/build.rs"),
+            ),
             shipped_by=(
                 *dict.fromkeys(source for _, _, source in _ALLOCATOR_SHAPES),
                 "parallel-scan-throughput",
@@ -751,7 +774,18 @@ FIGURES: list[declaration.Figure] = [
         # The manifest names the engines and the default; `zlib.rs` is what
         # each is driven through.
         setting=declaration.Setting(
-            paths=("crates/pgdt-gzip-seek/Cargo.toml", "crates/pgdt-gzip-seek/src/zlib.rs"),
+            parts=(
+                *(
+                    declaration.Part("crates/pgdt-gzip-seek/Cargo.toml", key)
+                    for key in (
+                        "features",
+                        "dependencies.libc",
+                        "dependencies.libz-rs-sys",
+                        "dependencies.libz-sys",
+                    )
+                ),
+                declaration.Part("crates/pgdt-gzip-seek/src/zlib.rs"),
+            ),
             shipped_by=("gzip-first-pass",),
             apparatus=GZSEEK_APPARATUS,
         ),
@@ -778,7 +812,7 @@ FIGURES: list[declaration.Figure] = [
         ),
         warm_inputs=("control_gz",),
         setting=declaration.Setting(
-            paths=(SPACING,),
+            parts=(declaration.Part(SPACING),),
             shipped_by=("gzip-first-pass",),
             apparatus=GZSEEK_APPARATUS,
         ),
@@ -795,11 +829,20 @@ FIGURES: list[declaration.Figure] = [
         # The manifest names the backends and the default, the lock file their
         # versions; the parallel scan reads `.xz` through the shipped one.
         setting=declaration.Setting(
-            paths=(
-                "crates/pgdt-xz-seek/Cargo.toml",
-                "crates/pgdt-xz-seek/src/backend.rs",
-                "crates/pgdt-xz-seek/src/backend/",
-                "Cargo.lock",
+            parts=(
+                *(
+                    declaration.Part("crates/pgdt-xz-seek/Cargo.toml", key)
+                    for key in (
+                        "features.default",
+                        "features.liblzma",
+                        "features.xz4rust",
+                        "dependencies.liblzma",
+                        "dependencies.xz4rust",
+                    )
+                ),
+                declaration.Part("crates/pgdt-xz-seek/src/backend.rs"),
+                declaration.Part("crates/pgdt-xz-seek/src/backend/"),
+                *(declaration.Part("Cargo.lock", name) for name in ("liblzma", "liblzma-sys", "xz4rust")),
             ),
             shipped_by=("parallel-scan-throughput",),
             apparatus=(
@@ -1305,14 +1348,14 @@ FIGURES: list[declaration.Figure] = [
             *declaration.STATISTICS,
             "crates/pgdt-query/src/prune.rs",
             *declaration.DATAFUSION,
-            *PURGE_DELAY_SETTING,
+            *declaration.part_paths(PURGE_DELAY_SETTING),
         ),
         warm_inputs=("control",),
         # The parallel scan's rows run in that figure's container, the rest in
         # the register's.
         leg_memory=(shapes.PARALLEL_MEMORY,),
         setting=declaration.Setting(
-            paths=PURGE_DELAY_SETTING,
+            parts=PURGE_DELAY_SETTING,
             shipped_by=(
                 *dict.fromkeys(source for _, _, source in _ALLOCATOR_SHAPES),
                 "parallel-scan-throughput",
@@ -1342,12 +1385,12 @@ FIGURES: list[declaration.Figure] = [
             *declaration.DATAFUSION,
             *declaration.QUERY_CLI,
             "scripts/generate_long_lines.py",
-            *PURGE_DELAY_SETTING,
+            *declaration.part_paths(PURGE_DELAY_SETTING),
         ),
         warm_inputs=inputs.LONG_LINE_INPUTS,
         warm_groups=purge_delay_resident_groups(),
         memory=shapes.LONG_LINE_MEMORY,
-        setting=declaration.Setting(paths=PURGE_DELAY_SETTING, shipped_by=("long-line-resident",)),
+        setting=declaration.Setting(parts=PURGE_DELAY_SETTING, shipped_by=("long-line-resident",)),
     ),
     # A strict parse's check over a default parse's cache, a back-fill's
     # re-read where the split declines it: what the timed parse reads — the

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from typing import Iterable
+from typing import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from measurement import borrowing
@@ -13,10 +13,11 @@ from measurement.figures import register
 from measurement.staleness import acknowledgements
 from measurement.staleness import doc_markers
 from measurement.staleness import outside_sections
+from measurement.staleness import setting_parts
 from measurement.staleness import sitting_checks
 
 if TYPE_CHECKING:
-    from measurement.figures.declaration import Figure
+    from measurement.figures.declaration import Figure, Part
 
 
 def declared_hits(fig: Figure | outside_sections.Outside, changed: Iterable[str]) -> list[str]:
@@ -31,15 +32,23 @@ def declared_hits(fig: Figure | outside_sections.Outside, changed: Iterable[str]
     return sorted({c for c in changed for d in fig.depends if c == d or c.startswith(d)})
 
 
-def gated(fig: Figure, hits: Iterable[str]) -> bool:
+def gated(fig: Figure, hits: Iterable[str], moved: Callable[[Part], bool]) -> bool:
     """Whether a gate takes `fig`, stale over `hits`: every workload figure, and a figure
-    choosing a setting only where a hit moves one of its setting's paths, matched by prefix
-    as `declared_hits` matches. Its other paths are a workload figure's too
-    (`declaration.Setting`), so the change is still timed on the shipped leg. The rule is
-    `measurements.md`, "The apparatus", "A gate holds every cell to the change"."""
+    choosing a setting only where the range moves one of its setting's parts — a whole part
+    wherever a hit lies under it, matched by prefix as `declared_hits` matches, and a named
+    part where a hit is its file and `moved` says its value moved (`setting_parts.moved`). Its
+    other paths are a workload figure's too, or a manifest's rest (`declaration.Setting`), so
+    the change is still timed on the shipped leg. The rule is `measurements.md`, "The
+    apparatus", "A gate holds every cell to the change"."""
     if fig.setting is None:
         return True
-    return any(h == s or h.startswith(s) for h in hits for s in fig.setting.paths)
+    hits = list(hits)
+    return any(
+        any(h == p.path or h.startswith(p.path) for h in hits)
+        if not p.name
+        else p.path in hits and moved(p)
+        for p in fig.setting.parts
+    )
 
 
 def figures_touched(changed: Iterable[str]) -> list[tuple[Figure, list[str]]]:
@@ -60,12 +69,15 @@ def figures_touched(changed: Iterable[str]) -> list[tuple[Figure, list[str]]]:
     return out
 
 
-def report_gate(stale: list[tuple[Figure, list[str]]]) -> None:
+def report_gate(stale: list[tuple[Figure, list[str]]], moved: Callable[[Figure, Part], bool]) -> None:
     """The figures a gate over this range sits (`gated`), as `--figure` takes them, and each
     stale figure choosing a setting it leaves out, with the figures timing its shipped leg.
-    A derived figure is no gate's: it measures nothing."""
-    takes = [fig.id for fig, hits in stale if fig.id in register.SELECTABLE_BY_ID and gated(fig, hits)]
-    left = [fig for fig, hits in stale if fig.id in register.SELECTABLE_BY_ID and not gated(fig, hits)]
+    `moved` answers for a figure's named part over that figure's range. A derived figure is
+    no gate's: it measures nothing."""
+    selectable = [(fig, hits) for fig, hits in stale if fig.id in register.SELECTABLE_BY_ID]
+    verdict = {fig.id: gated(fig, hits, lambda part, fig=fig: moved(fig, part)) for fig, hits in selectable}
+    takes = [fig.id for fig, _ in selectable if verdict[fig.id]]
+    left = [fig for fig, _ in selectable if not verdict[fig.id]]
     print(
         f"\nA gate over this range takes {len(takes)} of them, a figure choosing a setting only "
         "where the range moves the setting:"
@@ -257,7 +269,7 @@ def cmd_stale(since: str | None) -> int:
         )
         report_outside()
         return 1
-    report_gate(stale)
+    report_gate(stale, lambda fig, part: setting_parts.moved(part, bases[fig.id]))
     # `--figure` is what takes one on its own, so a derived figure is not in
     # this list however few edges it stands in: `--drift` is how it moves.
     alone = sorted(

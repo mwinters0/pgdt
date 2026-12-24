@@ -1268,10 +1268,14 @@ and count.
 **A gate holds every cell to the change.** It times every figure timing a
 path the change moves, but a figure choosing a setting the shipped build fixes
 — an allocator, a profile, a delay, a size, an engine — only where the change
-moves that setting's paths: such a figure declares them and the workload
-figures timing its shipped leg, which declare every other path it does but its
-apparatus's (`declaration.Setting`, held by `test_register.SettingFigures`), so
-the change is timed on the shipped leg either way. `--stale` prints what a gate
+moves that setting: such a figure declares where it lives, a file or the part
+of one holding it — a constant in a `.rs`, a table or key in a manifest, a
+package in `Cargo.lock`, moved where its value at the range's base differs from
+the tree's (`setting_parts.moved`) — and the workload figures timing its
+shipped leg, which declare every other path it does but its apparatus's and a
+manifest's, whose rest is the build's dependencies (`declaration.Setting`,
+held by `test_register.SettingFigures`), so the change is timed on the shipped
+leg either way. `--stale` prints what a gate
 over its range takes, as `--figure` takes it, and each setting it leaves out
 (`stale.gated`). Inside the archive arc a wrap sits part of it and the
 arc's last wrap the whole ([`roadmap.md`](roadmap.md), "P50"). A figure joins it where none does, and a figure new
