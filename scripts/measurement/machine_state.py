@@ -35,7 +35,8 @@ from measurement import host
 #:
 #: Pinning is an **apparatus change**: a figure taken under it is not
 #: comparable with one taken without it, so turning it on obliges a full
-#: re-sweep.
+#: re-sweep, which nothing enforces: `Config.unpublishable_reason` does not
+#: read it.
 SWEEP_GOVERNOR = "performance"
 
 #: What `--pin-cpus` and `--stage-binaries` take: the arrangement off every

@@ -214,7 +214,7 @@ class Config:
     reps_override: int | None = None
     dry_run: bool = False
     keep_warm: bool = False
-    # `--alone`: take exactly the figures named, borrowing nothing. It is a
+    # `--alone`: take exactly the figures named, adding none they borrow from. It is a
     # property of the *run* rather than of the selection because of what it
     # makes the tables -- see `unpublishable_reason`.
     alone: bool = False
@@ -304,9 +304,9 @@ class Config:
 
     @property
     def publishable(self) -> bool:
-        """A run whose apparatus departs from the recorded one, or which took a
-        deliberate partial sitting, must not have its tables pasted into the
-        doc."""
+        """A run whose apparatus departs from the recorded one, or which took
+        figures apart from what they borrow (`--alone`), must not have its
+        tables pasted into the doc."""
         return self.unpublishable_reason is None
 
     def container_argv(self) -> list[str]:

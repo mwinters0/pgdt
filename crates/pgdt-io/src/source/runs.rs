@@ -96,7 +96,8 @@ fn budget_bytes(parallelism: Parallelism) -> usize {
 /// **What is sized by them is settled under the lock a change is made under**,
 /// so a run registering as another ends leaves every pool sized for the runs
 /// that are left. The counts are read without it: a read racing a change sees
-/// one reader stale, which costs a wait or a kept buffer and never a hang, the
+/// that change's readers stale, a run's or one parked, which costs a wait or a
+/// kept buffer and never a hang, the
 /// floor being at least one slot and every charged buffer coming back.
 #[derive(Debug)]
 pub(super) struct Seats {

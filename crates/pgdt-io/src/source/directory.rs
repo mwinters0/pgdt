@@ -42,7 +42,8 @@ pub use self::files::{CONTENTS_FILE, DirectoryFiles, FoundFile};
 /// recommends a reader is `toc.dat`'s source's, an entry's decode told to it.
 pub struct DirectorySource {
     files: DirectoryFiles,
-    /// The file `toc.dat` was found in, which every hint is the file's to hear.
+    /// The file `toc.dat` was found in, which hears the entry decode's and the
+    /// floor's hints, the others falling to the trait's silence.
     contents: LocalFileSource,
     /// What it holds, where it is compressed.
     decoded: Option<Arc<Plaintext>>,
@@ -58,7 +59,8 @@ impl DirectorySource {
 
     /// The archive in the directory at `path`, `toc.dat` read into what
     /// `holdings` owns, as each of its entries' files is
-    /// ([`EntryFileSource::open`]).
+    /// ([`EntryFileSource::open`]), but for a compressed one, decoded whole
+    /// as it is opened into memory no pool holds.
     pub fn open_in(path: impl Into<PathBuf>, holdings: &Holdings) -> Result<Self> {
         let mut files = DirectoryFiles::in_directory(path);
         let found = files.contents()?;

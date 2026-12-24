@@ -149,7 +149,7 @@ impl OwnedSource {
         &self.source
     }
 
-    /// The owner it was built over, which every run reading it registers with
+    /// The owner it is paired with, which every run reading it registers with
     /// (`docs/design/decisions.md`, "D327").
     pub fn holdings(&self) -> &Holdings {
         &self.holdings

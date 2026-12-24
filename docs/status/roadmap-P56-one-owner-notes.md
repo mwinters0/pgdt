@@ -14,15 +14,17 @@ consolidates are in git at `ac072472`.
   standing decoders, a first pass's chunk pool — is held through `Held`, told under the lock `Seats` changes under.
 - **A source and its owner are one value, `OwnedSource`** (`source/holdings/owned.rs`), made four ways: `from`/`built`
   for a source built over an owner (the sealed `BuiltOver`), `wrap`/`wrapped` for a wrapper, `ownerless` for a type
-  declaring `Ownerless` (the remote object and the suite's in-memory sources), and `unseated`, behind `test-support`,
-  for an oracle or a test seating a pool apart. Every boundary passing the two together takes it: `open_source`,
-  `Opened`, a pass's read context, a plan's block sources, a reader thread, a scan, the width probe and the guards.
+  declaring `Ownerless` (the suite's in-memory sources; a plain remote object is paired so by `Recognized::alone`),
+  and `unseated`, behind `test-support`, for an oracle or a test seating a pool apart. Every boundary passing the two
+  together takes it: `open_source`, `Opened`, a pass's read context, a plan's block sources, a reader thread, a scan,
+  the width probe and the guards.
 - **`Ownerless` and `wrap` state contracts nothing checks**; whether an embedder may implement a source at all is the
   public-surface sweep's ([`../design/roadmap.md`](../design/roadmap.md), "Future — wanted, unscheduled").
 - **`ByteRangeSource` carries no pool hint.** The guards (`RegisteredRun`, `ParkedReader`) tell the owner, and the
   source's own readers through `Sealed::readers`, which only an archive's compressed entry answers (its decode and the
   `Seats` of its readers); `announce_read_loop` and `granting_wait` state read size and wait to the owner. The hints
-  left govern a source's own decode or transport: the floor, the cancellation, the in-flight identity.
+  left govern a source's own decode or transport: what an entry's decode holds, the floor, the cancellation, the
+  in-flight identity.
 - **The hand-over replays nothing**: the indexed source is built over the pass's owner, sized as it is built, and reads
   the pass's `Arc<DumpFile>` (`with_index_in`), so a file renamed over during its pass is read as opened.
 - **lz4's and zstd's first passes are `first_pass/serial/`'s `Pass<C: SerialCodec>`**, each adapter's part in

@@ -149,8 +149,8 @@ def stopped_lead(finished: int, selected: int) -> str:
 def write_synced(path: Path, text: str) -> None:
     """`text` at `path`, whole or not at all, and on the disk before the next
     figure's first run: written beside it, synced, then renamed over it, so a
-    sitting stopped mid-write keeps its last record and no writeback of it
-    overlaps a timed run."""
+    sitting stopped mid-write keeps its last record and no writeback of its
+    bytes overlaps a timed run, the rename's own entry not synced."""
     part = path.with_name(path.name + ".part")
     with part.open("w") as out:
         out.write(text)
@@ -443,9 +443,10 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     censored: list[tuple[str, int]] = []
 
     def record(taken: Sequence[Figure], whole_sweep: bool, finished: bool) -> None:
-        """`tables.md` and `raw.json` over the figures `taken` so far: after
-        each figure, so a sitting stopped past one keeps what it finished, and
-        once more as the sitting ends, over the whole selection.
+        """`tables.md` and `raw.json` over the figures `taken` so far: as each
+        next figure starts, so a sitting stopped past one keeps what it
+        finished, and once more as the sitting ends, over the whole selection,
+        after its teardown, so one stopped inside that loses its last figure.
 
         **What a record not `finished` says is true of the sitting stopped
         there**: its lead names how many of the selection had finished, and its

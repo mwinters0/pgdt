@@ -256,8 +256,8 @@ impl Lz4Read {
     /// One decoder call into `out`, fed the pallet's bytes from where the decode
     /// has got to, answering how much plaintext it produced — possibly none,
     /// where the call read a header or gathered a block arriving in pieces.
-    /// Fed nothing only once the pallet's bytes are all taken, where what is
-    /// left is plaintext a block decoded earlier.
+    /// Fed nothing only once the pallet's bytes, or those the source holds,
+    /// are all taken, where what is left is plaintext a block decoded earlier.
     fn step(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
         let at = self.read.compressed_position();
         // No further than the source holds: a parcel's window ends at its
@@ -367,8 +367,8 @@ impl PalletRead for Lz4Read {
         self.produce(source, out)
     }
 
-    /// Every lz4 pallet carries its own CRC-32, compared once it is decoded to
-    /// its end, so leaving one always decodes its rest.
+    /// Every lz4 parcel carries its own CRC-32, compared once it is decoded to
+    /// its end, so leaving a pallet always decodes its rest.
     fn complete(mut self: Box<Self>, source: &dyn Positioned) -> Result<()> {
         self.drain(source)
     }

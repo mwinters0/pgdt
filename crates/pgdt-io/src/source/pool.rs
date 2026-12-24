@@ -383,8 +383,8 @@ impl BufferPool {
         self.set_limits(self.budget(), depth);
     }
 
-    /// How many free buffers this pool holds: its depth where the budget
-    /// affords it, fewer where a slot is large, never zero.
+    /// How many buffers this pool may hold, free and charged: its depth
+    /// where the budget affords it, fewer where a slot is large, never zero.
     ///
     /// **This is what makes the pool block-capable.** At the default chunk it
     /// is its depth, [`POOL_DEPTH`] or the readers it seats, where the budget

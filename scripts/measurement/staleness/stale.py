@@ -54,7 +54,7 @@ def gated(fig: Figure, hits: Iterable[str], moved: Callable[[Part], bool]) -> bo
 def figures_touched(changed: Iterable[str]) -> list[tuple[Figure, list[str]]]:
     """Figures whose declared paths a diff touches.
 
-    **Every figure, not just the ones a sweep runs.** The derived
+    **Every taken figure, not just the ones a sweep runs.** The derived
     `session-drift` declares the harness's source because the harness's own
     timing path is the apparatus it measures; iterating `FIGURES` here left
     that declaration inert, which is the failure mode a declared dependency

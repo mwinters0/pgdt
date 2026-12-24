@@ -2118,7 +2118,8 @@ simply has no blocks yet for the ones it did not reach.
 **Several dumps in one file need a `\connect` each.** A plain `pg_dump`
 without `--create` names no database, so a file holding one beside another
 dump's output, as `cat a.sql b.sql` makes, is refused where pgdt meets it,
-naming the offset of its version header. A query that stops early may answer
+naming the offset of its version header — unless it follows the first and
+holds no rows, when its schema is passed over. A query that stops early may answer
 from the first dump before it gets there. Dump each database to a file of its
 own, or each with `pg_dump --create`, or the cluster with `pg_dumpall`.
 

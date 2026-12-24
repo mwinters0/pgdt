@@ -1,7 +1,7 @@
 //! **An `INSERT` run's interior split** (`docs/design/decisions.md`,
 //! "D199"): a run the leader is offered at its start, read in pieces cut
-//! where its source says it may be, a window of them at a time, each guessed
-//! from its cut line, settled in file order and folded into the run's record
+//! where its source says it may be, a window of them at a time, each but a
+//! window's first guessed from its cut line, settled in file order and folded into the run's record
 //! and recorder until one reads the run's end.
 //!
 //! **A run is offered whole at its `RunStart`**, as a `COPY` block's rows are
@@ -83,8 +83,9 @@ pub(crate) async fn scan_run(
 ///
 /// **A window is at most `workers` partitions wide and every piece of it is read
 /// before any is settled**, so each is polled while any waits on the ledger
-/// (`docs/design/decisions.md`, "D157"); a refuted piece is read again alone
-/// once the window has drained, holding no sibling's draw. **Each window is
+/// (`docs/design/decisions.md`, "D157"); a refuted piece is read again by
+/// itself, on a thread of its own, once the window has drained, holding no
+/// sibling's draw. **Each window is
 /// timed and handed to the run's probe**, which answers the next one's width,
 /// as a `COPY` region's is (`super::width`); a piece read alone is no window.
 async fn read_run(

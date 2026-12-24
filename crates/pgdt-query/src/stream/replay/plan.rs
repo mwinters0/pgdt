@@ -953,7 +953,8 @@ impl TableColumns {
 /// `Typed` mode against metadata that has no *complete* entry for `database`
 /// is `Error::MetadataNotScanned` rather than a silent `NotDeclared`
 /// degradation. **A map a mapping pass produced never trips it**: a block
-/// enters the map only past its database's first `COPY` header, where the pass
+/// enters the map only past its database's first `COPY` header or `INSERT`
+/// run, where the pass
 /// marks that database's DDL complete, and a file whose segmenting could leave
 /// one behind is refused (`docs/design/decisions.md`, "D328"). A
 /// [`Dump`](crate::Dump) holds the map a cache records, whose fields are

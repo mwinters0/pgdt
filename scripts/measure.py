@@ -72,8 +72,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--alone",
         action="store_true",
-        help="take exactly the figures named, borrowing nothing — a diagnostic sitting, "
-        "whose tables carry the partial-sweep note and the NOT PUBLISHABLE banner",
+        help="take exactly the figures named, borrowing only from each other — a diagnostic "
+        "sitting, whose tables carry the NOT PUBLISHABLE banner, and the partial-sweep note on "
+        "one sharing a reading it did not take",
     )
     parser.add_argument("--all", action="store_true", help="the whole sweep — what the doc's session stamp means")
     parser.add_argument("--stale", action="store_true", help="say which figures a diff has invalidated, and which of them a gate over it takes")
@@ -96,7 +97,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "evidence an acknowledged commit carries",
     )
     parser.add_argument(
-        "--since", help="revision for --stale/--verify-additive (default: the doc's session stamp)"
+        "--since",
+        help="revision for --stale/--verify-additive (default: the doc's session stamp, "
+        "or for --stale each figure's own sitting where its marker names one)",
     )
     parser.add_argument(
         "--drift",
@@ -117,7 +120,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="time every leg of the shipped binary twice, as REV's shipped build — made from a "
         "checkout of it, REV an ancestor of HEAD built in the tree's image — and as the tree's, "
         "interleaved rep by rep, read with --separation; the tree's arm publishes as one build's "
-        "sitting does, each table naming REV",
+        "sitting does, each table whose legs took REV naming it",
     )
     parser.add_argument(
         "--aligned",

@@ -33,10 +33,13 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 /// ("D5").
 ///
 /// **A clone is the same owner.** Each pool is made by the first source built
-/// over it reading that unit, so an owner nothing plain is built over, a
-/// compressed file's, holds none, and a plain file's no plaintext pool.
+/// over it for that unit, the stored bytes' as a `LocalFileSource` is opened
+/// and the plaintext's at an entry's first synchronous read, so an owner
+/// nothing plain is built over, a compressed file's, holds no stored pool,
+/// and a plaintext one only where an archive inside it is read, and a plain
+/// file's no plaintext pool.
 ///
-/// **What a compressed source holds is held for it here too** (`Held`): its
+/// **What a compressed source holds is sized from here too** (`Held`): its
 /// decode budget's two pools and its standing decoders, and a first pass's
 /// chunk pool, each sized by its own rule from the readers this owner seats,
 /// so a first pass and the indexed source it hands over to hear one
@@ -45,8 +48,9 @@ pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, Registere
 /// **A run registers with it, never with a source** ([`ReadingRun::register`],
 /// [`ParkedReader`](crate::ParkedReader)), and a read loop states its read size
 /// and its wait to it; no source built over it hears any of that, but for
-/// what an archive's compressed entry holds for its own readers, its decode,
-/// which the guard registering or parking one of them tells beside it.
+/// what a compressed source holds, which it tells (`Held`), and what an
+/// archive's compressed entry holds for its own readers, its decode, which
+/// the guard registering or parking one of them tells beside it.
 #[derive(Clone, Default)]
 pub struct Holdings(Arc<Owned>);
 
@@ -199,8 +203,8 @@ impl Holdings {
     /// the guard parking it ([`ParkedReader`](crate::ParkedReader)).
     // Deficiency register: `deficiency: KD203` — the depth is floored at
     // `POOL_DEPTH` for the replay's retained chunks (`Seats::depth`), and the
-    // budget a mapping pass is carved holds a chunk a reader, so while fewer
-    // than `POOL_DEPTH` readers read the slots stay at the lesser of the
+    // budget a mapping pass is carved holds a chunk a reader, so while no
+    // more than `POOL_DEPTH` readers read the slots stay at the lesser of the
     // readers carved and `POOL_DEPTH`, and
     // the chunk a parked reader dropped stays on the free list: the ledger
     // lends what `Terms` credits it, up to `POOL_DEPTH` chunks still

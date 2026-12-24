@@ -287,8 +287,9 @@ pub(super) struct ParcelMark {
 }
 
 impl ParcelMark {
-    /// A mark where a decode rests exactly, as lz4's and zstd's and every
-    /// pallet's first do.
+    /// A mark where a decode rests exactly, as lz4's and zstd's do, a
+    /// pallet's first at its compressed start; gzip's are lagged, a pallet's
+    /// first too.
     pub(super) fn at(plaintext: u64, offset: u64) -> Self {
         Self { plaintext, opens: offset, closes: offset }
     }

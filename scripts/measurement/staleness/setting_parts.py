@@ -2,7 +2,7 @@
 the range's base and in the tree, and compared.
 
 *Rejected:* the range's changed lines intersected with the part's span at each end. They take a
-figure on a reflow, a comment inside the part, the item moved within its file and a change
+figure on a reflow, a comment beside the part, the item moved within its file and a change
 reverted inside the range, none of which changes what the build compiles, and both ends are
 read to place the part either way. For a `const` whose initializer names no other item and
 which carries no attribute but its doc, every change to its value is a change to the text
@@ -22,9 +22,10 @@ def value(part: Part, text: str) -> object | None:
     """What `part` names in `text`, the file's contents, or `None` where the file holds no such
     part or cannot be read as its kind.
 
-    Read as a value, never as lines: a `const` item's text, whitespace folded, from its `const`
-    to the first `;` outside brackets and string literals, so a `[u8; 4]` type is part of it and
-    its doc comment and a reflow are not the setting; a TOML key's
+    Read as a value, never as lines: a `const` item's text, whitespace folded, from its line's
+    start, visibility included, to the first `;` outside brackets and string literals, so a
+    `[u8; 4]` type is part of it and its doc comment and a reflow are not the setting, though a
+    comment inside the item is; a TOML key's
     parsed value, so a comment is not, and an entry inheriting from the workspace
     (`workspace = true`) is that entry, not the root manifest's; a lock file's entries of one
     package, every version, so a bump of any is. A `const` declared under several `cfg`s is

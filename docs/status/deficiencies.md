@@ -161,7 +161,8 @@ than reading as a phase nobody has sliced.
 
 - **KD26** — no charge bills a compressed source's index — an `.xz` seek
   table, a gzip, lz4 or zstd index — nor the parcel table read off it, the only
-  unbilled terms in the account that grow with the file rather than the count —
+  unbilled terms in the account that grow with the file rather than the count
+  but a directory archive's compressed `toc.dat`, held decoded —
   3.33 MiB on koji's download against 4.11 KiB on the fixtures the bound was
   read off. **(c) unowned**; promoted by a source whose index is not small
   beside `MEMORY_UNPOOLED_BOUND`, or by a phase reworking `WorkerMemory`, which
@@ -633,10 +634,10 @@ than reading as a phase nobody has sliced.
   run where these terms alone pass its allowance. Detail:
   `crates/pgdt-dump/src/scan/run.rs`.
 
-- **KD203** — a plain reader parking while fewer than `POOL_DEPTH` read
+- **KD203** — a plain reader parking while no more than `POOL_DEPTH` read
   leaves its chunk on the pool's free list, the depth's floor seating it,
   so the ledger lends the chunk a park credits while it stays resident, up
-  to four chunks a run. **(c) unowned**; promoted by a chunk large beside a
+  to `POOL_DEPTH` chunks a pool, whatever runs read it. **(c) unowned**; promoted by a chunk large beside a
   ledger's room, or a phase reworking the pool's depth. Detail:
   `crates/pgdt-io/src/source/holdings.rs`.
 
@@ -851,7 +852,8 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`
-  beside another is refused by the mapping pass, not read. **(c) unowned**;
+  beside another is refused by the mapping pass, not read, but for one after
+  the first holding no data, whose schema is left unread. **(c) unowned**;
   promoted by a user with such a file. Detail:
   `crates/pgdt-dump/src/ddl/metadata.rs`.
 

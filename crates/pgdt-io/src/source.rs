@@ -611,7 +611,7 @@ impl ReadingRun {
 /// a chunk of any size is kept and reused by the local source's buffer pool.
 /// What a larger chunk costs is the pool holding four buffers of it, or one a
 /// reader on a plain file read by more ([`crate::LocalFileSource`]), or the
-/// caller's stated memory budget's worth ([`crate::Parallelism`], defaulting
+/// memory budgets' worth its runs state ([`crate::Parallelism`], defaulting
 /// to [`crate::DEFAULT_MEMORY_BUDGET`]), whichever is fewer, and never fewer
 /// than one — the slot count
 /// falls out of that budget, so the cost levels off

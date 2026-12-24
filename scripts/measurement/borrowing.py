@@ -113,10 +113,11 @@ def closure_gaps(figures: Sequence[Figure]) -> list[str]:
     """What a selection shares a reading with and does not take, one line each.
 
     Said before the first reading rather than discovered at fold-in time. A
-    figure here is not necessarily *wrong* — the doc publishes a partial
-    sitting so long as it says so — but it is a table whose absolutes may not
-    be set beside the ones it shares a reading with, and this is the last
-    moment adding them to the selection is free."""
+    publishable selection short of its closure is refused before it runs
+    (`publication_refusals`), so a figure here is in a `--alone` sitting, or a
+    stopped one's record: a table whose absolutes may not be set beside the
+    ones it shares a reading with, and this is the last moment adding them to
+    the selection is free."""
     selected = {f.id for f in figures}
     out = []
     for fig in figures:
@@ -157,9 +158,11 @@ def derivation_gaps(figures: Sequence[Figure]) -> list[str]:
     """Consumers of a selected figure's reps that this sitting does not take.
 
     The counterpart of `closure_gaps` for the derived direction, and said at the
-    same moment for the same reason: `--figure nested-end-to-end` is a perfectly
-    good sitting, but folding it in strands `cross-file-floor`'s first row, and
-    that is knowable before the first reading rather than at fold-in time."""
+    same moment for the same reason: `--alone --figure nested-end-to-end`
+    leaves `cross-file-floor`'s first row a difference over reps it did not
+    take, and that is knowable before the first reading rather than at fold-in
+    time. A publishable sitting short of the consumer is refused
+    (`publication_refusals`)."""
     selected = {f.id for f in figures}
     return [
         f"{fig.id} — {consumer} derives {what} from its reps"

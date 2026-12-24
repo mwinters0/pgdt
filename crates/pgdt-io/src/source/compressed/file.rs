@@ -239,7 +239,8 @@ impl CompressedFileSource {
         Ok(Self::over_in(file, codec, holdings))
     }
 
-    /// The one place the constructors agree: the budget policy is built over
+    /// What every constructor comes to through [`Self::over_in`], the one
+    /// place they agree: the budget policy is built over
     /// the codec's largest parcel ([`DecodeBudget`]), the slot a reader
     /// decodes into, whatever its pallets' width (`docs/design/decisions.md`,
     /// "D322").
@@ -259,7 +260,8 @@ impl CompressedFileSource {
     /// none of the pass's terms.
     // Deficiency register: `deficiency: KD26` — this index and the parcel
     // table read off it (`Parcels`) are the only terms in the memory account
-    // that grow with the *file* rather than with the worker count, and a
+    // that grow with the *file* rather than with the worker count, but a
+    // directory archive's compressed `toc.dat` held decoded, and a
     // source whose index is not small beside
     // [`MEMORY_UNPOOLED_BOUND`] therefore holds bytes no charge names.
     // **(c) unowned**; closing it means a per-source term, which

@@ -48,8 +48,8 @@ pub fn dump_metadata_from_spans<'a>(spans: impl IntoIterator<Item = &'a Span>) -
             // with no new invocation's header pair staged (I9) and no block
             // read, is that reconnect and continues the segment. Every other
             // one opens a segment: two concatenated dumps of one database
-            // stay two, as `target_settled` expects — though
-            // `DumpMetadata::database` answers the first for both (`KD133`).
+            // stay two — though `DumpMetadata::database` answers the first
+            // for both (`KD133`).
             SpanBody::Connect { database }
                 if seen_connect
                     && current.stated.name.as_deref() == Some(database.as_str())
@@ -123,7 +123,8 @@ pub fn dump_metadata_from_spans<'a>(spans: impl IntoIterator<Item = &'a Span>) -
 /// another, which [`dump_metadata_from_spans`] would read wrongly: a header
 /// pair (I9) still waiting for its `\connect` when data arrives, or a
 /// `\connect` past the first invocation's data or another's pair with none
-/// ahead of it.
+/// ahead of it. One after the first holding no data passes, its pair never
+/// taken and its statements past the cut-off of the segment it lies in.
 ///
 /// deficiency: KD253 — such a file is refused, not read. Reading it wants the
 /// metadata keyed by segment rather than by name (`KD133`) and a way to select
@@ -316,9 +317,9 @@ pub(crate) fn fold_schema<'a>(
 /// C-level base type *twice* under one name, `CREATE TYPE x;` under
 /// `SHELL TYPE` and then the full definition (I11).
 ///
-/// Two rules, the second of which is what makes the shell lose: a definition
-/// for a name already present **replaces** it, and a [`TypeKind::Shell`] never
-/// replaces anything. Replacement is in place, so the list stays in the order
+/// Two rules, the first of which is what makes the shell lose, written first:
+/// a definition for a name already present **replaces** it, and a
+/// [`TypeKind::Shell`] never replaces anything. Replacement is in place, so the list stays in the order
 /// each name was first declared.
 fn record_type(types: &mut Vec<TypeDef>, name: &str, kind: &TypeKind) {
     match types.iter_mut().find(|t| t.name == name) {
