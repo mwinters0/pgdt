@@ -64,21 +64,21 @@ class InstructionCounter(unittest.TestCase):
             config.REPO / "target" / target / "release" / "count-instructions",
         )
         asked = []
-        with tempfile.TemporaryDirectory() as sysroot:
-            (Path(sysroot) / "lib" / "rustlib" / target).mkdir(parents=True)
-
-            def fake(argv, **_kwargs):
-                asked.append(list(argv))
-                return sysroot + "\n"
-
-            with unittest.mock.patch.object(host, "run", fake), \
-                    unittest.mock.patch.object(image, "_COUNTER_BUILT", False):
-                image.ensure_count_instructions_binary(config.Config(), lambda _m: None)
-                image.ensure_count_instructions_binary(config.Config(), lambda _m: None)
-        builds = [argv for argv in asked if argv[:2] == ["cargo", "build"]]
+        with unittest.mock.patch.object(host, "run", lambda argv, **_kw: asked.append(list(argv))), \
+                unittest.mock.patch.object(image.release, "ensure_image", return_value="img"), \
+                unittest.mock.patch.object(image.release, "prepare_state"), \
+                unittest.mock.patch.object(image.shutil, "copyfile"), \
+                unittest.mock.patch.object(Path, "chmod"), \
+                unittest.mock.patch.object(Path, "mkdir"), \
+                unittest.mock.patch.object(image, "_COUNTER_BUILT", False):
+            image.ensure_count_instructions_binary(config.Config(), lambda _m: None)
+            image.ensure_count_instructions_binary(config.Config(), lambda _m: None)
+        # Once, in the release image: never a `cargo` the host runs.
+        self.assertEqual(len(asked), 1)
+        self.assertNotEqual(asked[0][0], "cargo")
         self.assertEqual(
-            builds,
-            [["cargo", "build", "--release", "-p", "count-instructions", "--target", target]],
+            asked[0][-8:],
+            ["cargo", "build", "--release", "--locked", "-p", "count-instructions", "--target", target],
         )
 
     def test_the_counter_wraps_each_shape_s_timed_pgdt_and_nothing_else(self):

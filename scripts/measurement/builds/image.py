@@ -138,13 +138,10 @@ def ensure_peak_rss_binary(cfg: Config, log: Callable[[str], None]) -> Path:
     **For `<machine>-unknown-linux-musl`**, so it links nothing of the host's
     libc or the image's and a later pin move cannot break it. Refused: the
     gnu target with `+crt-static`, which needs the host's static glibc.
-    **Built on the host**, not in the release image as every timed binary is
-    (`build_in_image`): it links no glibc at all, so where it is built moves
-    nothing a reading stands on.
-
-    **A missing target is refused with the command that adds it**, rather than
-    left to `cargo`'s error about a missing `core`. Once per process, for
-    `ensure_pgdt_binary`'s reason."""
+    **Built in the release image** (`_build_static_instrument`), as every
+    binary the harness times is, though not through `build_in_image`: it links no glibc at all,
+    so the floor `release.py build` holds a binary to does not apply. Once
+    per process, for `ensure_pgdt_binary`'s reason."""
     global _PEAK_RSS_BUILT
     out = peak_rss_path()
     if _PEAK_RSS_BUILT:
@@ -157,20 +154,27 @@ def ensure_peak_rss_binary(cfg: Config, log: Callable[[str], None]) -> Path:
 def _build_static_instrument(
     cfg: Config, package: str, out: Path, log: Callable[[str], None]
 ) -> None:
-    """One static instrument crate built for `peak_rss_target`, or the
-    command that installs the target where it is missing."""
+    """One static instrument crate built for `peak_rss_target` in the release
+    image, under its memory limit (`release.py run`), and copied to `out`,
+    the path the harness mounts it from: a build on the host is unbounded,
+    and can take the machine with it. The image's toolchain
+    carries the target, `rust-toolchain.toml` listing it."""
     if cfg.dry_run:
         log(f"[dry-run] would build {out}")
         return
     target = peak_rss_target()
-    sysroot = Path(host.run(["rustc", "--print", "sysroot"], cwd=config.REPO, capture=True).strip())
-    if not (sysroot / "lib" / "rustlib" / target).is_dir():
-        raise RuntimeError(
-            f"the Rust target {target} is not installed, and `{package}` is built for it: "
-            f"`rustup target add {target}`"
-        )
-    log(f"building {out}")
-    host.run(["cargo", "build", "--release", "-p", package, "--target", target], cwd=config.REPO)
+    log(f"building {out} in the release image")
+    container = cfg.container_argv()
+    tag = release.ensure_image(container)
+    release.prepare_state()
+    cargo = ["cargo", "build", "--release", "--locked", "-p", package, "--target", target]
+    host.run(
+        release.run_in_image(container, tag, ["run", "--cwd=.", "--", *cargo]), cwd=config.REPO
+    )
+    built = release.STATE / "target" / target / "release" / package
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(built, out)
+    out.chmod(0o755)
 
 #: Whether this process has already built `count-instructions`, for
 #: `_PEAK_RSS_BUILT`'s reason.
