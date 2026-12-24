@@ -10,6 +10,7 @@ from typing import Callable
 from typing import TYPE_CHECKING
 
 from measurement.figures import allocator
+from measurement.figures import archive_entries
 from measurement.figures import backfill
 from measurement.figures import blocks
 from measurement.figures import cache_written
@@ -86,4 +87,5 @@ RUNS: dict[str, Callable[[Session], str]] = {
     "xzseek-backend": xzseek.run_xzseek_backend,
     "xzseek-checks": xzseek.run_xzseek_checks,
     "xzseek-decoder-reuse": xzseek.run_xzseek_decoder_reuse,
+    "archive-entries": archive_entries.run_archive_entries,
 }

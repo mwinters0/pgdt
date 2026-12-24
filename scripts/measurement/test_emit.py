@@ -69,10 +69,9 @@ class CensoredSittingsBarPublication(unittest.TestCase):
         It looked its figures up in `FIGURES`, so a diagnostic sitting of an
         untaken instrument came back "unknown figure" — and an untaken
         instrument is the case that needs re-rendering most, being taken
-        repeatedly while its renderer is still being written. `UNTAKEN` is
-        empty today, so nothing in the register exercises the difference; the
+        repeatedly while its renderer is still being written. The
         past sittings that need re-rendering are exactly the ones taken while
-        it was not."""
+        `UNTAKEN` was not empty."""
         self.assertIn("by_id = register.SELECTABLE_BY_ID", inspect.getsource(emit.render))
         self.assertEqual(
             {f.id for f in register.SELECTABLE},

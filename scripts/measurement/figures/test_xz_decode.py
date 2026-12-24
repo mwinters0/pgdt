@@ -179,6 +179,8 @@ class XzDecodeScaling(unittest.TestCase):
         "backfill-reread",
         # That figure's own `--jobs 1` and unstated rows, over another input.
         "held-unit-join",
+        # That figure's allowance, on its own rows over archives.
+        "archive-entries",
     }
 
     def test_every_other_figure_runs_under_the_recorded_memory(self):

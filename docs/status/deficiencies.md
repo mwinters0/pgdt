@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD254 -->
+rather than being deleted. <!-- deficiency-watermark: KD255 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -863,3 +863,10 @@ than reading as a phase nobody has sliced.
   dropped for it. No test holds it. **(c) unowned**; promoted by a front end
   that cancels and re-issues reads of a fetched file, or a reading over its bill.
   Detail: `crates/pgdt-io/src/source/compressed/fetched.rs`.
+
+- **KD255** — a `real` or `double precision` exactly halfway between its two
+  shortest spellings is rendered with its last digit rounded up where the server
+  rounds it to even, so typed text output differs from the dump's in that digit;
+  the value read is the same. **(c) unowned**; promoted by a byte comparison of
+  typed output with a dump's text, or the next change to the float renderers.
+  Detail: `crates/pgdt-codec/src/value/float.rs`.

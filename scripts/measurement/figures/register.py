@@ -1577,7 +1577,7 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: built and never run is a claim nobody checked, and it is invisible unless
 #: something names it.
 #:
-#: **Empty is the healthy state, not a disused mechanism.** A figure published
+#: **Empty is its resting state, not a disused mechanism.** A figure published
 #: outside a stamped sweep declares inside its own
 #: marker the commit it was taken at, and a sitting run from a working tree
 #: carrying its own uncommitted apparatus has no such commit to name — so an
@@ -1586,7 +1586,55 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: two ways over byte-identical rows — `projection-widths` makes the same
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
-UNTAKEN: list[declaration.Figure] = []
+UNTAKEN: list[declaration.Figure] = [
+    # A custom archive read beside the plain compressed dump of its rows, and
+    # one query over many of its entries. `depends` is a first parse's and a
+    # cached typed query's over gzip and zstd, and the archive's own reading.
+    declaration.Figure(
+        id="archive-entries",
+        stand_in=stand_ins.archive_entries,
+        prebuilt=declaration.Prebuilt(
+            (shapes.ARCHIVE_QUERY, shapes.ENTRIES_RSS), shapes.PREBUILT_BUILDER
+        ),
+        section="What a custom archive costs beside its plain dump",
+        stage="warm-parallel",
+        depends=declaration._declare(
+            *declaration.RSS_INSTRUMENT,
+            *declaration.SCAN,
+            *declaration.MAP,
+            *declaration.READ,
+            *GZIP_READ,
+            *FRAME_READ,
+            "crates/pgdt-dump/src/archive.rs",
+            "crates/pgdt-dump/src/archive/",
+            "crates/pgdt-dump/src/block_source.rs",
+            "crates/pgdt-dump/src/block_source/",
+            "crates/pgdt-io/src/source/entry.rs",
+            "crates/pgdt-io/src/source/entry/",
+            "crates/pgdt-io/src/source/compressed/stream.rs",
+            "crates/pgdt-mapping/src/forward.rs",
+            *declaration.CACHE,
+            *declaration.STATISTICS,
+            "crates/pgdt-query/src/prune.rs",
+            *declaration.NESTED,
+            *declaration.DECODE,
+            *declaration.QUERY_CLI,
+            *declaration.INTERIOR,
+            *declaration.DATAFUSION,
+            "scripts/generate_archive_input.py",
+            "scripts/generate_split_tables.py",
+            "scripts/generate_gzip_input.py",
+            "scripts/generate_frame_input.py",
+            *declaration.GEN_PERF,
+        ),
+        warm_inputs=(*(name for _, *files in inputs.ARCHIVE_TWINS for name in files), inputs.ARCHIVE_SPLIT),
+        subtracts=tuple(
+            runspec.Subtraction("archive-entries", (archive, twin), "each archive over its plain twin")
+            for _, archive, twin in inputs.ARCHIVE_TWINS
+        ),
+        memory=shapes.PARALLEL_MEMORY,
+    ),
+]
 
 #: A figure that no sweep produces, because it is computed *across* two of
 #: them. It still gets a section, a marker and both declared edges — it is one

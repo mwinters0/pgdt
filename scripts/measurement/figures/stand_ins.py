@@ -6,6 +6,7 @@ the mirror's answer. A leg outside the family a function names reports nothing."
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from typing import TYPE_CHECKING
 
@@ -103,6 +104,15 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
             **session,
         }
     )
+
+
+def archive_entries(spec: RunSpec, digest: bytes) -> StandIn:
+    """One answer for every query leg, the resident one's too, and for a parse
+    the count its shape states: `archive_entries.leg_problems` refuses a
+    figure without either."""
+    if spec.binary == "dfcli":
+        return parallel_scan(dataclasses.replace(spec, command=shapes.ARCHIVE_QUERY), digest)
+    return StandIn({"resolved_jobs": str(shapes.ARCHIVE_JOBS)})
 
 
 def _windows(spec: RunSpec, jobs: int, digest: bytes) -> list[dict]:

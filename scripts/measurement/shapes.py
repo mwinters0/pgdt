@@ -12,6 +12,7 @@ from typing import Mapping
 import generate_perf_data as perf
 
 import generate_long_lines as long_lines
+import generate_split_tables as split_tables
 
 from measurement import config
 from measurement import inputs
@@ -640,7 +641,7 @@ GZPASS_MEMORY = f"{(GZPASS_BUDGET + PARALLEL_HEADROOM) // config.GIB}g"
 #: `reserve`**, whose stated legs hold `RESERVE_JOBS` and whose flagless legs
 #: state nothing, **and `long-line-resident`'s** legs at `LONG_LINE_JOBS`,
 #: **and `zstd-resident`'s parcel cells** at `ZRSS_PARCEL_JOBS` and
-#: `ZRSS_LONG_JOBS`, **and the legs stating none** of `backfill-reread` and
+#: `ZRSS_LONG_JOBS`, **and `archive-entries`'** at `ARCHIVE_JOBS`, **and the legs stating none** of `backfill-reread` and
 #: `held-unit-join`, **and the purge-delay pair's**, which run other figures'.
 #:
 #: **The exemption is by axis, and it is what `JOBS_AXIS` names.** A figure
@@ -1132,11 +1133,14 @@ PARALLEL_SCAN_SQL = (
 )
 
 
-def parallel_scan_invocation(partitions: int | None, dump: str) -> tuple[list[str], list[str]]:
+def parallel_scan_invocation(
+    partitions: int | None, dump: str, sql: str = PARALLEL_SCAN_SQL
+) -> tuple[list[str], list[str]]:
     """The environment and the arguments one provider leg of
     `parallel-scan-throughput` states over the dump at `dump`, at
     `partitions` as its session's `target_partitions`, or at the session's
-    own where it is `None` (`PARALLEL_SCAN_UNSTATED`).
+    own where it is `None` (`PARALLEL_SCAN_UNSTATED`). `sql` is the query,
+    that figure's own unless a leg reads other tables (`ENTRIES_RSS`).
 
     **The allowance is the `pgdt` legs' own**, stated by a `SET` ahead of the
     query in the same process, so each column of the table runs under one
@@ -1147,7 +1151,7 @@ def parallel_scan_invocation(partitions: int | None, dump: str) -> tuple[list[st
     argv = [
         "--source", f"{DFCLI_CATALOG}={dump}", "--format", "csv", "-q",
         "-c", f"SET pgdump.memory = {memory_model.stated_allowance(PARALLEL_BUDGET)}",
-        "-c", PARALLEL_SCAN_SQL,
+        "-c", sql,
     ]
     return env, argv
 
@@ -1170,6 +1174,34 @@ def typed_scan_invocation(dump: str) -> tuple[list[str], list[str]]:
 #: row of a figure reads one cache.
 PROVIDER_BUILDER = builder(
     f"/pgdt parse --source /dump.sql --cache /dump.sql.pgdt --jobs {SWEEP_JOBS} {GATHER_STATISTICS}"
+)
+
+#: The count every `archive-entries` leg states: `--jobs` of a parse,
+#: `target_partitions` of a query. Four, the arrangement the project's
+#: optimizing is read at (`docs/design/roadmap.md`, "Standing rules").
+ARCHIVE_JOBS = 4
+
+#: `archive-entries`' timed shapes, `parallel-scan-throughput`'s own rows at
+#: `ARCHIVE_JOBS`: a first parse, and the repeat typed query over a cache
+#: `Session.prebuild` wrote.
+ARCHIVE_PARSE = f"{JOBS_AXIS[0]}{ARCHIVE_JOBS}"
+ARCHIVE_QUERY = f"{PARALLEL_SCAN_PREBUILT}-jobs-{ARCHIVE_JOBS}"
+
+#: Its resident leg: one query reading every table of `split` over a cache
+#: `Session.prebuild` wrote, under the peak-resident wrapper.
+ENTRIES_RSS = "dfcli-rss-entries-prebuilt"
+
+#: That query: `PARALLEL_SCAN_SQL`'s counts and filter over every table at
+#: once. **DataFusion polls a union's inputs together**, so each table's scan
+#: is live beside the others and all draw on the one allowance; and since the
+#: tables hold `control`'s rows, its answer is the timed queries' own.
+ENTRIES_SQL = (
+    f"SELECT {', '.join(f'count({name})' for name, _ in perf.COLUMNS)} FROM ("
+    + " UNION ALL ".join(
+        f"SELECT * FROM {DFCLI_CATALOG}.{split_tables.table_name(at).decode()}"
+        for at in range(inputs.SPLIT_TABLES)
+    )
+    + ") AS entries WHERE id IS NOT NULL"
 )
 
 #: `PARALLEL_SCAN_PREBUILT`'s builder (`Prebuilt`): `PROVIDER_BUILDER`'s
@@ -1906,6 +1938,13 @@ def _script(command: str) -> str:
             f"time {dfcli_shell(env, SQL_SHELL, argv).lstrip()} "
             f">/tmp/result.csv && {DFCLI_ANSWER} && {TARGET_PARTITIONS_ANSWER}"
         )
+    if command == ENTRIES_RSS:
+        # The wrapper stands ahead of the shell and hands it its environment.
+        env, argv = parallel_scan_invocation(ARCHIVE_JOBS, "/dump.sql", ENTRIES_SQL)
+        return (
+            f"time {dfcli_shell(env, f'{parsing.PEAK_RSS} {SQL_SHELL}', argv)} "
+            f">/tmp/result.csv && {DFCLI_ANSWER}"
+        )
     if command.startswith(JOBS_AXIS):
         # The shapes whose worker count is a figure's axis rather than the
         # apparatus's constant (`JOBS_AXIS`). Each `pgdt` one is otherwise the shape it is
@@ -2054,6 +2093,7 @@ def command_shapes() -> tuple[str, ...]:
         *(f"{family}{n}" for family in JOBS_AXIS for n in PARALLEL_JOBS),
         PARALLEL_UNSTATED,
         PARALLEL_SCAN_UNSTATED,
+        ENTRIES_RSS,
         *(f"{GZPASS_FAMILY}{n}" for n in GZPASS_JOBS),
         FRAME_PASS,
         *(f"{GZRSS_FAMILY}{n}" for n in GZIP_RSS_JOBS),
@@ -2331,7 +2371,8 @@ def pinned_count_problems() -> list[str]:
     its own figure's axis; it is exempt for the same reason, by prefix, and so
     are `gzip-first-pass`'s, `gzip-resident`'s, `zstd-resident`'s parcel
     paths' and `long-line-resident`'s families (`GZPASS_FAMILY`,
-    `GZRSS_FAMILY`, `GZRSS_PARCEL`, `ZRSS_PARCEL`, `ZRSS_SHARE`, `ZRSS_LONG`, `LONG_RSS_FAMILY`). So are the reserve figure's two stated families, whose
+    `GZRSS_FAMILY`, `GZRSS_PARCEL`, `ZRSS_PARCEL`, `ZRSS_SHARE`, `ZRSS_LONG`, `LONG_RSS_FAMILY`), and
+    `archive-entries`' resident leg (`ENTRIES_RSS`). So are the reserve figure's two stated families, whose
     count is the figure's own constant (`RESERVE_JOBS`), and its flagless one,
     which states nothing and is held to that by `flagless_flag_problems`.
     """
@@ -2339,7 +2380,7 @@ def pinned_count_problems() -> list[str]:
     for command in command_shapes():
         if command in (*_NO_WORKERS, *_UNSTATED_JOBS) or command.startswith(
             ("decode-", GZPASS_FAMILY, GZRSS_FAMILY, GZRSS_PARCEL, ZRSS_PARCEL, ZRSS_SHARE, ZRSS_LONG,
-             LONG_RSS_FAMILY, RESERVE_FAMILY,
+             LONG_RSS_FAMILY, ENTRIES_RSS, RESERVE_FAMILY,
              RESERVE_STEP_FAMILY, *_NO_FLAGS, *JOBS_AXIS)
         ):
             continue

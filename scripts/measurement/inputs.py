@@ -329,6 +329,33 @@ for _name, _codec, _suffix, _mib in (
         nominal_bytes=_mib * config.MIB,
     )
 
+#: `archive-entries`' timed archives, as `(method, archive, twin)`: `control`
+#: loaded into a server and dumped by `pg_dump --format=custom` in each
+#: method (`generate_archive_input.py`), and the compression of the plain dump
+#: holding the same rows, which each cell is read beside.
+ARCHIVE_TWINS: tuple[tuple[str, str, str], ...] = (
+    ("gzip", "control_fc_gz", "control_gz"),
+    ("zstd", "control_fc_zst", "control_zst"),
+)
+
+#: Its resident leg's: `split`'s tables, each an entry, by the custom format's
+#: own default method.
+ARCHIVE_SPLIT = "split_fc_gz"
+
+for _name, _method, _source in (
+    *((archive, method, "control") for method, archive, _ in ARCHIVE_TWINS),
+    (ARCHIVE_SPLIT, "gzip", "split"),
+):
+    INPUTS[_name] = InputSpec(
+        _name,
+        "generate_archive_input.py",
+        ("--from-dump", "@SOURCE@", "--method", _method),
+        scales=False,
+        suffix=".dump",
+        derives_from=_source,
+        nominal_bytes=1024 * config.MIB,
+    )
+
 #: How many whole pallets of a `long` frame `zstd-resident`'s `long` input holds
 #: at least: the resumed pass's `ZRSS_STOPPED` builders each place a
 #: checkpoint, or more where one is stopped late, and its timed run places
