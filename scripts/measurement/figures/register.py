@@ -1005,8 +1005,8 @@ FIGURES: list[declaration.Figure] = [
         also_quoted_by=("docs/manual/dump-inspection.md",),
         section="What the per-block resident growth is made of",
         stage="warm",
-        # What `peak-rss` declares, plus the two mechanisms only this figure's
-        # own legs reach: the preamble prepass, which is where the per-*table*
+        # `peak-rss`'s paths less `GEN_PERF`, whose inputs this figure does not
+        # read, plus the two mechanisms only this figure's own legs reach: the preamble prepass, which is where the per-*table*
         # structure is paid, and the CLI's `query` path, which the four
         # no-match legs run. The CLI manifest is here for the reason the
         # `allocator` figure carries it — four of the nine legs run its builds,
@@ -1333,9 +1333,10 @@ FIGURES: list[declaration.Figure] = [
         memory=shapes.LONG_LINE_MEMORY,
     ),
     # What each purge delay costs a scan in wall clock, the shipped binary
-    # under each leg's environment: `release-profile`'s paths, the parallel
-    # scan's, and where the allocator and its delay are decided — mimalloc's
-    # version is the lock file's.
+    # under each leg's environment: `release-profile`'s paths less the counter
+    # it does not run under, the interior split its parallel rows add, and
+    # where the allocator and its delay are decided — mimalloc's version is
+    # the lock file's.
     declaration.Figure(
         id="purge-delay",
         stand_in=stand_ins.parallel_scan,

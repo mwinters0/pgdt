@@ -93,7 +93,7 @@ Read again with the maintainer when the phase is taken up, before its checklist 
 - **Whether the evidence comes first**: slices 2 and 4 ahead of slice 1, which gives up the session stamp before the
   comparison is proved, and over which figures they are sat.
 - **What the archive arc leaves of it**: a two-build sitting already publishes a figure in no borrow edge
-  (`Config.unpublishable_reason`), the seven sharing a reading waiting on this phase; what a wrap sits once the arc's
+  (`Config.unpublishable_reason`), the seven in a borrow edge waiting on this phase; what a wrap sits once the arc's
   exception ends ([`roadmap.md`](roadmap.md), "P50"); and what P58 needs of a routine sitting ("P58").
 
 ## Where it lives

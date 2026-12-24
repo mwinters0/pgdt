@@ -187,8 +187,8 @@ buffer the per-worker term bills. Code: `Holdings::park`, `ParcelCache::give_bac
 A scan of a table, or a mapping pass, is one `ReadingRun`, its reader count and budget together, which each reader
 registers with its dump's owner (D327), and an archive's compressed entry for its decode, until it ends, however it
 ends. Each counts a run once, whoever passes it, and sums the runs' readers and bytes for its pools and decoders; the
-largest budget decides the arm. A run's end trims them to what those left need, the last's to `POOL_DEPTH` parcels and
-no decoder, a decode outliving it too. Why: two runs overwrote each other's count and budget. Rejected: a reader
+largest budget decides the arm. A run's end trims them to what those left need, the last's to the default budget and no
+decoder, a decode outliving it too. Why: two runs overwrote each other's count and budget. Rejected: a reader
 registering itself alone, budgets being a run's (`KD21`); the sum deciding the arm, two runs on one neither was planned
 for; reads seen past the last count announced, the budget the last run's. Reopens: runs at once read past their bills, a
 small one beside a large able to hold a parcel and decoder past its own. Code: `source/runs.rs`, `announce_read_loop`.

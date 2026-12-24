@@ -482,9 +482,10 @@ the markers it would police. So this boundary is discipline, recorded here.
 **A sitting keeps each figure as it finishes**: `raw.json` and `tables.md` are
 rewritten over the figures finished so far before each next one starts
 (`record`, inside `measurement.emit.emit`), so a sitting stopped past a figure
-renders what it finished, for `--render` and `--separation`, under a lead naming
-how many of the figures it selected that is, and its borrow notes are the
-finished figures' own. That is a sitting of its own, whatever it selected, and
+renders what it finished — but for its last figure, kept only once the
+sitting's teardown ends (`M417`) — for `--render` and `--separation`, under a
+lead naming how many of the figures it selected that is, and its borrow notes
+are the finished figures' own. That is a sitting of its own, whatever it selected, and
 **what it did not take is another sitting, never a resume of this one**, reps
 being exchangeable only within one interleave (the two-build rule below).
 *Rejected:* a resume appending the rest to the stopped sitting's record, which
@@ -1237,7 +1238,7 @@ its two labels are arbitrary, so either direction doubts that reps are
 exchangeable, and chance separates twice as many
 (`measurement.separation.counted`). **Such a sitting publishes its tree's
 arm** as a sitting of one build publishes, a figure in no borrow edge by its
-own marker and one sharing a reading refused short of a sweep, so a gate's
+own marker and one in an edge refused short of a sweep, so a gate's
 entangled figures are sat `--alone` beside it; `--aligned` and `--alone` mark
 it unpublishable (`Config.unpublishable_reason`). Each table it renders reads
 the tree's runs alone, apparatus line included, and both line and marker name

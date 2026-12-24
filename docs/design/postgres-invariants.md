@@ -433,8 +433,9 @@ source alone.
 
 **Consequence for `crate::ddl`.** The version headers describe the
 whole `pg_dump` invocation, not the database whose segment happens to
-contain them positionally. A `--create` dump's pre-`\connect` segment is
-otherwise pure `CREATE DATABASE` noise (see `dump_metadata_from_spans`) and is
+contain them positionally. A `--create` dump's pre-`\connect` stretch holds
+its `CREATE DATABASE` and is no database of its own: the statement is folded
+into the database it makes (I58, `dump_metadata_from_spans`) and the rest is
 discarded, so the headers are carried forward onto the database the first
 `\connect` switches into. A later `\connect` whose headers precede it is
 carried them too, by the staging below.
@@ -452,9 +453,11 @@ pg_dump won't emit a `\connect` command, we must"; those segments print
 `\connect` *first*, so their headers arrive into a segment that is already
 `current` and holds no pair yet — that arm's ordinary path, not the staging
 one. `pg_dumpall`'s own globals section writes no pair, so nothing is carried
-onto `template1` ahead of its own. Both databases are always dumped, so every
-real `pg_dumpall` file contains both shapes; a hand-built concatenation of
-`--create` outputs produces only the first.
+onto `template1` ahead of its own. Both databases are always dumped, so a
+`pg_dumpall` file taken without `--clean` contains both shapes; under
+`--clean` those two are `--create` invocations like the rest
+(`emitters/dumpall-clean.sql`), and a hand-built concatenation of `--create`
+outputs produces only the first.
 
 Both segment shapes hold against a real `pg_dumpall` run:
 `fixtures/{13,18}/edge_cases/dumpall.sql`
@@ -473,7 +476,9 @@ every major (`tests/preamble.rs`,
 `every_dumpall_database_keeps_its_own_version_headers`).
 **Relied on by:** `decisions.md` ("D36", "D328"); `ddl/metadata.rs`'s
 `dump_metadata_from_spans`, which gives each header pair to the `\connect`
-segment it heads, and `Invocations`, which refuses a pair no `\connect` takes.
+segment it heads, and `Invocations`, which refuses a pair still waiting on its
+`\connect` when data arrives, and a first `\connect` behind data or a second
+pair.
 **Re-verify:** `grep -n 'Dumped from database version' -B5
 src/bin/pg_dump/pg_backup_archiver.c` — confirm it's still inside
 `RestoreArchive()` and still unconditional-per-call; `grep -n
@@ -4161,16 +4166,19 @@ reconnects to each `--create` database, and `emitters/dumpall-clean.sql` to
 `template1`, at all six majors, each before that database's first `COPY`.
 
 **Scope limit.** One invocation's output. `pg_dumpall` concatenates one per
-database, each opening with its own version-header pair (I9), and writes
-`\connect template1` and `\connect postgres` itself; a hand concatenation of
-two dumps of one database names it twice across two invocations.
+database, each invocation's output opening with its own version-header pair
+(I9), and writes `\connect template1` and `\connect postgres` itself ahead of
+those two's, unless `--clean` makes them `--create` invocations too; a hand
+concatenation of two dumps of one database names it twice across two
+invocations.
 
 **Verified against:** v13.23, v14.24, v15.19, v16.15, v17.11, v18.6 (source).
 
 **Relied on by:** `ddl::dump_metadata_from_spans`, which continues the
 current database at a `\connect` naming it when no header pair is staged and
-no block has been read, and `ddl::Invocations`, which follows it alike
-(`decisions.md`, "D328").
+no block has been read, and folds into each database the `CREATE DATABASE`
+ahead of the `\connect` opening it, and `ddl::Invocations`, which follows the
+first alike (`decisions.md`, "D328").
 
 **Re-verify.**
 
