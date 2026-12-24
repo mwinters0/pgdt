@@ -49,13 +49,32 @@ class Host(unittest.TestCase):
         self.assertGreater(total, 0)
         self.assertLessEqual(memory_limits.available_bytes(), total)
 
+    def test_the_room_is_what_is_available_less_the_margin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meminfo = Path(tmp) / "meminfo"
+            meminfo.write_text(MEMINFO)
+            margin = memory_limits.size_bytes(memory_limits.HOST_MARGIN)
+            self.assertEqual(memory_limits.host_room(meminfo), 25288012 * 1024 - margin)
+
+    def test_a_shortfall_says_what_is_short_and_a_fit_says_nothing(self):
+        gib = 1024**3
+        self.assertIsNone(memory_limits.shortfall("14g", 14 * gib))
+        self.assertIn("limit of 14g is 2.5 GiB past the 11.5 GiB", memory_limits.shortfall("14g", 23 * gib // 2))
+        self.assertIn("is 15.0 GiB past the 0.0 GiB", memory_limits.shortfall("14g", -gib))
+
+    def test_every_container_is_killed_before_a_login_session_s_processes(self):
+        # systemd gives a user's own services 200 and Chromium its renderers
+        # 300; the kernel's ceiling is 1000.
+        self.assertGreater(memory_limits.OOM_SCORE_ADJ, 300)
+        self.assertLessEqual(memory_limits.OOM_SCORE_ADJ, 1000)
+
     def test_run_it_prints_each_fact(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(memory_limits.main([]), 0)
         self.assertEqual(
             [line.split()[0] for line in out.getvalue().splitlines()],
-            ["MEMORY", "MemTotal", "MemAvailable"],
+            ["MEMORY", "X86_64_BUILD_MEMORY", "HOST_MARGIN", "OOM_SCORE_ADJ", "MemTotal", "MemAvailable"],
         )
 
 
@@ -66,7 +85,7 @@ class OnePlace(unittest.TestCase):
         self.assertIs(contained.machine_bytes, memory_limits.machine_bytes)
         for module in (check, contained, release):
             self.assertFalse(hasattr(module, "_SIZE_RE"), module.__name__)
-        for name in ("size_bytes", "host_bytes", "IMAGE_MEMORY", "MEMORY"):
+        for name in ("size_bytes", "host_bytes", "host_room", "IMAGE_MEMORY", "MEMORY", "HOST_MARGIN"):
             self.assertFalse(hasattr(check, name), name)
 
 

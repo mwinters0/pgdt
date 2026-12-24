@@ -98,7 +98,10 @@ suite, `tested`, the doctests, rustdoc and the module graph, whose rust-analyzer
 scripts. A whole-workspace test build compiles and links dozens of binaries at
 once, and on a host without swap one outgrowing memory stalls the whole machine
 rather than failing; under the limit the kernel kills a compiler or a linker
-inside the container, and the check fails naming it. The image is where CI's
+inside the container, and the check fails naming it, as it does where the host
+itself runs out, the container killed before the session
+(`memory_limits.OOM_SCORE_ADJ`). **No check is refused for want of room**, as a
+build is (`docs/design/decisions.md`, "D329"). The image is where CI's
 suite runs too (`docs/design/decisions.md`, "D104"), so the round builds what
 CI builds, in the release state's target directory (`target/release-image/`),
 never the host's `target/`, which a session's own `cargo` keeps. The scripts'
@@ -117,7 +120,7 @@ and each of these holds a few at most, so run after it they add their whole
 length to the round. Each image check runs in a container of its own, whose
 limit is its own, so `tested` and `graph` state theirs (`BESIDE_MEMORY`), and
 they run beside only where those and the suite run's together fit what the
-host has available as the check starts, less `HOST_MARGIN` for its own load's
+host has available as the check starts, less `memory_limits.HOST_MARGIN` for its own load's
 growth (`beside_of`); elsewhere they run after it, as the summary's opening
 says (`docs/design/decisions.md`, "D294"). The summary and the record keep the
 listed order, whatever order the checks end in.
@@ -556,10 +559,6 @@ BESIDE = ("tested", "graph", "unittest")
 #: (`runs/m375-side-memory/`), and the module graph's rust-analyzer
 #: (`runs/check-trace-20261209/`).
 BESIDE_MEMORY = {"tested": "3g", "graph": "7g"}
-#: What the fit leaves of the memory the host has available as the check
-#: starts, for the host's own load to grow by while the checks run
-#: (`beside_of`).
-HOST_MARGIN = "2g"
 
 
 #: The nextest profile the suite runs under, which writes its JUnit report,
@@ -1470,12 +1469,6 @@ def render_footer(record: dict) -> str:
     return "; ".join(parts)
 
 
-def host_room() -> int:
-    """The bytes the checks run beside the suite may hold with it: what the host
-    has available now, less `HOST_MARGIN`."""
-    return memory_limits.available_bytes() - memory_limits.size_bytes(HOST_MARGIN)
-
-
 def beside_of(checks: Sequence[Check], room: int) -> tuple[list[int], str | None]:
     """The positions in `checks` of those run beside the suite (`BESIDE`, listed
     after it), and a line saying why none is where they would be: their
@@ -1490,7 +1483,7 @@ def beside_of(checks: Sequence[Check], room: int) -> tuple[list[int], str | None
     names = ", ".join(checks[i].name for i in beside)
     return [], (
         f"check: {names} run after the suite: its limit and theirs, {total / 1024**3:.1f} GiB, "
-        f"are past the {room / 1024**3:.1f} GiB this host has available less {HOST_MARGIN}"
+        f"are past the {room / 1024**3:.1f} GiB this host has available less {memory_limits.HOST_MARGIN}"
     )
 
 
@@ -1545,7 +1538,7 @@ def run(
     print `note` beneath the header. Each runs in turn, a check with a build
     run only once its build passes, but those `beside_of` names, started
     together once the suite's build exits; `room` is what they and the suite
-    may hold (`host_room`). Each check is recorded and printed in the order
+    may hold (`memory_limits.host_room`). Each check is recorded and printed in the order
     listed."""
     started = time.time()
     tree = tree or tree_stamp(repo)
@@ -1560,7 +1553,7 @@ def run(
         except FileExistsError:
             rel = RUNS / f"{stem}-{n}"
     run_dir = repo / rel
-    beside, why = beside_of(checks, host_room() if room is None else room)
+    beside, why = beside_of(checks, memory_limits.host_room() if room is None else room)
     record: dict = {
         "dir": str(rel),
         "tree": tree,

@@ -34,7 +34,8 @@ permissions: {}
 env:
   INPUT_REF: ${{ inputs.ref }}
   PGDT_RELEASE_CONTAINER: docker
-  # A runner is the build's alone, so a run leaves no core free (`release.py`).
+  # A runner is the build's alone, so a run leaves no core free and no build is
+  # refused for want of memory (`release.py`).
   PGDT_RELEASE_RESERVE_CORES: "0"
 
 jobs:

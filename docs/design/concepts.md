@@ -827,8 +827,8 @@ window its Debian pin must sit in ([`decisions.md`](decisions.md), "D104",
   `debian_window.py`, `memory_limits.py`: the image, the builds and the suite
   run in it; what the two release workflows do with them; the container image
   the archives are published as (D171); the pin against the window; and the
-  limit a build runs under and the host's memory, a leaf the check and the
-  apparatus read too.
+  limit a build runs under, the host's memory and what a container is killed
+  before (D329), a leaf the check and the apparatus read too.
 
 ## The apparatus
 

@@ -13,7 +13,8 @@ printed recipes and any hand-run reading run this script.
 It runs the command in the release image (`release.ensure_image`), whose glibc
 binaries built there are held to and which carries `perf`, `heaptrack`,
 `valgrind`, `strace` and libc's debug symbols, as the invoking user, `-m` and
-`--memory-swap` both at `--memory`. **Every path the command names is mounted
+`--memory-swap` both at `--memory`, and killed before the session where the
+host itself runs out (`memory_limits.OOM_SCORE_ADJ`). **Every path the command names is mounted
 at the same path**, the repository included, but one whose directory is never
 mounted whole (`UNMOUNTABLE`, `VIRTUAL`) -- a file directly in `/tmp` is not
 there -- so a recipe line reads exactly as
@@ -51,7 +52,7 @@ import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
-from memory_limits import machine_bytes, size_bytes
+from memory_limits import OOM_SCORE_ADJ, machine_bytes, size_bytes
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -195,6 +196,7 @@ def argv(
     out = [
         *container, "run", "--rm",
         "-m", memory, "--memory-swap", memory,
+        "--oom-score-adj", str(OOM_SCORE_ADJ),
         "--security-opt", "seccomp=unconfined",
         "--user", f"{os.getuid()}:{os.getgid()}",
         "-e", "HOME=/tmp",

@@ -803,7 +803,7 @@ class RunAndAnswer(unittest.TestCase):
                 self.assertEqual(check.run(repo, (suite, beside), out, room=room), 0)
             why = out.getvalue().splitlines()[1]
             self.assertTrue(why.startswith(f"check: {check.BESIDE[0]} run after the suite"), why)
-            self.assertIn(f"available less {check.HOST_MARGIN}", why)
+            self.assertIn(f"available less {memory_limits.HOST_MARGIN}", why)
             self.assertTrue(flag.exists())
 
     def test_the_beside_checks_and_the_suite_s_run_fit_the_room_or_none_runs_beside(self):
@@ -824,8 +824,6 @@ class RunAndAnswer(unittest.TestCase):
         suite = check.CHECKS[group[0]]
         self.assertEqual(suite.limit(), memory_limits.size_bytes(check.SUITE_MEMORY))
         self.assertLess(suite.limit(), memory_limits.size_bytes(memory_limits.MEMORY))
-        with unittest.mock.patch.object(memory_limits, "available_bytes", return_value=10 * 1024**3):
-            self.assertEqual(check.host_room(), 10 * 1024**3 - memory_limits.size_bytes(check.HOST_MARGIN))
 
     def test_the_suite_is_built_under_the_image_s_limit_and_run_under_its_own(self):
         suite = next(c for c in check.CHECKS if c.name == check.SUITE)

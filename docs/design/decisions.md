@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D328 -->
+<!-- decision-watermark: D329 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -353,3 +353,4 @@ are `docs/process.md`, "The decision register".
 - **D111** CMake is a `mise.toml` pin for the apparatus, and a build is refused where a crate `pgdt` depends on ran it
 - **D171** The GHCR image is the two archives on slim Debian, run on each architecture and tagged before the Release publishes
 - **D294** The round's suite is built and run in two containers, and the checks beside it fit what the host has available
+- **D329** A host short of memory loses a container of ours, never the session, and refuses a build it has no room for

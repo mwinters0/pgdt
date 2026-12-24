@@ -94,9 +94,7 @@ def build_in_image(
     tag = release.ensure_image(container)
     release.prepare_state(target=target_dir)
     host.run(
-        release.run_in_image(
-            container, tag, release.build_step([build]), target=target_dir, tree=tree
-        ),
+        release.build_run(container, tag, [build], target=target_dir, tree=tree),
         cwd=config.REPO,
     )
     return build.binary(target_dir if target_dir is not None else release.STATE / "target")

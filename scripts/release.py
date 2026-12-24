@@ -45,6 +45,12 @@ build's state under `target/release-image/` -- its cargo target directory,
 `CARGO_HOME` and `uv`'s cache and environment -- never the host build's, which
 another compiler's C and another glibc fill.
 
+**A host short of memory loses the run, never the session**
+(`docs/design/decisions.md`, "D329"): each container is killed before the
+host's own processes (`memory_limits.OOM_SCORE_ADJ`), and a `build`, under the
+limit its target needs (`Build.memory`), is refused before it starts where the
+host has less than that to give (`refuse_short`).
+
 **The workflows run these steps** (`.github/workflows/`): a job on a runner
 runs `release.py <step>` as a host does, building the image from the
 Dockerfile there. `build --release` is the one release-only step: it hands the
@@ -114,6 +120,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
 
 import check
+import memory_limits
 from memory_limits import MEMORY
 
 REPO = Path(__file__).resolve().parent.parent
@@ -137,6 +144,15 @@ TARGETS: dict[str, str] = {
 NATIVE_TARGET = "x86_64-unknown-linux-gnu"
 #: The target the x86-64 image cross-builds, and the one an arm64 host is.
 CROSS_TARGET = "aarch64-unknown-linux-gnu"
+#: The memory limit a build for each target runs under (`Build.memory`).
+#: arm64's link reaches `MEMORY`, so its limit is that.
+BUILD_MEMORY: dict[str, str] = {
+    NATIVE_TARGET: memory_limits.X86_64_BUILD_MEMORY,
+    CROSS_TARGET: MEMORY,
+}
+#: The profile whose build is under `MEMORY` whatever its target: it carries
+#: line tables, which its fat link holds beside everything else.
+DEBUG_PROFILE = "profiling"
 #: The variable `pgdt` reads to know it is a release's build, which must name
 #: the workspace version (`crates/pgdt/src/version.rs`, `RELEASED`).
 RELEASE_VARIABLE = "PGDT_RELEASE_VERSION"
@@ -152,7 +168,8 @@ CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "docker")
 #: Physical cores a container run leaves the host, each with all its SMT
 #: siblings: a whole-workspace build or suite otherwise takes every CPU, and
 #: the machine stops answering until it ends. A timed run is the exception and
-#: takes them all (`Bench`). A CI runner is the build's alone and sets 0.
+#: takes them all (`Bench`). A CI runner is the build's alone and sets 0, which
+#: refuses no build for want of memory either (`refuse_short`).
 RESERVE_CORES = int(os.environ.get("PGDT_RELEASE_RESERVE_CORES", "1"))
 CPU_SYSFS = Path("/sys/devices/system/cpu")
 #: The build's state on the host. Under the repository's `target/`, so it is
@@ -372,6 +389,7 @@ def run_in_image(
     argv = [
         *container, "run", "--rm",
         "-m", memory, "--memory-swap", memory,
+        "--oom-score-adj", str(memory_limits.OOM_SCORE_ADJ),
         "--security-opt", "seccomp=unconfined",
         "--user", f"{uid}:{gid}",
         "-e", "HOME=/tmp",
@@ -689,6 +707,10 @@ class Build:
     #: `ensure_xzseek_binary`).
     bin: str | None = None
 
+    def memory(self) -> str:
+        """The memory limit its container runs under."""
+        return MEMORY if self.profile == DEBUG_PROFILE else BUILD_MEMORY[self.target]
+
     def cargo_argv(self) -> list[str]:
         profile = ["--release"] if self.profile == "release" else ["--profile", self.profile]
         argv = ["cargo", "build", *profile, "--locked", "-p", self.package, "--target", self.target]
@@ -744,6 +766,37 @@ def build_step(builds: Sequence[Build]) -> list[str]:
     }:
         raise ReleaseError("one build step runs one build for each of its targets")
     return ["build", *(f"--target={b.target}" for b in builds), *builds[0].options()]
+
+
+def refuse_short(memory: str, reserve: int, room: int | None = None) -> None:
+    """Refuse a build whose limit, `memory`, is past what the host can give it
+    now (`memory_limits.host_room`), saying what is short.
+
+    A host reserving no core is the build's alone (`RESERVE_CORES`): it has no
+    session to protect, so nothing is refused there."""
+    if reserve <= 0:
+        return
+    short = memory_limits.shortfall(memory, memory_limits.host_room() if room is None else room)
+    if short is not None:
+        raise ReleaseError(f"the build is not started: {short}")
+
+
+def build_run(
+    container: Sequence[str],
+    tag: str,
+    builds: Sequence[Build],
+    *,
+    target: Path | None = None,
+    env: Mapping[str, str] = {},
+    tree: Path = REPO,
+) -> list[str]:
+    """`run_in_image` for the `build` step running `builds`, under the largest
+    limit any of them needs, refused where the host lacks it
+    (`refuse_short`)."""
+    step = build_step(builds)
+    memory = max((b.memory() for b in builds), key=memory_limits.size_bytes)
+    refuse_short(memory, RESERVE_CORES)
+    return run_in_image(container, tag, step, target=target, memory=memory, env=env, tree=tree)
 
 
 @dataclass(frozen=True)
@@ -1410,9 +1463,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.cmd == "notices":
             step, git = ["notices", *(f"--target={t}" for t in args.target or ())], None
         else:
-            step, git = build_step(builds), None
             if args.release:
                 env[RELEASE_VARIABLE] = workspace_version()
+            return subprocess.run(build_run(container, tag, builds, target=target, env=env)).returncode
         # A bench is timed, so it takes every core.
         reserve = 0 if bench is not None else RESERVE_CORES
         memory = args.memory if args.cmd == "run" else MEMORY

@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT37` are allocated**, and nothing at or below `RT37` is reused.
+**`RT1`–`RT38` are allocated**, and nothing at or below `RT38` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -546,7 +546,8 @@ fill.
 
 **Relied on by:** [`decisions.md`](decisions.md), "I/O, memory and parallelism" — the no-limit branch of
 the budget default, where half of `MemAvailable` caps a source's charge, or, carved, is the allowance,
-and the CLI's statistics allowance (D85), which takes the same half where no limit is found.
+and the CLI's statistics allowance (D85), which takes the same half where no limit is found; and D294 and
+D329, which hold the round's checks and a release build to it (`scripts/memory_limits.py`, `host_room`).
 
 **Re-verify:**
 
@@ -1864,3 +1865,50 @@ grep -n "LOCK_EX | libc::LOCK_NB" "$(rustc --print sysroot)/lib/rustlib/src/rust
 
 The first must print `held refused: Resource temporarily unavailable`, then
 `held`; the tests hold the second open, the kill and the file since replaced.
+
+---
+
+## RT38 — the kernel kills the highest `oom_score_adj` first, near enough, and a container stating none takes its runtime's
+
+**Claim.** Where a machine runs out of memory the kernel kills the process with
+the most points: its resident pages, page tables and swap, plus
+`oom_score_adj` thousandths of the memory the kill is over, the machine's or
+the cgroup's. So one at 500 outranks any at 0 but one holding half of it more.
+The adjustment is inherited across `fork` and `exec`; `docker run
+--oom-score-adj` states a container's, and one stating none takes its
+runtime's own: under `containerd`'s unit, -999, a container runs at -998, killed
+after everything a login session holds.
+
+**Proof.** Linux v7.1, `mm/oom_kill.c`, `oom_badness`: `points =
+get_mm_rss_sum(p->mm) + …`, then `adj *= totalpages / 1000; points += adj`,
+-1000 alone being exempt. `proc_pid_oom_score_adj(5)`: a child inherits it.
+Observed here: `containerd`'s `OOMScoreAdjust` is -999, a container's
+`/proc/self/oom_score_adj` -998, and 500 under the flag; in one cgroup at its
+limit, a 40 MiB process at 500 is killed and a 100 MiB one at 0 is not, and with
+both at 0 the larger is.
+
+**Scope limit.** A limit's own kill picks inside its cgroup, where every process
+of a container carries one score, so there the largest goes. A session's
+processes are at 0 here, `systemd`'s user services at 100 and 200, and a browser
+may state 300 for its renderers; one stating more than ours would be killed
+first. Another service's containers keep their runtime's score, as do a
+figure's own, which `measure.py` starts.
+
+**Verified against:** Linux 7.3.10-arch1-1 (observed), v7.1 (source read); nerdctl
+2.4.4 / containerd v2.4.3; `debian:stable-slim`.
+
+**Relied on by:** [`decisions.md`](decisions.md), "D329" — every container
+`release.py` and `contained.py` start is killed before the session.
+
+**Re-verify:**
+
+```sh
+systemctl show containerd -p OOMScoreAdjust
+docker run --rm debian:stable-slim cat /proc/self/oom_score_adj
+docker run --rm --oom-score-adj 500 debian:stable-slim cat /proc/self/oom_score_adj
+docker run --rm -m 128m --memory-swap 128m --oom-score-adj 0 debian:stable-slim bash -c '
+  hold() { echo $1 > /proc/$BASHPID/oom_score_adj; (head -c $2 /dev/zero; sleep 4) | tail -c $2 > /dev/null; echo "adj $1, $2: exit $?"; }
+  hold 500 40M & sleep 1; hold 0 100M & wait'
+```
+
+`-999`, `-998`, `500`, then `adj 500, 40M: exit 137` and `adj 0, 100M: exit 0`.

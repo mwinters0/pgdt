@@ -72,3 +72,13 @@ container's limit as its build ends (one runtime's feature); a reserve off `MemT
 stating the build's limit (a copy of `memory_limits.MEMORY`, which `release.py suite` runs the suite under). Reopens:
 a run's `memory.peak` nearing `SUITE_MEMORY`. Code: `suite_check`, `beside_of`, `host_room`. Evidence: `test_check`'s
 `RunAndAnswer`, its beside tests.
+
+### D329 A host short of memory loses a container of ours, never the session, and refuses a build it has no room for
+Every container `release.py` and `contained.py` start states an `oom_score_adj` above any a login session's processes
+carry (RT38). The score is what protects: a check at the start sees nothing launched after it. A `build` is refused as
+well where its limit is past `host_room`, so that limit is its own target's; a profile with line tables keeps `MEMORY`.
+Rejected: refusing a check or the suite so (the suite's build fills whatever limit it has with cache the kernel takes
+back, so its limit says nothing of its need, and a round would stop where it now passes); one limit for every build
+(refusing x86-64's for want of arm64's room); a refusal on a host reserving no core (a CI runner, the build's alone).
+Reopens: an x86-64 build's `memory.peak` nearing its limit; a reading of what the suite's build cannot give back. Code:
+`OOM_SCORE_ADJ`, `Build.memory`, `refuse_short`. Evidence: `test_release`'s refusal test.

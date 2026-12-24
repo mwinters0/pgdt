@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Sequence
 
 import check
+import memory_limits
 import release
 
 #: The round's nextest run, which the release suite starts with.
@@ -199,6 +200,11 @@ class Image(unittest.TestCase):
         self.assertIn("-e CARGO_TARGET_DIR=/state/target", joined)
         self.assertIn("-e UV_PROJECT_ENVIRONMENT=/state/uv/venv", joined)
         self.assertEqual(argv[-5:], ["pgdt-release:x", "python3", "scripts/release.py", "suite", "--inside"])
+
+    def test_a_step_is_killed_before_the_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            argv = release.run_in_image(["docker"], "t", ["suite"], state=Path(tmp))
+        self.assertEqual(argv[argv.index("--oom-score-adj") + 1], str(memory_limits.OOM_SCORE_ADJ))
 
     def test_the_host_names_nothing_to_a_step_but_what_it_is_asked_to(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1014,6 +1020,59 @@ class ThisRepo(unittest.TestCase):
             )
         self.assertEqual(seen, [[release.NATIVE_TARGET], list(release.TARGETS)])
 
+    @staticmethod
+    def limit(builds: list[release.Build]) -> str:
+        """The limit `build_run` gives `builds`, on a host with room."""
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(memory_limits, "host_room", return_value=1024**4):
+            argv = release.build_run(["docker"], "t", builds, target=Path(tmp))
+        return argv[argv.index("-m") + 1]
+
+    def test_a_build_runs_under_the_limit_its_own_target_needs(self):
+        native, cross = release.Build(), release.Build(release.CROSS_TARGET)
+        self.assertEqual(self.limit([native]), memory_limits.X86_64_BUILD_MEMORY)
+        self.assertEqual(self.limit([release.Build(package="gzip-inflate")]), memory_limits.X86_64_BUILD_MEMORY)
+        self.assertEqual(self.limit([cross]), release.MEMORY)
+        self.assertEqual(self.limit([native, cross]), release.MEMORY, "the largest any of them needs")
+        self.assertEqual(set(release.BUILD_MEMORY), set(release.TARGETS))
+
+    def test_a_profile_with_debug_information_keeps_the_larger_limit(self):
+        # Its x86-64 link has peaked past what the shipped profile's is given.
+        profiles = tomllib.loads((release.REPO / "Cargo.toml").read_text())["profile"]
+        released = {name: p for name, p in profiles.items() if name == "release" or p.get("inherits") == "release"}
+        self.assertGreater(len(released), 1)
+        self.assertEqual([name for name, p in released.items() if p.get("debug")], [release.DEBUG_PROFILE])
+        self.assertEqual(self.limit([release.Build(profile=release.DEBUG_PROFILE)]), release.MEMORY)
+        self.assertEqual(self.limit([release.Build(profile="release-fat")]), memory_limits.X86_64_BUILD_MEMORY)
+
+    def test_a_build_the_host_has_no_room_for_is_refused_before_it_starts(self):
+        needs = memory_limits.size_bytes(release.Build().memory())
+        release.refuse_short(release.Build().memory(), 1, room=needs)
+        with self.assertRaisesRegex(release.ReleaseError, "not started: its limit of .* GiB past the "):
+            release.refuse_short(release.Build().memory(), 1, room=needs - 1)
+        # A host that is the build's alone, a CI runner, has no session to spare.
+        release.refuse_short(release.Build().memory(), 0, room=0)
+
+        ran: list[list[str]] = []
+
+        def status(args: list[str]) -> int:
+            with unittest.mock.patch.object(release, "ensure_image", return_value="t"), \
+                    unittest.mock.patch.object(release, "prepare_state"), \
+                    unittest.mock.patch.object(release, "git_view", return_value=None), \
+                    unittest.mock.patch.object(release, "RESERVE_CORES", 1), \
+                    unittest.mock.patch.object(memory_limits, "host_room", return_value=needs - 1), \
+                    unittest.mock.patch.object(
+                        release.subprocess, "run", lambda argv, **_: ran.append(argv) or unittest.mock.Mock(returncode=0)
+                    ), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                return release.main(args)
+
+        self.assertEqual(status(["build"]), 2)
+        self.assertEqual(ran, [])
+        # A check's or the suite's limit is no reading of its need: neither is refused.
+        self.assertEqual((status(["suite"]), status(["run", "--", "true"])), (0, 0))
+        self.assertEqual(len(ran), 2)
+
     def test_the_rehearsal_builds_every_target_by_name(self):
         skill = (release.REPO / ".claude/skills/release/SKILL.md").read_text()
         (build,) = re.findall(r"release\.py build --release((?:[^&]|\\\n)*)&&", skill)
@@ -1130,6 +1189,7 @@ class ThisRepo(unittest.TestCase):
                     unittest.mock.patch.object(release, "prepare_state"), \
                     unittest.mock.patch.object(release, "git_view", return_value=None), \
                     unittest.mock.patch.object(release, "STATE", Path(tmp)), \
+                    unittest.mock.patch.object(memory_limits, "host_room", return_value=1024**4), \
                     unittest.mock.patch.object(
                         release.subprocess, "run", lambda argv, **_: ran.append(argv) or unittest.mock.Mock(returncode=0)
                     ):

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The memory facts every container run of ours reads: a limit as bytes, the
-host's memory, and the limit a build or a suite runs under.
+host's memory, the limit a build or a suite runs under, and which processes
+the kernel kills where the host runs out.
 
 A leaf, imported by `release.py`, `check.py` and `contained.py`, each of which
 reads these and none of which can import another for them: `release.py`
@@ -23,15 +24,30 @@ import re
 from pathlib import Path
 from typing import Sequence
 
-#: The memory limit of every container run that builds or tests: a
-#: whole-workspace test build links dozens of binaries at once, and this
-#: machine's rule is a limit on every such run. The smoke run alone has none
-#: (`release_ci.py`, `smoke_argv`).
+#: The memory limit of every container run that builds or tests and states none
+#: of its own: a whole-workspace test build links dozens of binaries at once,
+#: and this machine's rule is a limit on every such run. The smoke run alone has
+#: none (`release_ci.py`, `smoke_argv`).
 #: It is above an arm64 runner's memory, so running out there loses the runner
 #: rather than killing `ld`; nothing has read that job's time, memory or disk,
 #: and a runner that cannot hold the build wants a job cap or a lighter test
 #: profile, measured first.
 MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "20g")
+#: The limit of a release build for x86-64, one fat link at a time and no debug
+#: information: the most such a build's container has peaked at, with room
+#: (`runs/m422-build-peaks/`).
+X86_64_BUILD_MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "14g")
+
+#: What is left of the memory the host has available as containers start, for
+#: the host's own load to grow by while they run (`host_room`).
+HOST_MARGIN = "2g"
+
+#: The `oom_score_adj` each container `release.py` and `contained.py` start
+#: states, which every process in it inherits. The kernel kills the highest
+#: score first, and this one is above any a login session's processes carry,
+#: where a container stating none takes its runtime's, below them all
+#: (`docs/design/runtime-invariants.md`, "RT38").
+OOM_SCORE_ADJ = 500
 
 MEMINFO = Path("/proc/meminfo")
 
@@ -66,6 +82,24 @@ def available_bytes(meminfo: Path = MEMINFO) -> int:
     return _meminfo("MemAvailable", meminfo)
 
 
+def host_room(meminfo: Path = MEMINFO) -> int:
+    """The bytes containers started now may hold between them: what the host
+    has available, less `HOST_MARGIN`; negative where it has less."""
+    return available_bytes(meminfo) - size_bytes(HOST_MARGIN)
+
+
+def shortfall(limit: str, room: int) -> str | None:
+    """What `room` lacks of `limit`, as a clause, or `None` where it fits."""
+    short = size_bytes(limit) - room
+    if short <= 0:
+        return None
+    gib = 1024**3
+    return (
+        f"its limit of {limit} is {short / gib:.1f} GiB past the {max(room, 0) / gib:.1f} GiB "
+        f"this host has available less {HOST_MARGIN}"
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -73,6 +107,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.parse_args(argv)
     gib = 1024**3
     print(f"MEMORY {MEMORY} ({size_bytes(MEMORY) / gib:.2f} GiB)")
+    print(f"X86_64_BUILD_MEMORY {X86_64_BUILD_MEMORY} ({size_bytes(X86_64_BUILD_MEMORY) / gib:.2f} GiB)")
+    print(f"HOST_MARGIN {HOST_MARGIN}")
+    print(f"OOM_SCORE_ADJ {OOM_SCORE_ADJ}")
     print(f"MemTotal {machine_bytes() / gib:.2f} GiB")
     print(f"MemAvailable {available_bytes() / gib:.2f} GiB")
     return 0

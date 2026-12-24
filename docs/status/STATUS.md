@@ -144,4 +144,10 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **No check is refused for want of memory, only a build** (D329, `M422`). A build whose limit is past what the host has
+  available is refused before it starts; `mise run check`'s suite build, under the largest limit here, starts whatever is
+  available. Made so because that limit is no reading of its need: the build fills it with cache the kernel takes back
+  (`runs/m422-build-peaks/`), and refusing it there would stop rounds that pass today. What it leaves: on a short machine
+  the suite's build may be killed part-way, and the check reports a failure that is the machine's and not the tree's.
+  Reconsidering means reading what that build cannot give back, giving it that as its limit, and having `check.py` refuse
+  it, or wait, as a build is refused.
