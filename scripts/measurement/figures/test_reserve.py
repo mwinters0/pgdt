@@ -552,8 +552,7 @@ class CensoredCells(unittest.TestCase):
             session = replay.ReplaySession(config.Config(), raw, Path(tmp), lambda _m: None)
             session.figure_id = self.FIGURE
             body = reserve.run_reserve(session)
-        # M404: the rendered "block path" is the parcel path, kept until `reserve`'s next sitting renames it.
-        table = body.split("What each mechanism moves")[1].split("What the block path costs")[0]
+        table = body.split("What each mechanism moves")[1].split("What the parcel path costs")[0]
         return [
             [c.strip() for c in ln.strip("|").split("|")]
             for ln in table.splitlines()
@@ -652,13 +651,11 @@ class CensoredCells(unittest.TestCase):
         # `POOL_DEPTH`. A reader who takes them for the whole of what a leg held
         # is out by that term: 72 MiB at one reader of 24 MiB blocks, 384 at
         # 128, and a parcel a reader more above four.
-        # M404: the rendered "× unit" and "block pool" are a parcel and the parcel pool, kept
-        # until `reserve`'s next sitting renames them.
         body, _ = self._render()
         section = body.split("Resident against the reader count")[1].split(
             "What the killed legs still prove"
         )[0]
-        self.assertIn("(POOL_DEPTH.max(jobs) − 1) × unit", section)
+        self.assertIn("(POOL_DEPTH.max(jobs) − 1) × parcel", section)
         fits = [ln for ln in section.splitlines() if ln.startswith("- **")]
         self.assertEqual(len(fits), len(shapes.RESERVE_FLAGLESS_INPUTS))
         for line in fits:
@@ -666,7 +663,7 @@ class CensoredCells(unittest.TestCase):
         live = next(
             ln for ln in body.splitlines() if ln.startswith("**What the program itself held")
         )
-        self.assertIn("outside the block pool", live)
+        self.assertIn("outside the parcel pool", live)
         # And the comparison that reads the slope: both sides exclude the list,
         # `reader_bytes` being the per-worker term without it.
         self.assertIn("outside the pool plus", live)
@@ -1370,8 +1367,6 @@ class ChargeModelSection(unittest.TestCase):
         # things, so a column mixing them is two series printed as one — and an
         # unmarked cell cannot be told from a cell nobody checked. Every cell
         # says which, including the ones that took the parcel path.
-        # M404: the cell says "*block path*" for the parcel path, kept until `reserve`'s
-        # next sitting renames it.
         body = self._seeded_body()
         rows = self._flagless_rows(body)
         self.assertEqual(len(rows), len(shapes.RESERVE_LIMITS))
@@ -1379,7 +1374,7 @@ class ChargeModelSection(unittest.TestCase):
             with self.subTest(row=row):
                 for cell in row.split("|")[2:-1]:
                     self.assertTrue(
-                        "*block path*" in cell or "*streaming*" in cell,
+                        "*parcel path*" in cell or "*streaming*" in cell,
                         f"cell names no path: {cell}",
                     )
 
@@ -1409,9 +1404,9 @@ class ChargeModelSection(unittest.TestCase):
         cells = row.split("|")[2:-1]
         # `RESERVE_FLAGLESS_INPUTS` order is the column order, and the declined
         # leg is the second of them.
-        self.assertIn("*block path*", cells[0])
+        self.assertIn("*parcel path*", cells[0])
         self.assertIn("*streaming*", cells[1])
-        self.assertNotIn("*block path*", cells[1])
+        self.assertNotIn("*parcel path*", cells[1])
 
 
 if __name__ == "__main__":

@@ -944,8 +944,6 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "files. A provider cell is read against its own leg and never against a `parse` "
         "cell: each carries the program's startup and the dump's registration, which "
         "`dynamic-filter-join`'s startup leg reads.\n\n"
-        # M404: "block-decoding reader", "its block" and "the block pool" below are the parcel
-        # path's, kept until `parallel-scan-throughput`'s next sitting renames them.
         f"Every row states the allowance `{allowance}` — `--memory {allowance}` on a `parse` "
         f"leg, `SET pgdump.memory = {allowance}` run ahead of the query in the same process "
         f"on a provider leg — which leaves read buffers {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} under "
@@ -953,7 +951,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         f"{prose.container(session, 'which the stated budget alone fills')}. The "
         "one-worker row states the same allowance: `--jobs 1` is `Parallelism::Serial` "
         "carrying it, as is a provider scan planned at one partition, so an `.xz` leg's "
-        "one-worker row is one block-decoding reader rather than the streaming fallback, and "
+        "one-worker row is one parcel-decoding reader rather than the streaming fallback, and "
         "that serial path is what a speedup is a speedup over.\n\n"
         + _reader_note()
         + _unstated_note()
@@ -986,8 +984,8 @@ def run_parallel_scan_throughput(session: Session) -> str:
         f"**`PARALLEL_BUDGET` is {formatting._fmt_bytes(shapes.PARALLEL_BUDGET)} so that no `.xz` row is "
         "budget-clamped;** a plain reader is charged the chunk it holds "
         '(`docs/design/decisions.md`, "D163"), which seats every count the axis reads. '
-        "A compressed reader is charged its block, the chunk buffer and the "
-        "decoder's own retention, and the readers together the block pool's retention list "
+        "A compressed reader is charged its parcel, the chunk buffer and the "
+        "decoder's own retention, and the readers together the parcel pool's retention list "
         '(`docs/design/decisions.md`, "I/O, memory and parallelism"), so a smaller '
         "budget would hold the widest `.xz` rows below the twenty-four they are labelled.\n"
     )
@@ -1207,8 +1205,6 @@ def run_parallel_peak_rss(session: Session) -> str:
             f"{formatting._fmt_bytes(staging.file_size(session.cfg, session.input_path(leg, 'warm-parallel'), leg))}"
             " compressed"
         )
-    # M404: "block-decodes", "the block pool", "unit" and "the block each reader has in flight"
-    # below are the parcel path's, kept until `parallel-peak-rss`'s next sitting renames them.
     notes = (
         "\n\nEach cell is peak resident set, and the change from that leg's own one-job row. "
         f"Every row states `--memory {memory_model.stated_allowance(shapes.PARALLEL_BUDGET)}`, the allowance "
@@ -1216,7 +1212,7 @@ def run_parallel_peak_rss(session: Session) -> str:
         "margin's ceiling below that from two workers up, in "
         f"{prose.container(session, 'which the budget under test alone fills')}. "
         "The one-job row states the same allowance — `--jobs 1` is "
-        "`Parallelism::Serial` carrying it — so every row on both legs block-decodes, "
+        "`Parallelism::Serial` carrying it — so every row on both legs takes the parcel path, "
         "the one-job row with one reader.\n\n"
         + "\n".join(sizes)
         + "\n\nPer-rep readings (peak RSS):\n"
@@ -1231,11 +1227,11 @@ def run_parallel_peak_rss(session: Session) -> str:
             figure,
             [(spec.label, spec, shapes.PARALLEL_BUDGET + shapes.PARALLEL_HEADROOM) for spec in specs],
         )
-        + "\n**Where a leg goes flat, it is the block pool's slot ceiling that stopped "
-        "growing.** The block pool's slots are `clamp((budget - held) / unit, 1, "
+        + "\n**Where a leg goes flat, it is the parcel pool's slot ceiling that stopped "
+        "growing.** The parcel pool's slots are `clamp((budget - held) / parcel, 1, "
         "max(POOL_DEPTH, jobs))`, where `held` is the chunk pool's own retention — "
         "`clamp(budget / chunk, 1, POOL_DEPTH) * chunk`, which is `POOL_DEPTH * chunk` "
-        "only once the budget affords four chunk slots. It holds one unit below that beside the block "
+        "only once the budget affords four chunk slots. It holds one parcel below that beside the parcel "
         "each reader has in flight. Above four workers the depth term is the stated "
         "`--jobs`, so which term binds is set by the *file's* block size: on the fine "
         "leg the budget term is far above the axis, the depth term binds, and the curve "

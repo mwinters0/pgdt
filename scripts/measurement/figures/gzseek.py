@@ -33,9 +33,9 @@ def _gzseek_specs() -> list[runspec.RunSpec]:
         runspec.RunSpec("gzinflate", "control_gz", f"{shapes.INFLATE_FAMILY}{b}", "warm", f"Serial inflate, `{b}`")
         for b in GZSEEK_REFERENCES
     ]
-    # M404: the `units` stage and its label say "unit" for a pallet, kept until `gzseek-backend`'s
-    # next sitting renames them with the readings keyed by them and the rendered notes below.
-    labels = {"forward": "First pass", "units": "First pass, then every unit"}
+    # M404: the `units` stage says "unit" for a pallet, kept until `gzseek-backend`'s next sitting
+    # renames it with the readings keyed by it.
+    labels = {"forward": "First pass", "units": "First pass, then every pallet"}
     legs = [
         runspec.RunSpec(
             f"gzseek:{engine}",
@@ -111,7 +111,7 @@ def run_gzseek_backend(session: Session) -> str:
             engine = spec.command.removeprefix(f"{shapes.GZSEEK_FAMILY}units-")
             resumed = formatting.median(values) - got(f"{shapes.GZSEEK_FAMILY}forward-{engine}")
             rows.append([
-                f"Every unit resumed, `{engine}` (the row above less the first pass)",
+                f"Every pallet resumed, `{engine}` (the row above less the first pass)",
                 f"**{resumed:.2f} s** · {formatting.fmt_rate(plaintext, resumed)}",
             ])
     table = formatting.md_table(["Row", "Warm, tmpfs"], rows)
@@ -123,12 +123,12 @@ def run_gzseek_backend(session: Session) -> str:
         "pass's time as a multiple of `zlib-ng`'s serial inflate of the same member, the floor "
         "it is held to. The instrument is `crates/pgdt-gzip-seek/examples/gz_read.rs`, one build an "
         "engine (`crates/pgdt-gzip-seek/Cargo.toml`'s features), one thread, every member's CRC-32 "
-        "and `ISIZE` compared, and every unit's CRC-32 where a row decodes every unit; the "
+        "and `ISIZE` compared, and every pallet's CRC-32 where a row decodes every pallet; the "
         "serial inflate rows are "
         "`crates/gzip-inflate/src/main.rs`'s.\n\n"
         f"- `control_gz`: {formatting._fmt_bytes(compressed)} compressed, {formatting._fmt_bytes(plaintext)} of "
         f"plaintext, checkpoints every {shapes.GZSEEK_SPACING // config.MIB} MiB of plaintext, "
-        f"{count} units\n"
+        f"{count} pallets\n"
     )
     return table + notes + "\n" + prose._per_rep(figure, session, specs)
 
@@ -141,12 +141,12 @@ def _gzspacing_specs() -> list[runspec.RunSpec]:
         runspec.RunSpec("gzinflate", "control_gz", f"{shapes.INFLATE_FAMILY}{b}", "warm", f"Serial inflate, `{b}`")
         for b in GZSEEK_REFERENCES
     ]
-    # M404: the `units` stage, its labels, the `Units` columns and the notes below say "unit" for
-    # a pallet, kept until `gzseek-spacing`'s next sitting renames them with the readings keyed by them.
+    # M404: the `units` stage says "unit" for a pallet, kept until `gzseek-spacing`'s next sitting
+    # renames it with the readings keyed by it.
     labels = {
         "forward": "First pass",
-        "starts": "First pass, then every unit begun",
-        "units": "First pass, then every unit",
+        "starts": "First pass, then every pallet begun",
+        "units": "First pass, then every pallet",
     }
     legs = [
         runspec.RunSpec(
@@ -249,11 +249,11 @@ def run_gzseek_spacing(session: Session) -> str:
     table = formatting.md_table(
         [
             "Spacing",
-            "Units",
+            "Pallets",
             "Window section",
             "First pass",
-            "A unit begun (less the first pass, a unit)",
-            "Every unit resumed (less the first pass)",
+            "A pallet begun (less the first pass, a pallet)",
+            "Every pallet resumed (less the first pass)",
         ],
         rows,
     )
@@ -266,18 +266,18 @@ def run_gzseek_spacing(session: Session) -> str:
     )
     notes = (
         "\n\nThe first pass is wall clock, and its time as a multiple of `zlib-ng`'s serial "
-        "inflate of the same member, the floor it is held to. A unit begun is the median of "
-        "the first pass with every unit begun and brought to its first plaintext byte, less "
-        "the first pass's, over the unit count: a fresh inflate state, the window set, the "
-        "bits primed, a positioned read and the first block's header — which a whole unit "
-        "decode reads anyway, so it bounds a resume's fixed cost from above. Every unit "
-        "resumed is the median of the first pass with every unit decoded whole, less the "
+        "inflate of the same member, the floor it is held to. A pallet begun is the median of "
+        "the first pass with every pallet begun and brought to its first plaintext byte, less "
+        "the first pass's, over the pallet count: a fresh inflate state, the window set, the "
+        "bits primed, a positioned read and the first block's header — which a whole pallet "
+        "decode reads anyway, so it bounds a resume's fixed cost from above. Every pallet "
+        "resumed is the median of the first pass with every pallet decoded whole, less the "
         "first pass's, and the rate it implies per plaintext byte. The window section is "
         "every checkpoint's window as the instrument counts it, and its share of the "
         "compressed file. The instrument is `crates/pgdt-gzip-seek/examples/gz_read.rs`, the "
         f"`{GZSPACING_ENGINE}` build (`crates/pgdt-gzip-seek/Cargo.toml`'s default), one thread, "
-        "every member's CRC-32 and `ISIZE` compared, and every unit's CRC-32 where a row "
-        "decodes every unit; the serial inflate rows are `crates/gzip-inflate/src/main.rs`'s.\n\n"
+        "every member's CRC-32 and `ISIZE` compared, and every pallet's CRC-32 where a row "
+        "decodes every pallet; the serial inflate rows are `crates/gzip-inflate/src/main.rs`'s.\n\n"
         f"- `control_gz`: {formatting._fmt_bytes(compressed)} compressed, {formatting._fmt_bytes(plaintext)} of "
         "plaintext\n"
         + references
