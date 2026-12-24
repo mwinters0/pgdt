@@ -1,6 +1,6 @@
 # P50.1 — The archive figure: notes
 
-The instrument has landed and no reading is taken: `archive-entries` waits in `register.UNTAKEN`. No code of the
+The instrument has landed and no sitting is published: `archive-entries` waits in `register.UNTAKEN`. No code of the
 library moved.
 
 ## What is there to build on
@@ -17,24 +17,35 @@ library moved.
   would falsify each is `run_archive_entries`' doc (`scripts/measurement/figures/archive_entries.py`), written before
   any reading. It dry-runs whole, against a baseline too.
 
+## The resident leg states `PARALLEL_BUDGET`'s allowance
+
+`runs/p50.1-allowance/` read the leg's query over `split` plain, gzipped whole and as the archive, on one build.
+
+- **What is held past an allowance is any scan of 32 tables', not the archive's.** The plain file holds the same under
+  every allowance from 768 MiB up but for one run, about the archive's, and past the three smallest (`grid.log`).
+- **It is held unbilled.** The first scans planned draw the allowance; each after them runs at one reader's floor and
+  keeps its whole batch span (`KD38`, `KD220`). At this allowance 26 of the 32 do (`verbose-split_gz.dump-2432.txt`). A
+  smaller `batch_size` takes off over half of what the archive holds (`batch.log`); what is left at 512 rows is
+  unattributed, and an `introspect` build's columns over this query would name it.
+- **So the allowance is the smallest of those read that the compressed source, how this phase reads entries, is under**:
+  the gzipped file held less in all five reps, and was past 2 GiB in three (`reps.log`). A reading past it is not the
+  archive's until the other two files are read beside it.
+- **For 50.9**: an entry's scan draws for `target_partitions` readers and plans one, so five scans take nearly the whole
+  allowance. Capped by its stream, each would draw one reader's, and more of them be billed.
+
 ## What remains
 
-1. **Settle the allowance the resident leg states**, before any sitting. It states `PARALLEL_BUDGET`'s, which a trial
-   left less than half full, so line 8 would pass there whatever an entry's reader kept. Under a stated 1 GiB the same
-   query held more than its allowance, and at 512 MiB it was refused. `runs/p50.1-trial/trial.log` is the trial, one run
-   a setting on a machine short of memory, so no reading; `t2.sh` beside it is the comparison it was cut off in: the
-   same query over `split` plain, gzipped whole and as the archive, at four allowances and one and four partitions. That
-   says whether what is held past the allowance is the archive's or any scan of 32 tables'. Its inputs are in `p50.1/`
-   on the SSD scratch volume, deletable once this slice is ticked.
-2. **The A/A**, from a clean tree and a quiet machine, then the sitting from the same commit:
+1. **The A/A, whose sitting is the figure's first**: `archive-entries` borrows nothing, so without `--alone` the tree's
+   arm publishes. A separated cell is re-taken once.
 
    ```sh
-   cd scripts && uv run measure.py --alone --baseline HEAD --figure archive-entries
+   cd scripts && uv run measure.py --baseline HEAD --figure archive-entries
    cd scripts && uv run measure.py --separation ../runs/measure-<the sitting>
    ```
 
-   No sitting has been timed; the arc's cut is fifteen minutes (`docs/design/roadmap.md`, "P50"). One past it is
-   settled by the figure's reps or inputs, not by the wraps.
-3. **The figure's section in `measurements.md`**, its entry moved from `UNTAKEN` to `FIGURES`, and the box ticked.
+   The arc's cut is fifteen minutes (`docs/design/roadmap.md`, "P50"). A sitting past it is settled by the figure's
+   reps or inputs, not by the wraps.
+2. **The figure's section in `measurements.md`**, its entry moved from `UNTAKEN` to `FIGURES`, the box ticked, and
+   `p50.1/` on the SSD scratch volume deleted.
 
 **Build nothing for arm64 here.** `release.py build` makes x86-64 alone; arm64's fat link fills the machine (`M421`).

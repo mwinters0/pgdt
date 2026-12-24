@@ -712,8 +712,10 @@ than reading as a phase nobody has sliced.
 - **KD220** — a serial replay's batch span is the ceiling whatever its
   budget: one reader is always afforded, so a single reader at the ceiling
   passing its budget is never narrowed, against what the span's derivation
-  states. **(c) unowned**; promoted by a `--jobs 1` replay under a
-  `--memory` its span overruns. Detail: `crates/pgdt-io/src/parallelism.rs`.
+  states. A scan planned once others drew its session's allowance (`KD38`) is
+  such a replay, so a query of many tables holds a batch each past it.
+  **(c) unowned**; promoted by a replay under a `--memory` its span overruns.
+  Detail: `crates/pgdt-io/src/parallelism.rs`.
 
 - **KD221** — a range read's pool can hang where it should end: one whose
   decoders all failed to start joins a fetcher blocked on the full work

@@ -126,9 +126,11 @@ def run_archive_entries(session: Session) -> str:
       reads it: the entry's index costs the parse that writes it. **Read
       across builds, not across the row**, whose twin is another file;
     - the resident leg past its stated allowance: what an entry's reader holds
-      outlives its read, or is drawn for on no scan's bill. **The allowance,
-      not one scan's bill**: each table's scan draws on it beside the others,
-      so it is what they are charged to together.
+      outlives its read, or is drawn for on no scan's bill. **Not the
+      archive's until `split` plain and gzipped are read beside it**: a scan
+      planned once the others drew the allowance holds its batch unbilled
+      (`KD38`, `KD220`), any source's, so a smaller allowance is passed by
+      the plain compressed file alone (`runs/p50.1-allowance/`).
 
     **Every query leg must return one answer** and every parse resolve the
     count it states (`leg_problems`)."""
