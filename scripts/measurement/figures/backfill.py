@@ -4,6 +4,7 @@ back-fill's re-read, or the interior split where the check takes it — by input
 from __future__ import annotations
 
 from typing import Mapping
+from typing import Sequence
 from typing import TYPE_CHECKING
 
 from measurement import formatting
@@ -54,14 +55,18 @@ def _backfill_specs() -> list[runspec.RunSpec]:
 
 def backfill_problems(reported: Mapping[tuple[str, str], Mapping[str, str]]) -> list[str]:
     """Why a sitting's legs do not price a strict parse's check, keyed by
-    input and leg (`parsing.parse_backfill`).
+    input and leg (`parsing.parse_backfill`); an input with neither leg among
+    them is one no sweep has reached.
 
     **Each is a refusal, not a cell**: a leg that checked no block timed a
     cache's load and save, its builder having left nothing unchecked; one
     that re-gathered statistics priced a back-fill of them beside the check;
     and two legs of an input checking different counts read two caches."""
     bad = []
+    read = {inp for inp, _ in reported}
     for inp, label in BACKFILL_INPUTS:
+        if inp not in read:
+            continue
         checked = []
         for leg in shapes.BACKFILL_LEGS:
             got = reported.get((inp, leg), {})
@@ -87,13 +92,21 @@ def run_backfill_reread(session: Session) -> str:
     other leg of its input. The unstated cell is held one way to `--jobs 1`'s
     range (`parallel.held_to`; `measurements.md`, "The apparatus")."""
     specs = _backfill_specs()
-    session.sweep(FIGURE, [s for s in specs if not session.has(FIGURE, s)], session.cfg.reps(BACKFILL_REPS))
-    reported = {
-        (s.input, s.command.removeprefix(shapes.BACKFILL_FAMILY)): session.reported.get(s.key(FIGURE), {})
-        for s in specs
-    }
-    if problems := backfill_problems(reported):
-        raise RuntimeError(f"{FIGURE} does not price a strict parse's check: " + "; ".join(problems))
+
+    def reports(legs: Sequence[runspec.RunSpec]) -> dict[tuple[str, str], Mapping[str, str]]:
+        return {
+            (s.input, s.command.removeprefix(shapes.BACKFILL_FAMILY)): session.reported.get(s.key(FIGURE), {})
+            for s in legs
+        }
+
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        if problems := backfill_problems(reports(legs)):
+            raise RuntimeError(f"{FIGURE} does not price a strict parse's check: " + "; ".join(problems))
+
+    to_sweep = [s for s in specs if not session.has(FIGURE, s)]
+    session.sweep(FIGURE, to_sweep, session.cfg.reps(BACKFILL_REPS), check)
+    check(specs)
+    reported = reports(specs)
     rows = []
     for inp, label in BACKFILL_INPUTS:
         walls = {

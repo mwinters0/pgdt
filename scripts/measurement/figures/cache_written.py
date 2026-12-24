@@ -354,11 +354,16 @@ def run_cache_written(session: Session) -> str:
     it apart, read off a trace. Over the zstd one, the same within more than one
     checkpoint budget, and the wall clock of a repeat query over each cache,
     whose rows lie pallets apart."""
-    session.sweep(FIGURE, list(QUERIES.values()), session.cfg.reps(6))
+    queries = list(QUERIES.values())
+
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        for query in legs:
+            if problems := query_problems(session.reported.get(query.key(FIGURE), {})):
+                raise RuntimeError(f"{FIGURE}'s {query.label}: " + "; ".join(problems))
+
+    session.sweep(FIGURE, queries, session.cfg.reps(6), check)
+    check(queries)
     reports = {share: session.reported.get(query.key(FIGURE), {}) for share, query in QUERIES.items()}
-    for share, report in reports.items():
-        if problems := query_problems(report):
-            raise RuntimeError(f"{FIGURE}'s {QUERIES[share].label}: " + "; ".join(problems))
 
     rows, traces, problems, default = [], [], [], None
     for name, label in inputs.SPLIT_INPUTS:

@@ -525,6 +525,46 @@ def _censored_constraint(
     )
 
 
+def reported_arrangement(session: Session, figure: str, spec: runspec.RunSpec) -> tuple[int, int] | None:
+    """The worker count and budget a leg's own run reported, or `None` where
+    no rep of it got as far as reporting one."""
+    report = session.reported.get(spec.key(figure), {})
+    if "resolved_jobs" not in report or "resolved_budget" not in report:
+        return None
+    return int(report["resolved_jobs"]), int(report["resolved_budget"])
+
+
+def arrangement_problems(session: Session, figure: str, flagless: Sequence[runspec.RunSpec]) -> list[str]:
+    """Why the legs whose readings are set against their own arrangement did
+    not report it, one line each: a flagless leg with a surviving rep, or the
+    serial baseline, that named none, or a baseline at another budget than the
+    library's default.
+
+    **The baseline's budget is held to the default** rather than assumed to be
+    it: its row says it reads the shipped serial default, and a carve that
+    resolves another budget — a container the margin and the allocator's bill
+    leave less in — would otherwise publish a reserve against a budget the run
+    never had."""
+    baseline = register._RESERVE_BASELINE
+    problems = [
+        f"{spec.label}: the run reported no resolved arrangement, so the fit has no "
+        "reader count — `scan started` is where it comes from (`parse_resolution`)"
+        for spec in (*(s for s in flagless if session.get_rss(figure, s)), baseline)
+        if reported_arrangement(session, figure, spec) is None
+    ]
+    got = reported_arrangement(session, figure, baseline)
+    if got is not None and got[1] != memory_model.LIBRARY_DEFAULT_BUDGET:
+        problems.append(
+            f"{baseline.label}: the serial baseline resolved a budget of "
+            f"{formatting._fmt_budget_bytes(got[1])}, not the library's "
+            f"{formatting._fmt_budget_bytes(memory_model.LIBRARY_DEFAULT_BUDGET)} default "
+            f"(`DEFAULT_MEMORY_BUDGET`), so it is not the shipped serial arrangement this row "
+            f"reads; the {session.container()} container no longer leaves a plain serial "
+            "scan its default (`Parallelism::fit`)"
+        )
+    return problems
+
+
 def run_reserve(session: Session) -> str:
     """What a scan holds resident **above** the budget it was told it could have.
 
@@ -630,7 +670,14 @@ def run_reserve(session: Session) -> str:
     # (`ensure_instrument_binary`): a default binary writes no report, and the
     # leg would fail at its rep rather than at the build.
     session.build_before_sweep(to_sweep)
-    session.sweep(figure, to_sweep, session.cfg.reps(3))
+
+    def check(_legs: Sequence[runspec.RunSpec]) -> None:
+        # Every leg is in the one sweep, so what is read is always all of them.
+        if problems := arrangement_problems(session, figure, flagless):
+            raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+
+    session.sweep(figure, to_sweep, session.cfg.reps(3), check)
+    check(specs)
     # A sweep takes every leg, so this keeps them all; a re-render of a
     # sitting taken before the diagnostic legs existed renders without their
     # table rather than raising on readings it never took.
@@ -649,12 +696,7 @@ def run_reserve(session: Session) -> str:
         return readings
 
     def arrangement(spec: runspec.RunSpec) -> tuple[int, int] | None:
-        """The worker count and budget this leg's own run reported, or `None`
-        where no rep of it got as far as reporting one."""
-        report = session.reported.get(spec.key(figure), {})
-        if "resolved_jobs" not in report or "resolved_budget" not in report:
-            return None
-        return int(report["resolved_jobs"]), int(report["resolved_budget"])
+        return reported_arrangement(session, figure, spec)
 
     def resolved(spec: runspec.RunSpec) -> tuple[int, int]:
         """The worker count and budget this leg's own run reported.
@@ -663,16 +705,13 @@ def run_reserve(session: Session) -> str:
         `Discovered::resolve`'s answer to the allocation, and a harness that
         predicted it would be a second authority on the rule under test.
 
-        A leg with a surviving rep that reported nothing is an error; a leg with
-        none at all is a censored cell and its caller asks `arrangement`
-        instead, because the mode report is printed before the scan opens and a
-        run killed early enough may never have reached it."""
+        A leg with a surviving rep that reported nothing refused the figure
+        above (`arrangement_problems`); a leg with none at all is a censored
+        cell and its caller asks `arrangement` instead, because the mode report
+        is printed before the scan opens and a run killed early enough may
+        never have reached it."""
         got = arrangement(spec)
-        if got is None:
-            raise RuntimeError(
-                f"{spec.label}: the run reported no resolved arrangement, so the fit has no "
-                "reader count — `scan started` is where it comes from (`parse_resolution`)"
-            )
+        assert got is not None, spec.label
         return got
 
     # -- the flagless axis: what the shipped default resolves and holds -----
@@ -1414,21 +1453,9 @@ def run_reserve(session: Session) -> str:
     )
 
     base = rss(register._RESERVE_BASELINE)
-    # **The budget subtracted is the one the run reported, held to the
-    # library's default** rather than assumed to be it: the row says it reads
-    # the shipped serial default, and a carve that resolves another budget —
-    # a container the margin and the allocator's bill leave less in — would
-    # otherwise publish a reserve against a budget the run never had.
+    # The budget subtracted is the one the run reported, which
+    # `arrangement_problems` holds to the library's default.
     _, base_budget = resolved(register._RESERVE_BASELINE)
-    if base_budget != memory_model.LIBRARY_DEFAULT_BUDGET:
-        raise RuntimeError(
-            f"{register._RESERVE_BASELINE.label}: the serial baseline resolved a budget of "
-            f"{formatting._fmt_budget_bytes(base_budget)}, not the library's "
-            f"{formatting._fmt_budget_bytes(memory_model.LIBRARY_DEFAULT_BUDGET)} default "
-            f"(`DEFAULT_MEMORY_BUDGET`), so it is not the shipped serial arrangement this row "
-            f"reads; the {session.container()} container no longer leaves a plain serial "
-            "scan its default (`Parallelism::fit`)"
-        )
     base_reserve = formatting.median(base) - (base_budget / 1024)
     # **The account above models one heap**: glibc's, holding the counter's
     # live bytes and `liblzma`'s dictionaries alike, which is what an

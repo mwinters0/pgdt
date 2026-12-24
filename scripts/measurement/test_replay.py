@@ -28,6 +28,7 @@ from measurement.figures import dynfilter
 from measurement.figures import gathering
 from measurement.figures import nested
 from measurement.figures import prose
+from measurement.figures import runners
 from measurement.figures import query
 from measurement.figures import register
 from measurement.figures import release_profile
@@ -138,35 +139,59 @@ class Render(unittest.TestCase):
         ):
             self.assertIn(f'"{field}"', source, f"emit does not record {field}")
 
-    def test_a_render_skips_the_figures_the_sitting_failed(self):
-        """A failed figure took no readings, so replaying it raises rather than
-        rebuilding a table — and the sitting's own record says which those
-        were."""
-        with tempfile.TemporaryDirectory() as tmp:
-            run_dir = Path(tmp)
-            (run_dir / "raw.json").write_text(
-                json.dumps(
-                    {
-                        "commit": "abcdef1",
-                        "figures": ["per-block-quadratic"],
-                        "failures": [["per-block-quadratic", "before one_block exited 2"]],
-                        "whole_sweep": False,
-                        "header": ["# measure.py output"],
-                        "allocator": None,
-                        "input_sizes": {},
-                        "readings": {},
-                        "rss": {},
-                        "reported": {},
-                        "config": {"memory": "2g", "reps_override": "None"},
-                        "runs": [],
-                    }
-                )
+    def _render(self, run_dir: Path, figures: list[str], failed: list[str]) -> tuple[int, str]:
+        """A render of a sitting that took `figures` and lost `failed`, each
+        table a stand-in: its exit code and what it said."""
+        (run_dir / "raw.json").write_text(
+            json.dumps(
+                {
+                    "commit": "abcdef1",
+                    "figures": figures,
+                    "failures": [[fid, "its legs answered differently"] for fid in failed],
+                    "whole_sweep": False,
+                    "header": ["# measure.py output"],
+                    "allocator": None,
+                    "input_sizes": {},
+                    "readings": {},
+                    "rss": {},
+                    "reported": {},
+                    "config": {"memory": "2g", "reps_override": "None"},
+                    "runs": [],
+                }
             )
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                rc = emit.render(config.Config(), run_dir)
+        )
+        (run_dir / "tables.md").write_text("as the sitting left it\n")
+
+        def table(session: replay.ReplaySession) -> str:
+            self.assertNotIn(session.figure_id, failed)
+            return "| the table |"
+
+        said = io.StringIO()
+        with (
+            unittest.mock.patch.dict(runners.RUNS, dict.fromkeys(figures, table)),
+            contextlib.redirect_stdout(said),
+            contextlib.redirect_stderr(said),
+        ):
+            return emit.render(config.Config(), run_dir), said.getvalue()
+
+    def test_a_render_skips_the_figures_the_sitting_failed(self):
+        """A failed figure has no table to rebuild, and the sitting's own
+        record says which those were."""
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, said = self._render(Path(tmp), ["per-block-quadratic", "map-only"], ["per-block-quadratic"])
             self.assertEqual(rc, 0)
-            self.assertIn("0 figure(s)", out.getvalue())
+            self.assertIn("1 figure(s)", said)
+            self.assertIn("| the table |", (Path(tmp) / "tables.md").read_text())
+
+    def test_a_sitting_with_no_table_to_render_is_refused_and_its_tables_kept(self):
+        """One whose every figure failed, a figure its own check refused after
+        every reading among them: rendered, its `tables.md`, which says why it
+        holds no table, was written over by an empty one."""
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, said = self._render(Path(tmp), ["map-only"], ["map-only"])
+            self.assertEqual(rc, 2)
+            self.assertIn("map-only failed: its legs answered differently", said)
+            self.assertEqual((Path(tmp) / "tables.md").read_text(), "as the sitting left it\n")
 
 
 class ContentFacts(unittest.TestCase):

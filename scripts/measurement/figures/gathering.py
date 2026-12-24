@@ -4,6 +4,7 @@ pruning they allow buys."""
 from __future__ import annotations
 
 from typing import Mapping
+from typing import Sequence
 from typing import TYPE_CHECKING
 
 from measurement import borrowing
@@ -157,16 +158,23 @@ def run_statistics_pruning(session: Session) -> str:
     narrow, each with its statistics and with `--statistics none`, warm."""
     figure = "statistics-pruning"
     specs = _pruning_specs()
-    session.sweep(figure, specs, session.cfg.reps(6))
+
+    def reports() -> dict[str, Mapping[str, str]]:
+        return {
+            spec.command.removeprefix(shapes.PRUNING_FAMILY): session.reported.get(spec.key(figure), {})
+            for spec in specs
+        }
+
+    def check(_legs: Sequence[runspec.RunSpec]) -> None:
+        # Every leg is in the one sweep, so what is read is always all of them.
+        if problems := pruning_problems(reports()):
+            raise RuntimeError("statistics-pruning does not price pruning: " + "; ".join(problems))
+
+    session.sweep(figure, specs, session.cfg.reps(6), check)
+    check(specs)
+    reported = reports()
     floor = runspec.RunSpec("none", "pruning", "dd", "warm", "dd floor pruning")
     session.sweep(figure, [floor], session.cfg.reps(3))
-    reported = {
-        spec.command.removeprefix(shapes.PRUNING_FAMILY): session.reported.get(spec.key(figure), {})
-        for spec in specs
-    }
-    problems = pruning_problems(reported)
-    if problems:
-        raise RuntimeError("statistics-pruning does not price pruning: " + "; ".join(problems))
     rows, per_rep = [], []
     for name, (expr, label) in shapes.PRUNING_FILTERS.items():
         walls = {

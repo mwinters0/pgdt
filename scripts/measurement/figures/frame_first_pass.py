@@ -3,6 +3,7 @@ devices, beside the plain floor it falls toward."""
 
 from __future__ import annotations
 
+from typing import Mapping
 from typing import Sequence
 from typing import TYPE_CHECKING
 
@@ -55,6 +56,26 @@ def frame_pass_specs() -> list[runspec.RunSpec]:
     ]
 
 
+def leg_problems(specs: Sequence[runspec.RunSpec], reported: Mapping[str, Mapping[str, str]]) -> list[str]:
+    """Why the legs did not run what their rows name, one line each: a parse
+    that resolved another count than its shape states, a frame's leg that
+    opened no serial first pass, or a floor that opened one."""
+    problems = []
+    for spec in specs:
+        report = reported.get(spec.key(FIGURE), {})
+        if report.get("resolved_jobs") != str(shapes.SWEEP_JOBS):
+            problems.append(
+                f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
+                f"where the shape states {shapes.SWEEP_JOBS}"
+            )
+        if spec.input == "control":
+            if "first_pass_workers" in report:
+                problems.append(f"{spec.label}: a plain dump opened a first pass")
+        elif report.get("first_pass_workers") != "1":
+            problems.append(f"{spec.label}: the frame opened no serial first pass")
+    return problems
+
+
 def run_frame_first_pass(session: Session) -> str:
     """Wall clock of `pgdt parse` over `control` written as one zstd frame
     and as one lz4 frame, `pg_dump --compress`'s shapes — the first pass,
@@ -71,23 +92,13 @@ def run_frame_first_pass(session: Session) -> str:
     specs = frame_pass_specs()
     to_sweep = [s for s in specs if not session.has(FIGURE, s)]
     session.build_before_sweep(to_sweep)
-    session.sweep(FIGURE, to_sweep, session.cfg.reps(gzip_first_pass.GZPASS_REPS))
 
-    problems = []
-    for spec in specs:
-        report = session.reported.get(spec.key(FIGURE), {})
-        if report.get("resolved_jobs") != str(shapes.SWEEP_JOBS):
-            problems.append(
-                f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
-                f"where the shape states {shapes.SWEEP_JOBS}"
-            )
-        if spec.input == "control":
-            if "first_pass_workers" in report:
-                problems.append(f"{spec.label}: a plain dump opened a first pass")
-        elif report.get("first_pass_workers") != "1":
-            problems.append(f"{spec.label}: the frame opened no serial first pass")
-    if problems:
-        raise RuntimeError(f"{FIGURE} cannot read its legs: " + "; ".join(problems))
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        if problems := leg_problems(legs, session.reported):
+            raise RuntimeError(f"{FIGURE} cannot read its legs: " + "; ".join(problems))
+
+    session.sweep(FIGURE, to_sweep, session.cfg.reps(gzip_first_pass.GZPASS_REPS), check)
+    check(specs)
 
     plain = session.input_size("control", "warm-parallel")
     floor = session.get(FIGURE, FLOOR)

@@ -87,6 +87,38 @@ class StandIns(unittest.TestCase):
                     self.assertEqual(got.get("first_pass_workers"), str(jobs) if kind == "pass" else None)
 
 
+def _dry_session(root: Path, figures, kind=timing.Session) -> timing.Session:
+    """A dry session planned over `figures`, every directory a fresh one under
+    `root`."""
+    cfg = config.Config(
+        dry_run=True,
+        cache_dir=root / "ssd",
+        warm_dir=root / "shm",
+        nvme_dir=root / "nvme",
+        hdd_dir=root / "hdd",
+        out_dir=root / "runs",
+        alloc_build_root=root / "builds",
+    )
+    stager = staging.Stager(cfg, lambda _m: None)
+    stager.plan(figures)
+    return kind(cfg, stager, lambda _m: None, root / "runs")
+
+
+def _run(session: timing.Session, fig) -> str:
+    """`fig`'s table, after what `emit` does for each figure before its run
+    function."""
+    session.figure_id = fig.id
+    session.memory = fig.memory
+    for name in fig.cold_inputs:
+        session.stager.ensure_generated(name)
+    for name in fig.nvme_inputs:
+        session.stager.nvme_path(name)
+    for name in fig.hdd_inputs:
+        session.stager.hdd_path(name)
+    session.stage(fig.id, 0)
+    return runners.RUNS[fig.id](session)
+
+
 class EveryFigureDryRuns(unittest.TestCase):
     """A dry sitting of every selectable figure, in the register's run order,
     renders each one's table: a renderer reading a report its figure declares
@@ -96,32 +128,76 @@ class EveryFigureDryRuns(unittest.TestCase):
 
     def test_every_selectable_figure_renders_from_a_dry_run(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            cfg = config.Config(
-                dry_run=True,
-                cache_dir=root / "ssd",
-                warm_dir=root / "shm",
-                nvme_dir=root / "nvme",
-                hdd_dir=root / "hdd",
-                out_dir=root / "runs",
-                alloc_build_root=root / "builds",
-            )
-            stager = staging.Stager(cfg, lambda _m: None)
-            stager.plan(register.SELECTABLE)
-            session = timing.Session(cfg, stager, lambda _m: None, root / "runs")
+            session = _dry_session(Path(tmp), register.SELECTABLE)
             for fig in register.SELECTABLE:
                 with self.subTest(figure=fig.id):
-                    # What `emit` does for each figure before its run function.
-                    session.figure_id = fig.id
-                    session.memory = fig.memory
-                    for name in fig.cold_inputs:
-                        stager.ensure_generated(name)
-                    for name in fig.nvme_inputs:
-                        stager.nvme_path(name)
-                    for name in fig.hdd_inputs:
-                        stager.hdd_path(name)
-                    session.stage(fig.id, 0)
-                    self.assertTrue(runners.RUNS[fig.id](session))
+                    self.assertTrue(_run(session, fig))
+
+
+class _FalseReports(timing.Session):
+    """A dry session one of whose sweeps, the `false_sweep`th, reports falsely:
+    each value a run of it states is a number no other run states, a count
+    delivered among them, and it says no window, status or instrument
+    count."""
+
+    false_sweep: int | None = None
+    #: How many sweeps have started, and whether one raised, which in a dry
+    #: run only its check does.
+    sweeps = 0
+    refused_in_a_sweep = False
+
+    def time_run(self, spec):
+        seconds = super().time_run(spec)
+        if self.sweeps - 1 == self.false_sweep:
+            stated = str(10**9 + sum(self._dry_reps.values()))
+            self._last_stdout = dict.fromkeys(("delivered", *self._last_stdout), stated)
+            self._last_windows, self._last_status = [], {}
+            if self._last_instrument:
+                self._last_instrument = {"instrument": "none"}
+        return seconds
+
+    def sweep(self, *args):
+        self.sweeps += 1
+        try:
+            super().sweep(*args)
+        except Exception:
+            self.refused_in_a_sweep = True
+            raise
+
+
+class EveryCheckIsReadAtTheFirstRep(unittest.TestCase):
+    """A figure's check of what its runs reported is handed to its sweep, so
+    legs that did not run what their rows name are refused after one rep
+    (`Session.sweep`): each figure, over each of its sweeps reporting falsely,
+    renders or is refused there, and never by a check read after the last
+    rep alone."""
+
+    def _refused(self, fig, false_sweep: int | None) -> tuple[int, bool]:
+        """How many sweeps `fig` made, and whether one of them refused it."""
+        borrowed = [register.EVERY_BY_ID[name] for name in fig.requires]
+        with tempfile.TemporaryDirectory() as tmp:
+            session = _dry_session(Path(tmp), [*borrowed, fig], _FalseReports)
+            for source in borrowed:
+                _run(session, source)
+            session.sweeps, session.false_sweep = 0, false_sweep
+            try:
+                _run(session, fig)
+            except Exception as refusal:
+                self.assertTrue(session.refused_in_a_sweep, f"refused after its last rep alone: {refusal}")
+            return session.sweeps, session.refused_in_a_sweep
+
+    def test_a_figure_refusing_what_its_legs_report_does_so_in_its_sweep(self):
+        refused = set()
+        for fig in register.SELECTABLE:
+            sweeps, _ = self._refused(fig, None)
+            for n in range(sweeps):
+                with self.subTest(figure=fig.id, sweep=n):
+                    if self._refused(fig, n)[1]:
+                        refused.add((fig.id, n))
+        # Both sweeps of a figure sizing its second from its first are among
+        # them, and one whose stand-in reports nothing of its own.
+        for checked in (("archive-entries", 0), ("zstd-resident", 1), ("inflate-throughput", 0)):
+            self.assertIn(checked, refused)
 
 
 if __name__ == "__main__":

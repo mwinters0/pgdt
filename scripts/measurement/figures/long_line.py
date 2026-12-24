@@ -272,18 +272,20 @@ def run_long_line_resident(session: Session) -> str:
     factor_specs = _long_factor_specs()
     to_read = [s for s in factor_specs if not session.has(figure, s)]
     session.build_before_sweep(to_read)
-    session.sweep(figure, to_read, session.cfg.reps(1))
+    session.sweep(figure, to_read, session.cfg.reps(1), lambda legs: long_line_factors(session, legs))
     factors = long_line_factors(session, factor_specs)
     allowance = shapes.long_line_allowance(factors)
 
     specs = _long_line_specs(allowance)
     to_sweep = [s for s in specs if not session.has(figure, s)]
     session.build_before_sweep(to_sweep)
-    session.sweep(figure, to_sweep, session.cfg.reps(3))
 
-    problems = long_line_leg_problems(session, figure, specs)
-    if problems:
-        raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        if problems := long_line_leg_problems(session, figure, legs):
+            raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+
+    session.sweep(figure, to_sweep, session.cfg.reps(3), check)
+    check(specs)
     # Keyed by kind, length, pass, count, and whether it is the anchor
     # measured beside the bound.
     readings: dict[tuple[str, str, str, int, bool], list[float]] = {}

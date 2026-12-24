@@ -20,6 +20,7 @@ from measurement import test_support
 from measurement import timing
 from measurement.builds import image
 from measurement.figures import parallel
+from measurement.figures import register
 from measurement.figures import reserve
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
@@ -444,6 +445,62 @@ class SweepKeepsTheProbesWindows(unittest.TestCase):
                     self.assertEqual(len(session.windows[key]), 2)
                     self.assertTrue(all(rep for rep in session.windows[key]))
         self.assertTrue(any(s.env is None for s in specs))
+
+
+class AFigureIsRefusedAtItsFirstRep(unittest.TestCase):
+    """`Session.sweep` reads its figure's check once the first rep is in, so
+    legs that did not run what their rows name cost one rep and not all of
+    them, which on `archive-entries`' first sitting was ninety runs."""
+
+    def _session(self, baseline=None):
+        cfg = config.Config(dry_run=True, baseline=baseline)
+        self.logged: list[str] = []
+        session = timing.Session(cfg, staging.Stager(cfg, lambda _m: None), self.logged.append)
+        session.stage = lambda figure, group: None
+        self.ran: list[tuple[str, str]] = []
+
+        def take(spec, rep):
+            self.ran.append((spec.label, session.arm.build))
+            session._last_stdout = {"rep": str(rep)}
+            return 1.0
+
+        session.take = take
+        return session
+
+    def _legs(self, *names, inp="control"):
+        return [runspec.RunSpec("pgdt", inp, "parse", "warm", name, env=f"LEG={name}") for name in names]
+
+    def test_a_refusal_stops_the_sweep_with_one_rep_of_every_leg_under_every_arm(self):
+        session = self._session(baseline="0" * 40)
+        legs = self._legs("a", "b")
+
+        def check(read):
+            self.assertEqual(read, legs)
+            self.assertEqual(session.arm.build, machine_state.TREE_BUILD)
+            self.assertEqual({session.reported[s.key("f")]["rep"] for s in read}, {"0"})
+            raise RuntimeError("the legs answered differently")
+
+        with self.assertRaisesRegex(RuntimeError, "answered differently"):
+            session.sweep("f", legs, 5, check)
+        builds = (machine_state.TREE_BUILD, machine_state.BASELINE_BUILD)
+        self.assertEqual(sorted(self.ran), sorted((leg.label, build) for leg in legs for build in builds))
+        self.assertTrue(any("after rep1 of 5" in line for line in self.logged), self.logged)
+
+    def test_a_check_that_passes_is_read_once_and_the_sweep_goes_on(self):
+        session = self._session()
+        read = []
+        session.sweep("f", self._legs("a", "b"), 3, read.append)
+        self.assertEqual(len(read), 1)
+        self.assertEqual(len(self.ran), 6)
+
+    def test_a_split_figure_s_check_reads_each_group_beside_the_earlier_ones(self):
+        fig = register.EVERY_BY_ID["backfill-reread"]
+        self.assertEqual(fig.warm_groups, (("control",), ("insert_run",)))
+        session = self._session()
+        one, two = self._legs("a"), self._legs("b", inp="insert_run")
+        read = []
+        session.sweep(fig.id, [*two, *one], 2, lambda legs: read.append((list(legs), len(self.ran))))
+        self.assertEqual(read, [(one, 1), ([*one, *two], 3)])
 
 
 if __name__ == "__main__":

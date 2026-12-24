@@ -3,6 +3,7 @@ plaintext, in every regime."""
 
 from __future__ import annotations
 
+from typing import Sequence
 from typing import TYPE_CHECKING
 
 from measurement import formatting
@@ -83,21 +84,24 @@ def run_inflate_throughput(session: Session) -> str:
     """
     figure = "inflate-throughput"
     specs = _inflate_specs()
-    session.sweep(figure, specs, session.cfg.reps(5))
-
     plaintext = {regime: session.input_size("control", regime) for regime, _ in INFLATE_REGIMES}
+
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        for spec in legs:
+            delivered = session.reported.get(spec.key(figure), {}).get("delivered")
+            if delivered is not None and int(delivered) != plaintext[spec.regime]:
+                raise RuntimeError(
+                    f"{spec.label} delivered {delivered} plaintext bytes, and the file it is a "
+                    f"compression of holds {plaintext[spec.regime]}: not a reading of that file"
+                )
+
+    session.sweep(figure, specs, session.cfg.reps(5), check)
+    check(specs)
     parse = {
         spec.regime: formatting.median(session.get(figure, spec))
         for spec in specs
         if spec.command == "parse"
     }
-    for spec in specs:
-        delivered = session.reported.get(spec.key(figure), {}).get("delivered")
-        if delivered is not None and int(delivered) != plaintext[spec.regime]:
-            raise RuntimeError(
-                f"{spec.label} delivered {delivered} plaintext bytes, and the file it is a "
-                f"compression of holds {plaintext[spec.regime]}: not a reading of that file"
-            )
 
     rows = []
     for _, inp, command, label in INFLATE_ROWS:

@@ -810,26 +810,30 @@ def run_parallel_scan_throughput(session: Session) -> str:
     figure = FIGURE
     specs = _parallel_specs()
     session.prebuild(specs)
-    session.sweep(figure, specs, session.cfg.reps(5))
-    problems = parallel_answer_problems(
-        {
-            spec.label: session.reported.get(spec.key(figure), {})
-            for spec in specs
-            if spec.binary == "dfcli"
-        }
-    )
-    if problems:
-        raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
-    problems = parse_reader_problems(specs, session.reported)
-    if problems:
-        raise RuntimeError(f"{figure} states readers its runs did not run: " + "; ".join(problems))
-    problems = probe_problems(specs, session.windows)
-    if problems:
-        raise RuntimeError(f"{figure}'s windows are not its probe's: " + "; ".join(problems))
-    problems = unstated_problems(specs, session.statuses, session.windows)
-    problems += provider_unstated_problems(specs, session.reported)
-    if problems:
-        raise RuntimeError(f"{figure}'s unstated rows did not read the default: " + "; ".join(problems))
+
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        problems = parallel_answer_problems(
+            {
+                spec.label: session.reported.get(spec.key(figure), {})
+                for spec in legs
+                if spec.binary == "dfcli"
+            }
+        )
+        if problems:
+            raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
+        problems = parse_reader_problems(legs, session.reported)
+        if problems:
+            raise RuntimeError(f"{figure} states readers its runs did not run: " + "; ".join(problems))
+        problems = probe_problems(legs, session.windows)
+        if problems:
+            raise RuntimeError(f"{figure}'s windows are not its probe's: " + "; ".join(problems))
+        problems = unstated_problems(legs, session.statuses, session.windows)
+        problems += provider_unstated_problems(legs, session.reported)
+        if problems:
+            raise RuntimeError(f"{figure}'s unstated rows did not read the default: " + "; ".join(problems))
+
+    session.sweep(figure, specs, session.cfg.reps(5), check)
+    check(specs)
 
     by_leg: dict[tuple[str, str, str], dict[int, list[float]]] = {}
     unstated: dict[tuple[str, str, str], runspec.RunSpec] = {}

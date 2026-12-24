@@ -122,16 +122,20 @@ def run_purge_delay(session: Session) -> str:
     legs = leg_binaries.purge_delay_legs()
     delays = {delay: session.purge_delay(figure, delay) for delay in legs}
     specs = _purge_delay_specs()
-    session.sweep(figure, specs, session.cfg.reps(5))
-    problems = parallel.parallel_answer_problems(
-        {
-            spec.label: session.reported.get(spec.key(figure), {})
-            for spec in specs
-            if spec.binary == "dfcli"
-        }
-    )
-    if problems:
-        raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
+
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        problems = parallel.parallel_answer_problems(
+            {
+                spec.label: session.reported.get(spec.key(figure), {})
+                for spec in legs
+                if spec.binary == "dfcli"
+            }
+        )
+        if problems:
+            raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
+
+    session.sweep(figure, specs, session.cfg.reps(5), check)
+    check(specs)
 
     def walls(command: str, regime: str, memory: str | None, delay: int | None) -> list[float]:
         return session.get(figure, _purge_delay_spec(command, "", regime, memory, delay))
@@ -247,16 +251,19 @@ def run_purge_delay_resident(session: Session) -> str:
     factor_specs = long_line._long_factor_specs()
     to_read = [s for s in factor_specs if not session.has(figure, s)]
     session.build_before_sweep(to_read)
-    session.sweep(figure, to_read, session.cfg.reps(1))
+    session.sweep(figure, to_read, session.cfg.reps(1), lambda legs: long_line.long_line_factors(session, legs, figure))
     allowance = shapes.long_line_allowance(long_line.long_line_factors(session, factor_specs, figure))
 
     specs = _purge_delay_resident_specs(allowance)
     to_sweep = [s for s in specs if not session.has(figure, s)]
     session.build_before_sweep(to_sweep)
-    session.sweep(figure, to_sweep, session.cfg.reps(3))
-    problems = long_line.long_line_leg_problems(session, figure, specs)
-    if problems:
-        raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        if problems := long_line.long_line_leg_problems(session, figure, legs):
+            raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+
+    session.sweep(figure, to_sweep, session.cfg.reps(3), check)
+    check(specs)
 
     by_leg: dict[int | None, list[float]] = {delay: [] for delay in legs}
     rows = []

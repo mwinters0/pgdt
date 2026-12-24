@@ -137,8 +137,11 @@ class ReplaySession(timing.Session):
         self._sizes = raw.get("input_sizes", {})
         self._sizes_dir = sizes_dir
 
-    def sweep(self, figure: str, specs: Sequence[RunSpec], reps: int) -> None:
-        """A no-op: every reading this sitting holds is already loaded."""
+    def sweep(
+        self, figure: str, specs: Sequence[RunSpec], reps: int, check: timing.LegCheck | None = None
+    ) -> None:
+        """A no-op: every reading this sitting holds is already loaded, and
+        its figure's check is called over them all once this returns."""
 
     def build_before_sweep(self, specs: Sequence[RunSpec]) -> None:
         """A no-op: nothing is run, so nothing is built."""

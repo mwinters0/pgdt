@@ -69,17 +69,21 @@ def run_release_profile(session: Session) -> str:
     specs = _release_profile_specs()
     # Every leg built before the first reading, for `run_allocator`'s reason.
     session.build_before_sweep(specs)
-    session.sweep(figure, specs, session.cfg.reps(RELEASE_PROFILE_REPS))
-    # The three builds are one source, so the query's answer is one answer.
-    problems = parallel.parallel_answer_problems(
-        {
-            spec.label: session.reported.get(spec.key(figure), {})
-            for spec in specs
-            if spec.command == shapes.PARALLEL_SCAN
-        }
-    )
-    if problems:
-        raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
+
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        # The three builds are one source, so the query's answer is one answer.
+        problems = parallel.parallel_answer_problems(
+            {
+                spec.label: session.reported.get(spec.key(figure), {})
+                for spec in legs
+                if spec.command == shapes.PARALLEL_SCAN
+            }
+        )
+        if problems:
+            raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
+
+    session.sweep(figure, specs, session.cfg.reps(RELEASE_PROFILE_REPS), check)
+    check(specs)
 
     base = leg_binaries.PROFILE_LEGS[0][0]
     rows = []

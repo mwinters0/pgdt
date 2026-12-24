@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Sequence
 from typing import TYPE_CHECKING
 
 from measurement import config
@@ -50,30 +51,13 @@ def _gzseek_specs() -> list[runspec.RunSpec]:
     return references + legs
 
 
-def run_gzseek_backend(session: Session) -> str:
-    """`pgdt-gzip-seek`'s first pass and its resumed pallet decodes on each engine it
-    builds over, against a serial inflate of the same member.
-
-    What it decides (`docs/design/decisions.md`, "D112"): which engine
-    `pgdt-gzip-seek` ships, the fastest winning and the lighter build within noise. **Two costs an engine sets**, read off one
-    build of the `gz_read` example an engine (`ensure_gzseek_binary`): the
-    first pass, which stops at every block's end and copies each
-    checkpoint's window; and every pallet decoded alone from its checkpoint,
-    which is the `units` shape's time less the `forward` shape's, both of one
-    binary in one sweep. A first pass is set against zlib-ng's serial inflate,
-    the floor it is held to, taken beside it by the inflate instrument.
-
-    **Warm alone**: serial inflate's rate is the CPU's in every regime
-    (`inflate-throughput`), and an engine's is what is compared. The rate is
-    per plaintext byte, `control`'s size, which each run's `delivered=` is held
-    to, and each leg's `engine=` to the engine it names.
-
-    **Five reps**, as the inflate figure takes."""
-    figure = "gzseek-backend"
-    specs = _gzseek_specs()
-    session.sweep(figure, specs, session.cfg.reps(5))
-
-    plaintext = session.input_size("control", "warm")
+def _pallets_built(
+    session: Session, figure: str, specs: Sequence[runspec.RunSpec], plaintext: int
+) -> set[str]:
+    """The one pallet count every engine's index of the file holds, as the
+    legs reported it, or none where no leg did. **Refused** where a leg did
+    not deliver the file's `plaintext`, ran another engine than it names, or
+    built an index another engine did not."""
     pallets: set[str] = set()
     for spec in specs:
         reported = session.reported.get(spec.key(figure), {})
@@ -95,6 +79,35 @@ def run_gzseek_backend(session: Session) -> str:
             f"the engines built indexes of {sorted(pallets)} pallets over one file and spacing: "
             "a checkpoint's place is the file's alone, so one engine stops where another does not"
         )
+    return pallets
+
+
+def run_gzseek_backend(session: Session) -> str:
+    """`pgdt-gzip-seek`'s first pass and its resumed pallet decodes on each engine it
+    builds over, against a serial inflate of the same member.
+
+    What it decides (`docs/design/decisions.md`, "D112"): which engine
+    `pgdt-gzip-seek` ships, the fastest winning and the lighter build within noise. **Two costs an engine sets**, read off one
+    build of the `gz_read` example an engine (`ensure_gzseek_binary`): the
+    first pass, which stops at every block's end and copies each
+    checkpoint's window; and every pallet decoded alone from its checkpoint,
+    which is the `units` shape's time less the `forward` shape's, both of one
+    binary in one sweep. A first pass is set against zlib-ng's serial inflate,
+    the floor it is held to, taken beside it by the inflate instrument.
+
+    **Warm alone**: serial inflate's rate is the CPU's in every regime
+    (`inflate-throughput`), and an engine's is what is compared. The rate is
+    per plaintext byte, `control`'s size, which each run's `delivered=` is held
+    to, and each leg's `engine=` to the engine it names.
+
+    **Five reps**, as the inflate figure takes."""
+    figure = "gzseek-backend"
+    specs = _gzseek_specs()
+    plaintext = session.input_size("control", "warm")
+    session.sweep(
+        figure, specs, session.cfg.reps(5), lambda legs: _pallets_built(session, figure, legs, plaintext)
+    )
+    pallets = _pallets_built(session, figure, specs, plaintext)
 
     def got(command: str) -> float:
         return formatting.median(session.get(figure, next(s for s in specs if s.command == command)))
@@ -162,6 +175,46 @@ def _gzspacing_specs() -> list[runspec.RunSpec]:
     return references + legs
 
 
+def _indexes_built(
+    session: Session, figure: str, specs: Sequence[runspec.RunSpec], plaintext: int
+) -> dict[int, tuple[int, int]]:
+    """Each spacing's pallet count and window bytes, as its legs reported
+    them. **Refused** where a leg did not deliver the file's `plaintext`, ran
+    another engine than the shipped one, disagrees with another stage at its
+    spacing, or began fewer pallets than it built, or where the count rises
+    with the spacing."""
+    index: dict[int, tuple[int, int]] = {}
+    for spec in specs:
+        reported = session.reported.get(spec.key(figure), {})
+        delivered = reported.get("delivered")
+        if delivered is not None and int(delivered) != plaintext:
+            raise RuntimeError(
+                f"{spec.label} delivered {delivered} plaintext bytes, and the file it is a "
+                f"compression of holds {plaintext}: not a reading of that file"
+            )
+        if not spec.command.startswith(shapes.GZSPACING_FAMILY):
+            continue
+        problem = image.gzseek_engine_problem(GZSPACING_ENGINE, reported.get("engine", ""))
+        if problem is not None and not session.cfg.dry_run:
+            raise RuntimeError(f"{spec.label}: {problem}")
+        stage, _, mib = spec.command.removeprefix(shapes.GZSPACING_FAMILY).partition("-")
+        pallets, windows = int(reported["units"]), int(reported["windows"])
+        if index.setdefault(int(mib), (pallets, windows)) != (pallets, windows):
+            raise RuntimeError(
+                f"{spec.label} built an index of {pallets} pallets and {windows} window bytes, "
+                f"another stage at {mib} MiB one of {index[int(mib)]}: a checkpoint's place "
+                "is the file's alone"
+            )
+        if stage == "starts" and int(reported.get("started", -1)) != pallets:
+            raise RuntimeError(
+                f"{spec.label} began {reported.get('started')} of its {pallets} pallets"
+            )
+    counts = [index[mib][0] for mib in shapes.GZSPACING_MIB]
+    if any(a < b for a, b in zip(counts, counts[1:])):
+        raise RuntimeError(f"pallet counts {counts} rise with the spacing {shapes.GZSPACING_MIB} MiB")
+    return index
+
+
 def run_gzseek_spacing(session: Session) -> str:
     """gzip's own costs at each candidate checkpoint spacing, on the engine
     `pgdt-gzip-seek` ships, against a serial inflate of the same member.
@@ -192,38 +245,11 @@ def run_gzseek_spacing(session: Session) -> str:
     spacing grows, and a `starts` run to have begun every pallet."""
     figure = "gzseek-spacing"
     specs = _gzspacing_specs()
-    session.sweep(figure, specs, session.cfg.reps(5))
-
     plaintext = session.input_size("control", "warm")
-    index: dict[int, tuple[int, int]] = {}
-    for spec in specs:
-        reported = session.reported.get(spec.key(figure), {})
-        delivered = reported.get("delivered")
-        if delivered is not None and int(delivered) != plaintext:
-            raise RuntimeError(
-                f"{spec.label} delivered {delivered} plaintext bytes, and the file it is a "
-                f"compression of holds {plaintext}: not a reading of that file"
-            )
-        if not spec.command.startswith(shapes.GZSPACING_FAMILY):
-            continue
-        problem = image.gzseek_engine_problem(GZSPACING_ENGINE, reported.get("engine", ""))
-        if problem is not None and not session.cfg.dry_run:
-            raise RuntimeError(f"{spec.label}: {problem}")
-        stage, _, mib = spec.command.removeprefix(shapes.GZSPACING_FAMILY).partition("-")
-        pallets, windows = int(reported["units"]), int(reported["windows"])
-        if index.setdefault(int(mib), (pallets, windows)) != (pallets, windows):
-            raise RuntimeError(
-                f"{spec.label} built an index of {pallets} pallets and {windows} window bytes, "
-                f"another stage at {mib} MiB one of {index[int(mib)]}: a checkpoint's place "
-                "is the file's alone"
-            )
-        if stage == "starts" and int(reported.get("started", -1)) != pallets:
-            raise RuntimeError(
-                f"{spec.label} began {reported.get('started')} of its {pallets} pallets"
-            )
-    counts = [index[mib][0] for mib in shapes.GZSPACING_MIB]
-    if any(a < b for a, b in zip(counts, counts[1:])):
-        raise RuntimeError(f"pallet counts {counts} rise with the spacing {shapes.GZSPACING_MIB} MiB")
+    session.sweep(
+        figure, specs, session.cfg.reps(5), lambda legs: _indexes_built(session, figure, legs, plaintext)
+    )
+    index = _indexes_built(session, figure, specs, plaintext)
 
     def got(command: str) -> float:
         return formatting.median(session.get(figure, next(s for s in specs if s.command == command)))

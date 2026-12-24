@@ -212,7 +212,9 @@ def render(cfg: Config, run_dir: Path) -> int:
     commit the readings were taken, which re-rendering does not change. Only
     the per-figure sections are rebuilt, because those are what a renderer
     change moves. They are rebuilt under the sitting's apparatus
-    (`replay.sitting_config`, `replay.figure_container`), not `cfg`'s.
+    (`replay.sitting_config`, `replay.figure_container`), not `cfg`'s. **A
+    sitting with no table to render is refused**, one whose every figure
+    failed, its `tables.md` saying why.
     """
     raw_path = run_dir / "raw.json"
     if not raw_path.exists():
@@ -237,11 +239,18 @@ def render(cfg: Config, run_dir: Path) -> int:
     if unknown:
         print(f"unknown figure(s) in {raw_path}: {', '.join(unknown)}", file=sys.stderr)
         return 2
-    # A figure the sitting failed took no readings, so replaying it would die
-    # on a missing key rather than rebuild a table -- and the run's own record
+    # A figure the sitting failed has no table to rebuild: it lost a leg, or
+    # its own check refused the readings it took -- and the run's own record
     # already says which those were.
     failed = {fid for fid, _ in raw.get("failures", [])}
     figures = [by_id[fid] for fid in raw["figures"] if fid not in failed]
+    if not figures:
+        print(
+            f"{raw_path} holds no figure with a table to render, so {run_dir / 'tables.md'} is left as it was"
+            + "".join(f"\n  {fid} failed: {why}" for fid, why in raw.get("failures", [])),
+            file=sys.stderr,
+        )
+        return 2
     head, whole_sweep = raw["commit"], raw.get("whole_sweep", False)
     # An older sitting recorded the *selection* here, so re-deriving it is what
     # keeps a re-render from restoring a stamp the run was not entitled to.

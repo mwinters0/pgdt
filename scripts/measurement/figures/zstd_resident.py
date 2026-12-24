@@ -5,6 +5,7 @@ against the charge the budget rule billed it."""
 from __future__ import annotations
 
 from typing import Mapping
+from typing import Sequence
 from typing import TYPE_CHECKING
 
 
@@ -600,25 +601,36 @@ def run_zstd_resident(session: Session) -> str:
     # leg is swept.
     counted = [cold_instrument_spec(), resumed_instrument_spec()]
     to_count = [spec for spec in counted if not session.has(FIGURE, spec)]
+    crossings = cold_crossings(cold_plaintext)
+
+    def check_counts(legs: Sequence[runspec.RunSpec]) -> None:
+        for spec in legs:
+            counts = session.instrument_reports(FIGURE, spec)
+            cold = spec.command == shapes.ZRSS_COLD
+            if problem := cold_count_problem(counts, crossings) if cold else resumed_count_problem(counts):
+                raise RuntimeError(f"{FIGURE} cannot read its counts: {problem}")
+
     if to_count:
         session.build_before_sweep(to_count)
-        session.sweep(FIGURE, to_count, session.cfg.reps(1))
+        session.sweep(FIGURE, to_count, session.cfg.reps(1), check_counts)
+    check_counts(counted)
     cold_counts, resumed_counts = (session.instrument_reports(FIGURE, spec) for spec in counted)
-    crossings = cold_crossings(cold_plaintext)
-    problem = cold_count_problem(cold_counts, crossings) or resumed_count_problem(resumed_counts)
-    if problem:
-        raise RuntimeError(f"{FIGURE} cannot read its counts: {problem}")
     specs = zstd_rss_specs()
     gate = [gating.gate_twin(spec) for spec in specs]
     paired = [leg for pair in zip(specs, gate) for leg in pair]
     to_sweep = [s for s in paired if not session.has(FIGURE, s)]
     session.build_before_sweep(to_sweep)
-    session.sweep(FIGURE, to_sweep, session.cfg.reps(REPS))
+    reported = {}
 
-    reported = {spec: session.reported.get(spec.key(FIGURE), {}) for spec in specs}
-    problems = cell_problems(specs, reported)
-    if problems:
-        raise RuntimeError(f"{FIGURE} cannot read its legs: " + "; ".join(problems))
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        # The gate twins are swept beside these and are no row of the table.
+        read = [spec for spec in specs if spec in legs]
+        reported.update({spec: session.reported.get(spec.key(FIGURE), {}) for spec in read})
+        if problems := cell_problems(read, reported):
+            raise RuntimeError(f"{FIGURE} cannot read its legs: " + "; ".join(problems))
+
+    session.sweep(FIGURE, to_sweep, session.cfg.reps(REPS), check)
+    check(specs)
 
     held = {spec: max(session.get_rss(FIGURE, spec)) * 1024 for spec in specs}
     bills = {spec: leg_bill(spec, reported[spec]) for spec in specs}

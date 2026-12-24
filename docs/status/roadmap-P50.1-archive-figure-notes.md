@@ -35,8 +35,6 @@ library moved.
 
 ## What remains
 
-`M427` lands first, blocking the phase.
-
 1. **`leg_problems` corrected**, in a commit of its own before any reading
    ([`measurements.md`](../design/measurements.md), "A figure may be published outside the sweep"). The first sitting
    ran all ninety runs and was refused on two demands its legs cannot meet

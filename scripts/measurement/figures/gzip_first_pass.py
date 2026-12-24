@@ -243,6 +243,33 @@ def _gzpass_specs() -> list[runspec.RunSpec]:
     return specs
 
 
+def leg_problems(
+    figure: str, specs: Sequence[runspec.RunSpec], reported: Mapping[str, Mapping[str, str]]
+) -> list[str]:
+    """Why the legs did not run what their rows name, one line each: a parse
+    that resolved another count than its row's, a gzip leg whose first pass
+    ran another, or a floor that opened one."""
+    problems = []
+    for spec in specs:
+        report = reported.get(spec.key(figure), {})
+        jobs = spec.command.removeprefix(shapes.GZPASS_FAMILY)
+        if report.get("resolved_jobs") != jobs:
+            problems.append(
+                f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
+                f"where the row states {jobs}"
+            )
+        workers = report.get("first_pass_workers")
+        if spec.input == "control":
+            if workers is not None:
+                problems.append(f"{spec.label}: a plain dump opened a first pass")
+        elif workers != jobs:
+            problems.append(
+                f"{spec.label}: the first pass ran {workers or 'no'} worker(s) where the row "
+                f"states {jobs}"
+            )
+    return problems
+
+
 def run_gzip_first_pass(session: Session) -> str:
     """Wall clock of `pgdt parse` over one gzip member — its first pass —
     by four writers, at the serial count, four, the physical count, the
@@ -288,30 +315,17 @@ def run_gzip_first_pass(session: Session) -> str:
                 f"{gzip_charge.GZIP_CHUNK}: it is a leg's build, and every other row would read it"
             )
     session.build_before_sweep(to_sweep)
-    session.sweep(figure, to_sweep, session.cfg.reps(GZPASS_REPS))
 
-    problems = []
-    for spec in specs:
-        report = session.reported.get(spec.key(figure), {})
-        jobs = spec.command.removeprefix(shapes.GZPASS_FAMILY)
-        if report.get("resolved_jobs") != jobs:
-            problems.append(
-                f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
-                f"where the row states {jobs}"
-            )
-        workers = report.get("first_pass_workers")
-        if spec.input == "control":
-            if workers is not None:
-                problems.append(f"{spec.label}: a plain dump opened a first pass")
-        elif workers != jobs:
-            problems.append(
-                f"{spec.label}: the first pass ran {workers or 'no'} worker(s) where the row "
-                f"states {jobs}"
-            )
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        if problems := leg_problems(figure, legs, session.reported):
+            raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+
+    session.sweep(figure, to_sweep, session.cfg.reps(GZPASS_REPS), check)
+    check(specs)
     if len({len(session.get(figure, s)) for s in specs}) != 1:
-        problems.append("the legs hold different numbers of reps, so they do not pair")
-    if problems:
-        raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+        raise RuntimeError(
+            f"{figure} cannot read its legs: the legs hold different numbers of reps, so they do not pair"
+        )
 
     def at(leg: str, jobs: int, binary: str = "pgdt") -> list[float]:
         return session.get(figure, runspec.RunSpec(binary, leg, f"{shapes.GZPASS_FAMILY}{jobs}", "warm-parallel", ""))

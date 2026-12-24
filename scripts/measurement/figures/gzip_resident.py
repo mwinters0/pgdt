@@ -179,29 +179,40 @@ def run_gzip_resident(session: Session) -> str:
     paired = [leg for pair in zip(specs, gate) for leg in pair]
     to_sweep = [s for s in paired if not session.has(figure, s)]
     session.build_before_sweep(to_sweep)
-    session.sweep(figure, to_sweep, session.cfg.reps(3))
-
-    reported = {spec: session.reported.get(spec.key(figure), {}) for spec in specs}
     stored = {
         leg: staging.file_size(session.cfg, session.input_path(leg, "warm-parallel"), leg)
         for leg in dict.fromkeys(leg for leg, _, _ in shapes.GZIP_RSS_LEGS)
     }
     legs = [(leg, label, kind, leg_specs(leg, label, kind)) for leg, label, kind in shapes.GZIP_RSS_LEGS]
-    held_worst = {spec: max(session.get_rss(figure, spec)) * 1024 for spec in specs}
-    bills: dict[runspec.RunSpec, tuple[int, int]] = {}
-    problems, parcel = [], 0
-    for leg, _, kind, by_jobs in legs:
-        if kind == "indexed":
-            parcel, why = indexed_parcel(leg, by_jobs, reported)
-            problems.extend(why)
+
+    def billed_legs() -> tuple[dict[runspec.RunSpec, tuple[int, int]], int]:
+        """Every leg's `(billed, pool)` and the indexed file's largest parcel,
+        refused where a leg is not the arrangement its row names."""
+        reported = {spec: session.reported.get(spec.key(figure), {}) for spec in specs}
+        bills: dict[runspec.RunSpec, tuple[int, int]] = {}
+        problems, parcel = [], 0
+        for leg, _, kind, by_jobs in legs:
+            if kind == "indexed":
+                parcel, why = indexed_parcel(leg, by_jobs, reported)
+                problems.extend(why)
+                for jobs, spec in by_jobs.items():
+                    bills[spec] = (
+                        gzip_charge.gzip_parcel_charge(parcel, jobs),
+                        memory_model.pool_bytes(parcel, jobs),
+                    )
+                continue
             for jobs, spec in by_jobs.items():
-                bills[spec] = (gzip_charge.gzip_parcel_charge(parcel, jobs), memory_model.pool_bytes(parcel, jobs))
-            continue
-        for jobs, spec in by_jobs.items():
-            bills[spec] = gzip_charge.gzip_leg_charge(kind, jobs, stored[leg])
-            problems.extend(leg_problems(spec, kind, jobs, bills[spec][0], reported[spec]))
-    if problems:
-        raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+                bills[spec] = gzip_charge.gzip_leg_charge(kind, jobs, stored[leg])
+                problems.extend(leg_problems(spec, kind, jobs, bills[spec][0], reported[spec]))
+        if problems:
+            raise RuntimeError(f"{figure} cannot read its legs: " + "; ".join(problems))
+        return bills, parcel
+
+    # Every leg is in the one sweep, so what is read is always all of them.
+    session.sweep(figure, to_sweep, session.cfg.reps(3), lambda _legs: billed_legs())
+    bills, parcel = billed_legs()
+    reported = {spec: session.reported.get(spec.key(figure), {}) for spec in specs}
+    held_worst = {spec: max(session.get_rss(figure, spec)) * 1024 for spec in specs}
 
     rows = []
     for jobs in shapes.GZIP_RSS_JOBS:

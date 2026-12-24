@@ -3,6 +3,7 @@ each such unit joined a line at a time, by worker count."""
 
 from __future__ import annotations
 
+from typing import Sequence
 from typing import TYPE_CHECKING
 
 from measurement import formatting
@@ -65,7 +66,7 @@ def _held_specs() -> list[runspec.RunSpec]:
     ]
 
 
-def held_problems(specs: list[runspec.RunSpec], session: Session) -> list[str]:
+def held_problems(specs: Sequence[runspec.RunSpec], session: Session) -> list[str]:
     """Why a leg did not read what its row in `parallel-scan-throughput`
     reads: the `--jobs 1` leg saying a window, or the unstated leg not
     having probed (`parallel.probe_problems`, `parallel.unstated_problems`)."""
@@ -88,10 +89,13 @@ def run_held_unit_join(session: Session) -> str:
     apparatus"); a leg not reading what its row in `parallel-scan-throughput`
     reads is refused (`held_problems`)."""
     specs = _held_specs()
-    session.sweep(FIGURE, [s for s in specs if not session.has(FIGURE, s)], session.cfg.reps(HELD_REPS))
-    problems = held_problems(specs, session)
-    if problems:
-        raise RuntimeError(f"{FIGURE}'s legs did not read what their rows read: " + "; ".join(problems))
+
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        if problems := held_problems(legs, session):
+            raise RuntimeError(f"{FIGURE}'s legs did not read what their rows read: " + "; ".join(problems))
+
+    session.sweep(FIGURE, [s for s in specs if not session.has(FIGURE, s)], session.cfg.reps(HELD_REPS), check)
+    check(specs)
     walls = [session.get(FIGURE, s) for s in specs]
     unstated = specs[1].key(FIGURE)
     chose = parallel.choice(

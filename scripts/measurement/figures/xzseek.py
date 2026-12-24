@@ -154,7 +154,7 @@ def run_xzseek_backend(session: Session) -> str:
     (`_hold_to_build`)."""
     figure = "xzseek-backend"
     specs = _backend_specs()
-    session.sweep(figure, specs, session.cfg.reps(5))
+    session.sweep(figure, specs, session.cfg.reps(5), lambda legs: _hold_to_build(session, figure, legs))
     plaintext = _hold_to_build(session, figure, specs)
     rows = [_leg_row(session, figure, spec, plaintext) for spec in specs]
     base, other = specs
@@ -212,7 +212,7 @@ def run_xzseek_checks(session: Session) -> str:
     read of its file (`_hold_to_build`)."""
     figure = "xzseek-checks"
     specs = _checks_specs()
-    session.sweep(figure, specs, session.cfg.reps(5))
+    session.sweep(figure, specs, session.cfg.reps(5), lambda legs: _hold_to_build(session, figure, legs))
     plaintext = _hold_to_build(session, figure, specs)
 
     def leg(name: str, which: str) -> runspec.RunSpec:
@@ -303,7 +303,7 @@ def run_xzseek_decoder_reuse(session: Session) -> str:
     (`_hold_to_build`)."""
     figure = "xzseek-decoder-reuse"
     specs = _reuse_specs()
-    session.sweep(figure, specs, session.cfg.reps(5))
+    session.sweep(figure, specs, session.cfg.reps(5), lambda legs: _hold_to_build(session, figure, legs))
     plaintext = _hold_to_build(session, figure, specs)
     rows = [_leg_row(session, figure, spec, plaintext) for spec in specs]
     per_block, reused = specs

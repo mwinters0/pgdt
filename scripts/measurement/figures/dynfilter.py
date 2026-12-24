@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Mapping
+from typing import Sequence
 from typing import TYPE_CHECKING
 
 from measurement import formatting
@@ -55,23 +56,31 @@ def _run_dynfilter(session: Session, figure: str, kind: str) -> str:
     `DYNFILTER_LEGS`, warm, and the `dd` floor."""
     specs = _dynfilter_specs(kind)
     startup = runspec.RunSpec("dfcli", "dynfilter", shapes.DYNFILTER_STARTUP, "warm", "startup")
-    session.sweep(figure, [*specs, startup], session.cfg.reps(6))
-    answer = session.reported.get(startup.key(figure), {}).get("startup_answer")
-    if answer != "1":
-        raise RuntimeError(
-            f"{figure}: the startup leg answered {answer!r} to `{shapes.STARTUP_SQL}`, so it "
-            "timed something other than a startup"
-        )
+    prefix = f"{shapes.DYNFILTER_FAMILY}{kind}-"
+
+    def reports() -> dict[str, Mapping[str, str]]:
+        return {
+            spec.command.removeprefix(prefix): session.reported.get(spec.key(figure), {})
+            for spec in specs
+        }
+
+    def check(_legs: Sequence[runspec.RunSpec]) -> None:
+        # Every leg is in the one sweep, so what is read is always all of them.
+        answer = session.reported.get(startup.key(figure), {}).get("startup_answer")
+        if answer != "1":
+            raise RuntimeError(
+                f"{figure}: the startup leg answered {answer!r} to `{shapes.STARTUP_SQL}`, so it "
+                "timed something other than a startup"
+            )
+        if problems := dynfilter_problems(kind, reports()):
+            raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
+
+    legs = [*specs, startup]
+    session.sweep(figure, legs, session.cfg.reps(6), check)
+    check(legs)
+    reported = reports()
     floor = runspec.RunSpec("none", "dynfilter", "dd", "warm", "dd floor dynfilter")
     session.sweep(figure, [floor], session.cfg.reps(3))
-    prefix = f"{shapes.DYNFILTER_FAMILY}{kind}-"
-    reported = {
-        spec.command.removeprefix(prefix): session.reported.get(spec.key(figure), {})
-        for spec in specs
-    }
-    problems = dynfilter_problems(kind, reported)
-    if problems:
-        raise RuntimeError(f"{figure} does not price one answer: " + "; ".join(problems))
     rows, per_rep = [], []
     for name, (sql, label) in shapes.DYNFILTER_QUERIES[kind].items():
         walls = {

@@ -138,11 +138,13 @@ def run_archive_entries(session: Session) -> str:
     session.prebuild(specs)
     to_sweep = [s for s in specs if not session.has(FIGURE, s)]
     session.build_before_sweep(to_sweep)
-    session.sweep(FIGURE, to_sweep, session.cfg.reps(REPS))
 
-    problems = leg_problems(specs, session.reported)
-    if problems:
-        raise RuntimeError(f"{FIGURE} cannot read its legs: " + "; ".join(problems))
+    def check(legs: Sequence[runspec.RunSpec]) -> None:
+        if problems := leg_problems(legs, session.reported):
+            raise RuntimeError(f"{FIGURE} cannot read its legs: " + "; ".join(problems))
+
+    session.sweep(FIGURE, to_sweep, session.cfg.reps(REPS), check)
+    check(specs)
 
     plain = session.input_size("control", REGIME)
 

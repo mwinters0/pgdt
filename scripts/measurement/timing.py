@@ -40,6 +40,10 @@ if TYPE_CHECKING:
     from measurement.runspec import RunSpec, Shared
     from measurement.staging import Stager
 
+#: A figure's check of what its runs reported: called with the legs read so
+#: far, it raises where one did not run what its row names (`Session.sweep`).
+LegCheck = Callable[[Sequence["RunSpec"]], None]
+
 
 def with_allowance(script: str, spec: RunSpec) -> str:
     """`script`, `spec`'s shape, with its `ALLOWANCE_SLOT` replaced by the
@@ -922,20 +926,33 @@ class Session:
 
     # -- sweeps -----------------------------------------------------------
 
-    def sweep(self, figure: str, specs: Sequence[RunSpec], reps: int) -> None:
+    def sweep(
+        self, figure: str, specs: Sequence[RunSpec], reps: int, check: LegCheck | None = None
+    ) -> None:
         """`_sweep_one` over `specs` -- or, for a figure split into
         `warm_groups`, over each group's specs in turn, that group staged
-        first, so a group's inputs are measured only beside each other."""
+        first, so a group's inputs are measured only beside each other.
+
+        **`check` is read once each group's first rep is in**, over that
+        group's legs and the earlier groups', and a refusal stops the sweep
+        there rather than at the last rep, which reads the same fault. A figure
+        checking what its runs reported passes its check here and calls it
+        again over every leg after the sweep, which a render, sweeping
+        nothing, does too; a check of the reps themselves, their count say, is
+        that second call's alone. It reads what a table does, the first arm's
+        reports (`test_timing.AFigureIsRefusedAtItsFirstRep`)."""
         fig = register.EVERY_BY_ID.get(figure)
         groups = fig.staging_groups if fig else ()
         if len(groups) < 2:
             if named := [s.label or s.command for s in specs if s.sweep is not None]:
                 raise ValueError(f"{figure} is one sweep, and {named} name a warm group")
-            self._sweep_one(figure, specs, reps)
+            self._sweep_one(figure, specs, reps, check)
             return
+        earlier: list[RunSpec] = []
         for gi, part in staging.split_specs(figure, specs, groups):
             self.stage(figure, gi)
-            self._sweep_one(figure, part, reps)
+            self._sweep_one(figure, part, reps, check, earlier)
+            earlier += part
 
     def _takes(self, spec: RunSpec, arm: machine_state.Arm) -> bool:
         """Whether `spec` is taken under `arm`: a floor or another build is
@@ -963,7 +980,14 @@ class Session:
         self._odd_legs += 1
         return offset
 
-    def _sweep_one(self, figure: str, specs: Sequence[RunSpec], reps: int) -> None:
+    def _sweep_one(
+        self,
+        figure: str,
+        specs: Sequence[RunSpec],
+        reps: int,
+        check: LegCheck | None = None,
+        earlier: Sequence[RunSpec] = (),
+    ) -> None:
         """One interleaved sweep: every rep runs every spec in turn, and the
         second half of the reps runs them in the opposite order; each spec
         under every arm in turn, which goes first alternating rep by rep
@@ -972,7 +996,10 @@ class Session:
         All three matter. Interleaving keeps a session's slow upward drift
         off whichever file went first; reversing keeps the pair's own warming
         off whichever binary went first; alternating keeps it off whichever
-        arm went first."""
+        arm went first.
+
+        `check` is called once the first rep is in under every arm, with
+        `earlier`, the legs swept before these, and `specs`."""
         keys = [s.key(figure) for s in specs]
         for k in keys:
             self.readings.setdefault(k, [])
@@ -1044,6 +1071,13 @@ class Session:
                 if spec.env == parsing.PROBE_ENV:
                     self.windows.setdefault(spec.key(figure), []).append(self._last_windows)
                     self.statuses.setdefault(spec.key(figure), []).append(self._last_status)
+            if rep == 0 and check is not None:
+                self.arm = self.arms[0]
+                try:
+                    check([*earlier, *specs])
+                except Exception:
+                    self.log(f"  {figure}: refused by its check after rep1 of {reps}, its sweep stopped there")
+                    raise
         # Back to the recorded arm, so whatever a runner asks after its sweep
         # — a save count, a leg's `--version` — asks the tree's build.
         self.arm = self.arms[0]
