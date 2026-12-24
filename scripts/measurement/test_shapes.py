@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import generate_perf_data as perf
+import hashlib
 import inspect
 import io
 import re
+import subprocess
 import tempfile
 import unittest
 import unittest.mock
@@ -16,6 +18,7 @@ from measurement import check
 from measurement import config
 from measurement import inputs
 from measurement import memory_model
+from measurement import parsing
 from measurement import replay
 from measurement import runspec
 from measurement import shapes
@@ -761,6 +764,25 @@ class ParallelScanThroughputProvider(unittest.TestCase):
         timed, _, after = shapes.split_builder(script)[1].partition(">/tmp/result.csv && ")
         self.assertEqual(after, shapes.DFCLI_ANSWER)
         self.assertNotIn("echo", timed)
+
+    def test_the_answers_digest_is_of_its_rows_and_not_their_header(self):
+        def answer(csv: str) -> dict[str, str]:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "result.csv"
+                path.write_text(csv)
+                script = shapes.DFCLI_ANSWER.replace("/tmp/result.csv", str(path))
+                out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+            return parsing.parse_reported(out.stdout)
+
+        one = answer("count(perf.id),count(perf.v)\n7,5\n")
+        self.assertEqual((one["result_rows"], one["result_first"]), ("1", "7"))
+        self.assertEqual(one["result_digest"], hashlib.sha256(b"7,5\n").hexdigest())
+        self.assertEqual(answer("count(entries.id),count(entries.v)\n7,5\n"), one)
+        # A column past the first, and a row repeated.
+        self.assertNotEqual(answer("count(perf.id),count(perf.v)\n7,6\n")["result_digest"], one["result_digest"])
+        self.assertNotEqual(
+            answer("count(perf.id),count(perf.v)\n7,5\n7,5\n")["result_digest"], one["result_digest"]
+        )
 
     def test_the_allowance_is_set_before_the_query_in_one_process(self):
         _, argv = shapes.parallel_scan_invocation(8, "/dump.sql")

@@ -16,6 +16,13 @@ library moved.
   its plain twin, at four workers; and one query over every table of `split`'s archive, for its resident set. What
   would falsify each is `run_archive_entries`' doc (`scripts/measurement/figures/archive_entries.py`), written before
   any reading. It dry-runs whole, against a baseline too.
+- **Its check, `leg_problems`, asks what every leg can answer.** Query legs are held to one digest of their rows, the
+  header left out (`shapes.DFCLI_ANSWER`, every shape's that ends in it): the resident leg selects from a subquery, so
+  its columns are named otherwise over the same row. *Rejected:* its columns aliased to the others' header, DataFusion's
+  column naming copied into our SQL; that leg held to its row count and first value, one column of sixteen. A parse is
+  held to the CLI's `resolved the arrangement`, an archive's printing no `scan started`.
+- **Its stand-ins are what runs of it reported** (`stand_ins.archive_entries`), so a dry run refuses a check the program
+  cannot meet.
 
 ## The resident leg states `PARALLEL_BUDGET`'s allowance
 
@@ -35,21 +42,8 @@ library moved.
 
 ## What remains
 
-1. **`leg_problems` corrected**, in a commit of its own before any reading
-   ([`measurements.md`](../design/measurements.md), "A figure may be published outside the sweep"). The first sitting
-   ran all ninety runs and was refused on two demands its legs cannot meet
-   (`runs/p50.1-aa-20261224-1449/FAILURE.md`):
-   - **One digest of every query's CSV, header included.** The resident leg selects from a subquery, so its header
-     differs over the same row. The digest is taken of the rows below the header, for every shape that ends in
-     `shapes.DFCLI_ANSWER`: the check is for rows lost or repeated, of which a header says nothing. *Rejected:* the
-     resident query's columns aliased to the others' header, DataFusion's column naming copied into our SQL; that leg
-     held to its row count and first value, one column of sixteen.
-   - **`resolved_jobs`, off `scan started`**, which an archive's parse does not print. Every parse is held to
-     `cli_resolved_jobs`, off the CLI's `resolved the arrangement`, as `zstd-resident` holds its own.
-   - **The figure's stand-ins and tests take what those runs reported** (`raw.json`'s `reported`): invented values
-     agreed with the check and not with the program, which is why the dry run passed.
-2. **The A/A taken again from that commit, its sitting the figure's first**: `archive-entries` borrows nothing, so
-   without `--alone` the tree's arm publishes. A separated cell is re-taken once.
+1. **The A/A taken from the commit holding the corrected check, its sitting the figure's first**: `archive-entries`
+   borrows nothing, so without `--alone` the tree's arm publishes. A separated cell is re-taken once.
 
    ```sh
    cd scripts && uv run measure.py --baseline HEAD --figure archive-entries
@@ -58,8 +52,8 @@ library moved.
 
    About twenty minutes, ten of them the baseline's build; the timed runs took under nine, inside the arc's
    fifteen-minute cut (`docs/design/roadmap.md`, "P50"). **The refused sitting, `runs/measure-20261224T145929/`, is
-   evidence and publishes nothing**: it kept whole-CSV digests and no row, so the corrected check cannot read it.
-3. **The figure's section in `measurements.md`**, its entry moved from `UNTAKEN` to `FIGURES`, the box ticked, and
+   evidence and publishes nothing**: it kept whole-CSV digests and no row, so the figure's check cannot read it.
+2. **The figure's section in `measurements.md`**, its entry moved from `UNTAKEN` to `FIGURES`, the box ticked, and
    `p50.1/` on the SSD scratch volume deleted.
 
 **Build nothing for arm64 here.** `release.py build` makes x86-64 alone; arm64's fat link fills the machine (`M421`).

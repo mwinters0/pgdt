@@ -92,8 +92,8 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
 
 - [ ] **50.1** The archive figure: the harness starting a server, `control` dumped `-Fc` with gzip and with zstd and
   `split`'s archive, a first parse and a repeat typed query beside each plain twin, one resident leg, its A/A. The
-  instrument has landed, its resident leg's allowance settled. Its first sitting was refused by the figure's own check;
-  what remains is that check corrected and committed, then the A/A taken again and published
+  instrument has landed, its resident leg's allowance settled and its check of what the legs report corrected. Only the
+  readings remain: the A/A taken from a commit holding that check, and published
   ([notes](roadmap-P50.1-archive-figure-notes.md), "What remains").
 - [ ] **50.2** The read contract narrowed, behaviour kept: identity's methods and what the dump is asked of the opened
   dump, the table of indexes by stream with them.

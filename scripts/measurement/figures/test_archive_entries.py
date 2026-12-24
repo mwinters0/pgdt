@@ -20,6 +20,7 @@ from measurement.figures import archive_entries as ae
 from measurement.figures import declaration
 from measurement.figures import register
 from measurement.figures import runners
+from measurement.figures import stand_ins
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 
 
@@ -109,16 +110,14 @@ class ArchiveEntries(unittest.TestCase):
 
     def _raw(self, seconds=None, held=400 << 10, reported=None):
         """A sitting whose every leg reads two seconds, every rep alike, each
-        run reporting what its leg should."""
+        run reporting what the figure's own runs did (`stand_ins.archive_entries`)."""
         readings, reports, rss = {}, {}, {}
         for spec in ae.archive_specs():
             key = spec.key(self.FIGURE)
             readings[key] = [(seconds or {}).get((spec.input, spec.binary), 2.0)] * ae.REPS
-            reports[key] = (
-                {"result_rows": "1", "result_first": "7", "result_digest": "d"}
-                if spec.binary == "dfcli"
-                else {"resolved_jobs": str(shapes.ARCHIVE_JOBS)}
-            ) | (reported or {}).get((spec.input, spec.binary), {})
+            reports[key] = stand_ins.archive_entries(spec, bytes(32)).reported | (reported or {}).get(
+                (spec.input, spec.binary), {}
+            )
         rss[ae.RESIDENT.key(self.FIGURE)] = [held] * ae.REPS
         return {
             "readings": readings,
@@ -160,8 +159,18 @@ class ArchiveEntries(unittest.TestCase):
                 self._render(raw)
 
     def test_a_parse_at_another_count_refuses_the_figure(self):
-        raw = self._raw(reported={("control_gz", "pgdt"): {"resolved_jobs": "2"}})
-        with self.assertRaisesRegex(RuntimeError, "resolved 2 worker"):
+        # An archive's parse says its count on the CLI's line alone.
+        for name in ("control_gz", "control_fc_gz"):
+            raw = self._raw(reported={(name, "pgdt"): {"cli_resolved_jobs": "2"}})
+            with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "resolved 2 worker"):
+                self._render(raw)
+
+    def test_a_parse_that_states_no_count_refuses_the_figure(self):
+        raw = self._raw()
+        for spec in ae.archive_specs():
+            if spec.binary == "pgdt":
+                del raw["reported"][spec.key(self.FIGURE)]["cli_resolved_jobs"]
+        with self.assertRaisesRegex(RuntimeError, "resolved no worker"):
             self._render(raw)
 
 

@@ -6,7 +6,6 @@ the mirror's answer. A leg outside the family a function names reports nothing."
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 from typing import TYPE_CHECKING
 
@@ -106,13 +105,47 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
     )
 
 
+#: What each input's parse reports in `archive-entries`, its budgets left out:
+#: **copied off runs, never invented**, so a check the program cannot meet
+#: refuses the dry run. An archive's states no `resolved_jobs`, starting no scan.
+_ARCHIVE_PARSES: dict[str, dict[str, str]] = {
+    "control_fc_gz": {"cli_resolved_jobs": "4", "arranged_jobs": "1", "arranged_asked": "4"},
+    "control_gz": {
+        "resolved_jobs": "4",
+        "cli_resolved_jobs": "4",
+        "arranged_jobs": "1",
+        "arranged_asked": "4",
+        "first_pass_workers": "4",
+    },
+    "control_fc_zst": {"cli_resolved_jobs": "4", "arranged_jobs": "1", "arranged_asked": "4"},
+    "control_zst": {
+        "resolved_jobs": "4",
+        "cli_resolved_jobs": "4",
+        "arranged_jobs": "1",
+        "arranged_asked": "4",
+        "first_pass_workers": "1",
+    },
+}
+
+#: The one row every query of `archive-entries` returns, under two headers.
+ARCHIVE_ROW = (
+    "814362,798206,798081,798176,798031,798230,798089,798128,"
+    "798164,798195,798063,798242,798246,797970,798114,798173\n"
+)
+
+
 def archive_entries(spec: RunSpec, digest: bytes) -> StandIn:
-    """One answer for every query leg, the resident one's too, and for a parse
-    the count its shape states: `archive_entries.leg_problems` refuses a
-    figure without either."""
+    """What the figure's own runs reported: one answer for every query leg, the
+    resident one's too, and each parse's lines by its input."""
     if spec.binary == "dfcli":
-        return parallel_scan(dataclasses.replace(spec, command=shapes.ARCHIVE_QUERY), digest)
-    return StandIn({"resolved_jobs": str(shapes.ARCHIVE_JOBS)})
+        return StandIn(
+            {
+                "result_rows": "1",
+                "result_first": ARCHIVE_ROW.partition(",")[0],
+                "result_digest": hashlib.sha256(ARCHIVE_ROW.encode()).hexdigest(),
+            }
+        )
+    return StandIn(dict(_ARCHIVE_PARSES[spec.input]))
 
 
 def _windows(spec: RunSpec, jobs: int, digest: bytes) -> list[dict]:

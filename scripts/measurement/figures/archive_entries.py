@@ -78,15 +78,19 @@ def leg_problems(specs: Sequence[runspec.RunSpec], reported: Mapping[str, Mappin
     """Why the legs did not run what their rows name, one line each: queries
     that did not all return one answer, the resident leg's included, since
     every input holds `control`'s rows; or a parse that resolved another count
-    than its shape states."""
+    than its shape states.
+
+    **A parse's count is read off the CLI's line** (`parsing.parse_cli_resolution`):
+    an archive's map is whole once its contents are read, so its parse starts
+    no scan and prints no `scan started`."""
     reports = {spec: reported.get(spec.key(FIGURE), {}) for spec in specs}
     problems = parallel.parallel_answer_problems(
         {spec.label: report for spec, report in reports.items() if spec.binary == "dfcli"}
     )
     for spec, report in reports.items():
-        if spec.binary == "pgdt" and report.get("resolved_jobs") != str(shapes.ARCHIVE_JOBS):
+        if spec.binary == "pgdt" and report.get("cli_resolved_jobs") != str(shapes.ARCHIVE_JOBS):
             problems.append(
-                f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
+                f"{spec.label}: the run resolved {report.get('cli_resolved_jobs', 'no')} worker(s) "
                 f"where the shape states {shapes.ARCHIVE_JOBS}"
             )
     return problems

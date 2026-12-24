@@ -1098,11 +1098,14 @@ def dfcli_shell(env: list[str], program: str, argv: list[str]) -> str:
 
 #: What a timed run of `SQL_SHELL` answered, read back off `/tmp/result.csv`
 #: outside the timer as `key=value` lines `parse_reported` takes: its rows
-#: under the header, its first row's first field, and a digest of the whole.
+#: under the header, its first row's first field, and a digest of those rows.
+#: **The header is outside the digest**: DataFusion names a column by the
+#: relation it was selected from, so two queries returning one row may head it
+#: differently (`PARALLEL_SCAN_SQL`, `ENTRIES_SQL`).
 DFCLI_ANSWER = (
     "echo result_rows=$(($(wc -l </tmp/result.csv) - 1)) && "
     "echo result_first=$(sed -n 2p /tmp/result.csv | cut -d, -f1) && "
-    "echo result_digest=$(sha256sum </tmp/result.csv | cut -d' ' -f1)"
+    "echo result_digest=$(tail -n +2 /tmp/result.csv | sha256sum | cut -d' ' -f1)"
 )
 
 #: The `target_partitions` a session stating none runs at, read back outside
