@@ -714,8 +714,7 @@ than reading as a phase nobody has sliced.
   passing its budget is never narrowed, against what the span's derivation
   states. A scan planned once others drew its session's allowance (`KD38`) is
   such a replay, so a query of many tables holds a batch each past it.
-  **(c) unowned**; promoted by a replay under a `--memory` its span overruns.
-  Detail: `crates/pgdt-io/src/parallelism.rs`.
+  **(b) owned by `M428`**. Detail: `crates/pgdt-io/src/parallelism.rs`.
 
 - **KD221** — a range read's pool can hang where it should end: one whose
   decoders all failed to start joins a fetcher blocked on the full work

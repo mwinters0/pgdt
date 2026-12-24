@@ -162,6 +162,16 @@ Each on [`concepts.md`](concepts.md)'s map, the slice landing a part updating it
   minutes or less ([`roadmap.md`](roadmap.md), "P50"): every first pass is fed anew and gzip's may be replaced, and the
   second is the one resident reading of a serial first pass and a resumed one. Lines 6 and 7 are read off it and the
   short ones.
+- **The archive figure's resident leg is judged by its allowance, and the wrap says what a rise in it is.** Nothing sets
+  the two builds' resident sets side by side, `--separation` reading walls alone, and an entry read by the compressed
+  source is expected to hold more, toward what the gzipped dump of the same tables does. So the wrap reads both builds'
+  peaks for that leg off its sitting's `raw.json` by hand and accounts for any rise, one that fits the allowance
+  included. **A pass says the total fits this allowance, not that every scan was charged**: most of the query's scans
+  are planned once the others drew it, and each holds a batch nothing bills (`KD38`, `KD220`), whatever file it reads,
+  so a smaller allowance is passed. Line 8 is met at the allowance stated and promises nothing below it. *Rejected:*
+  line 8 held at smaller allowances, any source's shortfall and not an entry's; a second leg over that gzipped dump,
+  whose own reps range too widely to show a small excess; a resident set gated between builds, which stops the rise this
+  phase means to make.
 - **Both koji archives are read by hand in a slice of their own, ahead of the wrap**, so what the read finds is still
   this phase's to mend: `pg_dump -Fc` with gzip and `-Ft | zstd`, each held to the plain dump's counts by the `compare.py` its run directory holds (`runs/koji-custom-20261213-1530/`,
   `runs/p55.8-koji-tar-20261220-1232/`). No other archive in hand is large enough to split; a cache of either made
