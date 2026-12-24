@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 import unittest.mock
 
@@ -198,6 +199,54 @@ class SettingFigures(unittest.TestCase):
                     self.assertFalse(part.path.endswith("/"))
                     text = (config.REPO / part.path).read_text()
                     self.assertIsNotNone(setting_parts.value(part, text))
+
+    def test_a_named_dependency_is_named_with_its_resolution(self):
+        # An inherited entry beside the root's, and a requirement the lock
+        # resolves beside the lock's package: either moving without its part
+        # is a setting no gate sees move.
+        for fig in register.EVERY_FIGURE:
+            if fig.setting is None:
+                continue
+            parts = set(fig.setting.parts)
+            for part in fig.setting.parts:
+                if not part.path.endswith("Cargo.toml"):
+                    continue
+                keys = part.name.split(".")
+                if keys[-2:-1] != ["dependencies"] or keys[:-2] not in ([], ["workspace"]):
+                    continue
+                name = keys[-1]
+                entry = setting_parts.value(part, (config.REPO / part.path).read_text())
+                with self.subTest(figure=fig.id, path=part.path, part=part.name):
+                    if isinstance(entry, dict) and entry.get("workspace") is True:
+                        root = declaration.Part("Cargo.toml", f"workspace.dependencies.{name}")
+                        self.assertIn(root, parts)
+                        continue
+                    if isinstance(entry, dict):
+                        name = entry.get("package", name)
+                        entry = entry.get("version")
+                    if entry is None or re.match(r"=\s*\d+\.\d+\.\d+", entry):
+                        continue
+                    self.assertIn(declaration.Part("Cargo.lock", name), parts)
+
+    def test_a_named_const_is_literals_under_no_attribute_but_its_doc(self):
+        # `setting_parts.value` reads the item's text alone: an identifier in
+        # its initializer, or a `cfg` choosing between declarations, can move
+        # with the text unchanged.
+        for fig in register.EVERY_FIGURE:
+            if fig.setting is None:
+                continue
+            for part in fig.setting.parts:
+                if not (part.name and part.path.endswith(".rs")):
+                    continue
+                text = (config.REPO / part.path).read_text()
+                with self.subTest(figure=fig.id, path=part.path, part=part.name):
+                    self.assertEqual(setting_parts.attributes(part, text), ())
+                    for item in setting_parts.value(part, text) or ():
+                        initializer = item.split("=", 1)[1]
+                        initializer = re.sub(r'"(?:[^"\\]|\\.)*"', "", initializer)
+                        initializer = re.sub(r"\b\d[\w.]*", "", initializer)
+                        names = set(re.findall(r"[A-Za-z_]\w*", initializer)) - {"true", "false"}
+                        self.assertFalse(names, item)
 
     def test_its_shipped_leg_is_timed_by_a_workload_figure_the_gate_takes(self):
         for fig in register.EVERY_FIGURE:

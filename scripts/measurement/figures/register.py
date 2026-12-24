@@ -173,8 +173,9 @@ ALLOCATOR_SHARES: tuple[runspec.Shared, ...] = tuple(
 
 #: Where mimalloc's purge delay is decided: the default and the shim naming it
 #: (`src/alloc.rs`, `src/alloc/purge.c`), the build compiling the shim, the
-#: manifest's entries linking mimalloc, and the lock file's pinning its version.
-#: The `purge-delay` figures' setting (`declaration.Setting`).
+#: manifest's entries linking mimalloc and the root's its entry inherits, and
+#: the lock file's pinning its version. The `purge-delay` figures' setting
+#: (`declaration.Setting`).
 PURGE_DELAY_SETTING: tuple[declaration.Part, ...] = (
     declaration.Part("crates/pgdt/src/alloc.rs"),
     declaration.Part("crates/pgdt/src/alloc/"),
@@ -183,6 +184,7 @@ PURGE_DELAY_SETTING: tuple[declaration.Part, ...] = (
         declaration.Part("crates/pgdt/Cargo.toml", key)
         for key in ("features.mimalloc", "dependencies.mimalloc", "dependencies.libmimalloc-sys")
     ),
+    declaration.Part("Cargo.toml", "workspace.dependencies.mimalloc"),
     *(declaration.Part("Cargo.lock", name) for name in ("mimalloc", "libmimalloc-sys")),
 )
 
@@ -628,10 +630,13 @@ FIGURES: list[declaration.Figure] = [
             *declaration.CACHE,
             *declaration.STATISTICS,
             # Where the legs are declared and where the shipped default lives,
-            # so a change to it changes what this figure is a figure of.
+            # so a change to it changes what this figure is a figure of, and
+            # where mimalloc's entry and each allocator's version resolve.
             # `src/alloc.rs` needs no line of its own: `QUERY_CLI` is the
             # directory.
             "crates/pgdt/Cargo.toml",
+            "Cargo.toml",
+            "Cargo.lock",
         ),
         warm_inputs=("control",),
         shares=ALLOCATOR_SHARES,
@@ -649,6 +654,12 @@ FIGURES: list[declaration.Figure] = [
                         "dependencies.libmimalloc-sys",
                         "dependencies.tikv-jemallocator",
                     )
+                ),
+                declaration.Part("Cargo.toml", "workspace.dependencies.mimalloc"),
+                # `tikv-jemalloc-sys` by hand: the engine, which no manifest names.
+                *(
+                    declaration.Part("Cargo.lock", name)
+                    for name in ("mimalloc", "libmimalloc-sys", "tikv-jemallocator", "tikv-jemalloc-sys")
                 ),
                 declaration.Part("crates/pgdt/src/alloc.rs"),
                 declaration.Part("crates/pgdt/src/alloc/"),
@@ -683,6 +694,7 @@ FIGURES: list[declaration.Figure] = [
             "crates/pgdt/Cargo.toml",
             "crates/pgdt/build.rs",
             "Cargo.toml",
+            "Cargo.lock",
             *declaration.COUNTER_INSTRUMENT,
         ),
         warm_inputs=("control",),
@@ -777,12 +789,7 @@ FIGURES: list[declaration.Figure] = [
             parts=(
                 *(
                     declaration.Part("crates/pgdt-gzip-seek/Cargo.toml", key)
-                    for key in (
-                        "features",
-                        "dependencies.libc",
-                        "dependencies.libz-rs-sys",
-                        "dependencies.libz-sys",
-                    )
+                    for key in ("features", "dependencies.libz-rs-sys", "dependencies.libz-sys")
                 ),
                 declaration.Part("crates/pgdt-gzip-seek/src/zlib.rs"),
             ),

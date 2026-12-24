@@ -75,6 +75,14 @@ class Setting:
     apparatus", "A gate holds every cell to the change"; `stale.gated`). **A setting names
     values, not files**: where a file holds more than the setting, a part names what in it does.
 
+    **A named part is the whole of its value**, which `test_register.SettingFigures` holds: a
+    dependency entry inheriting from the workspace (`workspace = true`) beside the root
+    manifest's `workspace.dependencies.<n>`, a requirement short of an exact `=` pin beside the
+    lock file's package, an engine pulled in transitively named by hand; and a `const` whose
+    initializer is literals and operators, under no attribute but its doc, since
+    `setting_parts.value` reads neither another item nor a `cfg`. *Rejected:* `value` resolving
+    `workspace = true` itself, which a range changing the root's entry alone would never ask.
+
     **Every path the figure declares is one of four things**, which
     `test_register.SettingFigures` holds: wholly the setting's, the apparatus's, one a figure in
     `shipped_by` declares too — so a change moving the shipped binary under such a figure

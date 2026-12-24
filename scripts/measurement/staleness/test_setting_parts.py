@@ -22,6 +22,11 @@ pub const MARKER: &str = "a";
 pub const MARKER: &str = "b";
 
 const DEFAULT_SIZE_TOO: usize = 3;
+
+/// A type holding a `;`, and a string holding one.
+#[allow(dead_code)]
+const MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+const SEPARATOR: &str = "a;b";
 """
 
 MANIFEST = """\
@@ -75,6 +80,12 @@ class Value(unittest.TestCase):
         part = Part("x.rs", "DEFAULT_SIZE")
         self.assertEqual(setting_parts.value(part, RUST), setting_parts.value(part, reworded))
 
+    def test_a_const_ends_at_its_first_semicolon_outside_brackets_and_strings(self):
+        got = setting_parts.value(Part("x.rs", "MAGIC"), RUST)
+        self.assertEqual(got, ("const MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];",))
+        got = setting_parts.value(Part("x.rs", "SEPARATOR"), RUST)
+        self.assertEqual(got, ('const SEPARATOR: &str = "a;b";',))
+
     def test_a_const_its_file_lacks_is_none(self):
         self.assertIsNone(setting_parts.value(Part("x.rs", "ABSENT"), RUST))
 
@@ -100,6 +111,17 @@ class Value(unittest.TestCase):
 
     def test_an_unreadable_manifest_is_none(self):
         self.assertIsNone(setting_parts.value(Part("Cargo.toml", "features"), "[features"))
+
+
+class Attributes(unittest.TestCase):
+    def test_each_declarations_attributes_but_its_doc(self):
+        self.assertEqual(setting_parts.attributes(Part("x.rs", "MARKER"), RUST), ("cfg", "cfg"))
+        self.assertEqual(setting_parts.attributes(Part("x.rs", "MAGIC"), RUST), ("allow",))
+        self.assertEqual(setting_parts.attributes(Part("x.rs", "DEFAULT_SIZE"), RUST), ())
+
+    def test_a_doc_attribute_and_a_comment_ending_like_an_item_are_not_read(self):
+        text = '#[doc = "x"]\n// a comment;\n#[cfg(any(\n    a,\n    b,\n))]\nconst X: u8 = 1;\n'
+        self.assertEqual(setting_parts.attributes(Part("x.rs", "X"), text), ("cfg",))
 
 
 class Moved(unittest.TestCase):
