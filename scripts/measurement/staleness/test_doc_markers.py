@@ -66,7 +66,7 @@ class Glibc(unittest.TestCase):
             self.assertEqual(leg_binaries.glibc_of(cfg, "some:image@sha256:ab"), "2.41")
         self.assertEqual(
             asked,
-            [[*cfg.container_argv(), "run", "--rm", "some:image@sha256:ab",
+            [[*cfg.run_argv(), "--rm", "some:image@sha256:ab",
               "getconf", "GNU_LIBC_VERSION"]],
         )
         # No figure's program runs on the host, so there is no host place to ask.

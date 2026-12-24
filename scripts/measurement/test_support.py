@@ -24,6 +24,7 @@ import pkgutil
 import re
 import release
 import tempfile
+import test_container_runtime as runtimes
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -45,7 +46,10 @@ def setUpModule() -> None:
     """Stand in for the machine's locations (`config.LOCATIONS`) with a
     directory or file of each kind under one temporary root, so a test's
     `Config()` reads these and never the developer's: the suite runs the same
-    where nothing is named. A module imports this and `tearDownModule`."""
+    where nothing is named. Each container runtime is taken for what its name
+    says, never asked (`test_container_runtime.setUpModule`). A module imports
+    this and `tearDownModule`."""
+    runtimes.setUpModule()
     root = tempfile.TemporaryDirectory(prefix="pgdt-test-locations-")
     env = {}
     for loc in config.LOCATIONS:
@@ -64,6 +68,7 @@ def tearDownModule() -> None:
     root, patch = _LOCATIONS.pop()
     patch.stop()
     root.cleanup()
+    runtimes.tearDownModule()
 
 
 def harness_modules() -> list[ModuleType]:

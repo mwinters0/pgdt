@@ -36,13 +36,13 @@ owns the choice of file.
 from __future__ import annotations
 
 import argparse
-import shlex
 import shutil
 import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import contained
+import container_runtime
 import release
 
 REPO = Path(__file__).resolve().parent.parent
@@ -96,7 +96,7 @@ def generate(
     release image's, built first when `None` (`release.ensure_image`)."""
     if fixture not in FIXTURES:
         raise ValueError(f"{fixture!r} is no fixture a figure reads: one of {', '.join(FIXTURES)}")
-    container = shlex.split(release.CONTAINER) if container is None else list(container)
+    container = container_runtime.container() if container is None else list(container)
     tag = release.ensure_image(container) if tag is None else tag
     corpus = out.parent / CORPUS_DIR
     # Both exist before a run names them, so the runtime creates neither as root.

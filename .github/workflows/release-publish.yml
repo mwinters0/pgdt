@@ -19,7 +19,7 @@ on:
 permissions: {}
 
 env:
-  PGDT_RELEASE_CONTAINER: docker
+  PGDT_CONTAINER: docker
 
 jobs:
   # The draft's archives, the bytes to be published: a draft is visible only

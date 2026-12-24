@@ -107,9 +107,10 @@ keeping cargo's `error` lines alone, which read as a build's own failure.
 suite runs too (`docs/design/decisions.md`, "D104"), so the round builds what
 CI builds, in the release state's target directory (`target/release-image/`),
 never the host's `target/`, which a session's own `cargo` keeps. The scripts'
-checks stay on the host, building nothing. `PGDT_RELEASE_CONTAINER` and
-`PGDT_RELEASE_MEMORY` name the runtime and the limit (`memory_limits.MEMORY`),
-and `PGDT_RELEASE_RESERVE_CORES` how many cores it leaves (`release.py`).
+checks stay on the host, building nothing. `PGDT_CONTAINER` and
+`PGDT_RELEASE_MEMORY` name the runtime (`container_runtime.py`) and the limit
+(`memory_limits.MEMORY`), and `PGDT_RELEASE_RESERVE_CORES` how many cores it
+leaves (`release.py`).
 
 **The suite is built in one container and run in a second**
 (`Check.build`, `suite_check`): `cargo nextest run --no-run` under the image's

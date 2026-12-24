@@ -10,6 +10,7 @@ import unittest.mock
 from pathlib import Path
 
 import generate_xzseek_bench as gen
+from test_container_runtime import setUpModule, tearDownModule  # noqa: F401 -- runtimes by name, never asked
 
 
 class Fixtures(unittest.TestCase):

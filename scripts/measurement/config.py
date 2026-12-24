@@ -17,6 +17,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import container_runtime
 import release
 
 from measurement import machine_state
@@ -153,7 +154,7 @@ class Config:
     )
     out_dir: Path = Path(_env("PGDT_MEASURE_OUT_DIR", str(REPO / "runs")))
 
-    container: str = _env("PGDT_MEASURE_CONTAINER", "docker")
+    container: str = field(default_factory=lambda: container_runtime.CONTAINER)
     # **The one image every figure's binary runs in**, the release image's base
     # (`register_image`), so every binary the release image builds runs under
     # the glibc it linked against (`measurements.md`, "The apparatus").
@@ -311,6 +312,11 @@ class Config:
 
     def container_argv(self) -> list[str]:
         return shlex.split(self.container)
+
+    def run_argv(self) -> list[str]:
+        """A container run on the runtime, with what every run on it takes
+        (`container_runtime.run_argv`)."""
+        return container_runtime.run_argv(self.container_argv())
 
     def reps(self, declared: int) -> int:
         return self.reps_override if self.reps_override is not None else declared

@@ -96,6 +96,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+import container_runtime
 import release
 from release import ReleaseError
 
@@ -334,7 +335,7 @@ def smoke_argv(
     machine reports available, and the run holds next to nothing over its
     five rows."""
     return [
-        *container, "run", "--rm", "--user", f"{uid}:{gid}",
+        *container_runtime.run_argv(container), "--rm", *container_runtime.user_args(container, uid, gid),
         "-v", f"{bin_dir}:/pgdt:ro", "-v", f"{data_dir}:/data",
         base, "/pgdt/pgdt", *args,
     ]  # fmt: skip
@@ -347,7 +348,7 @@ def step_smoke(target: str, dist: Path = DIST, repo: Path = REPO) -> int:
     version = release.workspace_version()
     archive, stem = dist / archive_name(version, target), archive_stem(version, target)
     base = release.pinned_base((repo / "release" / "Dockerfile").read_text())
-    container = shlex.split(release.CONTAINER)
+    container = container_runtime.container()
     # Beside the archive, not in `/tmp`: the container runtime mounts it from
     # its own namespace, and a shell's `/tmp` may be private (systemd's
     # `PrivateTmp`), so a bind of it finds nothing.

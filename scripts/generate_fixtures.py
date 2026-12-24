@@ -75,8 +75,8 @@ The `timescaledb` schema runs on its own servers, one `timescale/timescaledb-ha`
 pin per release it is read at, on five of the routine majors (`TIMESCALEDB_PINS`), each dumped by that major's routine
 `pg_dump` over the host's loopback (docs/design/timescaledb-invariants.md).
 
-Requires `docker` (aliased to `nerdctl` in this environment) runnable via
-passwordless `sudo`.
+Every container runs on the runtime `PGDT_CONTAINER` names
+(`container_runtime.py`), which must run without asking for a password.
 """
 
 from __future__ import annotations
@@ -93,6 +93,7 @@ from pathlib import Path
 import adbc_floor
 import floor_mapping
 import comparison_oracle
+import container_runtime
 import custom_archive
 import directory_archive
 import oracle_differences
@@ -103,7 +104,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 FIXTURES_DIR = REPO_ROOT / "fixtures"
 
-DOCKER = ["sudo", "-n", "docker"]
+RUNTIME = container_runtime.container()
 
 # The fixture container's port, published on the loopback interface so the ADBC
 # floor sweep can reach it from the host (adbc_floor.py: the driver is a wheel,
@@ -631,11 +632,10 @@ def container_name(version: str) -> str:
 
 def start_container(version: str, image: str, name: str | None = None, memory: str = "512m") -> str:
     name = name or container_name(version)
-    subprocess.run(DOCKER + ["rm", "-f", name], capture_output=True)
+    subprocess.run(RUNTIME + ["rm", "-f", name], capture_output=True)
     run(
-        DOCKER
+        container_runtime.run_argv(RUNTIME)
         + [
-            "run",
             "-d",
             "--name",
             name,
@@ -658,7 +658,7 @@ def wait_ready(name: str, timeout: float = 30.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = subprocess.run(
-            DOCKER + ["exec", name, "pg_isready", "-U", DB_USER],
+            RUNTIME + ["exec", name, "pg_isready", "-U", DB_USER],
             capture_output=True,
         )
         if result.returncode == 0:
@@ -675,26 +675,26 @@ def wait_final_server(name: str, timeout: float = 120.0) -> None:
     deadline = time.monotonic() + timeout
     probe = 'test "$(cat /proc/1/comm)" = postgres && pg_isready -q'
     while time.monotonic() < deadline:
-        if subprocess.run(DOCKER + ["exec", name, "sh", "-c", probe], capture_output=True).returncode == 0:
+        if subprocess.run(RUNTIME + ["exec", name, "sh", "-c", probe], capture_output=True).returncode == 0:
             return
         time.sleep(0.5)
     raise TimeoutError(f"postgres in container {name} did not become ready in {timeout}s")
 
 
 def prepare_tablespace_dir(name: str, directory: str = TABLESPACE_DIR) -> None:
-    # `docker exec` defaults to root in the official postgres image (the
+    # An `exec` defaults to root in the official postgres image (the
     # entrypoint drops to the postgres OS user itself via gosu, but that
     # doesn't apply to a fresh exec) -- root can mkdir here, but CREATE
     # TABLESPACE needs the directory owned by the user postgres itself
     # connects as, so chown it explicitly rather than relying on the
     # container's default exec user.
-    run(DOCKER + ["exec", name, "mkdir", "-p", directory])
-    run(DOCKER + ["exec", name, "chown", "postgres:postgres", directory])
+    run(RUNTIME + ["exec", name, "mkdir", "-p", directory])
+    run(RUNTIME + ["exec", name, "chown", "postgres:postgres", directory])
 
 
 def load_sql(name: str, database: str, sql: str) -> None:
     run(
-        DOCKER
+        RUNTIME
         + ["exec", "-i", name, "psql", "-U", DB_USER, "-d", database, "-v", "ON_ERROR_STOP=1"],
         input=sql,
         text=True,
@@ -710,7 +710,7 @@ def create_database(name: str, attempts: int = 10, delay: float = 1.0) -> None:
     last_error: subprocess.CalledProcessError | None = None
     for _ in range(attempts):
         try:
-            run(DOCKER + ["exec", name, "createdb", "-U", DB_USER, DB_NAME], capture_output=True)
+            run(RUNTIME + ["exec", name, "createdb", "-U", DB_USER, DB_NAME], capture_output=True)
             return
         except subprocess.CalledProcessError as exc:
             last_error = exc
@@ -733,7 +733,7 @@ def create_fixture_db(name: str, version: str, schema: str) -> None:
         # A second database in the same cluster, so this schema's `dumpall`
         # flag set has two `COPY`-carrying segments. Gated here rather than in
         # dump_flag_set, which stays a pure dump-and-write function.
-        run(DOCKER + ["exec", name, "createdb", "-U", DB_USER, TENANT_DB_NAME], capture_output=True)
+        run(RUNTIME + ["exec", name, "createdb", "-U", DB_USER, TENANT_DB_NAME], capture_output=True)
         load_sql(name, TENANT_DB_NAME, tenant_schema_file().read_text())
 
 
@@ -748,28 +748,28 @@ def drop_fixture_db(name: str) -> None:
     # SUBSCRIPTION not need a reachable publisher here; the tablespace drops
     # cleanly once `dropdb` below has removed the only objects using it.
     run(
-        DOCKER
+        RUNTIME
         + ["exec", name, "psql", "-U", DB_USER, "-d", DB_NAME, "-c", "DROP SUBSCRIPTION IF EXISTS objects_sub"],
         capture_output=True,
     )
-    run(DOCKER + ["exec", name, "dropdb", "-U", DB_USER, DB_NAME], capture_output=True)
+    run(RUNTIME + ["exec", name, "dropdb", "-U", DB_USER, DB_NAME], capture_output=True)
     # `--if-exists`, so this is a no-op for every schema but TENANT_SCHEMA:
     # a leaked database would appear in a later schema's `pg_dumpall` output.
     run(
-        DOCKER + ["exec", name, "dropdb", "-U", DB_USER, "--if-exists", TENANT_DB_NAME],
+        RUNTIME + ["exec", name, "dropdb", "-U", DB_USER, "--if-exists", TENANT_DB_NAME],
         capture_output=True,
     )
     run(
-        DOCKER + ["exec", name, "psql", "-U", DB_USER, "-c", "DROP ROLE IF EXISTS fixture_reader"],
+        RUNTIME + ["exec", name, "psql", "-U", DB_USER, "-c", "DROP ROLE IF EXISTS fixture_reader"],
         capture_output=True,
     )
     run(
-        DOCKER + ["exec", name, "psql", "-U", DB_USER, "-c", "DROP TABLESPACE IF EXISTS fixture_ts"],
+        RUNTIME + ["exec", name, "psql", "-U", DB_USER, "-c", "DROP TABLESPACE IF EXISTS fixture_ts"],
         capture_output=True,
     )
     for cluster in CLUSTER_SCRIPTS.values():
         for database in cluster.databases:
-            run(DOCKER + ["exec", name, "dropdb", "-U", DB_USER, "--if-exists", database], capture_output=True)
+            run(RUNTIME + ["exec", name, "dropdb", "-U", DB_USER, "--if-exists", database], capture_output=True)
         for tablespace in cluster.tablespaces:
             psql_command(name, "postgres", f"DROP TABLESPACE IF EXISTS {tablespace}")
         for role in cluster.roles:
@@ -777,7 +777,7 @@ def drop_fixture_db(name: str) -> None:
 
 
 def psql_command(name: str, database: str, sql: str) -> None:
-    run(DOCKER + ["exec", name, "psql", "-U", DB_USER, "-d", database, "-c", sql], capture_output=True)
+    run(RUNTIME + ["exec", name, "psql", "-U", DB_USER, "-d", database, "-c", sql], capture_output=True)
 
 
 #: Each method a compressing flag set may name, by the name `--compress`
@@ -914,9 +914,9 @@ def dump_flag_set(
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{flag_name}{output_suffix(flags)}"
     if isinstance(flags, Archive):
-        return dump_archive(DOCKER + ["exec", "-i", name], [], flags, out_path)
+        return dump_archive(RUNTIME + ["exec", "-i", name], [], flags, out_path)
     if method := compression_method(flags):
-        cmd = DOCKER + ["exec", name, "pg_dump", *PG_DUMP_ARGS, *flags, DB_NAME]
+        cmd = RUNTIME + ["exec", name, "pg_dump", *PG_DUMP_ARGS, *flags, DB_NAME]
         result = run(cmd, stdout=subprocess.PIPE)
         if not result.stdout.startswith(COMPRESSION_METHODS[method][1]):
             raise ValueError(f"{schema}/{flag_name}: {flags} wrote no {method} at {version}")
@@ -927,7 +927,7 @@ def dump_flag_set(
         # server's would hand it over; reset before any other flag set runs.
         psql_command(name, DB_NAME, f"ALTER DATABASE {DB_NAME} SET {flags.name} = '{flags.value}'")
         try:
-            cmd = DOCKER + ["exec", name, "pg_dump", *PG_DUMP_ARGS, DB_NAME]
+            cmd = RUNTIME + ["exec", name, "pg_dump", *PG_DUMP_ARGS, DB_NAME]
             result = run(cmd, stdout=subprocess.PIPE)
         finally:
             psql_command(name, DB_NAME, f"ALTER DATABASE {DB_NAME} RESET {flags.name}")
@@ -938,9 +938,9 @@ def dump_flag_set(
         # a `pg_dump` invocation against one database -- `--no-role-passwords`
         # keeps the output deterministic (no password hashes to vary run to
         # run). Run before drop_fixture_db so DB_NAME is still loaded.
-        cmd = DOCKER + ["exec", name, "pg_dumpall", *PG_DUMPALL_ARGS, *flags.flags]
+        cmd = RUNTIME + ["exec", name, "pg_dumpall", *PG_DUMPALL_ARGS, *flags.flags]
     else:
-        cmd = DOCKER + ["exec", name, "pg_dump", *PG_DUMP_ARGS, *flags, DB_NAME]
+        cmd = RUNTIME + ["exec", name, "pg_dump", *PG_DUMP_ARGS, *flags, DB_NAME]
     # Bytes, not text: a text read translates a raw CR inside a literal, which
     # an `--inserts` dump writes as the value's byte (I90), into a newline.
     result = run(cmd, stdout=subprocess.PIPE)
@@ -949,7 +949,7 @@ def dump_flag_set(
 
 
 def stop_container(name: str) -> None:
-    subprocess.run(DOCKER + ["rm", "-f", name], capture_output=True)
+    subprocess.run(RUNTIME + ["rm", "-f", name], capture_output=True)
 
 
 # The oracle's cases name user-defined types -- the enum, the composites, the
@@ -970,7 +970,7 @@ def write_oracle(name: str, version: str) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     for filename, build in comparison_oracle.SCRIPTS.items():
         result = run(
-            DOCKER
+            RUNTIME
             + [
                 "exec",
                 "-i",
@@ -999,7 +999,7 @@ def psql_output(name: str, sql: str, *flags: str) -> str:
     """What a quiet `psql` session over the fixture database prints for
     `sql` on stdin."""
     return run(
-        DOCKER
+        RUNTIME
         + ["exec", "-i", name, "psql", "-U", DB_USER, "-d", DB_NAME, "-q", "-X"]
         + ["-v", "ON_ERROR_STOP=1", *flags],
         input=sql,
@@ -1199,7 +1199,7 @@ def generate_timescaledb(
     routine = ROUTINE_VERSIONS[version]
     print(f"== {version} timescaledb {pin.release} ({pin.image}) ==")
     name = start_container(version, pin.image, name=f"pgdt-fixture-{TIMESCALEDB_SCHEMA}-{version}", memory="1g")
-    client = DOCKER + ["run", "--rm", "-i", "--network", "host", "--memory", "512m", routine]
+    client = [*container_runtime.run_argv(RUNTIME), "--rm", "-i", "--network", "host", "--memory", "512m", routine]
     remote = ["-h", "127.0.0.1", "-p", str(HOST_PORT)]
     try:
         wait_final_server(name)
@@ -1227,7 +1227,7 @@ def generate_timescaledb(
                 out_path.write_bytes(dump.stdout)
                 print(f"  {TIMESCALEDB_SCHEMA}/{flag_name}: {out_path.relative_to(REPO_ROOT)} ({stored_size(out_path)} bytes)")
             write_answers(
-                DOCKER + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"],
+                RUNTIME + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"],
                 client + ["psql", *remote, "-U", DB_USER, "-X", "-q"],
                 out_path,
                 answers_path(version, TIMESCALEDB_SCHEMA, flag_name),
@@ -1296,7 +1296,7 @@ def generate_for_version(
         if floor:
             take_floor(version)
         if answers_only:
-            psql = DOCKER + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"]
+            psql = RUNTIME + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"]
             for schema in schemas:
                 if schema not in ANSWERED_SCHEMAS:
                     continue
@@ -1318,7 +1318,7 @@ def generate_for_version(
                         f"{out_path.relative_to(REPO_ROOT)} ({size} bytes)"
                     )
                     if schema in ANSWERED_SCHEMAS and not isinstance(flags, Archive):
-                        psql = DOCKER + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"]
+                        psql = RUNTIME + ["exec", "-i", name, "psql", "-U", DB_USER, "-X", "-q"]
                         write_answers(psql, psql, out_path, answers_path(version, schema, flag_name))
                 drop_fixture_db(name)
         if oracle or values:

@@ -60,6 +60,7 @@ import tempfile
 from pathlib import Path
 from typing import Mapping, Sequence
 
+import container_runtime
 import release
 import release_ci
 from release import ReleaseError
@@ -256,7 +257,7 @@ def step_build(dist: Path = release_ci.DIST) -> int:
     rehearsal's, which no registry sees. Exported as an OCI archive and
     loaded, since a builder's own image store need not be the runtime's;
     `nerdctl`'s `load` takes every platform."""
-    container = shlex.split(release.CONTAINER)
+    container = container_runtime.container()
     version, mtime = release.workspace_version(), release_ci.commit_time()
     args = build_args(version, release_ci.head_commit(), release_ci.origin_repo(), mtime)
     tag = f"{LOCAL_NAME}:{version}"
@@ -277,9 +278,9 @@ def step_build(dist: Path = release_ci.DIST) -> int:
 def step_push(env: Mapping[str, str], dist: Path = release_ci.DIST) -> int:
     """Both platforms built by a pinned BuildKit and pushed untagged; the
     index's digest, the attested manifest's and the name, as outputs."""
-    container = shlex.split(release.CONTAINER)
+    container = container_runtime.container()
     if Path(container[-1]).name != "docker":
-        raise ReleaseError(f"push builds with `docker buildx`, not {release.CONTAINER}")
+        raise ReleaseError(f"push builds with `docker buildx`, not {container_runtime.CONTAINER}")
     repo = release_ci.repo_from_env(env)
     name, version, mtime = image_name(repo), release.workspace_version(), release_ci.commit_time()
     login(container, env)
@@ -309,7 +310,8 @@ def smoke_image_argv(container: Sequence[str], arch: str, image: str, uid: int, 
     """`pgdt <args>` as the image's entrypoint, on `arch`, as the invoking user,
     with the data mounted where the image's working directory is."""
     return [
-        *container, "run", "--rm", "--platform", f"linux/{arch}", "--user", f"{uid}:{gid}",
+        *container_runtime.run_argv(container), "--rm", "--platform", f"linux/{arch}",
+        *container_runtime.user_args(container, uid, gid),
         "-v", f"{data}:/data", image, *args,
     ]  # fmt: skip
 
@@ -318,7 +320,7 @@ def step_smoke(env: Mapping[str, str], dist: Path = release_ci.DIST, repo: Path 
     """This host's platform of the image -- the local one, or the pushed index
     `CONTAINER_DIGEST` names -- holding its archive's `pgdt` byte for byte and
     passing the archive's smoke run (`release_ci.py`, `step_smoke`)."""
-    container = shlex.split(release.CONTAINER)
+    container = container_runtime.container()
     version, arch = release.workspace_version(), host_arch()
     digest = digest_from_env(env)
     if digest:
@@ -327,8 +329,8 @@ def step_smoke(env: Mapping[str, str], dist: Path = release_ci.DIST, repo: Path 
     else:
         image = f"{LOCAL_NAME}:{version}"
     want = archive_binary_digest(dist, version, target_of(arch))
-    got = run([*container, "run", "--rm", "--platform", f"linux/{arch}", "--entrypoint", "sha256sum",
-               image, IMAGE_BINARY]).split()[0]  # fmt: skip
+    got = run([*container_runtime.run_argv(container), "--rm", "--platform", f"linux/{arch}",
+               "--entrypoint", "sha256sum", image, IMAGE_BINARY]).split()[0]  # fmt: skip
     if got != want:
         raise ReleaseError(f"{image}'s {arch} pgdt is {got}, not its archive's {want}")
     fixture = release_ci.SMOKE_FIXTURE
@@ -352,7 +354,7 @@ def step_smoke(env: Mapping[str, str], dist: Path = release_ci.DIST, repo: Path 
 def step_tag(env: Mapping[str, str]) -> int:
     """The pushed index under the release's tags, each read back and refused
     unless it names the index `CONTAINER_DIGEST` does."""
-    container = shlex.split(release.CONTAINER)
+    container = container_runtime.container()
     digest = digest_from_env(env)
     if not digest:
         raise ReleaseError("CONTAINER_DIGEST names no pushed index")

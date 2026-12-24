@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""The container runtime every container of ours is started with: which one
+the machine names, what it is, and what a run on it is given.
+
+**One variable names it**, `PGDT_CONTAINER`, a command line as the shell splits
+one (`CONTAINER`, `docker` unless set): `sudo nerdctl` where the runtime needs
+root, `podman` where a run is the user's own. The release's runs, `contained.py`'s,
+the apparatus's, the generators' and the fixtures' all start theirs with it.
+
+**What it is, is asked of it** (`probe`): its `--version`, once per command
+line and only when a run first needs the answer, never at import. A command's
+name does not say: Fedora's `docker` is podman's shim, and answers `podman
+version`. A runtime is **rootless** (`identify`) where its containers are the
+invoking user's on the host: not under `sudo`, the user not root, and the
+runtime podman or nerdctl, each rootless when a user other than root runs it.
+Docker's daemon is root's, whoever runs its client. No machine of ours runs a
+rootless nerdctl, so that half of the rule is read off nerdctl's documentation,
+not off a run; a runtime whose `--version` names none of the three, or which
+does not answer, is taken as rootful and given nothing of its own.
+
+**A run on podman is unlabelled** (`run_argv`): SELinux, where the host
+enforces it, labels a podman container's process so that it reads no bind mount
+of the host's files, and every run of ours mounts some, the tree, the state or
+an input. `--security-opt label=disable` lifts that for the run alone; nerdctl
+and Docker apply no such label and are given nothing.
+
+**A run as the invoking user** (`user_args`) is `--user uid:gid`, and under a
+rootless podman `--userns=keep-id` beside it, without which the container's
+`uid` is a subordinate id on the host and the user's own mounts are not
+writable inside. **An `exec` into a container started without that**
+(`exec_user`) is the user's under a rootless runtime as container root, which
+the runtime maps to the user, and as `uid:gid` elsewhere.
+
+A leaf: it imports nothing of ours, so `release.py`, `contained.py`, the
+harness and every generator read it.
+
+Run, it prints what this host's runtime is and what a run on it is given.
+
+Usage:
+
+    cd scripts && uv run container_runtime.py
+    cd scripts && uv run python -m unittest test_container_runtime
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import os
+import shlex
+import subprocess
+from dataclasses import dataclass
+from typing import Sequence
+
+#: The variable naming the runtime, and what it names unset.
+VARIABLE = "PGDT_CONTAINER"
+CONTAINER = os.environ.get(VARIABLE, "docker")
+
+#: The runtimes `identify` tells apart, by the first word of their `--version`.
+ENGINES = frozenset({"docker", "nerdctl", "podman"})
+#: Those whose containers are the user's own where the user runs them unelevated.
+ROOTLESS_ENGINES = frozenset({"nerdctl", "podman"})
+#: How long `probe` waits for `--version`.
+PROBE_SECONDS = 30
+
+
+def container() -> list[str]:
+    """The runtime's command line, as `PGDT_CONTAINER` names it."""
+    return shlex.split(CONTAINER)
+
+
+@dataclass(frozen=True)
+class Runtime:
+    """What a runtime's command line runs: `engine` is one of `ENGINES`, or
+    `None` where its `--version` names none."""
+
+    engine: str | None
+    rootless: bool
+
+
+def identify(command: Sequence[str], version: str, euid: int) -> Runtime:
+    """The runtime `command` is, from what its `--version` printed, run by
+    the effective user `euid`."""
+    words = version.split()
+    engine = words[0].lower() if words and words[0].lower() in ENGINES else None
+    elevated = bool(command) and os.path.basename(command[0]) == "sudo"
+    return Runtime(engine, engine in ROOTLESS_ENGINES and not elevated and euid != 0)
+
+
+@functools.cache
+def probe(command: tuple[str, ...]) -> Runtime:
+    """The runtime `command` is, its `--version` asked once a process."""
+    try:
+        ran = subprocess.run(
+            [*command, "--version"], capture_output=True, text=True, timeout=PROBE_SECONDS
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return identify(command, "", os.geteuid())
+    return identify(command, ran.stdout if ran.returncode == 0 else "", os.geteuid())
+
+
+def runtime(command: Sequence[str]) -> Runtime:
+    return probe(tuple(command))
+
+
+def run_argv(command: Sequence[str]) -> list[str]:
+    """`command`'s `run`, with what every run on it takes."""
+    extra = ["--security-opt", "label=disable"] if runtime(command).engine == "podman" else []
+    return [*command, "run", *extra]
+
+
+def user_args(command: Sequence[str], uid: int, gid: int) -> list[str]:
+    """A run as `uid:gid` on `command`. Only a run naming a user gets
+    `--userns=keep-id`: one naming none keeps the runtime's default, container
+    root, which a rootless runtime maps to the invoking user already."""
+    out = ["--user", f"{uid}:{gid}"]
+    found = runtime(command)
+    if found.engine == "podman" and found.rootless:
+        out.append("--userns=keep-id")
+    return out
+
+
+def exec_user(command: Sequence[str], uid: int | None = None, gid: int | None = None) -> str:
+    """The `--user` of an `exec` whose writes are the invoking user's, into a
+    container `command` started without `user_args`."""
+    if runtime(command).rootless:
+        return "0:0"
+    return f"{os.getuid() if uid is None else uid}:{os.getgid() if gid is None else gid}"
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.parse_args(argv)
+    command = container()
+    found = runtime(command)
+    print(f"{VARIABLE} {shlex.join(command)}")
+    print(f"engine {found.engine or 'unknown'}, {'rootless' if found.rootless else 'rootful'}")
+    print(f"run {shlex.join(run_argv(command))}")
+    print(f"user {shlex.join(user_args(command, os.getuid(), os.getgid()))}")
+    print(f"exec --user {exec_user(command)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import contained
 import memory_limits
+from test_container_runtime import setUpModule, tearDownModule  # noqa: F401 -- runtimes by name, never asked
 
 REFUSED = [
     "target/release/pgdt parse --source /dev/shm/pgdt/control.sql",

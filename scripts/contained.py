@@ -52,6 +52,7 @@ import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
+import container_runtime
 from memory_limits import OOM_SCORE_ADJ, machine_bytes, size_bytes
 
 REPO = Path(__file__).resolve().parent.parent
@@ -66,9 +67,6 @@ DEFAULT_MEMORY = "4g"
 #: leg's own container held to it as this script's is
 #: (`measurement.preflight.memory_preflight`).
 MAX_FRACTION = 0.5
-
-#: The container runtime, as `release.py` names it.
-CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "docker")
 
 #: Each path never mounted whole, however a command names it, beside a link
 #: directly under `ROOT` (`_unmountable`). A directory below one is mounted, so
@@ -188,17 +186,17 @@ def argv(
     (`release.run_in_image`), so `perf_event_open` reaches the kernel, whose
     `perf_event_paranoid` then decides as it would on the host."""
     cwd = Path.cwd() if cwd is None else cwd
-    container = shlex.split(CONTAINER) if container is None else list(container)
-    if image is None:
-        import release
+    container = container_runtime.container() if container is None else list(container)
+    import release
 
+    if image is None:
         image = release.ensure_image(container)
     out = [
-        *container, "run", "--rm",
+        *container_runtime.run_argv(container), "--rm",
         "-m", memory, "--memory-swap", memory,
         "--oom-score-adj", str(OOM_SCORE_ADJ),
         "--security-opt", "seccomp=unconfined",
-        "--user", f"{os.getuid()}:{os.getgid()}",
+        *container_runtime.user_args(container, os.getuid(), os.getgid()),
         "-e", "HOME=/tmp",
         "-w", str(cwd),
     ]  # fmt: skip

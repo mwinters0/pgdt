@@ -95,7 +95,7 @@ def glibc_of(cfg: Config, where: str) -> str:
     and a figure's marker name what the image answers. **A place answering
     with no glibc is refused**, since the apparatus is a glibc one and the
     figure would otherwise publish under a libc nothing named."""
-    argv = [*cfg.container_argv(), "run", "--rm", where, "getconf", "GNU_LIBC_VERSION"]
+    argv = [*cfg.run_argv(), "--rm", where, "getconf", "GNU_LIBC_VERSION"]
     try:
         out = host.run(argv, capture=True)
     except subprocess.CalledProcessError:
@@ -530,7 +530,7 @@ def binary_purge_delay(cfg: Config, binary: Path, delay: int | None) -> int:
     if cfg.dry_run:
         return DRY_RUN_PURGE_DELAY if delay is None else delay
     argv = [
-        *cfg.container_argv(), "run", "--rm", "-m", cfg.memory, "--memory-swap", cfg.memory,
+        *cfg.run_argv(), "--rm", "-m", cfg.memory, "--memory-swap", cfg.memory,
         "-v", f"{binary}:/pgdt:ro",
         *(["-e", env] if env is not None else []),
         cfg.image, "/pgdt", "--version",

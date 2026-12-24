@@ -17,18 +17,19 @@ directory. [`CLAUDE.md`](CLAUDE.md) lists every one of them with its purpose.
 **`mise run check`, the round's checks, needs a container runtime as well**:
 it runs its cargo checks in the release image, `release/Dockerfile`, under a
 memory limit (`scripts/check.py`), so the runtime must build and run that
-image — `docker` unless `PGDT_RELEASE_CONTAINER` names another, such as `sudo
-nerdctl`.
+image — `docker` unless `PGDT_CONTAINER` names another, such as `sudo nerdctl`
+or `podman`. It names the runtime of every container the scripts start, the
+fixtures' and the generators' too, and must run without asking for a password;
+what a run is given on it is `scripts/container_runtime.py`'s.
 
-**Taking a figure needs one thing more**: a container runtime that can build
-the release image, `release/Dockerfile`, in which the harness builds every
-binary it times and the static resident-set helper `peak-rss` and instruction
-counter `count-instructions`, and run that image's base, which every figure
-runs in (`docker` unless `PGDT_MEASURE_CONTAINER` names another, such as `sudo
-nerdctl`). A sweep's preflight builds the helper and starts it and `pgdt` in
-the pinned image before the first reading, refusing where either cannot be
-built or run; a sweep taking `release-profile` also counts `/bin/true` there
-under `CAP_PERFMON`, refusing where the kernel or the runtime will not let the
+**Taking a figure needs one thing more** of that runtime: that it run the
+release image's base, which every figure runs in, beside the image itself, in
+which the harness builds every binary it times and the static resident-set
+helper `peak-rss` and instruction counter `count-instructions`. A sweep's
+preflight builds the helper and starts it and `pgdt` in the pinned image
+before the first reading, refusing where either cannot be built or run; a
+sweep taking `release-profile` also counts `/bin/true` there under
+`CAP_PERFMON`, refusing where the kernel or the runtime will not let the
 counter open.
 
 **One test file is opt-in**, and it is the only thing a full run leaves
