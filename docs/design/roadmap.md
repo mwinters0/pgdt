@@ -22,6 +22,7 @@ reused, including a struck phase's.
 | P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
 | P57 — readings compared across sittings, so a few figures can be sat routinely | Specified; grilled again when taken up | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md), "Open" — after P53 |
 | P58 — the shape read against what it costs | Sketched; not grilled | this file, below; [inbox](roadmap-P58-cost-of-shape-inbox.md) — after P57 |
+| P59 — a Fedora COPR | Sketched; not grilled | this file, below; [inbox](roadmap-P59-fedora-copr-inbox.md) — after the next versioned release; the maintainer sets its order |
 | P49 — PostgreSQL 19 | Sketched; not grilled | this file, below — after every dump format and codec is at production level, by the maintainer's order |
 | P32 — the schema model: every object and property a dump declares | Sketched; not grilled | this file, below; [inbox](roadmap-P32-schema-model-inbox.md) — the maintainer sets its order |
 | P34 — macOS | Sketched; not grilled | this file, below; [inbox](roadmap-P34-macos-inbox.md) — the maintainer sets its order |
@@ -56,7 +57,7 @@ The struck phases' decisions are in
 [`decisions.md`](decisions.md), not by phase; their specs and notes went
 at a keystone review (`../process.md`, "The keystone: striking the
 centering"). In git, a notes doc and the out-of-band ledger are under
-`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P58`** — nothing at or below it
+`docs/design/` up to `4efe1768` (2026-12-03) and `docs/status/` after it. **Phase numbering continues from `P59`** — nothing at or below it
 is reused, whether it was struck, sketched, or never specified.
 
 Two standing-constraint docs cut across everything below.
@@ -857,6 +858,18 @@ reworked at whatever size it has, no design being decided on what it costs to bu
 a `KD<k>` at its mechanism. It follows P57, whose routine sittings read what it changes. *Rejected:* the filed cells
 alone, which hold only what moved against the commit before P56; each accepted cell an unowned `KD<k>`, which has no
 mechanism to be marked at while its cause is unknown; each left in its phase's notes, where no later session is sent.
+
+## P59 — A Fedora COPR
+
+**Inbox:** [`roadmap-P59-fedora-copr-inbox.md`](roadmap-P59-fedora-copr-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+
+**`pgdt` installed and updated by `dnf`, from a COPR built for x86-64 and arm64**, and then by Packit's COPR builds from
+the repository. The build is Fedora's: its compiler, its glibc, its flags, crates from a vendored archive with no
+network. So it is a second binary beside the one a release ships and the register times
+([`decisions.md`](decisions.md), "D104"), and the phase decides what is promised of it, the profile it is built under
+("D105") and the tests it runs. **The spec file is written to Fedora's packaging guidelines**, so that a package in
+Fedora itself stays open; that package is not this phase's. It opens with one build in a Fedora container under a
+standard builder's memory, which settles whether the profile fits. Sketched to corner-avoidance depth.
 
 ## P49 — PostgreSQL 19
 

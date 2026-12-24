@@ -128,7 +128,7 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Eighteen phases remain sketched — P51, P52, P53, P58, P49, P32, P34, P37,
+  Nineteen phases remain sketched — P51, P52, P53, P58, P59, P49, P32, P34, P37,
   P22, P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it
