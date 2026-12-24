@@ -156,7 +156,7 @@ impl<C: SerialCodec> Pass<C> {
             Err(e) => {
                 let decode = frontier.take().expect("the frontier was decoding");
                 *stopped = Some(decode.decode.index());
-                Err(self.codec.refused(e))
+                Err(self.codec.refused(e, decode.decode.position()))
             }
         }
     }
@@ -335,11 +335,11 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
             Route::Frontier => self.serve_frontier(offset, out, filled),
             Route::Behind => {
                 let served = self.serve_behind(offset, out, filled);
-                if served.is_err() {
-                    self.behind = None;
+                served.map_err(|e| {
+                    let reached = self.behind.take().map(|behind| behind.decode.position());
                     self.leaving = None;
-                }
-                served.map_err(|e| self.codec.refused(e))
+                    self.codec.refused(e, reached.unwrap_or(offset))
+                })
             }
         }
     }

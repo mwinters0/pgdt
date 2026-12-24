@@ -26,8 +26,8 @@ fn feed(name: &str, path: &Path) -> Feed {
 }
 
 /// What a pass over `path` names it by.
-fn named(path: &Path) -> String {
-    Origin::local(path).to_string()
+fn named(path: &Path) -> Named {
+    Origin::local(path).to_string().into()
 }
 
 /// A pass over `path` from its start on the feed `feed_name` names, at the

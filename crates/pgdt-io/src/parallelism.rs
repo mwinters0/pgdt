@@ -123,6 +123,18 @@ impl WorkerMemory {
         self.per_worker == 0 && self.pool_unit == 0
     }
 
+    /// **What holds a reader of either**: each term the larger of the two, so
+    /// a run carved by it affords whichever its readers read.
+    #[must_use]
+    pub fn most(self, other: Self) -> Self {
+        Self {
+            per_worker: self.per_worker.max(other.per_worker),
+            decoder: self.decoder.max(other.decoder),
+            pool_unit: self.pool_unit.max(other.pool_unit),
+            pool_depth: self.pool_depth.max(other.pool_depth),
+        }
+    }
+
     /// The same shape with `extra` bytes added to the per-worker term — what a
     /// caller pinning a batch of its own on top of the source's charge pays
     /// (`pgdt_query`'s `plan_partitions`).

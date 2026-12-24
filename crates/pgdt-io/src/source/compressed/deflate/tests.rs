@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 
 use crate::memory::DEFAULT_MEMORY_BUDGET;
-use crate::source::compressed::charge::StreamCharge;
+use crate::source::compressed::charge::{StreamCharge, StreamCost};
 use crate::source::local::DumpFile;
 use crate::test_support::*;
 use crate::{
@@ -23,7 +23,7 @@ const SPACING: u64 = 32 * 1024;
 #[test]
 fn the_default_budget_declines_a_pallet_of_the_spacing() {
     let parcel = usize::try_from(CHECKPOINT_SPACING.get()).unwrap();
-    let charge = StreamCharge::over(bare_holdings().decoding(), Some(parcel), 0, 0);
+    let charge = StreamCharge::over(bare_holdings().decoding(), StreamCost::of(Some(parcel), 0, 0));
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
     assert!(!charge.affordable(chunk, DEFAULT_MEMORY_BUDGET));
 }

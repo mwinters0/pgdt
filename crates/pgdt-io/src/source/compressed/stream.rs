@@ -1,6 +1,6 @@
-//! What an archive's entry is read through: one compressed stream, decoded
-//! from its first byte to its last with no index kept, each codec's adapter
-//! giving it over its crate's forward pass.
+//! What a custom archive's entry and a directory's small file are read through:
+//! one compressed stream, decoded from its first byte to its last with no index
+//! kept, each codec's adapter giving it over its crate's forward pass.
 
 use std::num::NonZeroU64;
 
@@ -30,7 +30,7 @@ pub(crate) enum HeldIn {
 }
 
 /// **A forward pass asked for no checkpoint past its first**: what it would
-/// keep one for is a read going back, and nothing keeps an entry's
+/// keep one for is a read going back, and nothing keeps this decode's
 /// (`docs/design/decisions.md`, "D306").
 pub(super) const NO_CHECKPOINTS: NonZeroU64 = NonZeroU64::MAX;
 

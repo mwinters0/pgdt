@@ -1,45 +1,87 @@
 //! **An opened dump's table of compression indexes by stream**, laid out as a
 //! cache's is: what each compressed source and first pass built over the dump
-//! files, and a save reads (`docs/design/decisions.md`, "D330").
+//! files, and a load, and what a save reads and an entry's source is built by
+//! (`docs/design/decisions.md`, "D330", "D333").
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use pgdt_core::EntryName;
 
-use crate::source::compressed::CompressionIndex;
+use crate::source::compressed::{Codec, CompressionIndex, StreamCost};
 
 /// What answers a stream's index as it stands.
-type Indexed = Arc<dyn Fn() -> CompressionIndex + Send + Sync>;
+#[derive(Clone)]
+pub(super) enum Row {
+    /// A first pass over the dump's own file, as far as it has got.
+    Passing(Arc<dyn Fn() -> CompressionIndex + Send + Sync>),
+    /// The complete index, which every source of the stream decodes by, so
+    /// that they share its parcels (`docs/design/decisions.md`, "D332").
+    Indexed(Arc<dyn Codec>),
+}
 
-/// The streams indexed, each by its entry's name, the file's own by none,
-/// which orders first and the entries by their place in the archive.
+impl Row {
+    fn index(&self) -> CompressionIndex {
+        match self {
+            Self::Passing(index) => index(),
+            Self::Indexed(codec) => codec.index(),
+        }
+    }
+}
+
+/// The streams indexed.
 #[derive(Default)]
-pub(super) struct Streams(Mutex<BTreeMap<Option<Arc<EntryName>>, Indexed>>);
+pub(super) struct Streams(Mutex<Table>);
+
+#[derive(Default)]
+struct Table {
+    /// Each by its entry's name, the file's own by none, which orders first
+    /// and the entries by their place in the archive.
+    rows: BTreeMap<Option<Arc<EntryName>>, Row>,
+    /// What holds the reader of any entry indexed.
+    entries: StreamCost,
+}
 
 impl Streams {
-    pub(super) fn file(&self, stream: Option<Arc<EntryName>>, index: Indexed) {
-        self.rows().insert(stream, index);
+    pub(super) fn file(&self, stream: Option<Arc<EntryName>>, row: Row) {
+        let mut table = self.table();
+        if let (Some(_), Row::Indexed(codec)) = (&stream, &row) {
+            table.entries = table.entries.most(StreamCost::pulled(&**codec));
+        }
+        table.rows.insert(stream, row);
     }
 
     pub(super) fn holds(&self, stream: Option<Arc<EntryName>>) -> bool {
-        self.rows().contains_key(&stream)
+        self.table().rows.contains_key(&stream)
     }
 
     /// **Asked with the table unlocked**: a first pass answers under the lock
     /// it files its indexed source's row under.
     pub(super) fn index(&self, stream: Option<Arc<EntryName>>) -> Option<CompressionIndex> {
-        let row = self.rows().get(&stream).cloned();
-        row.map(|index| index())
+        let row = self.table().rows.get(&stream).cloned();
+        row.map(|row| row.index())
+    }
+
+    /// What the entry `stream` decodes by, once it is indexed.
+    pub(super) fn codec(&self, stream: Arc<EntryName>) -> Option<Arc<dyn Codec>> {
+        match self.table().rows.get(&Some(stream)) {
+            Some(Row::Indexed(codec)) => Some(Arc::clone(codec)),
+            Some(Row::Passing(_)) | None => None,
+        }
     }
 
     /// Every row, each asked so.
     pub(super) fn indexes(&self) -> Vec<(Option<Arc<EntryName>>, CompressionIndex)> {
-        let rows = self.rows().clone();
-        rows.into_iter().map(|(stream, index)| (stream, index())).collect()
+        let rows = self.table().rows.clone();
+        rows.into_iter().map(|(stream, row)| (stream, row.index())).collect()
     }
 
-    fn rows(&self) -> MutexGuard<'_, BTreeMap<Option<Arc<EntryName>>, Indexed>> {
+    /// What the reader of any entry indexed costs.
+    pub(super) fn entries(&self) -> StreamCost {
+        self.table().entries
+    }
+
+    fn table(&self) -> MutexGuard<'_, Table> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

@@ -534,7 +534,7 @@ pub(crate) async fn open_remote(
         // saved, resumed from its last checkpoint.
         Verdict::Known(CompressionIndex::Gzip(index)) if !index.is_complete() => {
             over_known_index(GzipFirstPass::resumed(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::Fetched(fetched()),
                 probe.stored_size(),
                 index,
@@ -543,7 +543,7 @@ pub(crate) async fn open_remote(
         }
         Verdict::Known(CompressionIndex::Lz4(index)) if !index.is_complete() => {
             over_known_index(Lz4FirstPass::resumed(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::Fetched(fetched()),
                 probe.stored_size(),
                 index,
@@ -557,7 +557,7 @@ pub(crate) async fn open_remote(
             let table =
                 fetch_zstd_table(&origin.to_string(), &*source, probe.stored_size()).await?;
             over_known_index(ZstdFirstPass::resumed(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::Fetched(source),
                 probe.stored_size(),
                 index,
@@ -596,7 +596,7 @@ pub(crate) async fn open_remote(
         // pass's by-product, read off one download of the object, serially
         // but under a stated `--jobs`, announced as it starts and completes.
         Verdict::Unknown(Format::Gzip) => Ok(Recognized::built(GzipFirstPass::fresh(
-            origin.to_string(),
+            origin.to_string().into(),
             Feed::Fetched(fetched()),
             probe.stored_size(),
             store,
@@ -604,7 +604,7 @@ pub(crate) async fn open_remote(
         // An lz4 file's index is its first full pass's by-product too, read
         // serially off one download of the object.
         Verdict::Unknown(Format::Lz4) => Ok(Recognized::built(Lz4FirstPass::fresh(
-            origin.to_string(),
+            origin.to_string().into(),
             Feed::Fetched(fetched()),
             Some(probe.stored_size()),
             store,
@@ -619,7 +619,7 @@ pub(crate) async fn open_remote(
             let table =
                 fetch_zstd_table(&origin.to_string(), &*source, probe.stored_size()).await?;
             Ok(Recognized::built(ZstdFirstPass::fresh(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::Fetched(source),
                 Some(probe.stored_size()),
                 probe.frame_head(),

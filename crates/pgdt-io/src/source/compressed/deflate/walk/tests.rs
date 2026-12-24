@@ -1,8 +1,8 @@
 use std::io::Write;
 
 use crate::source::compressed::CompressedFileSource;
-use crate::source::compressed::Feed;
 use crate::source::compressed::deflate::GzipFirstPass;
+use crate::source::compressed::{Feed, Named};
 use crate::test_support::*;
 use crate::{
     BuiltOver, ByteRangeSource, CompressionIndex, Extent, KnownCompression, LocalFileSource,
@@ -82,7 +82,7 @@ async fn a_first_pass_over_a_bgzf_file_builds_the_walk_s_index() {
         Some(CompressionIndex::Gzip(index)) => index,
         other => panic!("a gzip first pass answers a gzip index, not {other:?}"),
     };
-    let named = Origin::local(file.path()).to_string();
+    let named = Named::from(Origin::local(file.path()).to_string());
     let store = WindowStore::default();
     for (first, then) in [("pulled", "fetched"), ("fetched", "pulled")] {
         let pass =

@@ -5,8 +5,9 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{Error, Position, Result};
+use pgdt_core::{Error, Result};
 
+use super::super::super::first_pass::Named;
 use super::super::super::first_pass::serial::{
     Decode, Mark, SerialCodec, SerialForward, SerialIndex, SerialRead, Step,
 };
@@ -33,16 +34,16 @@ pub(crate) struct Zstd {
     /// The run's floor, where the run that reads has a limit: what a frame
     /// wider than `charged` is checked against.
     bound: Option<RunFloor>,
-    /// What the pass's warnings name the file.
-    named: String,
+    /// What the pass's warnings and refusals call what it reads.
+    named: Named,
     /// Whether the pass has said the frontier set its seek table aside.
     said_set_aside: bool,
 }
 
 impl Zstd {
-    /// The pass over the file `named`, charged frames declaring `charged`.
-    pub(super) fn new(named: &str, charged: u64) -> Zstd {
-        Zstd { charged, bound: None, named: named.to_string(), said_set_aside: false }
+    /// The pass over what is called `named`, charged frames declaring `charged`.
+    pub(super) fn new(named: Named, charged: u64) -> Zstd {
+        Zstd { charged, bound: None, named, said_set_aside: false }
     }
 
     /// The widest window a forward decode of the pass admits, `None` without
@@ -105,7 +106,7 @@ impl SerialCodec for Zstd {
         {
             self.said_set_aside = true;
             tracing::warn!(
-                source = %self.named,
+                source = %self.named.source(),
                 codec = %ZSTD,
                 %cause,
                 "zstd seek table set aside: the first pass contradicts it, so its checksums are \
@@ -130,12 +131,12 @@ impl SerialCodec for Zstd {
     /// frame wider than its ceiling: the frame's whole decode, past what the
     /// floor holds before the charged one, naming the least allowance whose
     /// floor holds the difference (`docs/design/decisions.md`, "D289").
-    fn refused(&self, error: Error) -> Error {
+    fn refused(&self, error: Error, reached: u64) -> Error {
         let cause = error.codec_cause::<pgdt_zstd_seek::Error>();
         match (cause, &self.bound) {
             (Some(&pgdt_zstd_seek::Error::WindowCeiling { offset, window, .. }), Some(floor)) => {
                 let (decode, charged) = (decode_bytes(window), decode_bytes(self.charged));
-                floor.wider_decode_refusal(Position::in_file(offset), decode, charged)
+                floor.wider_decode_refusal(self.named.at(offset, reached), decode, charged)
             }
             _ => error,
         }

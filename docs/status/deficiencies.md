@@ -159,14 +159,14 @@ than reading as a phase nobody has sliced.
   `WorkerMemory`, which has no count-independent term to bill it with. Detail:
   `crates/pgdt-io/src/source/compressed/charge.rs`.
 
-- **KD26** — no charge bills a compressed source's index — an `.xz` seek
-  table, a gzip, lz4 or zstd index — nor the parcel table read off it, the only
-  unbilled terms in the account that grow with the file rather than the count
-  but a directory archive's compressed `toc.dat`, held decoded —
-  3.33 MiB on koji's download against 4.11 KiB on the fixtures the bound was
-  read off. **(c) unowned**; promoted by a source whose index is not small
-  beside `MEMORY_UNPOOLED_BOUND`, or by a phase reworking `WorkerMemory`, which
-  has no per-source term to bill it with. Detail: `crates/pgdt-io/src/source/compressed/file.rs`.
+- **KD26** — no charge bills a compressed source's index (`.xz`'s seek table, a
+  gzip, lz4 or zstd index; a directory archive has one per indexed entry), nor
+  the parcel table read off it: with a directory's `toc.dat`, held decoded, the
+  unbilled terms that grow with the file, 3.33 MiB on koji's download against
+  4.11 KiB on the fixtures the bound was read off. **(c) unowned**; promoted by
+  a source whose index is not small beside `MEMORY_UNPOOLED_BOUND`, or by a phase
+  reworking `WorkerMemory`, which has no per-source term to bill it with.
+  Detail: `crates/pgdt-io/src/source/compressed/file.rs`.
 
 - **KD14** — peak resident set is flat in dump bytes but grows several
   kilobytes per table, about a fifth of it live structure the preamble alone

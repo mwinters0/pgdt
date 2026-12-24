@@ -5,7 +5,7 @@ use crate::test_support::bare_holdings;
 /// What a reader of a stream whose largest parcel is `parcel` bytes is charged
 /// over an owner of its own, its decode holding `decode_bytes`.
 fn charge_of(parcel: usize, decode_bytes: u64) -> StreamCharge {
-    StreamCharge::over(bare_holdings().decoding(), Some(parcel), decode_bytes, 0)
+    StreamCharge::over(bare_holdings().decoding(), StreamCost::of(Some(parcel), decode_bytes, 0))
 }
 
 /// **Whole-block decode is declined unless the budget affords the one
@@ -74,7 +74,7 @@ fn a_parcel_too_large_to_hold_refuses_the_parcel_path() {
     assert!(!affordable(24 << 20, 96 << 20));
     // A file with no blocks at all — `xz -c /dev/null` writes one — has no
     // parcel to size a slot with, so no budget buys the path.
-    let none = StreamCharge::over(bare_holdings().decoding(), None, DECODE, 0);
+    let none = StreamCharge::over(bare_holdings().decoding(), StreamCost::of(None, DECODE, 0));
     assert!(!none.affordable(0, u64::MAX));
 }
 
@@ -85,7 +85,9 @@ fn a_parcel_too_large_to_hold_refuses_the_parcel_path() {
 #[test]
 fn a_wide_stream_beside_it_moves_no_answer_of_a_narrow_one() {
     let owner = bare_holdings();
-    let charge = |parcel| StreamCharge::over(owner.decoding(), Some(parcel), 1 << 10, 1 << 10);
+    let charge = |parcel| {
+        StreamCharge::over(owner.decoding(), StreamCost::of(Some(parcel), 1 << 10, 1 << 10))
+    };
     let narrow = charge(4096);
     let answers = || {
         let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES;

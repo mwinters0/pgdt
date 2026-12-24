@@ -215,13 +215,14 @@ after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, 
 `every_compressed_source_of_a_dump_draws_from_one_budget`.
 
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
-`OpenedDump`, which a dump's owner carries (D327), answers what identifies it (`Identity`), a directory's files, what
-decoding an entry takes (D306) and each compressed stream's index, laid out as the cache's table. `ByteRangeSource`
-keeps what a reader and a planner ask. A compressed source, and a first pass until it hands over, file what answers
-their index, called with the table unlocked, a pass handing over under the lock it answers under. A fetched compressed
-source is built over its transport's owner, a dump having one. Why: a source over another would forward all of it, a
-forgotten forward compiling and answering a default. Rejected: an index filed by value, stale as a pass reads on or
-copied at each read. Code: `source/holdings/dump.rs`, `source/identity.rs`. Evidence: `holdings/dump/tests.rs`.
+`OpenedDump`, which a dump's owner carries (D327), answers what identifies it (`Identity`), a directory's files, what a
+reader of its entries is charged (D306) and each compressed stream's index, laid out as the cache's table.
+`ByteRangeSource` keeps what a reader and a planner ask. A compressed source files its codec, and a first pass over the
+file what answers its index until it hands over, called with the table unlocked, a pass handing over under the lock it
+answers under. A fetched compressed source is built over its transport's owner, a dump having one. Why: a source over
+another would forward all of it, a forgotten forward compiling and answering a default. Rejected: an index filed by
+value, stale as a pass reads on or copied at each read. Code: `source/holdings/dump.rs`, `source/identity.rs`. Evidence:
+`holdings/dump/tests.rs`.
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as

@@ -6,7 +6,7 @@
 //! (`docs/design/decisions.md`, "D128"): a single
 //! member states nothing about its own interior, so the scan that maps the
 //! file is the decode that finds its checkpoints, placed by `pgdt_gzip_seek`'s rule
-//! at [`CHECKPOINT_SPACING`] — a function of the file and its budget ("D319")
+//! at `CHECKPOINT_SPACING` — a function of the file and its budget ("D319")
 //! alone, so a pass resumed from a saved index builds the one an uninterrupted pass builds.
 //! A fetched BGZF file is read here too, the rule coalescing its members as
 //! the local arm's walk does (`docs/design/decisions.md`, "D116").
@@ -21,9 +21,9 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
+use super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
-use super::{CHECKPOINT_SPACING, GzipIndex, INPUT_CHUNK, gzip_error};
+use super::{GzipIndex, INPUT_CHUNK, gzip_error};
 
 mod ahead;
 mod inflating;
@@ -76,24 +76,29 @@ const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;
 /// the next read there decoding the closed pallet (`pass.rs`).
 pub(crate) type GzipFirstPass = FirstPass<Pass>;
 
+/// What a pass over a file `stored_size` bytes long holds, cut as it ships.
+pub(in crate::source::compressed) fn shipped_sizing(stored_size: u64) -> Sizing {
+    sizing(Chunking::SHIPPED, stored_size)
+}
+
 impl FirstPass<Pass> {
     /// A pass from the file's first byte, placing checkpoints at
-    /// [`CHECKPOINT_SPACING`] and keeping their windows in `store`, its
+    /// `store`'s spacing and keeping their windows in it, its
     /// status lines naming the file `named`.
     pub(crate) fn fresh(
-        named: String,
+        named: Named,
         feed: Feed,
         stored_size: u64,
         store: &WindowStore,
     ) -> Result<GzipFirstPass> {
-        Self::spaced(named, feed, stored_size, CHECKPOINT_SPACING, store)
+        Self::spaced(named, feed, stored_size, store.spacing(), store)
     }
 
     /// A pass named `named` from the file's first byte, placing checkpoints
     /// at `spacing` and keeping their windows in `store`, its first read
     /// saying it has started.
     pub(crate) fn spaced(
-        named: String,
+        named: Named,
         feed: Feed,
         stored_size: u64,
         spacing: NonZeroU64,
@@ -105,7 +110,7 @@ impl FirstPass<Pass> {
     /// [`FirstPass::spaced`], cutting the file as `chunking` says for the
     /// tasks run ahead of the frontier.
     fn chunked(
-        named: String,
+        named: Named,
         feed: Feed,
         stored_size: u64,
         spacing: NonZeroU64,
@@ -135,7 +140,7 @@ impl FirstPass<Pass> {
     /// [`open`](crate::open) turns into
     /// [`Recognized::Mismatch`](crate::Recognized::Mismatch).
     pub(crate) fn resumed(
-        named: String,
+        named: Named,
         feed: Feed,
         stored_size: u64,
         index: GzipIndex,
@@ -146,7 +151,7 @@ impl FirstPass<Pass> {
 
     /// [`FirstPass::resumed`], cutting the file as `chunking` says.
     fn resumed_chunked(
-        named: String,
+        named: Named,
         feed: Feed,
         stored_size: u64,
         index: GzipIndex,

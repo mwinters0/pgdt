@@ -79,8 +79,9 @@ pub(crate) trait SerialCodec: Send + 'static {
     /// Hold `forward` to what the floor last heard admits.
     fn limit(&self, _forward: &mut Self::Forward) {}
 
-    /// `error`, which a forward decode failed with, as the run says it.
-    fn refused(&self, error: Error) -> Error {
+    /// `error`, which a forward decode failed with `reached` bytes of
+    /// plaintext in, as the run says it.
+    fn refused(&self, error: Error, _reached: u64) -> Error {
         error
     }
 }

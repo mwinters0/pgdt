@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use pgdt_core::{EntryName, Error, Result};
 use pgdt_io::{
-    ByteRangeSource, EntryCodec, EntryFileSource, EntrySource, MemberSource, OwnedSource,
+    ByteRangeSource, CompressedEntry, EntryCharge, EntryCodec, EntryFileSource, EntrySource,
+    MemberSource, OwnedSource,
 };
 use pgdt_model::{
     Archive, ArchiveEntry, ArchiveFormat, ArchiveMethod, BlockStart, DumpIndex, EntryData,
@@ -50,7 +51,7 @@ pub enum EntryRead {
     /// Its chunks, in the archive's one file.
     Framed(Arc<EntrySource>),
     /// A file of its own, in a directory archive's: an [`EntryFileSource`], or
-    /// an [`EntrySource`] decoding one.
+    /// a [`CompressedEntry`].
     File(OwnedSource),
     /// Its member, in a tar's one file.
     Member(Arc<MemberSource>),
@@ -85,7 +86,8 @@ impl EntryRead {
 /// pass has walked to and not yet told the map ([`Frontier`]). A directory's
 /// entry is read through its own file, from its first byte, the place laid
 /// for it in the map being in no file (`docs/design/decisions.md`, "D309"),
-/// and decoded from there where it is compressed ("D313"). A tar's is read
+/// and by the compressed source where it is compressed ("D313"), told which
+/// entry it is here alone. A tar's is read
 /// through its member, found from `start` ("D314").
 pub fn entry_source(
     file: &OwnedSource,
@@ -105,19 +107,17 @@ pub fn entry_source(
         }
         ArchiveFormat::Directory => {}
     }
-    let own = OwnedSource::from(entry_file(file, entry)?);
     Ok(EntryRead::File(match entry_codec(entry) {
-        None => own,
-        Some(codec) => EntrySource::in_file(&own, Arc::clone(name), codec).into(),
+        None => EntryFileSource::open(file, found(entry))?.into(),
+        Some(codec) => CompressedEntry::open(file, found(entry), Arc::clone(name), codec)?.into(),
     }))
 }
 
-/// The file of the directory archive `file` reads holding `entry`'s data, a
-/// placed one's, opened over the archive's owner.
-fn entry_file(file: &OwnedSource, entry: &ArchiveEntry) -> Result<EntryFileSource> {
+/// The name the file of `entry`, a placed one of a directory archive, was found
+/// under.
+fn found(entry: &ArchiveEntry) -> &str {
     let found = entry.file.as_ref().and_then(|file| file.found.as_deref());
-    let found = found.expect("a placed entry's file was found");
-    EntryFileSource::open(file, found)
+    found.expect("a placed entry's file was found")
 }
 
 /// What decodes `entry`'s data, where it is compressed: in a directory, how
@@ -132,12 +132,12 @@ pub fn entry_codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
 }
 
 /// **Tell `file` what a reader of the archive it holds, whose map is `index`,
-/// holds to decode an entry**, before any run over it is carved, which its
-/// source is asked the cost of (`docs/design/decisions.md`, "D306", "D308"):
+/// is charged for a compressed entry**, before any run over it is carved, which
+/// its source is asked the cost of (`docs/design/decisions.md`, "D306", "D308"):
 /// the most any codec takes that its entries holding rows are under, each sized
 /// by its first whose place is known, read over the archive's owner. Nothing,
 /// where none of them is compressed.
-pub(crate) async fn announce_entry_decode(file: &OwnedSource, index: &DumpIndex) {
+pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
     let frontier = Frontier::of(index);
     let place = |entry: &ArchiveEntry| match entry.data {
@@ -159,26 +159,43 @@ pub(crate) async fn announce_entry_decode(file: &OwnedSource, index: &DumpIndex)
             None => firsts.push((codec, entry, place(entry))),
         }
     }
-    let mut most = None;
+    let mut most = EntryCharge::default();
     for (codec, entry, start) in firsts {
-        // Its stream, undecoded: a directory's own file from its first byte.
-        let stream: Option<Arc<dyn ByteRangeSource>> = match (start, archive.format) {
-            (None, _) => None,
+        most = most.most(match (start, archive.format) {
             (Some(_), ArchiveFormat::Directory) => {
-                entry_file(file, entry).ok().map(|own| Arc::new(own) as _)
+                let own = CompressedEntry::open(file, found(entry), Arc::clone(&entry.name), codec);
+                match own {
+                    Ok(own) => {
+                        let longest = longest(file, archive, codec).await;
+                        own.charge(longest).await.unwrap_or_default()
+                    }
+                    // The read of its rows says why, and the others' are charged.
+                    Err(_) => EntrySource::charge(codec, None).await,
+                }
             }
             (Some(start), ArchiveFormat::Custom) => {
-                let name = Arc::clone(&entry.name);
-                Some(Arc::new(EntrySource::new(file, start, name, None)))
+                // Its stream, undecoded.
+                let stream = EntrySource::new(file, start, Arc::clone(&entry.name), None);
+                EntrySource::charge(codec, Some(&stream)).await
             }
-            // Its members are never compressed (I119).
-            (Some(_), ArchiveFormat::Tar) => None,
-        };
-        most = most.max(Some(EntrySource::decode_bytes(codec, stream.as_deref()).await));
+            // A tar's members are never compressed (I119).
+            (None, _) | (Some(_), ArchiveFormat::Tar) => EntrySource::charge(codec, None).await,
+        });
     }
-    if let Some(most) = most {
-        file.dump().set_entry_decode(most);
+    if most != EntryCharge::default() {
+        file.dump().set_entry_charge(most);
     }
+}
+
+/// How many bytes the longest file of rows under `codec` is stored in, in the
+/// directory archive `file` reads: a `stat` each, none that fails counted.
+async fn longest(file: &OwnedSource, archive: &Archive, codec: EntryCodec) -> u64 {
+    let rows = archive.entries.iter().filter(|entry| entry.name.table.is_some());
+    let named = rows.filter(|entry| entry_codec(entry) == Some(codec));
+    let names = named.filter_map(|entry| Some(entry.file.as_ref()?.stated.clone())).collect();
+    let directory = file.dump().directory().expect("a directory archive is a directory's");
+    let files = directory.find(names).await.unwrap_or_default();
+    files.into_iter().flatten().map(|found| found.stored_size).max().unwrap_or(0)
 }
 
 /// **Whether the file `source` reads, a directory's entry's holding

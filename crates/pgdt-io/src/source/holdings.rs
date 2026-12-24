@@ -19,7 +19,7 @@ use super::{ReadingRun, WaitPolicy};
 mod dump;
 mod owned;
 
-pub use self::dump::OpenedDump;
+pub use self::dump::{EntryCharge, OpenedDump};
 pub(crate) use self::owned::sealed::{Readers, Sealed};
 pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, RegisteredRun};
 
@@ -82,6 +82,8 @@ struct Owned {
     plaintext: OnceLock<Arc<BufferPool>>,
     /// The compressed sources' decode budget, once one is built over it.
     decoding: OnceLock<Arc<DecodeBudget>>,
+    /// How many first passes run over it ([`Holdings::pass_begun`]).
+    passes: Arc<AtomicUsize>,
     /// The read length last stated, `0` for none ([`Holdings::set_read_size`]).
     read_size: AtomicUsize,
     /// The wait last permitted, as [`WaitPolicy`] encodes it
@@ -160,6 +162,19 @@ impl Holdings {
     /// ahead are afforded by.
     pub(in crate::source) fn together(&self) -> Parallelism {
         self.owned.seats.together()
+    }
+
+    /// **A first pass begins over this owner**, until what it is answered is
+    /// dropped: how many run at once is what divides the tasks ahead the runs
+    /// registered afford (`docs/design/decisions.md`, "D333").
+    pub(in crate::source) fn pass_begun(&self) -> PassUnderway {
+        self.owned.passes.fetch_add(1, Ordering::Relaxed);
+        PassUnderway(Arc::clone(&self.owned.passes))
+    }
+
+    /// How many first passes run over this owner now.
+    pub(in crate::source) fn passes(&self) -> usize {
+        self.owned.passes.load(Ordering::Relaxed)
     }
 
     fn made(&self, unit: &OnceLock<Arc<BufferPool>>) -> Arc<BufferPool> {
@@ -307,6 +322,15 @@ impl Holdings {
     #[cfg(test)]
     pub(crate) fn parked(&self) -> usize {
         self.owned.seats.parked()
+    }
+}
+
+/// A first pass running over an owner ([`Holdings::pass_begun`]).
+pub(in crate::source) struct PassUnderway(Arc<AtomicUsize>);
+
+impl Drop for PassUnderway {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 

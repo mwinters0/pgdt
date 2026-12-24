@@ -1,8 +1,8 @@
 //! One entry of a `--format=custom` archive, read as a file of its own: its
 //! chunks de-framed out of the archive's file ([`walk`]) and, where they are
 //! compressed, decoded ([`decode`]), into a plaintext whose offsets count from
-//! zero (`docs/design/decisions.md`, "D304", "D306"); or a directory's
-//! compressed file, decoded so from its first byte ("D313").
+//! zero (`docs/design/decisions.md`, "D304", "D306"); and a directory's
+//! compressed file, read as a compressed dump is ([`compressed`]).
 
 use std::future::Future;
 use std::io::{Error as IoError, ErrorKind};
@@ -22,16 +22,18 @@ use crate::partition::Partitioning;
 use self::decode::{Decode, decode_bytes};
 use self::walk::Entry;
 use super::compressed::ZSTD_HEADER_MAX;
-use super::holdings::{Holdings, OwnedSource, Readers};
+use super::holdings::{EntryCharge, Holdings, OwnedSource, Readers};
 use super::pool::BufferPool;
 use super::runs::Seats;
 use super::{
     BlockingRead, ByteRangeSource, EntryCodec, Extent, ReadingRun, SCAN_CHUNK_DEFAULT_SIZE_BYTES,
 };
 
+mod compressed;
 mod decode;
 mod walk;
 
+pub use self::compressed::CompressedEntry;
 pub use self::walk::{entry_end, large_objects_end};
 
 /// **The rows of one entry of an archive**, as its plain dump writes them
@@ -115,19 +117,7 @@ impl EntrySource {
         name: Arc<EntryName>,
         codec: Option<EntryCodec>,
     ) -> Self {
-        Self::over(file, Entry::at(start, name), codec)
-    }
-
-    /// **The entry `name` whose stream is the whole of what `file` reads**, a
-    /// directory's file compressed by `codec`, a gzip one a gzip file
-    /// (`docs/design/postgres-invariants.md`, I116): decoded as a custom
-    /// archive's entry is, and cut short where the file ends inside its stream
-    /// (`docs/design/decisions.md`, "D313").
-    pub fn in_file(file: &OwnedSource, name: Arc<EntryName>, codec: EntryCodec) -> Self {
-        Self::over(file, Entry::file(name), Some(codec))
-    }
-
-    fn over(file: &OwnedSource, entry: Entry, codec: Option<EntryCodec>) -> Self {
+        let entry = Entry::at(start, name);
         let (file, holdings) = (Arc::clone(file.source()), file.holdings());
         let decode = codec.map(|codec| {
             // Its decode alone, the same at every chunk.
@@ -140,22 +130,22 @@ impl EntrySource {
         Self { file, entry: Arc::new(entry), decode, holdings, pool }
     }
 
-    /// **What a reader of an archive's entries holds to decode one**, its
-    /// plaintext aside, `stream` the first of them under `codec` where it is
-    /// known, read from its stream's first byte undecoded: what its dump is
-    /// told ([`OpenedDump::set_entry_decode`](crate::OpenedDump::set_entry_decode))
+    /// **What a reader of an archive's entries is charged**, its plaintext
+    /// aside, `stream` the first of them under `codec` where it is known, read
+    /// from its stream's first byte undecoded: what its dump is told
+    /// ([`OpenedDump::set_entry_charge`](crate::OpenedDump::set_entry_charge))
     /// before a run is carved.
     /// Its first bytes are read where `codec` sizes a decode by them, as zstd
     /// does its window (`docs/design/decisions.md`, "D306"); one that does not
     /// read is taken to ask the least, the read of its rows saying why.
-    pub async fn decode_bytes(codec: EntryCodec, stream: Option<&dyn ByteRangeSource>) -> u64 {
+    pub async fn charge(codec: EntryCodec, stream: Option<&dyn ByteRangeSource>) -> EntryCharge {
         let head = match (codec, stream) {
             (EntryCodec::Zstd, Some(stream)) => {
                 stream.read_at_most(0, ZSTD_HEADER_MAX).await.unwrap_or_default()
             }
             (EntryCodec::Gzip | EntryCodec::Lz4 | EntryCodec::Zstd, _) => Bytes::new(),
         };
-        decode_bytes(codec, &head)
+        EntryCharge::decoding(decode_bytes(codec, &head))
     }
 
     /// **The byte of the file just past its data block**, where the next

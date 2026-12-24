@@ -70,9 +70,9 @@ pub enum Error {
         /// Compressed offset.
         offset: u64,
     },
-    /// The frame header at `offset` cannot be read: no frame's magic, cut
-    /// short, a reserved bit set, a window past the largest libzstd decodes,
-    /// or libzstd refusing it or reading it as longer.
+    /// The frame header at `offset` cannot be read: no frame's magic, a
+    /// reserved bit set, a window past the largest libzstd decodes, or libzstd
+    /// refusing it or reading it as longer.
     Header {
         /// Compressed offset of the frame.
         offset: u64,

@@ -32,7 +32,7 @@ async fn a_dump_is_the_same_whichever_source_of_it_is_asked() {
         assert_eq!(dump.identity().stored_size().await.unwrap(), 10);
         assert_eq!(dump.identity().modified().await.unwrap(), Some(modified));
         assert!(!dump.is_fetched() && !dump.is_compressed() && dump.directory().is_none());
-        dump.set_entry_decode(decoder);
+        dump.set_entry_charge(EntryCharge::decoding(decoder));
         assert_eq!(file.default_worker_memory(1 << 10).unwrap().decoder(), decoder);
     }
 
@@ -53,7 +53,7 @@ async fn a_pair_identified_otherwise_is_the_same_dump_otherwise() {
     assert_eq!(other.dump().identity().stored_size().await.unwrap(), 0);
     assert_eq!(file.dump().identity().stored_size().await.unwrap(), 10);
     assert!(Arc::ptr_eq(&other.holdings().owned, &file.holdings().owned), "one owner");
-    other.dump().set_entry_decode(7);
+    other.dump().set_entry_charge(EntryCharge::decoding(7));
     assert_eq!(file.default_worker_memory(1 << 10).unwrap().decoder(), 7);
 }
 
@@ -69,17 +69,41 @@ fn a_dump_s_streams_are_indexed_in_the_archive_s_order() {
     let whole = dump.compression_index().unwrap();
     assert!(dump.is_compressed() && dump.in_first_pass().is_none());
 
-    let asked = Arc::new(AtomicU64::new(0));
+    let stored = std::fs::metadata(file.path()).unwrap().len();
     for place in [9, 2, 4, 2] {
-        let (whole, asked) = (whole.clone(), Arc::clone(&asked));
-        dump.file_index(Some(named(place)), move || {
-            asked.fetch_add(1, Ordering::Relaxed);
-            whole.clone()
-        });
+        dump.file_index(Some(named(place)), codec_over(whole.clone(), stored).unwrap());
     }
+    let last = codec_over(whole.clone(), stored).unwrap();
+    dump.file_index(Some(named(4)), Arc::clone(&last));
     let streams: Vec<_> = dump.compression_indexes().into_iter().map(|(name, _)| name).collect();
     assert_eq!(streams, [None, Some(named(2)), Some(named(4)), Some(named(9))]);
-    assert_eq!(asked.load(Ordering::Relaxed), 3, "each row asked once, the replaced one never");
+    assert!(Arc::ptr_eq(&dump.entry_index(&named(4)).unwrap(), &last), "the next filed for it");
+    assert!(dump.entry_index(&named(3)).is_none());
+}
+
+/// **A cache's indexes of entries are the dump's all together or not at all**
+/// (`docs/design/decisions.md`, "D333"): one describing no stream of the
+/// length its file holds leaves the table as it was; and loaded, the widest
+/// is what a reader of any entry is charged beside its first read of one.
+#[test]
+fn a_dump_takes_every_entry_s_index_or_none() {
+    let (file, index) = gzip_indexed(&gzip_test_payload(), 64 << 10);
+    let stored = std::fs::metadata(file.path()).unwrap().len();
+    let index = CompressionIndex::Gzip(index);
+    let (_held, plain) = source_of(b"0123456789");
+    let dump = plain.dump();
+    let row = |place, stored| (named(place), stored, index.clone());
+    assert!(!dump.load_entry_indexes([row(1, stored), row(2, stored - 9)]));
+    assert!(dump.compression_indexes().is_empty(), "none of them");
+
+    let chunk = 1 << 10;
+    dump.set_entry_charge(EntryCharge::passing(1 << 10, 1 << 10));
+    let first = dump.entry_memory(chunk).unwrap();
+    assert!(dump.load_entry_indexes([row(1, stored), row(2, stored)]));
+    assert_eq!(dump.compression_indexes().len(), 2);
+    let then = dump.entry_memory(chunk).unwrap();
+    assert!(then.bytes_per_worker() > first.bytes_per_worker(), "{then:?} over {first:?}");
+    assert!(then.decoder() > first.decoder());
 }
 
 /// **A first pass's index is the dump's until the indexed source's takes its

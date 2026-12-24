@@ -7,12 +7,12 @@ now its indexed source's.
 
 ## What the slices after inherit
 
-- **For 50.5 and 50.7, a source over an entry asks for nothing new**: `CompressedFileSource::over_in` and
+- **For 50.7, a source over an entry asks for nothing new**: `CompressedFileSource::decoding_by` and
   `FirstPass::over` take the budget from the owner they are handed (`Holdings::decoding`).
-- **For 50.5 and 50.7, parcels are shared by sharing the index**: a key is the `Arc<dyn Codec>` a source decodes by, not
+- **For 50.7, parcels are shared by sharing the index**: a key is the `Arc<dyn Codec>` a source decodes by, not
   the entry. A plan building one source a block hands each the same `Arc`, or each decodes the other's parcels again,
   into the same slots. `with_index_in` makes a codec each call, so an entry wants its codec kept beside its filed index.
-- **For 50.5 and 50.7, N first passes share one chunk pool**, `POOL_DEPTH` deep whatever reads it, where a plain
+- **For 50.7, N first passes share one chunk pool**, `POOL_DEPTH` deep whatever reads it, where a plain
   source's is as deep as its readers. Under a granted wait the readers past four wait on it. An indexed source has the
   same depth, but a reader there takes a chunk only for a read across parcels.
 - **For 50.7, an indexed entry reads into three pools**: its framed bytes into the stored pool, its decoded parcels and

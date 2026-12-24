@@ -30,8 +30,8 @@ fn feed(name: &str, path: &Path) -> Feed {
 }
 
 /// What a pass over `path` names it by.
-fn named(path: &Path) -> String {
-    Origin::local(path).to_string()
+fn named(path: &Path) -> Named {
+    Origin::local(path).to_string().into()
 }
 
 /// A pass over `path` from its start on the feed `feed_name` names, at the
@@ -350,7 +350,12 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
     let mut concatenated = wide(23, &payload[..100_000]);
     concatenated.extend(wide(25, &payload[100_000..]));
     let cases = [
-        ("pg_dump's", zstd_frame(&payload), CHECKPOINT_SPACING.get(), 2u64 << 20),
+        (
+            "pg_dump's",
+            zstd_frame(&payload),
+            crate::source::compressed::CHECKPOINT_SPACING.get(),
+            2u64 << 20,
+        ),
         ("8 MiB, then 32 MiB", concatenated, 12 * (8 << 20), 8 << 20),
     ];
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
@@ -375,7 +380,11 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         assert!(read[..] == payload[..], "{name}");
         let built = zstd_index_of(fresh.dump());
         assert_eq!(built.spacing(), spacing, "{name}");
-        assert_eq!(built.index.spacing().parcel, CHECKPOINT_SPACING, "{name}: parcels at gzip's");
+        assert_eq!(
+            built.index.spacing().parcel,
+            crate::source::compressed::CHECKPOINT_SPACING,
+            "{name}: parcels at gzip's"
+        );
         assert_eq!(built.frame_count(), if window == 2 << 20 { 1 } else { 2 }, "{name}");
     }
 

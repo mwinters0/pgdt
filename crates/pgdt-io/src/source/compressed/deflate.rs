@@ -33,6 +33,7 @@ pub use self::checkpoints::GzipIndex;
 pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub(crate) use self::checkpoints::{BGZF_HEADER_LEN, GZIP_MAGIC};
 pub(crate) use self::first_pass::GzipFirstPass;
+pub(super) use self::first_pass::shipped_sizing as pass_sizing;
 pub(crate) use self::stream::{STREAM_BYTES, entry_stream};
 pub(crate) use self::walk::{is_bgzf, walk_file};
 
@@ -57,6 +58,11 @@ const STOP_LAG: u64 = 2 + 8;
 /// A `pgdt_gzip_seek` failure as this crate's codec error, naming its container.
 fn gzip_error(cause: pgdt_gzip_seek::Error) -> Error {
     Error::codec(GZIP, cause)
+}
+
+/// Whether `error` is `pgdt_gzip_seek` saying its input ended early.
+pub(super) fn ends_inside(error: &Error) -> bool {
+    matches!(error.codec_cause(), Some(pgdt_gzip_seek::Error::Truncated { .. }))
 }
 
 /// Whether `error` is `pgdt_gzip_seek`, or this adapter on its behalf, refusing an

@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, Error, Result};
 
-use super::decoded::Decoded;
 use super::files::{DirectoryFiles, look_for};
+use super::small_file::SmallFile;
 use crate::source::compressed::EntryCodec;
 
 impl DirectoryFiles {
@@ -47,7 +47,7 @@ fn object_missing(
     let file = std::fs::File::open(&path).map_err(|e| Error::file(READ_LISTING, &path, e))?;
     let file: Box<dyn Read> = match codec {
         None => Box::new(file),
-        Some(codec) => Box::new(Decoded::new(file, codec)?),
+        Some(codec) => Box::new(SmallFile::new(file, codec)?),
     };
     // What its codec says of it is said of its entry's data.
     let failed = |e: std::io::Error| match Error::from(e) {

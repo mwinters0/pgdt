@@ -118,7 +118,7 @@ impl DirectoryFiles {
     }
 
     /// The directory the files are in.
-    pub(super) fn path(&self) -> &Path {
+    pub(in crate::source) fn path(&self) -> &Path {
         &self.path
     }
 

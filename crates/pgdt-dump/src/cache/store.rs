@@ -20,8 +20,8 @@ use super::file::{
 use super::identity::{OriginMatch, SourceIdentity, WeakIdentity};
 use crate::map::derived_diagnostics;
 use pgdt_core::internal::StatisticsScope;
-use pgdt_core::{Result, Unusable};
-use pgdt_io::{KnownCompression, OpenedDump, Origin, OwnedSource};
+use pgdt_core::{EntryName, Result, Unusable};
+use pgdt_io::{CompressionIndex, KnownCompression, OpenedDump, Origin, OwnedSource};
 use pgdt_model::{CACHE_FORMAT_VERSION, DataBlock, DumpIndex, SpanBody, calendar_end};
 
 /// The default cache location when no explicit path is given:
@@ -67,7 +67,9 @@ pub async fn load(path: &Path, dump: &OpenedDump) -> Result<CacheStatus> {
 /// without the cache's claim — an embedder's, or one opened claiming nothing
 /// where the origin could not be probed ([`settled_by`]) — would otherwise be handed offsets
 /// another file's seek table produced ([`Unusable::CompressionContradicted`];
-/// `docs/design/decisions.md`, "D20").
+/// `docs/design/decisions.md`, "D20"). **So is each entry's of an archive**,
+/// against how many bytes its file holds, and the dump is told them all, a
+/// read of one entering at its rows ("D333").
 pub(super) async fn against_source(file: CacheFile, dump: &OpenedDump) -> Result<CacheStatus> {
     let live = SourceIdentity::observe(dump).await?;
     if let Some(found) = file.identity.directory_change(&live) {
@@ -80,12 +82,32 @@ pub(super) async fn against_source(file: CacheFile, dump: &OpenedDump) -> Result
             live_stored_size,
         }));
     }
-    if file.compression() != dump.compression_index().as_ref() {
-        return Ok(CacheStatus::Unusable(Unusable::CompressionContradicted));
-    }
     let weak = file.identity.weak_against(&live);
     let origin = file.identity.origin_against(&live);
+    // Last, the dump keeping what it is told of a cache believed.
+    let told = file.compression() == dump.compression_index().as_ref()
+        && entry_indexes(&file, &live).is_some_and(|indexes| dump.load_entry_indexes(indexes));
+    if !told {
+        return Ok(CacheStatus::Unusable(Unusable::CompressionContradicted));
+    }
     Ok(CacheStatus::Loaded(loaded_from_file(file, weak, origin)))
+}
+
+/// The index `file` holds of each entry of an archive, beside how many bytes
+/// its stream is stored in, in the source `live` identifies; `None` where one is
+/// of an entry with no file of its own there.
+fn entry_indexes(
+    file: &CacheFile,
+    live: &SourceIdentity,
+) -> Option<Vec<(Arc<EntryName>, u64, CompressionIndex)>> {
+    let stored = live.stored_files();
+    let of = |stream: &StreamIndex| {
+        let name = Arc::clone(stream.entry.as_ref()?);
+        let entry = file.index.archive.as_ref()?.entries.get(name.place as usize)?;
+        let own = entry.file.as_ref().filter(|_| entry.name == name)?;
+        Some((name, *stored.get(&*own.stated)?, stream.index.clone()))
+    };
+    file.streams.iter().filter(|stream| stream.entry.is_some()).map(of).collect()
 }
 
 /// What a decoded cache file settles about `origin` before any source exists:

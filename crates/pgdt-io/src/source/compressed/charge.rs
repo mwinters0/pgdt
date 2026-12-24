@@ -33,6 +33,15 @@ use super::parcels::{DecodeBudget, ParcelCache};
 pub(super) struct StreamCharge {
     /// The decode budget of the dump, its owner's.
     pub(super) budget: Arc<DecodeBudget>,
+    /// What its reader holds.
+    pub(super) cost: StreamCost,
+}
+
+/// **What a reader of one compressed stream holds**, but for the chunk it
+/// reads into: its largest parcel and its decode's footprint, whatever the
+/// budget it is priced against.
+#[derive(Debug, Clone, Copy, Default)]
+pub(in crate::source) struct StreamCost {
     /// The slot a reader decodes into, the stream's largest parcel
     /// ([`Parcels::slot`](super::Parcels::slot)), or `None` where it has none.
     /// Present does not mean *taken*: [`StreamCharge::parcel_path`] decides per
@@ -58,17 +67,44 @@ pub(super) struct StreamCharge {
     decoder_bytes: u64,
 }
 
+impl StreamCost {
+    /// What a reader of a stream whose largest parcel is `parcel` bytes holds,
+    /// over the `decode_bytes` its provider states, `decoder_bytes` of them one
+    /// decode's alone.
+    pub(super) fn of(parcel: Option<usize>, decode_bytes: u64, decoder_bytes: u64) -> Self {
+        Self { parcel, decode_bytes, decoder_bytes }
+    }
+
+    /// What a reader of the stream `codec` decodes holds, its bytes pulled
+    /// from a stream that lends nothing.
+    pub(in crate::source) fn pulled(codec: &dyn Codec) -> Self {
+        Self::of(codec.parcels().slot(), codec.pulling_footprint(), codec.lending_footprint())
+    }
+
+    /// What holds a reader of either stream: each term the larger.
+    pub(in crate::source) fn most(self, other: Self) -> Self {
+        Self {
+            parcel: self.parcel.max(other.parcel),
+            decode_bytes: self.decode_bytes.max(other.decode_bytes),
+            decoder_bytes: self.decoder_bytes.max(other.decoder_bytes),
+        }
+    }
+
+    /// [`StreamCharge::worker_memory`]'s answer, the decode no floor shrinks
+    /// stated (`docs/design/decisions.md`, "D288"): `None` where the stream has
+    /// no parcel.
+    pub(in crate::source) fn worker_memory(self, chunk_bytes: u64) -> Option<WorkerMemory> {
+        let parcel = self.parcel?;
+        let reader = StreamCharge::reader_bytes(parcel, chunk_bytes, self.decode_bytes);
+        let memory = WorkerMemory::per_worker(reader).pooling(parcel as u64, POOL_DEPTH);
+        Some(memory.decoding(self.decoder_bytes))
+    }
+}
+
 impl StreamCharge {
-    /// What a reader of a stream whose largest parcel is `parcel` bytes is
-    /// charged against `budget`, over the `decode_bytes` its provider states,
-    /// `decoder_bytes` of them one decode's alone.
-    pub(super) fn over(
-        budget: Arc<DecodeBudget>,
-        parcel: Option<usize>,
-        decode_bytes: u64,
-        decoder_bytes: u64,
-    ) -> Self {
-        Self { budget, parcel, decode_bytes, decoder_bytes }
+    /// What a reader holding `cost` is charged against `budget`.
+    pub(super) fn over(budget: Arc<DecodeBudget>, cost: StreamCost) -> Self {
+        Self { budget, cost }
     }
 
     /// What **one concurrent reader** of this file holds while it decodes
@@ -110,9 +146,7 @@ impl StreamCharge {
     /// one reader. *Rejected:* charging `2 × workers` plus a decaying floor
     /// (`docs/design/decisions.md`, "D4"; `parallel-peak-rss`).
     fn worker_memory(&self, chunk_bytes: u64) -> Option<WorkerMemory> {
-        let parcel = self.parcel?;
-        let reader = Self::reader_bytes(parcel, chunk_bytes, self.decode_bytes);
-        Some(WorkerMemory::per_worker(reader).pooling(parcel as u64, POOL_DEPTH))
+        self.cost.worker_memory(chunk_bytes)
     }
 
     /// Whether `budget` admits one such reader — the line that decides between
@@ -191,7 +225,7 @@ impl StreamCharge {
     /// `the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge`
     /// holds alike.
     pub(super) fn parcel_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        Some(self.worker_memory(chunk as u64)?.decoding(self.decoder_bytes))
+        self.worker_memory(chunk as u64)
     }
 
     /// The parcel path, or `None` where a read goes through the
@@ -237,9 +271,9 @@ impl StreamCharge {
                 parcels: codec.parcels().starts_inside(&range).to_vec(),
                 pallets: pallet_starts_inside(codec, range),
             },
-            self.parcel.filter(|_| self.affordable(chunk_bytes, budget)),
+            self.cost.parcel.filter(|_| self.affordable(chunk_bytes, budget)),
             chunk_bytes,
-            self.decode_bytes,
+            self.cost.decode_bytes,
         )
     }
 }

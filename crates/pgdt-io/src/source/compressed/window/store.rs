@@ -6,6 +6,7 @@
 
 use std::fs::File;
 use std::io::Write;
+use std::num::NonZeroU64;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use pgdt_core::{Error, Result};
 
 use super::super::budget::CheckpointBudget;
+use super::super::spacing::CHECKPOINT_SPACING;
 use super::stored::PlacedWindow;
 
 /// What [`Error::File`] says was being done to a caller's file a window was
@@ -43,13 +45,15 @@ pub struct WindowStore {
     dir: PathBuf,
     keeper: Option<Arc<dyn WindowKeeper>>,
     budget: CheckpointBudget,
+    spacing: NonZeroU64,
 }
 
 impl WindowStore {
     /// Windows kept in a file with no name, made in `dir` at the first
     /// window holding any bytes that its budget affords.
     pub fn nameless_in(dir: impl Into<PathBuf>) -> WindowStore {
-        WindowStore { dir: dir.into(), keeper: None, budget: CheckpointBudget::DEFAULT }
+        let (budget, spacing) = (CheckpointBudget::DEFAULT, CHECKPOINT_SPACING);
+        WindowStore { dir: dir.into(), keeper: None, budget, spacing }
     }
 
     /// Each window offered to `keeper` first.
@@ -68,6 +72,18 @@ impl WindowStore {
     #[cfg(test)]
     pub(crate) fn unbudgeted(self) -> WindowStore {
         self.budgeted(CheckpointBudget::basis_points(u32::MAX))
+    }
+
+    /// The store, a fresh pass's checkpoints placed `spacing` apart rather than
+    /// at the shipped spacing: a test's, whose entry spans a few.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn spaced(self, spacing: NonZeroU64) -> WindowStore {
+        WindowStore { spacing, ..self }
+    }
+
+    /// How far apart a fresh pass places its checkpoints.
+    pub(crate) fn spacing(&self) -> NonZeroU64 {
+        self.spacing
     }
 
     /// The budget a fresh pass places its checkpoints within.
@@ -108,6 +124,7 @@ impl std::fmt::Debug for WindowStore {
             .field("dir", &self.dir)
             .field("kept", &kept)
             .field("budget", &self.budget)
+            .field("spacing", &self.spacing)
             .finish()
     }
 }

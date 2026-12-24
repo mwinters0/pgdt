@@ -4,14 +4,11 @@
 
 use std::io::Write;
 
-use flate2::write::{GzEncoder, ZlibEncoder};
+use flate2::write::ZlibEncoder;
 
 use super::*;
-use crate::test_support::{bare_holdings, lz4_frame, zstd_frame};
-use crate::{
-    Allowance, Arrangement, ArrangementRequest, BuiltOver, LocalFileSource, ParkedReader,
-    WaitPolicy,
-};
+use crate::test_support::{lz4_frame, zstd_frame};
+use crate::{Allowance, Arrangement, ArrangementRequest, BuiltOver, LocalFileSource, ParkedReader};
 
 const CODECS: [EntryCodec; 3] = [EntryCodec::Gzip, EntryCodec::Lz4, EntryCodec::Zstd];
 
@@ -208,101 +205,6 @@ async fn a_damaged_stream_is_refused_as_the_entry_s() {
     assert!(rows && found.contains("Adler-32"), "{found}");
 }
 
-/// `plain` as a directory's file under `codec`: a gzip one a gzip file of two
-/// members, as `gzread` reads one (I116), the others as a custom archive's.
-fn file_stream(codec: EntryCodec, plain: &[u8]) -> Vec<u8> {
-    let member = |plain: &[u8]| {
-        let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::default());
-        encoder.write_all(plain).unwrap();
-        encoder.finish().unwrap()
-    };
-    match codec {
-        EntryCodec::Gzip => {
-            [member(&plain[..plain.len() / 3]), member(&plain[plain.len() / 3..])].concat()
-        }
-        EntryCodec::Lz4 | EntryCodec::Zstd => stream(codec, plain),
-    }
-}
-
-/// **A directory's compressed file reads as its plaintext, and ending inside
-/// its stream is cut short**, as a custom archive's chunks ending is, the rows
-/// before the cut read; one that is not the codec's, or that goes on past its
-/// stream, is damaged (`docs/design/decisions.md`, "D313").
-#[tokio::test]
-async fn a_file_s_stream_reads_whole_and_ends_cut_where_the_file_does() {
-    let plain = plaintext(300_000);
-    for codec in CODECS {
-        let whole = file_stream(codec, &plain);
-        let read = async |bytes: &[u8]| {
-            let (_file, local) = source_of(bytes);
-            let entry = EntrySource::in_file(&local.into(), named(7), codec);
-            let first = entry.read_at_most(0, 100_000).await?;
-            let rest = entry.read_at_most(100_000, 1 << 20).await?;
-            let advice = entry.partitions(
-                0..10,
-                SCAN_CHUNK_DEFAULT_SIZE_BYTES,
-                crate::DEFAULT_MEMORY_BUDGET,
-            );
-            assert!(advice.is_one_readers(), "{codec:?}");
-            Ok::<_, Error>([first, rest].concat())
-        };
-        assert!(read(&whole).await.unwrap() == plain, "{codec:?}");
-        assert_eq!(read(&whole).await.unwrap().len(), plain.len());
-        for cut in [0, 1, 10, whole.len() / 2, whole.len() - 1] {
-            match read(&whole[..cut]).await {
-                Err(Error::ArchiveRefused(why)) => {
-                    assert_eq!(why, ArchiveRefusal::EntryCut(named(7)), "{codec:?}, {cut}");
-                }
-                other => panic!("{codec:?}, {cut}: {other:?}"),
-            }
-        }
-        for damaged in [&[&whole[..], b"trailing bytes"].concat()[..], &plain[..]] {
-            match read(damaged).await {
-                Err(Error::ArchiveRefused(ArchiveRefusal::EntryUndecodable {
-                    dump_id, ..
-                })) => {
-                    assert_eq!(dump_id, 7, "{codec:?}");
-                }
-                other => panic!("{codec:?}: {other:?}"),
-            }
-        }
-    }
-}
-
-/// **A reader decoding a directory's compressed file reads on while
-/// another's file is cut under a granted wait**: its plaintext slot is its
-/// owner's plaintext pool's and its input the stored bytes' pool's, so with
-/// one slot in each it waits on neither holding its own
-/// (`docs/design/decisions.md`, "D5", "D327").
-#[test]
-fn a_decode_reads_on_while_another_s_file_is_cut_under_a_granted_wait() {
-    let plain = plaintext(300_000);
-    let dir = tempfile::tempdir().unwrap();
-    let (compressed, cut) = (dir.path().join("7.dat.gz"), dir.path().join("8.dat"));
-    std::fs::write(&compressed, file_stream(EntryCodec::Gzip, &plain)).unwrap();
-    std::fs::write(&cut, &plain).unwrap();
-    let holdings = bare_holdings();
-    let cut = Arc::new(LocalFileSource::open_in(&cut, &holdings).unwrap());
-    let file = LocalFileSource::open_in(&compressed, &holdings).unwrap();
-    let entry = EntrySource::in_file(&file.into(), named(7), EntryCodec::Gzip);
-
-    // One slot a pool: a run of one reader whose budget holds one chunk, and
-    // the split's grant to the file it cuts.
-    let chunk = 64 << 10;
-    holdings.set_read_size(chunk);
-    let cutting = OwnedSource::built(Arc::clone(&cut));
-    let _run = ReadingRun::new(Parallelism::workers(1, chunk as u64)).register(&cutting);
-    holdings.set_policy(WaitPolicy::MayWait);
-    assert_eq!(cut.pool.slots(), 1);
-
-    let read = entry.blocking_read().expect("a local file reads synchronously");
-    let (answer, answered) = std::sync::mpsc::channel();
-    std::thread::spawn(move || answer.send(read.read_at_most(0, chunk).map(|read| read.len())));
-    let wait = std::time::Duration::from_secs(30);
-    let read = answered.recv_timeout(wait).expect("a decode never waits holding its own slot");
-    assert_eq!(read.unwrap(), chunk);
-}
-
 /// `plain` as a zstd frame declaring a window of `1 << log` bytes.
 fn windowed(plain: &[u8], log: u32) -> Vec<u8> {
     let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
@@ -323,7 +225,7 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
     let asked = async |codec, bytes: &[u8]| {
         let (_file, local) = source_of(bytes);
         let stream = EntrySource::new(&local.into(), 0, named(7), None);
-        EntrySource::decode_bytes(codec, Some(&stream)).await
+        EntrySource::charge(codec, Some(&stream)).await.decoder()
     };
     let [gzip, lz4, zstd] = CODECS;
     assert!(asked(gzip, &narrow).await < 1 << 20);
@@ -336,7 +238,7 @@ async fn a_reader_is_charged_the_decode_its_archive_asks() {
     let (_file, local) = source_of(b"#");
     let file = OwnedSource::from(local);
     assert_eq!(file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap().decoder(), 0);
-    file.dump().set_entry_decode(wide);
+    file.dump().set_entry_charge(EntryCharge::decoding(wide));
     let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES as u64;
     let memory = file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap();
     assert_eq!((memory.bytes_per_worker(), memory.decoder()), (2 * chunk + wide, wide));
@@ -357,8 +259,8 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
     let (_file, local) = source_of(&framed(&windowed(&plain, 27), 4096, 0, 7));
     let file = OwnedSource::from(local);
     let stream = EntrySource::new(&file, 0, named(7), None);
-    let wide = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
-    file.dump().set_entry_decode(wide - 3 * (127 << 20));
+    let wide = EntrySource::charge(EntryCodec::Zstd, Some(&stream)).await.decoder();
+    file.dump().set_entry_charge(EntryCharge::decoding(wide - 3 * (127 << 20)));
     let request = ArrangementRequest::of(&*file, SCAN_CHUNK_DEFAULT_SIZE_BYTES, Some(1));
     let reads = async |allowance: u64| {
         let arrangement = Arrangement::resolve(&Allowance::Stated(allowance), request).unwrap();
@@ -382,6 +284,6 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
 fn a_local_file_takes_the_hint_of_its_archive() {
     let (file, _) = source_of(b"#");
     let file = LocalFileSource::open(file.path()).unwrap();
-    file.dump().set_entry_decode(5);
+    file.dump().set_entry_charge(EntryCharge::decoding(5));
     assert_eq!(file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap().decoder(), 5);
 }

@@ -34,8 +34,8 @@ fn feed(name: &str, path: &std::path::Path) -> Feed {
 }
 
 /// What a pass over `path` names it by.
-fn named(path: &std::path::Path) -> String {
-    Origin::local(path).to_string()
+fn named(path: &std::path::Path) -> Named {
+    Origin::local(path).to_string().into()
 }
 
 /// `source` read forward from `from` to its end in `chunk`-byte reads, as a
@@ -753,6 +753,34 @@ async fn a_pass_inflates_ahead_on_either_feed_and_builds_the_serial_index() {
             assert_eq!(windows_of(&built), windows_of(&expected), "{what}");
         }
     }
+}
+
+/// **Passes running over one owner divide the tasks its runs afford ahead**
+/// (`docs/design/decisions.md`, "D333"): each alone takes all of them, and
+/// again once the other has met its end; never fewer than none.
+#[tokio::test]
+async fn passes_over_one_owner_divide_the_tasks_ahead() {
+    let payload = gzip_test_payload();
+    let compressed = gzip_compress(&payload);
+    let stored = std::fs::metadata(compressed.path()).unwrap().len();
+    let owner = bare_holdings();
+    let pass = || {
+        let stream = Arc::new(crate::source::local::DumpFile::open(compressed.path()).unwrap());
+        let feed = Feed::Pulled { stream, owner: owner.clone() };
+        let store = WindowStore::default();
+        GzipFirstPass::chunked(named(compressed.path()), feed, stored, SPACING, CHUNKING, &store)
+            .unwrap()
+    };
+    let first = pass();
+    read_under(&first, lifted(8));
+    assert_eq!(first.ahead_tasks(), 7);
+    let second = pass();
+    assert_eq!((first.ahead_tasks(), second.ahead_tasks()), (3, 3));
+    let rest: Vec<GzipFirstPass> = (0..7).map(|_| pass()).collect();
+    assert_eq!(first.ahead_tasks(), 0, "more passes than workers");
+    drop(rest);
+    assert_eq!(scanned(&second, 0, 1 << 20).await, payload);
+    assert_eq!(first.ahead_tasks(), 7, "the other is over, its source held");
 }
 
 /// `path` read through a transport recording every range asked of it.

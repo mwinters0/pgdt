@@ -1,5 +1,5 @@
 //! **A directory archive as a source**: `toc.dat` read, decoded whole where it
-//! is compressed ([`decoded`]), and its files ([`DirectoryFiles`]) laid end to
+//! is compressed ([`small_file`]), and its files ([`DirectoryFiles`]) laid end to
 //! end spanned as one file's bytes are, each entry's read through a source of
 //! its own ([`EntryFileSource`]) (`docs/design/decisions.md`, "D309", "D313").
 
@@ -21,10 +21,10 @@ use super::holdings::{Holdings, OpenedDump};
 use super::local::{DumpFile, LocalFileSource};
 use super::{BlockingRead, ByteRangeSource, Extent, Recommendation};
 
-mod decoded;
 mod entry;
 mod files;
 mod listing;
+mod small_file;
 
 pub use self::entry::EntryFileSource;
 pub use self::files::{CONTENTS_FILE, DirectoryFiles, FoundFile};
@@ -81,7 +81,7 @@ const DECODE_CONTENTS: &str = "decode the table of contents at";
 fn decode_contents(path: &Path, codec: EntryCodec, name: String) -> Result<Bytes> {
     let file = std::fs::File::open(path).map_err(|e| Error::file(DECODE_CONTENTS, path, e))?;
     let mut plain = Vec::new();
-    match decoded::Decoded::new(file, codec)?.read_to_end(&mut plain) {
+    match small_file::SmallFile::new(file, codec)?.read_to_end(&mut plain) {
         Ok(_) => Ok(plain.into()),
         Err(e) => Err(match Error::from(e) {
             Error::Codec { cause, .. } => {

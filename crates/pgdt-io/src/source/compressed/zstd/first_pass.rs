@@ -6,7 +6,7 @@
 //! (`docs/design/decisions.md`, "D128", "D286"): a frame states nothing about
 //! where its blocks' plaintext lies, so the scan that maps the file is the
 //! decode that finds its checkpoints, placed by `pgdt_zstd_seek`'s rule at
-//! [`CHECKPOINT_SPACING`] or twelve of the first frame's declared windows,
+//! `CHECKPOINT_SPACING` or twelve of the first frame's declared windows,
 //! the larger — a function of the file and its budget ("D319") alone, so a
 //! pass resumed from a saved index, which persists both, builds the one an uninterrupted pass
 //! builds. Concatenated frames, skippable frames between them, are read by
@@ -20,13 +20,12 @@ use std::sync::Arc;
 use pgdt_core::{Error, Result};
 use pgdt_zstd_seek::SeekTable;
 
-use super::super::CHECKPOINT_SPACING;
 #[cfg(any(feature = "http", test))]
 use super::super::INPUT_CHUNK;
 use super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
-use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
+use super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
-use super::{FrameHead, ZstdIndex, zstd_error};
+use super::{FrameHead, ZstdIndex, widest_window, zstd_error};
 
 mod serial;
 
@@ -64,7 +63,7 @@ pub(crate) type ZstdFirstPass = FirstPass<Pass<Zstd>>;
 
 impl FirstPass<Pass<Zstd>> {
     /// A pass from the file's first byte, whose first frame's header `head`
-    /// holds, placing parcel starts at [`CHECKPOINT_SPACING`] and checkpoints
+    /// holds, placing parcel starts at `store`'s spacing and checkpoints
     /// there or at twelve of that frame's windows, the larger
     /// (`docs/design/decisions.md`, "D286"), held to `table` where one is given, and
     /// keeping their windows in `store`, its status lines naming the file
@@ -75,7 +74,7 @@ impl FirstPass<Pass<Zstd>> {
     /// The header's refusals ([`FrameHead::descriptor`]), before any decoder
     /// is built.
     pub(crate) fn fresh(
-        named: String,
+        named: Named,
         feed: Feed,
         end: Option<u64>,
         head: FrameHead<'_>,
@@ -83,8 +82,26 @@ impl FirstPass<Pass<Zstd>> {
         store: &WindowStore,
     ) -> Result<ZstdFirstPass> {
         let first = head.descriptor()?;
-        let spacing = pgdt_zstd_seek::spacing(CHECKPOINT_SPACING, first.window);
+        let spacing = pgdt_zstd_seek::spacing(store.spacing(), first.window);
         Ok(Self::spaced(named, feed, end, spacing, first.window, table, store))
+    }
+
+    /// [`FirstPass::fresh`] over the stream of an archive's entry, its end
+    /// unstated: spaced by its own first frame's window and **charged the
+    /// decode the archive's readers are**, `decoder` bytes, so a frame past
+    /// that is held to the run's floor wherever it lies, the entry's first
+    /// among them (`docs/design/decisions.md`, "D289").
+    pub(crate) fn of_entry(
+        named: Named,
+        feed: Feed,
+        head: FrameHead<'_>,
+        decoder: u64,
+        store: &WindowStore,
+    ) -> Result<ZstdFirstPass> {
+        let first = head.descriptor()?;
+        let spacing = pgdt_zstd_seek::spacing(store.spacing(), first.window);
+        let charged = widest_window(0, |window| decode_bytes(window) <= decoder);
+        Ok(Self::spaced(named, feed, None, spacing, charged, None, store))
     }
 
     /// A pass named `named` from the file's first byte, placing parcel starts
@@ -92,7 +109,7 @@ impl FirstPass<Pass<Zstd>> {
     /// one is given, and keeping their windows in `store`, its first read
     /// saying it has started.
     pub(crate) fn spaced(
-        named: String,
+        named: Named,
         feed: Feed,
         end: Option<u64>,
         spacing: pgdt_zstd_seek::Spacing,
@@ -105,7 +122,7 @@ impl FirstPass<Pass<Zstd>> {
         // window and never read through a provider, so the store holds those
         // after it.
         let windows = PassWindows::fresh(1, store, &SPILLING);
-        let pass = Pass::new(Zstd::new(&named, window), end, frontier, 1, Arc::new(windows));
+        let pass = Pass::new(Zstd::new(named.clone(), window), end, frontier, 1, Arc::new(windows));
         FirstPass::over(named, feed, end, pass, sizing(window), Started::Fresh)
     }
 
@@ -125,7 +142,7 @@ impl FirstPass<Pass<Zstd>> {
     /// lz4's alike, each refusing in its leaf crate's own error; a hook for the
     /// refusal would make the two one.
     pub(crate) fn resumed(
-        named: String,
+        named: Named,
         feed: Feed,
         stored_size: u64,
         index: ZstdIndex,
@@ -158,7 +175,7 @@ impl FirstPass<Pass<Zstd>> {
         let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let window = index.largest_window().map_or(first.window, |w| w.max(first.window));
-        let codec = Zstd::new(&named, window);
+        let codec = Zstd::new(named.clone(), window);
         let pass = Pass::new(codec, Some(stored_size), forward, base, Arc::new(pass_windows));
         Ok(FirstPass::over(named, feed, Some(stored_size), pass, sizing(window), started))
     }
@@ -179,7 +196,7 @@ fn held(
 /// ahead of its frontier: one chunk, and no task — its two decodes, the
 /// frontier and one behind it, and the scratch a read skipping to its first
 /// wanted byte decodes into.
-fn sizing(window: u64) -> Sizing {
+pub(in crate::source::compressed) fn sizing(window: u64) -> Sizing {
     let decode = decode_bytes(window);
     Sizing {
         chunks: 1,

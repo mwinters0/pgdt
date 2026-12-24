@@ -97,20 +97,21 @@ impl Descriptor {
     ///
     /// # Errors
     ///
+    /// [`Error::Truncated`] where `bytes` end inside the header;
     /// [`Error::Header`] for a header that is not zstd's or that declares a
     /// window past [`WINDOW_MAX`]; [`Error::Dictionary`] for one naming a
     /// dictionary, which nothing supplies.
     pub fn read(bytes: &[u8], offset: u64) -> Result<Descriptor> {
         let header = |reason| Error::Header { offset, reason };
-        if bytes.len() < HEADER_FIXED + 1
-            || u32::from_le_bytes(bytes[..4].try_into().expect("four")) != FRAME_MAGIC
-        {
+        let truncated = Error::Truncated { offset: offset + bytes.len() as u64 };
+        let magic: [u8; 4] = bytes.get(..4).ok_or(truncated.clone())?.try_into().expect("four");
+        if u32::from_le_bytes(magic) != FRAME_MAGIC {
             return Err(header("not a zstd frame's magic"));
         }
-        let fhd = bytes[4];
+        let &fhd = bytes.get(4).ok_or(truncated.clone())?;
         let len = Descriptor::header_len(fhd);
         if bytes.len() < len {
-            return Err(header("a header shorter than its descriptor states"));
+            return Err(truncated);
         }
         if fhd & FHD_RESERVED != 0 {
             return Err(header("the reserved bit is set"));

@@ -7,11 +7,9 @@ file's reads are what they were.
 
 ## What the slices after inherit
 
-- **For 50.5 and 50.7, a pass is fed by `Feed::Pulled`**: a stream, and the owner of the dump it is of. The indexed
+- **For 50.7, a pass is fed by `Feed::Pulled`**: a stream, and the owner of the dump it is of. The indexed
   source it hands over to (`CompressedFileSource::with_index_in`) reads the same stream over the same owner. Neither
   names a file.
-- **For 50.5, both still file their index as the dump's own file's**: `FirstPass::over` and
-  `CompressedFileSource::over_in` call `file_index` with no name. An entry's needs its name handed to each.
 - **For 50.7, an entry's stream answers `Positioned::size` with `None`** and falls short of a read's buffer only where
   its zero chunk length is met. It need not keep that end: the pass does, and hands it over with the index. A chunk's
   end is no reason for a short read.

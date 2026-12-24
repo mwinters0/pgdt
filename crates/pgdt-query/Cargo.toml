@@ -53,6 +53,8 @@ mimalloc = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 pgdt-xz-seek = { workspace = true }
+# A zstd stream of a window the test states, which its checkpoints follow.
+zstd = { version = "0.14.0", default-features = false }
 
 [[bench]]
 name = "whole_file"

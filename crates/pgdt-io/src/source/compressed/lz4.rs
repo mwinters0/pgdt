@@ -26,6 +26,7 @@ pub use self::checkpoints::Lz4Index;
 pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub(crate) use self::checkpoints::{is_lz4, skippable_len};
 pub(crate) use self::first_pass::Lz4FirstPass;
+pub(super) use self::first_pass::sizing as pass_sizing;
 pub(crate) use self::stream::{STREAM_BYTES, entry_stream};
 
 /// The format's name, which the codec error and a message carry.
@@ -47,6 +48,11 @@ fn decoder_bytes(largest: pgdt_lz4_seek::Descriptor) -> u64 {
 /// A `pgdt_lz4_seek` failure as this crate's codec error, naming its format.
 fn lz4_error(cause: pgdt_lz4_seek::Error) -> Error {
     Error::codec(LZ4, cause)
+}
+
+/// Whether `error` is `pgdt_lz4_seek` saying its input ended early.
+pub(super) fn ends_inside(error: &Error) -> bool {
+    matches!(error.codec_cause(), Some(pgdt_lz4_seek::Error::Truncated { .. }))
 }
 
 /// Whether `error` is `pgdt_lz4_seek`, or this adapter on its behalf,

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use super::super::charge::StreamCharge;
+use super::super::charge::{StreamCharge, StreamCost};
 use super::*;
 use crate::test_support::{bare_holdings, xz_compress, xz_test_payload};
 use crate::{CompressedFileSource, Parallelism, ReadingRun};
@@ -171,7 +171,7 @@ fn held(budget: &DecodeBudget) -> (usize, usize) {
 fn budget_of(owner: &crate::Holdings) -> (Arc<DecodeBudget>, StreamCharge) {
     let budget = owner.decoding();
     budget.parcels.pool.widen(PARCEL);
-    (Arc::clone(&budget), StreamCharge::over(budget, Some(PARCEL), 0, 0))
+    (Arc::clone(&budget), StreamCharge::over(budget, StreamCost::of(Some(PARCEL), 0, 0)))
 }
 
 /// `count` blocks of `stream` from `first` decoded through `budget`'s parcel

@@ -510,7 +510,7 @@ fn a_compressed_source_recommends_what_its_workers_hold() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     let memory = source.default_worker_memory(chunk).expect("a parcel path to price");
-    let pallet = source.charge.parcel.expect("a parcel") as u64;
+    let pallet = source.charge.cost.parcel.expect("a parcel") as u64;
     assert_eq!(source.parcel_decode_bytes(chunk), Some(memory.at(1)));
     assert_eq!(
         memory.at(1),
@@ -590,8 +590,8 @@ async fn an_xz_source_advises_its_block_boundaries() {
     // — the one being decoded, which is the one it then retains — the
     // chunk buffer a straddling read is assembled into, and the decoder's
     // own retention.
-    let pallet = source.charge.parcel.unwrap() as u64;
-    assert_eq!(whole.partition_bytes(), pallet + chunk as u64 + source.charge.decode_bytes);
+    let pallet = source.charge.cost.parcel.unwrap() as u64;
+    assert_eq!(whole.partition_bytes(), pallet + chunk as u64 + source.charge.cost.decode_bytes);
     assert_eq!(whole.worker_memory().bytes_per_worker(), whole.partition_bytes());
 
     // **And the gate is that same charge at one reader**: the per-reader
@@ -685,7 +685,7 @@ fn a_compressed_source_built_while_a_run_reads_is_sized_for_it() {
 
     let file = Arc::new(DumpFile::open(compressed.path()).unwrap());
     let stored = file.metadata().unwrap().len();
-    let source = CompressedFileSource::with_index_in(file, stored, index.unwrap(), &holdings);
+    let source = CompressedFileSource::with_index_in(file, stored, index.unwrap(), None, &holdings);
     let source = source.unwrap();
     let parcels = Arc::clone(&source.charge.budget.parcels.pool);
     let chunks = Arc::clone(&source.charge.budget.pool);

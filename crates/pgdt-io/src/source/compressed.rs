@@ -14,6 +14,7 @@ mod budget;
 mod charge;
 mod codec;
 mod deflate;
+mod entry;
 mod fetched;
 mod file;
 mod first_pass;
@@ -49,11 +50,13 @@ pub use self::zstd::ZstdIndex;
 #[cfg(any(test, feature = "test-support"))]
 pub use self::zstd::held::indexed_in_memory as zstd_indexed_in_memory;
 
+pub(in crate::source) use self::charge::StreamCost;
 use self::codec::INPUT_CHUNK;
 pub(crate) use self::codec::{Codec, PalletRead, Parcels, short_read};
 use self::codec::{ParcelMark, Steps, read_parcel, skip_parcel};
 pub(crate) use self::deflate::{GzipFirstPass, is_bgzf};
-pub(crate) use self::first_pass::Feed;
+pub(crate) use self::entry::ends_inside;
+pub(crate) use self::first_pass::{Feed, Named};
 pub(crate) use self::lz4::Lz4FirstPass;
 use self::spacing::CHECKPOINT_SPACING;
 pub use self::stream::EntryCodec;
@@ -215,7 +218,10 @@ fn piece_of(pallet: Range<u64>, offset: u64, end: u64) -> Option<(usize, u64, us
 /// table's consistency here too, a gzip, lz4 or zstd index's where its parts are
 /// read back (`pgdt_gzip_seek::Index::from_parts`); an index that does not describe the file is refused
 /// ([`index_refused`]).
-fn codec_over(index: CompressionIndex, stored_size: u64) -> Result<std::sync::Arc<dyn Codec>> {
+pub(in crate::source) fn codec_over(
+    index: CompressionIndex,
+    stored_size: u64,
+) -> Result<std::sync::Arc<dyn Codec>> {
     match index {
         CompressionIndex::Xz(table) => {
             Ok(std::sync::Arc::new(xz::XzCodec::over(table, stored_size)?))
@@ -233,8 +239,10 @@ fn codec_over(index: CompressionIndex, stored_size: u64) -> Result<std::sync::Ar
 }
 
 impl EntryCodec {
-    /// A decode of an entry's one stream, held in `held`, from its first
-    /// byte, refusing a frame `bound` cannot hold the decode of.
+    /// A decode of an archive's one stream, held in `held`, from its first
+    /// byte, refusing a frame `bound` cannot hold the decode of, no index kept:
+    /// a custom archive's entry's, or a file a directory is read by, its rows
+    /// aside.
     pub(crate) fn begin(
         self,
         bound: Option<StreamBound>,

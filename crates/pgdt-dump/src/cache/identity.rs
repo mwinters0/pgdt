@@ -6,6 +6,7 @@
 //! ([`StrictIdentity`]), and the watch a run keeps on its source while it
 //! reads ([`SourceWatch`]) — see the parent module's docs.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -594,6 +595,14 @@ impl SourceIdentity {
                 found.map(|found| found.stored_size).sum()
             }
         }
+    }
+
+    /// How many bytes each file of a directory archive is stored in, by the
+    /// name looked for it under; none of any other kind of source.
+    pub(super) fn stored_files(&self) -> BTreeMap<&str, u64> {
+        let Self::Directory { files } = self else { return BTreeMap::new() };
+        let stored = |file: &'_ FileIdentity| Some(file.found.as_ref()?.stored_size);
+        files.iter().filter_map(|file| Some((&*file.stated, stored(file)?))).collect()
     }
 
     /// **What makes `live` another source than this, where either is a directory

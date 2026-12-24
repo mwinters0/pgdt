@@ -12,7 +12,7 @@ use super::mode::CacheMode;
 use super::store::{against_source, as_loaded, drop_attributed, settled_by};
 use super::writer::CacheWriter;
 use crate::archive;
-use crate::block_source::announce_entry_decode;
+use crate::block_source::announce_entry_charge;
 use pgdt_core::{ArchiveRefusal, Error, Result, Unusable};
 use pgdt_io::{KnownCompression, OpenedDump, Origin, OwnedSource, Recognized, WindowStore};
 use pgdt_model::DumpIndex;
@@ -174,9 +174,7 @@ impl CacheMode {
     /// lies in.
     async fn open_origin(&self, origin: &Origin) -> Result<Opened> {
         let writer = CacheWriter::opening(self)?;
-        let windows = writer
-            .windows(self.windows_dir())
-            .budgeted(self.checkpoint_budget().unwrap_or_default());
+        let windows = self.windows(&writer);
         let claimed = match self.path() {
             None => Claimed::Nothing(Held::Disabled),
             Some(_) => match writer.read()? {
@@ -255,7 +253,7 @@ impl CacheMode {
     /// refuse, then the weak signals — each refusal word for word
     /// [`CacheMode::open`]'s. **Nothing the cache records reaches `source`**,
     /// which was built before it was read, but a directory archive's files, which
-    /// its map names: a caller holding an `.xz` file
+    /// its map names, and their indexes: a caller holding an `.xz` file
     /// whose seek table a cache holds opens it from its [`Origin`] instead,
     /// so the stream footers are not walked again
     /// (`docs/design/decisions.md`, "D18"). **`source` comes paired with the
@@ -265,6 +263,7 @@ impl CacheMode {
     /// then reading into two.
     pub async fn open_source(&self, source: OwnedSource) -> Result<Opened> {
         let writer = CacheWriter::opening(self)?;
+        source.dump().keep_windows(self.windows(&writer));
         let mut watch = SourceWatch::open(source.dump(), self.strict_identity()).await?;
         let cache = match self.path() {
             None => Held::Disabled,
@@ -285,6 +284,12 @@ impl CacheMode {
         self.opened(source, watch, cache, writer).await
     }
 
+    /// Where a first pass over the dump opened under this mode, or an entry of
+    /// it, keeps its windows, and the share of it they may take.
+    fn windows(&self, writer: &CacheWriter) -> WindowStore {
+        writer.windows(self.windows_dir()).budgeted(self.checkpoint_budget().unwrap_or_default())
+    }
+
     /// Where a file's first pass, opened under this mode, makes a file of its
     /// own for windows the cache's takes none of: the enabled cache's
     /// directory, or the OS temp directory where the cache is disabled
@@ -300,7 +305,7 @@ impl CacheMode {
     /// What an open hands back, under this mode: the last step of each, an
     /// archive's table of contents read where `cache` holds no map, its damage
     /// put down to the source's having changed where it did, its source
-    /// told what decoding its entries holds ([`announce_entry_decode`]), and a
+    /// told what decoding its entries holds ([`announce_entry_charge`]), and a
     /// budget stated that its checkpoints are not placed within said.
     async fn opened(
         &self,
@@ -328,24 +333,37 @@ impl CacheMode {
             _ => None,
         };
         if let Some(map) = map {
-            announce_entry_decode(&source, map).await;
+            announce_entry_charge(&source, map).await;
         }
         Ok(Opened { source, watch, cache, contents, writer })
     }
 
-    /// Say where this mode states a share `dump`'s checkpoints were not
-    /// placed within, a first pass having begun its index at another: the index
-    /// is used, and gone on with, as it is (`docs/design/decisions.md`, "D319").
+    /// Say where this mode states a share the checkpoints `dump` holds were not
+    /// placed within, a first pass having begun an index at another: the index
+    /// is used as it is, and the file's own gone on with (`docs/design/decisions.md`,
+    /// "D319").
     fn warn_of_another_budget(&self, dump: &OpenedDump) {
         let Some(stated) = self.checkpoint_budget() else { return };
-        let spend = dump.compression_index().and_then(|index| index.window_spend());
-        if let Some(begun) = spend.map(|spend| spend.budget).filter(|begun| *begun != stated) {
-            tracing::warn!(
+        let another = dump.compression_indexes().into_iter().find_map(|(entry, index)| {
+            let begun = index.window_spend()?.budget;
+            (begun != stated).then_some((entry, begun))
+        });
+        match another {
+            None => {}
+            Some((None, begun)) => tracing::warn!(
                 %begun,
                 %stated,
                 "the checkpoints the cache holds were placed within another budget than the one \
                  stated, and this run goes on within theirs: remove the cache to place them again",
-            );
+            ),
+            Some((Some(entry), begun)) => tracing::warn!(
+                %entry,
+                %begun,
+                %stated,
+                "the checkpoints the cache holds of an entry were placed within another budget \
+                 than the one stated, and this run reads it by them: remove the cache to place \
+                 them again",
+            ),
         }
     }
 

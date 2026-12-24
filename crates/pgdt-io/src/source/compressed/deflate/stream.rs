@@ -17,7 +17,8 @@ pub(crate) const STREAM_BYTES: u64 =
 // deficiency: KD243 — `pg_restore` reads a directory's `.gz` file through
 // zlib's `gzread`, which ignores whatever follows a gzip stream that is no
 // member's header and copies a file that is no gzip at all as it is (`zlib.h`,
-// `gzread`). This decode refuses both, as damage of its entry. Reading them
+// `gzread`). This decode, a small file's, and the first pass over a table's
+// refuse both, as damage of the entry. Reading them
 // would take a framing that ends at the first non-member and one that falls
 // back to the plain bytes, beside the walk of a file's suffix. **(c) unowned**;
 // promoted by a user with such a directory.

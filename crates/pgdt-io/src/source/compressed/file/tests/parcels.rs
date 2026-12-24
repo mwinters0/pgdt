@@ -54,7 +54,7 @@ impl Coded {
             Some(budget) => WindowStore::default().budgeted(budget),
             None => WindowStore::default().unbudgeted(),
         };
-        let (named, stored) = (self.codec.to_string(), self.stored());
+        let (named, stored) = (self.codec.into(), self.stored());
         let feed = Feed::file(self.file.path()).unwrap();
         let pass: OwnedSource = match self.codec {
             "gzip" => GzipFirstPass::spaced(named, feed, stored, spacing, &store).unwrap().into(),
@@ -432,13 +432,14 @@ async fn a_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     let (largest_parcel, largest_pallet) =
         (source.codec.parcels().slot().unwrap() as u64, source.codec.index().largest_pallet());
     assert!(largest_pallet > 4 * largest_parcel, "{largest_pallet} against {largest_parcel}");
-    let slot = source.charge.parcel.unwrap() as u64;
+    let slot = source.charge.cost.parcel.unwrap() as u64;
     assert_eq!(slot, largest_parcel);
-    let (decode, decoder) = (source.charge.decode_bytes, source.codec.lending_footprint());
+    let (decode, decoder) = (source.charge.cost.decode_bytes, source.codec.lending_footprint());
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     let pallet = usize::try_from(largest_pallet).ok();
-    let by_pallet = StreamCharge::over(bare_holdings().decoding(), pallet, decode, decoder)
-        .parcel_decode_bytes(chunk);
+    let by_pallet =
+        StreamCharge::over(bare_holdings().decoding(), StreamCost::of(pallet, decode, decoder))
+            .parcel_decode_bytes(chunk);
     let saved = by_pallet.unwrap() - source.parcel_decode_bytes(chunk).unwrap();
     assert_eq!(saved, POOL_DEPTH as u64 * (largest_pallet - largest_parcel), "slots of a parcel");
     let got = source.read_at_most(0, payload.len() + 1).await.unwrap();
@@ -462,7 +463,7 @@ async fn every_compressed_source_of_a_dump_draws_from_one_budget() {
         let coded = Coded::all(payload).swap_remove(n);
         let index = coded.index(Some(CheckpointBudget::NONE)).await;
         let file = Arc::new(DumpFile::open(coded.file.path()).unwrap());
-        let over = CompressedFileSource::with_index_in(file, coded.stored(), index, &owner);
+        let over = CompressedFileSource::with_index_in(file, coded.stored(), index, None, &owner);
         sources.push(over.unwrap());
     }
     let budget = owner.decoding();
@@ -488,8 +489,11 @@ async fn every_compressed_source_of_a_dump_draws_from_one_budget() {
 
     // A second source over the first's stream and its index.
     let first = &sources[0];
-    let twin =
-        CompressedFileSource::over_in(Arc::clone(&first.stream), Arc::clone(&first.codec), &owner);
+    let twin = CompressedFileSource::decoding_by(
+        Arc::clone(&first.stream),
+        Arc::clone(&first.codec),
+        &owner,
+    );
     first.read_range(17, 100).await.unwrap();
     let begun = budget.standing.begun();
     assert_eq!(&twin.read_range(17, 100).await.unwrap()[..], &payloads[0][17..117]);

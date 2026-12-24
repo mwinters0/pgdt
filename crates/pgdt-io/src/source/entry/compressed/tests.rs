@@ -1,0 +1,384 @@
+//! A directory's compressed entry, under each codec: its first read against
+//! its plaintext, what that leaves the dump, a later read entering at its
+//! rows, what is dropped with a read stopped short, and the damage named.
+
+use std::io::Write;
+use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use flate2::write::GzEncoder;
+
+use super::*;
+use crate::source::directory::CONTENTS_FILE;
+use crate::test_support::lz4_frame;
+use crate::{
+    DEFAULT_MEMORY_BUDGET, DirectorySource, Parallelism, ParkedReader,
+    SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
+};
+
+const CODECS: [EntryCodec; 3] = [EntryCodec::Gzip, EntryCodec::Lz4, EntryCodec::Zstd];
+
+/// A checkpoint's distance under which [`plaintext`] of [`WIDE`] bytes spans
+/// several pallets.
+const SPACING: NonZeroU64 = NonZeroU64::new(256 << 10).unwrap();
+const WIDE: usize = 12 << 20;
+
+/// `bytes` bytes, no two runs of them alike.
+fn plaintext(bytes: usize) -> Vec<u8> {
+    (0u32..).flat_map(|i| format!("{i}\n").into_bytes()).take(bytes).collect()
+}
+
+/// The entry `dump_id`, holding a table's rows.
+fn named(dump_id: u32) -> Arc<EntryName> {
+    let (kind, table) = ("TABLE DATA".into(), Some("public.t".into()));
+    Arc::new(EntryName { place: dump_id, dump_id, kind, table })
+}
+
+/// `plain` as a zstd frame declaring a window of `1 << log` bytes.
+fn windowed(plain: &[u8], log: u32) -> Vec<u8> {
+    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 1).unwrap();
+    encoder.window_log(log).unwrap();
+    encoder.write_all(plain).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// `plain` as a directory's file under `codec`: a gzip one a gzip file of two
+/// members, as `gzread` reads one (I116).
+fn file_stream(codec: EntryCodec, plain: &[u8]) -> Vec<u8> {
+    let member = |plain: &[u8]| {
+        let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(plain).unwrap();
+        encoder.finish().unwrap()
+    };
+    match codec {
+        EntryCodec::Gzip => {
+            [member(&plain[..plain.len() / 3]), member(&plain[plain.len() / 3..])].concat()
+        }
+        EntryCodec::Lz4 => lz4_frame(plain),
+        EntryCodec::Zstd => windowed(plain, 16),
+    }
+}
+
+/// A directory of one entry's file each, `files` by dump id, spaced as a wide
+/// entry's checkpoints would be.
+fn directory(files: &[(u32, &[u8])]) -> (tempfile::TempDir, OwnedSource) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(CONTENTS_FILE), "contents").unwrap();
+    for (dump_id, bytes) in files {
+        std::fs::write(dir.path().join(format!("{dump_id}.dat")), bytes).unwrap();
+    }
+    let archive = OwnedSource::from(DirectorySource::open(dir.path()).unwrap());
+    archive.dump().space_entries(SPACING);
+    (dir, archive)
+}
+
+/// Entry `dump_id` of `archive`, compressed by `codec`, its archive told what
+/// a reader of it is charged.
+async fn entry(archive: &OwnedSource, dump_id: u32, codec: EntryCodec) -> CompressedEntry {
+    let entry =
+        CompressedEntry::open(archive, &format!("{dump_id}.dat"), named(dump_id), codec).unwrap();
+    archive.dump().set_entry_charge(entry.charge(0).await.unwrap());
+    entry
+}
+
+/// Every byte of `entry`, `len` at a time.
+async fn whole(entry: &CompressedEntry, len: usize) -> Result<Vec<u8>> {
+    let mut rows = Vec::new();
+    loop {
+        let read = entry.read_at_most(rows.len() as u64, len).await?;
+        if read.is_empty() {
+            return Ok(rows);
+        }
+        rows.extend_from_slice(&read);
+    }
+}
+
+/// The advice `entry` gives of all its `len` bytes.
+fn advice(entry: &CompressedEntry, len: usize) -> Partitioning {
+    entry.partitions(0..len as u64, 64 << 10, DEFAULT_MEMORY_BUDGET)
+}
+
+/// Counts the bytes read of the stream.
+struct Counted {
+    stream: Arc<dyn Positioned>,
+    read: Arc<AtomicU64>,
+}
+
+impl Positioned for Counted {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.stream.read_at(offset, buf)?;
+        self.read.fetch_add(read as u64, Ordering::Relaxed);
+        Ok(read)
+    }
+
+    fn size(&self) -> std::io::Result<Option<u64>> {
+        self.stream.size()
+    }
+}
+
+/// `entry` over a stream counting the bytes read of it.
+fn counted(mut entry: CompressedEntry) -> (CompressedEntry, Arc<AtomicU64>) {
+    let read = Arc::new(AtomicU64::new(0));
+    let reading = Arc::get_mut(&mut entry.entry).unwrap();
+    reading.stream =
+        Arc::new(Counted { stream: Arc::clone(&reading.stream), read: Arc::clone(&read) });
+    (entry, read)
+}
+
+/// The entry answers for every method of the trait, none left to a default
+/// that would answer for another source.
+#[test]
+fn a_compressed_entry_answers_every_method_of_the_trait() {
+    fn declared<'t>(text: &'t str, opening: &str) -> Vec<&'t str> {
+        let body = text.split_once(opening).unwrap().1.split_once("\n}\n").unwrap().0;
+        let names = body.lines().filter_map(|line| line.strip_prefix("    fn "));
+        let mut names: Vec<&str> =
+            names.map(|rest| rest.split(['(', '<']).next().unwrap()).collect();
+        names.sort_unstable();
+        names
+    }
+    let methods = declared(include_str!("../../../source.rs"), "pub trait ByteRangeSource");
+    let answered =
+        declared(include_str!("../compressed.rs"), "impl ByteRangeSource for CompressedEntry");
+    assert_eq!(answered, methods);
+}
+
+/// **The first read of an entry indexes it and the next enters at its rows**
+/// (`docs/design/decisions.md`, "D333"): one reader's until its end is met,
+/// its index then the dump's, by which another source of the entry is split
+/// among readers and reads its last rows decoding a parcel or two; and so does
+/// one of another opening told the index, as a cache tells it.
+#[tokio::test]
+async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
+    let plain = plaintext(WIDE);
+    for codec in CODECS {
+        let stream = file_stream(codec, &plain);
+        let (_dir, archive) = directory(&[(7, &stream)]);
+        let first = entry(&archive, 7, codec).await;
+        assert!(advice(&first, WIDE).is_one_readers(), "{codec:?}");
+        assert_eq!(first.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{codec:?}");
+        assert_eq!(first.parcel_decode_bytes(64 << 10), None, "{codec:?}");
+        assert!(whole(&first, 1 << 20).await.unwrap() == plain, "{codec:?}");
+        assert!(first.entry.passing().pass.is_none(), "{codec:?}: the pass is over");
+
+        let indexes = archive.dump().compression_indexes();
+        let [(Some(name), index)] = &indexes[..] else { panic!("{codec:?}: {indexes:?}") };
+        assert!(*name == named(7) && index.is_complete(), "{codec:?}");
+
+        let again = DirectorySource::open(archive.dump().directory().unwrap().path()).unwrap();
+        let again = OwnedSource::from(again);
+        let rows = [(named(7), stream.len() as u64, index.clone())];
+        assert!(again.dump().load_entry_indexes(rows), "{codec:?}");
+        for (held, archive) in [("another source", &archive), ("another opening", &again)] {
+            let at = format!("{codec:?}, {held}");
+            let (later, read) = counted(entry(archive, 7, codec).await);
+            assert_eq!(later.extent().await.unwrap(), Extent::Exact(WIDE as u64), "{at}");
+            assert!(later.parcel_decode_bytes(64 << 10).is_some(), "{at}");
+            let split = advice(&later, WIDE);
+            assert!(!split.is_one_readers() && split.max_partitions() != Some(1), "{at}");
+            let from = WIDE - 1000;
+            let rows = later.read_at_most(from as u64, 5000).await.unwrap();
+            assert!(rows[..] == plain[from..], "{at}");
+            let read = read.load(Ordering::Relaxed);
+            assert!(read < stream.len() as u64 / 4, "{at}: {read} of {} read", stream.len());
+        }
+    }
+}
+
+/// **The bytes behind an entry's rows are not decoded for again**: a read past
+/// what the pass answered last is out of what it kept, and nothing of the
+/// stream is read for it.
+#[tokio::test]
+async fn the_end_of_an_entry_just_read_is_kept() {
+    let plain = plaintext(300_000);
+    for codec in CODECS {
+        let (_dir, archive) = directory(&[(7, &file_stream(codec, &plain))]);
+        let (entry, read) = counted(entry(&archive, 7, codec).await);
+        let rows = entry.read_at_most(0, 1 << 20).await.unwrap();
+        assert!(rows[..] == plain[..], "{codec:?}");
+        read.store(0, Ordering::Relaxed);
+        for (from, len) in [(plain.len() - 2, 2), (plain.len() - 10, 64 << 10), (plain.len(), 9)] {
+            let end = entry.read_at_most(from as u64, len).await.unwrap();
+            assert!(end[..] == plain[from..(from + len).min(plain.len())], "{codec:?}, {from}");
+        }
+        assert_eq!(read.load(Ordering::Relaxed), 0, "{codec:?}");
+        assert!(entry.read_range(plain.len() as u64 - 2, 3).await.is_err(), "{codec:?}");
+    }
+}
+
+/// **A read stopped inside an entry keeps nothing of it**: its last reader's
+/// reads over, or parked, the pass is dropped and no index is the dump's; the
+/// next read begins at the entry's start and reads it whole.
+#[tokio::test]
+async fn a_read_stopped_short_leaves_no_index() {
+    let plain = plaintext(WIDE);
+    for codec in CODECS {
+        let (_dir, archive) = directory(&[(7, &file_stream(codec, &plain))]);
+        let entry = Arc::new(entry(&archive, 7, codec).await);
+        let own = OwnedSource::built(Arc::clone(&entry));
+        for parked in [true, false] {
+            let reading = ReadingRun::new(Parallelism::workers(1, 64 << 20)).register(&own);
+            let half = entry.read_at_most(0, WIDE / 2).await.unwrap();
+            assert!(half[..] == plain[..WIDE / 2], "{codec:?}");
+            assert!(entry.entry.passing().pass.is_some(), "{codec:?}");
+            assert_eq!(archive.holdings().passes(), 1, "{codec:?}");
+            match parked {
+                true => drop(ParkedReader::park(&own)),
+                false => drop(reading),
+            }
+            assert!(entry.entry.passing().pass.is_none(), "{codec:?}, {parked}");
+            assert_eq!(archive.holdings().passes(), 0, "{codec:?}, {parked}");
+            assert!(archive.dump().compression_indexes().is_empty(), "{codec:?}, {parked}");
+        }
+        assert!(whole(&entry, 1 << 20).await.unwrap() == plain, "{codec:?}");
+        assert_eq!(archive.dump().compression_indexes().len(), 1, "{codec:?}");
+    }
+}
+
+/// **A file ending inside its stream is cut short**, the rows before the cut
+/// read; one that is not its codec's, or that goes on past its stream, is
+/// damaged, each named the entry's (`docs/design/decisions.md`, "D313"); and
+/// none leaves an index.
+#[tokio::test]
+async fn a_damaged_file_is_refused_as_the_entry_s() {
+    let plain = plaintext(300_000);
+    for codec in CODECS {
+        let stream = file_stream(codec, &plain);
+        let read = async |bytes: &[u8]| {
+            let (_dir, archive) = directory(&[(7, bytes)]);
+            let entry = entry(&archive, 7, codec).await;
+            let read = whole(&entry, 100_000).await;
+            if read.is_err() {
+                assert!(archive.dump().compression_indexes().is_empty(), "{codec:?}");
+            }
+            read
+        };
+        assert!(read(&stream).await.unwrap() == plain, "{codec:?}");
+        for cut in [0, 1, 10, stream.len() / 2, stream.len() - 1] {
+            match read(&stream[..cut]).await {
+                Err(Error::ArchiveRefused(why)) => {
+                    assert_eq!(why, ArchiveRefusal::EntryCut(named(7)), "{codec:?}, {cut}");
+                }
+                other => panic!("{codec:?}, {cut}: {:?}", other.map(|rows| rows.len())),
+            }
+        }
+        for damaged in [&[&stream[..], b"trailing bytes"].concat()[..], &plain[..]] {
+            match read(damaged).await {
+                Err(Error::ArchiveRefused(ArchiveRefusal::EntryUndecodable {
+                    dump_id, ..
+                })) => assert_eq!(dump_id, 7, "{codec:?}"),
+                other => panic!("{codec:?}: {:?}", other.map(|rows| rows.len())),
+            }
+        }
+    }
+}
+
+/// **Entries passed abreast each answer their own rows**, and none counts
+/// among its archive's passes once it is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn entries_are_passed_abreast() {
+    let plain = plaintext(WIDE);
+    let stream = file_stream(EntryCodec::Gzip, &plain);
+    let (_dir, archive) = directory(&[(7, &stream), (8, &stream)]);
+    let (one, two) =
+        (entry(&archive, 7, EntryCodec::Gzip).await, entry(&archive, 8, EntryCodec::Gzip).await);
+    for entry in [&one, &two] {
+        entry.read_at_most(0, 1000).await.unwrap();
+    }
+    assert_eq!(archive.holdings().passes(), 2);
+    let (first, second) = tokio::join!(whole(&one, 1 << 20), whole(&two, 1 << 20));
+    assert!(first.unwrap() == plain && second.unwrap() == plain);
+    assert_eq!(archive.holdings().passes(), 0);
+}
+
+/// **A pass reads on while another's file is cut under a granted wait**: its
+/// plaintext is its owner's plaintext pool's and its input the stored bytes'
+/// pool's, so with one slot in each it waits on neither holding its own
+/// (`docs/design/decisions.md`, "D5", "D327").
+#[tokio::test]
+async fn a_pass_reads_on_while_another_s_file_is_cut_under_a_granted_wait() {
+    let plain = plaintext(300_000);
+    let (_dir, archive) =
+        directory(&[(7, &file_stream(EntryCodec::Gzip, &plain)), (8, &plain[..])]);
+    let entry = entry(&archive, 7, EntryCodec::Gzip).await;
+    let cut = OwnedSource::from(crate::EntryFileSource::open(&archive, "8.dat").unwrap());
+
+    // One slot a pool: a run of one reader whose budget holds one chunk, and
+    // the split's grant to the file it cuts.
+    let (chunk, holdings) = (64 << 10, archive.holdings());
+    holdings.set_read_size(chunk);
+    let _run = ReadingRun::new(Parallelism::workers(1, chunk as u64)).register(&cut);
+    holdings.set_policy(WaitPolicy::MayWait);
+
+    let read = entry.blocking_read().expect("a file is read on the caller's thread");
+    let (answer, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || answer.send(read.read_at_most(0, chunk).map(|read| read.len())));
+    let wait = std::time::Duration::from_secs(30);
+    let read = answered.recv_timeout(wait).expect("a pass never waits holding its own slot");
+    assert_eq!(read.unwrap(), chunk);
+}
+
+/// **A reader of a directory's entries is charged a first pass**: zstd's by
+/// the window its first entry's frame declares, gzip's a task's too where an
+/// entry is long enough to be decoded ahead in; one reader recommended, which
+/// the entry's own advice repeats, and nothing of an entry whose first bytes
+/// do not read but the least.
+#[tokio::test]
+async fn a_reader_is_charged_a_first_pass() {
+    let plain = plaintext(100_000);
+    let (narrow, wide) = (windowed(&plain, 20), windowed(&plain, 25));
+    let short = file_stream(EntryCodec::Gzip, b"1");
+    let (_dir, archive) =
+        directory(&[(1, &narrow), (2, &wide), (3, b"#"), (4, &short), (5, &short)]);
+    let charge = async |dump_id, codec, longest| {
+        entry(&archive, dump_id, codec).await.charge(longest).await.unwrap().memory(0)
+    };
+    let zstd = EntryCodec::Zstd;
+    let (narrow, wide) = (charge(1, zstd, 0).await, charge(2, zstd, 0).await);
+    assert!(wide.decoder() > narrow.decoder(), "{narrow:?}, {wide:?}");
+    assert!(charge(3, zstd, 0).await.decoder() < narrow.decoder());
+    let (serial, ahead) =
+        (charge(4, EntryCodec::Gzip, 1).await, charge(4, EntryCodec::Gzip, 1 << 40).await);
+    assert_eq!(serial.decoder(), ahead.decoder());
+    assert!(serial.bytes_per_worker() < ahead.bytes_per_worker(), "{serial:?}, {ahead:?}");
+
+    let entry = entry(&archive, 2, zstd).await;
+    let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+    let memory = archive.default_worker_memory(chunk).unwrap();
+    assert!(memory.bytes_per_worker() >= chunk as u64 + wide.bytes_per_worker());
+    assert_eq!(archive.default_workers(), Recommendation::Workers(1));
+    assert_eq!(entry.default_workers(), Recommendation::Workers(1));
+    assert_eq!(entry.default_worker_memory(chunk), Some(memory));
+    let advice = entry.partitions(0..10, chunk, DEFAULT_MEMORY_BUDGET);
+    assert!(advice.max_partitions() == Some(1) && advice.is_one_readers());
+    assert_eq!(advice.partition_bytes(), memory.bytes_per_worker());
+}
+
+/// **An entry declaring a wider window than its archive's readers are charged
+/// is refused where its run's floor cannot hold the difference**, by name,
+/// wherever in the entry the frame is, before it decodes a byte of it.
+#[tokio::test]
+async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
+    use crate::{Allowance, Arrangement, ArrangementRequest};
+    let plain = plaintext(100_000);
+    let (narrow, wide) = (windowed(&plain, 20), windowed(&plain, 27));
+    let behind = [&narrow[..], &wide].concat();
+    for (bytes, rows) in [(&wide, 1), (&behind, 2)] {
+        let (_dir, archive) = directory(&[(1, &narrow), (2, bytes)]);
+        entry(&archive, 1, EntryCodec::Zstd).await;
+        let request = ArrangementRequest::of(&**archive.source(), 1 << 20, Some(1));
+        let reads = async |allowance: u64| {
+            let arrangement = Arrangement::resolve(&Allowance::Stated(allowance), request).unwrap();
+            let own = CompressedEntry::open(&archive, "2.dat", named(2), EntryCodec::Zstd).unwrap();
+            own.hint_floor(arrangement.ledger().run_floor());
+            whole(&own, 1 << 20).await
+        };
+        let refused = reads(400 << 20).await.unwrap_err();
+        let Error::LineOutgrowsMemory { offset, least: Some(least), .. } = &refused else {
+            panic!("{refused:?}")
+        };
+        let at = (rows - 1) * plain.len() as u64;
+        assert_eq!((offset.entry(), offset.offset()), (Some(&*named(2)), at));
+        assert_eq!(reads(*least).await.unwrap().len(), rows as usize * plain.len());
+    }
+}

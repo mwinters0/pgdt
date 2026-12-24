@@ -387,7 +387,7 @@ async fn one_reader_of_two_streams_holds_one_decoder() {
     for coded in Coded::all(&payload) {
         let index = coded.index(Some(CheckpointBudget::NONE)).await;
         let file = Arc::new(crate::source::local::DumpFile::open(coded.file.path()).unwrap());
-        let over = CompressedFileSource::with_index_in(file, coded.stored(), index, &owner);
+        let over = CompressedFileSource::with_index_in(file, coded.stored(), index, None, &owner);
         let mut source = over.unwrap();
         source.codec =
             Arc::new(Counting { codec: Arc::clone(&source.codec), alive: Arc::clone(&alive) });

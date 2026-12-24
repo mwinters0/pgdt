@@ -65,7 +65,7 @@ impl Passes {
 
     /// The pass over `feed`, told the file's length.
     fn fresh_over(&self, feed: Feed, store: &WindowStore) -> OwnedSource {
-        let (named, stored) = (self.codec.to_string(), self.stored());
+        let (named, stored) = (self.codec.into(), self.stored());
         match self.codec {
             "gzip" => GzipFirstPass::spaced(named, feed, stored, SPACING, store).unwrap().into(),
             _ => self.serial(feed, Some(stored), store),
@@ -74,7 +74,7 @@ impl Passes {
 
     /// lz4's or zstd's pass over `feed`, told its stream ends at `end`.
     fn serial(&self, feed: Feed, end: Option<u64>, store: &WindowStore) -> OwnedSource {
-        let named = self.codec.to_string();
+        let named = self.codec.into();
         match self.codec {
             "lz4" => Lz4FirstPass::spaced(named, feed, end, SPACING, store).into(),
             "zstd" => {
@@ -96,7 +96,7 @@ impl Passes {
         index: CompressionIndex,
         store: &WindowStore,
     ) -> OwnedSource {
-        let (named, stored) = (self.codec.to_string(), self.stored());
+        let (named, stored) = (self.codec.into(), self.stored());
         match index {
             CompressionIndex::Gzip(index) => {
                 GzipFirstPass::resumed(named, feed, stored, index, store).unwrap().into()

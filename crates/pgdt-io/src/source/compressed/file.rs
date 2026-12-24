@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 
-use pgdt_core::{Error, Result};
+use pgdt_core::{EntryName, Error, Result};
 
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
@@ -21,7 +21,7 @@ use crate::source::{
     BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation, read_within,
 };
 
-use super::charge::StreamCharge;
+use super::charge::{StreamCharge, StreamCost};
 use super::deflate::{DeflateCodec, is_bgzf, walk_file};
 use super::parcels::{Claim, DecodedParcel, ParcelCache};
 use super::xz::XzCodec;
@@ -222,24 +222,27 @@ impl CompressedFileSource {
         let file = DumpFile::open(path.as_ref())?;
         let holdings = Holdings::of(OpenedDump::of(Arc::new(file.clone())));
         let stored_size = file.metadata()?.len();
-        Self::with_index_in(Arc::new(file), stored_size, index, &holdings)
+        Self::with_index_in(Arc::new(file), stored_size, index, None, &holdings)
     }
 
     /// [`CompressedFileSource::with_index`] over `stream`, already open and
     /// `stored_size` bytes long, built over `holdings`: the indexed source a
     /// first pass hands over to, reading the pass's stream over the pass's
-    /// owner.
+    /// owner, its index filed with the dump as that of the entry `named`, or as
+    /// the file's own (`docs/design/decisions.md`, "D330").
     pub(crate) fn with_index_in(
         stream: Arc<dyn Positioned>,
         stored_size: u64,
         index: CompressionIndex,
+        named: Option<Arc<EntryName>>,
         holdings: &Holdings,
     ) -> Result<Self> {
         let codec = codec_over(index, stored_size)?;
-        Ok(Self::over_in(stream, codec, holdings))
+        holdings.dump().file_index(named, Arc::clone(&codec));
+        Ok(Self::decoding_by(stream, codec, holdings))
     }
 
-    /// What every constructor comes to through [`Self::over_in`], the one
+    /// What every constructor comes to through [`Self::decoding_by`], the one
     /// place they agree: a reader is charged the codec's largest parcel
     /// ([`StreamCharge`]), the slot it decodes into, whatever its pallets'
     /// width (`docs/design/decisions.md`, "D322").
@@ -260,8 +263,8 @@ impl CompressedFileSource {
     // Deficiency register: `deficiency: KD26` — this index and the parcel
     // table read off it (`Parcels`) are the only terms in the memory account
     // that grow with the *file* rather than with the worker count, but a
-    // directory archive's compressed `toc.dat` held decoded, and a
-    // source whose index is not small beside
+    // directory archive's compressed `toc.dat` held decoded, one index a
+    // compressed entry of its own among them (D333), and a source whose index is not small beside
     // [`MEMORY_UNPOOLED_BOUND`] therefore holds bytes no charge names.
     // **(c) unowned**; closing it means a per-source term, which
     // [`WorkerMemory`] does not have. Billing an index built before the run
@@ -269,21 +272,22 @@ impl CompressedFileSource {
     // first pass's grows while the run reads.
     fn over(file: DumpFile, codec: Arc<dyn Codec>) -> Self {
         let holdings = Holdings::of(OpenedDump::of(Arc::new(file.clone())));
-        Self::over_in(Arc::new(file), codec, &holdings)
+        holdings.dump().file_index(None, Arc::clone(&codec));
+        Self::decoding_by(Arc::new(file), codec, &holdings)
     }
 
-    /// [`CompressedFileSource::over`], drawing from the decode budget of
-    /// `holdings`, the owner it is built over (`docs/design/decisions.md`,
-    /// "D327", "D332"): its reads take their buffers off the runtime's tasks,
-    /// so each may wait where a loop permits it. **Its index is the dump's own file's**, filed
-    /// with it, what answered before it no longer asked ("D330").
-    fn over_in(stream: Arc<dyn Positioned>, codec: Arc<dyn Codec>, holdings: &Holdings) -> Self {
-        let (parcel, decoder) = (codec.parcels().slot(), codec.lending_footprint());
-        let pulling = codec.pulling_footprint();
-        let charge = StreamCharge::over(holdings.decoding(), parcel, pulling, decoder);
+    /// [`CompressedFileSource::over`] by a `codec` its dump holds already,
+    /// drawing from the decode budget of `holdings`, the owner it is built over
+    /// (`docs/design/decisions.md`, "D327", "D332"): its reads take their
+    /// buffers off the runtime's tasks, so each may wait where a loop permits
+    /// it. Sources of one stream handed one `codec` share its parcels.
+    pub(in crate::source) fn decoding_by(
+        stream: Arc<dyn Positioned>,
+        codec: Arc<dyn Codec>,
+        holdings: &Holdings,
+    ) -> Self {
+        let charge = StreamCharge::over(holdings.decoding(), StreamCost::pulled(&*codec));
         let live = Arc::new(Mutex::new(None));
-        let indexed = Arc::clone(&codec);
-        holdings.dump().file_index(None, move || indexed.index());
         Self { stream, codec, live, charge, holdings: holdings.clone() }
     }
 

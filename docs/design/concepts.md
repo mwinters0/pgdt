@@ -55,9 +55,10 @@ deflate, lz4, zstd or `.xz` block.
   archive sources read into, and which holds the one decode budget its
   compressed sources draw from (D332), each source travelling paired with it (D327); what the dump
   is, which that owner carries and no source answers: what identifies it, the
-  local file or the remote object saying, a directory's files, and the
-  compression indexes by stream, each compressed source filing its own
-  (D330); and under it the compressed layer: the codec trait both compressed
+  local file or the remote object saying, a directory's files, what a reader of
+  its entries is charged and where a pass over one keeps its windows, and the
+  compression indexes by stream, each compressed source filing its own and a
+  load an archive's entries' (D330, D333); and under it the compressed layer: the codec trait both compressed
   arms are written once over, the arms, the decode budget's chunk pool, parcel
   cache and standing decoders, what a stream's reader is charged against it and
   which arm that picks, the compression index, and each
@@ -84,13 +85,14 @@ deflate, lz4, zstd or `.xz` block.
   Recognition reads past a file's leading skippable frames to the magic
   behind them. Beside them are a directory archive's source, finding its files
   and the files its listings of large objects name, and reading `toc.dat`
-  (D309, D312), either decoded in order where it is compressed (D313), an
+  (D309, D312), either a small file decoded whole where it is compressed (D313), an
   entry's file read as a plain file is (D311), and an arm over another source: an archive's entry, its plaintext
   walked out of the file's chunks, as the byte an entry ends at is (D307), or a
   tar's member, hopped to from header to header and read as the file's bytes
-  (D314), or a directory's compressed file whole, and, where they are compressed, decoded by
-  one forward pass of the codec's leaf crate, over a trait each codec's adapter
-  implements (D306, D313).
+  (D314), a custom archive's compressed entry decoded by one forward pass of the
+  codec's leaf crate, over a trait each codec's adapter implements (D306), and a
+  directory's compressed file read by the compressed layer's own first pass and
+  source, by the index the dump holds of it (D313, D333).
 - **pgdt-gzip-seek** — `index.rs`, `forward.rs`, `placement.rs`, `parallel/`,
   `speculate/`, `find.rs`, `native/`, `chunk.rs`, `pallet.rs`, `bgzf.rs`,
   `engine.rs`, `member.rs`, `framing.rs`, `check.rs`, `zlib.rs`, `error.rs`:

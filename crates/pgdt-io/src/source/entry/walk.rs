@@ -1,7 +1,6 @@
 //! An entry's data block read: the chunks `pg_dump` cut an entry's bytes into
 //! put back together, whatever those bytes are, from wherever a read goes on
-//! (`docs/design/postgres-invariants.md`, I109, I111); or a directory's file,
-//! which nothing frames, read as its bytes are.
+//! (`docs/design/postgres-invariants.md`, I109, I111).
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -10,7 +9,6 @@ use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::source::ByteRangeSource;
-use crate::source::compressed::HeldIn;
 
 /// The most framed bytes one read of the archive asks for: what a reader
 /// holds of them beside the chunk of plaintext it fills, whatever that
@@ -38,7 +36,6 @@ const HEAD: usize = 1 + INTEGER;
 pub(super) struct Entry {
     start: u64,
     name: Arc<EntryName>,
-    held: HeldIn,
     /// Its plaintext's length, and the byte of the file just past its data
     /// block, once a read has met its end.
     end: OnceLock<(u64, u64)>,
@@ -67,8 +64,6 @@ enum Next {
     Length,
     /// This many bytes of a chunk, never none.
     Chunk(u64),
-    /// A file's bytes, unframed, to its end.
-    File,
     /// The entry's end.
     End,
 }
@@ -88,28 +83,12 @@ impl Place {
 impl Entry {
     /// Entry `name`, its data block starting `start` bytes into the file.
     pub(super) fn at(start: u64, name: Arc<EntryName>) -> Self {
-        let held = HeldIn::Chunks;
-        Self { start, name, held, end: OnceLock::new(), places: Mutex::default() }
-    }
-
-    /// Entry `name`, the whole of the file its own, as a directory's is.
-    pub(super) fn file(name: Arc<EntryName>) -> Self {
-        let held = HeldIn::File;
-        Self { start: 0, name, held, end: OnceLock::new(), places: Mutex::default() }
-    }
-
-    /// What it is held in.
-    pub(super) fn held(&self) -> HeldIn {
-        self.held
+        Self { start, name, end: OnceLock::new(), places: Mutex::default() }
     }
 
     /// Where its data block starts.
     pub(super) fn opening(&self) -> Place {
-        let next = match self.held {
-            HeldIn::Chunks => Next::Head,
-            HeldIn::File => Next::File,
-        };
-        Place { offset: 0, at: self.start, next }
+        Place { offset: 0, at: self.start, next: Next::Head }
     }
 
     /// How long it is, once a read has met its end.
@@ -204,10 +183,9 @@ impl Walk {
     /// The next of the file's bytes it needs to fill `len`, and at most how
     /// many, or `None` once it has filled them or met the entry's end.
     pub(super) fn wants(&mut self, len: usize) -> Option<(u64, usize)> {
-        // What is walked over inside a chunk or a file is passed unread.
+        // What is walked over inside a chunk is passed unread.
         match self.place.next {
             Next::Chunk(left) => self.pass(left.min(self.from.saturating_sub(self.place.offset))),
-            Next::File => self.pass(self.from.saturating_sub(self.place.offset)),
             Next::Head | Next::Object | Next::Length | Next::End => {}
         }
         let left = self.from.saturating_sub(self.place.offset) + (len - self.filled) as u64;
@@ -274,20 +252,6 @@ impl Walk {
                     self.filled += held;
                     self.pass(held as u64);
                 }
-                // What it walks over [`Self::wants`] passed unread.
-                Next::File if !framed.is_empty() => {
-                    let room = &mut out[self.filled..];
-                    let held = framed.len().min(room.len());
-                    if held == 0 {
-                        return Ok(());
-                    }
-                    room[..held].copy_from_slice(&framed[..held]);
-                    self.filled += held;
-                    self.pass(held as u64);
-                }
-                // Nothing from where it asked: the file's end, which is its.
-                Next::File if self.place.at == began => self.place.next = Next::End,
-                Next::File => return Ok(()),
                 Next::End => return Ok(()),
                 // Less than it needs, from where it asked: the file's end.
                 Next::Head | Next::Object | Next::Length | Next::Chunk(_)
@@ -301,14 +265,13 @@ impl Walk {
         }
     }
 
-    /// Go on `bytes` of the chunk or the file it is in.
+    /// Go on `bytes` of the chunk it is in.
     fn pass(&mut self, bytes: u64) {
         self.place.next = match self.place.next {
             Next::Chunk(left) => match left - bytes {
                 0 => Next::Length,
                 left => Next::Chunk(left),
             },
-            Next::File => Next::File,
             Next::Head | Next::Object | Next::Length | Next::End => return,
         };
         self.place.offset += bytes;

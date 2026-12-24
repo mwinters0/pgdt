@@ -1,7 +1,9 @@
-//! **A directory archive's compressed file read in order**, decoded from its
-//! first byte as `pg_restore` reads one (`docs/design/decisions.md`, "D313"):
-//! what `toc.dat` and a listing of large objects are read through where they
-//! are compressed, neither being an entry's rows.
+//! **A small compressed file of a directory archive, decoded whole**, in
+//! order from its first byte as `pg_restore` reads one
+//! (`docs/design/decisions.md`, "D313"): `toc.dat` and a listing of large
+//! objects, each read once and never entered again, so nothing of it is
+//! indexed. A table's rows are never read through it, but through
+//! [`CompressedEntry`](crate::CompressedEntry).
 
 use std::io::Read;
 
@@ -12,11 +14,11 @@ use crate::source::compressed::{EntryCodec, EntryStream, HeldIn};
 /// How many of the file's bytes are read at a time.
 const INPUT: usize = 64 * 1024;
 
-/// **The plaintext of the file `file` reads, compressed by `codec`**, as a
+/// **The plaintext of the small file `file` reads, compressed by `codec`**, as a
 /// [`Read`]: a read failing with what its codec says, carried in the
 /// [`std::io::Error`] as [`Error::into_io`] carries one, and the file ending
 /// inside its stream failing the read that meets its end.
-pub(super) struct Decoded<R> {
+pub(super) struct SmallFile<R> {
     file: R,
     /// The decode, until it has met the stream's end.
     stream: Option<Box<dyn EntryStream>>,
@@ -27,14 +29,14 @@ pub(super) struct Decoded<R> {
     ended: bool,
 }
 
-impl<R: Read> Decoded<R> {
+impl<R: Read> SmallFile<R> {
     pub(super) fn new(file: R, codec: EntryCodec) -> Result<Self> {
         let stream = Some(codec.begin(None, HeldIn::File)?);
         Ok(Self { file, stream, input: Vec::new(), taken: 0, ended: false })
     }
 }
 
-impl<R: Read> Read for Decoded<R> {
+impl<R: Read> Read for SmallFile<R> {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
         if out.is_empty() {
             return Ok(0);

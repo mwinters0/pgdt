@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D332 -->
+<!-- decision-watermark: D333 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -217,13 +217,14 @@ are `docs/process.md`, "The decision register".
 - **D302** A block the map lists and no pass has read is a type of its own, read as a pass maps one before any back-fill
 - **D303** An archive's map is built whole at its open from its table of contents, its data listed and not read
 - **D304** An archive's entry is read start to finish through a source de-framing the file's, a cold query its table's alone
-- **D306** A compressed entry is decoded start to finish by one reader, its checks met before what it read is kept
+- **D306** A custom archive's compressed entry is decoded start to finish by one reader, its checks met before what it read is kept
 - **D307** An archive stating no place is walked as far as a read needs, each place found its map's
 - **D308** How an entry is compressed is the entry's to state, the header's method decoding nothing
 - **D309** A directory archive's files are laid end to end in its map and found as `pg_restore` finds them, and no read goes through the offsets
 - **D311** A directory's entry is read through its own file, advised as a plain file and recommended as its archive
 - **D312** A directory's file not whole condemns its entry alone, and its large objects are answered for by a `stat`
-- **D313** A directory's compressed file is decoded as an entry is, its stream the whole file, and ending inside it is a cut
+- **D313** A directory's compressed file is read as a compressed dump is, its stream the whole file, and ending inside it is a cut
+- **D333** An entry's index is the dump's once a read has finished the entry, and what a reader is charged covers either read
 - **D314** A tar's entry is read through its member, hopped to from where the last ended, its large objects one span where it ends whole
 - **D315** An archive's map over a file of no known length ends where the file is shown to run, and grows as reads show more
 - **D316** An archive under a local whole-file compression is met by the preamble scan, which reads its map as an open does

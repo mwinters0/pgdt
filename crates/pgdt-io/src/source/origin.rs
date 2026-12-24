@@ -409,17 +409,22 @@ impl Recognized {
 /// the caller's to choose, since this crate names no cache — `pgdt_dump`'s
 /// open hands over the enabled cache's own file, and a file with no name in
 /// its directory, or else in the OS temp directory, where that takes none
-/// (`docs/design/decisions.md`, "D115"). Nothing else reads it.
+/// (`docs/design/decisions.md`, "D115"). The dump is told it, for a first pass
+/// over an entry of the archive it may hold ([`OpenedDump::keep_windows`](crate::OpenedDump::keep_windows)).
 pub async fn open(
     origin: &Origin,
     known: KnownCompression,
     store: &WindowStore,
 ) -> Result<Recognized> {
-    match &origin.location {
+    let opened = match &origin.location {
         Location::LocalFile(_) => open_local(origin, known, store).await,
         #[cfg(feature = "http")]
         Location::Remote(_) => open_remote(origin, known, store).await,
+    }?;
+    if let Recognized::Source(source) = &opened {
+        source.dump().keep_windows(store.clone());
     }
+    Ok(opened)
 }
 
 /// Open `origin` as a [`ByteRangeSource`](crate::ByteRangeSource), choosing
@@ -490,7 +495,7 @@ pub(crate) async fn open_local(
         // the file's start.
         Verdict::Known(CompressionIndex::Gzip(index)) if !index.is_complete() => {
             over_known_index(GzipFirstPass::resumed(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::file(path)?,
                 probe.stored_size(),
                 index,
@@ -499,7 +504,7 @@ pub(crate) async fn open_local(
         }
         Verdict::Known(CompressionIndex::Lz4(index)) if !index.is_complete() => {
             over_known_index(Lz4FirstPass::resumed(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::file(path)?,
                 probe.stored_size(),
                 index,
@@ -508,7 +513,7 @@ pub(crate) async fn open_local(
         }
         Verdict::Known(CompressionIndex::Zstd(index)) if !index.is_complete() => {
             over_known_index(ZstdFirstPass::resumed(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::file(path)?,
                 probe.stored_size(),
                 index,
@@ -532,7 +537,7 @@ pub(crate) async fn open_local(
                 return Ok(Recognized::built(source));
             }
             Ok(Recognized::built(GzipFirstPass::fresh(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::file(path)?,
                 probe.stored_size(),
                 store,
@@ -542,7 +547,7 @@ pub(crate) async fn open_local(
         // An lz4 file's index is its first full pass's by-product, read
         // serially.
         Verdict::Unknown(Format::Lz4) => Ok(Recognized::built(Lz4FirstPass::fresh(
-            origin.to_string(),
+            origin.to_string().into(),
             Feed::file(path)?,
             Some(probe.stored_size()),
             store,
@@ -557,7 +562,7 @@ pub(crate) async fn open_local(
                 return Ok(Recognized::built(source));
             }
             Ok(Recognized::built(ZstdFirstPass::fresh(
-                origin.to_string(),
+                origin.to_string().into(),
                 Feed::file(path)?,
                 Some(probe.stored_size()),
                 probe.frame_head(),

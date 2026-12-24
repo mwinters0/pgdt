@@ -32,8 +32,8 @@ async fn rows(file: &OwnedSource, index: &DumpIndex) -> Vec<Vec<u8>> {
 
 /// What `file` is told a decode takes of an archive whose map is `index`.
 async fn announced(file: &OwnedSource, index: &DumpIndex) -> u64 {
-    file.dump().set_entry_decode(0);
-    announce_entry_decode(file, index).await;
+    file.dump().set_entry_charge(EntryCharge::default());
+    announce_entry_charge(file, index).await;
     file.default_worker_memory(1 << 10).unwrap().decoder()
 }
 
@@ -63,7 +63,7 @@ async fn the_decode_announced_is_the_widest_of_the_entries() {
         assert_eq!(announced(&file, &index).await, 0, "{flag_set}");
     }
     let (file, mut index) = opened("custom").await;
-    let least = |codec| EntrySource::decode_bytes(codec, None);
+    let least = async |codec| EntrySource::charge(codec, None).await.decoder();
     let (gzip, lz4) = (least(EntryCodec::Gzip).await, least(EntryCodec::Lz4).await);
     assert_ne!(gzip, lz4);
     assert_eq!(announced(&file, &index).await, gzip);
@@ -95,8 +95,8 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
         panic!("an archive written to a file states its places")
     };
     let stream = EntrySource::new(&file, start, name, None);
-    let sized = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&stream)).await;
-    assert_ne!(sized, EntrySource::decode_bytes(EntryCodec::Zstd, None).await);
+    let sized = EntrySource::charge(EntryCodec::Zstd, Some(&stream)).await.decoder();
+    assert_ne!(sized, EntrySource::charge(EntryCodec::Zstd, None).await.decoder());
     assert_eq!(announced(&file, &index).await, sized);
 
     let path = archive_fixture(16, "edge_cases", "custom-zstd").0;
@@ -114,17 +114,20 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
     assert_eq!(announced(&file, &index).await, sized);
 }
 
-/// **A directory's decode is sized by its first compressed file's own head**,
-/// as an archive's is by its first entry's, read from the file's first byte.
+/// **A directory's reader is charged its first pass**, sized by each codec's
+/// first compressed file and by how long its longest is.
 #[tokio::test]
-async fn a_directory_announces_its_first_file_s_decode() {
+async fn a_directory_announces_a_first_pass_over_its_files() {
     let path = pgdt_fixtures::directory_fixture(16, "edge_cases", "directory-zstd");
     let file = OwnedSource::from(pgdt_io::DirectorySource::open(&path).unwrap());
     let index = crate::archive::open(&file).await.unwrap().unwrap();
-    let first = index.archive.as_ref().unwrap().entries.iter().find(|e| e.name.table.is_some());
-    let found = first.unwrap().file.as_ref().unwrap().found.clone().unwrap();
-    let own = EntryFileSource::open(&file, &found).unwrap();
-    let sized = EntrySource::decode_bytes(EntryCodec::Zstd, Some(&own)).await;
-    assert_ne!(sized, EntrySource::decode_bytes(EntryCodec::Zstd, None).await);
-    assert_eq!(announced(&file, &index).await, sized);
+    let archive = index.archive.as_ref().unwrap();
+    let first = archive.entries.iter().find(|entry| entry.name.table.is_some()).unwrap();
+    let own = CompressedEntry::open(&file, found(first), Arc::clone(&first.name), EntryCodec::Zstd);
+    let charge = own.unwrap().charge(0).await.unwrap();
+    assert!(charge.decoder() > 0);
+    assert_eq!(announced(&file, &index).await, charge.decoder());
+    let first_pass = file.default_worker_memory(1 << 10);
+    file.dump().set_entry_charge(charge);
+    assert_eq!(first_pass, file.default_worker_memory(1 << 10));
 }

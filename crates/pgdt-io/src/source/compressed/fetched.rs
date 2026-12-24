@@ -19,7 +19,7 @@ use crate::source::holdings::{Holdings, Sealed};
 use crate::source::pool::PooledBuffer;
 use crate::source::{BuiltOver, ByteRangeSource, Extent, OwnedSource, Recommendation};
 
-use super::charge::StreamCharge;
+use super::charge::{StreamCharge, StreamCost};
 use super::parcels::{Claim, DecodedParcel, InHand, ParcelCache};
 use super::{Codec, CompressionIndex, LivePallet, Parcels, codec_over, piece_of, short_read};
 use crate::source::positioned::Positioned;
@@ -152,10 +152,12 @@ impl FetchedCompressedSource {
         let parcels = codec.parcels();
         let decoder = codec.lending_footprint();
         let decode_bytes = decoder.saturating_add(parcels.widest_compressed());
-        let charge = StreamCharge::over(holdings.decoding(), parcels.slot(), decode_bytes, decoder);
+        let charge = StreamCharge::over(
+            holdings.decoding(),
+            StreamCost::of(parcels.slot(), decode_bytes, decoder),
+        );
         let (held, decodes) = (Mutex::new(None), DecodeCounter::default());
-        let indexed = Arc::clone(&codec);
-        holdings.dump().file_index(None, move || indexed.index());
+        holdings.dump().file_index(None, Arc::clone(&codec));
         Self { source, codec, held, decodes, charge, holdings: holdings.clone() }
     }
 
@@ -654,7 +656,7 @@ impl std::fmt::Debug for FetchedCompressedSource {
         f.debug_struct("FetchedCompressedSource")
             .field("codec", &self.codec.name())
             .field("pallets", &self.codec.pallet_count())
-            .field("decode_bytes", &self.charge.decode_bytes)
+            .field("decode_bytes", &self.charge.cost.decode_bytes)
             .finish_non_exhaustive()
     }
 }

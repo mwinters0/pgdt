@@ -14,14 +14,10 @@ save writes is still the file's own.
 - **For 50.4, one owner already holds a fetched dump's transport and its compressed source**: a compressed source and
   a first pass are built over their transport's pair, so nothing remains to be joined before the budget, cache and
   decoders move to the owner.
-- **For 50.5, a stream's row is filed with `OpenedDump::file_index`**, named by its entry. A save writes every row
-  (`StreamIndex::of_dump`) in the table's order. A load is another matter: `against_source` compares the file's own
-  stream alone, `loaded_from_file` drops every other, and nothing yet hands an entry's index to the source built over
-  it, which can be a row filed at the load.
 - **What a row holds must reach no source holding the dump**, or neither is freed. A compressed source files its codec
   and a pass its decodes, never themselves. A fetched pass's decodes hold its transport through the download, which is
   sound because `RemoteSource` holds no owner; a transport built over one would leak.
-- **For 50.5, `EntryFileSource` is close to a plain forward.** Its file is a `LocalFileSource` on the archive's owner,
+- **`EntryFileSource` is close to a plain forward.** Its file is a `LocalFileSource` on the archive's owner,
   so that file would recommend and charge as the archive's source does, by the same `OpenedDump`. It still asks the
   archive's source for both; only the hints need it.
 

@@ -6,7 +6,7 @@
 //! (`docs/design/decisions.md`, "D128", "D284"): a frame states nothing about
 //! where its blocks' plaintext lies, so the scan that maps the file is the
 //! decode that finds its checkpoints, placed by `pgdt_lz4_seek`'s rule at
-//! [`CHECKPOINT_SPACING`] — a function of the file and its budget ("D319")
+//! `CHECKPOINT_SPACING` — a function of the file and its budget ("D319")
 //! alone, so a pass resumed from a saved index builds the one an uninterrupted pass builds.
 
 use std::num::NonZeroU64;
@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
+use super::super::INPUT_CHUNK;
 use super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
-use super::super::first_pass::{Feed, FirstPass, PassWindows, Sizing, Started};
+use super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
-use super::super::{CHECKPOINT_SPACING, INPUT_CHUNK};
 use super::{Lz4Index, lz4_error};
 
 mod serial;
@@ -67,23 +67,23 @@ pub(crate) type Lz4FirstPass = FirstPass<Pass<Lz4>>;
 
 impl FirstPass<Pass<Lz4>> {
     /// A pass from the file's first byte, placing checkpoints at
-    /// [`CHECKPOINT_SPACING`] and keeping their windows in `store`, its
+    /// `store`'s spacing and keeping their windows in it, its
     /// status lines naming the file `named`. `end` is where its stream ends,
     /// `None` where nothing states it.
     pub(crate) fn fresh(
-        named: String,
+        named: Named,
         feed: Feed,
         end: Option<u64>,
         store: &WindowStore,
     ) -> Lz4FirstPass {
-        Self::spaced(named, feed, end, CHECKPOINT_SPACING, store)
+        Self::spaced(named, feed, end, store.spacing(), store)
     }
 
     /// A pass named `named` from the file's first byte, placing checkpoints
     /// at `spacing` and keeping their windows in `store`, its first read
     /// saying it has started.
     pub(crate) fn spaced(
-        named: String,
+        named: Named,
         feed: Feed,
         end: Option<u64>,
         spacing: NonZeroU64,
@@ -112,7 +112,7 @@ impl FirstPass<Pass<Lz4>> {
     /// zstd's alike, each refusing in its leaf crate's own error; a hook for the
     /// refusal would make the two one.
     pub(crate) fn resumed(
-        named: String,
+        named: Named,
         feed: Feed,
         stored_size: u64,
         index: Lz4Index,
@@ -143,6 +143,11 @@ impl FirstPass<Pass<Lz4>> {
         let pass = Pass::new(Lz4, Some(stored_size), forward, base, Arc::new(pass_windows));
         Ok(FirstPass::over(named, feed, Some(stored_size), pass, SIZING, started))
     }
+}
+
+/// What any pass holds.
+pub(in crate::source::compressed) fn sizing() -> Sizing {
+    SIZING
 }
 
 /// What the pass holds, running nothing ahead of its frontier: one chunk,

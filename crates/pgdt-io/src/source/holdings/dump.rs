@@ -1,18 +1,21 @@
 //! **What one opened dump is**, asked of it and of none of its sources
 //! (`docs/design/decisions.md`, "D330"): what identifies it, the files of a
-//! directory archive, what decoding one of its entries holds, and the
-//! compression index of each stream it is read out of ([`streams`]).
+//! directory archive, what decoding one of its entries holds and where a
+//! first pass over one keeps its windows, and the compression index of each
+//! stream it is read out of ([`streams`]).
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use pgdt_core::EntryName;
 
-use self::streams::Streams;
-use crate::source::compressed::CompressionIndex;
+pub use self::charge::EntryCharge;
+use self::streams::{Row, Streams};
+use crate::parallelism::WorkerMemory;
+use crate::source::compressed::{Codec, CompressionIndex, WindowStore, codec_over};
 use crate::source::directory::DirectoryFiles;
 use crate::source::identity::Identity;
 
+mod charge;
 mod streams;
 
 /// **What the dump behind a source is**, whichever source of it is asked
@@ -33,9 +36,12 @@ pub struct OpenedDump {
 struct Known {
     /// Where it is a directory archive.
     directory: Option<Arc<DirectoryFiles>>,
-    /// What a reader of the archive it holds decodes an entry in, zero where
-    /// it holds none or decodes nothing ([`OpenedDump::set_entry_decode`]).
-    entry_decode: AtomicU64,
+    /// What a reader of the archive it holds is charged for its compressed
+    /// entries ([`OpenedDump::set_entry_charge`]).
+    entry_charge: Mutex<EntryCharge>,
+    /// Where a first pass over an entry keeps its windows
+    /// ([`OpenedDump::keep_windows`]).
+    windows: Mutex<WindowStore>,
     streams: Streams,
 }
 
@@ -108,33 +114,102 @@ impl OpenedDump {
         self.known.streams.indexes()
     }
 
-    /// **File what answers `stream`'s index**, in place of what did: a
-    /// compressed source as it is built, and a first pass until the indexed
-    /// source it hands over to is. Asked afresh each time, so an index is held
-    /// where it is read and never twice. What `index` holds must reach no
-    /// source holding this dump, which would then free neither.
+    /// **File what answers the file's own index while a first pass builds
+    /// it**, asked afresh each time, so an index is held where it is read and
+    /// never twice. What `index` holds must reach no source holding this dump,
+    /// which would then free neither.
+    pub(in crate::source) fn file_pass(
+        &self,
+        index: impl Fn() -> CompressionIndex + Send + Sync + 'static,
+    ) {
+        self.known.streams.file(None, Row::Passing(Arc::new(index)));
+    }
+
+    /// **File what `stream` decodes by, its complete index**, in place of what
+    /// answered for it: a compressed source over the file as it is built, or
+    /// a first pass handing over. What `codec` holds must reach no source
+    /// holding this dump, which would then free neither.
     pub(in crate::source) fn file_index(
         &self,
         stream: Option<Arc<EntryName>>,
-        index: impl Fn() -> CompressionIndex + Send + Sync + 'static,
+        codec: Arc<dyn Codec>,
     ) {
-        self.known.streams.file(stream, Arc::new(index));
+        self.known.streams.file(stream, Row::Indexed(codec));
+    }
+
+    /// What the entry `stream` decodes by, where its index is filed: the one
+    /// value every source of it takes, so they share its parcels
+    /// (`docs/design/decisions.md`, "D332").
+    pub(in crate::source) fn entry_index(&self, stream: &Arc<EntryName>) -> Option<Arc<dyn Codec>> {
+        self.known.streams.codec(Arc::clone(stream))
+    }
+
+    /// **File the entries' indexes a cache holds**, each beside how many
+    /// bytes its stream is stored in, checked against that reading no byte of
+    /// it, so that a read of one enters at its rows: all of them, or none and
+    /// `false` where one does not describe its stream.
+    #[must_use]
+    pub fn load_entry_indexes(
+        &self,
+        indexes: impl IntoIterator<Item = (Arc<EntryName>, u64, CompressionIndex)>,
+    ) -> bool {
+        let codecs = indexes
+            .into_iter()
+            .map(|(name, stored, index)| Some((name, codec_over(index, stored).ok()?)));
+        let Some(codecs) = codecs.collect::<Option<Vec<_>>>() else { return false };
+        for (name, codec) in codecs {
+            self.file_index(Some(name), codec);
+        }
+        true
     }
 
     /// **What a reader of the archive this dump is must hold to decode one of
-    /// its entries**, the plaintext aside, told once as the archive is opened:
-    /// part of what its file's source then recommends a reader is charged
+    /// its entries**, told once as the archive is opened: what its file's
+    /// source then recommends a reader is charged
     /// ([`ByteRangeSource::default_worker_memory`](crate::ByteRangeSource::default_worker_memory)),
     /// an arrangement being carved by that source whatever its readers read
     /// through (`docs/design/decisions.md`, "D299", "D306").
-    pub fn set_entry_decode(&self, decoder: u64) {
-        self.known.entry_decode.store(decoder, Ordering::Relaxed);
+    pub fn set_entry_charge(&self, charge: EntryCharge) {
+        *locked(&self.known.entry_charge) = charge;
     }
 
-    /// What [`Self::set_entry_decode`] was told, zero before it is.
-    pub(in crate::source) fn entry_decode(&self) -> u64 {
-        self.known.entry_decode.load(Ordering::Relaxed)
+    /// What [`Self::set_entry_charge`] was told, nothing before it is.
+    pub(in crate::source) fn entry_charge(&self) -> EntryCharge {
+        *locked(&self.known.entry_charge)
     }
+
+    /// **What a reader of its entries costs, reading `chunk` bytes at a
+    /// time**, `None` where none is compressed: what holds a first read of one
+    /// and, once any is indexed, a read of the widest of those too
+    /// (`docs/design/decisions.md`, "D333").
+    pub(in crate::source) fn entry_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        let charge = Some(self.entry_charge()).filter(|charge| charge.decodes())?;
+        let indexed = self.known.streams.entries().worker_memory(chunk as u64);
+        Some(charge.memory(chunk).most(indexed.unwrap_or_default()))
+    }
+
+    /// **Where a first pass over one of its entries keeps its windows**, told
+    /// as the dump is opened: the OS temp directory, before it is.
+    pub fn keep_windows(&self, store: WindowStore) {
+        *locked(&self.known.windows) = store;
+    }
+
+    /// What [`Self::keep_windows`] was told.
+    pub(in crate::source) fn windows(&self) -> WindowStore {
+        locked(&self.known.windows).clone()
+    }
+
+    /// A first pass over one of its entries begun from now on places its
+    /// checkpoints `spacing` apart, wherever its windows are kept: a test's,
+    /// whose entry spans a few.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn space_entries(&self, spacing: std::num::NonZeroU64) {
+        self.keep_windows(self.windows().spaced(spacing));
+    }
+}
+
+fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl std::fmt::Debug for OpenedDump {

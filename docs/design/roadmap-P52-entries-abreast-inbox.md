@@ -60,7 +60,8 @@ rise of the metadata level over held statements, accepted (`runs/callgrind-41.3-
 ## A stated `--jobs` bills each worker an entry's decode a parse never runs
 
 **Fact.** The file's source of a compressed archive recommends one worker and charges each a
-decode (`crates/pgdt-io/src/source/local.rs`, `default_workers`, `default_worker_memory`). A
+decode, a directory's a whole first pass and what the widest indexed entry's reader holds
+(`crates/pgdt-io/src/source/local.rs`, `default_workers`, `default_worker_memory`; `EntryCharge`). A
 stated count is carved as stated, though a mapping pass reads one entry at a time, so its
 pieces' chunks are cut for decodes that do not run, and a query's batch span is
 narrowed for readers its one sub-stream an entry never seats. lz4's is charged at its legacy maximum
@@ -71,6 +72,21 @@ the recommendation wrong; which entry sizes it, where their windows differ, is t
 
 **Origin.** The compressed entries' landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
+
+---
+
+## First passes abreast share one chunk pool and split the tasks ahead evenly
+
+**Fact.** Each first pass running over an archive takes its chunks from the one decode budget's pool, as deep as one
+stream's parcels need whatever reads it ("D332"), and an even share of the tasks the runs afford ahead, its archive's
+passes counted (`FirstPass::ahead_tasks`, `Holdings::passes`; "D333"). A share is taken as a pass begins, by a stream
+that may be too short to run a task or run none, as lz4's and zstd's, and given back as it ends.
+
+**Why P52 cares.** Its readers run passes beside one another as a rule, where today a scan reads one entry at a time.
+Readers past the pool's depth wait on it under a granted wait and allocate past it otherwise, and a gzip entry beside
+short ones gives up tasks nothing else runs.
+
+**Origin.** A directory's entries read by index, 2026-12-24. *Contingent on* both functions.
 
 ---
 

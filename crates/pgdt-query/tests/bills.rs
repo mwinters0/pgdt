@@ -187,20 +187,23 @@ async fn a_custom_archive_holds_its_owner_s_two_pools() {
     assert_eq!(bills_of(&archive_fixture(16, "inheritance", "custom").0).await, expected);
 }
 
-/// **A directory archive's query holds its owner's two pools**: `toc.dat`
-/// and each entry's file read into one, each decode's plaintext into the
-/// other.
+/// **A directory archive's query holds its owner's file pool and its one
+/// decode budget**, whatever it reads of: `toc.dat` read into the first, each
+/// entry's first pass and its indexed source answering out of the second's
+/// chunks and parcels (`docs/design/decisions.md`, "D332", "D333"). A reader
+/// is billed a first pass and the chunk it reads into, and once entries are
+/// indexed the widest's parcels too, where that is more.
 #[tokio::test]
-async fn a_directory_archive_holds_its_owner_s_two_pools() {
+async fn a_directory_archive_holds_its_file_pool_and_one_decode_budget() {
     let _alone = ALONE.lock().await;
-    let contents = alike(&["2 chunk 1048576x4+0"]);
+    let held = |parcels: &str| alike(&["2 chunk 1048576x4+0", parcels]);
     let expected = Bills {
         opened: alike(&[UNREAD]),
-        parse: (2, Some(4653056)),
-        parsed: contents.clone(),
-        query: (2, Some(128 << 20)),
-        reading: contents.clone(),
-        read: contents,
+        parse: (2, Some(6815744)),
+        parsed: held(UNDECODED),
+        query: (2, Some(6815843)),
+        reading: held("1 parcel 19x3+1"),
+        read: held("1 parcel 33x1+3"),
     };
     let directory = directory_fixture(16, "inheritance", "directory");
     assert_eq!(bills_of(&directory).await, expected);

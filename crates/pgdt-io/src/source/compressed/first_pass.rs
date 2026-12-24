@@ -54,7 +54,7 @@ use crate::kept::Kept;
 use crate::ledger::RunFloor;
 use crate::parallelism::{WorkerMemory, worker_count};
 use crate::partition::Partitioning;
-use crate::source::holdings::{Holdings, OpenedDump, Sealed};
+use crate::source::holdings::{Holdings, OpenedDump, PassUnderway, Sealed};
 use crate::source::pool::{BufferPool, PooledBuffer};
 use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation};
 
@@ -68,12 +68,14 @@ use crate::source::positioned::Positioned;
 mod codec_pass;
 #[cfg(any(feature = "http", test))]
 mod download;
+mod named;
 pub(super) mod serial;
 mod windows;
 
 pub(crate) use self::codec_pass::{CodecPass, Lift, Reads, Route, Served, Sizing};
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::download::Download;
+pub(crate) use self::named::Named;
 pub(crate) use self::windows::PassWindows;
 
 /// A compressed file read by its first pass ([`open`](crate::open)'s source
@@ -105,9 +107,8 @@ pub(crate) struct FirstPass<P: CodecPass> {
 /// and reached through it, its fields private to the pass.
 pub(crate) struct Shared<P: CodecPass> {
     feed: Feed,
-    /// What the pass's status lines name the file by: its origin as a message
-    /// to the user names it.
-    named: String,
+    /// What the pass calls what it reads.
+    named: Named,
     /// The codec's decodes and the index as far as they have got, locked for
     /// a pulled read whole, its hand-over included, a fetched read's decode
     /// steps and hand-over, a floor heard, the decode behind left as a run's reads
@@ -122,6 +123,9 @@ pub(crate) struct Shared<P: CodecPass> {
     budget: Arc<DecodeBudget>,
     /// The owner it is built over, which the indexed source is built over too.
     holdings: Holdings,
+    /// Its place among the passes running over that owner, which share what the
+    /// runs registered afford tasks ahead, given up as it hands over.
+    abreast: Mutex<Option<PassUnderway>>,
     /// The indexed source, once the pass has reached the end.
     done: OnceLock<Arc<dyn ByteRangeSource>>,
     /// What the pass holds and how far it runs ahead.
@@ -193,13 +197,15 @@ impl Feed {
 
 impl<P: CodecPass> FirstPass<P> {
     /// The pass over `pass`, a codec's decodes `placed` from where `started`
-    /// says, its status lines naming the file `named` — its origin as a
-    /// message to the user names it, a `String` because naming
-    /// `source::origin` here closes a module cycle through the openers. `end`
-    /// is where the stream ends, which `pass` was told too: `None` where
-    /// nothing states it, as only a pulled stream's may be.
+    /// says, what it reads called `named`. `end` is where the stream ends,
+    /// which `pass` was told too: `None` where nothing states it, as only a
+    /// pulled stream's may be.
+    ///
+    /// **A file's index is the dump's from here on, as far as the pass has
+    /// got; an entry's only once the pass has read it whole**, a read stopped
+    /// inside one keeping nothing of it (`docs/design/decisions.md`, "D333").
     pub(crate) fn over(
-        named: String,
+        named: Named,
         feed: Feed,
         end: Option<u64>,
         pass: P,
@@ -218,8 +224,10 @@ impl<P: CodecPass> FirstPass<P> {
         let _ = end;
         let holdings = feed.owner();
         let inner = Arc::new(Mutex::new(pass));
-        let indexing = Arc::clone(&inner);
-        holdings.dump().file_index(None, move || locked(&indexing).compression_index());
+        if named.stream().is_none() {
+            let indexing = Arc::clone(&inner);
+            holdings.dump().file_pass(move || locked(&indexing).compression_index());
+        }
         let shared = Shared {
             feed,
             named,
@@ -227,6 +235,7 @@ impl<P: CodecPass> FirstPass<P> {
             #[cfg(any(feature = "http", test))]
             turn: tokio::sync::Mutex::new(()),
             budget: holdings.decoding(),
+            abreast: Mutex::new(Some(holdings.pass_begun())),
             holdings,
             done: OnceLock::new(),
             sizing,
@@ -332,7 +341,7 @@ impl<P: CodecPass> Shared<P> {
             return delegated_here(done, offset, len, strict);
         }
         let tasks = runtime.map_or(0, |_| self.ahead_tasks());
-        self.announce(tasks);
+        self.announce(tasks, offset.saturating_add(len as u64));
         let (out, filled, ended) = self.pull(&mut pass, stream, job, out, tasks, runtime)?;
         if ended {
             self.hand_over(&pass)?;
@@ -390,16 +399,17 @@ impl<P: CodecPass> Shared<P> {
         }
     }
 
-    /// How many tasks may run ahead of the frontier: every worker the runs
-    /// registered with its owner afford together at a task's charge but the
-    /// one the frontier is, none where none is registered, and no more than
-    /// there are chunks past the first.
+    /// How many tasks may run ahead of the frontier: its share, among the
+    /// passes running over its owner, of the workers the runs registered with
+    /// it afford together at a task's charge, but the one the frontier is; none
+    /// where none is registered, and no more than there are chunks past the
+    /// first.
     pub(crate) fn ahead_tasks(&self) -> usize {
         let together = self.holdings.together();
         let task = WorkerMemory::per_worker(self.charges().1);
         let ahead = self.sizing.chunks - 1;
-        let afforded = worker_count(together, task).saturating_sub(1);
-        afforded.min(usize::try_from(ahead).unwrap_or(usize::MAX))
+        let afforded = worker_count(together, task) / self.holdings.passes().max(1);
+        afforded.saturating_sub(1).min(usize::try_from(ahead).unwrap_or(usize::MAX))
     }
 
     /// What the pass holds besides its tasks, and what a task ahead holds: a
@@ -413,15 +423,18 @@ impl<P: CodecPass> Shared<P> {
         (self.sizing.pass_bytes + download, self.sizing.task_bytes + download)
     }
 
-    /// Say the pass has started, once, at its first read: the codec, where it
-    /// resumes from if it does, and whether its decode runs ahead on `tasks`
-    /// more workers than the frontier or serially (`docs/design/decisions.md`,
-    /// "D64").
-    fn announce(&self, tasks: usize) {
+    /// Say the pass has started, once, at its first read, `to` where that ends
+    /// ([`Named::says`]): the codec, where it resumes from if it does, and
+    /// whether its decode runs ahead on `tasks` more workers than the frontier
+    /// or serially (`docs/design/decisions.md`, "D64").
+    fn announce(&self, tasks: usize, to: u64) {
+        if !self.named.says(to) {
+            return;
+        }
         let Some(started) = self.started.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
-        let (source, codec, workers) = (&self.named, P::CODEC, tasks + 1);
+        let (source, codec, workers) = (self.named.source(), P::CODEC, tasks + 1);
         match (started, tasks) {
             (Started::Fresh, 0) => tracing::info!(
                 %source,
@@ -476,7 +489,7 @@ impl<P: CodecPass> Shared<P> {
             return delegated(done, offset, len, strict).await;
         }
         let tasks = self.ahead_tasks();
-        self.announce(tasks);
+        self.announce(tasks, offset.saturating_add(len as u64));
         let (out, filled, ended) = self.run_fetched(raw, Job::Read { offset, len }, tasks).await?;
         let out = out.expect("a read is answered in a buffer");
         if ended {
@@ -592,13 +605,18 @@ impl<P: CodecPass> Shared<P> {
                 Arc::clone(stream),
                 stream.size()?.unwrap_or(end),
                 index,
+                self.named.stream().cloned(),
                 &self.holdings,
             )?),
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(raw) => Arc::new(FetchedCompressedSource::with_index(raw, end, index)?),
         };
-        pass.say_complete(&self.named);
+        // Where it said it had started, as every file's has by now.
+        if self.started.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+            pass.say_complete(self.named.source());
+        }
         let _ = self.done.set(done);
+        self.abreast.lock().unwrap_or_else(|e| e.into_inner()).take();
         Ok(())
     }
 

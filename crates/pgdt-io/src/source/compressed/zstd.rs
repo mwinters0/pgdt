@@ -29,6 +29,7 @@ pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub use self::checkpoints::ZstdIndex;
 pub(crate) use self::checkpoints::{FrameHead, ZSTD_HEADER_MAX, is_zstd};
 pub(crate) use self::first_pass::ZstdFirstPass;
+pub(super) use self::first_pass::sizing as pass_sizing;
 #[cfg(feature = "http")]
 pub(crate) use self::seekable::fetch_table;
 pub(crate) use self::seekable::{Table, read_table};
@@ -89,6 +90,11 @@ impl FrameHead<'_> {
 /// A `pgdt_zstd_seek` failure as this crate's codec error, naming its format.
 fn zstd_error(cause: pgdt_zstd_seek::Error) -> Error {
     Error::codec(ZSTD, cause)
+}
+
+/// Whether `error` is `pgdt_zstd_seek` saying its input ended early.
+pub(super) fn ends_inside(error: &Error) -> bool {
+    matches!(error.codec_cause(), Some(pgdt_zstd_seek::Error::Truncated { .. }))
 }
 
 /// Whether `error` is `pgdt_zstd_seek`, or this adapter on its behalf,

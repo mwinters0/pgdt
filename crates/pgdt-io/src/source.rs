@@ -51,14 +51,15 @@ pub use self::compressed::{gzip_indexed_in_memory, lz4_indexed_in_memory, zstd_i
 pub use self::directory::{
     CONTENTS_FILE, DirectoryFiles, DirectorySource, EntryFileSource, FoundFile,
 };
-pub use self::entry::{EntrySource, entry_end, large_objects_end};
+pub use self::entry::{CompressedEntry, EntrySource, entry_end, large_objects_end};
 #[cfg(test)]
 pub(crate) use self::holdings::Readers;
 pub(crate) use self::holdings::Sealed;
 #[cfg(feature = "test-support")]
 pub use self::holdings::Told;
 pub use self::holdings::{
-    BuiltOver, Holdings, OpenedDump, OwnedSource, Ownerless, ParkedReader, RegisteredRun,
+    BuiltOver, EntryCharge, Holdings, OpenedDump, OwnedSource, Ownerless, ParkedReader,
+    RegisteredRun,
 };
 pub use self::identity::{Identity, RemoteIdentity, is_weak_tag};
 pub use self::local::LocalFileSource;

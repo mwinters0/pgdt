@@ -262,7 +262,7 @@ async fn a_fetched_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     let largest_parcel = codec.parcels().slot().unwrap() as u64;
     let largest_pallet = codec.index().largest_pallet();
     assert!(largest_pallet > 4 * largest_parcel, "{largest_pallet} against {largest_parcel}");
-    assert_eq!(source.charge.parcel.unwrap() as u64, largest_parcel);
+    assert_eq!(source.charge.cost.parcel.unwrap() as u64, largest_parcel);
     let pallet_window = (0..codec.pallet_count())
         .map(|pallet| codec.compressed(pallet).map(|c| c.end - c.start).unwrap())
         .max()
@@ -270,12 +270,10 @@ async fn a_fetched_zstd_file_of_wide_checkpoints_is_charged_its_parcels() {
     let window = codec.parcels().widest_compressed();
     assert!(pallet_window > 2 * window, "{pallet_window} against {window}");
     let decoder = codec.lending_footprint();
-    assert_eq!(source.charge.decode_bytes, decoder + window, "the window a parcel's");
+    assert_eq!(source.charge.cost.decode_bytes, decoder + window, "the window a parcel's");
     let by_pallet = StreamCharge::over(
         bare_holdings().decoding(),
-        usize::try_from(largest_pallet).ok(),
-        decoder + pallet_window,
-        decoder,
+        StreamCost::of(usize::try_from(largest_pallet).ok(), decoder + pallet_window, decoder),
     );
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     assert!(by_pallet.parcel_decode_bytes(chunk) > source.parcel_decode_bytes(chunk));
@@ -396,7 +394,11 @@ async fn the_piecewise_arm_is_charged_its_chunk_and_its_decode() {
             let whole = 0..payload.len() as u64;
             let charge = |of: &StreamCharge, advice: Partitioning| {
                 assert_eq!(advice.max_partitions(), Some(1), "{codec} at {share}");
-                assert_eq!(advice.partition_bytes(), chunk as u64 + of.decode_bytes, "{codec}");
+                assert_eq!(
+                    advice.partition_bytes(),
+                    chunk as u64 + of.cost.decode_bytes,
+                    "{codec}"
+                );
                 advice.partition_bytes()
             };
             charges.push((
