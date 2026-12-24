@@ -46,10 +46,16 @@ def figure_marker(
     sitting: str | None = None,
     reproduce: str | None = None,
     glibc: str | None = None,
+    beside: str | None = None,
 ) -> str:
     """The marker a table is emitted under: the figure's id, the commit it was
     taken at and the glibc it ran under where the stamp does not speak for
-    them, and how to reproduce it.
+    them, the baseline its legs were interleaved with where a two-build
+    sitting took it (`machine_state.beside_build`), and how to reproduce it.
+
+    The baseline is named whole sweep or not, since no stamp names one: a
+    table pasted without the line under it then still says that its reps
+    alternated with another build's, which a one-build sitting's do not.
 
     Written in one place so that what `emit` puts above a table is by
     construction what `markers_in`, `figure_sittings` and `marker_glibcs` read
@@ -57,8 +63,9 @@ def figure_marker(
     reproduce = reproduce or f"--figure {fid}"
     taken = f" — taken at `{sitting}`" if sitting else ""
     under = f" — under glibc {glibc}" if glibc else ""
+    interleaved = f" — beside `{beside[:10]}`'s build" if beside else ""
     return (
-        f"<!-- figure: {fid}{taken}{under} — reproduce with "
+        f"<!-- figure: {fid}{taken}{under}{interleaved} — reproduce with "
         f"`cd scripts && uv run measure.py {reproduce}` -->"
     )
 

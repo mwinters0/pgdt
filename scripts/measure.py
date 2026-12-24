@@ -10,7 +10,7 @@ Usage:
     uv run measure.py --stage warm
     uv run measure.py --all
     uv run measure.py --stale --since <rev>
-    uv run measure.py --alone --baseline <rev> [--aligned] [--tree-alone <commands>] --figure <ids>
+    uv run measure.py [--alone] --baseline <rev> [--aligned] [--tree-alone <commands>] --figure <ids>
     uv run measure.py --separation <run-dir> [<re-take-dir>]
     uv run measure.py --count-cells <run-dir> [<re-take-dir>]
     uv run measure.py --count-pair HEAD~1
@@ -116,7 +116,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="REV",
         help="time every leg of the shipped binary twice, as REV's shipped build — made from a "
         "checkout of it, REV an ancestor of HEAD built in the tree's image — and as the tree's, "
-        "interleaved rep by rep; unpublishable, read with --separation",
+        "interleaved rep by rep, read with --separation; the tree's arm publishes as one build's "
+        "sitting does, each table naming REV",
     )
     parser.add_argument(
         "--aligned",
@@ -349,7 +350,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     # of a sitting that could be folded in at all, which is what
     # `cfg.publishable` answers: a smoke run and a `--alone` sitting both emit
     # their tables under the NOT PUBLISHABLE banner, so there is no publication
-    # for this to refuse.
+    # for this to refuse. A two-build sitting is asked it too, its tree's arm
+    # publishing.
     if cfg.publishable and not {f.id for f in register.FIGURES} <= {f.id for f in figures}:
         refusals = borrowing.publication_refusals(figures)
         if refusals:

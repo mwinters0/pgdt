@@ -73,9 +73,10 @@ another tree publish nothing: `--count-pair`'s is of one change's parent alone
 — the working tree's, or a named commit's — and prices one slice's change in
 `instructions:u`, `--count-span`'s is of a run of landed commits, read only
 as the account the pairs on them must sum to, and `--baseline`'s is an
-ancestor of the tree timed beside the tree's build in one unpublishable
-sitting, read only for the cells `--separation` names, which `--count-cells`
-counts on the same two builds and `--aligned` sits again with both aligned.
+ancestor of the tree timed beside the tree's build in one sitting, read only
+for the cells `--separation` names, which `--count-cells` counts on the same
+two builds and `--aligned` sits again with both aligned; what that sitting
+publishes is the tree's arm, never the baseline's.
 
 Machine facts stay out of here: every path only a machine can name is an
 environment variable with no default (`config.LOCATIONS`), and the procedure

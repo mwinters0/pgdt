@@ -1203,7 +1203,7 @@ sitting is refused, its reps being two builds'. A table from a sitting before
 in a two-build sitting alone, a published figure timing one copy as well.
 
 **A comparison gating a change between two builds is two legs in one sitting,
-each built from source and asked what it is.** `measure.py --alone --baseline
+each built from source and asked what it is.** `measure.py --baseline
 <rev> --figure <ids>` times every leg of the shipped binary twice, as `<rev>`'s
 build and as the tree's, interleaved rep by rep, which goes first alternating,
 and neither first more than once more over the sitting at an odd rep count
@@ -1235,8 +1235,14 @@ some, four of 139 cells in `runs/measure-20261205T035912`. **Where the
 two builds are one file's bytes, an A/A, a cell separating faster counts too**:
 its two labels are arbitrary, so either direction doubts that reps are
 exchangeable, and chance separates twice as many
-(`measurement.separation.counted`). Such a sitting is
-unpublishable: it prices a change and publishes no figure. *Rejected:* the
+(`measurement.separation.counted`). **Such a sitting publishes its tree's
+arm** as a sitting of one build publishes, a figure in no borrow edge by its
+own marker and one sharing a reading refused short of a sweep, so a gate's
+entangled figures are sat `--alone` beside it; `--aligned` and `--alone` mark
+it unpublishable (`Config.unpublishable_reason`). Each table it renders reads
+the tree's runs alone, apparatus line included, and both line and marker name
+the baseline where a leg took it (`machine_state.beside_build`); the
+baseline's arm prices the change and is never a table. *Rejected:* the
 change's sitting held to an earlier sitting's range, reps being exchangeable
 neither across sittings nor within one an hour apart, so an unchanged build
 fails about ten cells of a full gate held so

@@ -103,6 +103,17 @@ class Glibc(unittest.TestCase):
         self.assertEqual(doc_markers.figure_sittings(alone), {})
         self.assertEqual(doc_markers.marker_glibcs(alone), {"nested-decode-micro": "2.41 and 2.44"})
 
+    def test_a_marker_names_the_build_it_was_set_beside_and_still_reads_back(self):
+        base = "d" * 40
+        marker = doc_markers.figure_marker("map-only", "7ee5db5", glibc="2.44", beside=base)
+        self.assertIn(f"beside `{base[:10]}`'s build", marker)
+        self.assertEqual(doc_markers.figure_sittings(marker), {"map-only": "7ee5db5"})
+        self.assertEqual(doc_markers.marker_glibcs(marker), {"map-only": "2.44"})
+        self.assertEqual(doc_markers.MARKER_RE.findall(marker), ["map-only"])
+        # A whole sweep's marker names it too, no stamp naming one.
+        self.assertIn(f"`{base[:10]}`", doc_markers.figure_marker("map-only", beside=base))
+        self.assertNotIn("beside", doc_markers.figure_marker("map-only"))
+
     def test_a_marker_names_its_glibc_only_where_the_stamp_does_not_speak_for_it(self):
         # A figure of the sweep run in the register's image: the stamp speaks.
         self.assertIsNone(doc_markers.marker_glibc(True, "2.41", "2.41"))

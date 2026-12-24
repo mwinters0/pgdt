@@ -342,18 +342,38 @@ CONTENTION_LIMITS: dict[str, dict[str, float]] = {
 GATE_RETRIES = 3
 
 
-def apparatus_note(records: Sequence[dict]) -> str:
+def beside_build(records: Sequence[dict], baseline: str | None) -> str | None:
+    """The baseline a figure's legs were interleaved with, or `None`: where
+    any of `records` was taken under its build (`Arm.name`), a two-build
+    sitting's figure of no shipped-binary leg being one build's."""
+    if baseline is None:
+        return None
+    suffix = f"+{BASELINE_BUILD}"
+    taken = any(r.get("secondary_arm") and str(r.get("arm", "")).endswith(suffix) for r in records)
+    return baseline if taken else None
+
+
+def apparatus_note(records: Sequence[dict], beside: str | None = None) -> str:
     """One line under a figure's table saying how quiet the machine was while
-    it was taken.
+    it was taken, and the build its legs were interleaved with where `beside`
+    names one (`beside_build`).
 
     The worst case, not the average: a table's median survives one bad rep,
     but a reader deciding whether to trust the number wants to know the worst
-    the apparatus got. An empty string where there is no telemetry at all, so
-    a machine without PSI emits the table it always did.
+    the apparatus got. **Over the runs the table renders**, the first arm's
+    (`Arm`): a second arm's are no run in it. An empty string where there is
+    no telemetry and no second build, so a machine without PSI emits the
+    table it always did.
     """
-    deltas = [r["telemetry"] for r in records if r.get("telemetry")]
+    interleaved = (
+        f"Each leg of the shipped binary was taken interleaved rep by rep with `{beside[:10]}`'s "
+        "build, whose runs neither the table nor this line reads.\n"
+        if beside
+        else ""
+    )
+    deltas = [r["telemetry"] for r in records if r.get("telemetry") and not r.get("secondary_arm")]
     if not deltas:
-        return ""
+        return interleaved
     def worst(key: str) -> float | None:
         seen = [d[key] for d in deltas if key in d]
         return max(seen) if seen else None
@@ -381,8 +401,8 @@ def apparatus_note(records: Sequence[dict]) -> str:
     if temp is not None:
         bits.append(f"≤{temp:.0f}°C")
     if not bits:
-        return ""
-    return "Apparatus over every run in this table: " + ", ".join(bits) + ".\n"
+        return interleaved
+    return "Apparatus over every run in this table: " + ", ".join(bits) + ".\n" + interleaved
 
 
 def contention_verdict(

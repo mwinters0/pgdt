@@ -248,6 +248,8 @@ def render(cfg: Config, run_dir: Path) -> int:
         print(f"{raw_path}: {exc}", file=sys.stderr)
         return 2
 
+    # A two-build sitting's baseline, which each figure timing it names.
+    baseline = (raw.get("builds") or {}).get("baseline", {}).get("commit")
     with tempfile.TemporaryDirectory(prefix="pgdt-render-") as tmp:
         session = replay.ReplaySession(cfg, raw, Path(tmp), lambda msg: None)
         parts: list[str] = []
@@ -256,7 +258,9 @@ def render(cfg: Config, run_dir: Path) -> int:
             session.figure_id = fig.id
             session.memory = containers[fig.id]
             body = runners.RUNS[fig.id](session)
-            apparatus = machine_state.apparatus_note([r for r in session.records if r.get("figure") == fig.id])
+            own = [r for r in session.records if r.get("figure") == fig.id]
+            beside = machine_state.beside_build(own, baseline)
+            apparatus = machine_state.apparatus_note(own, beside)
             quoting = consumers.consumers(fig)
             note = (
                 "\n**The fold-in must also re-read**, because these repeat this figure's "
@@ -275,6 +279,7 @@ def render(cfg: Config, run_dir: Path) -> int:
                 glibc=doc_markers.marker_glibc(
                     whole_sweep, raw.get("glibc"), raw.get("figure_glibc", {}).get(fig.id)
                 ),
+                beside=beside,
             )
             kills = session.figure_kills(fig.id)
             bar = censored_note(kills) if kills else ""
@@ -456,6 +461,9 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
                 fid,
                 None if whole_sweep else head,
                 glibc=doc_markers.marker_glibc(whole_sweep, glibc, ran_under[fid]),
+                beside=machine_state.beside_build(
+                    [r for r in session.records if r.get("figure") == fid], cfg.baseline
+                ),
             )
             for fid, _, _ in rendered
         }
@@ -654,7 +662,8 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
             )
             for key, n in sorted(kills.items()):
                 log(f"!!   {key}: {n}")
-        apparatus = machine_state.apparatus_note(session.records[first_record:])
+        own = session.records[first_record:]
+        apparatus = machine_state.apparatus_note(own, machine_state.beside_build(own, cfg.baseline))
         if apparatus:
             log("    " + apparatus.strip())
         log(f"--- {fig.id} done in {took:.0f} s")

@@ -306,6 +306,32 @@ class ApparatusNote(unittest.TestCase):
         ]
         self.assertIn("≥2.10 GHz", machine_state.apparatus_note(records))
 
+    def test_a_second_arm_s_runs_are_no_run_in_the_table(self):
+        records = [
+            {"arm": "unpinned+staged", "secondary_arm": False, "telemetry": {"cpu_busy_pct": 3.0}},
+            {"arm": "unpinned+staged+baseline", "secondary_arm": True, "telemetry": {"cpu_busy_pct": 40.0}},
+        ]
+        note = machine_state.apparatus_note(records)
+        self.assertIn("≤3% busy", note)
+        self.assertNotIn("40%", note)
+
+    def test_a_figure_timing_a_baseline_names_it_and_one_timing_none_does_not(self):
+        base = "c" * 40
+        tree = {"arm": "unpinned+staged", "secondary_arm": False, "telemetry": {"cpu_busy_pct": 3.0}}
+        beside = {"arm": "unpinned+staged+baseline", "secondary_arm": True}
+        self.assertEqual(machine_state.beside_build([tree, beside], base), base)
+        # A figure of no shipped-binary leg took nothing under the baseline.
+        self.assertIsNone(machine_state.beside_build([tree], base))
+        self.assertIsNone(machine_state.beside_build([tree, beside], None))
+        # A second placement arm is no second build.
+        placed = {"arm": "pinned+staged", "secondary_arm": True}
+        self.assertIsNone(machine_state.beside_build([tree, placed], base))
+        note = machine_state.apparatus_note([tree, beside], base)
+        self.assertIn(f"`{base[:10]}`'s build", note)
+        self.assertIn("≤3% busy", note)
+        # Said where the machine exposes no telemetry too.
+        self.assertIn(f"`{base[:10]}`'s build", machine_state.apparatus_note([beside], base))
+
 
 def governors(root: Path, *values: str) -> list[Path]:
     """A stand-in sysfs under `root`: CPU `i`'s `scaling_governor` reading

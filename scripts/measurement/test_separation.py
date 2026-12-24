@@ -56,11 +56,21 @@ class TwoBuildArms(unittest.TestCase):
             [TREE_ARM, BASE_ARM, "pinned+staged", "pinned+staged+baseline"],
         )
 
-    def test_a_two_build_sitting_is_unpublishable_and_says_what_reads_it(self):
-        cfg = config.Config(baseline=BASE)
-        self.assertFalse(cfg.publishable)
-        self.assertIn("--separation", cfg.unpublishable_reason)
-        self.assertIn(BASE[:10], cfg.unpublishable_reason)
+    def test_a_two_build_sitting_publishes_its_tree_s_arm_where_nothing_else_departs(self):
+        self.assertTrue(config.Config(baseline=BASE).publishable)
+        self.assertIn("aligned", config.Config(baseline=BASE, aligned=True).unpublishable_reason)
+        self.assertIn("--alone", config.Config(baseline=BASE, alone=True).unpublishable_reason)
+        placed = config.Config(baseline=BASE, pin_cpus="alternate").unpublishable_reason
+        self.assertIn("--pin-cpus alternate", placed)
+
+    def test_a_figure_sharing_a_reading_is_refused_a_two_build_sitting_short_of_a_sweep(self):
+        err = io.StringIO()
+        with unittest.mock.patch.object(
+            separation, "baseline_problem", return_value=(BASE, None)
+        ), contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            measure.main(["--baseline", BASE, "--figure", "peak-rss"])
+        self.assertIn("publish outside the document's session stamp", err.getvalue())
+        self.assertIn("peak-rss is read beside", err.getvalue())
 
 
 class TwoBuildSweep(unittest.TestCase):

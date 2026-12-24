@@ -99,7 +99,9 @@ def publication_refusals(figures: Sequence[Figure]) -> list[str]:
 
     Asked only of a run whose tables could enter the doc at all. `--alone` is
     not exempted from it -- such a run is unpublishable, so the refusal has no
-    publication to refuse and stops firing by construction."""
+    publication to refuse and stops firing by construction. A two-build sitting
+    is asked it as one build's is, its tree's arm being what its tables carry
+    (`Config.unpublishable_reason`)."""
     return [
         f"{fig.id} is read beside {', '.join(entangled)}, so only a sweep can move its table"
         for fig in figures

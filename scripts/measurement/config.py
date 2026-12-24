@@ -192,9 +192,10 @@ class Config:
     stage_binaries: str = _env("PGDT_MEASURE_STAGE_BINARIES", "on")
     # `--baseline`: the commit whose shipped build every leg of the shipped
     # binary is also taken under, beside the tree's, interleaved rep by rep
-    # (`machine_state.BASELINE_BUILD`). `None`, one build, is the recorded
-    # apparatus; a commit marks the run unpublishable, its reading being
-    # `--separation`'s.
+    # (`machine_state.BASELINE_BUILD`). The tree's arm is a figure's as a
+    # sitting of one build's is, each table and marker naming the build it was
+    # set beside (`machine_state.beside_build`); the baseline's arm is
+    # `--separation`'s alone, never a table's.
     baseline: str | None = None
     # `--aligned`: both of `baseline`'s two builds made with every function
     # aligned (`image.ALIGN_FUNCTIONS`), each in a target dir of its own
@@ -244,6 +245,13 @@ class Config:
         figure without the hour its borrowed sources cost, to see whether a
         change moved it.
 
+        **A baseline alone is no departure**: the tree's arm is the shipped
+        build under the recorded placement, timed as a sitting of one build
+        times it, and is what every table renders, so a two-build sitting
+        publishes it, the refusal still keeping a figure that shares a reading
+        out short of a sweep. `--aligned` is a departure, its tree arm a build
+        that never ships.
+
         A sentence rather than a boolean because every reader of it says why:
         the log line, and the banner over the emitted tables."""
         if self.dry_run:
@@ -263,14 +271,14 @@ class Config:
                 "below that republishes a shared reading measured it here for itself. "
                 "It says whether a change moved a figure; it is not a table to fold in."
             )
-        if self.baseline is not None:
+        if self.baseline is not None and self.aligned:
             return (
                 f"This run timed every leg of the shipped binary twice, as `--baseline "
-                f"{self.baseline[:10]}`'s build and as the tree's, interleaved"
-                + (", both built with every function aligned" if self.aligned else "")
-                + ". It is a comparison's sitting, read with `--separation`; it is not a figure."
+                f"{self.baseline[:10]}`'s build and as the tree's, interleaved, both built with "
+                "every function aligned, which the shipped build never is. It is the layout "
+                "test's sitting, read with `--separation`; it is not a figure."
             )
-        if self.arms != (machine_state.Arm(),):
+        if {arm.tree for arm in self.arms} != {machine_state.Arm()}:
             return (
                 f"This run placed its legs under an apparatus not adopted "
                 f"(`--pin-cpus {self.pin_cpus}`, `--stage-binaries {self.stage_binaries}`). "
