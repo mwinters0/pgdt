@@ -38,3 +38,54 @@ fetch into several; whether a fetched read should take a pallet's extent in one 
 its call.
 
 **Origin.** The pallet read a parcel at a time, wrapped 2026-12-21. *Contingent on* `fetched.rs`.
+
+---
+
+## What a cold reader asked of the page an outside reader starts from
+
+**Fact.** Three readers given the README and the crates alone each found a query's whole path and each asked for the
+same four things ([`arc-shape-forecast.md`](arc-shape-forecast.md), "What a cold reader said"): a page walking one
+query down the layers, plain, compressed and archive; a glossary with the field's word beside ours; doc comments
+opening with what the item does; and a picture of what wraps what, the byte sources and the memory objects, which of
+those blocks and which only counts. The one given [`concepts.md`](concepts.md) wanted a row a concept with a plain
+sentence, and the scripts' concepts elsewhere. Each stopped at memory: no `MemoryReservation`, an account of our own.
+
+**Why P53 cares.** Its last slice writes that page and replaces the forecast with it; holds the reviewers' path, the
+provider down to the line the byte sources are read through, to the comment rule
+([`../process.md`](../process.md), "The decision register"); and is held to the same blind read. Whether a data source
+should reserve from DataFusion's pool is a question put to the reviewers, no mechanism moving in the arc.
+
+**Origin.** P50's grilling, 2026-12-24; the reports are `runs/blind-read-20261224/`. *Contingent on* the forecast
+standing.
+
+---
+
+## The repoint takes on a comment's form from this phase's wrap
+
+**Fact.** A doc comment opens with one plain sentence saying what its item is or does, the repo's rule from 2026-12-24
+for every comment written or edited. What stood before it converges by the arc's slices, in the files they touch, and
+by this phase's pass; nothing sweeps the rest, and no script reads prose.
+
+**Why P53 cares.** At its wrap the `repoint` skill's blind read of source comments takes the form on beside the
+claims, so the rest of the tree converges a repoint at a time. That amends a skill, which the maintainer agreed to
+then.
+
+**Origin.** P50's grilling, 2026-12-24. *Contingent on* the rule's text in `process.md`.
+
+---
+
+## A decode fed windows of bytes through the read contract is returned to here
+
+**Fact.** P50 has a decode pull its stream's bytes through one positioned read, a file's or a de-framed entry's, and
+rejected for itself the tidier form: every decode fed windows of bytes read through the read contract, on either
+driver, a file's own positioned read going, so the local and fetched arms differ only in how a window arrives
+([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). It moves the gated local path through
+pooled chunks and changes what a decode is charged. P50's last slice probes it on a throwaway build, a count pair and
+one resident reading, and files that reading here.
+
+**Why P53 cares.** An entry over HTTP wants windows of de-framed bytes, so the fetched arm meets the question in any
+case, and the maintainer wants the tidier form wherever it is available: this phase's grilling decides it, on the
+probe's reading.
+
+**Origin.** P50's grilling, 2026-12-24. *Contingent on* the probe having been sat; without it, the probe is this
+phase's first slice.

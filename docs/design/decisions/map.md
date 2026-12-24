@@ -127,12 +127,12 @@ order by dump ID, which the contents do not follow; a comparison with a `u64`, a
 
 ### D299 A block is read through its own source, resolved in one place, and its positions come from its address
 What an address's offsets count in is settled in one module, `block_source`, off the address, the file's source and the
-archive's entries, so no reader says where a block lies. A back-fill and a query's census ask it as they reach a block,
-a first read having been told its entry's place (D307); a replay's plan holds one a block (`BlockSources`), so a block's
-advice is asked of the source its pieces read. One not the file's is told a loop's floor, the loop registered with the
-owner, before it is read, on the thread its reader keeps (D281). Every position in a block is made from its header's
-(D298): the entry comes with the address, never with the source. The arrangement is the file's, told what an entry's
-decode takes (D306); so is what the notes say of compression. Rejected: a position's entry the source's, saying twice
+archive's entries, so no reader says where one lies. A back-fill and a query's census ask it at each block, a first read
+told its entry's place (D307); a replay's plan holds one a block (`BlockSources`), a block's advice asked of the source
+its pieces read. One not the file's is told a loop's floor, the loop registered with the owner, before its read, on the
+thread its reader keeps (D281). A row's position is made from its block's header's (D298); a source over an entry is
+told which here alone, for the block head it checks and its refusals. The arrangement is the file's, told what an
+entry's decode takes (D306); so is what the notes say of compression. Rejected: a row's entry the source's, saying twice
 what the address does; a resolver a reader; one resolved a segment, its decoder lost between a block's pieces. Code:
 `block_source.rs`. Evidence: `a_replay_reads_each_block_through_its_own_source`.
 

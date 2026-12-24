@@ -101,6 +101,10 @@ own. An entry is **Decision**, **Why**, **Rejected** (and why), **Reopens**,
 - **A code comment cites `D<k>` in one line**, never re-arguing it or quoting a
   measured number — a measured quantity is stated once, in `measurements.md`,
   and an entry cites the figure.
+- **A doc comment opens with one plain sentence saying what its item is or
+  does.** Why it is so follows. An alternative that was rejected is in its
+  `D<k>` entry, which the comment cites and does not argue. The rule binds
+  every comment written or edited, in any crate.
 - **The entry cap is the mechanism against padding; the audit is the mechanism
   against dead weight.** No cap bounds the register whole, since a full one
   strikes a live decision to admit the next: `repoint.py` meters the register's

@@ -85,9 +85,34 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P50 progress
+
+Spec: [`../design/roadmap-P50-indexed-entries.md`](../design/roadmap-P50-indexed-entries.md). After 50.5 the tree
+ships a directory archive's entries indexed and split, and the phase may wrap there (its spec, "Its slices").
+
+- [ ] **50.1** The archive figure: the harness starting a server, `control` dumped `-Fc` with gzip and with zstd and
+  `split`'s archive, a first parse and a repeat typed query beside each plain twin, one resident leg, its A/A.
+- [ ] **50.2** The read contract narrowed, behaviour kept: identity's methods and what the dump is asked of the opened
+  dump, the table of indexes by stream with them.
+- [ ] **50.3** A stream's stored bytes: the positioned read beside the contract, its end possibly unmet, a first pass
+  fed through it.
+- [ ] **50.4** One decode budget, parcel cache and set of standing decoders, the owner's, a parcel keyed by its
+  stream's index and number.
+- [ ] **50.5** A directory's compressed files through the compressed source and first pass, their indexes in the
+  cache's table; the path a small file is decoded whole by renamed.
+- [ ] **50.6** gzip's serial adapter over a zlib stream; the index stating its framing and Adler-32; the cache's
+  format bumped; the fixtures' re-framing writing zlib.
+- [ ] **50.7** A custom archive's compressed entries: places at each parcel start, saved; the entry's decode of its
+  rows gone; `EntryRead` and `Decoding` told apart; `source/`'s doc saying how its sources stack.
+- [ ] **50.8** An uncompressed custom entry cut at its places and split as a tar's member is.
+- [ ] **50.9** The archive's recommendation, capped by its widest stream.
+- [ ] **50.10** A gzip file's pass as the serial pass with its tasks ahead, if it fits; what blocks it filed for P51.
+- [ ] **50.11** Both koji archives read by hand, each held to the plain dump's counts, their caches made again.
+- [ ] **50.12** The probe of the tidier feed, nothing landed, its reading filed in P53's inbox.
+
 ## Not started
 
-- **No phase is current.** P50 is next, its grilling resuming; P57, specified, follows P53, its
+- **P50 is current**, its checklist above; P57, specified, follows P53, its
   checklist written here when it is taken up.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
@@ -101,7 +126,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Nineteen phases remain sketched — P50, P51, P52, P53, P58, P49, P32, P34, P37,
+  Eighteen phases remain sketched — P51, P52, P53, P58, P49, P32, P34, P37,
   P22, P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it

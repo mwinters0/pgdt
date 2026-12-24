@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55, P56 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P50 — an archive's large entries read again by index | Sketched; grilled in part | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md); [inbox](roadmap-P50-archive-speed-inbox.md) |
+| P50 — an archive's large entries read again by index | Current | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
 | P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
@@ -754,8 +754,7 @@ item; see below.
 
 ## P50 — An archive's large entries read again by index
 
-Grilled in part: [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), the rest next.
-**Inbox:** [`roadmap-P50-archive-speed-inbox.md`](roadmap-P50-archive-speed-inbox.md) — drained as it is grilled.
+Specified in [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), and current.
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four
 phases, each shipping alone, on a cache written once ("D114", "D318") and one owner of what a run's readers hold
@@ -763,7 +762,11 @@ phases, each shipping alone, on a cache written once ("D114", "D318") and one ow
 archive over HTTP or compressed twice.
 
 **The arc, P56 to P53, ends at a design an outside reader can follow**: query engine reviewers read the tree once P53
-wraps, so a cleaner shape is preferred to a few percent of speed. **Until then a slice that removes a mechanism or a
+wraps, so a cleaner shape is preferred to a few percent of speed. **The arc is the refactoring**, by the maintainer's
+word: "Refactor when the shape stops fitting" guards against refactorings between agents and does not fence it.
+Correctness came first and speed comes after, an order of priorities and no timeline: the tree is scrubbed before it is
+polished, and each phase states what it joins and removes first, its speed lines guards. **What a phase of the arc takes
+on is bounded by evidence**, a named finding of the shape failing a reader, in whatever crate. **Until then a slice that removes a mechanism or a
 duplicate may slow any one figure by less than small with nothing owed**, no attribution, repair or review ("Where a
 setting trades one workload for another, the typed DataFusion query wins"). Each phase's wrap reads its figures
 against what they were before P56, and one slower by 5% or more comes to the maintainer. Time alone is traded: no
@@ -773,8 +776,9 @@ run's bill rises for a cleaner shape.
 apparatus", "A gate holds every cell to the change"). A wrap's two-build sitting against the commit before P56 takes
 each gated figure whose last two-build sitting ran fifteen minutes or less, and each longer one its phase's spec names
 against its own must-pass lines, named at its grilling. By P56's wrap sitting the longer ones are `long-line-resident`,
-`parallel-scan-throughput`, `zstd-resident`, `parallel-peak-rss`, `gzip-first-pass`, `backfill-reread` and `chunk-size`;
-a figure no two-build sitting has timed is longer until one has. P53's wrap sits every gated figure, before the release,
+`parallel-scan-throughput`, `zstd-resident`, `parallel-peak-rss`, `gzip-first-pass` and `backfill-reread`, and three
+setting figures, `purge-delay-resident`, `purge-delay` and `chunk-size`, each taken only over a range moving its
+setting's parts; a figure no two-build sitting has timed is longer until one has. P53's wrap sits every gated figure, before the release,
 so each cell is read against that commit once. A longer figure found slower there is attributed by two-build sittings of
 it alone at each phase's last commit. The exception ends with the arc: what a wrap sits after it is P57's to settle.
 **What a wrap accepts is filed for P58**, at the wrap: each cell slower by 5% or more that the maintainer accepts, and
@@ -783,6 +787,12 @@ each archive cell slower than its plain twin
 nine hours or more each; a spec naming all of its wrap's figures by judgement; a budget of hours filled cheapest first,
 which moves the cut with every figure added; a one-build re-take of what is red after each unattended loop, which holds
 the machine for tables the next wrap's sitting publishes.
+
+**A forecast of the tree as the arc ends is [`arc-shape-forecast.md`](arc-shape-forecast.md)**, which nothing is held to
+and each phase's grilling redraws; **each wrap sits the blind read it states**, read against the first. **A name meaning
+two things is renamed in the phase that touches its file**, and the house terms stay ("P53"). **A doc comment in a file
+a slice touches opens by saying what its item does** ([`../process.md`](../process.md), "The decision register"), and
+P53's last slice holds the reviewers' path to it, the provider down to the line the byte sources are read through.
 
 ## P51 — A first parse shared among readers
 

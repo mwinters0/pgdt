@@ -105,3 +105,17 @@ walk running before them is a second reading of the file where the chunks are sh
 but free where they are v19's. Such an archive may have to stay one reader's.
 
 **Origin.** The unplaced archives' landing, 2026-12-13. *Contingent on* both files.
+
+---
+
+## Three modules are named for partitioning, and two functions for the cut
+
+**Fact.** `pgdt-io`'s `partition.rs` holds a source's advice, `pgdt-query`'s `stream/partitions.rs` the handle an
+embedder pulls partitions through, and `stream/replay/partition.rs` the plan that cuts blocks into segments; `pgdt_io::cut`
+and `cut_blocks` both split work. Two of three cold readers could not tell the modules apart, and one the functions
+([`arc-shape-forecast.md`](arc-shape-forecast.md), "What a cold reader said").
+
+**Why P52 cares.** It reworks how readers are spread across entries, in those files, and a name meaning two things is
+renamed in the phase that touches its file ([`roadmap.md`](roadmap.md), "P50").
+
+**Origin.** P50's grilling, 2026-12-24. *Contingent on* the three files keeping their names.

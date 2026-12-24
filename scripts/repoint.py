@@ -74,10 +74,10 @@ HISTORY_CAP_FROM = "2026-09-13"
 #: caps that decide what a session costs before it has done anything.
 #: `docs/process.md`'s raised from 525, and the skills' from 200, on 2026-10-12
 #: by the maintainer, for the seam register; it to 551 on 2026-12-03, for the
-#: notes' path.
+#: notes' path, and to 560 on 2026-12-24, for the rule on how a doc comment opens.
 ORIENTATION_CAPS = {
     "CLAUDE.md": 150,
-    "docs/process.md": 551,
+    "docs/process.md": 560,
 }
 SKILL_LINES = 225
 #: Net lines the live record may grow between repoints before this goes red.
