@@ -58,10 +58,11 @@ impl Coded {
         let feed = Feed::file(self.file.path()).unwrap();
         let pass: OwnedSource = match self.codec {
             "gzip" => GzipFirstPass::spaced(named, feed, stored, spacing, &store).unwrap().into(),
-            "lz4" => Lz4FirstPass::spaced(named, feed, stored, spacing, &store).into(),
+            "lz4" => Lz4FirstPass::spaced(named, feed, Some(stored), spacing, &store).into(),
             _ => {
                 let spacing = pgdt_zstd_seek::Spacing::uniform(spacing);
-                ZstdFirstPass::spaced(named, feed, stored, spacing, 2 << 20, None, &store).into()
+                ZstdFirstPass::spaced(named, feed, Some(stored), spacing, 2 << 20, None, &store)
+                    .into()
             }
         };
         let mut at = 0;

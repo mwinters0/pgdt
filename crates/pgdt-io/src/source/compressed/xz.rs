@@ -9,8 +9,9 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::{Codec, CompressionIndex, PalletRead, ParcelMark, Parcels, Positioned, short_read};
+use super::{Codec, CompressionIndex, PalletRead, ParcelMark, Parcels, short_read};
 use crate::source::local::DumpFile;
+use crate::source::positioned::Positioned;
 
 mod table;
 
@@ -184,7 +185,12 @@ impl pgdt_xz_seek::CompressedSource for Bridge<'_> {
     }
 
     fn size(&self) -> std::io::Result<u64> {
-        self.0.size()
+        self.0.size()?.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "an xz stream is read by its size, which nothing states",
+            )
+        })
     }
 
     fn slice_at(&self, offset: u64, len: usize) -> Option<&[u8]> {

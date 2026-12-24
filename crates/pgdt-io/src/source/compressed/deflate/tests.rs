@@ -53,8 +53,8 @@ impl Positioned for Lent {
         Ok(n)
     }
 
-    fn size(&self) -> std::io::Result<u64> {
-        Ok(self.0.len() as u64)
+    fn size(&self) -> std::io::Result<Option<u64>> {
+        Ok(Some(self.0.len() as u64))
     }
 
     fn slice_at(&self, offset: u64, len: usize) -> Option<&[u8]> {

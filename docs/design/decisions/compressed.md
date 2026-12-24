@@ -408,6 +408,16 @@ run ahead (D125); a trait in a new crate beneath both leaf crates, each licensed
 shell's `CodecPass` taking each codec's pass whole, which wrote this one twice. Reopens: a frame codec whose pass runs
 ahead of its frontier. Code: `pgdt_io`'s `SerialCodec`. Evidence: each codec's `first_pass/tests.rs`.
 
+### D331 A stream's end is told or met, and the pass over it keeps which
+A decode pulls its stream's bytes through a positioned read stating a length or none. A serial first pass keeps where
+the stream ends: the length told at its open, a read short of which is refused, or the offset where a read of its
+frontier, or of the decode behind it, first fell short, which every later read is held to. A resumed pass is always
+told, no index being saved of an entry unfinished, and so is gzip's of a file, whose length cuts its chunks. Why: a
+custom archive's entry states no compressed length, ending at a zero chunk length (I109). Rejected: the stream keeping
+the end it met, a second keeper, empty where a pass told its length never reads short; the entry's chunks hopped for
+its length before the pass reads them, each visited twice. Reopens: a pass cut into chunks over a stream stating no
+length. Code: `pgdt_io`'s `Positioned`, `Pass`. Evidence: `first_pass/tests/unmet.rs`.
+
 ### D305 A zlib stream is read as a gzip file of one member, each pallet's Adler-32 beside its CRC-32
 An archive's gzip entry is a zlib stream (I112): the same deflate data in other framing. So the decode, its walk of a
 static block and the placement rule are gzip's, an index states which framing it is of, and its first checkpoint is the

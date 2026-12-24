@@ -12,9 +12,10 @@ use std::ops::Range;
 use pgdt_core::{Error, Result};
 
 use super::{
-    Codec, CompressionIndex, INPUT_CHUNK, PalletRead, ParcelMark, Parcels, Positioned, Steps,
-    read_parcel, short_read, skip_parcel,
+    Codec, CompressionIndex, INPUT_CHUNK, PalletRead, ParcelMark, Parcels, Steps, read_parcel,
+    short_read, skip_parcel,
 };
+use crate::source::positioned::Positioned;
 
 mod checkpoints;
 mod first_pass;

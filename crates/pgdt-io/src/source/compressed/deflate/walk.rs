@@ -20,9 +20,9 @@ use std::ops::ControlFlow;
 
 use pgdt_core::Result;
 
-use super::super::Positioned;
 use super::{CHECKPOINT_SPACING, GZIP, GzipIndex, INPUT_CHUNK};
 use crate::source::local::DumpFile;
+use crate::source::positioned::Positioned;
 
 /// Whether `leading`, a file's first bytes, open with a BGZF member's header:
 /// gzip's magic, `FEXTRA` and the `BC` subfield first in it, which is how

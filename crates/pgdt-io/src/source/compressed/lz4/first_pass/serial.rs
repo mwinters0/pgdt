@@ -122,8 +122,8 @@ impl Decode for pgdt_lz4_seek::PalletRead {
     /// Fed no further than the pallet's own compressed extent, so its refusal
     /// of a pallet running on past where the index says it ends is about the
     /// file, never about bytes over-supplied.
-    fn input_end(&self, _stored_size: u64) -> u64 {
-        self.task().compressed_range().end
+    fn input_end(&self) -> Option<u64> {
+        Some(self.task().compressed_range().end)
     }
 
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {

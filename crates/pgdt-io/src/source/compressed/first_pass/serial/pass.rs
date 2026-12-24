@@ -22,8 +22,8 @@ use super::feeding::{Feeding, Filled};
 use super::{Decode, SerialCodec, SerialForward, SerialIndex, SerialRead, Step};
 use crate::ledger::RunFloor;
 use crate::source::Extent;
-use crate::source::compressed::{CompressionIndex, Positioned, WindowProvider};
-use crate::source::local::DumpFile;
+use crate::source::compressed::{CompressionIndex, WindowProvider};
+use crate::source::positioned::Positioned;
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
 /// throws away per decoder call: the pass's one scratch buffer, which its
@@ -32,6 +32,9 @@ pub(crate) const SKIP_SCRATCH: usize = 64 * 1024;
 
 /// The decodes and what the pass has learnt.
 pub(crate) struct Pass<C: SerialCodec> {
+    /// Where the stream ends: told at the open, or `None` until a read of
+    /// either decode's input meets it (`docs/design/decisions.md`, "D331").
+    end: Option<u64>,
     /// The decode at the frontier, until it reaches the end or fails.
     frontier: Option<Feeding<C::Forward>>,
     /// The complete index, once the frontier has reached the end.
@@ -76,15 +79,18 @@ enum Leaving {
 }
 
 impl<C: SerialCodec> Pass<C> {
-    /// The pass of `codec` with `frontier` its decode, `placed` checkpoints
-    /// held, and its windows kept by `windows`.
+    /// The pass of `codec` over a stream ending at `end`, `None` where nothing
+    /// states it, with `frontier` its decode, `placed` checkpoints held, and
+    /// its windows kept by `windows`.
     pub(crate) fn new(
         codec: C,
+        end: Option<u64>,
         frontier: C::Forward,
         placed: usize,
         windows: Arc<PassWindows>,
     ) -> Pass<C> {
         Pass {
+            end,
             frontier: Some(Feeding::new(frontier)),
             ended: None,
             stopped: None,
@@ -118,11 +124,10 @@ impl<C: SerialCodec> Pass<C> {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
-        stored_size: u64,
     ) -> Result<Served> {
-        let Pass { frontier, scratch, placed, ended, stopped, windows, codec, .. } = self;
+        let Pass { end, frontier, scratch, placed, ended, stopped, windows, codec, .. } = self;
         let decode = frontier.as_mut().expect("a frontier read has its decode");
-        let served = decode.fill::<C>(offset, out, filled, stored_size, scratch, |forward, at| {
+        let served = decode.fill::<C>(offset, out, filled, *end, scratch, |forward, at| {
             match windows.place(*placed, at, forward.window())? {
                 true => *placed += 1,
                 false => forward.withdraw(),
@@ -159,13 +164,7 @@ impl<C: SerialCodec> Pass<C> {
     /// A read behind the frontier: the decode it was routed to left first
     /// where it must be, and the next pallet's decode begun wherever a closed
     /// pallet ends inside the read.
-    fn serve_behind(
-        &mut self,
-        offset: u64,
-        out: &mut [u8],
-        filled: &mut usize,
-        stored_size: u64,
-    ) -> Result<Served> {
+    fn serve_behind(&mut self, offset: u64, out: &mut [u8], filled: &mut usize) -> Result<Served> {
         loop {
             if let Some(leaving) = self.leaving {
                 if let Some(decode) =
@@ -175,7 +174,7 @@ impl<C: SerialCodec> Pass<C> {
                         u64::MAX,
                         &mut [],
                         &mut 0,
-                        stored_size,
+                        self.end,
                         &mut self.scratch,
                         |_, _| Ok(()),
                     )? {
@@ -201,9 +200,9 @@ impl<C: SerialCodec> Pass<C> {
                     }
                 }
             }
-            let Pass { behind, scratch, .. } = self;
+            let Pass { end, behind, scratch, .. } = self;
             let decode = behind.as_mut().expect("a read behind has its decode");
-            match decode.fill::<C>(offset, out, filled, stored_size, scratch, |_, _| Ok(()))? {
+            match decode.fill::<C>(offset, out, filled, *end, scratch, |_, _| Ok(()))? {
                 Filled::Full => return Ok(Served::Full),
                 Filled::Needs(at) => return Ok(Served::Needs(at)),
                 Filled::Ended => return Ok(Served::Ended),
@@ -331,12 +330,11 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
-        stored_size: u64,
     ) -> Result<Served> {
         match route {
-            Route::Frontier => self.serve_frontier(offset, out, filled, stored_size),
+            Route::Frontier => self.serve_frontier(offset, out, filled),
             Route::Behind => {
-                let served = self.serve_behind(offset, out, filled, stored_size);
+                let served = self.serve_behind(offset, out, filled);
                 if served.is_err() {
                     self.behind = None;
                     self.leaving = None;
@@ -346,22 +344,14 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         }
     }
 
-    fn refill_from_file(
-        &mut self,
-        route: Route,
-        file: &DumpFile,
-        at: u64,
-        stored_size: u64,
-    ) -> Result<()> {
-        let read = |buf: &mut [u8]| Ok(Positioned::read_at(file, at, buf)?);
-        match route {
-            Route::Frontier => self.frontier_input().refill::<C>(at, stored_size, read),
-            Route::Behind => {
-                let feeding = self.behind_input();
-                let end = feeding.decode.input_end(stored_size);
-                feeding.refill::<C>(at, end, read)
-            }
-        }
+    fn refill(&mut self, route: Route, stream: &dyn Positioned, at: u64) -> Result<()> {
+        let mut end = self.end;
+        let refilled = match route {
+            Route::Frontier => self.frontier_input().refill::<C>(stream, at, &mut end),
+            Route::Behind => self.behind_input().refill::<C>(stream, at, &mut end),
+        };
+        self.end = end;
+        refilled
     }
 
     #[cfg(any(feature = "http", test))]
@@ -401,8 +391,8 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         self.wrapped(self.index())
     }
 
-    fn complete(&self) -> Option<CompressionIndex> {
-        self.ended.clone().map(|index| self.wrapped(index))
+    fn complete(&self) -> Option<(CompressionIndex, u64)> {
+        self.ended.clone().zip(self.end).map(|(index, end)| (self.wrapped(index), end))
     }
 
     fn say_complete(&self, named: &str) {
@@ -451,10 +441,10 @@ impl<C: SerialCodec> Decode for Behind<C> {
     /// A closed pallet's decode is fed no further than the pallet's own
     /// compressed extent, so its refusal of a pallet running on past where the
     /// index says it ends is about the file, never about bytes over-supplied.
-    fn input_end(&self, stored_size: u64) -> u64 {
+    fn input_end(&self) -> Option<u64> {
         match self {
-            Behind::Closed(read) => read.input_end(stored_size),
-            Behind::Open(forward) => forward.input_end(stored_size),
+            Behind::Closed(read) => read.input_end(),
+            Behind::Open(forward) => forward.input_end(),
         }
     }
 

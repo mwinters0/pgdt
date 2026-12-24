@@ -12,7 +12,7 @@ use super::Download;
 use crate::ledger::RunFloor;
 use crate::source::Extent;
 use crate::source::compressed::CompressionIndex;
-use crate::source::local::DumpFile;
+use crate::source::positioned::Positioned;
 
 /// A codec's first pass, as the shell runs it: the decode at the frontier
 /// placing checkpoints, any behind it reading what the frontier has passed,
@@ -55,17 +55,12 @@ pub(crate) trait CodecPass: Send + 'static {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
-        stored_size: u64,
     ) -> Result<Served>;
 
-    /// The routed decode's input, pulled from `file` at `at`.
-    fn refill_from_file(
-        &mut self,
-        route: Route,
-        file: &DumpFile,
-        at: u64,
-        stored_size: u64,
-    ) -> Result<()>;
+    /// The routed decode's input, pulled from `stream` at `at`: short only
+    /// where the stream ends, which is refused where its length was told and
+    /// where its end is met otherwise (`docs/design/decisions.md`, "D331").
+    fn refill(&mut self, route: Route, stream: &dyn Positioned, at: u64) -> Result<()>;
 
     /// The routed decode's input, `bytes` fetched from `at`.
     #[cfg(any(feature = "http", test))]
@@ -103,8 +98,9 @@ pub(crate) trait CodecPass: Send + 'static {
     /// (`Forward::withdraw`), as it withdraws one its budget refuses.
     fn compression_index(&self) -> CompressionIndex;
 
-    /// The complete index, once the frontier has reached the end.
-    fn complete(&self) -> Option<CompressionIndex>;
+    /// The complete index and where the stream ended, once the frontier has
+    /// reached the end.
+    fn complete(&self) -> Option<(CompressionIndex, u64)>;
 
     /// Say the pass has completed, naming the file `named`, and what its
     /// complete index holds.
@@ -163,11 +159,11 @@ pub(crate) enum Served {
     Waits,
 }
 
-/// What a task ahead of the frontier reads its chunk from: the file a pulled
+/// What a task ahead of the frontier reads its chunk from: the stream a pulled
 /// feed reads, or the download a fetched one reads.
 #[derive(Clone)]
 pub(crate) enum Reads {
-    File(Arc<DumpFile>),
+    Pulled(Arc<dyn Positioned>),
     #[cfg(any(feature = "http", test))]
     Fetched(Arc<Download>),
 }
@@ -175,7 +171,6 @@ pub(crate) enum Reads {
 /// What a read lets run ahead of the frontier ([`CodecPass::lift`]).
 pub(crate) struct Lift {
     pub(crate) reads: Reads,
-    pub(crate) stored_size: u64,
     pub(crate) runtime: tokio::runtime::Handle,
     pub(crate) tasks: usize,
     /// Told each time a task lands, for a read awaiting one.

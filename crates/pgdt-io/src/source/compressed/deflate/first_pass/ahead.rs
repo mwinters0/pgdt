@@ -31,12 +31,11 @@ use tokio::sync::Notify;
 
 use pgdt_core::{Error, Result};
 
-use super::super::super::Positioned;
 #[cfg(any(feature = "http", test))]
 use super::super::super::first_pass::Download;
 use super::super::super::first_pass::{Lift, Reads};
 use super::super::{INPUT_CHUNK, gzip_error};
-use crate::source::local::DumpFile;
+use crate::source::positioned::Positioned;
 
 /// How many decodes a task may have handed out or held for the frontier,
 /// and how many speculations or their guesses: what `Ahead::top_up` hands out
@@ -174,7 +173,7 @@ impl Frontier {
     /// room with it, set at each read, so they follow the runs
     /// registered then; what the tasks read and the runtime they run on, at
     /// the first lift with any. None is the serial pass.
-    pub(super) fn lift(&mut self, lift: &Lift) {
+    pub(super) fn lift(&mut self, lift: &Lift, stored_size: u64) {
         #[cfg(any(feature = "http", test))]
         if let Reads::Fetched(download) = &lift.reads {
             download.set_room(Chunking::download_pieces(lift.tasks));
@@ -187,7 +186,7 @@ impl Frontier {
             let (landing, landed) = mpsc::channel();
             Ahead {
                 reads: lift.reads.clone(),
-                stored_size: lift.stored_size,
+                stored_size,
                 runtime: lift.runtime.clone(),
                 notify: Arc::clone(&lift.landed),
                 tasks: 0,
@@ -318,7 +317,7 @@ enum Landed {
 impl Ahead {
     /// Whether the tasks read a local file, so a wait is made here.
     fn pulls(&self) -> bool {
-        matches!(self.reads, Reads::File(_))
+        matches!(self.reads, Reads::Pulled(_))
     }
 
     /// Hand the pass every result that has come back.
@@ -370,13 +369,13 @@ impl Ahead {
             self.outcome(id)?;
             return Err(unrun(id));
         };
-        let file = match &self.reads {
-            Reads::File(file) => Arc::clone(file),
+        let stream = match &self.reads {
+            Reads::Pulled(stream) => Arc::clone(stream),
             #[cfg(any(feature = "http", test))]
             Reads::Fetched(_) => unreachable!("only a pulled frontier waits where it stands"),
         };
         if let Some(task) = take(slot) {
-            let landed = run_caught(task, &file, self.stored_size);
+            let landed = run_caught(task, &*stream, self.stored_size);
             self.land(landed, pass);
             return self.outcome(id).map(|()| true);
         }
@@ -446,11 +445,11 @@ impl Ahead {
         // Detached: a result nobody waits for any more lands in a channel
         // whose receiver may be gone, and is dropped.
         match &self.reads {
-            Reads::File(file) => {
-                let file = Arc::clone(file);
+            Reads::Pulled(stream) => {
+                let stream = Arc::clone(stream);
                 drop(self.runtime.spawn_blocking(move || {
                     if let Some(task) = take(&ours) {
-                        let _ = landing.send(run_caught(task, &file, stored_size));
+                        let _ = landing.send(run_caught(task, &*stream, stored_size));
                         notify.notify_one();
                     }
                 }));
@@ -504,28 +503,32 @@ async fn run_downloaded(mut task: pgdt_gzip_seek::ChunkTask, download: &Download
 }
 
 /// `task` run to its result, a panic landing as its failure.
-fn run_caught(task: pgdt_gzip_seek::ChunkTask, file: &DumpFile, stored_size: u64) -> Landed {
+fn run_caught(
+    task: pgdt_gzip_seek::ChunkTask,
+    stream: &dyn Positioned,
+    stored_size: u64,
+) -> Landed {
     let id = task.id();
-    let run = std::panic::AssertUnwindSafe(|| run_task(task, file, stored_size));
+    let run = std::panic::AssertUnwindSafe(|| run_task(task, stream, stored_size));
     match std::panic::catch_unwind(run) {
         Ok(done) => Landed::Done(done),
         Err(_) => Landed::Failed(id),
     }
 }
 
-/// `task` fed from `file` until it is done. A read that fails leaves it
+/// `task` fed from `stream` until it is done. A read that fails leaves it
 /// unfinished, so it hands back nothing and the frontier meets those bytes,
 /// and the failure, itself.
 fn run_task(
     mut task: pgdt_gzip_seek::ChunkTask,
-    file: &DumpFile,
+    stream: &dyn Positioned,
     stored_size: u64,
 ) -> pgdt_gzip_seek::ChunkDone {
     let mut buf = Vec::new();
     while let Some(at) = task.wants() {
         let want = INPUT_CHUNK.min(stored_size.saturating_sub(at)) as usize;
         buf.resize(want, 0);
-        let Ok(got) = Positioned::read_at(file, at, &mut buf) else { break };
+        let Ok(got) = stream.read_at(at, &mut buf) else { break };
         task.supply(&buf[..got]);
         if got == 0 && task.wants() == Some(at) {
             break;

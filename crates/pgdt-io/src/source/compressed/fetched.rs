@@ -20,9 +20,8 @@ use crate::source::pool::PooledBuffer;
 use crate::source::{BuiltOver, ByteRangeSource, Extent, OwnedSource, Recommendation};
 
 use super::parcels::{Claim, DecodeBudget, DecodedParcel, InHand, ParcelCache, Standing};
-use super::{
-    Codec, CompressionIndex, LivePallet, Parcels, Positioned, codec_over, piece_of, short_read,
-};
+use super::{Codec, CompressionIndex, LivePallet, Parcels, codec_over, piece_of, short_read};
+use crate::source::positioned::Positioned;
 
 /// A `ByteRangeSource` decoding a compressed dump the bytes of which have to
 /// be **fetched** rather than pulled, whatever its codec
@@ -576,8 +575,8 @@ impl Positioned for Window {
         Ok(n)
     }
 
-    fn size(&self) -> std::io::Result<u64> {
-        Ok(self.file_size)
+    fn size(&self) -> std::io::Result<Option<u64>> {
+        Ok(Some(self.file_size))
     }
 
     /// The bytes themselves, wherever the window holds the whole range and

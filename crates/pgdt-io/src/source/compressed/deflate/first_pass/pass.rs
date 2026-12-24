@@ -19,14 +19,14 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
+use super::super::super::CompressionIndex;
 use super::super::super::WindowProvider;
 use super::super::super::first_pass::{CodecPass, Lift, PassWindows, Route, Served};
-use super::super::super::{CompressionIndex, Positioned};
 use super::super::{GZIP, GzipIndex, gzip_error};
 use super::ahead::Frontier;
 use super::inflating::{Decode, Filled, Inflating, Step};
 use crate::source::Extent;
-use crate::source::local::DumpFile;
+use crate::source::positioned::Positioned;
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
 /// throws away per decoder call: the pass's one scratch buffer, which its
@@ -35,6 +35,9 @@ pub(super) const SKIP_SCRATCH: usize = 64 * 1024;
 
 /// The decodes and what the pass has learnt.
 pub(crate) struct Pass {
+    /// The compressed file's length, told at the open: what the frontier's
+    /// chunks are cut from.
+    stored_size: u64,
     /// The decode at the frontier, until it reaches the end or fails.
     pub(super) frontier: Option<Inflating<Frontier>>,
     /// The complete index, once the frontier has reached the end.
@@ -81,16 +84,19 @@ enum Leaving {
 }
 
 impl Pass {
-    /// The pass with `frontier` its decode, `placed` checkpoints held, the
+    /// The pass over a stream of `stored_size` bytes, with `frontier` its
+    /// decode, `placed` checkpoints held, the
     /// index it was resumed over, if it was, and its windows kept by
     /// `windows`.
     pub(super) fn new(
+        stored_size: u64,
         frontier: Inflating<Frontier>,
         placed: usize,
         resumed_over: Option<pgdt_gzip_seek::Index>,
         windows: Arc<PassWindows>,
     ) -> Pass {
         Pass {
+            stored_size,
             frontier: Some(frontier),
             ended: None,
             stopped: None,
@@ -125,8 +131,8 @@ impl Pass {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
-        stored_size: u64,
     ) -> Result<Served> {
+        let stored_size = self.stored_size;
         let Pass { frontier, scratch, placed, resumed_over, ended, stopped, windows, .. } = self;
         let decode = frontier.as_mut().expect("a frontier read has its decode");
         let served = decode.fill(offset, out, filled, stored_size, scratch, |frontier, at| {
@@ -170,13 +176,7 @@ impl Pass {
     /// A read behind the frontier: the decode it was routed to left first
     /// where it must be, and the next pallet's decode begun wherever a closed
     /// pallet ends inside the read.
-    fn serve_behind(
-        &mut self,
-        offset: u64,
-        out: &mut [u8],
-        filled: &mut usize,
-        stored_size: u64,
-    ) -> Result<Served> {
+    fn serve_behind(&mut self, offset: u64, out: &mut [u8], filled: &mut usize) -> Result<Served> {
         loop {
             if let Some(leaving) = self.leaving {
                 if let Some(decode) =
@@ -186,7 +186,7 @@ impl Pass {
                         u64::MAX,
                         &mut [],
                         &mut 0,
-                        stored_size,
+                        self.stored_size,
                         &mut self.scratch,
                         |_, _| Ok(()),
                     )? {
@@ -211,9 +211,9 @@ impl Pass {
                     }
                 }
             }
-            let Pass { behind, scratch, .. } = self;
+            let Pass { stored_size, behind, scratch, .. } = self;
             let decode = behind.as_mut().expect("a read behind has its decode");
-            match decode.fill(offset, out, filled, stored_size, scratch, |_, _| Ok(()))? {
+            match decode.fill(offset, out, filled, *stored_size, scratch, |_, _| Ok(()))? {
                 Filled::Full => return Ok(Served::Full),
                 Filled::Needs(at) => return Ok(Served::Needs(at)),
                 Filled::Ended => return Ok(Served::Ended),
@@ -355,12 +355,11 @@ impl CodecPass for Pass {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
-        stored_size: u64,
     ) -> Result<Served> {
         match route {
-            Route::Frontier => self.serve_frontier(offset, out, filled, stored_size),
+            Route::Frontier => self.serve_frontier(offset, out, filled),
             Route::Behind => {
-                let served = self.serve_behind(offset, out, filled, stored_size);
+                let served = self.serve_behind(offset, out, filled);
                 if served.is_err() {
                     self.behind = None;
                     self.leaving = None;
@@ -370,18 +369,12 @@ impl CodecPass for Pass {
         }
     }
 
-    /// The routed decode's input, pulled from `file` at `at`.
-    fn refill_from_file(
-        &mut self,
-        route: Route,
-        file: &DumpFile,
-        at: u64,
-        stored_size: u64,
-    ) -> Result<()> {
-        let read = |buf: &mut [u8]| Ok(Positioned::read_at(file, at, buf)?);
+    /// The routed decode's input, pulled from `stream` at `at`.
+    fn refill(&mut self, route: Route, stream: &dyn Positioned, at: u64) -> Result<()> {
+        let stored_size = self.stored_size;
         match route {
-            Route::Frontier => self.frontier_input().refill(at, stored_size, read),
-            Route::Behind => self.behind_input().refill(at, stored_size, read),
+            Route::Frontier => self.frontier_input().refill(stream, at, stored_size),
+            Route::Behind => self.behind_input().refill(stream, at, stored_size),
         }
     }
 
@@ -398,7 +391,7 @@ impl CodecPass for Pass {
     /// decodes.
     fn lift(&mut self, lift: &Lift) {
         if let Some(frontier) = &mut self.frontier {
-            frontier.decode.lift(lift);
+            frontier.decode.lift(lift, self.stored_size);
         }
     }
 
@@ -416,8 +409,9 @@ impl CodecPass for Pass {
         CompressionIndex::Gzip(self.gzip_index(self.index()))
     }
 
-    fn complete(&self) -> Option<CompressionIndex> {
-        self.ended.clone().map(|index| CompressionIndex::Gzip(self.gzip_index(index)))
+    fn complete(&self) -> Option<(CompressionIndex, u64)> {
+        let index = CompressionIndex::Gzip(self.gzip_index(self.ended.clone()?));
+        Some((index, self.stored_size))
     }
 
     fn say_complete(&self, named: &str) {

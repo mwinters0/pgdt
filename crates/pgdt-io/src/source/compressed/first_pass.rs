@@ -63,6 +63,7 @@ use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommenda
 use super::FetchedCompressedSource;
 use super::{CompressedFileSource, short_read};
 use crate::source::local::DumpFile;
+use crate::source::positioned::Positioned;
 
 mod codec_pass;
 #[cfg(any(feature = "http", test))]
@@ -107,8 +108,6 @@ pub(crate) struct Shared<P: CodecPass> {
     /// What the pass's status lines name the file by: its origin as a message
     /// to the user names it.
     named: String,
-    /// The compressed file's length, as the open's probe found it.
-    stored_size: u64,
     /// The codec's decodes and the index as far as they have got, locked for
     /// a pulled read whole, its hand-over included, a fetched read's decode
     /// steps and hand-over, a floor heard, the decode behind left as a run's reads
@@ -157,27 +156,35 @@ pub(crate) enum Started {
     Resumed { checkpoint: usize, plaintext: u64 },
 }
 
-/// Where the compressed bytes come from: a local file, pulled on the thread
-/// the decode runs on, or a transport fetched through between
-/// decode steps (`docs/design/decisions.md`, "D15"), which only the remote
-/// source and the tests construct, so `http` or a test build carries it.
+/// Where the compressed bytes come from: a stream, such as a local file, pulled
+/// through its positioned read on the thread the decode runs on, or a
+/// transport fetched through between decode steps
+/// (`docs/design/decisions.md`, "D15"), which only the remote source and the
+/// tests construct, so `http` or a test build carries it.
 pub(crate) enum Feed {
-    File(Arc<DumpFile>),
+    Pulled {
+        stream: Arc<dyn Positioned>,
+        /// The owner of the dump the stream is of, which the pass is built over.
+        owner: Holdings,
+    },
     #[cfg(any(feature = "http", test))]
     Fetched(crate::source::OwnedSource),
 }
 
 impl Feed {
-    /// The local file at `path`.
+    /// The local file at `path`, a dump of its own under an owner made for it
+    /// alone.
     pub(crate) fn file(path: &Path) -> Result<Feed> {
-        Ok(Feed::File(Arc::new(DumpFile::open(path)?)))
+        let file = DumpFile::open(path)?;
+        let owner = Holdings::of(OpenedDump::of(Arc::new(file.clone())));
+        Ok(Feed::Pulled { stream: Arc::new(file), owner })
     }
 
-    /// The owner a pass over it is built over: one made for the file alone, or
-    /// the transport's, one dump having one.
+    /// The owner a pass over it is built over: the dump's, or the transport's,
+    /// one dump having one.
     fn owner(&self) -> Holdings {
         match self {
-            Feed::File(file) => Holdings::of(OpenedDump::of(Arc::new((**file).clone()))),
+            Feed::Pulled { owner, .. } => owner.clone(),
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(raw) => raw.holdings().clone(),
         }
@@ -188,22 +195,27 @@ impl<P: CodecPass> FirstPass<P> {
     /// The pass over `pass`, a codec's decodes `placed` from where `started`
     /// says, its status lines naming the file `named` — its origin as a
     /// message to the user names it, a `String` because naming
-    /// `source::origin` here closes a module cycle through the openers.
+    /// `source::origin` here closes a module cycle through the openers. `end`
+    /// is where the stream ends, which `pass` was told too: `None` where
+    /// nothing states it, as only a pulled stream's may be.
     pub(crate) fn over(
         named: String,
         feed: Feed,
-        stored_size: u64,
+        end: Option<u64>,
         pass: P,
         sizing: Sizing,
         started: Started,
     ) -> FirstPass<P> {
         #[cfg(any(feature = "http", test))]
         let download = match &feed {
-            Feed::File(_) => None,
+            Feed::Pulled { .. } => None,
             Feed::Fetched(raw) => {
+                let stored_size = end.expect("a fetched object's length is its probe's");
                 Some(Arc::new(Download::new(Arc::clone(raw.source()), sizing.piece, stored_size)))
             }
         };
+        #[cfg(not(any(feature = "http", test)))]
+        let _ = end;
         let holdings = feed.owner();
         let inner = Arc::new(Mutex::new(pass));
         let indexing = Arc::clone(&inner);
@@ -211,7 +223,6 @@ impl<P: CodecPass> FirstPass<P> {
         let shared = Shared {
             feed,
             named,
-            stored_size,
             inner,
             #[cfg(any(feature = "http", test))]
             turn: tokio::sync::Mutex::new(()),
@@ -240,11 +251,11 @@ impl<P: CodecPass> FirstPass<P> {
             return delegated(done, offset, len, strict).await;
         }
         match &self.feed {
-            Feed::File(file) => {
-                let (shared, file) = (Arc::clone(&self.shared), Arc::clone(file));
+            Feed::Pulled { stream, .. } => {
+                let (shared, stream) = (Arc::clone(&self.shared), Arc::clone(stream));
                 let runtime = tokio::runtime::Handle::current();
                 self.kept
-                    .run(move || shared.read_pulled(&file, offset, len, strict, Some(&runtime)))
+                    .run(move || shared.read_pulled(&stream, offset, len, strict, Some(&runtime)))
                     .await?
             }
             #[cfg(any(feature = "http", test))]
@@ -266,13 +277,13 @@ impl<P: CodecPass> FirstPass<P> {
     /// at a stated `--jobs` falling short of a local one's.
     async fn leave_behind(&self) -> Result<()> {
         match &self.feed {
-            Feed::File(file) => {
-                let (shared, file) = (Arc::clone(&self.shared), Arc::clone(file));
+            Feed::Pulled { stream, .. } => {
+                let (shared, stream) = (Arc::clone(&self.shared), Arc::clone(stream));
                 let runtime = tokio::runtime::Handle::current();
                 self.kept
                     .run(move || {
                         let mut pass = shared.lock();
-                        shared.pull(&mut pass, &file, Job::Leave, None, 0, Some(&runtime))
+                        shared.pull(&mut pass, &stream, Job::Leave, None, 0, Some(&runtime))
                     })
                     .await?
                     .map(|_| ())
@@ -287,7 +298,7 @@ impl<P: CodecPass> FirstPass<P> {
 }
 
 impl<P: CodecPass> Shared<P> {
-    /// Up to `len` bytes at `offset` of a local file, all of them where
+    /// Up to `len` bytes at `offset` of a pulled stream, all of them where
     /// `strict`, on the calling thread: the indexed source's once the pass has
     /// handed over, the pass's until then, handing over where the frontier
     /// meets the end. Tasks run ahead of the frontier on `runtime` where there
@@ -299,7 +310,7 @@ impl<P: CodecPass> Shared<P> {
     /// indexed source is there to answer it.
     fn read_pulled(
         &self,
-        file: &Arc<DumpFile>,
+        stream: &Arc<dyn Positioned>,
         offset: u64,
         len: usize,
         strict: bool,
@@ -321,7 +332,7 @@ impl<P: CodecPass> Shared<P> {
         }
         let tasks = runtime.map_or(0, |_| self.ahead_tasks());
         self.announce(tasks);
-        let (out, filled, ended) = self.pull(&mut pass, file, job, out, tasks, runtime)?;
+        let (out, filled, ended) = self.pull(&mut pass, stream, job, out, tasks, runtime)?;
         if ended {
             self.hand_over(&pass)?;
         }
@@ -330,7 +341,7 @@ impl<P: CodecPass> Shared<P> {
     }
 
     /// `job` over the locked `pass`, its decode pulling its compressed bytes
-    /// from `file`, `tasks` let run ahead of the frontier on `runtime` where
+    /// from `stream`, `tasks` let run ahead of the frontier on `runtime` where
     /// there is one, each on a blocking task of its own: what it filled — the
     /// buffer, how many bytes, and whether the frontier met the file's end. A
     /// frontier waiting for a task ahead waits where it stands, so this
@@ -338,7 +349,7 @@ impl<P: CodecPass> Shared<P> {
     fn pull(
         &self,
         pass: &mut P,
-        file: &Arc<DumpFile>,
+        stream: &Arc<dyn Positioned>,
         job: Job,
         mut out: Option<PooledBuffer>,
         tasks: usize,
@@ -351,8 +362,7 @@ impl<P: CodecPass> Shared<P> {
             .insert(std::thread::current().id());
         if let Some(runtime) = runtime {
             pass.lift(&Lift {
-                reads: Reads::File(Arc::clone(file)),
-                stored_size: self.stored_size,
+                reads: Reads::Pulled(Arc::clone(stream)),
                 runtime: runtime.clone(),
                 tasks,
                 landed: Arc::clone(&self.landed),
@@ -364,8 +374,7 @@ impl<P: CodecPass> Shared<P> {
         let mut filled = 0usize;
         loop {
             let buffer = job.buffer(&mut out, leg);
-            let served =
-                pass.serve(leg.route, job.offset(), buffer, &mut filled, self.stored_size)?;
+            let served = pass.serve(leg.route, job.offset(), buffer, &mut filled)?;
             #[cfg(feature = "introspect")]
             heard_filled(&mut out, filled, &served);
             match served {
@@ -374,9 +383,7 @@ impl<P: CodecPass> Shared<P> {
                     None => return Ok((out, filled, false)),
                 },
                 Served::Ended => return Ok((out, filled, matches!(leg.route, Route::Frontier))),
-                Served::Needs(at) => {
-                    pass.refill_from_file(leg.route, file, at, self.stored_size)?
-                }
+                Served::Needs(at) => pass.refill(leg.route, &**stream, at)?,
                 Served::Waits => unreachable!("a pulled frontier waits where it stands"),
             }
         }
@@ -490,11 +497,9 @@ impl<P: CodecPass> Shared<P> {
         job: Job,
         tasks: usize,
     ) -> Result<(Option<PooledBuffer>, usize, bool)> {
-        let stored_size = self.stored_size;
         let download = Arc::clone(self.download.as_ref().expect("a fetched feed has its download"));
         let lift = Arc::new(Lift {
             reads: Reads::Fetched(Arc::clone(&download)),
-            stored_size,
             runtime: tokio::runtime::Handle::current(),
             tasks,
             landed: Arc::clone(&self.landed),
@@ -522,13 +527,8 @@ impl<P: CodecPass> Shared<P> {
                 if let Some((at, bytes)) = given {
                     pass.supply(leg.route, at, &bytes);
                 }
-                let served = pass.serve(
-                    leg.route,
-                    job.offset(),
-                    job.buffer(&mut out, leg),
-                    &mut filled,
-                    stored_size,
-                )?;
+                let served =
+                    pass.serve(leg.route, job.offset(), job.buffer(&mut out, leg), &mut filled)?;
                 // The last step's thread, which may not be the first's.
                 #[cfg(feature = "introspect")]
                 heard_filled(&mut out, filled, &served);
@@ -549,7 +549,8 @@ impl<P: CodecPass> Shared<P> {
                     let bytes = match leg.route {
                         Route::Frontier => download.read_frontier(at).await?,
                         Route::Behind => {
-                            let want = P::INPUT_CHUNK.min(stored_size.saturating_sub(at)) as usize;
+                            let left = download.stored_size().saturating_sub(at);
+                            let want = P::INPUT_CHUNK.min(left) as usize;
                             raw.read_range(at, want).await?
                         }
                     };
@@ -574,9 +575,9 @@ impl<P: CodecPass> Shared<P> {
     /// so nothing is replayed on it; a cancellation is the transport's, which
     /// the pass told already.
     ///
-    /// **A local file's indexed source reads the pass's descriptor**, never
-    /// its path again, so a file replaced by rename during the pass is read as
-    /// the file the pass opened, and the dump's identity, which a run's watch
+    /// **A pulled stream's indexed source reads the stream the pass read**, a
+    /// local file's descriptor and never its path again, so a file replaced by
+    /// rename during the pass is read as the file the pass opened, and the dump's identity, which a run's watch
     /// asks (`pgdt_dump::cache::SourceWatch`), is that of the bytes read.
     fn hand_over(&self, pass: &P) -> Result<()> {
         self.kept.retire();
@@ -584,17 +585,16 @@ impl<P: CodecPass> Shared<P> {
         if let Some(download) = &self.download {
             download.clear();
         }
-        let index = pass.complete().expect("the frontier reached the end");
+        let (index, end) = pass.complete().expect("the frontier reached the end");
         let done: Arc<dyn ByteRangeSource> = match &self.feed {
-            Feed::File(file) => Arc::new(CompressedFileSource::with_index_in(
-                Arc::clone(file),
+            Feed::Pulled { stream, .. } => Arc::new(CompressedFileSource::with_index_in(
+                Arc::clone(stream),
+                stream.size()?.unwrap_or(end),
                 index,
                 &self.holdings,
             )?),
             #[cfg(any(feature = "http", test))]
-            Feed::Fetched(raw) => {
-                Arc::new(FetchedCompressedSource::with_index(raw, self.stored_size, index)?)
-            }
+            Feed::Fetched(raw) => Arc::new(FetchedCompressedSource::with_index(raw, end, index)?),
         };
         pass.say_complete(&self.named);
         let _ = self.done.set(done);
@@ -747,11 +747,11 @@ fn delegated_here(
     if strict { read.read_range(offset, len) } else { read.read_at_most(offset, len) }
 }
 
-/// A local file's first pass, read on the calling thread
+/// A pulled stream's first pass, read on the calling thread
 /// ([`ByteRangeSource::blocking_read`]).
 struct PassRead<P: CodecPass> {
     shared: Arc<Shared<P>>,
-    file: Arc<DumpFile>,
+    stream: Arc<dyn Positioned>,
     /// The runtime a lift of a gzip pass's tasks is handed: the one the read
     /// was asked for on, if any. The tasks run on the first lift's with any
     /// (`deflate/first_pass/ahead.rs`).
@@ -760,11 +760,11 @@ struct PassRead<P: CodecPass> {
 
 impl<P: CodecPass> BlockingRead for PassRead<P> {
     fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
-        self.shared.read_pulled(&self.file, offset, len, true, self.runtime.as_ref())
+        self.shared.read_pulled(&self.stream, offset, len, true, self.runtime.as_ref())
     }
 
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
-        self.shared.read_pulled(&self.file, offset, len, false, self.runtime.as_ref())
+        self.shared.read_pulled(&self.stream, offset, len, false, self.runtime.as_ref())
     }
 }
 
@@ -833,9 +833,9 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
     /// fetched source does (`docs/design/decisions.md`, "D126", "D280").
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         match &self.feed {
-            Feed::File(file) => Some(Arc::new(PassRead {
+            Feed::Pulled { stream, .. } => Some(Arc::new(PassRead {
                 shared: Arc::clone(&self.shared),
-                file: Arc::clone(file),
+                stream: Arc::clone(stream),
                 runtime: tokio::runtime::Handle::try_current().ok(),
             })),
             #[cfg(any(feature = "http", test))]
@@ -868,7 +868,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
         match &self.feed {
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(raw) => raw.hint_cancellation(cancel),
-            Feed::File(_) => drop(cancel),
+            Feed::Pulled { .. } => drop(cancel),
         }
     }
 
@@ -905,7 +905,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
             return done.default_workers();
         }
         match &self.feed {
-            Feed::File(_) => {
+            Feed::Pulled { .. } => {
                 let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
                 let cores = physical_cores().map_or(cores, |physical| cores.min(physical));
                 let chunks = self.sizing.chunks;

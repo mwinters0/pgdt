@@ -11,6 +11,7 @@ use std::time::SystemTime;
 use pgdt_core::{Error, Result};
 
 use crate::source::identity::Identity;
+use crate::source::positioned::Positioned;
 
 /// What [`Error::File`] says was being done to a local dump that failed to
 /// open — every opener's, compressed or not.
@@ -34,7 +35,7 @@ pub(crate) fn dump_failure(
 ///
 /// **A decode's read failing names the path inside its `io::Error`**, an
 /// [`Error::File`] as the payload ([`Error::into_io`]), so
-/// [`Positioned`](crate::source::compressed::Positioned) stays `io::Result` and
+/// [`Positioned`] stays `io::Result` and
 /// no decode path changes: through `pgdt_xz_seek`'s error, which wraps the read's, the payload's message names the file, and where no
 /// codec wrapped it — gzip's, the adapter reading and feeding the bytes —
 /// `From<io::Error>` hands back the [`Error::File`] itself.
@@ -84,6 +85,30 @@ impl DumpFile {
     pub(super) async fn stat(&self) -> Result<Metadata> {
         let file = self.clone();
         tokio::task::spawn_blocking(move || file.metadata()).await.map_err(Error::join)?
+    }
+}
+
+/// Positioned reads on the file, looping past a short `pread` that is not the
+/// file's end — what makes the fill-or-end contract true of a file. It holds
+/// nothing, so it lends nothing, and its size is a `stat`.
+#[cfg(unix)]
+impl Positioned for DumpFile {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::os::unix::fs::FileExt;
+        let mut done = 0;
+        while done < buf.len() {
+            match FileExt::read_at(self.file(), &mut buf[done..], offset + done as u64) {
+                Ok(0) => break,
+                Ok(n) => done += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(self.failed(e)),
+            }
+        }
+        Ok(done)
+    }
+
+    fn size(&self) -> std::io::Result<Option<u64>> {
+        self.file().metadata().map(|m| Some(m.len())).map_err(|e| self.failed(e))
     }
 }
 

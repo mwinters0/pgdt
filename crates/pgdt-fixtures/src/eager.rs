@@ -21,7 +21,7 @@ use pgdt_dump::{
     ChunkedScanner, Event, ReadOptions, ScanOptions, Scanner, attach_text, dump_metadata_from_spans,
 };
 use pgdt_io::internal::ReaderThread;
-use pgdt_io::{Arrangement, CompressedFileSource, LocalFileSource, OwnedSource, ReadingRun};
+use pgdt_io::{Arrangement, LocalFileSource, OwnedSource, ReadingRun};
 use pgdt_mapping::internal::{
     OpenBlock, OpenRun, Policy, ReadContext, Width, backfill_one, open, open_run,
 };
@@ -37,8 +37,8 @@ use tokio_util::sync::CancellationToken;
 /// with an owner of its own, its runs seating none of its pools
 /// ([`OwnedSource::unseated`]): what an oracle's reads hold is not what it
 /// checks (`docs/design/decisions.md`, "D327").
-/// A file in hand is opened again, its reads going through a descriptor of
-/// the oracle's.
+/// A plain file in hand is opened again, its reads going through a descriptor
+/// of the oracle's.
 pub trait Oracle {
     /// It, paired with a fresh owner.
     fn oracle(&self) -> OwnedSource;
@@ -47,13 +47,6 @@ pub trait Oracle {
 impl Oracle for LocalFileSource {
     fn oracle(&self) -> OwnedSource {
         let again = LocalFileSource::open(self.path()).expect("a file in hand opens again");
-        OwnedSource::from(again)
-    }
-}
-
-impl Oracle for CompressedFileSource {
-    fn oracle(&self) -> OwnedSource {
-        let again = CompressedFileSource::open(self.path()).expect("a file in hand opens again");
         OwnedSource::from(again)
     }
 }

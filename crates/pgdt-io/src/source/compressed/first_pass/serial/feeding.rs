@@ -6,6 +6,7 @@ use pgdt_core::{Error, Result};
 
 use super::{Decode, SerialCodec};
 use crate::source::compressed::{INPUT_CHUNK, short_read};
+use crate::source::positioned::Positioned;
 
 /// What filling a read left its decode at: the pass's `Served`, and the end of
 /// a closed pallet, past which the read goes on in the next pallet's decode.
@@ -29,26 +30,15 @@ impl<D> Feeding<D> {
         Feeding { decode, input: Vec::new(), input_at: 0 }
     }
 
-    /// Replace the input with the compressed bytes from `at`, up to
-    /// [`INPUT_CHUNK`] of them and no further than `end`, read by `read`.
-    pub(super) fn refill<C: SerialCodec>(
-        &mut self,
-        at: u64,
-        end: u64,
-        read: impl FnOnce(&mut [u8]) -> Result<usize>,
-    ) -> Result<()> {
-        let want =
-            usize::try_from(INPUT_CHUNK.min(end.saturating_sub(at))).map_err(|_| short_read())?;
+    /// Replace the input with the bytes of `stream` from `at`, `want` of them or
+    /// what the stream has left, answering how many: none where the read
+    /// fails, so a later read of the pass is fed only bytes the stream gave.
+    fn pull(&mut self, stream: &dyn Positioned, at: u64, want: usize) -> Result<usize> {
         self.input.resize(want, 0);
-        let got = read(&mut self.input)?;
-        if got < want {
-            return Err(Error::Io(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                format!("the {} file ended before the length it was opened at", C::CODEC),
-            )));
-        }
         self.input_at = at;
-        Ok(())
+        let read = stream.read_at(at, &mut self.input);
+        self.input.truncate(*read.as_ref().unwrap_or(&0));
+        Ok(read?)
     }
 
     /// Replace the input with `bytes`, fetched from `at`.
@@ -61,10 +51,38 @@ impl<D> Feeding<D> {
 }
 
 impl<D: Decode> Feeding<D> {
+    /// Replace the input with the compressed bytes of `stream` from `at`, up to
+    /// [`INPUT_CHUNK`] of them and no further than the decode may be fed, `end`
+    /// being where the stream ends. A read falling short is where a stream
+    /// whose end was unmet ends, which `end` is told, and refused otherwise.
+    pub(super) fn refill<C: SerialCodec>(
+        &mut self,
+        stream: &dyn Positioned,
+        at: u64,
+        end: &mut Option<u64>,
+    ) -> Result<()> {
+        let limit = self.decode.input_end().or(*end);
+        let want = limit.map_or(INPUT_CHUNK, |limit| INPUT_CHUNK.min(limit.saturating_sub(at)));
+        let want = usize::try_from(want).map_err(|_| short_read())?;
+        let got = self.pull(stream, at, want)?;
+        if got < want {
+            if limit.is_some() {
+                return Err(Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    format!("the {} file ended before the length it was opened at", C::CODEC),
+                )));
+            }
+            *end = Some(at + got as u64);
+        }
+        Ok(())
+    }
+
     /// Decode on into `out[filled..]`, skipping the plaintext before
     /// `offset` through `scratch`, `placed` told of each checkpoint a forward
     /// pass places and its compressed offset, and failing the read where it fails; a closed pallet's
-    /// decode stops at the pallet's end, compared.
+    /// decode stops at the pallet's end, compared. `end` is where the stream
+    /// ends, `None` while that is unmet: the decode then ends only once a read
+    /// has met it.
     ///
     /// **A decode is fed nothing only where its bytes are all taken**: a
     /// codec's decode gathers a piece arriving short across calls, so a step given
@@ -75,7 +93,7 @@ impl<D: Decode> Feeding<D> {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
-        stored_size: u64,
+        end: Option<u64>,
         scratch: &mut [u8],
         mut placed: impl FnMut(&mut D, u64) -> Result<()>,
     ) -> Result<Filled> {
@@ -89,16 +107,17 @@ impl<D: Decode> Feeding<D> {
                 return Ok(Filled::PalletEnded);
             }
             let at = self.decode.compressed_position();
-            let limit = self.decode.input_end(stored_size);
+            let limit = self.decode.input_end().or(end);
             let held_end = self.input_at + self.input.len() as u64;
             let held: &[u8] = if at >= self.input_at && at <= held_end {
                 let from = (at - self.input_at) as usize;
-                let to = (limit.max(at).min(held_end) - self.input_at) as usize;
+                let to = limit.map_or(held_end, |limit| limit.max(at).min(held_end));
+                let to = (to - self.input_at) as usize;
                 &self.input[from..to]
             } else {
                 &[]
             };
-            let reaches_end = at + held.len() as u64 >= limit;
+            let reaches_end = limit.is_some_and(|limit| at + held.len() as u64 >= limit);
             if held.is_empty() && !reaches_end {
                 return Ok(Filled::Needs(at));
             }

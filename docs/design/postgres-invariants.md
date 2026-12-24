@@ -6755,8 +6755,9 @@ which reorders, is the directory format's, `main` refusing `--jobs` for any othe
 (`scripts/test_custom_archive.py`, `test_i109_…`).
 
 **Relied on by:** [`decisions.md`](decisions.md), "D298", a position's order, "D303", a data
-span running to the next, "D304", a block's head and its chunks, and "D307", an
-entry starting where the last one ends and large objects ending in two zeros.
+span running to the next, "D304", a block's head and its chunks, "D307", an
+entry starting where the last one ends and large objects ending in two zeros, and
+"D331", an entry's stream ending where a chunk's length is 0, its length unstated.
 
 **Re-verify.**
 

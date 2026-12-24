@@ -679,7 +679,9 @@ fn a_compressed_source_built_while_a_run_reads_is_sized_for_it() {
     holdings.set_policy(WaitPolicy::MayWait);
 
     let file = Arc::new(DumpFile::open(compressed.path()).unwrap());
-    let source = CompressedFileSource::with_index_in(file, index.unwrap(), &holdings).unwrap();
+    let stored = file.metadata().unwrap().len();
+    let source = CompressedFileSource::with_index_in(file, stored, index.unwrap(), &holdings);
+    let source = source.unwrap();
     let parcels = Arc::clone(&source.budget.parcels.as_ref().expect("4 KiB blocks").pool);
     let chunks = Arc::clone(&source.budget.pool);
     assert_eq!(parcels.slots(), 7, "a slot a reader still reading");

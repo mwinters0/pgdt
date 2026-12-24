@@ -1,16 +1,14 @@
 //! What a compressed file's codec answers the two arms: the `Codec` trait over
-//! its pallets, the forward-only `PalletRead` handle, the `Positioned` read a
-//! decode pulls its compressed bytes through and a local dump's, the
-//! short read every arm and codec reports a read past the plaintext as, and
-//! the input chunk a decode pulls, which every codec placing checkpoints
-//! shares.
+//! its pallets, the forward-only `PalletRead` handle, the short read every arm
+//! and codec reports a read past the plaintext as, and the input chunk a decode
+//! pulls, which every codec placing checkpoints shares.
 
 use std::ops::Range;
 
 use pgdt_core::{Error, Result};
 
 use super::CompressionIndex;
-use crate::source::local::DumpFile;
+use crate::source::positioned::Positioned;
 
 /// How many compressed bytes a decode over a source that lends nothing pulls
 /// at a time, capped by its pallet's compressed extent and charged as capped by
@@ -20,58 +18,6 @@ use crate::source::local::DumpFile;
 /// input term an `.xz` one is, under the resident bounds read off `.xz`
 /// (`docs/design/decisions.md`, "D113").
 pub(super) const INPUT_CHUNK: u64 = 1 << 20;
-
-/// What a pallet decode reads its compressed bytes through: a file pulled from,
-/// or a window of bytes already fetched, in the file's own coordinates.
-///
-/// **Fill-or-end**: a [`Positioned::read_at`] shorter than its buffer means
-/// the file ended there and nothing else, and [`Positioned::slice_at`] lends a
-/// range only where it holds every byte of it, declining being always
-/// correct. A codec's adapter turns this into what its crate reads through —
-/// `pgdt_xz_seek`'s source trait, or the bytes a `pgdt_gzip_seek` decode is fed — so the
-/// arms name no codec's crate.
-pub(crate) trait Positioned: Send + Sync {
-    /// Fill `buf` with the bytes at `offset`, answering how many were written.
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize>;
-    /// The whole compressed file's length.
-    fn size(&self) -> std::io::Result<u64>;
-    /// The `len` bytes at `offset`, borrowed, where every one is held.
-    fn slice_at(&self, _offset: u64, _len: usize) -> Option<&[u8]> {
-        None
-    }
-    /// Where the bytes this source holds end, past which a decode is fed
-    /// nothing: a fetched window's end, `None` for a file, which holds itself
-    /// to its end. A decode reading one parcel's window stops at that
-    /// parcel's end without being handed the rest of its pallet
-    /// (`docs/design/decisions.md`, "D323").
-    fn held_end(&self) -> Option<u64> {
-        None
-    }
-}
-
-/// Positioned reads on the file, looping past a short `pread` that is not the
-/// file's end — what makes the fill-or-end contract true of a file. It holds
-/// nothing, so it lends nothing.
-#[cfg(unix)]
-impl Positioned for DumpFile {
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
-        use std::os::unix::fs::FileExt;
-        let mut done = 0;
-        while done < buf.len() {
-            match FileExt::read_at(self.file(), &mut buf[done..], offset + done as u64) {
-                Ok(0) => break,
-                Ok(n) => done += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(self.failed(e)),
-            }
-        }
-        Ok(done)
-    }
-
-    fn size(&self) -> std::io::Result<u64> {
-        self.file().metadata().map(|m| m.len()).map_err(|e| self.failed(e))
-    }
-}
 
 /// One compressed file's pallets, as both arms read them: an `.xz` file's
 /// blocks or the spans between a gzip, lz4 or zstd file's checkpoints,

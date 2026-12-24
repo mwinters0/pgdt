@@ -1,8 +1,7 @@
 //! The compressed sources, written once over a codec: the codec trait each
-//! container format implements, the positioned read a pallet decode pulls its
-//! compressed bytes through, the live piecewise decode, the piece of a read a
-//! pallet answers and the short read — above the two arms, the local file
-//! pulled from and the transport fetched through, the parcel cache and budget
+//! container format implements, the live piecewise decode, the piece of a read
+//! a pallet answers and the short read — above the two arms, the stream pulled
+//! from and the transport fetched through, the parcel cache and budget
 //! they decode into, the compression index a cache persists, and each
 //! codec's adapter, holding only what touches its crate
 //! (`docs/design/decisions.md`, "D15").
@@ -50,7 +49,7 @@ pub use self::zstd::ZstdIndex;
 pub use self::zstd::held::indexed_in_memory as zstd_indexed_in_memory;
 
 use self::codec::INPUT_CHUNK;
-pub(crate) use self::codec::{Codec, PalletRead, Parcels, Positioned, short_read};
+pub(crate) use self::codec::{Codec, PalletRead, Parcels, short_read};
 use self::codec::{ParcelMark, Steps, read_parcel, skip_parcel};
 pub(crate) use self::deflate::{GzipFirstPass, is_bgzf};
 pub(crate) use self::first_pass::Feed;
@@ -63,12 +62,13 @@ pub(crate) use self::xz::walk_seek_table;
 #[cfg(feature = "http")]
 pub(crate) use self::zstd::fetch_table as fetch_zstd_table;
 pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
+use super::positioned::Positioned;
 
 /// The live piecewise decode: one [`PalletRead`] and the pallet it sits in, kept
 /// between reads.
 ///
 /// **It is the state machine both piecewise arms run**, handed the
-/// [`Positioned`] a call reads through — the file [`CompressedFileSource`]
+/// [`Positioned`] a call reads through — the stream [`CompressedFileSource`]
 /// pulls from, or a `HeldPallet`'s fetched parcel window. What the two arms do
 /// not share is the loop around it, their scheduling differing: the local one
 /// decodes a whole read on the one thread making it, the fetched one returns

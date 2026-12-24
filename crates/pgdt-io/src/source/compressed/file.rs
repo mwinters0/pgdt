@@ -1,5 +1,6 @@
-//! The compressed source over a local file: a parcel decoded into a slot where
-//! the budget holds one, piecewise past it.
+//! The compressed source over a stream pulled through its positioned read, as
+//! a local file is: a parcel decoded into a slot where the budget holds one,
+//! piecewise past it.
 
 use std::future::Future;
 use std::num::NonZeroUsize;
@@ -25,19 +26,19 @@ use super::parcels::{Claim, DecodeBudget, DecodedParcel, ParcelCache, Standing};
 use super::xz::XzCodec;
 use super::zstd::{Table, ZstdCodec, read_table};
 use super::{
-    Codec, CompressionIndex, Format, LivePallet, Positioned, RECOGNITION_BYTES, Skippable,
-    codec_over, piece_of, short_read,
+    Codec, CompressionIndex, Format, LivePallet, RECOGNITION_BYTES, Skippable, codec_over,
+    piece_of, short_read,
 };
 use crate::source::local::DumpFile;
+use crate::source::positioned::Positioned;
 
 /// A `ByteRangeSource` decoding a compressed local file on the fly, whatever
 /// its codec (`docs/design/decisions.md`, "D14", "D15").
 ///
-/// **One file handle, positioned reads only.** Nothing here holds a cursor:
-/// a `stat` of it is the dump's identity, and every
-/// decode reads its compressed bytes through `pread`, so the handle is shared
-/// by everything and disturbs nothing. A decode pulls from it as a
-/// `Positioned` read, which is where this source and
+/// **One stream, positioned reads only.** Nothing here holds a cursor: every
+/// decode reads its compressed bytes through `Positioned`, a file's `pread`,
+/// so the stream is shared by everything and disturbs nothing, and what stores
+/// it is the stream's own. A decode pulls from it, which is where this source and
 /// [`FetchedCompressedSource`](crate::FetchedCompressedSource) part, whose
 /// bytes have to be fetched into a window first
 /// (`docs/design/decisions.md`, "D15").
@@ -60,9 +61,9 @@ use crate::source::local::DumpFile;
 /// the run ends for the pallet a read left it inside
 /// ([`ByteRangeSource::complete_reads`]).
 pub struct CompressedFileSource {
-    /// The file and its path, which a failing read names: `stat` and every
-    /// decode share it.
-    pub(super) file: Arc<DumpFile>,
+    /// The compressed bytes every decode shares, a file's naming its path
+    /// where a read of it fails.
+    stream: Arc<dyn Positioned>,
     /// The file's pallets and parcels and how to decode one — everything a decode needs
     /// but the file's bytes, a gzip pallet's window read through the provider
     /// its index carries. It holds no source.
@@ -167,7 +168,7 @@ impl CompressedFileSource {
     fn walked_xz(file: DumpFile) -> Result<Self> {
         let stored_size = file.metadata()?.len();
         let codec = Arc::new(XzCodec::walk(&file, stored_size)?);
-        Ok(Self::over(Arc::new(file), codec))
+        Ok(Self::over(file, codec))
     }
 
     /// Open the BGZF file at `path`, walking its members' headers for its
@@ -184,7 +185,7 @@ impl CompressedFileSource {
             return Ok(None);
         };
         let codec = Arc::new(DeflateCodec::over(index, stored_size)?);
-        Ok(Some(Self::over(Arc::new(file), codec)))
+        Ok(Some(Self::over(file, codec)))
     }
 
     /// Open the local zstd file at `path` from its seek table, naming it
@@ -203,7 +204,7 @@ impl CompressedFileSource {
             other => return Ok(Err(other)),
         };
         let codec = Arc::new(ZstdCodec::over(index, stored_size)?);
-        Ok(Ok(Self::over(Arc::new(file), codec)))
+        Ok(Ok(Self::over(file, codec)))
     }
 
     /// Open `path` from an index a previous build of the *same* file
@@ -223,20 +224,22 @@ impl CompressedFileSource {
     pub fn with_index(path: impl AsRef<Path>, index: CompressionIndex) -> Result<Self> {
         let file = DumpFile::open(path.as_ref())?;
         let holdings = Holdings::of(OpenedDump::of(Arc::new(file.clone())));
-        Self::with_index_in(Arc::new(file), index, &holdings)
+        let stored_size = file.metadata()?.len();
+        Self::with_index_in(Arc::new(file), stored_size, index, &holdings)
     }
 
-    /// [`CompressedFileSource::with_index`] over `file`, already open, built
-    /// over `holdings`: the indexed source a first pass hands over to, reading
-    /// the pass's descriptor over the pass's owner.
+    /// [`CompressedFileSource::with_index`] over `stream`, already open and
+    /// `stored_size` bytes long, built over `holdings`: the indexed source a
+    /// first pass hands over to, reading the pass's stream over the pass's
+    /// owner.
     pub(crate) fn with_index_in(
-        file: Arc<DumpFile>,
+        stream: Arc<dyn Positioned>,
+        stored_size: u64,
         index: CompressionIndex,
         holdings: &Holdings,
     ) -> Result<Self> {
-        let stored_size = file.metadata()?.len();
         let codec = codec_over(index, stored_size)?;
-        Ok(Self::over_in(file, codec, holdings))
+        Ok(Self::over_in(stream, codec, holdings))
     }
 
     /// What every constructor comes to through [`Self::over_in`], the one
@@ -268,9 +271,9 @@ impl CompressedFileSource {
     // [`WorkerMemory`] does not have. Billing an index built before the run
     // buys accuracy and no protection, the build having already happened; a
     // first pass's grows while the run reads.
-    fn over(file: Arc<DumpFile>, codec: Arc<dyn Codec>) -> Self {
-        let holdings = Holdings::of(OpenedDump::of(Arc::new((*file).clone())));
-        Self::over_in(file, codec, &holdings)
+    fn over(file: DumpFile, codec: Arc<dyn Codec>) -> Self {
+        let holdings = Holdings::of(OpenedDump::of(Arc::new(file.clone())));
+        Self::over_in(Arc::new(file), codec, &holdings)
     }
 
     /// [`CompressedFileSource::over`], its budget held by `holdings`, the owner
@@ -278,25 +281,21 @@ impl CompressedFileSource {
     /// reads take their buffers off the runtime's tasks, so a loop's wait
     /// reaches its chunk pool. **Its index is the dump's own file's**, filed
     /// with it, what answered before it no longer asked ("D330").
-    fn over_in(file: Arc<DumpFile>, codec: Arc<dyn Codec>, holdings: &Holdings) -> Self {
+    fn over_in(stream: Arc<dyn Positioned>, codec: Arc<dyn Codec>, holdings: &Holdings) -> Self {
         let (parcel, decoder) = (codec.parcels().largest(), codec.lending_footprint());
         let pulling = codec.pulling_footprint();
         let budget = DecodeBudget::over(parcel, pulling, decoder, true, holdings);
         let (live, standing) = (Arc::new(Mutex::new(None)), Arc::clone(budget.standing()));
         let indexed = Arc::clone(&codec);
         holdings.dump().file_index(None, move || indexed.index());
-        Self { file, codec, live, budget, standing, holdings: holdings.clone() }
-    }
-
-    pub fn path(&self) -> &Path {
-        self.file.path()
+        Self { stream, codec, live, budget, standing, holdings: holdings.clone() }
     }
 
     /// The read both [`ByteRangeSource::read_range`] and
     /// [`ByteRangeSource::blocking_read`] make.
     fn file_read(&self) -> FileRead {
         FileRead {
-            file: Arc::clone(&self.file),
+            stream: Arc::clone(&self.stream),
             codec: Arc::clone(&self.codec),
             live: Arc::clone(&self.live),
             budget: Arc::clone(&self.budget),
@@ -326,7 +325,7 @@ impl CompressedFileSource {
                 Claim::Decode(decoding) => break decoding,
             }
         };
-        let (codec, file) = (&*read.codec, &*read.file);
+        let (codec, stream) = (&*read.codec, &*read.stream);
         let parcels = codec.parcels();
         let plaintext = parcels.plaintext(index).ok_or_else(short_read)?;
         let len = usize::try_from(plaintext.end - plaintext.start).map_err(|_| short_read())?;
@@ -340,8 +339,8 @@ impl CompressedFileSource {
         let out = &mut slot.as_mut()[..len];
         let mut hand = read.standing.take(pallet, nth);
         match parcels.in_pallet(pallet) {
-            1 => codec.decode(pallet, file, out)?,
-            _ => hand.decoder(codec, file)?.read_parcel(file, nth, out)?,
+            1 => codec.decode(pallet, stream, out)?,
+            _ => hand.decoder(codec, stream)?.read_parcel(stream, nth, out)?,
         }
         hand.stand();
         #[cfg(feature = "introspect")]
@@ -398,7 +397,7 @@ impl CompressedFileSource {
     /// would allocate more than the caller allowed — up to the whole file, on
     /// a file of one parcel — and it is the same mechanism
     /// [`FetchedCompressedSource::read_in_pieces`](crate::FetchedCompressedSource::read_in_pieces)
-    /// drives, with a file in place of a fetched window
+    /// drives, with a pulled stream in place of a fetched window
     /// (`docs/design/decisions.md`, "D15").
     ///
     /// **The handle is kept across reads**, which is what makes a forward scan
@@ -411,7 +410,7 @@ impl CompressedFileSource {
         offset: u64,
         len: usize,
         codec: &dyn Codec,
-        file: &DumpFile,
+        stream: &dyn Positioned,
         live: &Mutex<Option<LivePallet>>,
         chunks: &Arc<BufferPool>,
     ) -> Result<Bytes> {
@@ -435,7 +434,7 @@ impl CompressedFileSource {
                 &mut live,
                 codec,
                 index,
-                file,
+                stream,
                 from,
                 &mut out.as_mut()[at..at + n],
             ) {
@@ -461,7 +460,7 @@ impl CompressedFileSource {
 /// of this source's reads (`docs/design/decisions.md`, "D280"), taking the arm
 /// the budget picks as the read starts.
 struct FileRead {
-    file: Arc<DumpFile>,
+    stream: Arc<dyn Positioned>,
     codec: Arc<dyn Codec>,
     live: Arc<Mutex<Option<LivePallet>>>,
     budget: Arc<DecodeBudget>,
@@ -475,11 +474,11 @@ impl BlockingRead for FileRead {
         if len == 0 {
             return Ok(Bytes::new());
         }
-        let (codec, file, chunks) = (&*self.codec, &*self.file, &self.budget.pool);
+        let (codec, stream, chunks) = (&*self.codec, &*self.stream, &self.budget.pool);
         match self.budget.parcel_path() {
             Some(cache) => CompressedFileSource::read_by_parcels(offset, len, self, cache),
             None => {
-                CompressedFileSource::read_in_pieces(offset, len, codec, file, &self.live, chunks)
+                CompressedFileSource::read_in_pieces(offset, len, codec, stream, &self.live, chunks)
             }
         }
     }
@@ -581,11 +580,11 @@ impl ByteRangeSource for CompressedFileSource {
     /// decoded having been checked, and stay for the readers they stand for.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let (file, codec) = (Arc::clone(&self.file), Arc::clone(&self.codec));
+            let (stream, codec) = (Arc::clone(&self.stream), Arc::clone(&self.codec));
             let live = Arc::clone(&self.live);
             tokio::task::spawn_blocking(move || {
                 let leaving = live.lock().unwrap_or_else(|e| e.into_inner()).take();
-                leaving.map_or(Ok(()), |leaving| leaving.leave(codec.parcels(), &*file))
+                leaving.map_or(Ok(()), |leaving| leaving.leave(codec.parcels(), &*stream))
             })
             .await
             .map_err(Error::join)?

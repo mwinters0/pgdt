@@ -606,7 +606,7 @@ pub(crate) async fn open_remote(
         Verdict::Unknown(Format::Lz4) => Ok(Recognized::built(Lz4FirstPass::fresh(
             origin.to_string(),
             Feed::Fetched(fetched()),
-            probe.stored_size(),
+            Some(probe.stored_size()),
             store,
         ))),
         // And a zstd file's, spaced and charged by the first frame's header
@@ -621,7 +621,7 @@ pub(crate) async fn open_remote(
             Ok(Recognized::built(ZstdFirstPass::fresh(
                 origin.to_string(),
                 Feed::Fetched(source),
-                probe.stored_size(),
+                Some(probe.stored_size()),
                 probe.frame_head(),
                 table.as_ref(),
                 store,

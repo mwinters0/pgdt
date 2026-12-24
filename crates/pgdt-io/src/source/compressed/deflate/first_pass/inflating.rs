@@ -7,6 +7,7 @@ use pgdt_core::{Error, Result};
 use super::super::super::short_read;
 use super::super::{INPUT_CHUNK, gzip_error};
 use super::ahead::Frontier;
+use crate::source::positioned::Positioned;
 
 /// What filling a read left its decode at: the pass's `Served`, and the end of a
 /// closed pallet, past which the read goes on in the next pallet's decode.
@@ -120,25 +121,28 @@ impl<D> Inflating<D> {
         Inflating { decode, input: Vec::new(), input_at: 0 }
     }
 
-    /// Replace the input with the compressed bytes from `at`, up to
-    /// [`INPUT_CHUNK`] of them, read by `read`.
+    /// Replace the input with the compressed bytes of `stream` from `at`, up to
+    /// [`INPUT_CHUNK`] of them.
     pub(super) fn refill(
         &mut self,
+        stream: &dyn Positioned,
         at: u64,
         stored_size: u64,
-        read: impl FnOnce(&mut [u8]) -> Result<usize>,
     ) -> Result<()> {
         let want = usize::try_from(INPUT_CHUNK.min(stored_size.saturating_sub(at)))
             .map_err(|_| short_read())?;
         self.input.resize(want, 0);
-        let got = read(&mut self.input)?;
-        if got < want {
+        self.input_at = at;
+        let read = stream.read_at(at, &mut self.input);
+        // Nothing where the read fails, so a later one is fed only bytes the
+        // stream gave.
+        self.input.truncate(*read.as_ref().unwrap_or(&0));
+        if read? < want {
             return Err(Error::Io(std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,
                 "the gzip file ended before the length it was opened at",
             )));
         }
-        self.input_at = at;
         Ok(())
     }
 

@@ -9,7 +9,8 @@ use pgdt_core::Result;
 
 use crate::source::runs::Seats;
 
-use super::super::{Codec, PalletRead, Positioned};
+use super::super::{Codec, PalletRead};
+use crate::source::positioned::Positioned;
 
 /// A source's decoders on the parcel path: those standing in their pallets
 /// between reads, least-recently-used first, and how many are in a reader's

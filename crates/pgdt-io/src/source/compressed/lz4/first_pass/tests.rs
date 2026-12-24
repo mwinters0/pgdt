@@ -35,7 +35,13 @@ fn named(path: &Path) -> String {
 fn spaced(feed_name: &str, path: &Path) -> Lz4FirstPass {
     let stored = std::fs::metadata(path).unwrap().len();
     let feed = feed(feed_name, path);
-    Lz4FirstPass::spaced(named(path), feed, stored, SPACING, &WindowStore::default().unbudgeted())
+    Lz4FirstPass::spaced(
+        named(path),
+        feed,
+        Some(stored),
+        SPACING,
+        &WindowStore::default().unbudgeted(),
+    )
 }
 
 /// `source` read forward from `from` to its end in `chunk`-byte reads, as a
@@ -261,7 +267,7 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
         let pass = Lz4FirstPass::spaced(
             named(compressed.path()),
             feed,
-            stored,
+            Some(stored),
             SPACING,
             &WindowStore::nameless_in(dir.path()).unbudgeted(),
         );

@@ -68,7 +68,7 @@ impl FirstPass<Pass<Zstd>> {
     /// there or at twelve of that frame's windows, the larger
     /// (`docs/design/decisions.md`, "D286"), held to `table` where one is given, and
     /// keeping their windows in `store`, its status lines naming the file
-    /// `named`.
+    /// `named`. `end` is where its stream ends, `None` where nothing states it.
     ///
     /// # Errors
     ///
@@ -77,14 +77,14 @@ impl FirstPass<Pass<Zstd>> {
     pub(crate) fn fresh(
         named: String,
         feed: Feed,
-        stored_size: u64,
+        end: Option<u64>,
         head: FrameHead<'_>,
         table: Option<&SeekTable>,
         store: &WindowStore,
     ) -> Result<ZstdFirstPass> {
         let first = head.descriptor()?;
         let spacing = pgdt_zstd_seek::spacing(CHECKPOINT_SPACING, first.window);
-        Ok(Self::spaced(named, feed, stored_size, spacing, first.window, table, store))
+        Ok(Self::spaced(named, feed, end, spacing, first.window, table, store))
     }
 
     /// A pass named `named` from the file's first byte, placing parcel starts
@@ -94,7 +94,7 @@ impl FirstPass<Pass<Zstd>> {
     pub(crate) fn spaced(
         named: String,
         feed: Feed,
-        stored_size: u64,
+        end: Option<u64>,
         spacing: pgdt_zstd_seek::Spacing,
         window: u64,
         table: Option<&SeekTable>,
@@ -105,8 +105,8 @@ impl FirstPass<Pass<Zstd>> {
         // window and never read through a provider, so the store holds those
         // after it.
         let windows = PassWindows::fresh(1, store, &SPILLING);
-        let pass = Pass::new(Zstd::new(&named, window), frontier, 1, Arc::new(windows));
-        FirstPass::over(named, feed, stored_size, pass, sizing(window), Started::Fresh)
+        let pass = Pass::new(Zstd::new(&named, window), end, frontier, 1, Arc::new(windows));
+        FirstPass::over(named, feed, end, pass, sizing(window), Started::Fresh)
     }
 
     /// A pass named `named` resumed at the last checkpoint of `index`, an
@@ -158,8 +158,9 @@ impl FirstPass<Pass<Zstd>> {
         let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
         let window = index.largest_window().map_or(first.window, |w| w.max(first.window));
-        let pass = Pass::new(Zstd::new(&named, window), forward, base, Arc::new(pass_windows));
-        Ok(FirstPass::over(named, feed, stored_size, pass, sizing(window), started))
+        let codec = Zstd::new(&named, window);
+        let pass = Pass::new(codec, Some(stored_size), forward, base, Arc::new(pass_windows));
+        Ok(FirstPass::over(named, feed, Some(stored_size), pass, sizing(window), started))
     }
 }
 

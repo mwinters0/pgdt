@@ -68,14 +68,15 @@ pub(crate) type Lz4FirstPass = FirstPass<Pass<Lz4>>;
 impl FirstPass<Pass<Lz4>> {
     /// A pass from the file's first byte, placing checkpoints at
     /// [`CHECKPOINT_SPACING`] and keeping their windows in `store`, its
-    /// status lines naming the file `named`.
+    /// status lines naming the file `named`. `end` is where its stream ends,
+    /// `None` where nothing states it.
     pub(crate) fn fresh(
         named: String,
         feed: Feed,
-        stored_size: u64,
+        end: Option<u64>,
         store: &WindowStore,
     ) -> Lz4FirstPass {
-        Self::spaced(named, feed, stored_size, CHECKPOINT_SPACING, store)
+        Self::spaced(named, feed, end, CHECKPOINT_SPACING, store)
     }
 
     /// A pass named `named` from the file's first byte, placing checkpoints
@@ -84,7 +85,7 @@ impl FirstPass<Pass<Lz4>> {
     pub(crate) fn spaced(
         named: String,
         feed: Feed,
-        stored_size: u64,
+        end: Option<u64>,
         spacing: NonZeroU64,
         store: &WindowStore,
     ) -> Lz4FirstPass {
@@ -93,8 +94,8 @@ impl FirstPass<Pass<Lz4>> {
         // window and never read through a provider, so the store holds those
         // after it.
         let windows = PassWindows::fresh(1, store, &SPILLING);
-        let pass = Pass::new(Lz4, frontier, 1, Arc::new(windows));
-        FirstPass::over(named, feed, stored_size, pass, SIZING, Started::Fresh)
+        let pass = Pass::new(Lz4, end, frontier, 1, Arc::new(windows));
+        FirstPass::over(named, feed, end, pass, SIZING, Started::Fresh)
     }
 
     /// A pass named `named` resumed at the last checkpoint of `index`, an
@@ -139,8 +140,8 @@ impl FirstPass<Pass<Lz4>> {
         let base = checkpoints.len();
         let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
-        let pass = Pass::new(Lz4, forward, base, Arc::new(pass_windows));
-        Ok(FirstPass::over(named, feed, stored_size, pass, SIZING, started))
+        let pass = Pass::new(Lz4, Some(stored_size), forward, base, Arc::new(pass_windows));
+        Ok(FirstPass::over(named, feed, Some(stored_size), pass, SIZING, started))
     }
 }
 

@@ -544,7 +544,7 @@ pub(crate) async fn open_local(
         Verdict::Unknown(Format::Lz4) => Ok(Recognized::built(Lz4FirstPass::fresh(
             origin.to_string(),
             Feed::file(path)?,
-            probe.stored_size(),
+            Some(probe.stored_size()),
             store,
         ))),
         // A seekable-format zstd file's index is read off its seek table, as
@@ -559,7 +559,7 @@ pub(crate) async fn open_local(
             Ok(Recognized::built(ZstdFirstPass::fresh(
                 origin.to_string(),
                 Feed::file(path)?,
-                probe.stored_size(),
+                Some(probe.stored_size()),
                 probe.frame_head(),
                 None,
                 store,

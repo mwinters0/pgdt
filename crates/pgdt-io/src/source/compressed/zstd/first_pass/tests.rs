@@ -42,7 +42,7 @@ fn spaced(feed_name: &str, path: &Path) -> ZstdFirstPass {
     ZstdFirstPass::spaced(
         named(path),
         feed,
-        stored,
+        Some(stored),
         pgdt_zstd_seek::Spacing::uniform(SPACING),
         WINDOW,
         None,
@@ -285,7 +285,7 @@ async fn a_first_pass_keeps_its_windows_where_it_is_told() {
         let pass = ZstdFirstPass::spaced(
             named(compressed.path()),
             feed,
-            stored,
+            Some(stored),
             pgdt_zstd_seek::Spacing::uniform(SPACING),
             WINDOW,
             None,
@@ -361,7 +361,7 @@ async fn a_pass_is_spaced_and_charged_by_its_first_frames_window() {
         let fresh = ZstdFirstPass::fresh(
             named(file.path()),
             feed,
-            stored,
+            Some(stored),
             head(&bytes),
             None,
             &WindowStore::nameless_in("").unbudgeted(),
@@ -430,7 +430,7 @@ fn a_long_windows_pass_is_refused_under_an_allowance_below_its_decode() {
         let pass = ZstdFirstPass::fresh(
             named(file.path()),
             feed,
-            stored,
+            Some(stored),
             head(&bytes),
             None,
             &WindowStore::nameless_in("").unbudgeted(),
@@ -488,7 +488,7 @@ async fn a_later_wider_frame_past_the_runs_floor_is_refused_at_its_header() {
             ZstdFirstPass::fresh(
                 named(file.path()),
                 feed,
-                stored,
+                Some(stored),
                 head(&bytes),
                 None,
                 &WindowStore::nameless_in("").unbudgeted(),
@@ -578,7 +578,7 @@ async fn held_pass(feed_name: &str, bytes: &[u8]) -> (tempfile::NamedTempFile, Z
     let pass = ZstdFirstPass::spaced(
         named(file.path()),
         feed,
-        stored,
+        Some(stored),
         pgdt_zstd_seek::Spacing::uniform(SPACING),
         WINDOW,
         Some(&table),

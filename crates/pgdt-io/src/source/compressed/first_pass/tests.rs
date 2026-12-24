@@ -6,6 +6,8 @@ use crate::{CheckpointBudget, OwnedSource, Parallelism, ReadingRun, WindowStore}
 
 use super::*;
 
+mod unmet;
+
 /// **The indexed source a pass hands over to is built over the pass's
 /// owner**, which goes on holding the pass's pool beside the indexed source's
 /// budget: a run registered and a reader parked with the pair before the end
@@ -60,22 +62,43 @@ impl Passes {
     }
 
     fn fresh(&self, store: &WindowStore) -> OwnedSource {
+        self.fresh_over(Feed::file(self.file.path()).unwrap(), store)
+    }
+
+    /// The pass over `feed`, told the file's length.
+    fn fresh_over(&self, feed: Feed, store: &WindowStore) -> OwnedSource {
         let (named, stored) = (self.codec.to_string(), self.stored());
-        let feed = Feed::file(self.file.path()).unwrap();
         match self.codec {
             "gzip" => GzipFirstPass::spaced(named, feed, stored, SPACING, store).unwrap().into(),
-            "lz4" => Lz4FirstPass::spaced(named, feed, stored, SPACING, store).into(),
-            _ => {
+            _ => self.serial(feed, Some(stored), store),
+        }
+    }
+
+    /// lz4's or zstd's pass over `feed`, told its stream ends at `end`.
+    fn serial(&self, feed: Feed, end: Option<u64>, store: &WindowStore) -> OwnedSource {
+        let named = self.codec.to_string();
+        match self.codec {
+            "lz4" => Lz4FirstPass::spaced(named, feed, end, SPACING, store).into(),
+            "zstd" => {
                 let window = 2 << 20;
                 let spacing = pgdt_zstd_seek::Spacing::uniform(SPACING);
-                ZstdFirstPass::spaced(named, feed, stored, spacing, window, None, store).into()
+                ZstdFirstPass::spaced(named, feed, end, spacing, window, None, store).into()
             }
+            other => unreachable!("{other}'s pass is not the serial one"),
         }
     }
 
     fn resumed(&self, index: CompressionIndex, store: &WindowStore) -> OwnedSource {
+        self.resumed_over(Feed::file(self.file.path()).unwrap(), index, store)
+    }
+
+    fn resumed_over(
+        &self,
+        feed: Feed,
+        index: CompressionIndex,
+        store: &WindowStore,
+    ) -> OwnedSource {
         let (named, stored) = (self.codec.to_string(), self.stored());
-        let feed = Feed::file(self.file.path()).unwrap();
         match index {
             CompressionIndex::Gzip(index) => {
                 GzipFirstPass::resumed(named, feed, stored, index, store).unwrap().into()

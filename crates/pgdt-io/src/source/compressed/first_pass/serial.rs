@@ -103,10 +103,10 @@ pub(crate) trait Decode {
     fn position(&self) -> u64;
     /// The compressed offset of the next byte it takes.
     fn compressed_position(&self) -> u64;
-    /// Where the compressed bytes this decode may be fed end: the file's, for
-    /// a forward decode.
-    fn input_end(&self, stored_size: u64) -> u64 {
-        stored_size
+    /// Where the compressed bytes this decode may be fed end, `None` where
+    /// that is the stream's own end, as a forward decode's is.
+    fn input_end(&self) -> Option<u64> {
+        None
     }
     /// One decoder call over `input` into `out`.
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step>;

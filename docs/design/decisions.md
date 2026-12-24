@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D330 -->
+<!-- decision-watermark: D331 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -88,6 +88,7 @@ are `docs/process.md`, "The decision register".
 - **D295** A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
 - **D296** Each codec's positioned read is a leaf crate of its own, its adapter the one `pgdt-io` module naming it
 - **D326** lz4's and zstd's first passes are one serial pass, generic over what each adapter reads of its leaf crate
+- **D331** A stream's end is told or met, and the pass over it keeps which
 - **D305** A zlib stream is read as a gzip file of one member, each pallet's Adler-32 beside its CRC-32
 - **D297** A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks
 - **D20** The library never replaces cache data automatically

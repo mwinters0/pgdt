@@ -1,6 +1,7 @@
 //! The byte-range read every source implements, the vocabulary a reader and
 //! a source exchange through it — wait policy and the run reading — what identifies a
-//! dump, the read size a caller scales from, and beneath it the sources themselves: the plain file,
+//! dump, the read size a caller scales from, beside it the positioned read of a
+//! stream's stored bytes a decode pulls, and beneath it the sources themselves: the plain file,
 //! the compressed file pulled or fetched, the remote object, a directory
 //! archive, an archive's entry, the origin a `--source` argument resolves to, the buffer pool
 //! a read of a local file goes into, and the owner of an opened dump's and what the dump is.
@@ -28,6 +29,7 @@ mod identity;
 pub(crate) mod local;
 mod origin;
 pub(crate) mod pool;
+mod positioned;
 #[cfg(feature = "http")]
 mod remote;
 mod runs;

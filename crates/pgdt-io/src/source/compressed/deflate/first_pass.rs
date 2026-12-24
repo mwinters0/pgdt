@@ -118,9 +118,9 @@ impl FirstPass<Pass> {
         pass.set_lead(chunking.lead);
         let windows = PassWindows::fresh(0, store, &SPILLING);
         let frontier = Inflating::new(Frontier::new(pass));
-        let pass = Pass::new(frontier, 0, None, Arc::new(windows));
+        let pass = Pass::new(stored_size, frontier, 0, None, Arc::new(windows));
         let sizing = sizing(chunking, stored_size);
-        Ok(FirstPass::over(named, feed, stored_size, pass, sizing, Started::Fresh))
+        Ok(FirstPass::over(named, feed, Some(stored_size), pass, sizing, Started::Fresh))
     }
 
     /// A pass named `named` resumed at the last checkpoint of `index`, an
@@ -186,9 +186,9 @@ impl FirstPass<Pass> {
         let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
         let frontier = Inflating::new(Frontier::new(pass));
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
-        let pass = Pass::new(frontier, placed, Some(index), Arc::new(pass_windows));
+        let pass = Pass::new(stored_size, frontier, placed, Some(index), Arc::new(pass_windows));
         let sizing = sizing(chunking, stored_size);
-        Ok(FirstPass::over(named, feed, stored_size, pass, sizing, started))
+        Ok(FirstPass::over(named, feed, Some(stored_size), pass, sizing, started))
     }
 }
 

@@ -60,6 +60,11 @@ impl Download {
         Download { raw, piece: piece.get(), stored_size, held: Mutex::new(held) }
     }
 
+    /// The object's length.
+    pub(crate) fn stored_size(&self) -> u64 {
+        self.stored_size
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Held> {
         self.held.lock().unwrap_or_else(|e| e.into_inner())
     }

@@ -796,7 +796,7 @@ fn has_non_seekable_warning(diagnostics: &[pgdt_model::Diagnostic]) -> bool {
 #[tokio::test]
 async fn build_index_warns_about_a_non_seekable_xz_source() {
     let non_seekable = xz_compress_single_block(&edge_cases());
-    let xz = CompressedFileSource::open(non_seekable.path()).unwrap();
+    let xz = OwnedSource::from(CompressedFileSource::open(non_seekable.path()).unwrap());
     assert!(
         !xz.dump().compression_index().unwrap().is_seekable(),
         "fixture must actually be single-block for this test to mean anything"
@@ -805,7 +805,7 @@ async fn build_index_warns_about_a_non_seekable_xz_source() {
     assert!(has_non_seekable_warning(&index.diagnostics), "diagnostics: {:?}", index.diagnostics);
 
     let seekable = xz_compress(&edge_cases());
-    let xz_seekable = CompressedFileSource::open(seekable.path()).unwrap();
+    let xz_seekable = OwnedSource::from(CompressedFileSource::open(seekable.path()).unwrap());
     assert!(
         xz_seekable.dump().compression_index().unwrap().is_seekable(),
         "fixture must actually be seekable"
