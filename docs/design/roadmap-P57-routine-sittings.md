@@ -13,7 +13,7 @@ same machine, so a few figures can be sat routinely, and the two-build sitting i
 flags. It reverses the apparatus's "*Rejected:* the change's sitting held to an earlier sitting's range": that reading
 holds a cell to complete separation, where this one holds a figure to its regime's drift.
 
-It runs after P53: the archive arc's wraps sit their gates by the arc's own rule, two builds against the commit before
+It runs after P53: the archive arc's phases sit their gates by the arc's own rule, two builds against the commit before
 P56, which needs no reading kept between sittings ([`roadmap.md`](roadmap.md), "P50").
 
 ## Settled
@@ -93,7 +93,7 @@ Read again with the maintainer when the phase is taken up, before its checklist 
 - **Whether the evidence comes first**: slices 2 and 4 ahead of slice 1, which gives up the session stamp before the
   comparison is proved, and over which figures they are sat.
 - **What the archive arc leaves of it**: a two-build sitting already publishes a figure in no borrow edge
-  (`Config.unpublishable_reason`), the seven in a borrow edge waiting on this phase; what a wrap sits once the arc's
+  (`Config.unpublishable_reason`), the seven in a borrow edge waiting on this phase; what a phase sits once the arc's
   exception ends ([`roadmap.md`](roadmap.md), "P50"); and what P58 needs of a routine sitting ("P58").
 
 ## Where it lives
@@ -122,7 +122,7 @@ Evidence first; each slice rewrites its own part of "The apparatus" as it lands.
 2. **`session-drift` re-taken**: two sittings of one binary back to back under today's apparatus, each regime's
    threshold read off them.
 3. **The screen**: a sitting read against each figure's reference and anchors, an anchor's medians committed in its
-   marker; seeded from P53's wrap sitting, the arc's whole gate ([`roadmap.md`](roadmap.md), "P50"), its tree's arm
+   marker; seeded from P53's sitting, the arc's whole gate ([`roadmap.md`](roadmap.md), "P50"), its tree's arm
    each figure's anchor. That sitting predates slice 1 and names no machine: the seeding states the machine it was
    taken on, and seeds nothing where the machine has changed since. A figure whose cell it separated slower seeds no
    anchor, and a figure it did not take none.

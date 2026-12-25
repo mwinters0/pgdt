@@ -26,8 +26,8 @@ each accepted by the maintainer and none attributed:
   parcel path at 24 readers.
 
 **Why P58 cares.** They are the first cells it attributes. The first two each name the instrument or the code that
-would settle them, and a later wrap of the arc reads its figures against the same commit, so each of its sittings
+would settle them, and a later phase of the arc reads its figures against the same commit, so each of its sittings
 reads these cells again.
 
 **Origin.** P56's wrap sitting, 2026-12-23 (`runs/p56-wrap-sitting-20261222-1939/READING.md`). *Contingent on* no
-later wrap of the arc reading a group level against `4a9aa2d5`.
+later phase of the arc reading a group level against `4a9aa2d5`.

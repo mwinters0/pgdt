@@ -769,31 +769,41 @@ Correctness came first and speed comes after, an order of priorities and no time
 polished, and each phase states what it joins and removes first, its speed lines guards. **What a phase of the arc takes
 on is bounded by evidence**, a named finding of the shape failing a reader, in whatever crate. **Until then a slice that removes a mechanism or a
 duplicate may slow any one figure by less than small with nothing owed**, no attribution, repair or review ("Where a
-setting trades one workload for another, the typed DataFusion query wins"). Each phase's wrap reads its figures
+setting trades one workload for another, the typed DataFusion query wins"). Each phase reads its figures
 against what they were before P56, and one slower by 5% or more comes to the maintainer. Time alone is traded: no
 run's bill rises for a cleaner shape.
 
-**A wrap inside the arc sits part of the gate, and P53's the whole** ([`measurements.md`](measurements.md), "The
-apparatus", "A gate holds every cell to the change"). A wrap's two-build sitting against the commit before P56 takes
+**A phase of the arc ends on two slices ahead of its wrap, so that what its figures say is still its own to mend.** The
+first takes the phase's sitting and writes its reading, settling nothing: each cell slower by 5% or more, each archive
+cell slower than its plain twin, and each must-pass line a cell misses, with what the last phase's sitting read there
+beside it, a cell one phase slowed reading slower against the commit before P56 in every phase after. The second is the
+maintainer's, taken by no unattended round and answered by no stand-in
+([`go`](../../.claude/skills/go/SKILL.md), "Pick the work"): each of those cells is reworked or accepted. Rework is
+slices admitted then, and these two again after them over the figures they move. The wrap follows once every cell is
+settled, and sits none. *Rejected:* the sitting at the wrap, which reads a phase's figures when nothing is left of it
+to rework them; the cells left to a stand-in, no record saying what a cleaner shape is worth.
+
+**That sitting is part of the gate, and P53's the whole** ([`measurements.md`](measurements.md), "The
+apparatus", "A gate holds every cell to the change"). A phase's two-build sitting against the commit before P56 takes
 each gated figure whose last two-build sitting ran fifteen minutes or less, and each longer one its phase's spec names
 against its own must-pass lines, named at its grilling. By P56's wrap sitting the longer ones are `long-line-resident`,
 `parallel-scan-throughput`, `zstd-resident`, `parallel-peak-rss`, `gzip-first-pass` and `backfill-reread`, and three
 setting figures, `purge-delay-resident`, `purge-delay` and `chunk-size`, each taken only over a range moving its
-setting's parts; a figure no two-build sitting has timed is longer until one has. P53's wrap sits every gated figure, before the release,
+setting's parts; a figure no two-build sitting has timed is longer until one has. P53's sits every gated figure, before the release,
 so each cell is read against that commit once. A longer figure found slower there is attributed by two-build sittings of
-it alone at each phase's last commit. The exception ends with the arc: what a wrap sits after it is P57's to settle.
-**What a wrap accepts is filed for P58**, at the wrap: each cell slower by 5% or more that the maintainer accepts, and
+it alone at each phase's last commit. The exception ends with the arc: what a phase sits after it is P57's to settle.
+**What the maintainer accepts is filed for P58**, by the slice that settles it: each cell slower by 5% or more, and
 each archive cell slower than its plain twin
-([`roadmap-P58-cost-of-shape-inbox.md`](roadmap-P58-cost-of-shape-inbox.md)). *Rejected:* the whole gate at every wrap,
-nine hours or more each; a spec naming all of its wrap's figures by judgement; a budget of hours filled cheapest first,
+([`roadmap-P58-cost-of-shape-inbox.md`](roadmap-P58-cost-of-shape-inbox.md)). *Rejected:* the whole gate in every phase,
+nine hours or more each; a spec naming all of its sitting's figures by judgement; a budget of hours filled cheapest first,
 which moves the cut with every figure added; a one-build re-take of what is red after each unattended loop, which holds
-the machine for tables the next wrap's sitting publishes.
+the machine for tables the next phase's sitting publishes.
 
 **A forecast of the tree as the arc ends is [`arc-shape-forecast.md`](arc-shape-forecast.md)**, which nothing is held to
 and each phase's grilling redraws; **each wrap sits the blind read it states**, read against the first. **A name meaning
 two things is renamed in the phase that touches its file**, and the house terms stay ("P53"). **A doc comment in a file
 a slice touches opens by saying what its item does** ([`../process.md`](../process.md), "The decision register"), and
-P53's last slice holds the reviewers' path to it, the provider down to the line the byte sources are read through.
+P53's last slice before its sitting holds the reviewers' path to it, the provider down to the line the byte sources are read through.
 
 ## P51 — A first parse shared among readers
 
@@ -830,7 +840,7 @@ a reader; one of uncompressed entries is read ("D316"). Both are sources compose
 ([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"), this phase lifting their refusals. No
 figure is owed: a local unwrapped archive alone has one.
 
-**Its last slice is the page an outside reader starts from**, `docs/design/overview.md`: the layers from bytes to
+**Its last slice before its sitting is the page an outside reader starts from**, `docs/design/overview.md`: the layers from bytes to
 batches, one diagram, each house term beside the field's, the compressed arms named as one decode under two drivers
 ("D15"), and pointers into the concept map and the register. It is held to a blind read, a reader given the page alone
 saying where three features would go, and kept true by repoints. *Rejected*: the house terms renamed, each of the
@@ -850,10 +860,10 @@ figures that comparison flags.
 **Inbox:** [`roadmap-P58-cost-of-shape-inbox.md`](roadmap-P58-cost-of-shape-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
 
 **The cost of the shape the archive arc leaves is found, attributed, then closed or kept by a decision.** It opens with
-what the arc filed, each cell a wrap accepted slower and each archive cell slower than its plain twin, attributing each
+what the arc filed, each cell accepted slower and each archive cell slower than its plain twin, attributing each
 with an instrument, a profile pair or an instruction count, before any sitting ("Attribution is introspective; only the
-gate is blind"). It then searches each workload by profile, over koji's plain dump and its archives, for what no wrap
-could file: a cost already in the code before P56, or one an archive shares with its plain twin. A cause in the shape is
+gate is blind"). It then searches each workload by profile, over koji's plain dump and its archives, for what no sitting
+of the arc could show: a cost already in the code before P56, or one an archive shares with its plain twin. A cause in the shape is
 reworked at whatever size it has, no design being decided on what it costs to build; a cost that is kept is a `D<k>`, or
 a `KD<k>` at its mechanism. It follows P57, whose routine sittings read what it changes. *Rejected:* the filed cells
 alone, which hold only what moved against the commit before P56; each accepted cell an unowned `KD<k>`, which has no

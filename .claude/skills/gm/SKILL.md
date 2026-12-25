@@ -39,10 +39,13 @@ requires something, open the rule.
 
 **The criterion is `docs/process.md`'s "Working unattended", which governs: a call
 escalates whenever it would bind beyond the open phase**, its cases being
-illustration rather than a closed set. Three things it leaves to you:
+illustration rather than a closed set. Four things it leaves to you:
 
 - **`.claude/skills/` is in that class** — a stand-in amending `gm/SKILL.md` is
   editing its own review.
+- **What a slice marked *The maintainer's:* is to settle escalates**, whatever the
+  record says of it: whether a figure's slower cell is accepted, reworked or
+  filed onward above all (`docs/design/roadmap.md`, "P50").
 - **Granularity matches `roadmap.md`'s**: a new or changed rule escalates, an
   edit only re-describing what the repo has does not. "This is only bookkeeping"
   is the sentence to distrust.

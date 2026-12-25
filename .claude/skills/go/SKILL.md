@@ -31,6 +31,13 @@ slice **in order** — not the most interesting one, not a refactor you noticed 
 the way, not several at once; a partly-landed slice's checklist entry says what
 remains, and that is what you finish.
 
+**A slice whose checklist line opens *The maintainer's:* is never yours.** No
+unattended round takes it, ticks it, splits it, or takes a later slice ahead of
+it: with no blocking row ahead of it, leave the tree alone, say it is next, and
+stop. A round that finds something for it to settle, a sitting's slower cells
+above all, writes that in its own notes doc and settles none of it, and never
+files it under "Decisions worth another look", where a stand-in would answer it.
+
 **With no phase open — `STATUS.md` carries no checklist — the ledger is the
 work**: take the lowest `M<k>` whose Date is empty, one to a round. Allocation
 order is run order; the history entry a row points at says if it is not. An open

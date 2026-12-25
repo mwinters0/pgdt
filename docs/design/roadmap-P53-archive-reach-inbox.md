@@ -50,7 +50,7 @@ opening with what the item does; and a picture of what wraps what, the byte sour
 those blocks and which only counts. The one given [`concepts.md`](concepts.md) wanted a row a concept with a plain
 sentence, and the scripts' concepts elsewhere. Each stopped at memory: no `MemoryReservation`, an account of our own.
 
-**Why P53 cares.** Its last slice writes that page and replaces the forecast with it; holds the reviewers' path, the
+**Why P53 cares.** Its last slice before its sitting writes that page and replaces the forecast with it; holds the reviewers' path, the
 provider down to the line the byte sources are read through, to the comment rule
 ([`../process.md`](../process.md), "The decision register"); and is held to the same blind read. Whether a data source
 should reserve from DataFusion's pool is a question put to the reviewers, no mechanism moving in the arc.
@@ -79,7 +79,7 @@ then.
 **Fact.** P50 has a decode pull its stream's bytes through one positioned read, a file's or a de-framed entry's, and
 rejected for itself the tidier form: every decode fed windows of bytes read through the read contract, on either
 driver, a file's own positioned read going, so the local and fetched arms differ only in how a window arrives
-([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). Its last slice probed that on a local
+([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). Its slice 50.12 probed that on a local
 zstd file's indexed decode, on a throwaway build
 ([`roadmap-P50.12-fed-windows-notes.md`](../status/roadmap-P50.12-fed-windows-notes.md)):
 

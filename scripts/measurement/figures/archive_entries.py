@@ -43,7 +43,7 @@ RESIDENT = runspec.RunSpec(
 )
 
 #: Reps a leg, archive and twin alternated within each and paired by rep. **Not
-#: `gzip-first-pass`'s seven**: every wrap of the archive arc takes this figure
+#: `gzip-first-pass`'s seven**: every phase of the archive arc takes this figure
 #: on two builds within its sitting's cut (`docs/design/roadmap-P50-indexed-entries.md`,
 #: "What is checked and timed").
 REPS = 5

@@ -7,7 +7,7 @@ phase has something to place against and to correct. It is a prediction and bind
 - **No spec gives it as a reason.** A placement stands on its own reasons in its own spec, and one that departs from
   the forecast is no defect.
 - **Each phase's grilling reads it, says what the phase before showed it had wrong, and redraws it.**
-- **P53's last slice replaces it** with `overview.md`, which says what is, and deletes this file.
+- **P53's last slice before its sitting replaces it** with `overview.md`, which says what is, and deletes this file.
 
 What is settled is in a spec or the register and is cited here, never the other way.
 

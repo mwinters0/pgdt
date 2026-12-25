@@ -128,8 +128,8 @@ Any one ends the loop. Report it plainly; do not work around it.
   that handed off a long job, unticked *by design* and ticked by step 5 below,
   and an instrument round, committed by step 4 and finished by the next.
 - **`mise run check` fails**, whatever the report said.
-- **Nothing is left to take**: an open phase with no unticked slice — a phase
-  boundary is always a stop — or, with none open, no row whose Date is empty.
+- **Nothing is left to take**: an open phase with no unticked slice, a phase boundary, or whose next
+  is *the maintainer's* (`go`, "Pick the work"), each always a stop; or, none open, no undated row.
 - **The tree did not change**, or the round ticked nothing and filled no Date.
 - **The round cap is reached.**
 - **The watchdog finds its subagent soft-locked**: two fires running without progress.

@@ -63,7 +63,10 @@ invocation.
 
 Everything else in `gosub` stands unchanged, **including that a phase boundary is
 a stop**: the next phase needs grilling and a spec, which are the maintainer's.
-Finishing the phase is how `/gosolo` is meant to end.
+Finishing the phase is how `/gosolo` is meant to end. **So is reaching a slice
+marked *The maintainer's:*** (`go`, "Pick the work"): no `/gm` is dispatched to
+settle it, and the final report opens with what it is to settle and the notes
+doc that says so.
 
 **`/gm` escalating ends the loop** — the maintainer arriving in the only way this
 loop admits. Take nothing further: `/gm` will have left its tree untouched, and
