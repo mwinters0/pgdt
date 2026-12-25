@@ -42,8 +42,9 @@ message and for nothing else, and no cut names either.
 ## What is forecast beyond the open phase
 
 - **Every decode is fed windows of bytes read through the read contract**, on either driver, a file's own positioned
-  read going, so the two arms differ only in how a window arrives. P50 probes it and P53 decides, when a fetched entry
-  wants windows of de-framed bytes ([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled").
+  read going, so the two arms differ only in how a window arrives. P53 decides, on P50's probe of it, when a fetched
+  entry wants windows of de-framed bytes ([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md),
+  "Settled").
 - **`source/` says its layers in its tree**: the transports, the framings and the compressed layer as three named
   groups, the owner's modules a fourth beside them.
 - **A reader is told which memory object blocks and which only counts**, in one picture, and why the scan keeps an

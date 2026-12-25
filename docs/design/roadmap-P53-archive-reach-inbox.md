@@ -79,16 +79,32 @@ then.
 **Fact.** P50 has a decode pull its stream's bytes through one positioned read, a file's or a de-framed entry's, and
 rejected for itself the tidier form: every decode fed windows of bytes read through the read contract, on either
 driver, a file's own positioned read going, so the local and fetched arms differ only in how a window arrives
-([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). It moves the gated local path through
-pooled chunks and changes what a decode is charged. P50's last slice probes it on a throwaway build, a count pair and
-one resident reading, and files that reading here.
+([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). Its last slice probed that on a local
+zstd file's indexed decode, on a throwaway build
+([`roadmap-P50.12-fed-windows-notes.md`](../status/roadmap-P50.12-fed-windows-notes.md)):
+
+- **Windows of a chunk cost no instructions**, a few thousandths of a percent fewer than the tree. Their resident set is
+  not settled: a sitting of three reps put it past the criterion, one of ten did not, and the ten could hardly have.
+- **Windows of a parcel's whole extent, as the fetched arm takes them, cost about 0.03% more**, the zeroing of buffers
+  the pool will not keep, being longer than its slot. That refuses the form without a pool of a second unit. What more
+  they held resident was less than what more they were charged, but at one reader.
+- **The query's wall time is open**: its median was the higher with either window, the reps overlapping.
+
+What building it showed the form needs:
+
+- **A window is given back before the next is asked for, and before its decoder stands**, or a granted wait never ends
+  on a pool each reader holds a buffer of ([`decisions.md`](decisions.md), "D5").
+- **A read entering a pallet part-way is fed a parcel at a time**, or a window of the whole extent is the pallet's.
+- **A compressed file's owner gains a pool of stored bytes**, where today it holds none.
+- **An entry's windows are of de-framed bytes**, which come into the plaintext's pool; its framed bytes already come
+  through the read contract. The probe did not build this, nor a piecewise read, a first pass or another codec.
 
 **Why P53 cares.** An entry over HTTP wants windows of de-framed bytes, so the fetched arm meets the question in any
-case, and the maintainer wants the tidier form wherever it is available: this phase's grilling decides it, on the
-probe's reading.
+case, and the maintainer wants the tidier form wherever it is available: this phase's grilling decides it, on this
+reading. If it takes the form, the resident set by live bytes and the query's wall time are read of the build that
+lands.
 
-**Origin.** P50's grilling, 2026-12-24. *Contingent on* the probe having been sat; without it, the probe is this
-phase's first slice.
+**Origin.** P50's grilling, 2026-12-24, and 50.12. *Contingent on* `CompressedFileSource` pulling through `Positioned`.
 
 ---
 

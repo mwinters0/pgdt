@@ -115,7 +115,8 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
   ([notes](roadmap-P50.10-one-first-pass-notes.md)).
 - [x] **50.11** Both koji archives read by hand, each held to the plain dump's counts, their caches made again
   ([notes](roadmap-P50.11-koji-archives-notes.md)).
-- [ ] **50.12** The probe of the tidier feed, nothing landed, its reading filed in P53's inbox.
+- [x] **50.12** The probe of the tidier feed, nothing landed, its reading filed in P53's inbox
+  ([notes](roadmap-P50.12-fed-windows-notes.md)).
 
 ## Not started
 
