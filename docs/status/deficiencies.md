@@ -872,8 +872,8 @@ than reading as a phase nobody has sliced.
   the next change to how a row is printed. Detail: `crates/pgdt/src/query.rs`.
 
 - **KD257** — the statistics account and the live statistics heap disagree past
-  the registered tolerance, by 293 bytes more live than charged at return in
-  the serial leg and by the account far over at an update in the split one, so
-  a parse's allowance is checked by a sum nothing now confirms; no check runs
-  the test that says so. **(b) owned by `M442`**. Detail:
-  `crates/pgdt-mapping/src/statistics/account.rs`.
+  the registered tolerance: at an update of the split leg the account is far
+  over, unattributed, so nothing confirms the sum a split parse's allowance is
+  held by; and the serial leg reads 293 bytes more live, a static the instrument
+  bills to statistics. No check runs the test that says so. **(b) owned by
+  `M442`**. Detail: `crates/pgdt-mapping/src/statistics/account.rs`.

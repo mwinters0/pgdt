@@ -155,13 +155,14 @@ is in its `CLAUDE.local.md`.
 - **One machine owns `main`**, `cid` today: it alone commits there, and pushes
   it whenever `mise run check` passes on what is pushed.
 - **Every other machine works on a branch named for it** (`he`), which it alone
-  commits to and pushes, by force after a rebase. **It is rebased onto
+  commits to and pushes, `--force-with-lease` after a rebase. **It is rebased onto
   `origin/main` and never merged, in either direction**: the owner reviews each
   commit and cherry-picks it. After a pick is pushed, `git rebase --onto
   origin/main <the last commit picked>` drops what landed, whose copies on
   `main` carry more than it did.
 - **A branch's commit is one item, green under `mise run check` there**, its
-  message holding its evidence and `id: TBD`.
+  message holding its evidence and `id: TBD`. The check is of the commit's own
+  tree, so no untracked file sits in the checkout while it runs.
 - **Ids are allocated, and the record written, on `main` alone**: an `M<k>`,
   `KD<k>` or any other register's number, a ledger row, `STATUS.md`, a history
   entry. Two branches allocating would spend one number twice. What a branch's
