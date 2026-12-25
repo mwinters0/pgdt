@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import platform
-import tempfile
 import tomllib
 import unittest
 import unittest.mock
@@ -74,31 +73,28 @@ class PeakRss(unittest.TestCase):
         self.assertEqual(
             image.peak_rss_path(), config.REPO / "target" / target / "release" / "peak-rss"
         )
-        asked = []
-        with tempfile.TemporaryDirectory() as sysroot:
-            (Path(sysroot) / "lib" / "rustlib" / target).mkdir(parents=True)
-
-            def fake(argv, **_kwargs):
-                asked.append(list(argv))
-                return sysroot + "\n"
-
-            with unittest.mock.patch.object(host, "run", fake), \
-                    unittest.mock.patch.object(image, "_PEAK_RSS_BUILT", False):
-                image.ensure_peak_rss_binary(config.Config(), lambda _m: None)
-                # Once a process: a second call builds nothing.
-                image.ensure_peak_rss_binary(config.Config(), lambda _m: None)
-        builds = [argv for argv in asked if argv[:2] == ["cargo", "build"]]
+        asked, copied = [], []
+        with unittest.mock.patch.object(host, "run", lambda argv, **_kw: asked.append(list(argv))), \
+                unittest.mock.patch.object(image.release, "ensure_image", return_value="img"), \
+                unittest.mock.patch.object(image.release, "prepare_state"), \
+                unittest.mock.patch.object(image.shutil, "copyfile", lambda a, b: copied.append((a, b))), \
+                unittest.mock.patch.object(Path, "chmod"), \
+                unittest.mock.patch.object(Path, "mkdir"), \
+                unittest.mock.patch.object(image, "_PEAK_RSS_BUILT", False):
+            image.ensure_peak_rss_binary(config.Config(), lambda _m: None)
+            # Once a process: a second call builds nothing.
+            image.ensure_peak_rss_binary(config.Config(), lambda _m: None)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("img", asked[0])
+        # In the release image, under its limit: never a `cargo` the host runs.
+        self.assertNotEqual(asked[0][0], "cargo")
         self.assertEqual(
-            builds, [["cargo", "build", "--release", "-p", "peak-rss", "--target", target]]
+            asked[0][-8:],
+            ["cargo", "build", "--release", "--locked", "-p", "peak-rss", "--target", target],
         )
-
-    def test_a_missing_target_is_refused_with_the_command_that_adds_it(self):
-        with tempfile.TemporaryDirectory() as sysroot:
-            with unittest.mock.patch.object(host, "run", return_value=sysroot + "\n"), \
-                    unittest.mock.patch.object(image, "_PEAK_RSS_BUILT", False):
-                with self.assertRaises(RuntimeError) as raised:
-                    image.ensure_peak_rss_binary(config.Config(), lambda _m: None)
-        self.assertIn(f"rustup target add {image.peak_rss_target()}", str(raised.exception))
+        self.assertEqual(
+            copied, [(image.release.STATE / "target" / target / "release" / "peak-rss", image.peak_rss_path())]
+        )
 
     def test_every_figure_running_it_declares_it(self):
         # A change to what the instrument reads moves every reading taken

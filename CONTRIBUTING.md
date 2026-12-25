@@ -20,18 +20,16 @@ memory limit (`scripts/check.py`), so the runtime must build and run that
 image — `docker` unless `PGDT_RELEASE_CONTAINER` names another, such as `sudo
 nerdctl`.
 
-**Taking a figure needs two things more**: a container runtime that can build
+**Taking a figure needs one thing more**: a container runtime that can build
 the release image, `release/Dockerfile`, in which the harness builds every
-binary it times, and run that image's base, which every figure runs in
-(`docker` unless `PGDT_MEASURE_CONTAINER` names another, such as `sudo
-nerdctl`); and the Rust target the resident-set helper `peak-rss` and the instruction counter
-`count-instructions` are built static for, `rustup target add
-<machine>-unknown-linux-musl`, which the toolchain file already lists for an
-x86-64 host. A sweep's preflight builds the helper and starts it and `pgdt` in
-the pinned image before the first reading, refusing with the command to run
-where the target is missing; a sweep taking `release-profile` also counts
-`/bin/true` there under `CAP_PERFMON`, refusing where the kernel or the
-runtime will not let the counter open.
+binary it times and the static resident-set helper `peak-rss` and instruction
+counter `count-instructions`, and run that image's base, which every figure
+runs in (`docker` unless `PGDT_MEASURE_CONTAINER` names another, such as `sudo
+nerdctl`). A sweep's preflight builds the helper and starts it and `pgdt` in
+the pinned image before the first reading, refusing where either cannot be
+built or run; a sweep taking `release-profile` also counts `/bin/true` there
+under `CAP_PERFMON`, refusing where the kernel or the runtime will not let the
+counter open.
 
 **One test file is opt-in**, and it is the only thing a full run leaves
 unexercised: `crates/pgdt/tests/http_conformance.rs` reads a dump over HTTP from a

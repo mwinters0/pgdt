@@ -74,11 +74,11 @@ class ApparatusPreflight(unittest.TestCase):
         self.assertIn("peak-rss", problems[0])
 
     def test_a_wrapper_that_cannot_be_built_is_a_problem_not_a_crash(self):
-        refused = RuntimeError("`rustup target add x86_64-unknown-linux-musl`")
+        refused = RuntimeError("the release image's build of peak-rss exited 101")
         with unittest.mock.patch.object(image, "ensure_peak_rss_binary", side_effect=refused):
             problems = preflight.apparatus_preflight(config.Config(), lambda _m: None)
         self.assertEqual(len(problems), 1)
-        self.assertIn("rustup target add", problems[0])
+        self.assertIn("exited 101", problems[0])
 
     def test_a_dry_run_starts_nothing(self):
         with unittest.mock.patch.object(subprocess, "run") as started:
