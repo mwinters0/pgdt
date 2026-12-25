@@ -10,15 +10,19 @@ anywhere in it, behind the header every routine major writes
 first pass can inflate that shape serially, so a file of any other shape would
 be a reading of something `pg_dump` does not write.
 
-**Through Python's `zlib`, and refused unless that is the zlib this script
-names.** `pg_dump` writes through zlib's `gzwrite`, which is zlib's `deflate`
-at the parameters below, and Python's `zlib` is that `deflate` called with
-them. Which zlib it is decides the bytes — a zlib-ng
-build in compatibility mode would deflate the same plaintext into a different
-stream of blocks — so the version is checked against `ZLIB_VERSION` rather
-than recorded: the constant is in this file, which `measurement.inputs.input_stamp`
-hashes, so moving it regenerates the input and the figure reading it goes
-stale.
+**Through Debian's zlib, copied out of a pinned image.** `pg_dump` writes
+through zlib's `gzwrite`, which is zlib's `deflate` at the parameters below,
+and `LibzDeflater` is that `deflate` called with them through `ctypes`. Which
+zlib it is decides the bytes — a zlib-ng build in compatibility mode, or
+another zlib release, would deflate the same plaintext into a different stream
+of blocks — so the library is not whichever zlib this Python links: it is the
+`libz.so.1` of `ZLIB_IMAGE`, pinned by digest, copied out once its package is
+checked to be `ZLIB_PACKAGE` and loaded once its `zlibVersion()` is checked to
+be `ZLIB_VERSION` (`load_zlib`). The pin is this script's own, not the release
+image's base: that moves with every Debian upgrade, and which zlib an input is
+written with should not. The constants are in this file, which
+`measurement.inputs.input_stamp` hashes, so moving one regenerates the input
+and the figure reading it goes stale.
 
 **The header is checked against `PG_DUMP_HEADER`** on the bytes written, for
 the same reason: it is what makes the file `pg_dump`'s shape rather than a
@@ -41,10 +45,10 @@ source**: zlib-ng 2.2.5, as the `zlib-ng` package bundles it, writes another
 stream at level 6 than Fedora 44's build does, so a leg labelled `pg_dump -Z`
 on Fedora is written by the `libz.so.1` Fedora ships. It is copied out of
 `FEDORA_IMAGE`, pinned by digest, once its package is checked to be
-`ZLIBNG_COMPAT_VERSION`, and `deflate` is called through `ctypes` at the
-parameters `gzwrite` opens it with (`LibzDeflater`). The library needs only
-glibc, so the host loads it. `PGDT_CONTAINER` names the container runtime
-(`container_runtime.py`), as it does for `measure.py`.
+`ZLIBNG_COMPAT_VERSION`, and `deflate` is called through `LibzDeflater`, as
+stock zlib's is. Either library needs only glibc, so the host loads it.
+`PGDT_CONTAINER` names the container runtime (`container_runtime.py`), as it
+does for `measure.py`.
 
 **`--bgzf` writes BGZF instead**, the shape `bgzip` writes: one member a
 `BGZF_BLOCK` of plaintext, each deflated alone at the same level with no
@@ -76,13 +80,25 @@ import subprocess
 import sys
 import tempfile
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 import container_runtime
 
-#: The zlib this script's bytes come from. Moving it is a decision about
-#: which stream the figure is taken on.
+#: The zlib this script's bytes come from, as its `zlibVersion()` answers.
+#: Moving it is a decision about which stream the figure is taken on.
 ZLIB_VERSION = "1.3.1"
+
+#: The Debian `zlib1g` package that zlib is, as `dpkg-query` names its version
+#: in `ZLIB_IMAGE`. Moving it is `ZLIB_VERSION`'s decision.
+ZLIB_PACKAGE = "1:1.3.dfsg+really1.3.1-1+b1"
+
+#: The image `ZLIB_PACKAGE`'s `libz.so.1` is copied out of: Debian trixie,
+#: pinned by digest so the package the version check reads cannot move under
+#: the tag.
+ZLIB_IMAGE = (
+    "docker.io/library/debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5"
+)
 
 #: The zlib-ng `--writer zlib-ng` deflates through: the version the `zlib-ng`
 #: package `pyproject.toml` pins bundles. Moving it is `ZLIB_VERSION`'s
@@ -155,13 +171,13 @@ CHUNK = 8 * 1024 * 1024
 
 
 def check_zlib(version: str) -> None:
-    """Refuse a zlib other than `ZLIB_VERSION`, naming both."""
-    if version != ZLIB_VERSION:
+    """Refuse a `zlib1g` other than `ZLIB_PACKAGE`, naming both."""
+    if version != ZLIB_PACKAGE:
         raise SystemExit(
-            f"this Python links zlib {version}, and the figure's input is zlib {ZLIB_VERSION}'s "
-            "deflate: another zlib writes another stream from the same plaintext. Run it under "
-            "a Python linking that zlib, or decide in the open that the figure is taken on "
-            "another one and move ZLIB_VERSION"
+            f"{ZLIB_IMAGE} holds zlib1g {version!r}, and the figure's input is zlib1g "
+            f"{ZLIB_PACKAGE}'s deflate: another zlib writes another stream from the same "
+            "plaintext. Pin the image that holds it, or decide in the open that the figure is "
+            "taken on another one and move ZLIB_PACKAGE"
         )
 
 
@@ -187,32 +203,49 @@ def check_zlib_ng_compat(version: str) -> None:
         )
 
 
-def load_zlib_ng_compat() -> ctypes.CDLL:
-    """Fedora's `libz.so.1`, copied out of `FEDORA_IMAGE` once its package's
-    version is checked, loaded, and its copy removed: the mapping outlives the
-    file."""
+def _copy_libz(
+    image: str, package: str, query: str, path: str, check: Callable[[str], None], api: str
+) -> ctypes.CDLL:
+    """`image`'s `libz.so.1` at `path`, copied out once `query` names
+    `package`'s version and `check` accepts it, loaded, and its copy removed:
+    the mapping outlives the file. Refused unless its `zlibVersion()` answers
+    `api`, so the library loaded is the one copied."""
     container = container_runtime.container()
     with tempfile.TemporaryDirectory() as tmp:
         ran = subprocess.run(
             [
                 *container_runtime.run_argv(container), "--rm", "--network", "none", "-v", f"{tmp}:/out",
-                FEDORA_IMAGE, "sh", "-c",
-                'rpm -q --qf "%{VERSION}-%{RELEASE}" zlib-ng-compat '
-                "&& cp -L /usr/lib64/libz.so.1 /out/libz.so.1",
+                image, "sh", "-c", f"{query} && cp -L {path} /out/libz.so.1",
             ],
             capture_output=True,
             text=True,
         )
         if ran.returncode != 0:
-            raise SystemExit(
-                f"could not copy zlib-ng-compat out of {FEDORA_IMAGE}: {ran.stderr.strip()}"
-            )
-        check_zlib_ng_compat(ran.stdout.strip())
+            raise SystemExit(f"could not copy {package} out of {image}: {ran.stderr.strip()}")
+        check(ran.stdout.strip())
         lib = ctypes.CDLL(str(Path(tmp) / "libz.so.1"))
     lib.zlibVersion.restype = ctypes.c_char_p
-    if (api := lib.zlibVersion().decode()) != ZLIBNG_COMPAT_API:
-        raise SystemExit(f"the library copied answers zlib {api}, not {ZLIBNG_COMPAT_API}")
+    if (answered := lib.zlibVersion().decode()) != api:
+        raise SystemExit(f"the library copied answers zlib {answered}, not {api}")
     return lib
+
+
+def load_zlib() -> ctypes.CDLL:
+    """Debian's `libz.so.1`, out of `ZLIB_IMAGE`, its package `ZLIB_PACKAGE`
+    and its `zlibVersion()` `ZLIB_VERSION`."""
+    return _copy_libz(
+        ZLIB_IMAGE, "zlib1g", "dpkg-query -W -f '${Version}' zlib1g",
+        "/usr/lib/$(uname -m)-linux-gnu/libz.so.1", check_zlib, ZLIB_VERSION,
+    )
+
+
+def load_zlib_ng_compat() -> ctypes.CDLL:
+    """Fedora's `libz.so.1`, out of `FEDORA_IMAGE`, its package
+    `ZLIBNG_COMPAT_VERSION` and its `zlibVersion()` `ZLIBNG_COMPAT_API`."""
+    return _copy_libz(
+        FEDORA_IMAGE, "zlib-ng-compat", 'rpm -q --qf "%{VERSION}-%{RELEASE}" zlib-ng-compat',
+        "/usr/lib64/libz.so.1", check_zlib_ng_compat, ZLIBNG_COMPAT_API,
+    )
 
 
 class _ZStream(ctypes.Structure):
@@ -275,7 +308,8 @@ class LibzDeflater:
             rc = self._lib.deflate(ctypes.byref(self._strm), flush)
             if rc not in (self.Z_OK, self.Z_STREAM_END, self.Z_BUF_ERROR):
                 raise SystemExit(f"deflate returned {rc}")
-            out.append(self._out.raw[: self.OUT - self._strm.avail_out])
+            # Only what `deflate` wrote: `.raw` would copy the whole buffer first.
+            out.append(ctypes.string_at(self._out, self.OUT - self._strm.avail_out))
             if flush == self.Z_FINISH:
                 if rc == self.Z_STREAM_END:
                     self._lib.deflateEnd(ctypes.byref(self._strm))
@@ -325,8 +359,7 @@ def deflater_for(writer: str, level: int):
     """A `compressobj` writing one gzip member at `level` through `writer`'s
     deflate, its version checked: `zlib`, `zlib-ng-compat` or `zlib-ng`."""
     if writer == "zlib":
-        check_zlib(zlib.ZLIB_RUNTIME_VERSION)
-        return zlib.compressobj(level, zlib.DEFLATED, GZIP_WINDOW_BITS)
+        return LibzDeflater(load_zlib(), level, GZIP_WINDOW_BITS)
     if writer == "zlib-ng-compat":
         return LibzDeflater(load_zlib_ng_compat(), level, GZIP_WINDOW_BITS)
     if writer == "zlib-ng":
@@ -359,13 +392,14 @@ def compress(source: Path, out: Path, writer: str = "zlib", level: int = LEVEL) 
     tmp.replace(out)
 
 
-def bgzf_member(plaintext: bytes) -> bytes:
-    """One BGZF member holding `plaintext`, deflated alone at `LEVEL`.
+def bgzf_member(lib: ctypes.CDLL, plaintext: bytes) -> bytes:
+    """One BGZF member holding `plaintext`, deflated alone at `LEVEL` through
+    `lib`, raw.
 
     Refused where the member would not fit `BSIZE`: `bgzip` would split such a
     block, and a generator that silently wrote another layout would hand the
     figure a file whose pallets it never registered."""
-    deflater = zlib.compressobj(LEVEL, zlib.DEFLATED, -15)
+    deflater = LibzDeflater(lib, LEVEL, -15)
     body = deflater.compress(plaintext) + deflater.flush()
     total = len(BGZF_HEADER) + 2 + len(body) + 8
     if total > 1 << 16:
@@ -373,6 +407,7 @@ def bgzf_member(plaintext: bytes) -> bytes:
             f"a {len(plaintext)}-byte block deflates to a {total}-byte member, past BSIZE's "
             "16 bits; bgzip would split it, and this generator writes one layout"
         )
+    # Python's CRC: a CRC-32 is the polynomial's, whichever zlib computes it.
     trailer = struct.pack("<II", zlib.crc32(plaintext), len(plaintext))
     return BGZF_HEADER + struct.pack("<H", total - 1) + body + trailer
 
@@ -380,12 +415,12 @@ def bgzf_member(plaintext: bytes) -> bytes:
 def compress_bgzf(source: Path, out: Path) -> None:
     """`source` written as BGZF at `out`: a member a `BGZF_BLOCK`, then
     `BGZF_EOF`, beside it first and moved into place once whole."""
-    check_zlib(zlib.ZLIB_RUNTIME_VERSION)
+    lib = load_zlib()
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".partial")
     with source.open("rb") as src, tmp.open("wb") as dst:
         while block := src.read(BGZF_BLOCK):
-            dst.write(bgzf_member(block))
+            dst.write(bgzf_member(lib, block))
         dst.write(BGZF_EOF)
     tmp.replace(out)
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import generate_gzip_input
 import tempfile
 import unittest
@@ -561,15 +563,22 @@ class GzipResident(unittest.TestCase):
 
     # -- the generator ------------------------------------------------------
 
+    def _host_libz(self) -> ctypes.CDLL:
+        """The host's libz, standing in for Debian's, which is copied out of
+        an image no test runs: the framing is under test, not the blocks."""
+        found = ctypes.util.find_library("z")
+        if found is None:
+            self.skipTest("no libz on this host")
+        return ctypes.CDLL(found)
+
     def _bgzf(self, plaintext: bytes) -> bytes:
         import generate_gzip_input
 
+        host = self._host_libz()
         with tempfile.TemporaryDirectory() as tmp:
             source, out = Path(tmp) / "plain.sql", Path(tmp) / "out.gz"
             source.write_bytes(plaintext)
-            with unittest.mock.patch.object(
-                generate_gzip_input.zlib, "ZLIB_RUNTIME_VERSION", generate_gzip_input.ZLIB_VERSION
-            ):
+            with unittest.mock.patch.object(generate_gzip_input, "load_zlib", lambda: host):
                 generate_gzip_input.compress_bgzf(source, out)
             self.assertFalse((Path(tmp) / "out.gz.partial").exists())
             return out.read_bytes()
@@ -608,7 +617,7 @@ class GzipResident(unittest.TestCase):
 
         noise = random.Random(7).randbytes(70_000)
         with self.assertRaises(SystemExit):
-            generate_gzip_input.bgzf_member(noise)
+            generate_gzip_input.bgzf_member(self._host_libz(), noise)
 
     def test_the_eof_member_is_bgzf_s_own(self):
         import gzip

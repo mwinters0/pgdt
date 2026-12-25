@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import re
 import tempfile
 import unittest
@@ -121,9 +123,11 @@ class InflateThroughput(unittest.TestCase):
     def test_another_zlib_is_refused(self):
         import generate_gzip_input
 
-        generate_gzip_input.check_zlib(generate_gzip_input.ZLIB_VERSION)
+        generate_gzip_input.check_zlib(generate_gzip_input.ZLIB_PACKAGE)
         with self.assertRaises(SystemExit):
-            generate_gzip_input.check_zlib("1.2.13")
+            generate_gzip_input.check_zlib("1:1.3.dfsg+really1.3.2-1")
+        # The image is pinned by digest, so the package it holds cannot move.
+        self.assertRegex(generate_gzip_input.ZLIB_IMAGE, r"@sha256:[0-9a-f]{64}$")
 
     def test_another_header_is_refused(self):
         import generate_gzip_input
@@ -133,6 +137,7 @@ class InflateThroughput(unittest.TestCase):
         with self.assertRaises(SystemExit):
             generate_gzip_input.check_header(bytes(named))
 
+    @unittest.skipUnless(ctypes.util.find_library("z"), "no libz on this host")
     def test_it_writes_one_member_holding_the_source(self):
         import gzip
         import zlib
@@ -143,9 +148,10 @@ class InflateThroughput(unittest.TestCase):
             source, out = Path(tmp) / "plain.sql", Path(tmp) / "out.gz"
             source.write_bytes(b"COPY public.t (a) FROM stdin;\n1\n\\.\n" * 1000)
             # The version gate is tested above; this one is about the bytes.
-            with unittest.mock.patch.object(
-                generate_gzip_input.zlib, "ZLIB_RUNTIME_VERSION", generate_gzip_input.ZLIB_VERSION
-            ):
+            # Debian's library is copied out of an image no test runs; the
+            # host's libz stands in, through the same `ctypes` deflate.
+            host = ctypes.CDLL(ctypes.util.find_library("z"))
+            with unittest.mock.patch.object(generate_gzip_input, "load_zlib", lambda: host):
                 generate_gzip_input.compress(source, out)
             data = out.read_bytes()
             self.assertEqual(gzip.decompress(data), source.read_bytes())

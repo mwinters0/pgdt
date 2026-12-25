@@ -492,15 +492,16 @@ class GzipFirstPass(unittest.TestCase):
             source = Path(tmp) / "plain.sql"
             source.write_bytes(b"COPY public.t (a) FROM stdin;\n1\n\\.\n" * 1000)
             # The version gates are tested above; this is about the bytes.
-            # Fedora's library is copied out of an image no test runs; the
-            # host's libz stands in, through the same `ctypes` deflate.
+            # Debian's and Fedora's libraries are copied out of images no
+            # test runs; the host's libz stands in for both, through the same
+            # `ctypes` deflate.
             host = ctypes.util.find_library("z")
-            writers = [("zlib", 6), ("zlib-ng", 6), ("zlib-ng", 1), ("gzip", 6)]
+            writers = [("zlib-ng", 6), ("zlib-ng", 1), ("gzip", 6)]
             if host is not None:
-                writers.append(("zlib-ng-compat", 6))
+                writers += [("zlib", 6), ("zlib-ng-compat", 6)]
             with (
                 unittest.mock.patch.object(g, "gnu_gzip_version", lambda: g.GNU_GZIP_VERSION),
-                unittest.mock.patch.object(g.zlib, "ZLIB_RUNTIME_VERSION", g.ZLIB_VERSION),
+                unittest.mock.patch.object(g, "load_zlib", lambda: ctypes.CDLL(host)),
                 unittest.mock.patch.object(g, "load_zlib_ng_compat", lambda: ctypes.CDLL(host)),
             ):
                 for writer, level in writers:
@@ -515,16 +516,18 @@ class GzipFirstPass(unittest.TestCase):
                         self.assertTrue(inflater.eof)
                         self.assertEqual(inflater.unused_data, b"")
             # Two writers' streams of one plaintext differ: the figure's
-            # columns are different blocks, not one file four times.
+            # columns are different blocks, not one file four times. The two
+            # compared are real writers, not the host's stand-in.
             self.assertNotEqual(
-                (Path(tmp) / "zlib-6.gz").read_bytes(), (Path(tmp) / "zlib-ng-6.gz").read_bytes()
+                (Path(tmp) / "gzip-6.gz").read_bytes(), (Path(tmp) / "zlib-ng-6.gz").read_bytes()
             )
 
     @unittest.skipUnless(ctypes.util.find_library("z"), "no libz on this host")
     def test_the_ctypes_deflate_is_python_s_over_the_same_zlib(self):
         # Over a stock zlib of Python's own minor, the `ctypes` deflate writes
         # Python's bytes: it opens `deflate` at `compressobj`'s parameters and
-        # feeds it the same chunks, so Fedora's library writes `pg_dump`'s.
+        # feeds it the same chunks, so a library copied out of an image
+        # writes what `pg_dump` over it writes.
         import zlib
 
         import generate_gzip_input as g
