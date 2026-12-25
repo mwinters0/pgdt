@@ -259,9 +259,9 @@ pub trait ByteRangeSource: Send + Sync {
     /// **It is a raw count, not a budgeted one**: what the byte budget affords
     /// is `worker_count`'s question, asked of every count alike. The remote
     /// source inherits the default; [`LocalFileSource`](crate::LocalFileSource)
-    /// answers a ceiling, but one where it holds an archive of compressed
-    /// entries, and the compressed sources and a gzip first pass a
-    /// count. See `docs/design/decisions.md`, "D1" and "D2".
+    /// answers a ceiling, but a count where it holds an archive with a
+    /// compressed entry, as the compressed sources and a gzip first pass
+    /// do. See `docs/design/decisions.md`, "D1" and "D2".
     fn default_workers(&self) -> Recommendation {
         Recommendation::Workers(1)
     }

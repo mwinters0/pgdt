@@ -118,6 +118,17 @@ impl EntryCodec {
         let held = if chunks > 1 { pass_bytes.max(task_bytes) } else { pass_bytes };
         EntryCharge::passing(held, decoder_bytes)
     }
+
+    /// **How many chunks a first pass over a file of its own**, `stored` bytes
+    /// long, is cut into: one but for a gzip file, the only pass with tasks
+    /// ahead of its frontier. What a dump is told of each such entry
+    /// ([`OpenedDump::expect_passes`](crate::OpenedDump::expect_passes)).
+    pub fn pass_chunks(self, stored: u64) -> u64 {
+        match self {
+            Self::Gzip => deflate::pass_sizing(stored).chunks,
+            Self::Lz4 | Self::Zstd => 1,
+        }
+    }
 }
 
 /// Whether `error` is a codec's stream ending inside itself, or before it

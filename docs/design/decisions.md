@@ -7,12 +7,13 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D335 -->
+<!-- decision-watermark: D336 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
 - **D1** The library never spawns threads by surprise
 - **D2** A local plain file recommends a ceiling at its CPU quota; a local compressed one that quota as a count
+- **D336** An archive with a compressed entry recommends a compressed dump's count, capped at what its widest stream allows
 - **D201** A ceiling is probed from one, a wider width kept only past the margin over the width kept
 - **D202** The probe's margin is read once off its window table, and judged by every sitting after
 - **D203** A provider's replay takes the session's `target_partitions` as stated, on any device

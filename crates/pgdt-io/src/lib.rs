@@ -7,7 +7,7 @@
 //! and its discovery (`memory`), its resolution into what a pass runs under
 //! (`arrangement`), the arrangement and what a worker holds (`parallelism`),
 //! what a run's held lines may draw past their chunk term (`ledger`), the
-//! physical cores a process may run on (`cores`), the one blocking thread a
+//! cores a compressed stream is recommended (`cores`), the one blocking thread a
 //! reader keeps its jobs on (`kept`), and where a range is cut (`partition`).
 
 #![forbid(unsafe_code)]

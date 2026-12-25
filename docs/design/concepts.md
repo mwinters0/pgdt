@@ -156,7 +156,7 @@ over — is written twice, a gzip file's in `deflate/first_pass/pass.rs` and
 ## Memory and parallelism
 
 The memory allowance and its discovery, its resolution into what a pass
-runs under, a caller's parallelism, the physical cores a process may run on,
+runs under, a caller's parallelism, the cores a compressed stream is recommended,
 what a worker holds resident, what a held line draws past its chunk term, the
 thread a reader keeps its work on, the partition advice a source gives and the
 cut

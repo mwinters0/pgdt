@@ -194,10 +194,9 @@ printed; a query saving nothing, the next reading it again. Code: `source/entry.
 An entry's rows end ahead of its data's end, a compressed stream's trailer past them (I108, I112), so a reader of them
 all reads on to the entry's end (`read_out`) before it saves, or a replay leaves; one stopped short compares only what
 it read. The file's source carves the arrangement, so opening an archive tells it what a reader of its entries is
-charged (`set_entry_charge`, D308, D333), a zstd one's by its first entry's window, and it recommends one reader, a
-parse reading one entry after another; an entry of a wider window past the floor is refused by name (D289). Rejected:
-decoding the rest of an entry a query left, for a check of rows it did not answer with; a charge by the widest window, a
-seek an entry. Reopens: P50's recommendation. Code: `block_source.rs`, `source/local.rs`. Evidence:
+charged (`set_entry_charge`, D308, D333), a zstd one's by its first entry's window; an entry of a wider window past the
+floor is refused by name (D289). Rejected: decoding the rest of an entry a query left, for a check of rows it did not
+answer with; a charge by the widest window, a seek an entry. Code: `block_source.rs`, `source/local.rs`. Evidence:
 `an_entry_s_check_is_compared_past_its_rows`, `a_wider_entry_past_the_runs_floor_is_refused_by_name`.
 
 ### D307 An archive stating no place is walked as far as a read needs, each place found its map's
@@ -236,11 +235,11 @@ the directory. Code: `source/directory/`, `archive/directory.rs`, `info/files.rs
 ### D311 A directory's entry is read through its own file, advised as a plain file and recommended as its archive
 `EntryFileSource` reads the file an entry's `EntryFile::found` names from its first byte: its reads, extent and cut are
 that file's, so an uncompressed one is read by as many readers as a plain block is; the readers recommended and the
-decode charged are the archive's, so one compressed file of rows makes an unstated count one reader for every file
-(D308), and one compressed is another source's (D313). Opened as its block is read. Rejected:
-`EntrySource` given the file, walking chunks nothing frames; the file's own recommendation, a
-mixed directory's plain files then charged no decode; a descriptor held an entry from the open, as many as tables. Code:
-`source/directory/entry.rs`, `entry_source`. Evidence: `every_directory_s_rows_are_its_plain_twin_s`,
+decode charged are the archive's, so one compressed file of rows makes an unstated count a compressed archive's for
+every file (D336), and one compressed is another source's (D313). Opened as its block is read. Rejected: `EntrySource`
+given the file, walking chunks nothing frames; the file's own recommendation, a mixed directory's plain files then
+charged no decode; a descriptor held an entry from the open, as many as tables. Code: `source/directory/entry.rs`,
+`entry_source`. Evidence: `every_directory_s_rows_are_its_plain_twin_s`,
 `every_table_of_a_directory_reads_as_its_plain_twin_s`.
 
 ### D312 A directory's file not whole condemns its entry alone, and its large objects are answered for by a `stat`

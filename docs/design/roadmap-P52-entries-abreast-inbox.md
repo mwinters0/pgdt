@@ -57,18 +57,19 @@ rise of the metadata level over held statements, accepted (`runs/callgrind-41.3-
 
 ---
 
-## A stated `--jobs` bills each worker a first pass a parse never runs
+## An archive's count bills each worker a first pass most never run
 
-**Fact.** The file's source of a compressed archive recommends one worker and charges each a
-whole first pass, or what the widest indexed entry's reader holds where that is more
+**Fact.** The file's source of a compressed archive recommends what its widest stream allows ("D336") and charges
+each worker a whole first pass, or what the widest indexed entry's reader holds where that is more
 (`crates/pgdt-io/src/source/local.rs`, `default_workers`, `default_worker_memory`; `EntryCharge`). A
-stated count is carved as stated, though a mapping pass reads one entry at a time, so its
-pieces' chunks are cut for passes that do not run, and a query's batch span is
-narrowed for readers an entry with no index yet, its one sub-stream, never seats. lz4's is charged at its legacy maximum
+mapping pass reads one entry at a time, so at any count its
+pieces' chunks are cut for passes that do not run, a query's batch span is
+narrowed for readers an entry with no index yet, its one sub-stream, never seats, and an allowance
+lowers the count of an archive wholly indexed as though each reader ran a pass. lz4's is charged at its legacy maximum
 ("D285"), zstd's at the first entry's window.
 
 **Why P52 cares.** Once entries are read beside one another the charge a worker is right and
-the recommendation wrong; which entry sizes it, where their windows differ, is this phase's.
+the recommendation, by one stream, too low; which entry sizes it, where their windows differ, is this phase's.
 
 **Origin.** The compressed entries' landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
@@ -90,13 +91,14 @@ short ones gives up tasks nothing else runs.
 
 ---
 
-## One compressed file makes a directory's unstated `--jobs` one reader
+## One compressed file makes a directory's unstated `--jobs` its compressed files'
 
 **Fact.** The count recommended is the archive's, and one entry of rows being compressed
-makes it one (`crates/pgdt-io/src/source/local.rs`, `default_workers`), so the uncompressed
-files of a directory somebody compressed in part are read by one reader too, until
-`--jobs` is stated ([`decisions.md`](decisions.md), "D311"): a plain block's count is
-an archive's none of whose files of rows is compressed.
+makes it what the widest compressed stream allows (`crates/pgdt-io/src/source/local.rs`,
+`default_workers`), so the uncompressed files of a directory somebody compressed in part
+are read by that many too, unprobed: one while the compressed ones are short or unread, and
+up to every CPU past that, off a hard disk included ([`decisions.md`](decisions.md), "D311",
+"D336"). A plain block's ceiling is an archive's none of whose files of rows is compressed.
 
 **Why P52 cares.** Its unstated counts are by archive, a compressed one a count and an
 uncompressed one a probed ceiling; a directory holding both is neither.

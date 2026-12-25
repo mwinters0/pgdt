@@ -42,15 +42,32 @@ struct Table {
     places: BTreeMap<Arc<EntryName>, Arc<[ChunkPlace]>>,
     /// What holds the reader of any entry indexed.
     entries: StreamCost,
+    /// How many pallets the indexed entry of the most has.
+    pallets: usize,
+    /// How many chunks a first pass is cut into over each entry it can run
+    /// ahead in, more than one, until the entry is indexed.
+    passes: BTreeMap<Arc<EntryName>, u64>,
 }
 
 impl Streams {
     pub(super) fn file(&self, stream: Option<Arc<EntryName>>, row: Row) {
         let mut table = self.table();
-        if let (Some(_), Row::Indexed(codec)) = (&stream, &row) {
+        if let (Some(name), Row::Indexed(codec)) = (&stream, &row) {
             table.entries = table.entries.most(StreamCost::pulled(&**codec));
+            table.pallets = table.pallets.max(codec.pallet_count());
+            table.passes.remove(name);
         }
         table.rows.insert(stream, row);
+    }
+
+    /// A first pass over the entry `stream` is cut into `chunks`: kept where
+    /// that is more than one and the entry is not indexed yet.
+    pub(super) fn expect_pass(&self, stream: Arc<EntryName>, chunks: u64) {
+        let mut table = self.table();
+        let indexed = table.rows.contains_key(&Some(Arc::clone(&stream)));
+        if chunks > 1 && !indexed {
+            table.passes.insert(stream, chunks);
+        }
     }
 
     pub(super) fn file_places(&self, stream: Arc<EntryName>, places: Arc<[ChunkPlace]>) {
@@ -89,6 +106,13 @@ impl Streams {
     /// What the reader of any entry indexed costs.
     pub(super) fn entries(&self) -> StreamCost {
         self.table().entries
+    }
+
+    /// The most pallets of any entry indexed, and the most chunks a first pass
+    /// is cut into over any that is not: at least one chunk.
+    pub(super) fn widest(&self) -> (usize, u64) {
+        let table = self.table();
+        (table.pallets, table.passes.values().copied().max().unwrap_or(1))
     }
 
     fn table(&self) -> MutexGuard<'_, Table> {

@@ -116,6 +116,57 @@ fn a_dump_takes_every_entry_s_index_or_none() {
     assert!(then.decoder() > first.decoder());
 }
 
+/// **An archive with a compressed entry is recommended what the widest of its
+/// compressed streams allows** (`docs/design/decisions.md`, "D336"): one
+/// worker where none is indexed and no pass runs ahead, however long a zstd or
+/// lz4 file; the chunks of its longest gzip file until that is indexed, told
+/// again or not; and an indexed one's pallets where they allow more. With
+/// nothing compressed it keeps a plain file's ceiling.
+#[test]
+fn an_archive_is_recommended_what_its_widest_stream_allows() {
+    let given = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let physical = cores::physical_cores().map_or(given, |physical| given.min(physical));
+    let (_held, file) = source_of(b"0123456789");
+    let dump = file.dump();
+    let recommended = |jobs| assert_eq!(file.default_workers(), Recommendation::Workers(jobs));
+    assert_eq!(file.default_workers(), Recommendation::Ceiling(given));
+    dump.set_entry_charge(EntryCharge::passing(1, 1));
+    recommended(1);
+
+    let told = |codec: EntryCodec, place, stored| {
+        dump.expect_passes([(named(place), codec.pass_chunks(stored))]);
+    };
+    told(EntryCodec::Zstd, 1, 1 << 40);
+    told(EntryCodec::Lz4, 2, 1 << 40);
+    told(EntryCodec::Gzip, 3, 1);
+    told(EntryCodec::Gzip, 4, 10);
+    assert_eq!(dump.known.streams.widest(), (0, 1), "one chunk each");
+    recommended(1);
+    let long = || {
+        told(EntryCodec::Gzip, 3, 9 << 20);
+        told(EntryCodec::Gzip, 4, 1 << 40);
+    };
+    long();
+    let (_, chunks) = dump.known.streams.widest();
+    assert_eq!(chunks, EntryCodec::Gzip.pass_chunks(1 << 40));
+    assert!(chunks > physical as u64);
+    recommended(physical);
+
+    let (indexed, index) = gzip_indexed(&gzip_test_payload(), 64 << 10);
+    let stored = std::fs::metadata(indexed.path()).unwrap().len();
+    let codec = codec_over(CompressionIndex::Gzip(index), stored).unwrap();
+    let pallets = codec.pallet_count();
+    dump.file_index(Some(named(4)), Arc::clone(&codec));
+    long();
+    let left = EntryCodec::Gzip.pass_chunks(9 << 20);
+    assert!((2..pallets as u64).contains(&left), "{left} chunks, {pallets} pallets");
+    assert_eq!(dump.known.streams.widest(), (pallets, left));
+    recommended(given.min(pallets));
+    dump.file_index(Some(named(3)), codec);
+    assert_eq!(dump.known.streams.widest(), (pallets, 1));
+    recommended(given.min(pallets));
+}
+
 /// **A first pass's index is the dump's until the indexed source's takes its
 /// place**, under the lock the pass answers under: the codec named as in its
 /// first pass until a read meets the end, and complete from then on.

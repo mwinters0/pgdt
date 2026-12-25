@@ -20,7 +20,8 @@ use pgdt_core::{ArchiveRefusal, Error, NotWhole, Unusable};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, colocated_path};
 use pgdt_io::{
-    CheckpointBudget, CompressionIndex, DirectorySource, EntryStored, LocalFileSource, Origin,
+    ArrangementRequest, CheckpointBudget, CompressionIndex, DirectorySource, EntryStored, Jobs,
+    LocalFileSource, Origin,
 };
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -235,7 +236,8 @@ async fn split(table: &Table, jobs: usize) -> (RecordBatch, usize) {
 /// **A compressed entry a parse has read is indexed in the cache, and a query
 /// of it is split among readers** (`docs/design/decisions.md`, "D333"): one
 /// row a file of rows, each complete, loaded by the next open; the widest
-/// entry's plan then cut at its pallets and its rows its plain twin's; and a
+/// entry's plan then cut at its pallets and its rows its plain twin's, a count
+/// nobody stated its pallets' too ("D336"); and a
 /// cold query, which stops once its table is settled, indexes what it read
 /// alone.
 #[tokio::test]
@@ -270,6 +272,10 @@ async fn an_entry_read_once_is_read_by_index_after() {
             assert!(rows == expected, "{suffix}, {jobs} readers");
             assert_eq!(cut > 1, jobs > 1, "{suffix}, {jobs} readers: {cut} partitions");
         }
+        let widest = indexes.iter().map(|(_, index)| index.pallet_count()).max().unwrap();
+        let given = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+        let unstated = ArrangementRequest::planned(&**table.source(), 64 << 10, None);
+        assert_eq!(unstated.jobs, Jobs::Recommended(given.min(widest)), "{suffix}");
 
         std::fs::remove_file(colocated_path(&wide.path)).unwrap();
         let cold = Cold { cache: mode.clone(), ..Cold::default() };

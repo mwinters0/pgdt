@@ -603,7 +603,11 @@ lists the tables read so far and names each other one on stderr, until a `parse`
 from its start, whatever `--jobs` says. The cache then keeps where a
 later read can begin, so a query of the table skips to the rows it needs and splits
 them among readers, as in a compressed dump; stopped before the table's end, it keeps
-nothing of it. `parse` reads one
+nothing of it. **With no `--jobs`, an archive holding compressed data takes one count for
+every table**, from the one that can be split furthest: one worker until a table has been read, then
+the CPUs this process was given, or fewer where no table read has that many places to begin at. A
+directory's long `.gz` file is the exception, decompressed ahead the first time by a
+worker for each physical core, as a gzip dump is. `parse` reads one
 table at a time. An interrupted one keeps every table it finished and reads the one it
 was in again. An uncompressed table's `COPY` data in a
 directory or a tar is read as a plain dump's is, by as many readers, and in a tar
@@ -612,9 +616,9 @@ compressed whole by as many as a plain dump compressed the same way.
 **Each table of a directory archive is a file of its own**, read by the name it is found
 under, as `pg_restore` reads it: one compressed by `pg_dump` or by hand — `gzip
 mydb.dir/*`, `toc.dat` and all — is decompressed as it is read, and one decompressed by
-hand is read as it is. Where any table's file is compressed, an unstated `--jobs` reads
-every one by one reader, and a stated one gives an uncompressed file up to that
-many, each reader holding what a decompression takes besides. The cache records
+hand is read as it is. Where any table's file is compressed, an uncompressed one beside it is
+read by up to as many readers as `--jobs` says, or as the compressed ones choose with none
+stated, each reader holding what a decompression takes besides. The cache records
 the name and size of `toc.dat` and of each table's file, and one that differs, is gone or
 is new refuses it, naming the file ("When `info` says it cannot answer", below). Their
 modification times, which copying a directory often renews, are only warned of.

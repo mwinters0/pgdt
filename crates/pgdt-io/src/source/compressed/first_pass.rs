@@ -35,7 +35,6 @@
 //! only its advice (`docs/design/decisions.md`, "D64").
 
 use std::future::Future;
-use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::path::Path;
 use std::pin::Pin;
@@ -49,7 +48,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::Error;
 use pgdt_core::Result;
 
-use crate::cores::physical_cores;
+use crate::cores;
 use crate::kept::Kept;
 use crate::ledger::RunFloor;
 use crate::parallelism::{WorkerMemory, worker_count};
@@ -910,12 +909,7 @@ impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
             return done.default_workers();
         }
         match &self.feed {
-            Feed::Pulled { .. } => {
-                let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-                let cores = physical_cores().map_or(cores, |physical| cores.min(physical));
-                let chunks = self.sizing.chunks;
-                Recommendation::Workers(cores.min(usize::try_from(chunks).unwrap_or(usize::MAX)))
-            }
+            Feed::Pulled { .. } => Recommendation::Workers(cores::passing(self.sizing.chunks)),
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(_) => Recommendation::Workers(1),
         }

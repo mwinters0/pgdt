@@ -1,7 +1,6 @@
 //! The local file source: positioned reads into the buffer pool.
 
 use std::future::Future;
-use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -12,6 +11,7 @@ use bytes::Bytes;
 
 use pgdt_core::{Error, Result};
 
+use crate::cores;
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 
@@ -193,18 +193,16 @@ impl ByteRangeSource for LocalFileSource {
     /// pass probes up to from one and a query's replay reads at its floor,
     /// one: whether a second reader pays is the device's and the dump's,
     /// never this file's to know (`docs/design/decisions.md`, "D2", "D201").
-    /// A failure to read the count answers a ceiling of one.
     ///
-    /// **One, of an archive whose entries are compressed**: a mapping pass
-    /// reads them one after another, each by one reader, so a second would be
-    /// charged a first pass and read nothing (`docs/design/decisions.md`,
-    /// "D306").
+    /// **Of an archive with a compressed entry, a count**, a compressed
+    /// dump's, capped at what the widest of its compressed streams allows
+    /// (`OpenedDump::entry_workers`; `docs/design/decisions.md`, "D336").
     fn default_workers(&self) -> Recommendation {
-        if self.holdings.dump().entry_charge().decodes() {
-            return Recommendation::Workers(1);
+        let dump = self.holdings.dump();
+        if dump.entry_charge().decodes() {
+            return Recommendation::Workers(dump.entry_workers());
         }
-        let cpus = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-        Recommendation::Ceiling(cpus)
+        Recommendation::Ceiling(cores::given())
     }
 
     /// **What a reader holds: the one chunk it reads.**

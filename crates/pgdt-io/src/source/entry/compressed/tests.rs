@@ -156,6 +156,7 @@ async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
         let (_dir, archive) = directory(&[(7, &stream)]);
         let first = entry(&archive, 7, codec).await;
         assert!(advice(&first, WIDE).is_one_readers(), "{codec:?}");
+        assert_eq!(first.default_workers(), Recommendation::Workers(1), "{codec:?}");
         assert_eq!(first.extent().await.unwrap(), Extent::Open { at_least: 0 }, "{codec:?}");
         assert_eq!(first.parcel_decode_bytes(64 << 10), None, "{codec:?}");
         assert!(whole(&first, 1 << 20).await.unwrap() == plain, "{codec:?}");
@@ -176,6 +177,9 @@ async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
             assert!(later.parcel_decode_bytes(64 << 10).is_some(), "{at}");
             let split = advice(&later, WIDE);
             assert!(!split.is_one_readers() && split.max_partitions() != Some(1), "{at}");
+            let workers = Recommendation::Workers(crate::cores::reading(index.pallet_count()));
+            assert_eq!(archive.default_workers(), workers, "{at}");
+            assert_eq!(later.default_workers(), workers, "{at}");
             let from = WIDE - 1000;
             let rows = later.read_at_most(from as u64, 5000).await.unwrap();
             assert!(rows[..] == plain[from..], "{at}");

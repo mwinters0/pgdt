@@ -3,7 +3,6 @@
 //! piecewise past it.
 
 use std::future::Future;
-use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::path::Path;
 use std::pin::Pin;
@@ -13,6 +12,7 @@ use bytes::Bytes;
 
 use pgdt_core::{EntryName, Error, Result};
 
+use crate::cores;
 use crate::parallelism::WorkerMemory;
 use crate::partition::Partitioning;
 use crate::source::holdings::{Holdings, OpenedDump, Sealed};
@@ -529,12 +529,8 @@ impl ByteRangeSource for CompressedFileSource {
         self.charge.parcel_decode_bytes(chunk)
     }
 
-    /// **The cores this process was given** — `available_parallelism()`, which
-    /// is already the minimum of the affinity mask and the CPU quota of every
-    /// ancestor cgroup it can see, rounded down and floored at one
-    /// (`docs/design/runtime-invariants.md`, `RT7`). So a container told
-    /// `--cpus=3.5` recommends three, and nothing here re-derives what `std`
-    /// already reads.
+    /// **The cores this process was given** (`cores::reading`), so a
+    /// container told `--cpus=3.5` recommends three.
     ///
     /// **Decode demonstrably scales**
     /// (`parallel-scan-throughput`; `docs/design/decisions.md`, "D2"). What
@@ -546,11 +542,8 @@ impl ByteRangeSource for CompressedFileSource {
     /// recommended, because the recommendation is multiplied into a budget
     /// request ([`ByteRangeSource::default_worker_memory`]) and printed beside
     /// it ([`Arrangement::resolve`](crate::Arrangement::resolve)).
-    ///
-    /// A failure to read the count answers **one** rather than propagating.
     fn default_workers(&self) -> Recommendation {
-        let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-        Recommendation::Workers(cores.min(self.codec.pallet_count().max(1)))
+        Recommendation::Workers(cores::reading(self.codec.pallet_count()))
     }
 
     /// **What readers of this file hold**: `StreamCharge::parcel_worker_memory`

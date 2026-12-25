@@ -157,7 +157,9 @@ pub fn entry_codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
 /// the most any codec takes that its entries holding rows are under, each sized
 /// by its first whose place is known, read over the archive's owner; and the
 /// framed bytes a custom archive's uncompressed one is taken out of ("D335").
-/// Nothing, where every one is a run of a file's own bytes.
+/// Nothing, where every one is a run of a file's own bytes. A directory's
+/// compressed files are told beside it, each by its first pass's chunks, for how
+/// many workers their first reads allow ("D336").
 pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
     let frontier = Frontier::of(index);
@@ -192,7 +194,13 @@ pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex)
         most = most.most(match own {
             Some(Ok(EntryRead::Compressed(own))) => {
                 let longest = match archive.format {
-                    ArchiveFormat::Directory => longest(file, archive, codec).await,
+                    ArchiveFormat::Directory => {
+                        let files = stored(file, archive, codec).await;
+                        let longest = files.iter().map(|(_, stored)| *stored).max();
+                        let chunks = |(name, stored)| (name, codec.pass_chunks(stored));
+                        file.dump().expect_passes(files.into_iter().map(chunks));
+                        longest.unwrap_or(0)
+                    }
                     // Nothing states one's length, and no pass over it asks.
                     ArchiveFormat::Custom | ArchiveFormat::Tar => 0,
                 };
@@ -208,15 +216,22 @@ pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex)
     }
 }
 
-/// How many bytes the longest file of rows under `codec` is stored in, in the
-/// directory archive `file` reads: a `stat` each, none that fails counted.
-async fn longest(file: &OwnedSource, archive: &Archive, codec: EntryCodec) -> u64 {
+/// Each entry of rows under `codec` and how many bytes its file is stored in,
+/// in the directory archive `file` reads: a `stat` each, none that fails among
+/// them.
+async fn stored(
+    file: &OwnedSource,
+    archive: &Archive,
+    codec: EntryCodec,
+) -> Vec<(Arc<EntryName>, u64)> {
     let rows = archive.entries.iter().filter(|entry| entry.name.table.is_some());
     let named = rows.filter(|entry| entry_codec(entry) == Some(codec));
-    let names = named.filter_map(|entry| Some(entry.file.as_ref()?.stated.clone())).collect();
+    let (entries, names): (Vec<_>, Vec<_>) =
+        named.filter_map(|entry| Some((&entry.name, entry.file.as_ref()?.stated.clone()))).unzip();
     let directory = file.dump().directory().expect("a directory archive is a directory's");
     let files = directory.find(names).await.unwrap_or_default();
-    files.into_iter().flatten().map(|found| found.stored_size).max().unwrap_or(0)
+    let found = entries.into_iter().zip(files);
+    found.filter_map(|(name, found)| Some((Arc::clone(name), found?.stored_size))).collect()
 }
 
 /// **Whether the file `source` reads, a directory's entry's holding

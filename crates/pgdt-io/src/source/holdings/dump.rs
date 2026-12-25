@@ -11,6 +11,7 @@ use pgdt_core::{ChunkPlace, EntryName};
 
 pub use self::charge::EntryCharge;
 use self::streams::{Row, Streams};
+use crate::cores;
 use crate::parallelism::WorkerMemory;
 use crate::source::compressed::{Codec, CompressionIndex, WindowStore, codec_over};
 use crate::source::directory::DirectoryFiles;
@@ -235,6 +236,27 @@ impl OpenedDump {
         let read = charge.beside(chunk);
         let indexed = self.known.streams.entries().worker_memory(read as u64);
         Some(charge.memory(read).most(indexed.unwrap_or_default()))
+    }
+
+    /// **Tell how many chunks a first pass over each of `entries` is cut into**
+    /// ([`EntryCodec::pass_chunks`](crate::EntryCodec::pass_chunks)), before a
+    /// run over the archive is carved: what a first read of one allows is then
+    /// part of what its file's source recommends, until that read has indexed
+    /// it (`docs/design/decisions.md`, "D336").
+    pub fn expect_passes(&self, entries: impl IntoIterator<Item = (Arc<EntryName>, u64)>) {
+        for (name, chunks) in entries {
+            self.known.streams.expect_pass(name, chunks);
+        }
+    }
+
+    /// **How many workers the widest of its entries' compressed streams
+    /// allows**, each recommended what a dump compressed so is: an indexed one
+    /// its pallets, a gzip file no read has finished its chunks
+    /// ([`Self::expect_passes`]), any other one (`docs/design/decisions.md`,
+    /// "D336").
+    pub(in crate::source) fn entry_workers(&self) -> usize {
+        let (pallets, chunks) = self.known.streams.widest();
+        cores::reading(pallets).max(cores::passing(chunks))
     }
 
     /// **Where a first pass over one of its entries keeps its windows**, told

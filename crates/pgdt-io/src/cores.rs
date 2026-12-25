@@ -1,9 +1,34 @@
-//! The physical cores among the CPUs this process may run on, which a local
-//! gzip first pass caps its recommendation at (`docs/design/decisions.md`,
-//! "D2").
+//! How many cores a local compressed stream is recommended, by what it allows
+//! (`docs/design/decisions.md`, "D2"): the CPUs this process was given, and
+//! the physical cores among those it may run on, which a gzip first pass is
+//! capped at.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::path::Path;
+
+/// **The CPUs this process was given**: the minimum of its affinity mask and
+/// the CPU quota of every ancestor cgroup it can see, rounded down and floored
+/// at one (`docs/design/runtime-invariants.md`, `RT7`), and one where the count
+/// does not read.
+pub(crate) fn given() -> usize {
+    std::thread::available_parallelism().map_or(1, NonZeroUsize::get)
+}
+
+/// How many readers a stream indexed in `pallets` pallets is recommended: the
+/// cores given, no more of them than there are pallets to begin a decode at,
+/// and one at the fewest.
+pub(crate) fn reading(pallets: usize) -> usize {
+    given().min(pallets.max(1))
+}
+
+/// How many workers a first pass cut into `chunks` chunks is recommended: the
+/// cores given, no more of them than are physical, one a chunk, and one at the
+/// fewest.
+pub(crate) fn passing(chunks: u64) -> usize {
+    let cores = physical_cores().map_or_else(given, |physical| given().min(physical));
+    cores.min(usize::try_from(chunks).unwrap_or(usize::MAX)).max(1)
+}
 
 /// How many physical cores hold the CPUs this process's affinity allows: each
 /// allowed CPU's core read as the hardware threads sharing it, and the

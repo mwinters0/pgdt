@@ -3,7 +3,7 @@
 //! each entry reads as its plain twin is `pgdt-mapping`'s `tests/archive.rs`.
 
 use pgdt_fixtures::archive_fixture;
-use pgdt_io::LocalFileSource;
+use pgdt_io::{LocalFileSource, Recommendation};
 
 use super::*;
 
@@ -134,4 +134,31 @@ async fn a_directory_announces_a_first_pass_over_its_files() {
     let first_pass = file.default_worker_memory(1 << 10);
     file.dump().set_entry_charge(charge);
     assert_eq!(first_pass, file.default_worker_memory(1 << 10));
+}
+
+/// **A directory's files are told with the charge**, each as long as it is
+/// stored: a gzip archive's readers are recommended by its longest
+/// (`docs/design/decisions.md`, "D336"), one where every one is short.
+#[tokio::test]
+async fn a_directory_is_recommended_by_its_longest_file() {
+    let path = pgdt_fixtures::directory_fixture(16, "edge_cases", "directory");
+    let (_dir, path) = pgdt_fixtures::sandboxed_directory(&path, "a.dir");
+    let recommended = async || {
+        let file = OwnedSource::from(pgdt_io::DirectorySource::open(&path).unwrap());
+        let index = crate::archive::open(&file).await.unwrap().unwrap();
+        announce_entry_charge(&file, &index).await;
+        let archive = index.archive.clone().unwrap();
+        let last = archive.entries.iter().rfind(|entry| entry.name.table.is_some()).unwrap();
+        let last = path.join(found(last));
+        (file.default_workers(), last)
+    };
+    let (short, last) = recommended().await;
+    assert_eq!(short, Recommendation::Workers(1));
+    // Holes behind it: only its length is asked.
+    std::fs::OpenOptions::new().write(true).open(last).unwrap().set_len(1 << 40).unwrap();
+    let whole = LocalFileSource::open(path.join("toc.dat")).unwrap();
+    let Recommendation::Ceiling(given) = whole.default_workers() else { panic!("a plain file") };
+    let (long, _) = recommended().await;
+    let Recommendation::Workers(jobs) = long else { panic!("{long:?}") };
+    assert!(jobs <= given && (jobs > 1 || given <= 2), "{jobs} of {given}");
 }
