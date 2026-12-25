@@ -1071,9 +1071,8 @@ What it inherits:
   well, being a fourth consumer of the one number, and whichever phase runs first settles
   whether it stays billed.
 - **The figures owed.** `reserve`, `rss-attribution`, `statistics-gathering`
-  and `statistics-pruning` were re-taken at `3a34f062`, on the shipped
-  mimalloc build and against the reserve as it stands, so a settled constant
-  re-takes them. `reserve`'s stated axis — a
+  and `statistics-pruning` were taken on the shipped mimalloc build and
+  against the reserve as it stands, so a settled constant re-takes them. `reserve`'s stated axis — a
   typed `--jobs 24` under `--memory` — is where the margin lowers only the
   budget, and on the shipped build its worst rep holds less than
   `MEMORY_RESERVE` above the resolved budget, though more than the margin

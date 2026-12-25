@@ -7,8 +7,8 @@ gains is that a zlib stream inflated ahead needs another frontier and no other p
 
 ## What the slices after inherit
 
-- **For the wrap, no figure has been read of this.** `gzip-first-pass` is where the join would show: each step of a
-  gzip file's frontier now goes through the feed the other codecs' do.
+- **`gzip-first-pass` is where the join would show**, each step of a gzip file's frontier going through the feed the
+  other codecs' do, and two builds read it level (50.13's notes).
 - **For the seams round before the wrap, two things are left as they stand.** `serial` and the `Serial*` traits name a
   pass whose frontier may run tasks ahead; and `CodecPass` has one implementor, `Pass<C>`, so the shell could be written
   over `SerialCodec` and that trait go.

@@ -117,8 +117,8 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
   ([notes](roadmap-P50.11-koji-archives-notes.md)).
 - [x] **50.12** The probe of the tidier feed, nothing landed, its reading filed in P53's inbox
   ([notes](roadmap-P50.12-fed-windows-notes.md)).
-- [ ] **50.13** The phase's sitting, two builds, the tree's and `4a9aa2d5`'s, and its reading beside P56's: every cell
-  the arc's rule names, none settled and none filed.
+- [x] **50.13** The phase's sitting, two builds, the tree's and `4a9aa2d5`'s, and its reading beside P56's: every cell
+  the arc's rule names, none settled and none filed ([notes](roadmap-P50.13-sitting-notes.md)).
 - [ ] **50.14** *The maintainer's:* what the figures say: each cell the reading names reworked, by slices admitted
   here, or accepted and filed for P58.
 

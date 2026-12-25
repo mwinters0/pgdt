@@ -18,9 +18,6 @@ gone, and the cache's format is bumped.
   only under a stated `--jobs`.
 - **For 50.11, koji's caches are of an older format and refused**, so each archive is parsed again before a query of it
   reads by index.
-- **For the wrap, `archive-entries` is of the build before**: `measurements.md`'s prose under it describes an entry
-  decoded by one reader on a repeat query, which no longer happens at a stated `--jobs`. Neither a first parse nor a
-  repeat query of a custom archive has been timed since.
 
 ## What else moved
 

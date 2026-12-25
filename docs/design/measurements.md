@@ -5,7 +5,7 @@ reproduces it. A baseline nobody can re-run is a rumour with a decimal point,
 so **a figure that loses its regeneration command should be deleted, not
 kept**.
 
-**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **20 of the 43 figures below come from that sitting.** The other 23 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `archive-entries` (`671d76d2`), `backfill-reread` (`d049b525`), `cache-written` (`bbe8cb92`), `frame-first-pass` (`8595b329`), `gzip-first-pass` (`8595b329`), `gzip-resident` (`8595b329`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`e42761c3`), `inflate-throughput` (`d2cf15c4`), `long-line-resident` (`259bcd91`), `map-only` (`06f4f3ad`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`d361a236`), `preamble-prepass` (`d361a236`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`f062fa87`).
+**Session stamp.** Every figure below — every section carrying a `<!-- figure: … -->` marker, and no other — was taken by `scripts/measure.py` on 2026-10-06, against commit `3a34f062`, under the `mimalloc` allocator and glibc 2.41. **13 of the 43 figures below come from that sitting.** The other 30 carry their own sitting commits inside their markers, and every reader of this stamp argues from those instead: `archive-entries` (`34730d76`), `backfill-reread` (`d049b525`), `cache-written` (`34730d76`), `dynamic-filter-join` (`34730d76`), `dynamic-filter-topk` (`34730d76`), `frame-first-pass` (`34730d76`), `gzip-first-pass` (`34730d76`), `gzip-resident` (`34730d76`), `gzseek-backend` (`39744f33`), `gzseek-spacing` (`4691536e`), `held-unit-join` (`34730d76`), `inflate-throughput` (`34730d76`), `long-line-resident` (`259bcd91`), `map-only` (`34730d76`), `parallel-scan-throughput` (`1b91edf0`), `per-block-quadratic` (`34730d76`), `preamble-prepass` (`34730d76`), `predicate-terms` (`34730d76`), `projection-widths` (`34730d76`), `purge-delay` (`7860c5fb`), `purge-delay-resident` (`7860c5fb`), `release-profile` (`ef442ad6`), `resumable-reader-micro` (`0fd33bd3`), `scan-throughput-cold` (`34730d76`), `scan-throughput-nvme` (`34730d76`), `statistics-pruning` (`34730d76`), `xzseek-backend` (`4cc22f22`), `xzseek-checks` (`4cc22f22`), `xzseek-decoder-reuse` (`4cc22f22`), `zstd-resident` (`34730d76`).
 One sweep, one apparatus — which is what
 lets these tables be differenced against each other, and what "are these
 figures from before or after my change" is answered by. `uv run measure.py
@@ -1743,7 +1743,7 @@ including before the floor, because that is the only regime in which a device
 floor means anything: this file fits page cache twice over, so a second read of
 it measures RAM. **Warm** is the same files on tmpfs, which is where the CPU
 the device hides becomes visible. **Cold on the NVMe** is the same discipline
-as the first on a device roughly 4.5× as fast, and it is here because it is
+as the first on a device roughly 5.6× as fast, and it is here because it is
 the only device class we own on which reading the bytes and parsing them are
 within a small factor of each other, so it is the only place a readahead,
 `fadvise` or chunk-size default can show anything at all.
@@ -1789,16 +1789,16 @@ two legs of the first.* Applying the test leg by leg answers both devices withou
 sitting. A **compressed** leg reads `control_xz`'s 563.8 MiB while it decodes,
 so its demand is that size over the decode wall in "What a second decode worker
 buys" — 36.3 MB/s at one worker rising to **395 MB/s at twenty-four**, against a
-560 MB/s SATA floor and a 2608 MB/s NVMe one. It never reaches either device, so
+560 MB/s SATA floor and a 3146 MB/s NVMe one. It never reaches either device, so
 a cold compressed curve is the warm one plus queueing. A **plain** leg is the
 opposite: `parse` runs at 7876 MB/s warm, above every device this project owns,
 and a typed provider scan at 1042 MB/s is already above the SATA floor at one
 partition. On the NVMe the typed provider scan's warm demand is 1837 MB/s at two
-partitions, 0.70 of the 2608 MB/s floor, and 3065 MB/s at four, past it. An
+partitions, 0.58 of the 3146 MB/s floor, and 3065 MB/s at four, 0.97 of it. An
 **`INSERT` run's** `parse`, read in pieces above one worker
-(`docs/design/decisions.md`, "D199"), demands 296 MB/s warm at one, 0.11 of
-the NVMe's floor, 981 MB/s at four, 0.38 of it, 1785 MB/s at eight, 0.68 of
-it, and 2465 MB/s at twelve, 0.95 of it. So the test admits `cold-nvme-parallel` legs of the provider's typed plain
+(`docs/design/decisions.md`, "D199"), demands 296 MB/s warm at one, 0.09 of
+the NVMe's floor, 981 MB/s at four, 0.31 of it, 1785 MB/s at eight, 0.57 of
+it, and 2465 MB/s at twelve, 0.78 of it. So the test admits `cold-nvme-parallel` legs of the provider's typed plain
 scan and of an `INSERT` run's `parse`, at one, two and four workers, and the
 `INSERT` run's at eight and twelve too, which its column reads at every count
 of `PARALLEL_JOBS` (`PARALLEL_COLD_EVERY_COUNT`), so its best stated row is a
@@ -1829,28 +1829,29 @@ reader, and for a plain provider scan's sub-streams, two or four of which
 read the device's floor as one does and the session's own count slower
 ([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`).
 
-<!-- figure: scan-throughput-cold — reproduce with `cd scripts && uv run measure.py --figure scan-throughput-cold` -->
+<!-- figure: scan-throughput-cold — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure scan-throughput-cold` -->
 
 **Every run cold, on the SSD**
 
 | Input | Wall | Rate | Against the floor |
 |---|---|---|---|
-| `COPY` block | **5.77 s** (5.76–5.77) | ~558 MB/s | 1.00× its floor's time |
-| Large-object region | **5.76 s** (5.75–5.76) | ~560 MB/s | 1.00× its floor's time |
-| `INSERT` run | **6.14 s** (6.11–6.18) | ~524 MB/s | 1.07× its floor's time |
-| `dd` → `/dev/null`, `COPY` block | **5.76 s** (5.75–5.78) | ~559 MB/s | — |
-| `dd` → `/dev/null`, Large-object region | **5.75 s** (5.74–5.83) | ~560 MB/s | — |
-| `dd` → `/dev/null`, `INSERT` run | **5.75 s** (5.75–5.75) | ~560 MB/s | — |
+| `COPY` block | **5.72 s** (5.72–5.72) | ~563 MB/s | 1.00× its floor's time |
+| Large-object region | **5.70 s** (5.70–5.70) | ~565 MB/s | 1.00× its floor's time |
+| `INSERT` run | **11.13 s** (11.05–11.70) | ~289 MB/s | 1.95× its floor's time |
+| `dd` → `/dev/null`, `COPY` block | **5.71 s** (5.70–5.71) | ~564 MB/s | — |
+| `dd` → `/dev/null`, Large-object region | **5.68 s** (5.68–5.69) | ~567 MB/s | — |
+| `dd` → `/dev/null`, `INSERT` run | **5.71 s** (5.70–5.71) | ~565 MB/s | — |
 
 Per-rep readings (s):
-- `COPY` block (cold): 5.77, 5.77, 5.76
-- Large-object region (cold): 5.76, 5.76, 5.75
-- `INSERT` run (cold): 6.18, 6.14, 6.11
-- `dd` → `/dev/null`, `COPY` block (cold): 5.78, 5.76, 5.75
-- `dd` → `/dev/null`, Large-object region (cold): 5.83, 5.74, 5.75
-- `dd` → `/dev/null`, `INSERT` run (cold): 5.75, 5.75, 5.75
+- `COPY` block (cold): 5.72, 5.72, 5.72
+- Large-object region (cold): 5.70, 5.70, 5.70
+- `INSERT` run (cold): 11.70, 11.05, 11.13
+- `dd` → `/dev/null`, `COPY` block (cold): 5.70, 5.71, 5.71
+- `dd` → `/dev/null`, Large-object region (cold): 5.68, 5.68, 5.69
+- `dd` → `/dev/null`, `INSERT` run (cold): 5.70, 5.71, 5.71
 
-Apparatus over every run in this table: CPU stall ≤1.11%, I/O stall ≤19.93%, machine ≤10% busy, steal ≤0.00%, busiest core ≥4.17 GHz, ≤68°C.
+Apparatus over every run in this table: CPU stall ≤0.17%, I/O stall ≤40.70%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.60 GHz, ≤63°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 <!-- figure: scan-throughput-warm — reproduce with `cd scripts && uv run measure.py --figure scan-throughput-warm` -->
 
@@ -1875,28 +1876,29 @@ Per-rep readings (s):
 
 Apparatus over every run in this table: CPU stall ≤0.29%, I/O stall ≤6.48%, machine ≤7% busy, steal ≤0.00%, busiest core ≥3.94 GHz, ≤66°C.
 
-<!-- figure: scan-throughput-nvme — reproduce with `cd scripts && uv run measure.py --figure scan-throughput-nvme` -->
+<!-- figure: scan-throughput-nvme — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure scan-throughput-nvme` -->
 
 **Every run cold, on the NVMe**
 
 | Input | Wall | Rate | Against the floor |
 |---|---|---|---|
-| `COPY` block | **1.274 s** (1.250–1.416) | ~2528 MB/s | 1.03× its floor's time |
-| Large-object region | **1.294 s** (1.236–1.382) | ~2489 MB/s | 1.06× its floor's time |
-| `INSERT` run | **4.97 s** (4.90–5.14) | ~648 MB/s | 3.86× its floor's time |
-| `dd` → `/dev/null`, `COPY` block | **1.235 s** (1.197–1.269) | ~2608 MB/s | — |
-| `dd` → `/dev/null`, Large-object region | **1.216 s** (1.192–1.271) | ~2649 MB/s | — |
-| `dd` → `/dev/null`, `INSERT` run | **1.287 s** (1.190–1.374) | ~2503 MB/s | — |
+| `COPY` block | **1.052 s** (1.040–1.057) | ~3062 MB/s | 1.03× its floor's time |
+| Large-object region | **1.048 s** (1.046–1.055) | ~3074 MB/s | 1.02× its floor's time |
+| `INSERT` run | **11.05 s** (10.75–11.13) | ~291 MB/s | 10.93× its floor's time |
+| `dd` → `/dev/null`, `COPY` block | **1.024 s** (1.015–1.027) | ~3146 MB/s | — |
+| `dd` → `/dev/null`, Large-object region | **1.028 s** (1.016–1.034) | ~3133 MB/s | — |
+| `dd` → `/dev/null`, `INSERT` run | **1.011 s** (1.009–1.034) | ~3186 MB/s | — |
 
 Per-rep readings (s):
-- `COPY` block (cold-nvme): 1.250, 1.333, 1.416, 1.274, 1.254
-- Large-object region (cold-nvme): 1.264, 1.294, 1.236, 1.382, 1.359
-- `INSERT` run (cold-nvme): 5.14, 5.06, 4.92, 4.97, 4.90
-- `dd` → `/dev/null`, `COPY` block (cold-nvme): 1.197, 1.259, 1.269, 1.209, 1.235
-- `dd` → `/dev/null`, Large-object region (cold-nvme): 1.271, 1.267, 1.216, 1.197, 1.192
-- `dd` → `/dev/null`, `INSERT` run (cold-nvme): 1.204, 1.374, 1.190, 1.287, 1.349
+- `COPY` block (cold-nvme): 1.047, 1.057, 1.055, 1.040, 1.052
+- Large-object region (cold-nvme): 1.046, 1.047, 1.055, 1.054, 1.048
+- `INSERT` run (cold-nvme): 10.75, 11.05, 11.11, 11.13, 10.85
+- `dd` → `/dev/null`, `COPY` block (cold-nvme): 1.024, 1.026, 1.027, 1.023, 1.015
+- `dd` → `/dev/null`, Large-object region (cold-nvme): 1.016, 1.030, 1.034, 1.022, 1.028
+- `dd` → `/dev/null`, `INSERT` run (cold-nvme): 1.034, 1.011, 1.028, 1.011, 1.009
 
-Apparatus over every run in this table: CPU stall ≤0.89%, I/O stall ≤12.51%, machine ≤9% busy, steal ≤0.00%, busiest core ≥3.99 GHz, ≤67°C.
+Apparatus over every run in this table: CPU stall ≤0.27%, I/O stall ≤13.06%, machine ≤4% busy, steal ≤0.00%, busiest core ≥3.71 GHz, ≤63°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 Five reps rather than the other two tables' three — each reading here is a
 third of a cold SSD one, and what the table is read for is a ratio near 1 where
@@ -1917,102 +1919,42 @@ flat in block count.
 
 **What this says.** The `COPY` and large-object paths are device-bound to the
 point of disappearing into the device: cold on the SSD, each spends **1.00×**
-the wall-clock of reading the same bytes and doing nothing, and the `INSERT`
-path **1.07×**, 0.39 s past its floor. Warm, the same scans cost 0.409 s,
-0.366 s and 4.02 s against `dd` floors of 0.273–0.306 s — so the CPU is there,
-and at ~560 MB/s the disk covers all of it on two of the three paths.
+the wall-clock of reading the same bytes and doing nothing. Cold on the NVMe,
+at about 3100 MB/s, they still are: **1.03×** and **1.02×** their floors' time.
+The `INSERT` path is device-bound on neither: **1.95×** its floor on the SSD
+and **10.93×** on the NVMe, the same eleven seconds on both, because its scan is
+its CPU and either disk is mostly idle beside it.
 
-**"Device-bound" is a claim about a device, and the NVMe is where it stops
-holding for one of the three.** At about 2500–2650 MB/s the `COPY` and
-large-object paths are still inside the device — **1.03×** and **1.06×** their
-floors' time, each spread overlapping its floor's — and the `INSERT` path is
-not: **3.86×**, which is 3.68 s of a 4.97 s scan spent somewhere the disk is
-idle. **All three tables come from one
-sitting**, the warm one a sweep per input, each row read against its own
-input's floor, so it is their against-the-floor ratios that are set beside each
-other, across rows and across tables.
+**The warm table is an older sitting's**, the stamp's, taken before a run was
+read as a block, so its `INSERT` row prices another program and is set beside
+neither cold table's. What the tree reads warm is `parallel-scan-throughput`'s
+one-worker `INSERT` row, 10.90–11.36 s, which both cold rows here fall among or
+beside. The warm `COPY` and large-object rows read the path these tables read.
 
 **The one number the I/O-defaults levers are sized against is 1.03×.** Whatever
 readahead, `posix_fadvise` or a different chunk size could do, none of them can
 put a scan below the time the device takes to deliver the bytes — so on the
 fastest disk this project has, the whole prize for overlapping I/O with parsing
-is the gap by which a cold `COPY` scan exceeds its own floor, and this table
-resolves none: 1.274 s against the floor's 1.235 s, the scan's rep-to-rep range
-(1.250–1.416 s) overlapping the floor's (1.197–1.269 s), where the previous
-stamp read 0.99×. The kernel's own readahead is what has
-already taken it. The table is taken staged ("The apparatus"), so the binary's
-own pages are read from tmpfs and not from the device under test.
+is the gap by which a cold `COPY` scan exceeds its own floor: 28 ms, 1.052 s
+(1.040–1.057) against 1.024 s (1.015–1.027). The kernel's own readahead is what
+has already taken the rest. The table is taken staged ("The apparatus"), so the
+binary's own pages are read from tmpfs and not from the device under test.
 Nothing about a slower device changes that arithmetic in the levers' favour:
 on the SATA SSD the same subtraction is under 1% and on the HDD the scan is
-device-bound by a factor of several.
+device-bound by a factor of several. **That ceiling has only ever bounded levers
+already refused**: it read 0.125 s and 8.9% when it was set, on a slower `COPY`
+path, and every lever priced against it was declined at that number.
 
-**That ceiling has only ever bounded levers already refused.** It read 0.125 s
-and 8.9% when it was set, on a slower `COPY` path, and every lever priced
-against it was declined at that number; the read-path work — the buffer pool
-and the read-loop carry — has since taken the parse below anything this table
-resolves.
-
-**The `INSERT` path is still a different algorithm, and the warm table is the
-only place that shows it.** Warm, an `INSERT` run costs **4.02 s against the
-`COPY` path's 0.409 s on the same 3.00 GiB — 9.8× the per-byte CPU**, and
-**14.67× its `dd` floor** where the `COPY` path is 1.34×. A `COPY` block's data is
-walked and skipped; an `INSERT` run's bytes have to be read quote-aware to
-find where each statement ends, because that is the only thing that says where
-one row stops ([`decisions.md`](decisions.md), "D33"). Cold on
-the SSD the difference is mostly hidden — 1.07× against 1.00× — which is
-exactly why these tables are here together rather than one being differenced
-against another's regime. **Cold on the NVMe it is back**: 3.86× against 1.03×,
-the same algorithms against a device fast enough to stop paying for them.
-
-**The warm ratio reads 9.8× in this sitting and 9.7× in the previous one, where
-every stamp before those two read 4.3–5.4×, and what moved it is
-unattributed.** The `INSERT` leg reads 4.02 s here and 4.15 s there, against
-the 2.14–2.27 s the earlier stamps read, and the `COPY` leg 0.409 s and
-0.426 s, inside the 0.394–0.532 s they spread over: one leg moved, by far more
-than a warm absolute resolves across sessions ("What a session's own drift
-costs, measured rather than asserted"). The first sitting to read it differed
-from the one before by the allocator, by DataFusion linked into the binary and
-by every commit between, among them `8cffbac`, the scanner lexing every line
-outside a `COPY` block, whose acknowledgement owed the `INSERT` legs that
-re-take; the `allocator` figure times no `INSERT` run, so nothing in either
-sitting separates them. This one differs from that one in the build
-environment, the image and the glibc, and reads the same multiple, so none of
-those three is the move. A profile of the `INSERT` scan (`measure.py
---profile-recipe`) would rank the candidates.
-
-**Quote it as a small multiple, not to three figures.** Neither the ratio
-nor its legs holds to three figures across sweeps: the legs move several
-percent, and when only one of them moves, as the `INSERT` leg did here, the ratio
-moves with it.
-
-**This table is what `KD9` is read off, and the warm row is what keeps the
-entry live.** Under the `ba2fc12` stamp the same two rows read **9.19 s warm against
-0.558 s — 16.5×** — and **10.87 s cold, 1.89× the floor**. Putting the
-`INSERT` run's statement scan on raw bytes is what moved it: no `String` per line, no
-statement buffer to re-walk, and a `memchr` pass across the string values that
-are most of what an `INSERT` statement is
-([`decisions.md`](decisions.md), "D33"). What is left is partly
-a property of the two algorithms — an `INSERT` run's end can only be found by
-crossing every byte — and partly named, untaken cuts, which is why `KD9`
-is rewritten to the residual rather than struck. **The cold-SSD row was never
-the evidence that the residual is free, and the NVMe table is the evidence that
-it is not**: an `INSERT` scan there costs **3.86× the device's
-own time** where the `COPY` path costs 1.03×. A user on ordinary SATA storage
-pays 7% of the scan for the residual and a user on NVMe three quarters of it,
-which is the reading that settles what the entry is about. The claim is
-corrected wherever it is repeated —
-[`pg-dump-compatibility.md`](pg-dump-compatibility.md),
-[`roadmap.md`](roadmap.md) and [`decisions.md`](decisions.md), which
-`--check` names as this table's consumers.
-
-**Both legs of the earlier ratio drifted between stamps and the ratio did
-not.** The `COPY` leg went 0.500 → 0.558 s across two stamps and the
-`INSERT` leg 8.37 → 9.19, for 16.7× against 16.5×; ~10% of the `INSERT` move
-was attributed to code layout rather than to code ("Two builds of one source
-can differ by layout" above). One stamp further back the row read
-15.13–15.42 s cold when first taken on 2026-08-25, `2eb51f4` having changed how
-an `--inserts` dump's runs are scanned in between, absorbing the `Data for`
-comment into the run.
+**The `INSERT` path is a different algorithm.** A `COPY` block's data is walked
+and skipped; an `INSERT` run's bytes have to be read quote-aware to find where
+each statement ends, because that is the only thing that says where one row
+stops ([`decisions.md`](decisions.md), "D33"), and the run is recorded as a
+block is, its rows and checkpoints with it. `parallel-scan-throughput` reads
+both warm under one apparatus, and its ratio is what `KD9` is read off, with the
+NVMe row here: a user of `--inserts` pays the residual on every device this
+project owns but the HDD, which delivers the bytes slower than the scan takes
+them. Part of it is a property of the two algorithms, and part named, untaken
+cuts, which `KD9` holds.
 
 Regenerate the three inputs, for a reader who wants them without the harness:
 
@@ -2038,10 +1980,10 @@ one in ~15% of them, so the statement scan's quote tracker is genuinely
 exercised.
 The large-object generator is `LOBBUFSIZE`-chunked to match real `pg_dump`.
 
-Both tables come from one command:
+All three tables come from one command:
 
 ```sh
-cd scripts && uv run measure.py --figure scan-throughput-cold --figure scan-throughput-warm
+cd scripts && uv run measure.py --figure scan-throughput-cold,scan-throughput-warm,scan-throughput-nvme
 ```
 
 `parse` is the only command that reads the dump
@@ -2794,7 +2736,7 @@ leaving the `query` to map inside the timer.
 
 ## What a column costs: five projection widths over one file
 
-<!-- figure: projection-widths — reproduce with `cd scripts && uv run measure.py --figure projection-widths` -->
+<!-- figure: projection-widths — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure projection-widths` -->
 
 One file, read five ways. Every column list is a *subsequence* of the file's
 own column order and a superset of the row above it, so the difference between
@@ -2805,60 +2747,51 @@ baseline enters.
 
 | Projection | Median | Per row | Δ per row against the row above | What that buys |
 |---|---|---|---|---|
-| 0 — `--no-columns` | 0.638 s | 0.91 µs | — | the replay floor: no decode, no build, no render |
-| 1 — `v_smallint` | 0.715 s | 1.02 µs | **+0.11 µs** | one cheap scalar, above the floor |
-| 16 — every scalar | 3.89 s | 5.55 µs | **+4.53 µs** | the other 15 scalars |
-| 17 — the scalars and `v_comp` | 4.46 s | 6.37 µs | **+0.80 µs** | **the composite column alone** |
-| 19 — every column | 8.76 s | 12.51 µs | **+6.13 µs** | **the two array columns alone** |
+| 0 — `--no-columns` | 0.688 s | 0.98 µs | — | the replay floor: no decode, no build, no render |
+| 1 — `v_smallint` | 0.754 s | 1.08 µs | **+0.10 µs** | one cheap scalar, above the floor |
+| 16 — every scalar | 4.18 s | 5.97 µs | **+4.87 µs** | the other 15 scalars |
+| 17 — the scalars and `v_comp` | 4.65 s | 6.64 µs | **+0.66 µs** | **the composite column alone** |
+| 19 — every column | 8.44 s | 12.05 µs | **+5.39 µs** | **the two array columns alone** |
 
 One file — `--arrays --composite`, 699,962 rows of 19 columns — read 5 ways, warm and typed, through the CLI. Per-row differences are paired rep by rep and then taken as a median.
 
 Each `query` reads a cache one untimed `pgdt parse` stating `--statistics-level data --row-group-size 1048576` wrote in the same container, and states `--statistics none`, so no row group is skipped: its reading carries decoding that cache whole, statistics included, and no mapping pass.
 
 Per-rep readings (s):
-- 0 — `--no-columns`: 0.633, 0.650, 0.627, 0.631, 0.648, 0.643
-- 1 — `v_smallint`: 0.719, 0.741, 0.721, 0.696, 0.709, 0.711
-- 16 — every scalar: 3.87, 3.95, 3.90, 3.93, 3.88, 3.87
-- 17 — the scalars and `v_comp`: 4.43, 4.51, 4.42, 4.50, 4.44, 4.47
-- 19 — every column: 8.79, 8.80, 8.71, 8.76, 8.73, 8.76
+- 0 — `--no-columns`: 0.675, 0.682, 0.688, 0.698, 0.703, 0.689
+- 1 — `v_smallint`: 0.792, 0.751, 0.753, 0.754, 0.754, 0.788
+- 16 — every scalar: 4.18, 4.19, 3.94, 4.23, 4.22, 4.05
+- 17 — the scalars and `v_comp`: 4.67, 4.45, 4.72, 4.65, 4.65, 4.62
+- 19 — every column: 8.49, 8.54, 8.22, 8.38, 8.49, 7.93
 
-Apparatus over every run in this table: CPU stall ≤0.17%, I/O stall ≤1.96%, machine ≤7% busy, steal ≤0.00%, busiest core ≥3.96 GHz, ≤65°C.
+Apparatus over every run in this table: CPU stall ≤0.12%, I/O stall ≤2.12%, machine ≤4% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤62°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **The zero-column row is the floor the rest is read against.** A zero-column
 projection is `COUNT(*)`: the block is still read,
 every row still walked and field-counted, the predicate still evaluated, and
-nothing is decoded, built or rendered. That is **0.91 µs of every row** —
-0.638 s against this file's own warm `dd` floor of 0.291 s, so 2.2× the cost of
-handing the bytes over. The same file in `--schema-mode strings`, which builds all 19 columns as
-zero-copy views, costs 2.93 s; typed and complete it costs 8.76 s.
+nothing is decoded, built or rendered. That is **0.98 µs of every row**.
 
-**A scalar column is cheap and an array column is not, by an order of magnitude
-and more.** One `smallint` costs 0.11 µs a row. The other fifteen scalars cost
-4.53 µs between them, ~0.30 µs each. The composite costs **0.80 µs**. The two
-array columns — a 3–5 element `integer[]` and a 50-element one — cost
-**6.13 µs between them**, which is 88% of what all three nested columns cost
-together and more than every scalar column in the table.
+**A scalar column is cheap and an array column is not.** One `smallint` costs
+0.10 µs a row. The other fifteen scalars cost 4.87 µs between them, ~0.32 µs
+each. The composite costs **0.66 µs**. The two array columns — a 3–5 element
+`integer[]` and a 50-element one — cost **5.39 µs between them**, about eight
+scalars' average apiece, 89% of what all three nested columns cost together and
+more than every scalar column in the table.
 
 **It agrees with the two instruments it replaces, and it is sharper than
-either.** The three nested columns sum to 6.93 µs here against the 6.6 µs
+either.** The three nested columns sum to 6.05 µs here against the 6.6 µs
 `typed` − `strings` reads across a file boundary; the composite column's
-0.80 µs sits inside the +0.31 to +0.99 range fifteen cross-file sweeps have
+0.66 µs sits inside the +0.31 to +0.99 range fifteen cross-file sweeps have
 read for it, where the cross-file floor alone is ±0.5 µs. The micro figure
-above accounts for 2.79 µs of the arrays' 6.13 (decode plus render for both
+above accounts for 2.79 µs of the arrays' 5.39 (decode plus render for both
 literals), leaving the Arrow build — 56 per-element `append_value` calls and
-the list offsets — as about the other half, 3.34 µs.
+the list offsets — as about the other half, 2.60 µs.
 
-**Every row of this table roughly halved under the render-path work, and the
-shape did not.** The floor went 3.18 → 1.61 µs, the fifteen scalars
-11.03 → 4.46, the composite 0.98 → 0.75 and the two arrays 13.21 → 6.03; four
-render-path changes and the scalar decoders moved them, hardest on the
-expensive rows. `da05a72` read 1.65 / 4.58 / 0.84 / 6.15, within 12% of
-those, `183a50e` 0.88 / 4.46 / 0.77 / 5.89 and `1c9fc9be` 0.92 / 4.51 / 0.77 /
-6.08. This sitting reads 0.91 / 4.53 / 0.80 / 6.13: the per-column rows within
-7% of the render-path ones, and the floor 43% under them, since a cached query
-times no mapping pass and that pass was all floor, which every delta subtracts
-out — an array column is ten times a scalar's average and the ordering of the
-five rows is unchanged.
+**Its differences stand within 15% of the sitting's before, `1c9fc9be`'s**,
+which read 0.92 / 4.51 / 0.77 / 6.08 µs for the floor, the fifteen scalars, the
+composite and the arrays, some up and some down: inside what a warm absolute
+resolves across sessions ("The apparatus").
 
 The projections are spelled on the CLI, which is what makes this an end-to-end
 figure — `render_field_into` included — rather than a library-internal one:
@@ -2885,7 +2818,7 @@ silently restate a number under a heading that does not claim it.
 
 ## What a filter term costs, and how much of it is the walk to its field
 
-<!-- figure: predicate-terms — reproduce with `cd scripts && uv run measure.py --figure predicate-terms` -->
+<!-- figure: predicate-terms — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure predicate-terms` -->
 
 One file, read six ways, and **the only table in this document that passes a
 filter at all.** The terms are OR'd and every one of them is false, so `Or`
@@ -2896,12 +2829,12 @@ all six. Two axes: how many terms, and how far into the row each one reaches.
 
 | Predicate | Median | Per row | Δ per row against the row above | What that buys |
 |---|---|---|---|---|
-| 1 term, 13th column | 0.556 s | 0.68 µs | — | the base: one term, thirteen fields in |
-| 2 terms, 13th column | 0.571 s | 0.70 µs | **+0.01 µs** | one more term at that depth |
-| 3 terms, 13th column | 0.606 s | 0.74 µs | **+0.03 µs** | one more |
-| 5 terms, 13th column | 0.626 s | 0.77 µs | **+0.03 µs** | two more — the five-way disjunction |
-| 5 terms, 1st column | 0.554 s | 0.68 µs | **-0.10 µs** | **the walk those five terms pay** |
-| 1 term, 1st column | 0.482 s | 0.59 µs | **-0.08 µs** | four of those five terms, walk-free |
+| 1 term, 13th column | 0.536 s | 0.66 µs | — | the base: one term, thirteen fields in |
+| 2 terms, 13th column | 0.567 s | 0.70 µs | **+0.04 µs** | one more term at that depth |
+| 3 terms, 13th column | 0.567 s | 0.70 µs | **+0.01 µs** | one more |
+| 5 terms, 13th column | 0.609 s | 0.75 µs | **+0.05 µs** | two more — the five-way disjunction |
+| 5 terms, 1st column | 0.546 s | 0.67 µs | **-0.08 µs** | **the walk those five terms pay** |
+| 1 term, 1st column | 0.468 s | 0.57 µs | **-0.10 µs** | four of those five terms, walk-free |
 
 One file — the brace-free control, 814,362 rows of 16 columns — read 6 ways, warm and `--schema-mode strings`, through the CLI. Every term is an equality against a literal no value of the column can equal, so every row is walked, every term is evaluated, and no row is decoded, built or rendered. Per-row differences are paired rep by rep and then taken as a median.
 
@@ -2916,20 +2849,21 @@ As written:
 - 1 term, 1st column: `--where 'id=zzz1'`
 
 Per-rep readings (s):
-- 1 term, 13th column: 0.532, 0.550, 0.561, 0.528, 0.629, 0.582
-- 2 terms, 13th column: 0.572, 0.557, 0.574, 0.590, 0.543, 0.571
-- 3 terms, 13th column: 0.586, 0.570, 0.598, 0.614, 0.631, 0.636
-- 5 terms, 13th column: 0.615, 0.598, 0.720, 0.627, 0.625, 0.649
-- 5 terms, 1st column: 0.538, 0.548, 0.560, 0.586, 0.526, 0.571
-- 1 term, 1st column: 0.484, 0.473, 0.468, 0.481, 0.491, 0.526
+- 1 term, 13th column: 0.524, 0.519, 0.550, 0.524, 0.548, 0.553
+- 2 terms, 13th column: 0.581, 0.556, 0.594, 0.557, 0.550, 0.576
+- 3 terms, 13th column: 0.564, 0.563, 0.601, 0.568, 0.565, 0.592
+- 5 terms, 13th column: 0.602, 0.603, 0.625, 0.617, 0.612, 0.607
+- 5 terms, 1st column: 0.552, 0.525, 0.560, 0.529, 0.545, 0.548
+- 1 term, 1st column: 0.471, 0.473, 0.461, 0.465, 0.471, 0.455
 
-Apparatus over every run in this table: CPU stall ≤0.29%, I/O stall ≤10.44%, machine ≤10% busy, steal ≤0.00%, busiest core ≥3.61 GHz, ≤65°C.
+Apparatus over every run in this table: CPU stall ≤0.15%, I/O stall ≤54.27%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.64 GHz, ≤63°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **A term's cost is still mostly the walk to its field, and the depth is still
 what says so — but the walk is now paid once for the whole row.** A term against
 the control's thirteenth column reaches thirteen fields in and one against its
 first reaches one. The two five-term rows are the same five terms at those two
-depths and differ by **0.10 µs a row**: 13% of what the deep one costs, on a
+depths and differ by **0.08 µs a row**: 11% of what the deep one costs, on a
 query that decodes nothing. The two one-term rows differ by 0.09 µs, which is
 the same walk bought by a single term.
 
@@ -2939,14 +2873,14 @@ so five deep terms crossed sixty-five boundaries and the same depth difference
 read **0.27 µs, 18%** of the deep query. A row's boundaries are now found once
 by `copy::RowSplit` and read by every term and by `push_row` alike
 ([`decisions.md`](decisions.md), "Predicates"), and the depth penalty
-falls to well under half of what it was — 0.10 µs here, 0.07 at `1c9fc9be`,
-at `5e02bf9` and at `da05a72`, and 0.08 at `183a50e`.
+falls to well under half of what it was — 0.08 µs here, and 0.07 to 0.10 at
+every stamp since.
 
 **The term-count axis is flat, which is the sharper half of the result.**
-Going from one term to five at the same depth costs **+0.07 µs a row in total**
-(+0.01, +0.03, +0.03 across the three steps), against +0.37 µs under the
-`ba2fc12` stamp. Five terms against one column cost almost exactly what one
-does, because four of them are reading boundaries the first already found. What
+Going from one term to five at the same depth costs **+0.10 µs a row in total**
+(+0.04, +0.01, +0.05 across the three steps), against +0.37 µs under the
+`ba2fc12` stamp. Four terms more against one column add about a seventh to what
+one costs, because they are reading boundaries the first already found. What
 the sharing measured on the deterministic instrument, over five more shapes than
 this table has — including the two it costs — is
 [`decisions.md`](decisions.md), "Predicates".
@@ -2958,15 +2892,7 @@ walk already happens and sharing it costs less. Selectivity is the axis the
 sharing turns on, and a figure on which nothing survives sits at its pessimal
 end, which makes the losses read off this table **upper bounds**.
 
-**The table's differences reproduce the `1c9fc9be` sitting's**: its paired
-differences lie within 0.03 µs a row of that sitting's. Its absolutes lie 0–6%
-below them; that sitting ran a host build under glibc 2.44, so the two differ
-by the build environment, the glibc and every commit between them, and the
-move is not attributed here.
-
-**This sitting ran at ≤10% busy** with every per-rep reading inside 15% of its
-median, one slow rep the widest in each row, where the previous stamp's held
-inside 4%. The deterministic corroboration is `runs/measure-7.7.tsv` — retired
+**The deterministic corroboration is `runs/measure-7.7.tsv`** — retired
 user instructions on the host, immune to what else the machine was doing —
 which put the walk at 49% of a five-term query's instructions under the
 unshared mechanism this table no longer measures.
@@ -3116,73 +3042,64 @@ neither across sittings nor within one an hour apart ("The apparatus").
 
 ## What a held unit's join costs a mapping pass
 
-<!-- figure: held-unit-join — taken at `e42761c3` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure held-unit-join` -->
+<!-- figure: held-unit-join — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure held-unit-join` -->
 
 | Input | `--jobs 1` | Unstated | Unstated against `--jobs 1` |
 |---|---|---|---|
-| `insert_held` | **95.35 s** (94.12–101.23) · ~34 MB/s | **38.98 s** (37.27–57.33) · ~83 MB/s | ceiling 24, settled at 4/4/4/8/2 · faster than 1j's range, 0.41× its median |
+| `insert_held` | **12.06 s** (11.76–12.46) · ~267 MB/s | **7.11 s** (7.06–7.23) · ~453 MB/s | ceiling 24, settled at 2 · faster than 1j's range, 0.59× its median |
 
 Each cell is wall clock and the rate it implies per byte of the input. Every leg is `pgdt parse` at the metadata level, `--statistics-level metadata`, stating `--memory 2550136832`, `parallel-scan-throughput`'s allowance, in a 4g container, an apparatus departure from the register's 2g, sized as that figure's is; the legs are that figure's `--jobs 1` and unstated rows over this input, each under `PGDT_LOG=pgdt::probe=debug` as its rows are, the `--jobs 1` leg held to saying no window and the unstated leg to having probed. It is `insert_run`'s rows with every 10000th row's long text a literal of 4194304 bytes in short lines, held past a read chunk, so each such unit is joined a line at a time, a read and a draw a line. At `--jobs 1` the serial loop reads every unit; stating no count, the run is read in pieces, the pass probing its width up to the ceiling the source recommends (`docs/design/decisions.md`, "D201"). The unstated cell says that ceiling and the width each rep's run settled at, alike or in rep order, and is held one way to `--jobs 1`'s range of reps, slower than it the one verdict against the default.
 
 Per-rep readings (s):
-- `--jobs 1`: 94.12, 101.23, 95.35, 95.10, 98.42
-- unstated: 38.92, 38.98, 37.27, 41.13, 57.33
+- `--jobs 1`: 12.20, 11.92, 12.46, 11.76, 12.06
+- unstated: 7.20, 7.06, 7.08, 7.11, 7.23
 
-Apparatus over every run in this table: CPU stall ≤3.35%, I/O stall ≤4.28%, machine ≤9% busy, steal ≤0.00%, busiest core ≥3.91 GHz, ≤71°C.
+Apparatus over every run in this table: CPU stall ≤0.22%, I/O stall ≤0.77%, machine ≤8% busy, steal ≤0.00%, busiest core ≥3.92 GHz, ≤69°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **The unstated cell is not slower than `--jobs 1`'s range**, so it does not
 read against the default: every unstated rep lies below every serial one.
 
-**Its spread is the width each rep settled at.** The sitting's `raw.json`
-keeps each rep's probe windows, and each rep read its run at about the rate
-its windows at the settled width read: the three settling at four, the one at
-eight, and the slowest, at two. The reps settling at eight and at two read
-their width-4 windows slower than the other three did, and the one at two its
-width-8 windows too, and its climb did not try 16. Past width 2 each held
-line's draw contends for the ledger's lock across pieces
-(`docs/design/decisions.md`, "D173"); what else slows those windows is
-unattributed; its `ceiling, settled at` cell says each rep's width,
-part of what a gate cell over the unstated leg holds. No other sitting's reading is set beside these, reps
-being exchangeable neither across sittings nor within one an hour apart ("The
-apparatus").
+**Every rep of this sitting settled at two**, where the last sitting's settled at
+two, four and eight. Past width 2 each held line's draw contends for the ledger's
+lock across pieces (`docs/design/decisions.md`, "D173"); what settles one rep at
+two and another past it is unattributed. The `ceiling, settled at` cell says each
+rep's width, part of what a gate cell over the unstated leg holds. No other
+sitting's reading is set beside these, reps being exchangeable neither across
+sittings nor within one an hour apart ("The apparatus").
 
 ## What row-group statistics buy a query
 
-<!-- figure: statistics-pruning — reproduce with `cd scripts && uv run measure.py --figure statistics-pruning` -->
+<!-- figure: statistics-pruning — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure statistics-pruning` -->
 
 | Filter | `--statistics none` | Statistics used | Δ | Speedup | Groups skipped | Bytes a stop left unread | Of the rows' bytes, not read | Rows returned |
 |---|---|---|---|---|---|---|---|---|
-| Range on the sorted `id`: `id > 400000 AND id <= 403000` | **0.522 s** (0.500–0.572) | **0.042 s** (0.040–0.051) | **-0.480 s, -92%** | **12.3×** | 3,060 of 3,072 | 432,922 | 99.62% | 3,000 |
-| Equality on the low-cardinality `v_category`: `v_category=category-200` | **0.630 s** (0.616–0.661) | **0.039 s** (0.038–0.040) | **-0.591 s, -94%** | **16.2×** | 3,057 of 3,072 | 0 | 99.51% | 3,000 |
-| Equality on the uniformly drawn `v_smallint`: `v_smallint=0` | **0.472 s** (0.464–0.494) | **0.481 s** (0.466–0.500) | **+0.009 s, +2%** | **1.0×** | 0 of 3,072 | 0 | 0.00% | 13 |
+| Range on the sorted `id`: `id > 400000 AND id <= 403000` | **0.571 s** (0.540–0.577) | **0.041 s** (0.037–0.041) | **-0.530 s, -93%** | **14.1×** | 3,060 of 3,072 | 432,922 | 99.62% | 3,000 |
+| Equality on the low-cardinality `v_category`: `v_category=category-200` | **0.651 s** (0.642–0.673) | **0.041 s** (0.040–0.042) | **-0.610 s, -94%** | **15.9×** | 3,057 of 3,072 | 0 | 99.51% | 3,000 |
+| Equality on the uniformly drawn `v_smallint`: `v_smallint=0` | **0.508 s** (0.486–0.509) | **0.492 s** (0.489–0.509) | **-0.015 s, -3%** | **1.0×** | 0 of 3,072 | 0 | 0.00% | 13 |
 
-One file — the control's rows with `v_category` appended, 811,677 rows of 17 columns — queried warm at `--jobs 1`, `--schema-mode typed`, against a cache one untimed `parse` stating `--statistics-level data --row-group-size 1048576` wrote in the same container, so the two legs of a row differ by `--statistics` alone. The first two rows price what pruning buys; the third, which skips nothing, what consulting the statistics costs a query they cannot narrow. The cache is decoded whole whatever the query states, so both legs pay its statistics' decode. The skipped groups and bytes are the query's own notes; the bytes a stop left unread are a lower bound, and the share not read adds them to the skipped groups'. `dd` → `/dev/null` on the same file: **0.286 s**.
+One file — the control's rows with `v_category` appended, 811,677 rows of 17 columns — queried warm at `--jobs 1`, `--schema-mode typed`, against a cache one untimed `parse` stating `--statistics-level data --row-group-size 1048576` wrote in the same container, so the two legs of a row differ by `--statistics` alone. The first two rows price what pruning buys; the third, which skips nothing, what consulting the statistics costs a query they cannot narrow. The cache is decoded whole whatever the query states, so both legs pay its statistics' decode. The skipped groups and bytes are the query's own notes; the bytes a stop left unread are a lower bound, and the share not read adds them to the skipped groups'. `dd` → `/dev/null` on the same file: **0.335 s**.
 
 **Both pruned legs read a floor, not their bytes.** Each read under 0.5% of the
 file's row bytes — about 11.6 MiB for the range, which at the unpruned leg's
-own rate of 0.170 ms a MiB is about 2 ms of the 42 ms measured — so about
-40 ms of the range leg and about 36 ms of the dictionary leg are not reading
+own rate of 0.186 ms a MiB is about 2 ms of the 41 ms measured — so about
+39 ms of the range leg and about 38 ms of the dictionary leg are not reading
 rows. Process start, the preamble, the
 plan and decoding the whole cache are in it, and **it is unattributed between
 them**. The speedups are therefore ratios against that floor: the range leg's
-bytes not read are 264× its bytes read, where its wall is 12.3× shorter. The
+bytes not read are 262× its bytes read, where its wall is 14.1× shorter. The
 dictionary leg reads fifteen groups to the range's twelve, three runs of about
-1,000 rows each, and lands 3 ms below it, their spreads meeting at 40 ms:
-the range leg's reps span 11 ms, its first two 49–51 ms and its last four
-40–43 ms, so its median does not resolve a difference from the dictionary
-leg's, whose spread is 2 ms, and a fixed floor is neither shown nor refuted.
-The range leg's spread is **unattributed**; at this stamp and the last its
-slow reps are the first half's, where it runs straight after its own
-unpruned leg.
+1,000 rows each, and reads the same 41 ms, their spreads overlapping
+(37–41 ms and 40–42 ms).
 
 **Consulting statistics that skip nothing costs nothing this table resolves**:
-the third row's legs overlap, 0.466–0.500 s against 0.464–0.494 s, the query
+the third row's legs overlap, 0.486–0.509 s against 0.489–0.509 s, the query
 having consulted every one of 3,072 groups' statistics and skipped none.
 
 **What carrying them costs is bounded, not priced.** Every leg decodes this
 same cache whole, statistics included, and the pruned legs do it inside walls
-of 38–51 ms, so decoding 3,072 groups' statistics costs at most the fastest of
-them, 38 ms.
+of 37–42 ms, so decoding 3,072 groups' statistics costs at most the fastest of
+them, 37 ms.
 No leg prices it below the floor: no `parse` writes a census without
 statistics, so there is no cache to set beside this one that differs by its
 statistics alone (`scripts/measure.py`, beside `PRUNING_LEGS`). Pricing it
@@ -3193,95 +3110,90 @@ subtraction.
 `generate_pruning_bench.py`'s draws, recomputed without writing the file,
 predicted — a count taken by a different route from the one timed.
 
-The three unpruned legs differ by their filters alone, 0.472 s to 0.630 s, the
+The three unpruned legs differ by their filters alone, 0.508 s to 0.651 s, the
 text equality on the last column slowest; that is the filter's own cost,
 `predicate-terms`' subject, and is not attributed here.
 
-**This table is not read against an earlier sitting's.** The last,
-`1c9fc9be`'s, ran a host build under glibc 2.44, so a difference between the
-two prices the build environment, the glibc and every commit between them at
-once.
-
 Per-rep readings (s):
-- Range on the sorted `id`, `--statistics none`: 0.516, 0.572, 0.516, 0.528, 0.500, 0.533
-- Range on the sorted `id`, `--statistics all`: 0.049, 0.051, 0.042, 0.040, 0.042, 0.043
-- Equality on the low-cardinality `v_category`, `--statistics none`: 0.661, 0.641, 0.619, 0.627, 0.633, 0.616
-- Equality on the low-cardinality `v_category`, `--statistics all`: 0.040, 0.039, 0.040, 0.038, 0.039, 0.038
-- Equality on the uniformly drawn `v_smallint`, `--statistics none`: 0.465, 0.494, 0.473, 0.464, 0.472, 0.476
-- Equality on the uniformly drawn `v_smallint`, `--statistics all`: 0.468, 0.491, 0.477, 0.500, 0.486, 0.466
-- `dd` → `/dev/null`: 0.288, 0.286, 0.284
+- Range on the sorted `id`, `--statistics none`: 0.571, 0.571, 0.540, 0.544, 0.572, 0.577
+- Range on the sorted `id`, `--statistics all`: 0.040, 0.041, 0.041, 0.037, 0.041, 0.040
+- Equality on the low-cardinality `v_category`, `--statistics none`: 0.655, 0.673, 0.643, 0.657, 0.648, 0.642
+- Equality on the low-cardinality `v_category`, `--statistics all`: 0.040, 0.041, 0.042, 0.040, 0.041, 0.041
+- Equality on the uniformly drawn `v_smallint`, `--statistics none`: 0.509, 0.509, 0.486, 0.506, 0.503, 0.509
+- Equality on the uniformly drawn `v_smallint`, `--statistics all`: 0.508, 0.489, 0.489, 0.509, 0.496, 0.489
+- `dd` → `/dev/null`: 0.334, 0.336, 0.335
 
-Apparatus over every run in this table: CPU stall ≤0.22%, I/O stall ≤15.17%, machine ≤6% busy, steal ≤0.00%, busiest core ≥3.61 GHz, ≤67°C.
+Apparatus over every run in this table: CPU stall ≤0.26%, I/O stall ≤4.73%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.45 GHz, ≤62°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 ## What DataFusion's dynamic filters buy a query
 
-<!-- figure: dynamic-filter-join — reproduce with `cd scripts && uv run measure.py --figure dynamic-filter-join` -->
+<!-- figure: dynamic-filter-join — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure dynamic-filter-join` -->
 
 **A join's filter, over its probe table**
 
 | Query | Filter off | Filter on | Δ, on against off | Rows evaluated | Δ, rows against on | Rows the join matched |
 |---|---|---|---|---|---|---|
-| A selective join on the clustered `id`: `count(*), count(p.v_text) FROM bench.public.perf p JOIN bench.public.near b ON p.id = b.k` | **0.933 s** (0.917–0.964) | **0.042 s** (0.042–0.042) | **-0.891 s, -95%** | **0.043 s** (0.041–0.048) | **+0.001 s, +2%** | 100 |
-| A selective join on the unclustered `u_key`: `count(*), count(p.v_text) FROM bench.public.perf p JOIN bench.public.scattered b ON p.u_key = b.k` | **0.940 s** (0.928–0.954) | **0.972 s** (0.958–0.995) | **+0.032 s, +3%** | **0.657 s** (0.641–0.710) | **-0.315 s, -32%** | 100 |
-| A join on `bucket` rejecting no row: `count(*), count(p.v_text) FROM bench.public.perf p JOIN bench.public.every b ON p.bucket = b.k` | **0.933 s** (0.915–0.948) | **0.960 s** (0.939–0.986) | **+0.027 s, +3%** | **1.021 s** (1.003–1.062) | **+0.061 s, +6%** | 811,470 |
+| A selective join on the clustered `id`: `count(*), count(p.v_text) FROM bench.public.perf p JOIN bench.public.near b ON p.id = b.k` | **0.970 s** (0.961–0.996) | **0.038 s** (0.037–0.042) | **-0.931 s, -96%** | **0.040 s** (0.038–0.041) | **+0.002 s, +4%** | 100 |
+| A selective join on the unclustered `u_key`: `count(*), count(p.v_text) FROM bench.public.perf p JOIN bench.public.scattered b ON p.u_key = b.k` | **1.016 s** (1.006–1.035) | **1.034 s** (1.023–1.041) | **+0.018 s, +2%** | **0.679 s** (0.656–0.705) | **-0.355 s, -34%** | 100 |
+| A join on `bucket` rejecting no row: `count(*), count(p.v_text) FROM bench.public.perf p JOIN bench.public.every b ON p.bucket = b.k` | **1.009 s** (0.958–1.030) | **1.012 s** (0.992–1.046) | **+0.003 s, +0%** | **1.070 s** (1.042–1.087) | **+0.058 s, +6%** | 811,470 |
 
-One file — the control's rows with `u_key` and `bucket` appended, and three small build tables, 811,820 rows in all — queried warm by `pgdt sql -c` at `DATAFUSION_EXECUTION_TARGET_PARTITIONS=1`, against a cache one untimed `pgdt parse` stating `--statistics-level data --row-group-size 1048576` wrote in the same container, and the legs of a row answer alike, byte for byte: `Filter off` and `Filter on` differ by the producer's flag alone, `DATAFUSION_OPTIMIZER_ENABLE_JOIN_DYNAMIC_FILTER_PUSHDOWN` `false` and `true`, the on leg's filter being whatever the scan makes of it at the provider's default, and `Rows evaluated` differs from `Filter on` by `-c 'SET pgdump.dynamic_filter_rows = true'` alone, run ahead of the query in the same process. Every leg's reading carries the program's startup — loading it, starting its runtime and registering the dump — which a leg answering `SELECT 1` over the same cache, taken in the same interleave, reads as **0.023 s** (0.023–0.023). `dd` → `/dev/null` on the same file: **0.286 s**.
+One file — the control's rows with `u_key` and `bucket` appended, and three small build tables, 811,820 rows in all — queried warm by `pgdt sql -c` at `DATAFUSION_EXECUTION_TARGET_PARTITIONS=1`, against a cache one untimed `pgdt parse` stating `--statistics-level data --row-group-size 1048576` wrote in the same container, and the legs of a row answer alike, byte for byte: `Filter off` and `Filter on` differ by the producer's flag alone, `DATAFUSION_OPTIMIZER_ENABLE_JOIN_DYNAMIC_FILTER_PUSHDOWN` `false` and `true`, the on leg's filter being whatever the scan makes of it at the provider's default, and `Rows evaluated` differs from `Filter on` by `-c 'SET pgdump.dynamic_filter_rows = true'` alone, run ahead of the query in the same process. Every leg's reading carries the program's startup — loading it, starting its runtime and registering the dump — which a leg answering `SELECT 1` over the same cache, taken in the same interleave, reads as **0.022 s** (0.022–0.023). `dd` → `/dev/null` on the same file: **0.337 s**.
 
 Per-rep readings (s):
-- A selective join on the clustered `id`, filter off: 0.938, 0.964, 0.917, 0.922, 0.931, 0.934
-- A selective join on the clustered `id`, filter on: 0.042, 0.042, 0.042, 0.042, 0.042, 0.042
-- A selective join on the clustered `id`, rows evaluated: 0.043, 0.048, 0.043, 0.041, 0.043, 0.042
-- A selective join on the unclustered `u_key`, filter off: 0.928, 0.949, 0.939, 0.954, 0.940, 0.940
-- A selective join on the unclustered `u_key`, filter on: 0.980, 0.958, 0.973, 0.995, 0.970, 0.960
-- A selective join on the unclustered `u_key`, rows evaluated: 0.641, 0.651, 0.653, 0.703, 0.661, 0.710
-- A join on `bucket` rejecting no row, filter off: 0.943, 0.930, 0.915, 0.934, 0.948, 0.932
-- A join on `bucket` rejecting no row, filter on: 0.942, 0.954, 0.973, 0.966, 0.939, 0.986
-- A join on `bucket` rejecting no row, rows evaluated: 1.005, 1.023, 1.003, 1.044, 1.062, 1.019
-- startup, `SELECT 1`: 0.023, 0.023, 0.023, 0.023, 0.023, 0.023
-- `dd` → `/dev/null`: 0.288, 0.286, 0.286
+- A selective join on the clustered `id`, filter off: 0.974, 0.996, 0.963, 0.967, 0.973, 0.961
+- A selective join on the clustered `id`, filter on: 0.041, 0.042, 0.037, 0.037, 0.037, 0.040
+- A selective join on the clustered `id`, rows evaluated: 0.039, 0.040, 0.041, 0.041, 0.040, 0.038
+- A selective join on the unclustered `u_key`, filter off: 1.007, 1.015, 1.006, 1.035, 1.020, 1.017
+- A selective join on the unclustered `u_key`, filter on: 1.023, 1.033, 1.025, 1.038, 1.036, 1.041
+- A selective join on the unclustered `u_key`, rows evaluated: 0.691, 0.694, 0.705, 0.660, 0.656, 0.668
+- A join on `bucket` rejecting no row, filter off: 1.012, 1.030, 1.009, 0.976, 0.958, 1.009
+- A join on `bucket` rejecting no row, filter on: 1.008, 1.001, 1.042, 1.016, 1.046, 0.992
+- A join on `bucket` rejecting no row, rows evaluated: 1.083, 1.072, 1.087, 1.068, 1.042, 1.050
+- startup, `SELECT 1`: 0.023, 0.023, 0.022, 0.023, 0.022, 0.022
+- `dd` → `/dev/null`: 0.337, 0.338, 0.336
 
-Apparatus over every run in this table: CPU stall ≤0.21%, I/O stall ≤5.59%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.95 GHz, ≤66°C.
+Apparatus over every run in this table: CPU stall ≤0.27%, I/O stall ≤9.82%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.49 GHz, ≤63°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 
-<!-- figure: dynamic-filter-topk — reproduce with `cd scripts && uv run measure.py --figure dynamic-filter-topk` -->
+<!-- figure: dynamic-filter-topk — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure dynamic-filter-topk` -->
 
 **A TopK's filter, over the table it sorts**
 
 | Query | Filter off | Filter on | Δ, on against off | Rows evaluated | Δ, rows against on | Rows returned |
 |---|---|---|---|---|---|---|
-| `ORDER BY` the unsorted `u_key`, `LIMIT 10`: `p.u_key, p.v_text FROM bench.public.perf p ORDER BY p.u_key LIMIT 10` | **0.931 s** (0.928–0.956) | **0.068 s** (0.064–0.072) | **-0.863 s, -93%** | **0.066 s** (0.064–0.074) | **-0.002 s, -3%** | 10 |
+| `ORDER BY` the unsorted `u_key`, `LIMIT 10`: `p.u_key, p.v_text FROM bench.public.perf p ORDER BY p.u_key LIMIT 10` | **1.008 s** (0.960–1.028) | **0.072 s** (0.068–0.073) | **-0.936 s, -93%** | **0.071 s** (0.068–0.073) | **-0.001 s, -1%** | 10 |
 
-One file — the control's rows with `u_key` and `bucket` appended, and three small build tables, 811,820 rows in all — queried warm by `pgdt sql -c` at `DATAFUSION_EXECUTION_TARGET_PARTITIONS=1`, against a cache one untimed `pgdt parse` stating `--statistics-level data --row-group-size 1048576` wrote in the same container, and the legs of a row answer alike, byte for byte: `Filter off` and `Filter on` differ by the producer's flag alone, `DATAFUSION_OPTIMIZER_ENABLE_TOPK_DYNAMIC_FILTER_PUSHDOWN` `false` and `true`, the on leg's filter being whatever the scan makes of it at the provider's default, and `Rows evaluated` differs from `Filter on` by `-c 'SET pgdump.dynamic_filter_rows = true'` alone, run ahead of the query in the same process. Every leg's reading carries the program's startup — loading it, starting its runtime and registering the dump — which a leg answering `SELECT 1` over the same cache, taken in the same interleave, reads as **0.023 s** (0.023–0.027). `dd` → `/dev/null` on the same file: **0.286 s**.
+One file — the control's rows with `u_key` and `bucket` appended, and three small build tables, 811,820 rows in all — queried warm by `pgdt sql -c` at `DATAFUSION_EXECUTION_TARGET_PARTITIONS=1`, against a cache one untimed `pgdt parse` stating `--statistics-level data --row-group-size 1048576` wrote in the same container, and the legs of a row answer alike, byte for byte: `Filter off` and `Filter on` differ by the producer's flag alone, `DATAFUSION_OPTIMIZER_ENABLE_TOPK_DYNAMIC_FILTER_PUSHDOWN` `false` and `true`, the on leg's filter being whatever the scan makes of it at the provider's default, and `Rows evaluated` differs from `Filter on` by `-c 'SET pgdump.dynamic_filter_rows = true'` alone, run ahead of the query in the same process. Every leg's reading carries the program's startup — loading it, starting its runtime and registering the dump — which a leg answering `SELECT 1` over the same cache, taken in the same interleave, reads as **0.022 s** (0.022–0.023). `dd` → `/dev/null` on the same file: **0.336 s**.
 
 Per-rep readings (s):
-- `ORDER BY` the unsorted `u_key`, `LIMIT 10`, filter off: 0.930, 0.928, 0.938, 0.931, 0.930, 0.956
-- `ORDER BY` the unsorted `u_key`, `LIMIT 10`, filter on: 0.072, 0.067, 0.069, 0.065, 0.064, 0.069
-- `ORDER BY` the unsorted `u_key`, `LIMIT 10`, rows evaluated: 0.064, 0.066, 0.066, 0.074, 0.065, 0.071
-- startup, `SELECT 1`: 0.025, 0.023, 0.023, 0.027, 0.023, 0.023
-- `dd` → `/dev/null`: 0.287, 0.286, 0.286
+- `ORDER BY` the unsorted `u_key`, `LIMIT 10`, filter off: 0.977, 1.028, 1.025, 1.003, 1.014, 0.960
+- `ORDER BY` the unsorted `u_key`, `LIMIT 10`, filter on: 0.073, 0.072, 0.072, 0.069, 0.072, 0.068
+- `ORDER BY` the unsorted `u_key`, `LIMIT 10`, rows evaluated: 0.068, 0.073, 0.073, 0.068, 0.071, 0.071
+- startup, `SELECT 1`: 0.022, 0.022, 0.023, 0.022, 0.022, 0.022
+- `dd` → `/dev/null`: 0.336, 0.336, 0.337
 
-Apparatus over every run in this table: CPU stall ≤0.21%, I/O stall ≤7.36%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.91 GHz, ≤67°C.
+Apparatus over every run in this table: CPU stall ≤0.32%, I/O stall ≤3.75%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤62°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **The on leg is the shipped default, rows not evaluated, and `Rows evaluated`
 is the same leg with `pgdump.dynamic_filter_rows` set**
 ([`decisions.md`](decisions.md), "D93"). Both wins are group pruning, and
-evaluating rows moves neither: the clustered join's rows leg reads 0.043 s
-against the default's 0.042 s, the TopK's 0.066 s against 0.068 s, each
+evaluating rows moves neither: the clustered join's rows leg reads 0.040 s
+against the default's 0.038 s, the TopK's 0.071 s against 0.072 s, each
 inside the other's spread. **Evaluating rows is the unclustered join's only
-win**, −0.315 s against the default, 0.641–0.710 s against 0.958–0.995 s,
-where the default sits +0.032 s from off, its legs' spreads 4 ms apart
-(0.928–0.954 s off), where the previous stamp read +0.005 s with them
-overlapping; one sitting does not tell that from drift, and it is
-**unattributed**, the byte cut's per-group keying, which the default pays
-whether or not a row is evaluated, being the candidate the account below names.
-**And it costs the costing row +0.061 s**, 1.003–1.062 s against
-0.939–0.986 s, the two spreads apart — the pair "D93"'s refusal of on by
-default reads. The default's own +0.027 s on that row, its legs' spreads
-overlapping, resolves nothing. The rows leg reads within 5% of what
-`5e02bf9`'s on leg did when rows were evaluated by default, 0.657 s against
-0.688 s on the unclustered row and 1.021 s against 1.002–1.033 s on the
-costing row, so the account below, which argues from that sitting
-(`runs/measure-20260928T023528/` and `…T024013/`), stands on this one too.
+win**, −0.355 s against the default, 0.656–0.705 s against 1.023–1.041 s,
+where the default sits +0.018 s from off, its legs' spreads overlapping.
+**And it costs the costing row +0.058 s**, 1.042–1.087 s against
+0.992–1.046 s: the two spreads meet at the rows leg's lowest rep, and its median
+stands past the on leg's highest, so "D93"'s refusal of on by default stands and
+its `Reopens` is not met. The default's own +0.003 s on that row resolves
+nothing. The rows leg stands against off as `5e02bf9`'s on leg did when rows were
+evaluated by default, −0.337 s against −0.279 s on the unclustered row and
++0.061 s against +0.075 s on the costing row, so the account below, which argues
+from that sitting (`runs/measure-20260928T023528/` and `…T024013/`), stands on
+this one too.
 
 **At `5e02bf9` the scan's metrics count what they counted at `11e13f2` and
 `28e804f`, and what each row's Δ is made of is read off them, not the
@@ -3344,8 +3256,7 @@ off leg lies inside its `11e13f2` spread, and `dd` moved 0.007 s.
   back inside the `11e13f2` spread, and at `183a50e` 0.913 s; at `1c9fc9be`
   it read 0.960 s, with every join's off leg 4–5% above `183a50e`'s, on the
   composed `pgdt sql` rather than `datafusion-cli-pgdump` and on the same
-  allocator, and here 0.931 s, every join's off leg 2–3% below `1c9fc9be`'s;
-  both moves are **unattributed**.
+  allocator: that move is **unattributed**.
 
 **The criterion for keeping row evaluation on fails, so it goes off**
 ([`decisions.md`](decisions.md), "D93"). At `5e02bf9` the unclustered join wins, its legs' spreads apart,
@@ -3595,69 +3506,64 @@ So a worker count read off a linear extrapolation of a one-worker rate is a
 
 ## What serial inflate costs against the plain parse
 
-<!-- figure: inflate-throughput — taken at `d2cf15c4` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure inflate-throughput` -->
+<!-- figure: inflate-throughput — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure inflate-throughput` -->
 
 | Row | Warm, tmpfs | Cold, SATA SSD | Cold, NVMe |
 |---|---|---|---|
-| `dd` → `/dev/null`, plain | **0.324 s** (0.323–0.330) · ~9942 MB/s | **5.71 s** (5.71–5.71) · ~564 MB/s | **1.032 s** (1.018–1.098) · ~3121 MB/s |
-| `dd` → `/dev/null`, `.gz` | **0.079 s** (0.078–0.082) · ~10017 MB/s | **1.414 s** (1.413–1.415) · ~560 MB/s | **0.259 s** (0.251–0.286) · ~3055 MB/s |
-| `pgdt parse`, plain | **0.446 s** (0.426–0.456) · ~7222 MB/s | **5.71 s** (5.71–5.76) · ~564 MB/s | **1.108 s** (1.060–1.173) · ~2907 MB/s |
-| Inflate, `zlib-ng` | **2.76 s** (2.72–2.80) · ~1168 MB/s · 6.18× the `parse` | **2.98 s** (2.97–3.05) · ~1080 MB/s · 0.52× the `parse` | **2.89 s** (2.81–2.91) · ~1114 MB/s · 2.61× the `parse` |
-| Inflate, `zlib-rs` | **2.63 s** (2.50–2.65) · ~1224 MB/s · 5.90× the `parse` | **2.77 s** (2.69–2.78) · ~1164 MB/s · 0.48× the `parse` | **2.71 s** (2.58–2.75) · ~1187 MB/s · 2.45× the `parse` |
-| Inflate, `miniz-oxide` | **6.11 s** (5.89–6.23) · ~527 MB/s · 13.69× the `parse` | **6.33 s** (6.26–6.42) · ~509 MB/s · 1.11× the `parse` | **6.22 s** (6.17–6.35) · ~518 MB/s · 5.61× the `parse` |
+| `dd` → `/dev/null`, plain | **0.318 s** (0.317–0.325) · ~10130 MB/s | **5.71 s** (5.71–5.71) · ~564 MB/s | **1.021 s** (1.017–1.027) · ~3155 MB/s |
+| `dd` → `/dev/null`, `.gz` | **0.091 s** (0.090–0.096) · ~8696 MB/s | **1.409 s** (1.408–1.412) · ~562 MB/s | **0.255 s** (0.254–0.266) · ~3103 MB/s |
+| `pgdt parse`, plain | **0.406 s** (0.398–0.412) · ~7934 MB/s | **5.72 s** (5.72–5.74) · ~563 MB/s | **1.052 s** (1.043–1.058) · ~3062 MB/s |
+| Inflate, `zlib-ng` | **2.83 s** (2.78–2.88) · ~1137 MB/s · 6.98× the `parse` | **2.91 s** (2.87–2.94) · ~1108 MB/s · 0.51× the `parse` | **2.88 s** (2.80–2.92) · ~1117 MB/s · 2.74× the `parse` |
+| Inflate, `zlib-rs` | **2.61 s** (2.55–2.65) · ~1234 MB/s · 6.43× the `parse` | **2.70 s** (2.61–2.78) · ~1193 MB/s · 0.47× the `parse` | **2.62 s** (2.55–2.77) · ~1229 MB/s · 2.49× the `parse` |
+| Inflate, `miniz-oxide` | **5.87 s** (5.74–6.23) · ~549 MB/s · 14.45× the `parse` | **6.27 s** (5.93–6.38) · ~514 MB/s · 1.10× the `parse` | **6.11 s** (5.80–6.20) · ~527 MB/s · 5.81× the `parse` |
 
 Each cell is wall clock and the rate it implies — per plaintext byte for the `parse` and inflate rows, per byte of its own file for a floor — and an inflate row's time as a multiple of the same regime's `parse`: above 1, a `.gz` first pass is slower than the plain file's. What holds a first pass to its inflate is an inflate row slower than the pass's own floor, the `.gz` file's `dd` row or the warm `parse`, whichever is slower. The instrument is `crates/gzip-inflate/src/main.rs`, one thread, checking the member's CRC-32 and `ISIZE` as a first pass must.
 
 - `control_gz`: 754.7 MiB compressed, 3.00 GiB of plaintext, 4.07× (`scripts/generate_gzip_input.py`: one member, `pg_dump`'s header, level 6)
 
 Per-rep readings (s):
-- `dd` → `/dev/null`, plain (warm): 0.328, 0.324, 0.330, 0.323, 0.323
-- `dd` → `/dev/null`, `.gz` (warm): 0.079, 0.079, 0.082, 0.081, 0.078
-- `pgdt parse`, plain (warm): 0.442, 0.426, 0.449, 0.456, 0.446
-- Inflate, `zlib-ng` (warm): 2.76, 2.76, 2.80, 2.72, 2.74
-- Inflate, `zlib-rs` (warm): 2.58, 2.50, 2.63, 2.63, 2.65
-- Inflate, `miniz-oxide` (warm): 5.89, 6.20, 6.11, 6.05, 6.23
+- `dd` → `/dev/null`, plain (warm): 0.317, 0.318, 0.319, 0.325, 0.317
+- `dd` → `/dev/null`, `.gz` (warm): 0.092, 0.091, 0.090, 0.096, 0.090
+- `pgdt parse`, plain (warm): 0.398, 0.405, 0.406, 0.412, 0.408
+- Inflate, `zlib-ng` (warm): 2.88, 2.82, 2.88, 2.83, 2.78
+- Inflate, `zlib-rs` (warm): 2.61, 2.64, 2.65, 2.55, 2.57
+- Inflate, `miniz-oxide` (warm): 5.86, 6.08, 5.74, 6.23, 5.87
 - `dd` → `/dev/null`, plain (cold): 5.71, 5.71, 5.71, 5.71, 5.71
-- `dd` → `/dev/null`, `.gz` (cold): 1.415, 1.413, 1.415, 1.414, 1.414
-- `pgdt parse`, plain (cold): 5.72, 5.71, 5.71, 5.76, 5.71
-- Inflate, `zlib-ng` (cold): 3.05, 2.99, 2.98, 2.98, 2.97
-- Inflate, `zlib-rs` (cold): 2.76, 2.69, 2.78, 2.78, 2.77
-- Inflate, `miniz-oxide` (cold): 6.42, 6.37, 6.33, 6.32, 6.26
-- `dd` → `/dev/null`, plain (cold-nvme): 1.098, 1.032, 1.018, 1.025, 1.078
-- `dd` → `/dev/null`, `.gz` (cold-nvme): 0.259, 0.269, 0.251, 0.251, 0.286
-- `pgdt parse`, plain (cold-nvme): 1.165, 1.173, 1.060, 1.074, 1.108
-- Inflate, `zlib-ng` (cold-nvme): 2.89, 2.89, 2.91, 2.86, 2.81
-- Inflate, `zlib-rs` (cold-nvme): 2.71, 2.70, 2.58, 2.75, 2.71
-- Inflate, `miniz-oxide` (cold-nvme): 6.17, 6.31, 6.22, 6.17, 6.35
+- `dd` → `/dev/null`, `.gz` (cold): 1.409, 1.408, 1.411, 1.412, 1.409
+- `pgdt parse`, plain (cold): 5.72, 5.72, 5.72, 5.72, 5.74
+- Inflate, `zlib-ng` (cold): 2.91, 2.87, 2.91, 2.88, 2.94
+- Inflate, `zlib-rs` (cold): 2.70, 2.61, 2.68, 2.78, 2.76
+- Inflate, `miniz-oxide` (cold): 5.93, 6.10, 6.27, 6.33, 6.38
+- `dd` → `/dev/null`, plain (cold-nvme): 1.021, 1.017, 1.020, 1.027, 1.021
+- `dd` → `/dev/null`, `.gz` (cold-nvme): 0.266, 0.254, 0.255, 0.255, 0.254
+- `pgdt parse`, plain (cold-nvme): 1.056, 1.052, 1.058, 1.043, 1.048
+- Inflate, `zlib-ng` (cold-nvme): 2.88, 2.80, 2.80, 2.91, 2.92
+- Inflate, `zlib-rs` (cold-nvme): 2.59, 2.55, 2.62, 2.77, 2.65
+- Inflate, `miniz-oxide` (cold-nvme): 5.80, 5.93, 6.16, 6.11, 6.20
 
-Apparatus over every run in this table: CPU stall ≤22.23%, I/O stall ≤31.63%, machine ≤63% busy, steal ≤0.00%, busiest core ≥3.73 GHz, ≤83°C.
-
-**The summary line above counts two readings the gate threw away.** The
-miniz_oxide warm and zlib-rs cold first reps were each discarded once over
-the contention limit and re-taken; over the ninety readings the table is
-made of, the machine was at most 10.65% busy and CPU-stalled at most 0.34%
-(`runs/inflate-throughput-20261022-0146/log`, and the sitting's `raw.json`).
+Apparatus over every run in this table: CPU stall ≤0.39%, I/O stall ≤35.14%, machine ≤8% busy, steal ≤0.00%, busiest core ≥3.43 GHz, ≤68°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **Inflate is the CPU's in every regime, so its rate is the backend's and not
-the device's.** Each backend's three cells sit within 8% of each other, and
-the `.gz` file's own `dd` floor is under half the fastest inflate on every
-device, the SATA SSD included: a serial inflate consumes the compressed member
-more slowly than any device here delivers it.
+the device's.** Each backend's three cells sit within 7% of each other, and
+the `.gz` file's own `dd` floor is about half the fastest inflate on the SATA
+SSD and a tenth of it on the NVMe: a serial inflate consumes the compressed
+member more slowly than any device here delivers it.
 
 **A single member's serial first pass is its inflate's on every device.**
 Its floor is the `.gz` file's `dd` row or the warm `parse`, its scan reading
 plaintext from memory, whichever is slower, and every inflate row exceeds
-both in all three regimes: the two zlib backends take about six times the
+both in all three regimes: the two zlib backends take six to seven times the
 warm `parse` on tmpfs and the NVMe, and about twice the `.gz` floor on the
 SATA SSD. That margin is what only a parallel first pass would lift
 ([`decisions.md`](decisions.md), "D117").
 
 **Against the plain `parse`, the device decides which file is slower.** On
 tmpfs and the NVMe every inflate row is slower than the plain `parse` beside
-it — 5.90–6.18× and 2.45–2.61× for the two zlib backends. On the SATA SSD the
+it — 6.43–6.98× and 2.49–2.74× for the two zlib backends. On the SATA SSD the
 plain `parse` reads 4.07× the bytes off a device it is already held by, and
-the inflate rows run at 0.48–0.52× of it: a `.gz` first pass beats the plain
-one there, still held by its inflate.
+the two zlib backends' rows run at 0.47–0.51× of it, `miniz_oxide`'s past it at
+1.10×: a `.gz` first pass beats the plain one there, still held by its inflate.
 
 **`zlib-rs` is the fastest backend in every regime, and zlib-ng's row is
 `pgdt-gzip-seek`'s floor.** `zlib-rs`'s cells lie wholly below zlib-ng's in all
@@ -4816,118 +4722,133 @@ because an operator who sets `--memory` by hand needs it.
 
 ## What a gzip scan holds against its charge
 
-<!-- figure: gzip-resident — taken at `8595b329` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure gzip-resident` -->
+<!-- figure: gzip-resident — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure gzip-resident` -->
 
-| `--jobs` | single member, first pass | single member at the limit, first pass | BGZF, block path |
-|---|---|---|---|
-| 1 *(serial)* | **61.29 MiB** (61.27–61.36) | **60.00 MiB** (59.30–60.29) | **105.91 MiB** (105.64–105.93) |
-| 4 | **204.34 MiB** (201.55–204.69) · +143.04 MiB | **213.82 MiB** (211.24–214.58) · +153.82 MiB | **241.86 MiB** (237.66–244.07) · +135.95 MiB |
-| 24 | **1054.34 MiB** (1024.65–1058.09) · +993.05 MiB | **1027.85 MiB** (1026.58–1055.38) · +967.85 MiB | **1301.07 MiB** (1300.60–1311.23) · +1195.16 MiB |
+| `--jobs` | single member, first pass | single member at the limit, first pass | BGZF, parcel path | single member, indexed, parcel path |
+|---|---|---|---|---|
+| 1 *(serial)* | **60.55 MiB** (60.15–60.56) | **62.32 MiB** (62.30–62.61) | **106.00 MiB** (105.80–106.45) | **107.94 MiB** (107.66–108.05) |
+| 4 | **208.73 MiB** (193.79–215.71) · +148.18 MiB | **216.79 MiB** (216.37–221.83) · +154.47 MiB | **243.81 MiB** (240.09–264.04) · +137.81 MiB | **191.45 MiB** (190.98–212.44) · +83.51 MiB |
+| 24 | **1041.41 MiB** (1024.27–1066.62) · +980.86 MiB | **1015.11 MiB** (1013.62–1039.84) · +952.79 MiB | **1310.50 MiB** (1308.77–1322.02) · +1204.51 MiB | **1270.30 MiB** (1269.29–1278.27) · +1162.36 MiB |
 
-Each cell is peak resident set, and the change from that leg's own one-job row. Every row states `--memory 4697620480`, as `gzip-first-pass`'s do, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows; every count is one the allowance affords, which each run's own `scan started` line confirms. **A single member's `parse` is its first pass**: no cache precedes it, so it inflates the file while it builds the index, its scan one reader and its inflate run ahead on the workers the count affords at a task's charge. **The BGZF file's is a block path**: walked at open, it is read in whole units by every reader, as an `.xz` file is. The first and the BGZF leg are `control` at `pg_dump`'s level 6, through one zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, so it packs past the ratio at which a chunk inflates to the speculation limit and fills the plaintext terms of a task's charge (`generate_repeated_rows.py`).
+Each cell is peak resident set, and the change from that leg's own one-job row. Every row states `--memory 4697620480`, as `gzip-first-pass`'s do, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows; every count is one the allowance affords, which each run itself states. **A single member's `parse` is its first pass**: no cache precedes it, so it inflates the file while it builds the index, its scan one reader and its inflate run ahead on the workers the count affords at a task's charge. **The BGZF file's is a parcel path**: walked at open, it is read in whole parcels by every reader, as an `.xz` file is. **The indexed leg is the first leg's file read again by its finished index**: a strict `parse` over the complete cache an untimed metadata-level `parse` wrote in the same container, every parcel re-read through the parcel cache. The first and the BGZF leg are `control` at `pg_dump`'s level 6, through one zlib; **the limit leg** is `control`'s rows repeated in runs, deflated the same way, so it packs past the ratio at which a chunk inflates to the speculation limit and fills the plaintext terms of a task's charge (`generate_repeated_rows.py`).
 
 - single member, first pass: `control_gz`, 754.7 MiB compressed
 - single member at the limit, first pass: `repeated_gz`, 127.8 MiB compressed, 24.03 : 1 against the 3.00 GiB it was generated from
-- BGZF, block path: `control_bgzf`, 803.8 MiB compressed
+- BGZF, parcel path: `control_bgzf`, 803.8 MiB compressed
+- single member, indexed, parcel path: `control_gz`, 754.7 MiB compressed
 
-**The charge against what was held**, cell by cell, read against `reserve`'s three lines: the unnamed remainder must be **non-negative** — a negative one is an over-bill — and is read against **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), above which the **bound** is wrong for gzip, and **`MEMORY_RESERVE`** (384.0 MiB), above which the **rule** is. The `Criterion` column names the band. **A first-pass cell is billed per worker with no pool**: each worker the larger of the pass's two decodes and skip scratch (2.2 MiB) and a task's charge (108.8 MiB, six speculation limits of it), and its `Workers` column says how many the pass ran — the frontier and the tasks ahead. **A BGZF cell is billed as an `.xz` one is**, a reader its 24.0 MiB unit, the scan's chunk and gzip's pulling footprint (26.1 MiB in all), and the readers together the pool's retention list. Each bill is the one the run's own `scan started` line states:
+**The charge against what was held**, cell by cell, read against `reserve`'s three lines: the unnamed remainder must be **non-negative** — a negative one is an over-bill — and is read against **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), above which the **bound** is wrong for gzip, and **`MEMORY_RESERVE`** (384.0 MiB), above which the **rule** is. The `Criterion` column names the band. **A first-pass cell is billed per worker with no pool**: each worker the larger of the pass's two decodes and skip scratch (2.2 MiB) and a task's charge (108.8 MiB, six speculation limits of it), and its `Workers` column says how many the pass ran — the frontier and the tasks ahead. **A BGZF cell is billed as an `.xz` one is**, a reader its 24.0 MiB parcel, the scan's chunk and gzip's pulling footprint (26.1 MiB in all), and the readers together the pool's retention list, **and an indexed one alike**, over its file's largest parcel, 24.1 MiB, which every count's bill solves to. Each bill is the one the run itself states:
 
 | Leg | Workers | Billed | of which pool list | Worst rep held | Unnamed | Criterion |
 |---|---|---|---|---|---|---|
-| single member, first pass, `--jobs 1` | 1 · 1 ran | 108.8 MiB | — | 61.36 MiB | -47.5 MiB | **over-bill** |
-| single member, first pass, `--jobs 4` | 4 · 4 ran | 435.3 MiB | — | 204.69 MiB | -230.6 MiB | **over-bill** |
-| single member, first pass, `--jobs 24` | 24 · 24 ran | 2611.9 MiB | — | 1058.09 MiB | -1553.8 MiB | **over-bill** |
-| single member at the limit, first pass, `--jobs 1` | 1 · 1 ran | 108.8 MiB | — | 60.29 MiB | -48.5 MiB | **over-bill** |
-| single member at the limit, first pass, `--jobs 4` | 4 · 4 ran | 435.3 MiB | — | 214.58 MiB | -220.7 MiB | **over-bill** |
-| single member at the limit, first pass, `--jobs 24` | 24 · 24 ran | 2611.9 MiB | — | 1055.38 MiB | -1556.5 MiB | **over-bill** |
-| BGZF, block path, `--jobs 1` | 1 | 98.2 MiB | 72.1 MiB | 105.93 MiB | 7.7 MiB | met |
-| BGZF, block path, `--jobs 4` | 4 | 176.6 MiB | 72.1 MiB | 244.07 MiB | 67.5 MiB | met |
-| BGZF, block path, `--jobs 24` | 24 | 1179.7 MiB | 552.7 MiB | 1311.23 MiB | 131.5 MiB | met |
+| single member, first pass, `--jobs 1` | 1 · 1 ran | 108.8 MiB | — | 60.56 MiB | -48.3 MiB | **over-bill** |
+| single member, first pass, `--jobs 4` | 4 · 4 ran | 435.3 MiB | — | 215.71 MiB | -219.6 MiB | **over-bill** |
+| single member, first pass, `--jobs 24` | 24 · 24 ran | 2611.9 MiB | — | 1066.62 MiB | -1545.3 MiB | **over-bill** |
+| single member at the limit, first pass, `--jobs 1` | 1 · 1 ran | 108.8 MiB | — | 62.61 MiB | -46.2 MiB | **over-bill** |
+| single member at the limit, first pass, `--jobs 4` | 4 · 4 ran | 435.3 MiB | — | 221.83 MiB | -213.5 MiB | **over-bill** |
+| single member at the limit, first pass, `--jobs 24` | 24 · 24 ran | 2611.9 MiB | — | 1039.84 MiB | -1572.0 MiB | **over-bill** |
+| BGZF, parcel path, `--jobs 1` | 1 | 98.2 MiB | 72.1 MiB | 106.45 MiB | 8.2 MiB | met |
+| BGZF, parcel path, `--jobs 4` | 4 | 176.6 MiB | 72.1 MiB | 264.04 MiB | 87.4 MiB | met |
+| BGZF, parcel path, `--jobs 24` | 24 | 1179.7 MiB | 552.7 MiB | 1322.02 MiB | 142.3 MiB | met |
+| single member, indexed, parcel path, `--jobs 1` | 1 | 98.5 MiB | 72.3 MiB | 108.05 MiB | 9.5 MiB | met |
+| single member, indexed, parcel path, `--jobs 4` | 4 | 177.1 MiB | 72.3 MiB | 212.44 MiB | 35.3 MiB | met |
+| single member, indexed, parcel path, `--jobs 24` | 24 | 1183.1 MiB | 554.4 MiB | 1278.27 MiB | 95.2 MiB | met |
 
 **The model is refuted, and by these cells:**
 
-- **single member, first pass** at `--jobs 1`: **over-billed by 47.5 MiB** — 1 reader(s) were charged 108.8 MiB, and the whole process held 61.4 MiB. The rule admitted fewer readers than the allocation affords.
-- **single member, first pass** at `--jobs 4`: **over-billed by 230.6 MiB** — 4 reader(s) were charged 435.3 MiB, and the whole process held 204.7 MiB. The rule admitted fewer readers than the allocation affords.
-- **single member, first pass** at `--jobs 24`: **over-billed by 1553.8 MiB** — 24 reader(s) were charged 2611.9 MiB, and the whole process held 1058.1 MiB. The rule admitted fewer readers than the allocation affords.
-- **single member at the limit, first pass** at `--jobs 1`: **over-billed by 48.5 MiB** — 1 reader(s) were charged 108.8 MiB, and the whole process held 60.3 MiB. The rule admitted fewer readers than the allocation affords.
-- **single member at the limit, first pass** at `--jobs 4`: **over-billed by 220.7 MiB** — 4 reader(s) were charged 435.3 MiB, and the whole process held 214.6 MiB. The rule admitted fewer readers than the allocation affords.
-- **single member at the limit, first pass** at `--jobs 24`: **over-billed by 1556.5 MiB** — 24 reader(s) were charged 2611.9 MiB, and the whole process held 1055.4 MiB. The rule admitted fewer readers than the allocation affords.
+- **single member, first pass** at `--jobs 1`: **over-billed by 48.3 MiB** — 1 reader(s) were charged 108.8 MiB, and the whole process held 60.6 MiB. The rule admitted fewer readers than the allocation affords.
+- **single member, first pass** at `--jobs 4`: **over-billed by 219.6 MiB** — 4 reader(s) were charged 435.3 MiB, and the whole process held 215.7 MiB. The rule admitted fewer readers than the allocation affords.
+- **single member, first pass** at `--jobs 24`: **over-billed by 1545.3 MiB** — 24 reader(s) were charged 2611.9 MiB, and the whole process held 1066.6 MiB. The rule admitted fewer readers than the allocation affords.
+- **single member at the limit, first pass** at `--jobs 1`: **over-billed by 46.2 MiB** — 1 reader(s) were charged 108.8 MiB, and the whole process held 62.6 MiB. The rule admitted fewer readers than the allocation affords.
+- **single member at the limit, first pass** at `--jobs 4`: **over-billed by 213.5 MiB** — 4 reader(s) were charged 435.3 MiB, and the whole process held 221.8 MiB. The rule admitted fewer readers than the allocation affords.
+- **single member at the limit, first pass** at `--jobs 24`: **over-billed by 1572.0 MiB** — 24 reader(s) were charged 2611.9 MiB, and the whole process held 1039.8 MiB. The rule admitted fewer readers than the allocation affords.
 
 The `bound` band is the one a sitting discharges itself, and each cell above is in a band it is not: `over-bill`, where an over-bill is bytes the rule charged that nothing holds, so it admitted fewer readers than the allocation afforded. The table publishes all the same: a refutation is a reading of the library, and only a killed leg keeps a figure out of the document.
 
-**What each added worker held, against what it was charged**, the secant between `--jobs 4` and `--jobs 24` over the worst reps: two counts, so a difference the axis measured and not a fit. On a first-pass leg it is what a task ahead holds against `Chunking::task_bytes`, which prices the speculation limit no leg varies, and on the limit leg a worker held past it is an under-bill; on the BGZF leg, a reader's charge and the unit its pool grows by above `POOL_DEPTH`:
+**What each added worker held, against what it was charged**, the secant between `--jobs 4` and `--jobs 24` over the worst reps: two counts, so a difference the axis measured and not a fit. On a first-pass leg it is what a task ahead holds against `Chunking::task_bytes`, which prices the speculation limit no leg varies, and on the limit leg a worker held past it is an under-bill; on the parcel-path legs, a reader's charge and the parcel its pool grows by above `POOL_DEPTH`:
 
 | Leg | Held a worker, `--jobs 4` → `24` | Charged a worker | Against the charge |
 |---|---|---|---|
-| single member, first pass | 42.7 MiB | 108.8 MiB | within it |
-| single member at the limit, first pass | 42.0 MiB | 108.8 MiB | within it |
-| BGZF, block path | 53.4 MiB | 50.2 MiB | **past it by 3.2 MiB** |
+| single member, first pass | 42.5 MiB | 108.8 MiB | within it |
+| single member at the limit, first pass | 40.9 MiB | 108.8 MiB | within it |
+| BGZF, parcel path | 52.9 MiB | 50.2 MiB | **past it by 2.7 MiB** |
+| single member, indexed, parcel path | 53.3 MiB | 50.3 MiB | **past it by 3.0 MiB** |
 
 Per-rep readings (peak RSS):
-- single member, first pass, 1j: 61.27 MiB, 61.36 MiB, 61.29 MiB
-- single member, first pass, 4j: 204.69 MiB, 204.34 MiB, 201.55 MiB
-- single member, first pass, 24j: 1058.09 MiB, 1024.65 MiB, 1054.34 MiB
-- single member at the limit, first pass, 1j: 60.29 MiB, 60.00 MiB, 59.30 MiB
-- single member at the limit, first pass, 4j: 213.82 MiB, 214.58 MiB, 211.24 MiB
-- single member at the limit, first pass, 24j: 1055.38 MiB, 1027.85 MiB, 1026.58 MiB
-- BGZF, block path, 1j: 105.93 MiB, 105.91 MiB, 105.64 MiB
-- BGZF, block path, 4j: 237.66 MiB, 241.86 MiB, 244.07 MiB
-- BGZF, block path, 24j: 1300.60 MiB, 1301.07 MiB, 1311.23 MiB
-- single member, first pass, 1j, system: 45.25 MiB, 44.63 MiB, 44.81 MiB
-- single member, first pass, 4j, system: 169.38 MiB, 167.64 MiB, 167.38 MiB
-- single member, first pass, 24j, system: 854.72 MiB, 859.04 MiB, 858.00 MiB
-- single member at the limit, first pass, 1j, system: 45.26 MiB, 45.68 MiB, 44.87 MiB
-- single member at the limit, first pass, 4j, system: 166.53 MiB, 164.31 MiB, 163.87 MiB
-- single member at the limit, first pass, 24j, system: 905.49 MiB, 912.49 MiB, 919.45 MiB
-- BGZF, block path, 1j, system: 91.86 MiB, 91.44 MiB, 91.98 MiB
-- BGZF, block path, 4j, system: 262.86 MiB, 267.34 MiB, 266.30 MiB
-- BGZF, block path, 24j, system: 1210.61 MiB, 1209.35 MiB, 1184.06 MiB
+- single member, first pass, 1j: 60.15 MiB, 60.56 MiB, 60.55 MiB
+- single member, first pass, 4j: 208.73 MiB, 215.71 MiB, 193.79 MiB
+- single member, first pass, 24j: 1041.41 MiB, 1066.62 MiB, 1024.27 MiB
+- single member at the limit, first pass, 1j: 62.61 MiB, 62.32 MiB, 62.30 MiB
+- single member at the limit, first pass, 4j: 216.37 MiB, 216.79 MiB, 221.83 MiB
+- single member at the limit, first pass, 24j: 1015.11 MiB, 1013.62 MiB, 1039.84 MiB
+- BGZF, parcel path, 1j: 106.45 MiB, 106.00 MiB, 105.80 MiB
+- BGZF, parcel path, 4j: 264.04 MiB, 240.09 MiB, 243.81 MiB
+- BGZF, parcel path, 24j: 1310.50 MiB, 1308.77 MiB, 1322.02 MiB
+- single member, indexed, parcel path, 1j: 107.94 MiB, 107.66 MiB, 108.05 MiB
+- single member, indexed, parcel path, 4j: 190.98 MiB, 191.45 MiB, 212.44 MiB
+- single member, indexed, parcel path, 24j: 1278.27 MiB, 1270.30 MiB, 1269.29 MiB
+- single member, first pass, 1j, system: 44.96 MiB, 45.03 MiB, 45.47 MiB
+- single member, first pass, 4j, system: 163.98 MiB, 167.37 MiB, 152.86 MiB
+- single member, first pass, 24j, system: 851.19 MiB, 853.71 MiB, 871.93 MiB
+- single member at the limit, first pass, 1j, system: 45.09 MiB, 45.80 MiB, 44.95 MiB
+- single member at the limit, first pass, 4j, system: 166.43 MiB, 166.96 MiB, 165.97 MiB
+- single member at the limit, first pass, 24j, system: 915.77 MiB, 909.71 MiB, 922.25 MiB
+- BGZF, parcel path, 1j, system: 91.11 MiB, 91.00 MiB, 91.37 MiB
+- BGZF, parcel path, 4j, system: 289.99 MiB, 243.31 MiB, 314.58 MiB
+- BGZF, parcel path, 24j, system: 1237.75 MiB, 1233.27 MiB, 1206.56 MiB
+- single member, indexed, parcel path, 1j, system: 92.46 MiB, 92.17 MiB, 91.52 MiB
+- single member, indexed, parcel path, 4j, system: 239.22 MiB, 260.93 MiB, 261.29 MiB
+- single member, indexed, parcel path, 24j, system: 1175.38 MiB, 1171.76 MiB, 1176.14 MiB
 
 **The gate.** Each leg is read again on the `system` build in the same sitting, the two differing by the allocator alone, and each cell is the worst surviving rep and what it left of the limit, or the kill. A leg fails where it is killed, its container being the contract under test.
 
 | Leg | Shipped build | `system` | Gate |
 |---|---|---|---|
-| single member, first pass, 1j | 61.36 MiB · head 99.0% | 45.25 MiB · head 99.3% | passes |
-| single member, first pass, 4j | 204.69 MiB · head 96.7% | 169.38 MiB · head 97.2% | passes |
-| single member, first pass, 24j | 1058.09 MiB · head 82.8% | 859.04 MiB · head 86.0% | passes |
-| single member at the limit, first pass, 1j | 60.29 MiB · head 99.0% | 45.68 MiB · head 99.3% | passes |
-| single member at the limit, first pass, 4j | 214.58 MiB · head 96.5% | 166.53 MiB · head 97.3% | passes |
-| single member at the limit, first pass, 24j | 1055.38 MiB · head 82.8% | 919.45 MiB · head 85.0% | passes |
-| BGZF, block path, 1j | 105.93 MiB · head 98.3% | 91.98 MiB · head 98.5% | passes |
-| BGZF, block path, 4j | 244.07 MiB · head 96.0% | 267.34 MiB · head 95.6% | passes |
-| BGZF, block path, 24j | 1311.23 MiB · head 78.7% | 1210.61 MiB · head 80.3% | passes |
+| single member, first pass, 1j | 60.56 MiB · head 99.0% | 45.47 MiB · head 99.3% | passes |
+| single member, first pass, 4j | 215.71 MiB · head 96.5% | 167.37 MiB · head 97.3% | passes |
+| single member, first pass, 24j | 1066.62 MiB · head 82.6% | 871.93 MiB · head 85.8% | passes |
+| single member at the limit, first pass, 1j | 62.61 MiB · head 99.0% | 45.80 MiB · head 99.3% | passes |
+| single member at the limit, first pass, 4j | 221.83 MiB · head 96.4% | 166.96 MiB · head 97.3% | passes |
+| single member at the limit, first pass, 24j | 1039.84 MiB · head 83.1% | 922.25 MiB · head 85.0% | passes |
+| BGZF, parcel path, 1j | 106.45 MiB · head 98.3% | 91.37 MiB · head 98.5% | passes |
+| BGZF, parcel path, 4j | 264.04 MiB · head 95.7% | 314.58 MiB · head 94.9% | passes |
+| BGZF, parcel path, 24j | 1322.02 MiB · head 78.5% | 1237.75 MiB · head 79.9% | passes |
+| single member, indexed, parcel path, 1j | 108.05 MiB · head 98.2% | 92.46 MiB · head 98.5% | passes |
+| single member, indexed, parcel path, 4j | 212.44 MiB · head 96.5% | 261.29 MiB · head 95.7% | passes |
+| single member, indexed, parcel path, 24j | 1278.27 MiB · head 79.2% | 1176.14 MiB · head 80.9% | passes |
 
 **The gate passes**: no leg failed on the shipped build alone.
 
-Apparatus over every run in this table: CPU stall ≤1.25%, I/O stall ≤5.00%, machine ≤34% busy, steal ≤0.00%, busiest core ≥3.79 GHz, ≤72°C.
+Apparatus over every run in this table: CPU stall ≤1.08%, I/O stall ≤4.04%, machine ≤34% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤73°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **`MEMORY_UNPOOLED_BOUND` holds for gzip on every leg, at the shipped 4 MiB
 chunk** ([`decisions.md`](decisions.md), "D121"). That was the hypothesis
 under test, and `measurement.figures.gzip_resident.run_gzip_resident`'s docstring names what would have
 falsified it. No cell's remainder is past the bound. On the parcel path the
-worst is 131.5 MiB, at `--jobs 24`; on either first pass no cell holds what
+worst is 142.3 MiB, BGZF's at `--jobs 24`; on either first pass no cell holds what
 it was charged. The bound needs no re-derivation for gzip
 ([`decisions.md`](decisions.md), "D113").
 
 **A task's charge is a bound on the limit leg, the falsifier aimed at it.**
 That leg's chunks inflate past `SPECULATION_LIMIT`, so every plaintext term of
 `Chunking::task_bytes` can fill. Each added worker between 4 and 24 held
-42.0 MiB against the 108.8 MiB charged, and its `system` twin 37.6 MiB. No
+40.9 MiB against the 108.8 MiB charged, and its `system` twin 37.8 MiB. No
 under-bill appeared.
 
 **At the shipped chunk, `control_gz` fills a task as the limit leg does.**
-Each added worker on it held 42.7 MiB, and its `system` twin 34.5 MiB. That
+Each added worker on it held 42.5 MiB, and its `system` twin 35.2 MiB. That
 is what the chunk and the file's ratio give: `SPECULATION_LIMIT` is
 16,907,772 bytes, and a 4 MiB chunk of a 4.07 : 1 file inflates to about
 that, where a 1 MiB chunk filled a quarter of it. So `control_gz`'s upper
 rows hold about what the limit leg's do, and both stay within the charge.
 
-**The BGZF leg's secant is past a reader's charge, unattributed.** Each
-reader between 4 and 24 held 3.2 MiB more than the 50.2 MiB a reader and its
-pool's parcel are charged, so the unnamed remainder grows with the count, to
-131.5 MiB at twenty-four. Nothing here names those bytes; a heaptrack pair of
-this leg at 24 and 4 jobs would. The parcel path's charge does not depend on
-the first pass's chunk.
+**Both parcel legs' secants are past a reader's charge, unattributed.** Each
+reader between 4 and 24 held 2.7 MiB (BGZF) and 3.0 MiB (the indexed member)
+more than the reader and its pool's parcel are charged, so the unnamed remainder
+grows with the count, to 142.3 and 95.2 MiB at twenty-four. Nothing here names
+those bytes; a heaptrack pair of either leg at 24 and 4 jobs would. The parcel
+path's charge does not depend on the first pass's chunk.
 
 **The one-job cells peak in a parcel-path slot after the pass hands over.** A
 heaptrack recording of the one-job leg
@@ -4945,26 +4866,25 @@ holds what it was charged.
 leg, every term whose worst case outruns its charge holds nothing.
 
 **The limit leg's wall clock barely moves with the count**
-(`runs/measure-20261216T200303/raw.json`, each run's `seconds`, on the shipped
-build). Its first pass took 0.85 s at one job, 0.75–0.76 s at four and
-0.70–0.71 s at twenty-four, while `control_gz`'s fell from about 3.0 s to
-0.90–0.95 s, as `gzip-first-pass` reads it. The limit leg's serial pass is
-already under a third of `control_gz`'s. These are not this figure's readings,
-and nothing here attributes the flat curve.
+(`runs/measure-20261225T150429/raw.json`, each run's `seconds`, by median, on
+the shipped build). Its first pass took 0.84 s at one job, 0.75 s at four and
+0.70 s at twenty-four, while `control_gz`'s fell from 2.99 s to 0.93 s, as
+`gzip-first-pass` reads it. The limit leg's serial pass is already under a third
+of `control_gz`'s. Nothing here attributes the flat curve.
 
 ## What a parallel gzip first pass buys
 
-<!-- figure: gzip-first-pass — taken at `8595b329` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure gzip-first-pass` -->
+<!-- figure: gzip-first-pass — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure gzip-first-pass` -->
 
 | `--jobs` | zlib 1.3.1, level 6 | zlib-ng-compat 2.3.3-3.fc44, level 6 | GNU gzip 1.15, level 6 | zlib-ng 2.2.5, level 1 |
 |---|---|---|---|---|
-| the scan's floor: plain `parse`, `--jobs 1` | **0.454 s** (0.452–0.466) · ~7095 MB/s | **0.454 s** (0.450–0.465) · ~7095 MB/s | **0.452 s** (0.450–0.462) · ~7127 MB/s | **0.453 s** (0.451–0.461) · ~7111 MB/s |
-| `1` *(serial)* | **3.04 s** (2.94–3.15) · ~1059 MB/s | **2.96 s** (2.91–3.03) · ~1089 MB/s | **2.83 s** (2.79–2.88) · ~1138 MB/s | **7.49 s** (7.41–7.73) · ~430 MB/s |
-| `4` | **2.11 s** (2.09–2.20) · ~1525 MB/s · 1.44× serial | **2.09 s** (2.04–2.19) · ~1541 MB/s · 1.42× serial | **1.993 s** (1.981–2.05) · ~1616 MB/s · 1.42× serial | **7.53 s** (7.23–7.98) · ~428 MB/s · 0.99× serial |
-| `12` *(physical)* | **0.915 s** (0.873–1.016) · ~3520 MB/s · 3.32× serial | **0.873 s** (0.842–0.881) · ~3690 MB/s · 3.39× serial | **0.871 s** (0.865–0.933) · ~3698 MB/s · 3.25× serial | **7.57 s** (7.25–8.00) · ~425 MB/s · 0.99× serial |
-| `23` *(logical less one)* | **0.928 s** (0.905–0.982) · ~3471 MB/s · 3.28× serial | **0.918 s** (0.908–0.929) · ~3509 MB/s · 3.22× serial | **0.896 s** (0.884–0.912) · ~3595 MB/s · 3.16× serial | **7.52 s** (7.42–7.74) · ~428 MB/s · 1.00× serial |
-| `24` *(logical)* | **0.923 s** (0.901–0.987) · ~3490 MB/s · 3.30× serial | **0.910 s** (0.903–0.942) · ~3540 MB/s · 3.25× serial | **0.906 s** (0.887–0.913) · ~3555 MB/s · 3.12× serial | **7.74 s** (7.52–8.05) · ~416 MB/s · 0.97× serial |
-| `12`, 1 MiB chunks | **0.954 s** (0.929–1.055) · ~3377 MB/s · 3.19× serial | **0.940 s** (0.915–0.960) · ~3427 MB/s · 3.15× serial | **0.965 s** (0.954–0.998) · ~3338 MB/s · 2.93× serial | **7.46 s** (7.41–7.73) · ~432 MB/s · 1.00× serial |
+| the scan's floor: plain `parse`, `--jobs 1` | **0.427 s** (0.421–0.431) · ~7544 MB/s | **0.427 s** (0.422–0.481) · ~7544 MB/s | **0.423 s** (0.419–0.429) · ~7615 MB/s | **0.424 s** (0.423–0.427) · ~7597 MB/s |
+| `1` *(serial)* | **2.99 s** (2.93–3.01) · ~1077 MB/s | **2.96 s** (2.90–3.01) · ~1089 MB/s | **2.85 s** (2.81–2.87) · ~1128 MB/s | **7.32 s** (7.17–7.54) · ~440 MB/s |
+| `4` | **2.12 s** (2.06–2.16) · ~1522 MB/s · 1.41× serial | **2.05 s** (2.04–2.10) · ~1569 MB/s · 1.44× serial | **2.02 s** (1.974–2.05) · ~1597 MB/s · 1.42× serial | **7.48 s** (7.27–9.30) · ~431 MB/s · 0.98× serial |
+| `12` *(physical)* | **0.916 s** (0.864–0.935) · ~3517 MB/s · 3.27× serial | **0.880 s** (0.857–0.936) · ~3660 MB/s · 3.36× serial | **0.882 s** (0.853–0.962) · ~3652 MB/s · 3.24× serial | **7.36 s** (7.19–10.83) · ~438 MB/s · 1.00× serial |
+| `23` *(logical less one)* | **0.915 s** (0.907–0.935) · ~3520 MB/s · 3.27× serial | **0.912 s** (0.898–0.954) · ~3532 MB/s · 3.24× serial | **0.901 s** (0.891–0.909) · ~3575 MB/s · 3.17× serial | **7.45 s** (7.21–7.81) · ~432 MB/s · 0.98× serial |
+| `24` *(logical)* | **0.934 s** (0.918–0.944) · ~3449 MB/s · 3.20× serial | **0.933 s** (0.911–0.978) · ~3453 MB/s · 3.17× serial | **0.909 s** (0.889–0.918) · ~3544 MB/s · 3.14× serial | **7.54 s** (7.38–7.75) · ~427 MB/s · 0.97× serial |
+| `12`, 1 MiB chunks | **0.975 s** (0.931–1.005) · ~3304 MB/s · 3.07× serial | **0.976 s** (0.915–0.997) · ~3300 MB/s · 3.03× serial | **0.967 s** (0.929–1.009) · ~3331 MB/s · 2.95× serial | **7.36 s** (7.12–7.63) · ~438 MB/s · 0.99× serial |
 
 Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, and a count's rate as a multiple of the same file's serial pass. Every leg is `pgdt parse` stating `--jobs` and `--memory 4697620480`, the allowance affording every row its count at a task's charge, which each run's `scan started` line confirms, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows; a gzip leg's is its first pass, no cache preceding it, and its started line names the workers it may run. `--jobs` counts the frontier and not the scan's thread. Each writer's file is its own sweep, with the plain `parse` of `control` read in it, the floor a first pass falls toward. The 1 MiB row is a build of its own, the shipped build but for the chunk (`pgdt --version` names it), so its layout differs too.
 
@@ -4977,44 +4897,45 @@ Each cell is wall clock, the rate it implies per byte of `control`'s plaintext, 
 
 | Writer | `12` over the floor | `12` against serial | `24` against `12` | `23` against `12` | `23` against `24` | 1 MiB against 4 MiB chunks, `12` | Outcome |
 |---|---|---|---|---|---|---|---|
-| zlib 1.3.1, level 6 | 2.02× | **beats** · faster in 7/7 · -2.127 s, -232.5% | level · faster in 3/7 · +0.011 s, +1.2% | level · faster in 2/7 · +0.025 s, +2.7% | level · faster in 4/7 · -0.002 s, -0.2% | level · faster in 2/7 · +0.060 s, +6.6% | **level** |
-| zlib-ng-compat 2.3.3-3.fc44, level 6 | 1.92× | **beats** · faster in 7/7 · -2.086 s, -238.9% | beaten · faster in 0/7 · +0.039 s, +4.5% | beaten · faster in 0/7 · +0.042 s, +4.8% | level · faster in 2/7 · +0.007 s, +0.8% | beaten · faster in 0/7 · +0.059 s, +6.8% | **shared** |
-| GNU gzip 1.15, level 6 | 1.93× | **beats** · faster in 7/7 · -1.949 s, -223.8% | beaten · faster in 1/7 · +0.029 s, +3.3% | level · faster in 1/7 · +0.028 s, +3.2% | level · faster in 6/7 · -0.003 s, -0.3% | beaten · faster in 0/7 · +0.091 s, +10.4% | **oversubscription** |
-| zlib-ng 2.2.5, level 1 | 16.72× | level · faster in 3/7 · +0.061 s, +0.8% | level · faster in 3/7 · +0.143 s, +1.9% | level · faster in 2/7 · +0.138 s, +1.8% | level · faster in 5/7 · -0.247 s, -3.3% | level · faster in 3/7 · +0.038 s, +0.5% | **no lift** |
+| zlib 1.3.1, level 6 | 2.15× | **beats** · faster in 7/7 · -2.057 s, -224.6% | level · faster in 2/7 · +0.016 s, +1.7% | level · faster in 2/7 · +0.003 s, +0.3% | level · faster in 6/7 · -0.012 s, -1.3% | beaten · faster in 1/7 · +0.063 s, +6.9% | **level** |
+| zlib-ng-compat 2.3.3-3.fc44, level 6 | 2.06× | **beats** · faster in 7/7 · -2.075 s, -235.8% | beaten · faster in 0/7 · +0.040 s, +4.5% | beaten · faster in 0/7 · +0.032 s, +3.6% | level · faster in 7/7 · -0.013 s, -1.4% | beaten · faster in 0/7 · +0.073 s, +8.3% | **shared** |
+| GNU gzip 1.15, level 6 | 2.09× | **beats** · faster in 7/7 · -1.931 s, -218.9% | level · faster in 3/7 · +0.028 s, +3.2% | level · faster in 2/7 · +0.024 s, +2.7% | level · faster in 5/7 · -0.006 s, -0.7% | beaten · faster in 1/7 · +0.066 s, +7.5% | **level** |
+| zlib-ng 2.2.5, level 1 | 17.35× | level · faster in 2/7 · +0.011 s, +0.2% | level · faster in 2/7 · +0.093 s, +1.3% | level · faster in 3/7 · +0.097 s, +1.3% | level · faster in 4/7 · -0.049 s, -0.7% | level · faster in 4/7 · -0.144 s, -2.0% | **no lift** |
 
-**The physical cap holds**: no upper count beats the physical count on a file either lifts, and the files the physical count lifts read zlib 1.3.1, level 6: level; zlib-ng-compat 2.3.3-3.fc44, level 6: shared; GNU gzip 1.15, level 6: oversubscription. **The shipped chunk stands**: the 1 MiB chunk beats the shipped 4 MiB on 0 of the 3 level-6 writers' files and is beaten on zlib-ng-compat 2.3.3-3.fc44, level 6, GNU gzip 1.15, level 6, where replacing it asks 2 and none.
+**The physical cap holds**: no upper count beats the physical count on a file either lifts, and the files the physical count lifts read zlib 1.3.1, level 6: level; zlib-ng-compat 2.3.3-3.fc44, level 6: shared; GNU gzip 1.15, level 6: level. **The shipped chunk stands**: the 1 MiB chunk beats the shipped 4 MiB on 0 of the 3 level-6 writers' files and is beaten on zlib 1.3.1, level 6, zlib-ng-compat 2.3.3-3.fc44, level 6, GNU gzip 1.15, level 6, where replacing it asks 2 and none.
 
 Per-rep readings (s):
-- plain `parse`, the scan's floor, beside zlib 1.3.1, level 6: 0.466, 0.453, 0.454, 0.456, 0.452, 0.453, 0.456
-- zlib 1.3.1, level 6, 1j: 3.15, 3.00, 3.04, 3.04, 2.94, 3.04, 3.06
-- zlib 1.3.1, level 6, 4j: 2.11, 2.12, 2.20, 2.13, 2.10, 2.09, 2.10
-- zlib 1.3.1, level 6, 12j: 0.894, 1.016, 0.971, 0.873, 0.924, 0.915, 0.875
-- zlib 1.3.1, level 6, 23j: 0.982, 0.929, 0.928, 0.907, 0.949, 0.924, 0.905
-- zlib 1.3.1, level 6, 24j: 0.987, 0.901, 0.923, 0.912, 0.919, 0.926, 0.924
-- zlib 1.3.1, level 6, 1 MiB chunks, 12j: 1.055, 0.955, 0.929, 0.935, 0.954, 0.975, 0.946
-- plain `parse`, the scan's floor, beside zlib-ng-compat 2.3.3-3.fc44, level 6: 0.455, 0.452, 0.452, 0.455, 0.454, 0.465, 0.450
-- zlib-ng-compat 2.3.3-3.fc44, level 6, 1j: 2.91, 2.95, 3.03, 2.96, 3.02, 2.91, 3.02
-- zlib-ng-compat 2.3.3-3.fc44, level 6, 4j: 2.13, 2.19, 2.05, 2.04, 2.09, 2.09, 2.14
-- zlib-ng-compat 2.3.3-3.fc44, level 6, 12j: 0.880, 0.881, 0.878, 0.873, 0.872, 0.869, 0.842
-- zlib-ng-compat 2.3.3-3.fc44, level 6, 23j: 0.922, 0.923, 0.929, 0.909, 0.918, 0.908, 0.913
-- zlib-ng-compat 2.3.3-3.fc44, level 6, 24j: 0.910, 0.903, 0.907, 0.942, 0.911, 0.913, 0.908
-- zlib-ng-compat 2.3.3-3.fc44, level 6, 1 MiB chunks, 12j: 0.919, 0.940, 0.935, 0.941, 0.915, 0.960, 0.955
-- plain `parse`, the scan's floor, beside GNU gzip 1.15, level 6: 0.452, 0.462, 0.452, 0.451, 0.454, 0.455, 0.450
-- GNU gzip 1.15, level 6, 1j: 2.84, 2.79, 2.82, 2.83, 2.81, 2.87, 2.88
-- GNU gzip 1.15, level 6, 4j: 1.993, 2.02, 1.981, 2.05, 1.982, 1.984, 2.02
-- GNU gzip 1.15, level 6, 12j: 0.884, 0.868, 0.871, 0.881, 0.865, 0.866, 0.933
-- GNU gzip 1.15, level 6, 23j: 0.884, 0.896, 0.901, 0.895, 0.912, 0.903, 0.886
-- GNU gzip 1.15, level 6, 24j: 0.900, 0.899, 0.887, 0.910, 0.913, 0.906, 0.909
-- GNU gzip 1.15, level 6, 1 MiB chunks, 12j: 0.983, 0.954, 0.965, 0.959, 0.956, 0.998, 0.965
-- plain `parse`, the scan's floor, beside zlib-ng 2.2.5, level 1: 0.451, 0.461, 0.452, 0.453, 0.452, 0.453, 0.454
-- zlib-ng 2.2.5, level 1, 1j: 7.51, 7.73, 7.49, 7.57, 7.41, 7.46, 7.46
-- zlib-ng 2.2.5, level 1, 4j: 7.50, 7.68, 7.53, 7.56, 7.23, 7.49, 7.98
-- zlib-ng 2.2.5, level 1, 12j: 7.59, 7.63, 7.57, 7.25, 7.47, 7.34, 8.00
-- zlib-ng 2.2.5, level 1, 23j: 7.49, 7.71, 7.71, 7.52, 7.74, 7.51, 7.42
-- zlib-ng 2.2.5, level 1, 24j: 7.74, 7.52, 7.55, 7.83, 8.05, 7.69, 7.86
-- zlib-ng 2.2.5, level 1, 1 MiB chunks, 12j: 7.41, 7.73, 7.45, 7.46, 7.51, 7.46, 7.53
+- plain `parse`, the scan's floor, beside zlib 1.3.1, level 6: 0.424, 0.430, 0.427, 0.426, 0.421, 0.431, 0.427
+- zlib 1.3.1, level 6, 1j: 3.00, 2.99, 2.95, 2.93, 3.01, 2.93, 3.00
+- zlib 1.3.1, level 6, 4j: 2.12, 2.09, 2.06, 2.16, 2.07, 2.13, 2.15
+- zlib 1.3.1, level 6, 12j: 0.921, 0.935, 0.910, 0.904, 0.864, 0.916, 0.933
+- zlib 1.3.1, level 6, 23j: 0.928, 0.915, 0.930, 0.907, 0.914, 0.909, 0.935
+- zlib 1.3.1, level 6, 24j: 0.937, 0.934, 0.944, 0.919, 0.918, 0.934, 0.920
+- zlib 1.3.1, level 6, 1 MiB chunks, 12j: 0.984, 1.005, 0.982, 0.966, 0.975, 0.957, 0.931
+- plain `parse`, the scan's floor, beside zlib-ng-compat 2.3.3-3.fc44, level 6: 0.422, 0.429, 0.423, 0.427, 0.436, 0.481, 0.426
+- zlib-ng-compat 2.3.3-3.fc44, level 6, 1j: 2.96, 2.99, 2.91, 2.90, 3.01, 2.96, 2.96
+- zlib-ng-compat 2.3.3-3.fc44, level 6, 4j: 2.07, 2.07, 2.05, 2.10, 2.04, 2.04, 2.04
+- zlib-ng-compat 2.3.3-3.fc44, level 6, 12j: 0.857, 0.871, 0.880, 0.884, 0.936, 0.923, 0.870
+- zlib-ng-compat 2.3.3-3.fc44, level 6, 23j: 0.907, 0.898, 0.912, 0.947, 0.954, 0.940, 0.907
+- zlib-ng-compat 2.3.3-3.fc44, level 6, 24j: 0.920, 0.911, 0.919, 0.978, 0.972, 0.952, 0.933
+- zlib-ng-compat 2.3.3-3.fc44, level 6, 1 MiB chunks, 12j: 0.915, 0.953, 0.953, 0.980, 0.997, 0.976, 0.989
+- plain `parse`, the scan's floor, beside GNU gzip 1.15, level 6: 0.423, 0.422, 0.419, 0.428, 0.424, 0.429, 0.422
+- GNU gzip 1.15, level 6, 1j: 2.82, 2.85, 2.86, 2.87, 2.85, 2.86, 2.81
+- GNU gzip 1.15, level 6, 4j: 2.05, 2.02, 1.991, 1.974, 2.05, 1.999, 2.02
+- GNU gzip 1.15, level 6, 12j: 0.900, 0.853, 0.962, 0.957, 0.855, 0.877, 0.882
+- GNU gzip 1.15, level 6, 23j: 0.906, 0.891, 0.903, 0.900, 0.895, 0.901, 0.909
+- GNU gzip 1.15, level 6, 24j: 0.898, 0.897, 0.918, 0.889, 0.909, 0.910, 0.910
+- GNU gzip 1.15, level 6, 1 MiB chunks, 12j: 0.948, 0.999, 1.009, 0.929, 0.968, 0.943, 0.967
+- plain `parse`, the scan's floor, beside zlib-ng 2.2.5, level 1: 0.426, 0.424, 0.427, 0.423, 0.423, 0.427, 0.424
+- zlib-ng 2.2.5, level 1, 1j: 7.54, 7.32, 7.38, 7.24, 7.25, 7.35, 7.17
+- zlib-ng 2.2.5, level 1, 4j: 9.30, 7.48, 7.53, 7.41, 7.27, 7.28, 7.55
+- zlib-ng 2.2.5, level 1, 12j: 10.83, 7.66, 7.36, 7.55, 7.26, 7.31, 7.19
+- zlib-ng 2.2.5, level 1, 23j: 7.78, 7.21, 7.45, 7.32, 7.81, 7.47, 7.33
+- zlib-ng 2.2.5, level 1, 24j: 7.58, 7.75, 7.45, 7.54, 7.50, 7.57, 7.38
+- zlib-ng 2.2.5, level 1, 1 MiB chunks, 12j: 7.36, 7.50, 7.63, 7.15, 7.12, 7.52, 7.27
 
-Apparatus over every run in this table: CPU stall ≤2.18%, I/O stall ≤9.51%, machine ≤35% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤75°C.
+Apparatus over every run in this table: CPU stall ≤17.80%, I/O stall ≤49.01%, machine ≤71% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤82°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **The physical cap holds, and D2 is unchanged** ([`decisions.md`](decisions.md),
 "D2"; `RT27`). The verdict reads the default, the physical count, as the
@@ -5023,16 +4944,13 @@ lifts (`measurement.figures.gzip_first_pass.gzpass_outcome`). None does: the
 physical count lifts each level-6 writer's file more than threefold over
 serial, in seven pairs of seven, and an upper count is level with it or beaten
 by it, by medians under 5%. It beats both upper counts on zlib-ng-compat's
-file, the logical count alone on GNU gzip's, and neither on zlib's, so the
-three read `shared`, `oversubscription` and `level`. The level-1 file reads
-`no lift`.
+file and neither on zlib's or GNU gzip's, so the three read `shared`, `level`
+and `level`. The level-1 file reads `no lift`.
 
 **The shipped 4 MiB chunk stands** ([`decisions.md`](decisions.md), "D121"),
 by the bar fixed before the sitting (`measurement.figures.gzip_first_pass.gzpass_chunk_verdict`): the
-1 MiB leg beats it on none of the level-6 writers' files, and is beaten on
-zlib-ng-compat's and GNU gzip's, in seven pairs of seven by 6.8% and 10.4%. On
-zlib's the 4 MiB chunk is faster by a median of 6.6% in five pairs of seven,
-which reads level. The leg is a build of its own, so its layout is a second
+1 MiB leg beats it on none of the level-6 writers' files and is beaten on all
+three, in six or seven pairs of seven by 6.9% to 8.3%. The leg is a build of its own, so its layout is a second
 difference no pair removes. The figure affords every count its memory, so it
 never prices what the longer chunk adds to every task's charge;
 `gzip-resident` reads that.
@@ -5040,10 +4958,8 @@ never prices what the longer chunk adds to every task's charge;
 **The level-1 file gains nothing in parallel.** Speculation looks for a dynamic block's header, and this writer ends
 no block before its last, so every speculation finds nothing; the first to
 land pauses the rest (D125), and the
-frontier inflates alone, on one blocking thread (D126). Four, twelve and
-twenty-three are level with serial, twenty-four 3.1% slower in the median of
-its pairs, just past the 3% called level, and the upper counts are level with
-the default. Its serial pass is about
+frontier inflates alone, on one blocking thread (D126). Every count reads
+within 3% of serial, and the upper counts are level with the default. Its serial pass is about
 two and a half times the level-6 files' over the same plaintext: a static
 block's checkpoint, which covers this member whole, is placed by walking its
 codes beside the engine (D118). The walk's share of the pass is unread: the
@@ -5194,54 +5110,53 @@ that would have made it a `layout` cell. Read the other columns too:
 
 ## What a zstd or lz4 first pass costs, by device
 
-<!-- figure: frame-first-pass — taken at `8595b329` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure frame-first-pass` -->
+<!-- figure: frame-first-pass — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure frame-first-pass` -->
 
 | File, device | First pass | The floor's share |
 |---|---|---|
-| zstd, tmpfs | **8.89 s** (8.60–9.03) · ~362 MB/s | 5.1% |
-| zstd, the NVMe | **9.00 s** (8.74–9.28) · ~358 MB/s | 5.1% |
-| zstd, the SATA SSD | **9.03 s** (8.95–9.18) · ~357 MB/s | 5.0% |
-| zstd, the HDD | **9.17 s** (8.91–9.24) · ~351 MB/s | 5.0% |
-| lz4, tmpfs | **1.793 s** (1.751–1.818) · ~1797 MB/s | 25.4% |
-| lz4, the NVMe | **1.879 s** (1.859–1.890) · ~1714 MB/s | 24.3% |
-| lz4, the SATA SSD | **2.56 s** (2.56–2.57) · ~1256 MB/s | 17.8% |
-| lz4, the HDD | **6.38 s** (6.32–6.41) · ~505 MB/s | 7.2% |
+| zstd, tmpfs | **9.02 s** (8.60–9.16) · ~357 MB/s | 4.7% |
+| zstd, the NVMe | **8.98 s** (8.81–9.37) · ~359 MB/s | 4.7% |
+| zstd, the SATA SSD | **9.11 s** (8.93–9.41) · ~354 MB/s | 4.7% |
+| zstd, the HDD | **9.07 s** (8.80–9.27) · ~355 MB/s | 4.7% |
+| lz4, tmpfs | **1.864 s** (1.838–1.875) · ~1728 MB/s | 22.9% |
+| lz4, the NVMe | **1.920 s** (1.908–1.940) · ~1678 MB/s | 22.2% |
+| lz4, the SATA SSD | **2.57 s** (2.56–2.58) · ~1253 MB/s | 16.6% |
+| lz4, the HDD | **6.30 s** (6.24–6.36) · ~512 MB/s | 6.8% |
 
-Each entry is wall clock and the rate it implies per byte of `control`'s plaintext; the floor's share is the plain `parse`'s median over the pass's, the most of the pass a thread ahead could take off its reader: the floor's wall clock holds its own read of the plaintext beside the scan, and a frame's decode stands in for that read. Every leg is `pgdt parse` stating `--jobs 1` and `--memory 4697620480`, its first pass, no cache preceding it, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows, the `first-pass-thread` record's. The plain `parse` of `control` on tmpfs, the floor a pass falls toward, read in the same sweep: **0.456 s** (0.453–0.482) · ~7064 MB/s.
+Each entry is wall clock and the rate it implies per byte of `control`'s plaintext; the floor's share is the plain `parse`'s median over the pass's, the most of the pass a thread ahead could take off its reader: the floor's wall clock holds its own read of the plaintext beside the scan, and a frame's decode stands in for that read. Every leg is `pgdt parse` stating `--jobs 1` and `--memory 4697620480`, its first pass, no cache preceding it, in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows, the `first-pass-thread` record's. The plain `parse` of `control` on tmpfs, the floor a pass falls toward, read in the same sweep: **0.426 s** (0.425–0.433) · ~7562 MB/s.
 
 - zstd: `control_zst`, 801.1 MiB compressed, 3.83 : 1
 - lz4: `control_lz4`, 1.33 GiB compressed, 2.26 : 1
 
 Per-rep readings (s):
-- plain `parse`, the scan's floor: 0.482, 0.456, 0.456, 0.456, 0.453, 0.456, 0.454
-- zstd, tmpfs: 8.89, 9.03, 8.60, 8.94, 8.73, 8.98, 8.85
-- zstd, the NVMe: 9.14, 9.00, 9.16, 8.79, 9.28, 8.85, 8.74
-- zstd, the SATA SSD: 9.13, 9.10, 9.18, 8.95, 9.00, 9.03, 8.96
-- zstd, the HDD: 9.17, 9.02, 9.19, 8.91, 9.24, 9.15, 9.23
-- lz4, tmpfs: 1.808, 1.788, 1.805, 1.751, 1.793, 1.818, 1.783
-- lz4, the NVMe: 1.884, 1.879, 1.869, 1.859, 1.884, 1.870, 1.890
-- lz4, the SATA SSD: 2.57, 2.57, 2.56, 2.56, 2.56, 2.56, 2.57
-- lz4, the HDD: 6.38, 6.41, 6.32, 6.41, 6.34, 6.37, 6.38
+- plain `parse`, the scan's floor: 0.433, 0.426, 0.430, 0.430, 0.426, 0.425, 0.425
+- zstd, tmpfs: 9.16, 9.02, 8.82, 9.11, 8.80, 8.60, 9.07
+- zstd, the NVMe: 9.37, 9.16, 9.12, 8.98, 8.96, 8.81, 8.88
+- zstd, the SATA SSD: 9.41, 9.22, 9.11, 8.96, 9.17, 8.98, 8.93
+- zstd, the HDD: 9.27, 8.85, 9.08, 8.87, 8.80, 9.18, 9.07
+- lz4, tmpfs: 1.868, 1.869, 1.864, 1.875, 1.858, 1.856, 1.838
+- lz4, the NVMe: 1.912, 1.920, 1.925, 1.934, 1.908, 1.908, 1.940
+- lz4, the SATA SSD: 2.57, 2.57, 2.57, 2.56, 2.57, 2.58, 2.57
+- lz4, the HDD: 6.30, 6.29, 6.36, 6.24, 6.28, 6.30, 6.30
 
-Apparatus over every run in this table: CPU stall ≤0.22%, I/O stall ≤36.16%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.61 GHz, ≤68°C.
+Apparatus over every run in this table: CPU stall ≤0.23%, I/O stall ≤45.11%, machine ≤6% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤70°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **The scan is a small share of every pass, smaller than the column says.** The
-floor's median is 0.12 s of user CPU, the scan's own work, and 0.34 s of system
+floor's median is 0.08 s of user CPU, the scan's own work, and 0.34 s of system
 time, its read of the plaintext off tmpfs, which a frame's decode stands in for
-(`runs/measure-20261216T194139/raw.json`, each run's `cpu_seconds`, by median).
-So a thread ahead could take about 1% off a zstd pass and 6% off an lz4 pass on
-tmpfs, against the column's 5% and 25%; D295's `Reopens` is not met
+(`runs/measure-20261225T150429/raw.json`, each run's `cpu_seconds`, by median).
+So a thread ahead could take about 1% off a zstd pass and 4% off an lz4 pass on
+tmpfs, against the column's 5% and 23%; D295's `Reopens` is not met
 ([`decisions.md`](decisions.md), "D295"). The other columns:
 
 - **A zstd pass is its CPU on every device**: user and system CPU sum to within
-  2% of its wall clock, so the device moves it by under 4%. Part of it is
+  2% of its wall clock, so the device moves it by under 2%. Part of it is
   each checkpoint's window compressed as it is placed, a price accepted
   ([`decisions.md`](decisions.md), "D114").
-- **An lz4 pass is its CPU on tmpfs and the NVMe**, within 1.5%, and **waits on
-  the device off the SATA SSD and the HDD**, its CPU 72% and 29% of its wall
+- **An lz4 pass is its CPU on tmpfs and the NVMe**, within 2%, and **waits on
+  the device off the SATA SSD and the HDD**, its CPU 73% and 30% of its wall
   clock; there the floor's share falls with the device's rate, not the scan's.
-- **The floor's first rep, 0.482 s, is the figure's first run**, against six
-  at 0.453–0.456 s; the median is the six's.
 - **Every leg resolved one worker**, each frame's opening a serial first pass,
   the floor none, which the figure refuses to render otherwise; a zstd leg's
   budget 19.8 MiB, an lz4 leg's 34.5 MiB, the floor's 1 MiB.
@@ -5250,26 +5165,26 @@ tmpfs, against the column's 5% and 25%; D295's `Reopens` is not met
 
 ## What a zstd or lz4 scan holds against its charge
 
-<!-- figure: zstd-resident — taken at `f062fa87` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure zstd-resident` -->
+<!-- figure: zstd-resident — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure zstd-resident` -->
 
 | Leg | Peak resident | Billed | of which pool list | Worst rep held | Unnamed | Criterion |
 |---|---|---|---|---|---|---|
-| zstd, level 3, first pass | **53.05 MiB** (51.97–53.08) | 19.8 MiB | — | 53.08 MiB | 33.3 MiB | met |
-| zstd, level 3, parcel path, 1j | **135.59 MiB** (134.96–135.77) | 106.9 MiB | 72.0 MiB | 135.77 MiB | 28.9 MiB | met |
-| zstd, level 3, parcel path, 4j | **221.83 MiB** (209.64–236.46) | 211.5 MiB | 72.0 MiB | 236.46 MiB | 25.0 MiB | met |
-| zstd, level 3, parcel path, 24j | **1379.08 MiB** (1378.45–1401.48) | 1389.1 MiB | 552.0 MiB | 1401.48 MiB | 12.4 MiB | met |
-| zstd, level 3, parcel path within 2%, 1j | **135.39 MiB** (135.18–135.64) | 106.9 MiB | 72.0 MiB | 135.64 MiB | 28.8 MiB | met |
-| zstd, level 3, parcel path within 2%, 4j | **273.45 MiB** (259.64–302.85) | 211.5 MiB | 72.0 MiB | 302.85 MiB | 91.3 MiB | met |
-| zstd, level 3, parcel path within 2%, 24j | **1390.99 MiB** (1383.24–1412.09) | 1389.1 MiB | 552.0 MiB | 1412.09 MiB | 23.0 MiB | met |
-| zstd, level 3 `long`, first pass | **434.45 MiB** (429.55–438.91) | 1027.8 MiB | — | 438.91 MiB | -588.9 MiB | **over-bill** |
-| zstd, level 3 `long`, resumed pass | **934.87 MiB** (932.21–935.36) | 1027.8 MiB | — | 935.36 MiB | -92.5 MiB | **over-bill** |
-| zstd, level 3 `long`, parcel path, 1j | **643.41 MiB** (643.38–643.84) | 610.9 MiB | 72.0 MiB | 643.84 MiB | 33.0 MiB | met |
-| zstd, level 3 `long`, parcel path, 3j | **1373.85 MiB** (1269.71–1383.12) | 1688.6 MiB | 72.0 MiB | 1383.12 MiB | -305.5 MiB | **over-bill** |
-| lz4 CLI, 4 MiB blocks, first pass | **46.53 MiB** (46.29–46.66) | 34.5 MiB | — | 46.66 MiB | 12.2 MiB | met |
-| lz4 CLI, 4 MiB blocks, parcel path, 1j | **134.52 MiB** (133.49–134.63) | 106.1 MiB | 72.0 MiB | 134.63 MiB | 28.5 MiB | met |
-| lz4 CLI, 4 MiB blocks, parcel path, 4j | **213.29 MiB** (209.32–215.09) | 208.5 MiB | 72.0 MiB | 215.09 MiB | 6.6 MiB | met |
-| lz4 CLI, 4 MiB blocks, parcel path, 24j | **1292.07 MiB** (1280.78–1298.36) | 1371.0 MiB | 552.0 MiB | 1298.36 MiB | -72.6 MiB | **over-bill** |
-| zstd, level 3 `long`, a table behind, cold query | **949.66 MiB** (943.91–950.02) | 1091.8 MiB | — | 950.02 MiB | -141.8 MiB | **over-bill** |
+| zstd, level 3, first pass | **53.68 MiB** (52.69–54.30) | 19.8 MiB | — | 54.30 MiB | 34.5 MiB | met |
+| zstd, level 3, parcel path, 1j | **135.60 MiB** (135.43–137.36) | 106.9 MiB | 72.0 MiB | 137.36 MiB | 30.5 MiB | met |
+| zstd, level 3, parcel path, 4j | **211.66 MiB** (210.37–221.04) | 211.5 MiB | 72.0 MiB | 221.04 MiB | 9.5 MiB | met |
+| zstd, level 3, parcel path, 24j | **1376.24 MiB** (1333.53–1380.82) | 1389.1 MiB | 552.0 MiB | 1380.82 MiB | -8.2 MiB | **over-bill** |
+| zstd, level 3, parcel path within 2%, 1j | **135.57 MiB** (135.53–137.59) | 106.9 MiB | 72.0 MiB | 137.59 MiB | 30.7 MiB | met |
+| zstd, level 3, parcel path within 2%, 4j | **263.69 MiB** (263.58–286.88) | 211.5 MiB | 72.0 MiB | 286.88 MiB | 75.4 MiB | met |
+| zstd, level 3, parcel path within 2%, 24j | **1394.47 MiB** (1384.43–1397.13) | 1389.1 MiB | 552.0 MiB | 1397.13 MiB | 8.1 MiB | met |
+| zstd, level 3 `long`, first pass | **430.00 MiB** (429.68–440.56) | 1027.8 MiB | — | 440.56 MiB | -587.3 MiB | **over-bill** |
+| zstd, level 3 `long`, resumed pass | **940.29 MiB** (940.07–941.00) | 1027.8 MiB | — | 941.00 MiB | -86.8 MiB | **over-bill** |
+| zstd, level 3 `long`, parcel path, 1j | **643.77 MiB** (642.24–644.41) | 610.9 MiB | 72.0 MiB | 644.41 MiB | 33.5 MiB | met |
+| zstd, level 3 `long`, parcel path, 3j | **1462.34 MiB** (1242.76–1531.27) | 1688.6 MiB | 72.0 MiB | 1531.27 MiB | -157.4 MiB | **over-bill** |
+| lz4 CLI, 4 MiB blocks, first pass | **46.30 MiB** (46.14–46.58) | 34.5 MiB | — | 46.58 MiB | 12.1 MiB | met |
+| lz4 CLI, 4 MiB blocks, parcel path, 1j | **134.47 MiB** (134.37–134.83) | 106.1 MiB | 72.0 MiB | 134.83 MiB | 28.7 MiB | met |
+| lz4 CLI, 4 MiB blocks, parcel path, 4j | **214.84 MiB** (201.30–217.11) | 208.5 MiB | 72.0 MiB | 217.11 MiB | 8.6 MiB | met |
+| lz4 CLI, 4 MiB blocks, parcel path, 24j | **1301.94 MiB** (1274.09–1306.56) | 1371.0 MiB | 552.0 MiB | 1306.56 MiB | -64.4 MiB | **over-bill** |
+| zstd, level 3 `long`, a table behind, cold query | **945.76 MiB** (943.96–952.90) | 1091.8 MiB | — | 952.90 MiB | -138.9 MiB | **over-bill** |
 
 Each cell is the leg's peak resident set and its worst rep against the charge its run billed, read against `reserve`'s three lines: the unnamed remainder must be **non-negative** — a negative one is an over-bill — and is read against **`MEMORY_UNPOOLED_BOUND`** (256.0 MiB), above which the **bound** is wrong for these decoders, and **`MEMORY_RESERVE`** (384.0 MiB), above which the **rule** is. **A first pass** is a `parse` with no cache before it, at one worker, billed the pass with no pool; **a parcel cell** is a strict `parse` over the complete cache an untimed metadata-level `parse` wrote in the same container, every parcel re-read through the parcel cache, billed a reader its largest parcel, the scan's chunk and its decode, and the readers together the pool's retention list. **Within 2%** the builder placed its cache within that share of the dump (`--checkpoint-budget`), which left out 99 place(s) of `control_zst`'s, its 30 pallets holding 129 parcels, a reader decoding a pallet a parcel at a time; each of its cells was billed what the default share's cell at its count was, byte for byte. **The resumed pass** is the `long` frame's first pass again, over the cache 2 untimed builders of it left, each resuming the one before and sent `SIGTERM` once it had placed a window of its own, resuming at checkpoint 2, billed as a first pass is. An untimed run of it on the introspection build counted 1 (of 2 begun) pallet end(s) crossed behind its frontier, no decode begun while the one it left was held, of at least the 1 its scan crosses from the map's watermark in pallet 0 into pallet 1, a read behind the frontier stopping where the frontier stands. **The cold query** is a `query` of the first table of a `long` frame with a table behind it, with no cache before it and its plan reading one narrow field, `v_smallint`, so its reader holds a batch's lines: its settle is the frame's first pass, stopping at the table's end with the pass still open, and its replay reads the table again behind the pass's frontier, crossing 2 pallet end(s) there, billed one reader through the pass and the span its batch pins. An untimed run of it on the introspection build counted 2 (of 4 begun) pallet end(s) crossed behind the frontier, no decode begun while the one it left was held, of at least the 2 its table's geometry crosses. Every leg states `--memory 4697620480` in a 6g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows. Each bill is the one its run states, and every count is one the allowance affords.
 
@@ -5282,11 +5197,12 @@ The `long` frame's plaintext is `control_long`, 9.25 GiB, at least 6 whole palle
 
 **The model is refuted, and by these cells:**
 
-- **zstd, level 3 `long`, first pass**: **over-billed by 588.9 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 438.9 MiB. The rule admitted fewer readers than the allocation affords.
-- **zstd, level 3 `long`, resumed pass**: **over-billed by 92.5 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 935.4 MiB. The rule admitted fewer readers than the allocation affords.
-- **zstd, level 3 `long`, parcel path, 3j**: **over-billed by 305.5 MiB** — 3 reader(s) were charged 1688.6 MiB, of which 72.0 MiB is the pool's retention list, and the whole process held 1383.1 MiB. The rule admitted fewer readers than the allocation affords.
-- **lz4 CLI, 4 MiB blocks, parcel path, 24j**: **over-billed by 72.6 MiB** — 24 reader(s) were charged 1371.0 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1298.4 MiB. The rule admitted fewer readers than the allocation affords.
-- **zstd, level 3 `long`, a table behind, cold query**: **over-billed by 141.8 MiB** — 1 reader(s) were charged 1091.8 MiB, and the whole process held 950.0 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3, parcel path, 24j**: **over-billed by 8.2 MiB** — 24 reader(s) were charged 1389.1 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1380.8 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, first pass**: **over-billed by 587.3 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 440.6 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, resumed pass**: **over-billed by 86.8 MiB** — 1 reader(s) were charged 1027.8 MiB, and the whole process held 941.0 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, parcel path, 3j**: **over-billed by 157.4 MiB** — 3 reader(s) were charged 1688.6 MiB, of which 72.0 MiB is the pool's retention list, and the whole process held 1531.3 MiB. The rule admitted fewer readers than the allocation affords.
+- **lz4 CLI, 4 MiB blocks, parcel path, 24j**: **over-billed by 64.4 MiB** — 24 reader(s) were charged 1371.0 MiB, of which 552.0 MiB is the pool's retention list, and the whole process held 1306.6 MiB. The rule admitted fewer readers than the allocation affords.
+- **zstd, level 3 `long`, a table behind, cold query**: **over-billed by 138.9 MiB** — 1 reader(s) were charged 1091.8 MiB, and the whole process held 952.9 MiB. The rule admitted fewer readers than the allocation affords.
 
 The `bound` band is the one a sitting discharges itself, and each cell above is in a band it is not: `over-bill`, where an over-bill is bytes the rule charged that nothing holds, so it admitted fewer readers than the allocation afforded. The table publishes all the same: a refutation is a reading of the library, and only a killed leg keeps a figure out of the document.
 
@@ -5294,76 +5210,78 @@ The `bound` band is the one a sitting discharges itself, and each cell above is 
 
 | File | Held a reader | Charged a reader | Against the charge |
 |---|---|---|---|
-| zstd, level 3, parcel path, `--jobs 4` → `24` | 58.3 MiB | 58.9 MiB | within it |
+| zstd, level 3, parcel path, `--jobs 4` → `24` | 58.0 MiB | 58.9 MiB | within it |
 | zstd, level 3, parcel path within 2%, `--jobs 4` → `24` | 55.5 MiB | 58.9 MiB | within it |
-| zstd, level 3 `long`, parcel path, `--jobs 1` → `3` | 369.6 MiB | 538.9 MiB | within it |
-| lz4 CLI, 4 MiB blocks, parcel path, `--jobs 4` → `24` | 54.2 MiB | 58.1 MiB | within it |
+| zstd, level 3 `long`, parcel path, `--jobs 1` → `3` | 443.4 MiB | 538.9 MiB | within it |
+| lz4 CLI, 4 MiB blocks, parcel path, `--jobs 4` → `24` | 54.5 MiB | 58.1 MiB | within it |
 
 Per-rep readings (peak RSS):
-- zstd, level 3, first pass: 53.05 MiB, 53.08 MiB, 51.97 MiB
-- zstd, level 3, parcel path, 1j: 135.59 MiB, 135.77 MiB, 134.96 MiB
-- zstd, level 3, parcel path, 4j: 221.83 MiB, 209.64 MiB, 236.46 MiB
-- zstd, level 3, parcel path, 24j: 1379.08 MiB, 1378.45 MiB, 1401.48 MiB
-- zstd, level 3, parcel path within 2%, 1j: 135.18 MiB, 135.39 MiB, 135.64 MiB
-- zstd, level 3, parcel path within 2%, 4j: 302.85 MiB, 273.45 MiB, 259.64 MiB
-- zstd, level 3, parcel path within 2%, 24j: 1390.99 MiB, 1383.24 MiB, 1412.09 MiB
-- zstd, level 3 `long`, first pass: 434.45 MiB, 429.55 MiB, 438.91 MiB
-- zstd, level 3 `long`, resumed pass: 932.21 MiB, 935.36 MiB, 934.87 MiB
-- zstd, level 3 `long`, parcel path, 1j: 643.38 MiB, 643.41 MiB, 643.84 MiB
-- zstd, level 3 `long`, parcel path, 3j: 1383.12 MiB, 1373.85 MiB, 1269.71 MiB
-- lz4 CLI, 4 MiB blocks, first pass: 46.53 MiB, 46.66 MiB, 46.29 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 1j: 133.49 MiB, 134.52 MiB, 134.63 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 4j: 209.32 MiB, 213.29 MiB, 215.09 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 24j: 1280.78 MiB, 1292.07 MiB, 1298.36 MiB
-- zstd, level 3 `long`, a table behind, cold query: 943.91 MiB, 950.02 MiB, 949.66 MiB
-- zstd, level 3, first pass, system: 29.96 MiB, 30.59 MiB, 29.72 MiB
-- zstd, level 3, parcel path, 1j, system: 120.32 MiB, 120.78 MiB, 120.39 MiB
-- zstd, level 3, parcel path, 4j, system: 255.08 MiB, 254.96 MiB, 285.07 MiB
-- zstd, level 3, parcel path, 24j, system: 1315.50 MiB, 1294.49 MiB, 1335.96 MiB
-- zstd, level 3, parcel path within 2%, 1j, system: 122.52 MiB, 122.73 MiB, 122.35 MiB
-- zstd, level 3, parcel path within 2%, 4j, system: 440.08 MiB, 396.71 MiB, 412.73 MiB
-- zstd, level 3, parcel path within 2%, 24j, system: 1389.28 MiB, 1519.15 MiB, 1538.83 MiB
-- zstd, level 3 `long`, first pass, system: 409.96 MiB, 409.70 MiB, 409.09 MiB
-- zstd, level 3 `long`, resumed pass, system: 789.91 MiB, 789.98 MiB, 789.85 MiB
-- zstd, level 3 `long`, parcel path, 1j, system: 499.49 MiB, 499.43 MiB, 499.33 MiB
-- zstd, level 3 `long`, parcel path, 3j, system: 1211.00 MiB, 1233.46 MiB, 1181.99 MiB
-- lz4 CLI, 4 MiB blocks, first pass, system: 32.14 MiB, 33.11 MiB, 33.44 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 1j, system: 121.27 MiB, 120.98 MiB, 121.39 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 4j, system: 294.02 MiB, 270.12 MiB, 269.95 MiB
-- lz4 CLI, 4 MiB blocks, parcel path, 24j, system: 1234.62 MiB, 1192.60 MiB, 1194.93 MiB
-- zstd, level 3 `long`, a table behind, cold query, system: 792.36 MiB, 792.58 MiB, 792.73 MiB
+- zstd, level 3, first pass: 54.30 MiB, 52.69 MiB, 53.68 MiB
+- zstd, level 3, parcel path, 1j: 135.60 MiB, 135.43 MiB, 137.36 MiB
+- zstd, level 3, parcel path, 4j: 210.37 MiB, 211.66 MiB, 221.04 MiB
+- zstd, level 3, parcel path, 24j: 1380.82 MiB, 1376.24 MiB, 1333.53 MiB
+- zstd, level 3, parcel path within 2%, 1j: 137.59 MiB, 135.57 MiB, 135.53 MiB
+- zstd, level 3, parcel path within 2%, 4j: 263.69 MiB, 263.58 MiB, 286.88 MiB
+- zstd, level 3, parcel path within 2%, 24j: 1394.47 MiB, 1384.43 MiB, 1397.13 MiB
+- zstd, level 3 `long`, first pass: 429.68 MiB, 440.56 MiB, 430.00 MiB
+- zstd, level 3 `long`, resumed pass: 941.00 MiB, 940.29 MiB, 940.07 MiB
+- zstd, level 3 `long`, parcel path, 1j: 643.77 MiB, 644.41 MiB, 642.24 MiB
+- zstd, level 3 `long`, parcel path, 3j: 1462.34 MiB, 1242.76 MiB, 1531.27 MiB
+- lz4 CLI, 4 MiB blocks, first pass: 46.14 MiB, 46.58 MiB, 46.30 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 1j: 134.83 MiB, 134.47 MiB, 134.37 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 4j: 201.30 MiB, 217.11 MiB, 214.84 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 24j: 1274.09 MiB, 1306.56 MiB, 1301.94 MiB
+- zstd, level 3 `long`, a table behind, cold query: 943.96 MiB, 945.76 MiB, 952.90 MiB
+- zstd, level 3, first pass, system: 29.13 MiB, 31.38 MiB, 29.46 MiB
+- zstd, level 3, parcel path, 1j, system: 120.00 MiB, 120.54 MiB, 120.28 MiB
+- zstd, level 3, parcel path, 4j, system: 256.20 MiB, 253.96 MiB, 262.89 MiB
+- zstd, level 3, parcel path, 24j, system: 1326.72 MiB, 1323.20 MiB, 1318.77 MiB
+- zstd, level 3, parcel path within 2%, 1j, system: 120.21 MiB, 120.32 MiB, 120.77 MiB
+- zstd, level 3, parcel path within 2%, 4j, system: 467.22 MiB, 405.11 MiB, 454.12 MiB
+- zstd, level 3, parcel path within 2%, 24j, system: 1498.35 MiB, 1512.34 MiB, 1469.57 MiB
+- zstd, level 3 `long`, first pass, system: 409.62 MiB, 409.72 MiB, 409.79 MiB
+- zstd, level 3 `long`, resumed pass, system: 790.26 MiB, 789.65 MiB, 789.71 MiB
+- zstd, level 3 `long`, parcel path, 1j, system: 500.41 MiB, 500.43 MiB, 500.63 MiB
+- zstd, level 3 `long`, parcel path, 3j, system: 1343.16 MiB, 1342.77 MiB, 1225.84 MiB
+- lz4 CLI, 4 MiB blocks, first pass, system: 33.21 MiB, 32.47 MiB, 33.36 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 1j, system: 121.62 MiB, 120.83 MiB, 120.82 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 4j, system: 245.22 MiB, 246.34 MiB, 291.04 MiB
+- lz4 CLI, 4 MiB blocks, parcel path, 24j, system: 1235.98 MiB, 1236.07 MiB, 1212.59 MiB
+- zstd, level 3 `long`, a table behind, cold query, system: 791.71 MiB, 792.79 MiB, 792.91 MiB
 
 **The gate.** Each leg is read again on the `system` build in the same sitting, the two differing by the allocator alone, and each cell is the worst surviving rep and what it left of the limit, or the kill. A leg fails where it is killed, its container being the contract under test.
 
 | Leg | Shipped build | `system` | Gate |
 |---|---|---|---|
-| zstd, level 3, first pass | 53.08 MiB · head 99.1% | 30.59 MiB · head 99.5% | passes |
-| zstd, level 3, parcel path, 1j | 135.77 MiB · head 97.8% | 120.78 MiB · head 98.0% | passes |
-| zstd, level 3, parcel path, 4j | 236.46 MiB · head 96.2% | 285.07 MiB · head 95.4% | passes |
-| zstd, level 3, parcel path, 24j | 1401.48 MiB · head 77.2% | 1335.96 MiB · head 78.3% | passes |
-| zstd, level 3, parcel path within 2%, 1j | 135.64 MiB · head 97.8% | 122.73 MiB · head 98.0% | passes |
-| zstd, level 3, parcel path within 2%, 4j | 302.85 MiB · head 95.1% | 440.08 MiB · head 92.8% | passes |
-| zstd, level 3, parcel path within 2%, 24j | 1412.09 MiB · head 77.0% | 1538.83 MiB · head 75.0% | passes |
-| zstd, level 3 `long`, first pass | 438.91 MiB · head 92.9% | 409.96 MiB · head 93.3% | passes |
-| zstd, level 3 `long`, resumed pass | 935.36 MiB · head 84.8% | 789.98 MiB · head 87.1% | passes |
-| zstd, level 3 `long`, parcel path, 1j | 643.84 MiB · head 89.5% | 499.49 MiB · head 91.9% | passes |
-| zstd, level 3 `long`, parcel path, 3j | 1383.12 MiB · head 77.5% | 1233.46 MiB · head 79.9% | passes |
-| lz4 CLI, 4 MiB blocks, first pass | 46.66 MiB · head 99.2% | 33.44 MiB · head 99.5% | passes |
-| lz4 CLI, 4 MiB blocks, parcel path, 1j | 134.63 MiB · head 97.8% | 121.39 MiB · head 98.0% | passes |
-| lz4 CLI, 4 MiB blocks, parcel path, 4j | 215.09 MiB · head 96.5% | 294.02 MiB · head 95.2% | passes |
-| lz4 CLI, 4 MiB blocks, parcel path, 24j | 1298.36 MiB · head 78.9% | 1234.62 MiB · head 79.9% | passes |
-| zstd, level 3 `long`, a table behind, cold query | 950.02 MiB · head 84.5% | 792.73 MiB · head 87.1% | passes |
+| zstd, level 3, first pass | 54.30 MiB · head 99.1% | 31.38 MiB · head 99.5% | passes |
+| zstd, level 3, parcel path, 1j | 137.36 MiB · head 97.8% | 120.54 MiB · head 98.0% | passes |
+| zstd, level 3, parcel path, 4j | 221.04 MiB · head 96.4% | 262.89 MiB · head 95.7% | passes |
+| zstd, level 3, parcel path, 24j | 1380.82 MiB · head 77.5% | 1326.72 MiB · head 78.4% | passes |
+| zstd, level 3, parcel path within 2%, 1j | 137.59 MiB · head 97.8% | 120.77 MiB · head 98.0% | passes |
+| zstd, level 3, parcel path within 2%, 4j | 286.88 MiB · head 95.3% | 467.22 MiB · head 92.4% | passes |
+| zstd, level 3, parcel path within 2%, 24j | 1397.13 MiB · head 77.3% | 1512.34 MiB · head 75.4% | passes |
+| zstd, level 3 `long`, first pass | 440.56 MiB · head 92.8% | 409.79 MiB · head 93.3% | passes |
+| zstd, level 3 `long`, resumed pass | 941.00 MiB · head 84.7% | 790.26 MiB · head 87.1% | passes |
+| zstd, level 3 `long`, parcel path, 1j | 644.41 MiB · head 89.5% | 500.63 MiB · head 91.9% | passes |
+| zstd, level 3 `long`, parcel path, 3j | 1531.27 MiB · head 75.1% | 1343.16 MiB · head 78.1% | passes |
+| lz4 CLI, 4 MiB blocks, first pass | 46.58 MiB · head 99.2% | 33.36 MiB · head 99.5% | passes |
+| lz4 CLI, 4 MiB blocks, parcel path, 1j | 134.83 MiB · head 97.8% | 121.62 MiB · head 98.0% | passes |
+| lz4 CLI, 4 MiB blocks, parcel path, 4j | 217.11 MiB · head 96.5% | 291.04 MiB · head 95.3% | passes |
+| lz4 CLI, 4 MiB blocks, parcel path, 24j | 1306.56 MiB · head 78.7% | 1236.07 MiB · head 79.9% | passes |
+| zstd, level 3 `long`, a table behind, cold query | 952.90 MiB · head 84.5% | 792.91 MiB · head 87.1% | passes |
 
 **The gate passes**: no leg failed on the shipped build alone.
 
-Apparatus over every run in this table: CPU stall ≤0.76%, I/O stall ≤3.73%, machine ≤18% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤73°C.
+Apparatus over every run in this table: CPU stall ≤0.95%, I/O stall ≤14.42%, machine ≤20% busy, steal ≤0.00%, busiest core ≥3.44 GHz, ≤74°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **`MEMORY_UNPOOLED_BOUND` carries over to zstd and lz4**
 ([`decisions.md`](decisions.md), "D3"), the hypothesis
 `measurement.figures.zstd_resident.run_zstd_resident`'s docstring names: no
-cell's remainder is past it. The largest is 91.3 MiB, the default level's parcel
-path at four readers within 2%, accounted for in part below. The bound needs no
-re-derivation for these decoders. **What
+cell's remainder is past it. The largest is 75.4 MiB, the default level's parcel
+path at four readers within 2%, accounted for in part below; the same cell on
+`system` comes within 0.3 MiB of the bound (below), an allocator the shipped build does not use.
+The bound needs no re-derivation for these decoders. **What
 compresses a window as it is placed is billed no term**
 ([`decisions.md`](decisions.md), "D114"), and every first pass is inside the
 bound with it.
@@ -5373,56 +5291,55 @@ is the `long` frame's declared window, 128 MiB. A decode is billed four:
 `decoder_bytes`' three and the window its caller reads
 (`frame_charge.zstd_pallet_decode_bytes`). A first pass is billed two decodes,
 eight `W`. The process outside its decodes is the default-level first pass
-less its three 2 MiB windows: 47.08 MiB on the shipped build and 24.59 MiB on
+less its three 2 MiB windows: 48.30 MiB on the shipped build and 25.38 MiB on
 `system`, over the worst reps. Each multiple of `W` below is a worst rep less
 that base.
 
 - **The fresh `long` first pass holds its frontier's three windows**: 3.06 `W`
-  shipped, 3.01 `W` on `system`. A `parse` reads behind its frontier only in
+  shipped, 3.00 `W` on `system`. A `parse` reads behind its frontier only in
   its prepass over the preamble, and its peak holds no decode beside the
   frontier's. A frontier opening at the frame's start reads no window. So the
   second decode and that window, five of the eight billed windows, are
   unheld, which is the over-bill.
-- **The resumed pass holds 6.94 `W` shipped and 5.98 `W` on `system`**, inside
+- **The resumed pass holds 6.97 `W` shipped and 5.98 `W` on `system`**, inside
   the eight it is billed. Its frontier resumes inside the frame holding
   four windows, libzstd's copy of the one it resumed from among them. Its
   scan, restarted in pallet 0 behind the frontier, begins a second decode beside
   it and crosses into pallet 1, whose decode begins inside the frame too. The
-  introspection run's Rust heap peaked at 406,138,574 bytes, three windows and
-  3.3 MiB, and its process at 978,554,880
-  (`runs/measure-20261219T190058/instrument/` and its `raw.json`); the
+  introspection run's Rust heap peaked at 407,188,641 bytes, three windows and
+  4.3 MiB, and its process at 982,069,248
+  (`runs/measure-20261225T150429/instrument/` and its `raw.json`); the
   difference past the base, about four windows, is libzstd's, which allocates
   through C `malloc` and the counter does not see. This reading does not split
   the windows between the two decodes.
-- **The cold query holds 7.05 `W` shipped and 6.00 `W` on `system`**, inside
+- **The cold query holds 7.07 `W` shipped and 6.00 `W` on `system`**, inside
   the eight its two decodes are billed. Its count finds no decode begun while
   the one it left was held, so no third was. Its over-bill is the span
   and a window, less the process outside its decodes. The introspection run's
-  Rust heap peaked at 539,266,717 bytes, four windows and 2.3 MiB, so at that
+  Rust heap peaked at 539,268,776 bytes, four windows and 2.3 MiB, so at that
   peak the batch's lines held at most 2.3 MiB of `QUERY_SOURCE_SPAN`'s 64 MiB.
-  Its process peaked at 874,102,784 bytes: past the base, about two windows
+  Its process peaked at 991,535,104 bytes: past the base, about three windows
   more, libzstd's.
 - **The shipped build holds about one window more than `system`** on the resumed
   pass, on the cold query and on the `long` parcel path at one reader and at three,
-  and none on the fresh pass. The introspection run of the cold
-  query, on mimalloc too, held the window less, so no read needs it. This is
-  unattributed: nothing here names which allocation it is.
+  and none on the fresh pass. An earlier introspection run of the cold
+  query, on mimalloc too, held the window less, its process peaking at
+  874,102,784 bytes (`runs/measure-20261219T190058/`), so no read needs it. This
+  is unattributed: nothing here names which allocation it is.
 - **The `long` parcel path at one reader holds four parcels and its decode**: its
   own and the three the pool retains, 96 MiB, where its pallets, twelve windows
   wide, are 1.5 GiB each. The decode is 3.91 `W` shipped and 2.96 `W` on
   `system`, of the four it is billed.
-- **At three readers the sitting's reps held 9.31 `W` at most shipped and 8.32
+- **At three readers the sitting's reps held 10.46 `W` at most shipped and 9.17
   `W` on `system`**, past the base and the six parcels billed, of the twelve `W`
   three decodes are billed. Every rep is inside its bill on either allocator. The
-  shipped median is 122 MiB under `f95f5611`'s, about one `W`, and `system`'s stands
-  within 6. A first read ending where its parcel does (below) takes away one buffer of
-  24 MiB at most from each window of pieces, so most of that fall is unattributed; the
-  Rust heap's peak on the introspection build at each commit would say whether it is the
-  heap's.
+  shipped reps span 288 MiB, over two `W`, so no median of this cell is told from
+  another sitting's; which windows a rep's peak holds together is unattributed.
 - **At twenty-four readers the decode's terms take up the base**: past it on the lz4
-  CLI's blocks, which are over-billed, and all but 12.4 MiB of it at the default level,
-  over-billed by 1.4 MiB at `f95f5611` with reps that overlap these. Each added reader
-  held 0.6 MiB (zstd) and 4.0 MiB (lz4) less than it was charged. Both cells are met at
+  CLI's blocks and at the default level alike, over-billed by 64.4 and 8.2 MiB, the
+  default level's worst rep on either side of its bill from one sitting to the next.
+  Each added reader held 0.9 MiB (zstd) and 3.6 MiB (lz4) less than it was charged.
+  Both cells are met at
   four readers. The candidates are the terms billed at their most. A zstd pallet
   decode is billed four windows, but once begun it holds libzstd's buffer,
   context and, at a block checkpoint, its copy of the dictionary
@@ -5474,36 +5391,37 @@ build and the Rust heap's peaks off the introspection build
   later than both tables read by hand and in the figure above. By hand on the tree that
   did it (`runs/p55.4.4-first-read-20261219/`), the 2% peak's medians are 131, 184 and
   393 MB at two, four and eight readers, and the default's stand within 3 MB. In the
-  figure the 2% cell's median at four readers is 22 MiB under `f95f5611`'s, and 20 on
-  `system`, each with reps that overlap; at twenty-four the shipped cell stands within 3.
+  figure the 2% cell's median at four readers is 32 MiB under `f95f5611`'s; at
+  twenty-four it stands within 4 MiB of the last sitting's.
 - **Of the 52 MiB left at four readers, two terms are named**, off the hand readings'
   medians: about 21 MiB is the parcel the default's readers leave unfilled, and about
   18 glibc's arenas, where libzstd allocates. The rest, about 13, is unattributed and
-  inside the cell's own spread of 43. The arenas' reading sums each arena's own most, so
+  inside the cell's own spread of 23. The arenas' reading sums each arena's own most, so
   it bounds no count of decoders alive at once; what would name more is each arena's
   blocks at the peak.
-- **On `system` four readers within 2% hold 158 MiB more than at the default share, by
-  the medians**, the worst rep 228.6 MiB past its bill, inside the bound. Nothing here
-  names which allocations those are.
+- **On `system` four readers within 2% hold 198 MiB more than at the default share, by
+  the medians**, the worst rep 255.7 MiB past its bill, 0.3 MiB inside the bound. Its
+  worst rep was 27 MiB lower a sitting earlier. Nothing here names which allocations
+  those are.
 
 **The lz4 parcel path's readers hold within their charge.** Each reader added
-between four and twenty-four held 54.2 MiB against the 58.1 MiB it was
+between four and twenty-four held 54.5 MiB against the 58.1 MiB it was
 charged: its 4 MiB blocks' decode, and the parcel its pool grows by.
 
 ## What a custom archive costs beside its plain dump
 
-<!-- figure: archive-entries — taken at `671d76d2` — under glibc 2.41 — beside `671d76d2d7`'s build — reproduce with `cd scripts && uv run measure.py --figure archive-entries` -->
+<!-- figure: archive-entries — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure archive-entries` -->
 
 | Read, method | Archive | Plain dump | Archive over plain | Beside it |
 |---|---|---|---|---|
-| first parse, gzip | **3.10 s** (2.97–3.13) · ~1039 MB/s | **2.11 s** (2.09–2.13) · ~1525 MB/s | 1.47× | **slower** |
-| first parse, zstd | **7.86 s** (7.76–8.18) · ~410 MB/s | **8.93 s** (8.68–8.98) · ~361 MB/s | 0.88× | faster |
-| repeat typed query, gzip | **5.60 s** (5.46–5.76) · ~575 MB/s | **1.618 s** (1.567–1.626) · ~1991 MB/s | 3.46× | **slower** |
-| repeat typed query, zstd | **10.52 s** (10.15–10.77) · ~306 MB/s | **3.04 s** (2.98–3.11) · ~1059 MB/s | 3.46× | **slower** |
+| first parse, gzip | **2.89 s** (2.84–3.02) · ~1114 MB/s | **2.11 s** (2.06–2.18) · ~1526 MB/s | 1.37× | **slower** |
+| first parse, zstd | **8.56 s** (8.32–8.80) · ~376 MB/s | **8.69 s** (8.57–8.81) · ~371 MB/s | 0.99× | level |
+| repeat typed query, gzip | **1.661 s** (1.583–1.766) · ~1939 MB/s | **1.580 s** (1.554–1.607) · ~2039 MB/s | 1.05× | **slower** |
+| repeat typed query, zstd | **3.04 s** (3.01–3.18) · ~1061 MB/s | **3.05 s** (3.02–3.10) · ~1057 MB/s | 1.00× | level |
 
 Each cell is wall clock and the rate it implies per byte of `control`'s plaintext, whose rows every file holds; a row is **slower** or faster where one file's leg beats the other's in all its pairs but 1 and by over 3%, else level. The first parse is `pgdt parse --jobs 4 --statistics-level metadata`, no cache preceding it; the repeat query is `pgdt sql`'s count of every column, every one decoded typed, at `target_partitions` 4, over a cache an untimed `parse --statistics-level data --row-group-size 1048576` wrote. Each states a 2550136832 byte allowance, in a 4g container, an apparatus departure from the register's 2g, which the stated allowance alone outgrows.
 
-**A query of many entries**: the same count over 32 tables at once, each an entry of `split_fc_gz`, held **1569.48 MiB** (1496.33–1685.20) at its peak. It stayed inside the allowance it stated, by 746.8 MiB.
+**A query of many entries**: the same count over 32 tables at once, each an entry of `split_fc_gz`, held **1946.68 MiB** (1937.43–2060.16) at its peak. It stayed inside the allowance it stated, by 371.8 MiB.
 
 - `control_fc_gz`, `pg_dump -Fc --compress=gzip`: 755.6 MiB
 - `control_gz`, the plain dump, gzip: 754.7 MiB
@@ -5512,48 +5430,47 @@ Each cell is wall clock and the rate it implies per byte of `control`'s plaintex
 - `split_fc_gz`, `pg_dump -Fc --compress=gzip` of 32 tables: 755.6 MiB
 
 Per-rep readings (s):
-- gzip archive, first parse: 3.12, 3.10, 3.05, 2.97, 3.13
-- gzip plain dump, first parse: 2.10, 2.13, 2.09, 2.12, 2.11
-- zstd archive, first parse: 8.18, 7.95, 7.86, 7.76, 7.86
-- zstd plain dump, first parse: 8.93, 8.98, 8.90, 8.97, 8.68
-- gzip archive, repeat typed query: 5.76, 5.54, 5.67, 5.60, 5.46
-- gzip plain dump, repeat typed query: 1.613, 1.626, 1.567, 1.620, 1.618
-- zstd archive, repeat typed query: 10.15, 10.52, 10.42, 10.71, 10.77
-- zstd plain dump, repeat typed query: 3.04, 3.05, 3.02, 3.11, 2.98
-- 32 entries, one query: 3.28, 3.22, 3.08, 3.24, 3.28
+- gzip archive, first parse: 2.84, 2.87, 2.89, 2.90, 3.02
+- gzip plain dump, first parse: 2.12, 2.11, 2.06, 2.08, 2.18
+- zstd archive, first parse: 8.56, 8.80, 8.32, 8.64, 8.41
+- zstd plain dump, first parse: 8.57, 8.81, 8.70, 8.57, 8.69
+- gzip archive, repeat typed query: 1.661, 1.656, 1.694, 1.766, 1.583
+- gzip plain dump, repeat typed query: 1.595, 1.578, 1.607, 1.580, 1.554
+- zstd archive, repeat typed query: 3.04, 3.18, 3.01, 3.11, 3.02
+- zstd plain dump, repeat typed query: 3.05, 3.02, 3.04, 3.07, 3.10
+- 32 entries, one query: 3.58, 3.54, 3.42, 3.42, 3.35
 
-Apparatus over every run in this table: CPU stall ≤1.05%, I/O stall ≤2.42%, machine ≤14% busy, steal ≤0.00%, busiest core ≥3.59 GHz, ≤70°C.
-Each leg of the shipped binary was taken interleaved rep by rep with `671d76d2d7`'s build, whose runs neither the table nor this line reads.
+Apparatus over every run in this table: CPU stall ≤4.38%, I/O stall ≤2.77%, machine ≤17% busy, steal ≤0.00%, busiest core ≥3.58 GHz, ≤70°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
-**Taken as the figure's own A/A**, `measure.py --baseline HEAD`: over one file's
-bytes under two labels, 0 of the 9 cells separate either way, no median paired
-change is past 2.5%, and the resident leg held 1594 to 1657 MiB in the other arm
-(`--separation runs/measure-20261224T174858`).
+**A repeat query over an archive is its twin's read.** An entry is entered by its
+index and split among the readers stated ([`decisions.md`](decisions.md),
+"D334"), so archive and twin alike keep 3.8 cores busy (each run's `cpu_seconds`
+in the sitting's `raw.json`, by median, as below). zstd's is level, on CPU
+within 1% of its twin's. gzip's is slower in five pairs of five, on 5% more CPU,
+6.35 s against 6.07, and what that is spent on is **unattributed**: zstd's entry
+is put back together from the same chunks at no such cost, so the chunks alone do
+not explain it. A profile of the two gzip queries would say.
 
-**A repeat query over an archive is slower by its readers, not by its work.** The
-build timed decodes an entry by one reader, from its start, and each
-archive's query spends CPU equal to its wall clock, where its twin's four readers
-keep 3.8 cores busy. Summed, user and system, the archive's query spends less
-than its twin's: 5.6 s against 6.1 under gzip, 10.5 against 11.6 under zstd.
-What the twin's tenth more is spent on is unattributed.
-
-**A first parse's two rows differ for two reasons.** Each archive's is one
-reader's and all CPU (each run's `cpu_seconds` in the sitting's `raw.json`, by
-median):
-
-- **gzip's twin is read by the parallel first pass**, which spends twice the
-  archive's CPU, 6.3 s against 3.1, over three cores: faster by the workers and
-  not by the work.
-- **zstd's twin has a serial first pass at any count** ("D326"), so both are one
-  thread's, and the pass spends 1.05 s more, 8.9 s against 7.8. The code names
-  two things it does that the entry's decode in the build timed does not: each checkpoint's window
-  compressed as it is placed ("D114"), and the state a checkpoint carries walked
-  beside libzstd ("D286"). How the second divides between them is unattributed;
-  a profile of the two parses would say.
+**A first parse's rows differ by gzip's parallel pass.** An entry's first pass is
+one reader's and all CPU. gzip's twin is read by the parallel first pass, which
+spends twice the archive's CPU, 6.3 s against 2.9, over three cores: faster by
+the workers and not by the work. zstd's twin has the same serial pass at any
+count ("D326"), and the two are level, on CPU and on the clock.
 
 **The resident leg says the query fits this allowance, and not that every scan
-was charged**: a scan planned once the others drew the allowance holds a batch
-nothing bills (`KD38`, `KD220`), whichever file it reads.
+was charged**: a scan planned once the others drew the allowance holds what
+nothing bills (`KD38`, `KD220`), whichever file it reads, as 24 of its 32 do.
+
+**What the leg holds is parcels.** Read by hand on the introspection build, no
+figure, three runs a cell (`runs/p50.13-sitting-20261225-1412/resident/`), the
+Rust heap's live peak is 1548 to 1606 MiB, and 1554 to 1667 at a sixteenth of
+the rows a batch, so it is no batch's. The plan's 39 readers each have a parcel
+of about 24 MiB in hand, and the dump's parcel cache retains one a reader less
+one ([`decisions.md`](decisions.md), "D324"), some of them the same: at most 77
+parcels, 1.8 GiB, where the peak is 64 to 69 parcels' worth. How those divide is
+unattributed. At `4a9aa2d56e`, which read an entry in chunks, the same query held
+818 to 834 MiB live and 203 to 207 at the smaller batch.
 
 ## What a held line holds resident
 
@@ -6866,7 +6783,7 @@ does not read the byte total back at all; that is `pgdt info --cache <cache>
 
 ## The preamble prepass is bounded by the schema, not by the dump
 
-<!-- figure: preamble-prepass — taken at `d361a236` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure preamble-prepass` -->
+<!-- figure: preamble-prepass — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure preamble-prepass` -->
 
 `pgdt parse` and every cold query over a plain dump open with `preamble::scan_preamble`, which reads
 from byte 0 to the first `COPY` block or `INSERT` run. It polls none of
@@ -6885,15 +6802,16 @@ the worst case the generators can build:
 
 |  | Wall |
 |---|---|
-| `parse --preamble-only`, 4000-table dump | **0.050 s** |
+| `parse --preamble-only`, 4000-table dump | **0.048 s** |
 
 The first `COPY` header sits at byte 980,996 of 1,998,741 — 49% of the file is preamble, which is the most preamble-heavy shape available here.
 
-Per-rep readings (s): 0.049, 0.050, 0.049, 0.052, 0.051
+Per-rep readings (s): 0.048, 0.048, 0.048, 0.049, 0.049
 
-Apparatus over every run in this table: CPU stall ≤0.27%, I/O stall ≤5.39%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.87 GHz, ≤53°C.
+Apparatus over every run in this table: CPU stall ≤0.28%, I/O stall ≤7.25%, machine ≤3% busy, steal ≤0.00%, busiest core ≥4.09 GHz, ≤53°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
-**What has to hold is that the unpolled region is *milliseconds***: 50 ms here,
+**What has to hold is that the unpolled region is *milliseconds***: 48 ms here,
 on the most preamble-heavy shape the generators can build, half of whose bytes
 are preamble — and 63,333 bytes of one read on koji, against a scan of an hour.
 The time is the schema's parse and the one save that ends it.
@@ -6914,7 +6832,7 @@ flight ([`decisions.md`](decisions.md), "D26").
 
 ## What a cache holds, and what a parse writes to make it
 
-<!-- figure: cache-written — taken at `bbe8cb92` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure cache-written` -->
+<!-- figure: cache-written — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure cache-written` -->
 
 | File | Dump | Finished cache | Of the dump | Its windows | Saves beside it | Written by them | Written in all | Over the cache |
 |---|---|---|---|---|---|---|---|---|
@@ -6922,33 +6840,35 @@ flight ([`decisions.md`](decisions.md), "D26").
 | zstd, level 3 | 801.2 MiB | 74.6 MiB | 9.3% | 68.9 MiB | 34 | 5.7 MiB | 80.4 MiB | **1.1×** |
 | lz4, 64 KiB blocks | 1.33 GiB | 8.0 MiB | 0.6% | 2.3 MiB | 33 | 5.7 MiB | 13.7 MiB | **1.7×** |
 
-Each file is `control`'s rows dealt in order into 32 tables, the first holding half of them, compressed as `pg_dump --compress` writes it: a parse saves what it learned beside the cache as a block closes, and its map inside it once finished, and `control` holds one block. Every parse states `--jobs 1` and `--statistics-level data --row-group-size 1048576`, in a 2g container, the register's, at the default budget, 15%, which leaves out no place in any of the three. The bytes are its `write` calls' by `strace`, untimed, the middle of 3 parses, and their range where they differ: a save falls due by the clock, so how many there are moves.
+Each file is `control`'s rows dealt in order into 32 tables, the first holding half of them, compressed as `pg_dump --compress` writes it: a parse saves what it learned beside the cache as a block closes, and its map inside it once finished, and `control` holds one block. Every parse states `--jobs 1` and `--statistics-level data --row-group-size 1048576`, in a 2g container, the register's, at the default budget, 10%, which leaves out no place in any of the three. The bytes are its `write` calls' by `strace`, untimed, the middle of 3 parses, and their range where they differ: a save falls due by the clock, so how many there are moves.
 
 The zstd file again, each cache placed within the budget stated (`--checkpoint-budget`), and a repeat query over it:
 
 | Budget | Finished cache | Its windows | Of the dump | Pallets | Parcels | Places left out | Repeat query |
 |---|---|---|---|---|---|---|---|
-| 15%, the default | 74.6 MiB | 68.9 MiB | 8.60% | 129 | 129 | 0 | **0.704 s** (0.678–0.715) |
-| 10% | 74.6 MiB | 68.9 MiB | 8.60% | 129 | 129 | 0 | **0.714 s** (0.668–0.750) |
-| 8% | 69.8 MiB | 64.1 MiB | 8.00% | 120 | 129 | 9 | **0.759 s** (0.746–0.789) |
-| 5% | 45.6 MiB | 39.8 MiB | 4.97% | 75 | 129 | 54 | **1.034 s** (0.958–1.055) |
-| 2% | 21.3 MiB | 15.6 MiB | 1.95% | 30 | 129 | 99 | **1.688 s** (1.600–1.720) |
+| 10%, the default | 74.6 MiB | 68.9 MiB | 8.60% | 129 | 129 | 0 | **0.699 s** (0.667–0.704) |
+| 8% | 69.8 MiB | 64.1 MiB | 8.00% | 120 | 129 | 9 | **0.760 s** (0.718–0.767) |
+| 5% | 45.6 MiB | 39.8 MiB | 4.97% | 75 | 129 | 54 | **0.988 s** (0.953–1.018) |
+| 2% | 21.3 MiB | 15.6 MiB | 1.95% | 30 | 129 | 99 | **1.592 s** (1.536–1.678) |
 
 The query is `pgdt query` asking for 8 rows of the first table by `id`, 50,000 rows apart, its statistics skipping 1,528 of 1,536 row groups. One such parse wrote the cache in the same container, outside the timer.
 
 Per-trace readings (bytes: the cache / its windows / written by saves beside it / those saves):
-- gzip, level 6: 7,218,036 / 1,217,769 / 6,005,506 / 33; 7,218,036 / 1,217,769 / 6,005,506 / 33; 7,218,036 / 1,217,769 / 6,005,506 / 33
+- gzip, level 6: 7,218,165 / 1,217,769 / 6,005,666 / 33; 7,218,165 / 1,217,769 / 6,005,666 / 33; 7,218,165 / 1,217,769 / 6,005,666 / 33
 - zstd, level 3: 78,275,496 / 72,273,826 / 6,007,712 / 34; 78,275,496 / 72,273,826 / 6,007,712 / 34; 78,275,496 / 72,273,826 / 6,007,712 / 34
 - lz4, 64 KiB blocks: 8,400,081 / 2,398,675 / 6,007,259 / 33; 8,400,081 / 2,398,675 / 6,007,259 / 33; 8,400,081 / 2,398,675 / 6,007,259 / 33
 
 Per-rep readings (s):
-- repeat query, zstd, the default: 0.678, 0.715, 0.707, 0.711, 0.702, 0.679
-- repeat query, zstd, 10%: 0.750, 0.682, 0.728, 0.735, 0.668, 0.699
-- repeat query, zstd, 8%: 0.754, 0.789, 0.785, 0.746, 0.755, 0.763
-- repeat query, zstd, 5%: 1.052, 1.047, 0.958, 1.055, 1.018, 1.020
-- repeat query, zstd, 2%: 1.704, 1.620, 1.704, 1.600, 1.720, 1.673
+- repeat query, zstd, the default: 0.699, 0.700, 0.704, 0.696, 0.667, 0.699
+- repeat query, zstd, 8%: 0.741, 0.767, 0.760, 0.759, 0.718, 0.765
+- repeat query, zstd, 5%: 1.009, 0.953, 0.968, 1.018, 0.965, 1.015
+- repeat query, zstd, 2%: 1.536, 1.678, 1.553, 1.572, 1.612, 1.636
 
-Apparatus over every run in this table: CPU stall ≤0.12%, I/O stall ≤2.08%, machine ≤5% busy, steal ≤0.00%, busiest core ≥3.53 GHz, ≤68°C.
+Apparatus over every run in this table: CPU stall ≤0.10%, I/O stall ≤0.68%, machine ≤4% busy, steal ≤0.00%, busiest core ≥3.39 GHz, ≤67°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
+
+**Taken alone, the figure's own sitting**, on the builds and commit of the
+sitting beside it, which refused its first take for contention.
 
 **Past its windows each cache is one size**, 6.00 MB whatever the codec, the
 map and its statistics being the same: so what a codec adds is its windows, one
@@ -6966,9 +6886,7 @@ last save writes it again inside the cache. So the excess is 6.0 MB over every
 file, large only beside a small cache, and the count of saves does not move it:
 zstd's 34 wrote 453 bytes more than lz4's 33.
 
-**Neither 10%, the default, nor 15%, the default when this was taken, leaves
-anything out**, so the two rows hold one cache's windows and their queries are one
-reading taken twice, 1.4% apart. A zstd dump of other rows, or of a higher level, may
+**The default, 10%, leaves nothing out** here. A zstd dump of other rows, or of a higher level, may
 meet 10% ([`decisions.md`](decisions.md), "D319").
 
 **A narrower budget costs the query the parcels it decodes, and no more.** A row's
@@ -6978,14 +6896,14 @@ plaintext (`runs/p55.6-readings/places.txt`), the eight rows' reads decode:
 
 | Budget | Pallets' widths, in parcels | The parcel each row is in | Parcels decoded | Of their pallets' |
 |---|---|---|---|---|
-| 15% and 10% | 1 ×8 | 1st ×8 | 8 | 8 |
+| 10% | 1 ×8 | 1st ×8 | 8 | 8 |
 | 8% | 1 ×7, 2 | 1st ×7, 2nd | 9 | 9 |
 | 5% | 2 ×8 | 1st ×3, 2nd ×5 | 13 | 16 |
 | 2% | 4 ×4, 5 ×4 | 1st, 2nd ×2, 3rd ×2, 4th ×2, 5th | 24 | 36 |
 
-The line through the default's row and 2%'s is 0.061 s a parcel over 0.21 s; it
-reads 0.765 s at 8% and 1.012 s at 5%, 1% over and 2% under what was read. So
-**5% costs this query 1.5 times the default's and 2% costs it 2.4 times**, where
+The line through the default's row and 2%'s is 0.056 s a parcel over 0.25 s; it
+reads 0.755 s at 8% and 0.978 s at 5%, each about 1% under what was read. So
+**5% costs this query 1.4 times the default's and 2% costs it 2.3 times**, where
 a pallet decoded whole would have 5% decode twice the default's parcels and 2%
 four and a half times. What is left is the seek: a row in a wide pallet's last
 parcel still costs the pallet, and the rows here lie across theirs, none chosen
@@ -7001,7 +6919,7 @@ load is unattributed.
 
 ## Per-block cache saving goes as the block count
 
-<!-- figure: per-block-quadratic — taken at `d361a236` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure per-block-quadratic` -->
+<!-- figure: per-block-quadratic — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure per-block-quadratic` -->
 
 The regime koji cannot show: **block-rich and byte-poor** — a schema with
 thousands of tables, or one partitioned table with a daily leaf over a decade.
@@ -7029,22 +6947,23 @@ blind"), not a second build.
 
 | blocks | dump | final cache | parse | saves |
 |---|---|---|---|---|
-| 1 (control) | 2.0 MiB | 1 KiB | 0.005 s | 3 |
-| 500 | 242 KiB | 337 KiB | 0.031 s | 4 |
-| 1000 | 484 KiB | 676 KiB | 0.060 s | 5 |
-| 2000 | 973 KiB | 1.3 MiB | 0.115 s | 7 |
-| 4000 | 1.9 MiB | 2.7 MiB | 0.220 s | 13 |
+| 1 (control) | 2.0 MiB | 1 KiB | 0.006 s | 3 |
+| 500 | 242 KiB | 337 KiB | 0.033 s | 4 |
+| 1000 | 484 KiB | 676 KiB | 0.053 s | 5 |
+| 2000 | 973 KiB | 1.3 MiB | 0.114 s | 11 |
+| 4000 | 1.9 MiB | 2.7 MiB | 0.235 s | 7 |
 
-Save counts are `strace -f -e trace=statx` in a container, untimed, each save asking once after the journal it appends to. Across a block count multiplying by 4,000× from the control, the save count runs 3–13 — the throttle is a ratio against elapsed time, not a count of watermarks.
+Save counts are `strace -f -e trace=statx` in a container, untimed, each save asking once after the journal it appends to. Across a block count multiplying by 4,000× from the control, the save count runs 3–11 — the throttle is a ratio against elapsed time, not a count of watermarks.
 
 Per-rep readings (s):
-- 1 (control): 0.006, 0.005
-- 500: 0.029, 0.033
-- 1000: 0.062, 0.058
-- 2000: 0.110, 0.121
-- 4000: 0.208, 0.232
+- 1 (control): 0.006, 0.006
+- 500: 0.032, 0.033
+- 1000: 0.047, 0.059
+- 2000: 0.110, 0.119
+- 4000: 0.220, 0.250
 
-Apparatus over every run in this table: CPU stall ≤0.34%, I/O stall ≤8.07%, machine ≤6% busy, steal ≤0.00%, busiest core ≥3.87 GHz, ≤50°C.
+Apparatus over every run in this table: CPU stall ≤0.29%, I/O stall ≤6.85%, machine ≤4% busy, steal ≤0.00%, busiest core ≥4.01 GHz, ≤48°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **The control is the table's first row** — the last row's byte count in **one**
 `COPY` block — and it is what makes the rest readable as a series rather than a
@@ -7057,9 +6976,9 @@ a control nothing runs is one that goes stale without anyone noticing.
 `scripts/measurement/figures/test_register.py` asserts that every declared input is consumed by some
 figure or `--count-pair` row, which is the check that catches one sitting unread.
 
-**The series doubles per doubling**, 1.9× at each of the three in the medians
-and 1.8× to 2.1× rep by rep, which is the shape a scan of a file twice as long
-should have. **The save count follows the run's length, not the bytes a save
+**The series about doubles per doubling**, 1.6×, 2.2× and 2.1× in the medians
+and 1.5× to 2.3× rep by rep, two reps a row of tens of milliseconds, which is
+the shape a scan of a file twice as long should have. **The save count follows the run's length, not the bytes a save
 copies**: the throttle skips a save unless 20× the last one's own duration has
 elapsed ([`decisions.md`](decisions.md), "D62"), and a save appends what closed
 since the last and no more ("D318"), so saves stay as cheap as the map grows
@@ -7074,21 +6993,22 @@ saved:
 /pgdt query --source /dump.sql --table public.nosuchtable --cache none --jobs 1
 ```
 
-<!-- figure: map-only — taken at `06f4f3ad` — under glibc 2.41 — reproduce with `cd scripts && uv run measure.py --figure map-only` -->
+<!-- figure: map-only — taken at `34730d76` — under glibc 2.41 — beside `4a9aa2d56e`'s build — reproduce with `cd scripts && uv run measure.py --figure map-only` -->
 
 | blocks | 1000 | 2000 | 4000 |
 |---|---|---|---|
-| map only, no saving | 0.037 s | 0.065 s | 0.122 s |
+| map only, no saving | 0.043 s | 0.074 s | 0.128 s |
 
 Per-rep readings (s):
-- 1000 blocks: 0.037, 0.034, 0.039
-- 2000 blocks: 0.065, 0.065, 0.073
-- 4000 blocks: 0.120, 0.122, 0.129
+- 1000 blocks: 0.045, 0.043, 0.041
+- 2000 blocks: 0.085, 0.074, 0.061
+- 4000 blocks: 0.144, 0.121, 0.128
 
-Apparatus over every run in this table: CPU stall ≤0.39%, I/O stall ≤6.92%, machine ≤6% busy, steal ≤0.00%, busiest core ≥4.09 GHz, ≤49°C.
+Apparatus over every run in this table: CPU stall ≤0.35%, I/O stall ≤7.15%, machine ≤4% busy, steal ≤0.00%, busiest core ≥4.08 GHz, ≤48°C.
+Each leg of the shipped binary was taken interleaved rep by rep with `4a9aa2d56e`'s build, whose runs neither the table nor this line reads.
 
 **Mapping goes as the block count**: each doubling of blocks takes under twice
-the time, 1.8× and then 1.9×. Rebuilt, it took five times and then nearly seven
+the time, 1.7× each. Rebuilt, it took five times and then nearly seven
 times as long a doubling: 0.490 s, 2.43 s and 16.34 s over the same block counts
 at `3a34f062`.
 
