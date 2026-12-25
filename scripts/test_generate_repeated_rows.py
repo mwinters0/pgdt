@@ -3,9 +3,12 @@ block kept to its source's length, deflated into `pg_dump`'s one member."""
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import gzip
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import generate_gzip_input
@@ -38,8 +41,17 @@ def _blocks(data: bytes) -> tuple[list[bytes], list[list[bytes]]]:
 class RepeatRows(unittest.TestCase):
     def _generate(self, size_bytes: int) -> tuple[bytes, bytes, bytes, int]:
         """The source, the member's plaintext, the member, and the length
-        `write_member` said it deflated."""
-        with tempfile.TemporaryDirectory() as tmp:
+        `write_member` said it deflated. Debian's libz is copied out of an
+        image no test runs; the host's stands in, through the same `ctypes`
+        deflate."""
+        found = ctypes.util.find_library("z")
+        if found is None:
+            self.skipTest("no libz on this host")
+        host = ctypes.CDLL(found)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(generate_gzip_input, "load_zlib", lambda: host),
+        ):
             source, out = Path(tmp) / "control.sql", Path(tmp) / "repeated.gz"
             perf.generate(source, size_bytes, 42, arrays=False, composites=False)
             said = gen.write_member(source, out)
