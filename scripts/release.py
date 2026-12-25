@@ -203,10 +203,15 @@ class ReleaseError(Exception):
 
 
 def pinned_base(dockerfile: str) -> str:
-    """The one `FROM` reference, which must name its image by digest."""
+    """The one `FROM` reference, which must name its image in full
+    (`container_runtime.qualified`) and by digest."""
     refs = FROM_RE.findall(dockerfile)
     if len(refs) != 1:
         raise ReleaseError(f"the Dockerfile has {len(refs)} FROM lines, not one")
+    if not container_runtime.qualified(refs[0]):
+        raise ReleaseError(
+            f"the Dockerfile's base {refs[0]} names no registry: write it in full, `docker.io/library/<name>`"
+        )
     if not DIGEST_RE.match(refs[0]):
         raise ReleaseError(f"the Dockerfile's base {refs[0]} is not pinned by digest")
     return refs[0]

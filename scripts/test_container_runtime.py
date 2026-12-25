@@ -42,14 +42,6 @@ IMAGE_LITERAL = re.compile(
     r"(?::[A-Za-z0-9._-]*[0-9][A-Za-z0-9._-]*(?:@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$"
 )
 
-#: Exempt until P53's sitting, with `config.register_image()`, which reads
-#: `release/Dockerfile`'s base: each sitting before it builds its baseline from
-#: 4a9aa2d5, and `checkout.image_refusal` refuses a baseline whose
-#: `release/Dockerfile` differs from the tree's by a byte. The container's base
-#: is read by the same pattern (`release_container.check_codenames`), so the two
-#: FROM lines move together, then.
-EXEMPT_UNTIL_P53 = frozenset({"release/Dockerfile", "release/container/Dockerfile"})
-
 #: The probe itself, held before `setUpModule` stands in for it.
 PROBE = cr.probe
 
@@ -299,14 +291,11 @@ class Images(unittest.TestCase):
             "generate_archive_input.IMAGE": generate_archive_input.IMAGE,
             "generate_gzip_input.FEDORA_IMAGE": generate_gzip_input.FEDORA_IMAGE,
             "release_container.BUILDKIT": release_container.BUILDKIT,
+            "config.register_image()": config.register_image(),
             **{f"generate_fixtures.ROUTINE_VERSIONS[{m}]": i for m, i in generate_fixtures.ROUTINE_VERSIONS.items()},
             **{f"generate_fixtures.TIMESCALEDB_PINS[{m}]": p.image for m, p in generate_fixtures.TIMESCALEDB_PINS.items()},
         }
-        if "release/Dockerfile" not in EXEMPT_UNTIL_P53:
-            named["config.register_image()"] = config.register_image()
         for dockerfile in (tree / "release").rglob("Dockerfile*"):
-            if dockerfile.relative_to(tree).as_posix() in EXEMPT_UNTIL_P53:
-                continue
             for i, ref in enumerate(re.findall(r"(?m)^FROM\s+(\S+)", dockerfile.read_text())):
                 named[f"{dockerfile.relative_to(tree)} FROM {i}"] = ref
         for path in SCRIPTS.rglob("*.py"):

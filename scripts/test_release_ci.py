@@ -259,14 +259,14 @@ class Smoke(unittest.TestCase):
 
     def test_the_run_is_a_fresh_image_as_the_user_with_the_binary_read_only(self):
         argv = release_ci.smoke_argv(
-            ["docker"], "debian:trixie@sha256:x", 1000, 100, Path("/t/stem"), Path("/t/data"), ["parse"]
+            ["docker"], "docker.io/library/debian:trixie@sha256:x", 1000, 100, Path("/t/stem"), Path("/t/data"), ["parse"]
         )
         joined = " ".join(argv)
         self.assertEqual(argv[:3], ["docker", "run", "--rm"])
         self.assertIn("--user 1000:100", joined)
         self.assertIn("-v /t/stem:/pgdt:ro", joined)
         self.assertIn("-v /t/data:/data", joined)
-        self.assertEqual(argv[argv.index("debian:trixie@sha256:x") :], ["debian:trixie@sha256:x", "/pgdt/pgdt", "parse"])
+        self.assertEqual(argv[argv.index("docker.io/library/debian:trixie@sha256:x") :], ["docker.io/library/debian:trixie@sha256:x", "/pgdt/pgdt", "parse"])
         self.assertNotIn("--privileged", argv)
 
     def test_the_fixture_still_says_what_the_smoke_run_expects(self):

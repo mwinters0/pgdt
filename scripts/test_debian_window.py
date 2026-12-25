@@ -116,15 +116,15 @@ class Window(unittest.TestCase):
 
 class Pin(unittest.TestCase):
     def test_the_codename_is_read_from_the_digest_pinned_base(self):
-        self.assertEqual(dw.pinned_codename(f"FROM debian:trixie@{DIGEST}\nRUN true\n"), "trixie")
+        self.assertEqual(dw.pinned_codename(f"FROM docker.io/library/debian:trixie@{DIGEST}\nRUN true\n"), "trixie")
 
     def test_an_unpinned_base_is_refused(self):
         with self.assertRaises(ReleaseError):
-            dw.pinned_codename("FROM debian:trixie\n")
+            dw.pinned_codename("FROM docker.io/library/debian:trixie\n")
 
     def test_another_distribution_is_refused(self):
         with self.assertRaises(ReleaseError):
-            dw.pinned_codename(f"FROM ubuntu:noble@{DIGEST}\n")
+            dw.pinned_codename(f"FROM docker.io/library/ubuntu:noble@{DIGEST}\n")
 
     def test_the_committed_dockerfile_names_a_debian_codename(self):
         self.assertRegex(dw.pinned_codename(release.DOCKERFILE.read_text()), r"^[a-z]+$")
@@ -170,7 +170,7 @@ class Main(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
         path = d / "Dockerfile"
-        path.write_text(f"FROM debian:{codename}@{DIGEST}\n")
+        path.write_text(f"FROM docker.io/library/debian:{codename}@{DIGEST}\n")
         return path
 
 

@@ -181,12 +181,14 @@ class Image(unittest.TestCase):
         b = {"Dockerfile": b"a", "mise.toml": b"b"}
         self.assertNotEqual(release.image_tag(a), release.image_tag(b))
 
-    def test_the_base_must_be_pinned_by_digest(self):
-        pinned = "debian:trixie@sha256:" + "0" * 64
+    def test_the_base_must_be_named_in_full_and_pinned_by_digest(self):
+        pinned = "docker.io/library/debian:trixie@sha256:" + "0" * 64
         self.assertEqual(release.pinned_base(f"# c\nFROM {pinned}\nRUN x\n"), pinned)
-        for bad in ("FROM debian:trixie\n", f"FROM {pinned}\nFROM {pinned}\n", "RUN x\n"):
+        for bad in ("FROM docker.io/library/debian:trixie\n", f"FROM {pinned}\nFROM {pinned}\n", "RUN x\n"):
             with self.assertRaises(release.ReleaseError):
                 release.pinned_base(bad)
+        with self.assertRaisesRegex(release.ReleaseError, "names no registry"):
+            release.pinned_base("FROM debian:trixie@sha256:" + "0" * 64 + "\n")
 
     def test_a_step_runs_as_the_user_under_a_limit_with_state_of_its_own(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -391,7 +393,7 @@ class Image(unittest.TestCase):
                 release.check_inside(copies, repo)
 
 
-BASE = "FROM debian:trixie@sha256:" + "0" * 64 + "\n"
+BASE = "FROM docker.io/library/debian:trixie@sha256:" + "0" * 64 + "\n"
 RUSTC = "rustc 1.98.0 (88d9e12ae 2026-08-18)\nrelease: 1.98.0\nLLVM version: 22.1.8\n"
 
 
@@ -434,7 +436,7 @@ class TargetKey(unittest.TestCase):
             key(components="rust-std-x86_64-unknown-linux-gnu rustc-x86_64-unknown-linux-gnu"), key()
         )
         with self.assertRaises(release.ReleaseError):
-            key(dockerfile="FROM debian:trixie\n")
+            key(dockerfile="FROM docker.io/library/debian:trixie\n")
 
     def test_an_unkeyed_empty_directory_is_keyed_and_nothing_said(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as err:
@@ -875,7 +877,7 @@ class ThisRepo(unittest.TestCase):
 
     def test_the_dockerfile_builds_from_one_debian_digest(self):
         base = release.pinned_base(release.DOCKERFILE.read_text())
-        self.assertTrue(base.startswith("debian:trixie@sha256:"), base)
+        self.assertTrue(base.startswith("docker.io/library/debian:trixie@sha256:"), base)
 
     def test_the_dockerfile_copies_exactly_the_tagged_inputs(self):
         # Itself among them, the image's record of its base (`read_image_key`).

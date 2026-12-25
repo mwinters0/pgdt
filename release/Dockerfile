@@ -12,7 +12,7 @@
 # the snapshot it was built from, every Debian package installed here, the C
 # compilers among them (`.claude/skills/upgrade-deps/SKILL.md`). Rust is
 # `rust-toolchain.toml`'s; the suite's tools are `mise.toml`'s, as pinned there.
-FROM debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5
+FROM docker.io/library/debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5
 
 # **apt reads the snapshot the image was built from**, which the image records
 # beside each live URI as a comment, so a package installed here is the one

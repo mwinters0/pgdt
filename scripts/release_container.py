@@ -87,7 +87,7 @@ BUILDER = "pgdt-container"
 BUILDKIT = "docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
 
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
-CODENAME_RE = re.compile(r"^debian:([a-z]+)(?:-slim)?@sha256:[0-9a-f]{64}$")
+CODENAME_RE = re.compile(r"^docker\.io/library/debian:([a-z]+)(?:-slim)?@sha256:[0-9a-f]{64}$")
 MACHINES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 
 
@@ -124,7 +124,7 @@ def target_of(arch: str) -> str:
 def codename(base: str) -> str:
     m = CODENAME_RE.match(base)
     if not m:
-        raise ReleaseError(f"{base} is not a `debian:<codename>[-slim]@sha256:…` reference")
+        raise ReleaseError(f"{base} is not a `docker.io/library/debian:<codename>[-slim]@sha256:…` reference")
     return m.group(1)
 
 

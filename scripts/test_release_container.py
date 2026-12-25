@@ -124,11 +124,11 @@ class Names(unittest.TestCase):
 class Bases(unittest.TestCase):
     def test_the_committed_bases_share_a_codename_and_the_container_s_is_slim_and_pinned(self):
         self.assertEqual(rc.check_codenames(release.DOCKERFILE.read_text(), rc.DOCKERFILE.read_text()), "trixie")
-        self.assertRegex(release.pinned_base(rc.DOCKERFILE.read_text()), r"^debian:[a-z]+-slim@sha256:")
+        self.assertRegex(release.pinned_base(rc.DOCKERFILE.read_text()), r"^docker\.io/library/debian:[a-z]+-slim@sha256:")
 
     def test_two_codenames_are_refused(self):
-        build = "FROM debian:trixie@sha256:" + "1" * 64 + "\n"
-        container = "FROM debian:forky-slim@sha256:" + "2" * 64 + "\n"
+        build = "FROM docker.io/library/debian:trixie@sha256:" + "1" * 64 + "\n"
+        container = "FROM docker.io/library/debian:forky-slim@sha256:" + "2" * 64 + "\n"
         with self.assertRaisesRegex(ReleaseError, "forky.*trixie"):
             rc.check_codenames(build, container)
 

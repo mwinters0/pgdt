@@ -49,7 +49,7 @@ from release import ReleaseError
 CSV_URL = "https://salsa.debian.org/debian/distro-info-data/-/raw/main/debian.csv"
 GRACE_MONTHS = 6
 LIMIT_MONTHS = 12
-BASE_RE = re.compile(r"^debian:([a-z]+)@sha256:[0-9a-f]{64}$")
+BASE_RE = re.compile(r"^docker\.io/library/debian:([a-z]+)@sha256:[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
@@ -96,10 +96,10 @@ def parse_csv(text: str) -> list[Series]:
 
 
 def pinned_codename(dockerfile: str) -> str:
-    """The codename of the Dockerfile's one pinned `debian:` base."""
+    """The codename of the Dockerfile's one pinned `docker.io/library/debian:` base."""
     m = BASE_RE.match(release.pinned_base(dockerfile))
     if not m:
-        raise ReleaseError("the Dockerfile's base is not a `debian:<codename>@sha256:…` reference")
+        raise ReleaseError("the Dockerfile's base is not a `docker.io/library/debian:<codename>@sha256:…` reference")
     return m.group(1)
 
 

@@ -13,7 +13,7 @@
 # builds against**, so the glibc here is at or past the floor the binary
 # links (D104); `release_container.py` refuses two codenames. It is bumped
 # like that pin (`.claude/skills/upgrade-deps/SKILL.md`).
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM docker.io/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
 
 ARG TARGETARCH
 COPY ${TARGETARCH}/pgdt /usr/local/bin/pgdt
