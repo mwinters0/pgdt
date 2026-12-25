@@ -599,6 +599,13 @@ fn announce_early_stops(stream: &pgdt_query::TableStream<'_>) {
 /// back. Propagated rather than unwrapped, an unreachable panic in the output
 /// path being a worse answer than an error. A refused value can leave a
 /// partial field in the buffer; nothing prints it, the error ending the query.
+///
+/// Deficiency register: `deficiency: KD256` — `println!` goes through std's
+/// stdout, which flushes at each newline whether or not it is a terminal, so a
+/// row is a `write` call and, down a pipe, a wake of its reader. A buffer over
+/// the locked stdout, flushed once a batch, makes it a call a batch; it owes a
+/// flush ahead of each line said on stderr and ahead of an error, so that the
+/// rows before either are out first.
 fn print_batch(batch: &RecordBatch, columns: &[ResolvedColumn]) -> Result<()> {
     // The batch carries the plan's schema, which its columns build.
     debug_assert_eq!(batch.num_columns(), columns.len());

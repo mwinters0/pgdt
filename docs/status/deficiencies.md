@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD255 -->
+rather than being deleted. <!-- deficiency-watermark: KD256 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -864,3 +864,9 @@ than reading as a phase nobody has sliced.
   the value read is the same. **(c) unowned**; promoted by a byte comparison of
   typed output with a dump's text, or the next change to the float renderers.
   Detail: `crates/pgdt-codec/src/value/float.rs`.
+
+- **KD256** — `pgdt query` writes each row to standard output with a `write`
+  call of its own, whatever it goes to, on the one thread that also reads
+  (`KD57`), so over a table of short rows printing takes longer than reading
+  them. **(c) unowned**; promoted with `KD57`, whose fix alone leaves it, or by
+  the next change to how a row is printed. Detail: `crates/pgdt/src/query.rs`.
