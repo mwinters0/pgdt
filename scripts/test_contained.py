@@ -42,6 +42,36 @@ REFUSED = [
     "ls\ntarget/release/pgdt parse",
     "setsid -f nohup target/release/pgdt parse > runs/x.log 2>&1 &",
     "for j in 1 2; do target/release/pgdt parse --jobs $j; done",
+    'echo "$(target/release/pgdt parse x)"',
+    'X="$(target/release/pgdt parse x)"',
+    "echo `target/release/pgdt parse x`",
+    'echo "`target/release/pgdt parse x`"',
+    "echo \"$(ls $(target/release/pgdt parse x))\"",
+    "bash <<'EOF'\ntarget/release/pgdt parse x\nEOF",
+    "bash -s <<EOF\ntarget/release/pgdt parse x\nEOF",
+    "cat <<'EOF' | sh\ntarget/release/pgdt parse x\nEOF",
+    "cat > runs/HANDOFF.md <<EOF\nrun `pgdt sql -c` there\nEOF",
+    "cat > runs/HANDOFF.md <<EOF\nmeasured $(target/release/pgdt parse x)\nEOF",
+    "cat > runs/x <<EOF\nquoted '$(target/release/pgdt parse x)' still runs\nEOF",
+    # A comment ends at its line, and only a `#` starting a word starts one.
+    "# don't\necho \"$(target/release/pgdt parse x)\"",
+    "ls # a comment\ntarget/release/pgdt parse x",
+    "echo a#b; target/release/pgdt parse x",
+    "echo ${#x} $#\ntarget/release/pgdt parse x",
+    "# cat <<EOF\ntarget/release/pgdt parse x",
+    # A shell's options: `-o` takes a value, `-s` leaves the rest positional.
+    "bash -euo pipefail <<'EOF'\ntarget/release/pgdt parse x\nEOF",
+    "bash -s one two <<'EOF'\ntarget/release/pgdt parse x\nEOF",
+    "bash --rcfile runs/rc <<'EOF'\ntarget/release/pgdt parse x\nEOF",
+    "bash - <<'EOF'\ntarget/release/pgdt parse x\nEOF",
+    "sudo bash <<'EOF'\ntarget/release/pgdt parse x\nEOF",
+    "bash -ec 'target/release/pgdt parse x'",
+    "bash -o pipefail -c 'target/release/pgdt parse x'",
+    "echo \"$(bash -c 'target/release/pgdt parse x')\"",
+    # A here-string and a shift open no heredoc.
+    "cat <<<foo\ntarget/release/pgdt parse x",
+    "echo $((1 << n))\ntarget/release/pgdt parse x",
+    "(( x << 2 ))\ntarget/release/pgdt parse x",
 ]
 
 ALLOWED = [
@@ -63,6 +93,27 @@ ALLOWED = [
     "cargo nextest run -p pgdt-gzip-seek",
     "cat <<'EOF' > runs/x.sh\ntarget/release/pgdt parse\nperf record -- ls\nEOF\nchmod +x runs/x.sh",
     "echo 'unbalanced",
+    "echo '$(target/release/pgdt parse x)'",
+    'echo "\\$(target/release/pgdt parse x)"',
+    "cat > runs/HANDOFF.md <<'EOF'\nrun `pgdt sql -c` there, $(target/release/pgdt parse x)\nEOF",
+    "cat > runs/HANDOFF.md <<\\EOF\nrun `pgdt sql -c` there\nEOF",
+    "bash runs/x.sh <<EOF\ntarget/release/pgdt parse x\nEOF",
+    "cat > runs/HANDOFF.md <<EOF\nrun \\`pgdt sql -c\\` there\nEOF",
+    'git commit -q -F - <<\'EOF\'\nRuns `target/release/pgdt parse` in the image\nEOF',
+    'X="$(git rev-parse HEAD)"; echo "$X `date`"',
+    "# run `target/release/pgdt parse x` later\nls",
+    "# don't\necho '$(target/release/pgdt parse x)'",
+    "echo a#b '$(target/release/pgdt parse x)'",
+    "bash -x runs/x.sh <<'EOF'\ntarget/release/pgdt parse x\nEOF",
+    'X="$(python3 scripts/contained.py -- target/release/pgdt parse x)"',
+    "nerdctl exec c bash <<'EOF'\ntarget/release/pgdt parse x\nEOF",
+    "nerdctl run img sh -c 'target/release/pgdt parse x'",
+    'echo "$(target/release/pgdt --version)"',
+    "git commit -m \"$(cat <<'EOF'\nruns `target/release/pgdt parse x`\nEOF\n)\"",
+    "python3 - <<'EOF'\nimport subprocess\nEOF",
+    "rg '$(target/release/pgdt parse x)' scripts/",
+    "cat <<-EOF\n\ttarget/release/pgdt parse x\n\tEOF",
+    "cat << 'EOF'\ntarget/release/pgdt parse x\nEOF",
 ]
 
 
@@ -83,6 +134,13 @@ UNNAMED = [
     "/usr/bin/rm $D/x",
     "rmdir $D/*",
     "bash -c 'rm $D/x'",
+    "bash <<'EOF'\nrm $D/x\nEOF",
+    'echo "$(rm $D/x)"',
+    "ls # a comment\nrm $D/x",
+    "echo a#b; rm $D/x",
+    "# don't\necho \"$(rm $D/x)\"",
+    "bash -euo pipefail <<'EOF'\nrm $D/x\nEOF",
+    "cat <<<foo\nrm $D/x",
 ]
 
 NAMED = [
@@ -96,6 +154,9 @@ NAMED = [
     'git commit -m "rm $D/*"',
     "rg 'rm $D' scripts/",
     "cat <<'EOF' > runs/x.sh\nrm $D/*\nEOF",
+    "cat <<EOF > runs/x.sh\nrm $D/*\nEOF",
+    "# rm $D/*\nls",
+    "# don't\necho '$(rm $D/x)'",
 ]
 
 
