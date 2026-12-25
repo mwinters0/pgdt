@@ -15,14 +15,22 @@ invoking user's on the host: not under `sudo`, the user not root, and the
 runtime podman or nerdctl, each rootless when a user other than root runs it.
 Docker's daemon is root's, whoever runs its client. No machine of ours runs a
 rootless nerdctl, so that half of the rule is read off nerdctl's documentation,
-not off a run; a runtime whose `--version` names none of the three, or which
-does not answer, is taken as rootful and given nothing of its own.
+not off a run; a runtime whose `--version` names none of the three is taken
+as rootful and given nothing of its own. So is one that does not answer, and
+`probe` says so on stderr, once per command line: on podman that guess
+surfaces later as a run unable to write the user's own mounts.
 
 **A run on podman is unlabelled** (`run_argv`): SELinux, where the host
 enforces it, labels a podman container's process so that it reads no bind mount
 of the host's files, and every run of ours mounts some, the tree, the state or
-an input. `--security-opt label=disable` lifts that for the run alone; nerdctl
-and Docker apply no such label and are given nothing.
+an input. `--security-opt label=disable` lifts that for the run alone. Podman
+is the one runtime this project runs under SELinux, so only podman is given
+it. A Docker daemon started with `--selinux-enabled` labels its containers too,
+and would need it, but no machine of ours runs one, so Docker is given
+nothing; nor is nerdctl, whose documentation puts SELinux behind its own
+`--selinux-enabled` (or `selinux_enabled` in `nerdctl.toml`) and names no
+`label=disable`, and whether a nerdctl so started labels a run is unknown and
+untested.
 
 **A run as the invoking user** (`user_args`) is `--user uid:gid`, and under a
 rootless podman `--userns=keep-id` beside it, without which the container's
@@ -57,6 +65,7 @@ import functools
 import os
 import shlex
 import subprocess
+import sys
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -105,14 +114,26 @@ def identify(command: Sequence[str], version: str, euid: int) -> Runtime:
 
 @functools.cache
 def probe(command: tuple[str, ...]) -> Runtime:
-    """The runtime `command` is, its `--version` asked once a process."""
+    """The runtime `command` is, its `--version` asked once a process. One that
+    does not answer is said so on stderr, and taken as rootful."""
     try:
         ran = subprocess.run(
             [*command, "--version"], capture_output=True, text=True, timeout=PROBE_SECONDS
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return identify(command, "", os.geteuid())
-    return identify(command, ran.stdout if ran.returncode == 0 else "", os.geteuid())
+    except subprocess.TimeoutExpired:
+        failed = f"did not answer in {PROBE_SECONDS}s"
+    except OSError as exc:
+        failed = f"could not be run ({exc.strerror or exc})"
+    else:
+        if ran.returncode == 0:
+            return identify(command, ran.stdout, os.geteuid())
+        failed = f"exited {ran.returncode}"
+    print(
+        f"container_runtime: `{shlex.join([*command, '--version'])}` {failed}; "
+        "the runtime is taken as rootful and given no arguments of its own",
+        file=sys.stderr,
+    )
+    return identify(command, "", os.geteuid())
 
 
 def runtime(command: Sequence[str]) -> Runtime:

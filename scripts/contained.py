@@ -187,9 +187,9 @@ def argv(
     `perf_event_paranoid` then decides as it would on the host."""
     cwd = Path.cwd() if cwd is None else cwd
     container = container_runtime.container() if container is None else list(container)
-    import release
-
     if image is None:
+        import release
+
         image = release.ensure_image(container)
     out = [
         *container_runtime.run_argv(container), "--rm",
