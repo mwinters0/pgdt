@@ -139,8 +139,8 @@ impl Frontier {
 }
 
 /// **A read enters the chunks of the entry `name` of `index`'s custom archive at
-/// `places`**, found as its compressed stream was first read
-/// (`docs/design/decisions.md`, "D334"). The archive is copied only where it was
+/// `places`**, found as it was first read
+/// (`docs/design/decisions.md`, "D334", "D335"). The archive is copied only where it was
 /// told others, a save writing it again then.
 pub fn enter_at(index: &mut DumpIndex, name: &EntryName, places: Arc<[ChunkPlace]>) {
     let at = name.place as usize;

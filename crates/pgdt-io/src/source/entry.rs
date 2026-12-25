@@ -1,6 +1,7 @@
 //! One entry of a `--format=custom` archive, read as a file of its own: its
 //! chunks de-framed out of the archive's file ([`walk`]), into a plaintext
-//! whose offsets count from zero (`docs/design/decisions.md`, "D304"); and a
+//! whose offsets count from zero (`docs/design/decisions.md`, "D304"), entered
+//! at places kept among them ([`placed`]); and a
 //! compressed entry, the stream its chunks ([`chunks`]) or its own file hold
 //! read as a compressed dump is ([`compressed`]).
 
@@ -8,24 +9,26 @@ use std::future::Future;
 use std::io::{Error as IoError, ErrorKind};
 use std::ops::Range;
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
 
-use pgdt_core::{EntryName, Error, Result};
+use pgdt_core::{ChunkPlace, EntryName, Error, Result};
 
 use crate::ledger::RunFloor;
 use crate::parallelism::WorkerMemory;
-use crate::partition::Partitioning;
+use crate::partition::{PartitionBoundaries, Partitioning};
 
-use self::walk::Entry;
-use super::holdings::{Holdings, OwnedSource};
+use self::placed::PlacedChunks;
+use self::walk::{FRAMED_READ, Place};
+use super::holdings::{EntryCharge, Holdings, OwnedSource};
 use super::pool::BufferPool;
 use super::{BlockingRead, ByteRangeSource, Extent};
 
 mod chunks;
 mod compressed;
+mod placed;
 mod walk;
 
 pub use self::compressed::CompressedEntry;
@@ -36,35 +39,67 @@ pub use self::walk::{entry_end, large_objects_end};
 /// source its block is read through, over the archive's own. It is told where
 /// the entry is and which it is, and knows nothing of the table of contents.
 ///
-/// **It is read start to finish**: what byte of the file an offset is at is
-/// found by walking the chunks before it, a chunk being as short as a value
-/// and stating only its own length (I111). A read going on from where
-/// one ended walks nothing, one past that walks from there, and one behind
-/// every place kept walks from the entry's start. So it advises one
-/// partition, and its extent is [`Extent::Open`] until a read meets the end.
+/// **Its first read goes start to finish**: what byte of the file an offset is
+/// at is found by walking the chunks before it, a chunk being as short as a value
+/// and stating only its own length (I111). That read keeps the place of a chunk
+/// every checkpoint's spacing, and once it has met the end, or where the
+/// archive's map holds the places of an earlier one, the entry is cut at them
+/// among readers and each enters at its own piece
+/// (`docs/design/decisions.md`, "D335"). Until then it advises one partition,
+/// one reader's, and its extent is [`Extent::Open`].
+///
+/// **What the archive's readers are is the archive's**: what one is recommended
+/// and charged, and what a run tells it.
 pub struct EntrySource {
     file: Arc<dyn ByteRangeSource>,
-    entry: Arc<Entry>,
+    chunks: Arc<PlacedChunks>,
     /// What the dump's readers hold, whose plaintext pool it reads into
     /// (`docs/design/decisions.md`, "D327").
     holdings: Holdings,
     /// What a read's plaintext is read into, its owner's plaintext pool, but
     /// an async one's over a file declining a synchronous read, which has a
-    /// buffer of its own: taken at its first read. A plain file the archive is in serves the
-    /// framed bytes out of the owner's stored bytes' pool,
+    /// buffer of its own: taken at its first read. A plain file the archive is
+    /// in serves the framed bytes out of the owner's stored bytes' pool,
     /// [`walk::FRAMED_READ`] at most at a time.
     pool: OnceLock<Arc<BufferPool>>,
+    /// Where the last awaited read ended, which the next goes on from: they are
+    /// one reader's, where each [`BlockingRead`] given out is its own.
+    awaited: Ended,
+}
+
+/// Where one reader's last read ended.
+type Ended = Arc<Mutex<Option<Place>>>;
+
+/// What is kept at `ended`, a read elsewhere having failed or not.
+fn kept(ended: &Mutex<Option<Place>>) -> MutexGuard<'_, Option<Place>> {
+    ended.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl EntrySource {
     /// The entry `name` of the archive `file` reads, its data block starting
     /// `start` bytes into it and not compressed, read into what the archive's
-    /// owner owns. Reads nothing: that the block is there, and is that entry's,
-    /// is checked by each walk from its start.
-    pub fn new(file: &OwnedSource, start: u64, name: Arc<EntryName>) -> Self {
-        let entry = Arc::new(Entry::at(start, name));
+    /// owner owns. A read enters its chunks at `places`, the archive's map's;
+    /// where that holds none, they are found by the first. Reads nothing: that
+    /// the block is there, and is that entry's, is checked by each walk from its
+    /// start.
+    pub fn new(
+        file: &OwnedSource,
+        start: u64,
+        name: Arc<EntryName>,
+        places: &Arc<[ChunkPlace]>,
+    ) -> Self {
+        let spacing = file.dump().windows().spacing().get();
+        let chunks = Arc::new(PlacedChunks::new(start, name, places, spacing));
         let (file, holdings) = (Arc::clone(file.source()), file.holdings().clone());
-        Self { file, entry, holdings, pool: OnceLock::new() }
+        Self { file, chunks, holdings, pool: OnceLock::new(), awaited: Ended::default() }
+    }
+
+    /// **What a reader of an archive's uncompressed entries holds** beside the
+    /// chunk of plaintext it reads into, the framed bytes it takes that out of:
+    /// what the dump is told
+    /// ([`OpenedDump::set_entry_charge`](crate::OpenedDump::set_entry_charge)).
+    pub fn charge() -> EntryCharge {
+        EntryCharge::default().framed(FRAMED_READ)
     }
 
     /// **The byte of the file just past its data block**, where the next
@@ -72,20 +107,37 @@ impl EntrySource {
     /// of it finds of an archive that states no entry's place
     /// (`docs/design/decisions.md`, "D307").
     pub fn data_end(&self) -> Option<u64> {
-        self.entry.data_end()
+        self.chunks.data_end()
+    }
+
+    /// **Where a read enters its chunks**, once one has met its end: what its
+    /// archive's map keeps for the next (`docs/design/decisions.md`, "D335").
+    pub fn places(&self) -> Option<Arc<[ChunkPlace]>> {
+        self.chunks.places().cloned()
     }
 
     /// Up to `len` bytes at `offset`, through a file that gives no
     /// synchronous read.
     async fn fill(&self, offset: u64, len: usize) -> Result<Bytes> {
         let mut out = vec![0; len];
-        let mut walk = self.entry.walk(offset);
+        let ended = *kept(&self.awaited);
+        let mut walk = self.chunks.walk(offset, ended);
         while let Some((at, want)) = walk.wants(len) {
             let framed = self.file.read_at_most(at, want).await?;
-            walk.take(&self.entry, &framed, &mut out)?;
+            self.chunks.take(&mut walk, &framed, &mut out)?;
         }
-        out.truncate(self.entry.leave(walk));
+        let (filled, ended) = self.chunks.leave(walk);
+        *kept(&self.awaited) = Some(ended);
+        out.truncate(filled);
         Ok(out.into())
+    }
+
+    /// The read of a reader whose last ended at `ended`, where the file gives a
+    /// synchronous one.
+    fn deframed(&self, ended: Ended) -> Option<DeframedRead> {
+        let file = self.file.blocking_read()?;
+        let pool = Arc::clone(self.pool.get_or_init(|| self.holdings.plaintext()));
+        Some(DeframedRead { file, chunks: Arc::clone(&self.chunks), pool, ended })
     }
 }
 
@@ -105,10 +157,14 @@ fn exactly(read: Bytes, offset: u64, len: usize) -> Result<Bytes> {
 }
 
 /// [`EntrySource`]'s read on the thread that calls it, through its file's.
+///
+/// **It is one reader's, and goes on from where its last read ended**, so a
+/// reader inside a piece walks nothing twice however many read beside it.
 struct DeframedRead {
     file: Arc<dyn BlockingRead>,
-    entry: Arc<Entry>,
+    chunks: Arc<PlacedChunks>,
     pool: Arc<BufferPool>,
+    ended: Ended,
 }
 
 impl BlockingRead for DeframedRead {
@@ -122,16 +178,18 @@ impl BlockingRead for DeframedRead {
     /// it a reader holds one of either, and waits on none holding its own
     /// (`docs/design/decisions.md`, "D5", "D327").
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
-        if self.entry.end().is_some_and(|end| offset >= end) {
+        if self.chunks.end().is_some_and(|end| offset >= end) {
             return Ok(Bytes::new());
         }
         let mut slot = self.pool.obtain(len);
-        let mut walk = self.entry.walk(offset);
+        let ended = *kept(&self.ended);
+        let mut walk = self.chunks.walk(offset, ended);
         while let Some((at, want)) = walk.wants(len) {
             let framed = self.file.read_at_most(at, want)?;
-            walk.take(&self.entry, &framed, &mut slot.as_mut()[..len])?;
+            self.chunks.take(&mut walk, &framed, &mut slot.as_mut()[..len])?;
         }
-        let filled = self.entry.leave(walk);
+        let (filled, ended) = self.chunks.leave(walk);
+        *kept(&self.ended) = Some(ended);
         #[cfg(feature = "introspect")]
         slot.wrote(filled, pgdt_core::internal::Wrote::Copy);
         Ok(Bytes::from_owner(slot).slice(..filled))
@@ -165,7 +223,9 @@ impl ByteRangeSource for EntrySource {
         len: usize,
     ) -> Pin<Box<dyn Future<Output = Result<Bytes>> + Send + '_>> {
         Box::pin(async move {
-            let Some(read) = self.blocking_read() else { return self.fill(offset, len).await };
+            let Some(read) = self.deframed(Arc::clone(&self.awaited)) else {
+                return self.fill(offset, len).await;
+            };
             tokio::task::spawn_blocking(move || read.read_at_most(offset, len))
                 .await
                 .map_err(Error::join)?
@@ -173,37 +233,56 @@ impl ByteRangeSource for EntrySource {
     }
 
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
-        let file = self.file.blocking_read()?;
-        let pool = Arc::clone(self.pool.get_or_init(|| self.holdings.plaintext()));
-        let entry = Arc::clone(&self.entry);
-        Some(Arc::new(DeframedRead { file, entry, pool }))
+        Some(Arc::new(self.deframed(Ended::default())?))
     }
 
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         Box::pin(async move {
-            Ok(match self.entry.end() {
+            Ok(match self.chunks.end() {
                 Some(end) => Extent::Exact(end),
                 None => Extent::Open { at_least: 0 },
             })
         })
     }
 
-    /// One, a reader starting further on walking everything before it.
-    fn partitions(&self, _range: Range<u64>, chunk: usize, _budget: u64) -> Partitioning {
-        Partitioning::single(chunk as u64)
+    /// **At the places kept**, once they are known: each where the file may be
+    /// cut anywhere, and otherwise the first past each start its advice names, a
+    /// compressed file's pallets', which are then cut no finer than its decodes.
+    /// A piece is read a chunk at a time, each a copy of its own.
+    ///
+    /// **One, and one reader's, before that**, each more walking from the start;
+    /// where the file's own advice is one; and over a file that gives no
+    /// synchronous read, whose readers have one place between them.
+    fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        let within = self.chunks.within(&range).filter(|_| self.file.blocking_read().is_some());
+        let Some((places, held)) = within else {
+            let memory = self.file.default_worker_memory(chunk).unwrap_or_default();
+            return Partitioning::single(memory.bytes_per_worker()).by_one_reader();
+        };
+        let advice = self.file.partitions(held, chunk, budget);
+        let (cuts, framed) = match advice.boundaries() {
+            PartitionBoundaries::Anywhere => (places.iter().collect(), FRAMED_READ as u64),
+            // A framed read is a slice of a parcel its reader is charged, the
+            // chunk beside it the plaintext's.
+            PartitionBoundaries::At(starts) => {
+                let past = |start: &u64| places.get(places.partition_point(|p| p.at < *start));
+                (starts.iter().filter_map(past).collect::<Vec<_>>(), 0)
+            }
+        };
+        let cuts = cuts.into_iter().map(|place| place.offset).collect();
+        advice.copied_out(cuts, framed)
     }
 
-    fn parcel_decode_bytes(&self, _chunk: usize) -> Option<u64> {
-        None
+    fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
+        self.file.parcel_decode_bytes(chunk)
     }
 
     fn default_workers(&self) -> super::Recommendation {
-        super::Recommendation::Workers(1)
+        self.file.default_workers()
     }
 
-    /// A chunk, as a plain file's reader holds.
     fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        Some(WorkerMemory::per_worker(chunk as u64))
+        self.file.default_worker_memory(chunk)
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

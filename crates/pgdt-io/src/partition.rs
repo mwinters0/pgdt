@@ -197,6 +197,16 @@ impl Partitioning {
         self
     }
 
+    /// This advice, asked of the stretch of a file holding an entry's bytes among
+    /// others, for the reader that copies the entry's out: cut at `offsets` of
+    /// the entry, each read a chunk at a time and pinning that chunk, a reader
+    /// holding `beside` bytes more than the file's does.
+    pub(crate) fn copied_out(self, offsets: Vec<u64>, beside: u64) -> Self {
+        let Self { memory, one_reader, .. } = self;
+        let memory = memory.plus_per_worker(beside);
+        Self { memory, one_reader, ..Self::at(offsets, 0) }
+    }
+
     /// State that **one reader is to read all a plan reads of this range**,
     /// the pieces of it that plan keeps included, each reader more making the
     /// source decode what lies before its first piece again

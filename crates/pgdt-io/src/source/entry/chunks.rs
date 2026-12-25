@@ -11,7 +11,7 @@ use bytes::Bytes;
 use pgdt_core::{ChunkPlace, EntryName, Error, Result};
 use tokio::runtime::Handle;
 
-use super::walk::{Entry, past};
+use super::walk::{Entry, Place, Walk, past, place_before};
 use crate::source::holdings::{OpenedDump, OwnedSource};
 use crate::source::positioned::Positioned;
 use crate::source::{BlockingRead, ByteRangeSource};
@@ -25,10 +25,14 @@ const BEHIND: u64 = 256 * 1024;
 /// entered at one starting this little ahead of it.
 const SPARSE: u64 = 4 * 1024;
 
+/// How many places reads ended at are kept, one a decode going on through the
+/// stream. One dropped costs its decode a walk from the nearest kept before it.
+const ENDED: usize = 64;
+
 /// **The stream an entry's chunks hold**, over whichever source reads the
 /// archive: the place a read of it begins at is the nearest kept at or before
-/// its first byte — where a read ended, as an uncompressed entry's, or a
-/// parcel's — and what lies between is walked over, chunk length to chunk
+/// its first byte — a parcel's, or where a read ended, a decode going on from
+/// its own last — and what lies between is walked over, chunk length to chunk
 /// length.
 ///
 /// **It is told where each parcel begins as its first pass meets it**, and
@@ -44,6 +48,8 @@ pub(super) struct ChunkedStream {
     /// The dump's, once a pass has found them or a source of its index asks.
     places: OnceLock<Arc<[ChunkPlace]>>,
     passing: Mutex<Passing>,
+    /// Where reads ended, the latest last.
+    ended: Mutex<VecDeque<Place>>,
 }
 
 /// What a first pass has found.
@@ -99,6 +105,7 @@ impl ChunkedStream {
             dump: archive.dump().clone(),
             places: OnceLock::new(),
             passing: Mutex::default(),
+            ended: Mutex::default(),
         }
     }
 
@@ -126,14 +133,37 @@ impl ChunkedStream {
     /// The place kept nearest before `offset`, whose chunk's first byte it is
     /// or follows.
     fn nearest(&self, offset: u64) -> Option<ChunkPlace> {
-        let before = |places: &[ChunkPlace]| {
-            let held = places.partition_point(|place| place.offset <= offset);
-            held.checked_sub(1).map(|held| places[held])
-        };
         match self.places.get() {
-            Some(places) => before(places),
-            None => before(&self.passing().parcels),
+            Some(places) => place_before(places, offset),
+            None => place_before(&self.passing().parcels, offset),
         }
+    }
+
+    /// A walk filling a read from `offset`, from where the read before it ended,
+    /// which this one's end replaces, or from the nearest place before it.
+    fn walk(&self, offset: u64) -> Walk {
+        let mut ended = self.ended();
+        let before = ended.iter().enumerate().filter(|(_, place)| place.offset() <= offset);
+        let nearest = before.max_by_key(|(_, place)| place.offset()).map(|(i, place)| (i, *place));
+        if let Some((i, place)) = nearest
+            && place.offset() == offset
+        {
+            ended.remove(i);
+        }
+        drop(ended);
+        let from = nearest.map(|(_, place)| place);
+        self.entry.walk(offset, from).or_from(self.nearest(offset))
+    }
+
+    /// Keep where `walk` ended, and answer how many bytes it filled.
+    fn leave(&self, walk: Walk) -> usize {
+        let (filled, place) = self.entry.leave(walk);
+        let mut ended = self.ended();
+        if ended.len() == ENDED {
+            ended.pop_front();
+        }
+        ended.push_back(place);
+        filled
     }
 
     /// The archive's bytes at `at`, at most `len`: through its synchronous read
@@ -157,7 +187,7 @@ impl ChunkedStream {
             self.passing().read_from(offset);
         }
         let file = self.file.blocking_read();
-        let mut walk = self.entry.walk(offset).or_from(self.nearest(offset));
+        let mut walk = self.walk(offset);
         while let Some((at, want)) = walk.wants(out.len()) {
             let framed = self.framed(file.as_deref(), at, want)?;
             match passing {
@@ -168,11 +198,15 @@ impl ChunkedStream {
                 false => walk.take(&self.entry, &framed, out)?,
             }
         }
-        Ok(self.entry.leave(walk))
+        Ok(self.leave(walk))
     }
 
     fn passing(&self) -> MutexGuard<'_, Passing> {
         self.passing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ended(&self) -> MutexGuard<'_, VecDeque<Place>> {
+        self.ended.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -183,7 +217,7 @@ impl Positioned for ChunkedStream {
 
     fn size(&self) -> IoResult<Option<u64>> {
         let placed = self.places.get().and_then(|places| places.last());
-        Ok(placed.map(|end| end.offset).or_else(|| self.entry.end()))
+        Ok(placed.copied().or_else(|| self.entry.ending()).map(|end| end.offset))
     }
 
     fn parcel_begins(&self, at: u64) {

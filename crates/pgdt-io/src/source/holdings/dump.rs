@@ -208,7 +208,7 @@ impl OpenedDump {
         true
     }
 
-    /// **What a reader of the archive this dump is must hold to decode one of
+    /// **What a reader of the archive this dump is must hold to read one of
     /// its entries**, told once as the archive is opened: what its file's
     /// source then recommends a reader is charged
     /// ([`ByteRangeSource::default_worker_memory`](crate::ByteRangeSource::default_worker_memory)),
@@ -224,11 +224,14 @@ impl OpenedDump {
     }
 
     /// **What a reader of its entries costs, reading `chunk` bytes at a
-    /// time**, `None` where none is compressed: what holds a first read of one
-    /// and, once any is indexed, a read of the widest of those too
+    /// time**, `None` where it holds that chunk alone: what holds a first read
+    /// of one and, once any is indexed, a read of the widest of those too
     /// (`docs/design/decisions.md`, "D333").
     pub(in crate::source) fn entry_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        let charge = Some(self.entry_charge()).filter(|charge| charge.decodes())?;
+        let charge = self.entry_charge();
+        if charge == EntryCharge::default() {
+            return None;
+        }
         let read = charge.beside(chunk);
         let indexed = self.known.streams.entries().worker_memory(read as u64);
         Some(charge.memory(read).most(indexed.unwrap_or_default()))
@@ -245,9 +248,9 @@ impl OpenedDump {
         locked(&self.known.windows).clone()
     }
 
-    /// A first pass over one of its entries begun from now on places its
-    /// checkpoints `spacing` apart, wherever its windows are kept: a test's,
-    /// whose entry spans a few.
+    /// A first read of one of its entries begun from now on places its
+    /// checkpoints, or an uncompressed one's places among its chunks, `spacing`
+    /// apart, wherever its windows are kept: a test's, whose entry spans a few.
     #[cfg(any(test, feature = "test-support"))]
     pub fn space_entries(&self, spacing: std::num::NonZeroU64) {
         self.keep_windows(self.windows().spaced(spacing));

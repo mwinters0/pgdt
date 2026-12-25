@@ -3,11 +3,11 @@
 
 use crate::parallelism::WorkerMemory;
 
-/// **What a reader of an archive's compressed entries holds**, but for the
+/// **What a reader of an archive's entries holds**, but for the
 /// chunk of plaintext it reads into: one figure for them all, the arrangement
 /// being carved once, before any is read
 /// ([`OpenedDump::set_entry_charge`](crate::OpenedDump::set_entry_charge)).
-/// The default is an archive's decoding nothing.
+/// The default is an archive's whose readers hold nothing beside.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntryCharge {
     /// What a first pass over one holds, whatever the chunk.
@@ -27,7 +27,7 @@ impl EntryCharge {
         Self { held, decoder, framed: 0 }
     }
 
-    /// It, over a stream whose reads each hold `framed` bytes of an archive.
+    /// It, over an entry whose reads each hold `framed` bytes of an archive.
     #[must_use]
     pub(in crate::source) fn framed(self, framed: usize) -> Self {
         Self { framed, ..self }
@@ -58,8 +58,8 @@ impl EntryCharge {
         chunk.saturating_add(self.framed)
     }
 
-    /// The cost of one reader running a first pass, reading into `read` bytes
-    /// ([`Self::beside`]).
+    /// The cost of one reader, running a first pass where an entry needs one,
+    /// reading into `read` bytes ([`Self::beside`]).
     pub(in crate::source) fn memory(self, read: usize) -> WorkerMemory {
         let bytes = (read as u64).saturating_add(self.held);
         WorkerMemory::per_worker(bytes).decoding(self.decoder)

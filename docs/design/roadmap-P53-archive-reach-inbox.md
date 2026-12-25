@@ -106,3 +106,18 @@ reader's hand, where the standing decoders are counted one a reader.
 inner read that never waits, and the second decoder a charge.
 
 **Origin.** P50's one decode budget, 2026-12-24. *Contingent on* `Holdings::decoding`.
+
+---
+
+## An uncompressed custom entry is one partition over a file giving no synchronous read
+
+**Fact.** Each reader of an uncompressed entry keeps where its own last read ended, in the synchronous read it was given
+([`decisions.md`](decisions.md), "D335"). An awaited read names no reader, so an entry's share one place, and over a file
+declining a synchronous read, as a remote one does, `EntrySource::partitions` advises one partition for one reader, its
+places known or not.
+
+**Why P53 cares.** It reads an archive over HTTP, where one of uncompressed entries, plain or compressed whole, is then
+one reader's on every read. Splitting it wants a place a reader: a read handle for the awaited path, or the framed
+stretch of a piece fetched as a window.
+
+**Origin.** The uncompressed entries' places, 2026-12-25. *Contingent on* `crates/pgdt-io/src/source/entry.rs`.

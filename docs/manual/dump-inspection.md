@@ -598,12 +598,12 @@ it learned to the cache, so an archive queried and never parsed lists that table
 as read and the rest as `not read`. `pgdt sql` reads what the cache holds: it
 lists the tables read so far and names each other one on stderr, until a `parse`.
 
-**Reading one is not yet fast.** A compressed table's data is first read by one reader,
+**Reading one is not yet fast.** A compressed table's data, and any table's of a
+`--format=custom` archive, is first read by one reader,
 from its start, whatever `--jobs` says. The cache then keeps where a
 later read can begin, so a query of the table skips to the rows it needs and splits
 them among readers, as in a compressed dump; stopped before the table's end, it keeps
-nothing of it. An uncompressed table of a `--format=custom` archive is read from its start,
-by one reader, each time. `parse` reads one
+nothing of it. `parse` reads one
 table at a time. An interrupted one keeps every table it finished and reads the one it
 was in again. An uncompressed table's `COPY` data in a
 directory or a tar is read as a plain dump's is, by as many readers, and in a tar
@@ -1503,9 +1503,10 @@ with no room to hold what they decode buys less than either number suggests.
 > typed, and per-thread memory does not fall away in proportion to the thread count
 > in any case.
 
-**Two shapes will never get parallelism, whatever you set**: an `.xz` file with
+**One shape will never get parallelism, whatever you set**: an `.xz` file with
 a single block has no seam to split at — the warning above says so when you hit
-it — and a compressed table's data in a `--format=custom` archive is read by one reader ("Archives:
+it. A compressed table's data in an archive, and any table's in a `--format=custom` one, gets
+it from its second read on ("Archives:
 `--format=custom`, `directory` and `tar`", above).
 
 An `INSERT` run — a dump taken with `pg_dump --inserts` — is split at whatever

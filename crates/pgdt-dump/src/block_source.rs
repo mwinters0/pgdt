@@ -84,12 +84,13 @@ impl EntryRead {
         }
     }
 
-    /// Where a read enters the chunks holding its compressed stream, once one
-    /// has met its end ([`CompressedEntry::places`]).
+    /// Where a read enters the chunks holding its data, a custom archive's, once
+    /// one has met its end ([`EntrySource::places`], [`CompressedEntry::places`]).
     pub fn places(&self) -> Option<Arc<[ChunkPlace]>> {
         match self {
+            Self::Framed(framed) => framed.places(),
             Self::Compressed(entry) => entry.places(),
-            Self::Framed(_) | Self::File(_) | Self::Member(_) => None,
+            Self::File(_) | Self::Member(_) => None,
         }
     }
 }
@@ -113,7 +114,7 @@ pub fn entry_source(
     let (name, codec) = (Arc::clone(name), entry_codec(entry));
     Ok(match (archive.format, codec) {
         (ArchiveFormat::Custom, None) => {
-            EntryRead::Framed(Arc::new(EntrySource::new(file, start, name)))
+            EntryRead::Framed(Arc::new(EntrySource::new(file, start, name, &entry.places)))
         }
         (ArchiveFormat::Custom, Some(codec)) => {
             EntryRead::Compressed(Arc::new(CompressedEntry::in_chunks(file, start, name, codec)))
@@ -151,11 +152,12 @@ pub fn entry_codec(entry: &ArchiveEntry) -> Option<EntryCodec> {
 }
 
 /// **Tell `file` what a reader of the archive it holds, whose map is `index`,
-/// is charged for a compressed entry**, before any run over it is carved, which
+/// is charged for an entry**, before any run over it is carved, which
 /// its source is asked the cost of (`docs/design/decisions.md`, "D306", "D308"):
 /// the most any codec takes that its entries holding rows are under, each sized
-/// by its first whose place is known, read over the archive's owner. Nothing,
-/// where none of them is compressed.
+/// by its first whose place is known, read over the archive's owner; and the
+/// framed bytes a custom archive's uncompressed one is taken out of ("D335").
+/// Nothing, where every one is a run of a file's own bytes.
 pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex) {
     let Some(archive) = index.archive.as_deref() else { return };
     let frontier = Frontier::of(index);
@@ -179,6 +181,12 @@ pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex)
         }
     }
     let mut most = EntryCharge::default();
+    let framed = |entry: &ArchiveEntry| {
+        entry.name.table.is_some() && entry.method == Some(ArchiveMethod::None)
+    };
+    if archive.format == ArchiveFormat::Custom && archive.entries.iter().any(framed) {
+        most = EntrySource::charge();
+    }
     for (codec, entry, start) in firsts {
         let own = start.map(|start| entry_source(file, archive, &entry.name, start));
         most = most.most(match own {

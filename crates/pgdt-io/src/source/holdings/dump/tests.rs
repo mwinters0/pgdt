@@ -23,7 +23,7 @@ async fn a_dump_is_the_same_whichever_source_of_it_is_asked() {
     let sources = [
         file.wrap(|inner| inner),
         file.unseated(),
-        EntrySource::new(&file, 0, named(1)).into(),
+        EntrySource::new(&file, 0, named(1), &Arc::default()).into(),
         MemberSource::new(&file, 0, named(1)).into(),
     ];
     let modified = std::fs::metadata(path).unwrap().modified().unwrap();

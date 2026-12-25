@@ -6843,7 +6843,8 @@ their buffers fill.
 (`scripts/test_custom_archive.py`, `test_i111_…`), v19's unobserved.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D304", an
-offset found by walking, and "D334", by walking from a place a pass kept.
+offset found by walking, and "D334" and "D335", by walking from a place a first
+read kept.
 
 **Re-verify.**
 

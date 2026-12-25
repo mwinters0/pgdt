@@ -2,8 +2,7 @@
 //! put back together, whatever those bytes are, from wherever a read goes on
 //! (`docs/design/postgres-invariants.md`, I109, I111).
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use pgdt_core::{ArchiveRefusal, ChunkPlace, EntryName, Error, Result};
 use tokio_util::sync::CancellationToken;
@@ -19,12 +18,6 @@ pub(super) const FRAMED_READ: usize = 64 * 1024;
 /// long are not a read each.
 const FRAMED_READ_LEAST: usize = 4 * 1024;
 
-/// The places kept in an entry, one a reader going on through it: as many as
-/// the sub-streams a plan is likely to cut one block's pruned runs into. A
-/// place dropped costs its reader one walk from the nearest kept before it, or
-/// the entry's start.
-const PLACES: usize = 64;
-
 /// `BLK_DATA` and `BLK_BLOBS` (I109).
 const ROWS: u8 = 1;
 const LARGE_OBJECTS: u8 = 3;
@@ -33,24 +26,28 @@ const INTEGER: usize = 5;
 /// A data block's type byte and its entry's dump ID.
 const HEAD: usize = 1 + INTEGER;
 
-/// Which entry, and what reads of it have found.
+/// Which entry, and where its chunks end once a read has met that.
 pub(super) struct Entry {
     start: u64,
     name: Arc<EntryName>,
     /// The length of 0 ending its chunks, once a read has met it: how many bytes
     /// they hold, and where it is.
     end: OnceLock<ChunkPlace>,
-    /// Where reads ended, the latest last.
-    places: Mutex<VecDeque<Place>>,
 }
 
 /// An offset of what an entry's chunks hold, and the byte of the file a walk
-/// reads on from there.
+/// reads on from there: where a read ended, for the next to go on from.
 #[derive(Debug, Clone, Copy)]
-struct Place {
+pub(super) struct Place {
     offset: u64,
     at: u64,
     next: Next,
+}
+
+impl Place {
+    pub(super) fn offset(&self) -> u64 {
+        self.offset
+    }
 }
 
 /// What a walk meets at a [`Place`].
@@ -72,7 +69,11 @@ enum Next {
 impl Entry {
     /// Entry `name`, its data block starting `start` bytes into the file.
     pub(super) fn at(start: u64, name: Arc<EntryName>) -> Self {
-        Self { start, name, end: OnceLock::new(), places: Mutex::default() }
+        Self { start, name, end: OnceLock::new() }
+    }
+
+    pub(super) fn start(&self) -> u64 {
+        self.start
     }
 
     /// Where its data block starts.
@@ -84,52 +85,24 @@ impl Entry {
         &self.name
     }
 
-    /// How long what its chunks hold is, once a read has met its end.
-    pub(super) fn end(&self) -> Option<u64> {
-        self.ending().map(|end| end.offset)
-    }
-
     /// The length of 0 ending its chunks, once a read has met it.
     pub(super) fn ending(&self) -> Option<ChunkPlace> {
         self.end.get().copied()
     }
 
-    /// The byte of the file just past its data block, once a read has met its
-    /// end.
-    pub(super) fn data_end(&self) -> Option<u64> {
-        self.ending().map(past)
+    /// A walk filling a read from `offset`: from `place`, where an earlier one
+    /// ended, unless that is past it, or from the entry's start.
+    pub(super) fn walk(&self, offset: u64, place: Option<Place>) -> Walk {
+        let place = place.filter(|place| place.offset <= offset);
+        Walk { place: place.unwrap_or_else(|| self.opening()), from: offset, filled: 0 }
     }
 
-    /// A walk filling a read from `offset`: from the place kept nearest
-    /// before it, which that walk's end replaces where the read goes on from
-    /// there, or from the entry's start.
-    pub(super) fn walk(&self, offset: u64) -> Walk {
-        let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
-        let before = places.iter().enumerate().filter(|(_, place)| place.offset <= offset);
-        let nearest = before.max_by_key(|(_, place)| place.offset).map(|(i, place)| (i, *place));
-        let place = match nearest {
-            Some((i, place)) => {
-                if place.offset == offset {
-                    places.remove(i);
-                }
-                place
-            }
-            None => self.opening(),
-        };
-        Walk { place, from: offset, filled: 0 }
-    }
-
-    /// Keep where `walk` ended, and answer how many bytes it filled.
-    pub(super) fn leave(&self, walk: Walk) -> usize {
+    /// `walk` is over: how many bytes it filled, and where it ended.
+    pub(super) fn leave(&self, walk: Walk) -> (usize, Place) {
         if let Place { offset, at, next: Next::End } = walk.place {
             self.end.get_or_init(|| ChunkPlace { offset, at: at - INTEGER as u64 });
         }
-        let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
-        if places.len() == PLACES {
-            places.pop_front();
-        }
-        places.push_back(walk.place);
-        walk.filled
+        (walk.filled, walk.place)
     }
 
     fn damaged(&self, offset: u64, found: String) -> Error {
@@ -146,6 +119,12 @@ impl Entry {
 /// The byte of the file just past the data block whose chunks `end` ends.
 pub(super) fn past(end: ChunkPlace) -> u64 {
     end.at + INTEGER as u64
+}
+
+/// The nearest of `places`, in order, at or before `offset`.
+pub(super) fn place_before(places: &[ChunkPlace], offset: u64) -> Option<ChunkPlace> {
+    let held = places.partition_point(|place| place.offset <= offset);
+    held.checked_sub(1).map(|held| places[held])
 }
 
 /// `WriteInt`'s integer at the front of `framed`: its sign and magnitude.

@@ -213,9 +213,9 @@ impl ByteRangeSource for LocalFileSource {
     /// (`docs/design/decisions.md`, "D4", "D83", "D162"); a replay's batch is
     /// carved beside it by the replay (`ArrangementRequest::span`, "D84").
     ///
-    /// **Of an archive whose entries are compressed, what a reader of any of
-    /// them holds** (`OpenedDump::entry_memory`): a decode, which no floor
-    /// shrinks ("D288"), and what its source keeps beside.
+    /// **Of an archive, what a reader of any of its entries holds**
+    /// (`OpenedDump::entry_memory`): of compressed ones a decode, which no
+    /// floor shrinks ("D288"), and what its source keeps beside.
     fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         let entries = self.holdings.dump().entry_memory(chunk);
         Some(entries.unwrap_or_else(|| WorkerMemory::per_worker(chunk as u64)))

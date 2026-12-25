@@ -61,6 +61,10 @@ async fn the_decode_announced_is_the_widest_of_the_entries() {
     for flag_set in ["custom-uncompressed", "custom-schema-only"] {
         let (file, index) = opened(flag_set).await;
         assert_eq!(announced(&file, &index).await, 0, "{flag_set}");
+        // The framed bytes a chunk of rows is copied out of, where there are any.
+        let beside = if flag_set == "custom-uncompressed" { 64 << 10 } else { 0 };
+        let held = file.default_worker_memory(1 << 10).unwrap();
+        assert_eq!(held.bytes_per_worker(), (1 << 10) + beside, "{flag_set}");
     }
     let (file, mut index) = opened("custom").await;
     let least = |codec| CompressedEntry::least_charge(codec).decoder();

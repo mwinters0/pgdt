@@ -19,7 +19,7 @@
 //! | a plain dump, or an archive's one file | [`LocalFileSource`], `RemoteSource` | the file, the object |
 //! | a compressed file | [`CompressedFileSource`], [`FetchedCompressedSource`], a first pass until its index is whole | the file's positioned read, or the object |
 //! | a directory archive | [`DirectorySource`], which reads its `toc.dat` | that file |
-//! | a custom archive's uncompressed entry | [`EntrySource`], its chunks' framing taken out | the root |
+//! | a custom archive's uncompressed entry | [`EntrySource`], its chunks' framing taken out, entered at places kept among them | the root |
 //! | a directory's uncompressed file | [`EntryFileSource`] | the file |
 //! | a tar's member | [`MemberSource`] | the root |
 //! | a compressed entry | [`CompressedEntry`]: a first pass, then a [`CompressedFileSource`] | a positioned read of its stream: a directory's file, or a custom entry's chunks put back together over the root |

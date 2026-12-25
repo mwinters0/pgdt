@@ -102,7 +102,7 @@ fn an_entry_s_plaintext_is_a_pool_apart_from_the_stored_bytes() {
         kind: "TABLE DATA".into(),
         table: Some("public.t".into()),
     });
-    let entry = EntrySource::new(&owned, 0, name);
+    let entry = EntrySource::new(&owned, 0, name, &Arc::default());
     assert!(holdings.owned.plaintext.get().is_none(), "an entry unread, none");
     let _read = entry.blocking_read().expect("a local file reads synchronously");
     let plaintext = Arc::clone(holdings.owned.plaintext.get().expect("an entry read, one"));
@@ -177,7 +177,8 @@ fn a_source_is_paired_with_the_owner_it_was_built_over() {
         kind: "TABLE DATA".into(),
         table: Some("public.t".into()),
     });
-    assert!(same(&OwnedSource::from(EntrySource::new(&file, 0, name))), "an entry, its file's");
+    let entry = EntrySource::new(&file, 0, name, &Arc::default());
+    assert!(same(&OwnedSource::from(entry)), "an entry, its file's");
     assert!(same(&OwnedSource::from(MemberSource::new(&file, 0, named_member()))), "a member");
     assert!(!same(&file.unseated()), "an unseated one's, its own");
     let bare = OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));

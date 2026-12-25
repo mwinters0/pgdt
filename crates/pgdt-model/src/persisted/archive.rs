@@ -87,11 +87,11 @@ pub struct ArchiveEntry {
     pub method: Option<ArchiveMethod>,
     pub data: EntryData,
     /// **Where a read enters its data, a custom archive's**: the chunk its
-    /// compressed stream's every parcel past the first begins in, in order, and
-    /// last the length of 0 ending them, whose offset is the stream's length.
-    /// Empty until a read has met its end, and where its data is not
-    /// compressed or lies in a file of its own (`docs/design/decisions.md`,
-    /// "D334").
+    /// compressed stream's every parcel past the first begins in, or of data not
+    /// compressed one every checkpoint's spacing, in order, and
+    /// last the length of 0 ending them, whose offset is their data's length.
+    /// Empty until a read has met its end, and in an archive of another format
+    /// (`docs/design/decisions.md`, "D334", "D335").
     pub places: Arc<[ChunkPlace]>,
     /// The file holding its data, in a directory archive alone; a large-object
     /// entry's is its listing.

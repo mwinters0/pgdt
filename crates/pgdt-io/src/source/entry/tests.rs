@@ -12,6 +12,7 @@ use crate::Parallelism;
 use crate::test_support::{read_under, source_of};
 
 mod compressed;
+mod placed;
 
 /// Entry `dump_id`, holding a table's rows.
 fn named(dump_id: u32) -> Arc<EntryName> {
@@ -21,7 +22,7 @@ fn named(dump_id: u32) -> Arc<EntryName> {
 
 /// The entry `dump_id`, uncompressed, at `start` of `file`.
 fn plain_entry(file: &OwnedSource, start: u64, dump_id: u32) -> EntrySource {
-    EntrySource::new(file, start, named(dump_id))
+    EntrySource::new(file, start, named(dump_id), &Arc::default())
 }
 
 /// `WriteInt`'s encoding of a length.
@@ -120,6 +121,20 @@ impl ByteRangeSource for Watched {
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         panic!("the file's extent is not its entry's")
     }
+    fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.file.partitions(range, chunk, budget)
+    }
+    fn parcel_decode_bytes(&self, _: usize) -> Option<u64> {
+        self.note("parcel_decode_bytes");
+        Some(9)
+    }
+    fn default_workers(&self) -> crate::Recommendation {
+        self.note("default_workers");
+        crate::Recommendation::Workers(9)
+    }
+    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+        self.file.default_worker_memory(chunk)
+    }
     fn hint_floor(&self, _: Option<RunFloor>) {
         self.note("hint_floor");
     }
@@ -172,7 +187,8 @@ async fn an_entry_of_no_chunk_is_empty() {
 
 /// **Readers going on through an entry each read it once**: two taken in turns
 /// cost the file what their own stretches hold, not a walk from its start a
-/// read, and what one passes over inside a chunk it does not read.
+/// read, each of whose readings goes on from its own last or, awaited, from the
+/// source's; and what one passes over inside a chunk it does not read.
 #[tokio::test]
 async fn a_reader_goes_on_from_where_it_stopped() {
     let plain = plaintext(4 << 20);
@@ -180,14 +196,15 @@ async fn a_reader_goes_on_from_where_it_stopped() {
     let file = Watched::over(local, true);
     let entry = plain_entry(&file.owned(), 0, 5);
     let (chunk, half) = (64 * 1024, 2u64 << 20);
-    entry.read_range(half, chunk).await.unwrap();
+    let other = entry.blocking_read().unwrap();
+    other.read_range(half, chunk).unwrap();
     file.read();
     for step in 0..31 {
-        for from in [0, half + chunk as u64] {
-            let at = from + step * chunk as u64;
-            let read = entry.read_range(at, chunk).await.unwrap();
-            assert!(read == plain[at as usize..at as usize + chunk]);
-        }
+        let of = |from: u64| (from + step * chunk as u64) as usize;
+        let read = entry.read_range(of(0) as u64, chunk).await.unwrap();
+        assert!(read == plain[of(0)..of(0) + chunk]);
+        let at = of(half + chunk as u64);
+        assert!(other.read_range(at as u64, chunk).unwrap() == plain[at..at + chunk]);
     }
     let (read, wanted) = (file.read(), 62 * chunk);
     assert!(read < wanted * 5 / 4, "{read} bytes read for {wanted}");
@@ -341,16 +358,15 @@ async fn every_method_of_the_trait_is_answered() {
     entry.hint_floor(None);
     entry.hint_cancellation(CancellationToken::new());
     entry.complete_reads().await.unwrap();
-    let asked = file.heard.lock().unwrap().asked.clone();
-    let forwarded = ["hint_floor", "hint_cancellation", "complete_reads"];
-    assert_eq!(asked, forwarded);
-    // The rest are the entry's own, the file hearing none of them.
+    assert_eq!(entry.default_workers(), crate::Recommendation::Workers(9));
+    assert_eq!(entry.parcel_decode_bytes(1 << 10), Some(9));
+    let mut forwarded = vec!["hint_floor", "hint_cancellation", "complete_reads"];
+    forwarded.extend(["default_workers", "parcel_decode_bytes"]);
+    assert_eq!(file.heard.lock().unwrap().asked, forwarded);
+    // Unread, it is one reader's, charged as the archive's are.
     read_under(&entry, Parallelism::workers(3, 1 << 20));
     let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
     assert_eq!(advice.max_partitions(), Some(1));
     assert_eq!(advice.partition_bytes(), 1 << 10);
     assert_eq!(entry.default_worker_memory(1 << 10).unwrap().bytes_per_worker(), 1 << 10);
-    assert_eq!(entry.default_workers(), super::super::Recommendation::Workers(1));
-    assert!(entry.parcel_decode_bytes(1 << 10).is_none());
-    assert_eq!(file.heard.lock().unwrap().asked, forwarded);
 }

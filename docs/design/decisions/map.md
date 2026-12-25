@@ -179,15 +179,15 @@ bytes past it (D307). The scan meeting an archive refuses a fetched one and read
 no file; leaving unread tables out of the map; an archive crate, below the codecs' adapters and above the grammar both.
 Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
 
-### D304 An uncompressed custom entry is read start to finish through a source de-framing the file's, a cold query its table's alone
+### D304 An uncompressed custom entry is read through a source de-framing the file's, a cold query its table's alone
 `EntrySource` is told where an entry is and its name, and answers its plaintext from zero. A chunk states its length
-alone and may hold one value (I111), so an offset is walked to: a read goes on from a kept place, one partition is
-advised, and the end is open until met. It answers every method of the trait, a forgotten forward compiling. No header
-line precedes the first row, so a replay enters there by name (`SegmentEntry::FirstRow`). `Table::settle` reads the
-unread blocks its table needs, TimescaleDB's catalog ahead of rows it may refuse, and saves them, so a strict parse
-checks each in its place among the unread, or ahead where the file's end is unknown (D315). Rejected: a whole walk
-first, or an index of chunks, as long as the rows; a virtual header byte, moving every offset printed; a query saving
-nothing, the next reading it again. Reopens: P50. Code: `source/entry.rs`, `dump/settle.rs`. Evidence:
+alone and may hold one value (I111), so an offset is walked to, from a kept place once there is one (D335), and until
+the end is met it is open and one partition is advised. It answers every method of the trait, a forgotten forward
+compiling. No header line precedes the first row, so a replay enters there by name (`SegmentEntry::FirstRow`).
+`Table::settle` reads the unread blocks its table needs, TimescaleDB's catalog ahead of rows it may refuse, and saves
+them, so a strict parse checks each in its place among the unread, or ahead where the file's end is unknown (D315).
+Rejected: a whole walk first, or an index of chunks, as long as the rows; a virtual header byte, moving every offset
+printed; a query saving nothing, the next reading it again. Code: `source/entry.rs`, `dump/settle.rs`. Evidence:
 `every_entry_s_rows_are_its_plain_twin_s`, `every_table_of_an_archive_reads_as_its_plain_twin_s`.
 
 ### D306 An archive entry's checks are met before what its rows say is kept, and its readers' charge is the file's to carve
@@ -238,7 +238,7 @@ the directory. Code: `source/directory/`, `archive/directory.rs`, `info/files.rs
 that file's, so an uncompressed one is read by as many readers as a plain block is; the readers recommended and the
 decode charged are the archive's, so one compressed file of rows makes an unstated count one reader for every file
 (D308), and one compressed is another source's (D313). Opened as its block is read. Rejected:
-`EntrySource` given the file, walking chunks nothing frames, one partition an entry; the file's own recommendation, a
+`EntrySource` given the file, walking chunks nothing frames; the file's own recommendation, a
 mixed directory's plain files then charged no decode; a descriptor held an entry from the open, as many as tables. Code:
 `source/directory/entry.rs`, `entry_source`. Evidence: `every_directory_s_rows_are_its_plain_twin_s`,
 `every_table_of_a_directory_reads_as_its_plain_twin_s`.
@@ -286,6 +286,17 @@ states its length alone (I111), so an offset is otherwise walked to. Rejected: a
 in the index, which describes a stream whatever holds it; a second walk for them. A parcel among chunks a few bytes
 long, or behind skippable frames, is walked to from the place before. Code: `source/entry/chunks.rs`, `enter_at`.
 Evidence: `a_read_of_an_entry_read_before_enters_at_its_rows`, `entry/chunks/tests.rs`.
+
+### D335 An uncompressed custom entry is cut at a chunk every checkpoint's spacing, kept by its first read, each reader keeping its own place
+`PlacedChunks` keeps the first chunk a spacing past the last kept and, once a read meets the end, the length of 0 there;
+the map keeps them (`ArchiveEntry::places`), so the next open knows the entry's length and its cuts. It is then split at
+them, or in a file compressed whole at the first past each pallet, each reader charged the file's, its chunk copied out.
+A first read stays one reader's and, stopped short, keeps nothing. Where a read ended is its reader's to keep, none
+sharing a list, and the furthest chunk met is the entry's, for what reads on past its rows (D306). Why: a chunk states
+its length alone (I111), and a compressed entry's places need no other shape (D334). Rejected: places found by a walk
+of their own, a second reading; no reader's place kept, each chunk read then walking up to a spacing; a cut anywhere, a
+piece's reader walking to it. Code: `source/entry/placed.rs`, `EntrySource::partitions`. Evidence:
+`an_entry_is_cut_at_its_places`, `an_uncompressed_entry_read_once_is_cut_after`.
 
 ### D314 A tar's entry is read through its member, hopped to from where the last ended, its large objects one span where it ends whole
 `MemberSource` finds `<dumpId>.dat` from where the last entry's data ended, passing another member and a block of zeros
