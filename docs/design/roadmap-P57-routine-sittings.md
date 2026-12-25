@@ -95,6 +95,14 @@ Read again with the maintainer when the phase is taken up, before its checklist 
 - **What the archive arc leaves of it**: a two-build sitting already publishes a figure in no borrow edge
   (`Config.unpublishable_reason`), the seven in a borrow edge waiting on this phase; what a phase sits once the arc's
   exception ends ([`roadmap.md`](roadmap.md), "P50"); and what P58 needs of a routine sitting ("P58").
+- **What of a machine its identity leaves out.** The identity settled above names no storage device, though a cold
+  figure's rows are the device's: a disk replaced under the same CPU and RAM keeps the identity and moves every cold
+  reading.
+- **A regime names a role and is titled as a device.** "Cold, SATA SSD" is whatever `PGDT_MEASURE_CACHE_DIR` sits on,
+  an NVMe on the second machine, so its table there would say what it did not read.
+- **Two constants are one machine's topology**: the thread counts `gzip-first-pass` sweeps (`shapes.GZPASS_PHYSICAL`,
+  `GZPASS_LOGICAL`) and the L3 groups `--pin-cpus` spans (`machine_state.PIN_GROUP_COUNT`). The second machine has 8
+  cores in two groups, so neither holds there.
 
 ## Where it lives
 
