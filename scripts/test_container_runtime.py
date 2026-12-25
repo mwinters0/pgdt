@@ -138,12 +138,27 @@ class Probe(unittest.TestCase):
             PROBE(("sudo", "nerdctl"))
         self.assertEqual(calls, [["docker", "--version"], ["sudo", "nerdctl", "--version"]])
 
-    def test_a_runtime_that_does_not_answer_is_none_and_rootful(self):
-        for kwargs in ({"returncode": 1, "stdout": "podman version 6.2.1\n"},
-                       {"raises": FileNotFoundError("docker")},
-                       {"raises": subprocess.TimeoutExpired("docker", 1)}):  # fmt: skip
-            with self.subTest(**{k: repr(v) for k, v in kwargs.items()}), answering(**kwargs):
-                self.assertEqual(PROBE(("docker",)), cr.Runtime(None, False))
+    def test_a_runtime_that_does_not_answer_is_none_and_rootful_and_said_so_once(self):
+        missing = FileNotFoundError(2, "No such file or directory", "docker")
+        for kwargs, why in (({"returncode": 125, "stdout": "podman version 6.2.1\n"}, "exited 125"),
+                            ({"raises": missing}, "could not be run (No such file or directory)"),
+                            ({"raises": subprocess.TimeoutExpired("docker", 1)},
+                             f"did not answer in {cr.PROBE_SECONDS}s")):  # fmt: skip
+            err = io.StringIO()
+            with self.subTest(why), answering(**kwargs), contextlib.redirect_stderr(err):
+                self.assertEqual(PROBE(("sudo", "docker")), cr.Runtime(None, False))
+                self.assertEqual(PROBE(("sudo", "docker")), cr.Runtime(None, False))
+                self.assertEqual(
+                    err.getvalue(),
+                    f"container_runtime: `sudo docker --version` {why}; the runtime is taken"
+                    " as rootful and given no arguments of its own\n",
+                )
+
+    def test_a_runtime_that_answers_is_not_remarked_on(self):
+        err = io.StringIO()
+        with answering("podman version 6.2.1\n"), contextlib.redirect_stderr(err):
+            PROBE(("podman",))
+        self.assertEqual(err.getvalue(), "")
 
     def test_nothing_is_asked_at_import(self):
         ran = subprocess.run(
