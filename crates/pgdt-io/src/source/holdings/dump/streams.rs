@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use pgdt_core::EntryName;
+use pgdt_core::{ChunkPlace, EntryName};
 
 use crate::source::compressed::{Codec, CompressionIndex, StreamCost};
 
@@ -38,6 +38,8 @@ struct Table {
     /// Each by its entry's name, the file's own by none, which orders first
     /// and the entries by their place in the archive.
     rows: BTreeMap<Option<Arc<EntryName>>, Row>,
+    /// Where each custom archive's entry's stream lies in its chunks.
+    places: BTreeMap<Arc<EntryName>, Arc<[ChunkPlace]>>,
     /// What holds the reader of any entry indexed.
     entries: StreamCost,
 }
@@ -49,6 +51,14 @@ impl Streams {
             table.entries = table.entries.most(StreamCost::pulled(&**codec));
         }
         table.rows.insert(stream, row);
+    }
+
+    pub(super) fn file_places(&self, stream: Arc<EntryName>, places: Arc<[ChunkPlace]>) {
+        self.table().places.insert(stream, places);
+    }
+
+    pub(super) fn places(&self, stream: &Arc<EntryName>) -> Option<Arc<[ChunkPlace]>> {
+        self.table().places.get(stream).cloned()
     }
 
     pub(super) fn holds(&self, stream: Option<Arc<EntryName>>) -> bool {

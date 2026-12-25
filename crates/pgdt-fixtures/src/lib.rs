@@ -293,7 +293,9 @@ pub use open_extent::OpenUntilEnd;
 #[cfg(feature = "mapping")]
 pub use parsed::{arranged, arranged_as, floored, parsed_copy, ungathered, unread};
 pub use pool::{fixture_seed, per_fixture, per_fixture_sync};
-pub use reframed::{EntryMethod, last_stored_byte, recompressed_archive, unplaced_archive};
+pub use reframed::{
+    EntryMethod, last_stored_byte, recompressed_archive, unplaced_archive, with_stream,
+};
 pub use refused::{REFUSED_FIELDS, RefusedField, refused_field};
 #[cfg(feature = "mapping")]
 pub use refused::{past_refused, sweep_request};

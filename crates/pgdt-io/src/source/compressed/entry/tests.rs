@@ -32,8 +32,8 @@ async fn a_stream_held_in_chunks_is_passed_to_its_end() {
     ];
     for (codec, stream) in streams {
         let stream = Arc::new(Unstated(stream));
-        let charge = codec.pass_charge(HeldIn::Chunks, &*stream, 1 << 40);
-        assert_eq!(charge, codec.pass_charge(HeldIn::Chunks, &*stream, 1), "{codec:?}");
+        let charge = codec.pass_charge(HeldIn::Chunks, Some(&*stream), 1 << 40);
+        assert_eq!(charge, codec.pass_charge(HeldIn::Chunks, Some(&*stream), 1), "{codec:?}");
         let owner = bare_holdings();
         let pass = codec
             .first_pass(HeldIn::Chunks, "entry".into(), stream, &owner, charge.decoder())
@@ -45,7 +45,7 @@ async fn a_stream_held_in_chunks_is_passed_to_its_end() {
     }
 
     let nothing = Unstated(Vec::new());
-    let charge = |held, longest| EntryCodec::Gzip.pass_charge(held, &nothing, longest);
+    let charge = |held, longest| EntryCodec::Gzip.pass_charge(held, Some(&nothing), longest);
     assert_ne!(charge(HeldIn::File, 1 << 40), charge(HeldIn::File, 1));
     assert_eq!(charge(HeldIn::File, 1), charge(HeldIn::Chunks, 1));
 }

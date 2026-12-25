@@ -21,8 +21,8 @@ pub enum Holding {
     /// One decode of the source, refused while its run is planned, before a
     /// byte is read, the error's `offset` then meaningless; or where a first
     /// pass reaches a frame whose decode is wider than the one it was charged,
-    /// `offset` that frame's (`docs/design/decisions.md`, "D289"); or of one
-    /// entry of an archive, `offset` its start ("D306").
+    /// `offset` that frame's (`docs/design/decisions.md`, "D289"), in an entry
+    /// of an archive where the pass is over one ("D306").
     Decoder,
 }
 

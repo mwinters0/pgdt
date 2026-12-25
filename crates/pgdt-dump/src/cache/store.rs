@@ -21,7 +21,7 @@ use super::identity::{OriginMatch, SourceIdentity, WeakIdentity};
 use crate::map::derived_diagnostics;
 use pgdt_core::internal::StatisticsScope;
 use pgdt_core::{EntryName, Result, Unusable};
-use pgdt_io::{CompressionIndex, KnownCompression, OpenedDump, Origin, OwnedSource};
+use pgdt_io::{CompressionIndex, EntryStored, KnownCompression, OpenedDump, Origin, OwnedSource};
 use pgdt_model::{CACHE_FORMAT_VERSION, DataBlock, DumpIndex, SpanBody, calendar_end};
 
 /// The default cache location when no explicit path is given:
@@ -68,7 +68,7 @@ pub async fn load(path: &Path, dump: &OpenedDump) -> Result<CacheStatus> {
 /// where the origin could not be probed ([`settled_by`]) — would otherwise be handed offsets
 /// another file's seek table produced ([`Unusable::CompressionContradicted`];
 /// `docs/design/decisions.md`, "D20"). **So is each entry's of an archive**,
-/// against how many bytes its file holds, and the dump is told them all, a
+/// against how many bytes its stream holds, and the dump is told them all, a
 /// read of one entering at its rows ("D333").
 pub(super) async fn against_source(file: CacheFile, dump: &OpenedDump) -> Result<CacheStatus> {
     let live = SourceIdentity::observe(dump).await?;
@@ -93,19 +93,24 @@ pub(super) async fn against_source(file: CacheFile, dump: &OpenedDump) -> Result
     Ok(CacheStatus::Loaded(loaded_from_file(file, weak, origin)))
 }
 
-/// The index `file` holds of each entry of an archive, beside how many bytes
-/// its stream is stored in, in the source `live` identifies; `None` where one is
-/// of an entry with no file of its own there.
+/// The index `file` holds of each entry of an archive, beside what its stream
+/// is stored in, in the source `live` identifies: a directory's its own file, a
+/// custom archive's the places `file`'s map holds of its chunks. `None` where one
+/// is of an entry with neither.
 fn entry_indexes(
     file: &CacheFile,
     live: &SourceIdentity,
-) -> Option<Vec<(Arc<EntryName>, u64, CompressionIndex)>> {
+) -> Option<Vec<(Arc<EntryName>, EntryStored, CompressionIndex)>> {
     let stored = live.stored_files();
     let of = |stream: &StreamIndex| {
         let name = Arc::clone(stream.entry.as_ref()?);
-        let entry = file.index.archive.as_ref()?.entries.get(name.place as usize)?;
-        let own = entry.file.as_ref().filter(|_| entry.name == name)?;
-        Some((name, *stored.get(&*own.stated)?, stream.index.clone()))
+        let entries = &file.index.archive.as_ref()?.entries;
+        let entry = entries.get(name.place as usize).filter(|entry| entry.name == name)?;
+        let stored = match &entry.file {
+            Some(own) => EntryStored::File(*stored.get(&*own.stated)?),
+            None => EntryStored::Chunks(Arc::clone(&entry.places)),
+        };
+        Some((name, stored, stream.index.clone()))
     };
     file.streams.iter().filter(|stream| stream.entry.is_some()).map(of).collect()
 }
@@ -207,7 +212,7 @@ fn loaded_from_file(file: CacheFile, weak: WeakIdentity, origin: OriginMatch) ->
 pub(super) async fn as_loaded(source: &OwnedSource, index: DumpIndex) -> Result<LoadedCache> {
     let file = CacheFile {
         container_kind: ContainerKind::of(&index),
-        streams: StreamIndex::of_dump(source.dump()),
+        streams: StreamIndex::of_dump(source.dump(), &index),
         identity: SourceIdentity::observe(source.dump()).await?,
         extent: source.extent().await?,
         calendar_end: calendar_end(),
@@ -234,7 +239,7 @@ pub(super) async fn head_of<'a>(
         container_kind: ContainerKind::of(index),
         identity: SourceIdentity::observe(source.dump()).await?,
         extent: source.extent().await?,
-        streams: StreamIndex::of_dump(source.dump()),
+        streams: StreamIndex::of_dump(source.dump(), index),
         calendar_end: calendar_end(),
         index,
     })

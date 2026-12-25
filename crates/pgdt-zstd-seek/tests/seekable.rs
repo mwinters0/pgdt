@@ -294,7 +294,7 @@ fn held(
             Err(e) => return (plaintext, Err(e)),
         };
         plaintext.extend_from_slice(&out[..step.progress.produced]);
-        if step.progress == Progress::default() && step.checkpoint.is_none() {
+        if step.progress == Progress::default() && step.parcel_start.is_none() {
             break;
         }
     }

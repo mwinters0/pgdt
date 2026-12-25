@@ -57,14 +57,14 @@ rise of the metadata level over held statements, accepted (`runs/callgrind-41.3-
 
 ---
 
-## A stated `--jobs` bills each worker an entry's decode a parse never runs
+## A stated `--jobs` bills each worker a first pass a parse never runs
 
 **Fact.** The file's source of a compressed archive recommends one worker and charges each a
-decode, a directory's a whole first pass and what the widest indexed entry's reader holds
+whole first pass, or what the widest indexed entry's reader holds where that is more
 (`crates/pgdt-io/src/source/local.rs`, `default_workers`, `default_worker_memory`; `EntryCharge`). A
 stated count is carved as stated, though a mapping pass reads one entry at a time, so its
-pieces' chunks are cut for decodes that do not run, and a query's batch span is
-narrowed for readers its one sub-stream an entry never seats. lz4's is charged at its legacy maximum
+pieces' chunks are cut for passes that do not run, and a query's batch span is
+narrowed for readers an entry with no index yet, its one sub-stream, never seats. lz4's is charged at its legacy maximum
 ("D285"), zstd's at the first entry's window.
 
 **Why P52 cares.** Once entries are read beside one another the charge a worker is right and

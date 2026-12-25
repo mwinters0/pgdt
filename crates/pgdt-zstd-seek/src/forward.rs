@@ -53,6 +53,9 @@ pub struct ForwardStep {
     pub progress: Progress,
     /// The checkpoint this step placed, its window at [`Forward::window`].
     pub checkpoint: Option<Checkpoint>,
+    /// The compressed offset of the parcel start this step opened: a
+    /// checkpoint's, or one the parcel spacing alone owed.
+    pub parcel_start: Option<u64>,
 }
 
 /// A forward pass over one zstd file.
@@ -245,9 +248,9 @@ impl Forward {
 
     /// Take compressed bytes from `input`, which begins at
     /// [`Forward::compressed_position`], and produce plaintext into `out`. A
-    /// step that makes no progress with room in `out` and places no
-    /// checkpoint needs more input: the caller supplies it or, having none,
-    /// calls [`Forward::finish`].
+    /// step that makes no progress with room in `out` and opens no parcel
+    /// needs more input: the caller supplies it or, having none, calls
+    /// [`Forward::finish`].
     ///
     /// # Errors
     ///
@@ -263,12 +266,14 @@ impl Forward {
                 self.engine.step(&input[progress.consumed..], &mut out[progress.produced..])?;
             progress.consumed += stepped.consumed;
             progress.produced += stepped.produced;
+            let opened = self.parcel_starts.len();
             let checkpoint = match stepped.event {
                 Some(event) => self.consider(event)?,
                 None => None,
             };
-            if checkpoint.is_some() || !stepped.moved || progress.produced == out.len() {
-                return Ok(ForwardStep { progress, checkpoint });
+            let parcel_start = self.parcel_starts.get(opened).map(|start| start.offset);
+            if parcel_start.is_some() || !stepped.moved || progress.produced == out.len() {
+                return Ok(ForwardStep { progress, checkpoint, parcel_start });
             }
         }
     }

@@ -2,11 +2,12 @@
 //! (`docs/design/decisions.md`, "D330"): what identifies it, the files of a
 //! directory archive, what decoding one of its entries holds and where a
 //! first pass over one keeps its windows, and the compression index of each
-//! stream it is read out of ([`streams`]).
+//! stream it is read out of, with where a custom archive's lies in its chunks
+//! ([`streams`]).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use pgdt_core::EntryName;
+use pgdt_core::{ChunkPlace, EntryName};
 
 pub use self::charge::EntryCharge;
 use self::streams::{Row, Streams};
@@ -43,6 +44,26 @@ struct Known {
     /// ([`OpenedDump::keep_windows`]).
     windows: Mutex<WindowStore>,
     streams: Streams,
+}
+
+/// What the compressed stream of an archive's entry is stored in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryStored {
+    /// A file of its own of so many bytes, in a directory archive.
+    File(u64),
+    /// A custom archive's chunks, a read entering them at these places, the
+    /// last where they end.
+    Chunks(Arc<[ChunkPlace]>),
+}
+
+impl EntryStored {
+    /// How many bytes the stream is, `None` where nothing says.
+    fn bytes(&self) -> Option<u64> {
+        match self {
+            Self::File(bytes) => Some(*bytes),
+            Self::Chunks(places) => places.last().map(|end| end.offset),
+        }
+    }
 }
 
 impl OpenedDump {
@@ -144,20 +165,44 @@ impl OpenedDump {
         self.known.streams.codec(Arc::clone(stream))
     }
 
-    /// **File the entries' indexes a cache holds**, each beside how many
-    /// bytes its stream is stored in, checked against that reading no byte of
-    /// it, so that a read of one enters at its rows: all of them, or none and
-    /// `false` where one does not describe its stream.
+    /// **File where the stream of the entry `stream` lies in its chunks**, a
+    /// custom archive's, as a first pass over it found them, ahead of the index
+    /// that pass files: whoever finds the index finds them
+    /// (`docs/design/decisions.md`, "D334").
+    pub(in crate::source) fn file_places(
+        &self,
+        stream: &Arc<EntryName>,
+        places: Arc<[ChunkPlace]>,
+    ) {
+        self.known.streams.file_places(Arc::clone(stream), places);
+    }
+
+    /// What [`Self::file_places`] was told of the entry `stream`.
+    pub(in crate::source) fn entry_places(
+        &self,
+        stream: &Arc<EntryName>,
+    ) -> Option<Arc<[ChunkPlace]>> {
+        self.known.streams.places(stream)
+    }
+
+    /// **File the entries' indexes a cache holds**, each beside what its stream
+    /// is stored in, checked against how long that is reading no byte of it, so
+    /// that a read of one enters at its rows: all of them, or none and `false`
+    /// where one does not describe its stream.
     #[must_use]
     pub fn load_entry_indexes(
         &self,
-        indexes: impl IntoIterator<Item = (Arc<EntryName>, u64, CompressionIndex)>,
+        indexes: impl IntoIterator<Item = (Arc<EntryName>, EntryStored, CompressionIndex)>,
     ) -> bool {
-        let codecs = indexes
-            .into_iter()
-            .map(|(name, stored, index)| Some((name, codec_over(index, stored).ok()?)));
-        let Some(codecs) = codecs.collect::<Option<Vec<_>>>() else { return false };
-        for (name, codec) in codecs {
+        let rows = indexes.into_iter().map(|(name, stored, index)| {
+            let codec = codec_over(index, stored.bytes()?).ok()?;
+            Some((name, stored, codec))
+        });
+        let Some(rows) = rows.collect::<Option<Vec<_>>>() else { return false };
+        for (name, stored, codec) in rows {
+            if let EntryStored::Chunks(places) = stored {
+                self.file_places(&name, places);
+            }
             self.file_index(Some(name), codec);
         }
         true
@@ -184,8 +229,9 @@ impl OpenedDump {
     /// (`docs/design/decisions.md`, "D333").
     pub(in crate::source) fn entry_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         let charge = Some(self.entry_charge()).filter(|charge| charge.decodes())?;
-        let indexed = self.known.streams.entries().worker_memory(chunk as u64);
-        Some(charge.memory(chunk).most(indexed.unwrap_or_default()))
+        let read = charge.beside(chunk);
+        let indexed = self.known.streams.entries().worker_memory(read as u64);
+        Some(charge.memory(read).most(indexed.unwrap_or_default()))
     }
 
     /// **Where a first pass over one of its entries keeps its windows**, told

@@ -34,7 +34,7 @@ pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub(crate) use self::checkpoints::{BGZF_HEADER_LEN, GZIP_MAGIC};
 pub(crate) use self::first_pass::{GzipFirstPass, ZlibFirstPass};
 pub(super) use self::first_pass::{serial_sizing, shipped_sizing as pass_sizing};
-pub(crate) use self::stream::{STREAM_BYTES, entry_stream};
+pub(crate) use self::stream::file_stream;
 pub(crate) use self::walk::{is_bgzf, walk_file};
 
 /// The container's name, which the codec error and a message carry.
@@ -58,6 +58,11 @@ const STOP_LAG: u64 = 2 + 8;
 /// A `pgdt_gzip_seek` failure as this crate's codec error, naming its container.
 fn gzip_error(cause: pgdt_gzip_seek::Error) -> Error {
     Error::codec(GZIP, cause)
+}
+
+/// The first compressed byte a decode of the parcel starting at `bit` may read.
+fn parcel_opens(bit: u64) -> u64 {
+    (bit / 8).saturating_sub(STOP_LAG)
 }
 
 /// Whether `error` is `pgdt_gzip_seek` saying its input ended early.
@@ -124,7 +129,7 @@ impl DeflateCodec {
                 .iter()
                 .map(|start| ParcelMark {
                     plaintext: start.plaintext,
-                    opens: (start.bit / 8).saturating_sub(STOP_LAG),
+                    opens: parcel_opens(start.bit),
                     closes: start.bit.div_ceil(8),
                 })
                 .collect();

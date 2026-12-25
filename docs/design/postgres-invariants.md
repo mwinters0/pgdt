@@ -6757,7 +6757,7 @@ which reorders, is the directory format's, `main` refusing `--jobs` for any othe
 **Relied on by:** [`decisions.md`](decisions.md), "D298", a position's order, "D303", a data
 span running to the next, "D304", a block's head and its chunks, "D307", an
 entry starting where the last one ends and large objects ending in two zeros, and
-"D331", an entry's stream ending where a chunk's length is 0, its length unstated.
+"D331" and "D334", an entry's stream ending where a chunk's length is 0, its length unstated.
 
 **Re-verify.**
 
@@ -6843,7 +6843,7 @@ their buffers fill.
 (`scripts/test_custom_archive.py`, `test_i111_…`), v19's unobserved.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D304", an
-offset found by walking.
+offset found by walking, and "D334", by walking from a place a pass kept.
 
 **Re-verify.**
 
@@ -6880,7 +6880,8 @@ v16); `LZ4State_compression_init` and `_ZstdCStreamParams`, the functions I105 r
 no large object among them empty, decompressed whole with its check compared (`scripts/test_custom_archive.py`,
 `test_i112_…`).
 
-**Relied on by:** [`decisions.md`](decisions.md), "D305" and "D306", an entry one stream with its own end.
+**Relied on by:** [`decisions.md`](decisions.md), "D305" and "D334", an entry one stream with its own end, and "D306",
+its checks behind its rows.
 
 **Re-verify.**
 

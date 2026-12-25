@@ -110,7 +110,7 @@ pub(super) struct Seats {
     largest: AtomicUsize,
 }
 
-/// What an owner, or an entry's decode, has been told of the runs reading it.
+/// What an owner, or an entry's first pass, has been told of the runs reading it.
 #[derive(Debug, Default)]
 struct Heard {
     runs: Runs,

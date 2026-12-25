@@ -16,7 +16,7 @@ use super::super::super::first_pass::serial::{
 use super::super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::super::window::WindowStore;
 use super::super::super::{CompressionIndex, WindowProvider, WindowSpend};
-use super::super::{GZIP, GzipIndex, gzip_error};
+use super::super::{GZIP, GzipIndex, gzip_error, parcel_opens};
 use super::{DECODE_BYTES, SPILLING};
 
 /// A zlib stream read by its first pass, building its index as a forward
@@ -161,8 +161,9 @@ impl Decode for pgdt_gzip_seek::Forward {
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let step = self.read(input, out).map_err(gzip_error)?;
         let checkpoint = step.checkpoint.map(|c| c.bit / 8);
+        let parcel = step.checkpoint.map(|c| parcel_opens(c.bit));
         let moved = checkpoint.is_some() || step.progress != pgdt_gzip_seek::Progress::default();
-        Ok(Step { produced: step.progress.produced, checkpoint, moved })
+        Ok(Step { produced: step.progress.produced, checkpoint, parcel, moved })
     }
 }
 
@@ -205,7 +206,7 @@ impl Decode for pgdt_gzip_seek::PalletRead {
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let progress = self.read(input, out).map_err(gzip_error)?;
         let moved = progress != pgdt_gzip_seek::Progress::default() || self.is_finished();
-        Ok(Step { produced: progress.produced, checkpoint: None, moved })
+        Ok(Step { produced: progress.produced, checkpoint: None, parcel: None, moved })
     }
 
     fn pallet_ended(&self) -> bool {

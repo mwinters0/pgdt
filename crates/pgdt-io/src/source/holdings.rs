@@ -19,7 +19,7 @@ use super::{ReadingRun, WaitPolicy};
 mod dump;
 mod owned;
 
-pub use self::dump::{EntryCharge, OpenedDump};
+pub use self::dump::{EntryCharge, EntryStored, OpenedDump};
 pub(crate) use self::owned::sealed::{Readers, Sealed};
 pub use self::owned::{BuiltOver, OwnedSource, Ownerless, ParkedReader, RegisteredRun};
 

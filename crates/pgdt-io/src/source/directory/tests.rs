@@ -121,7 +121,7 @@ async fn an_entry_s_file_reads_its_own_bytes_and_is_charged_as_the_archive() {
     let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
     assert_eq!(*advice.boundaries(), anywhere);
     assert!(matches!(entry.default_workers(), Recommendation::Ceiling(_)));
-    entry.dump().set_entry_charge(crate::EntryCharge::decoding(1));
+    entry.dump().set_entry_charge(crate::EntryCharge::passing(1, 1));
     assert_eq!(archive.default_workers(), Recommendation::Workers(1));
     assert!(EntryFileSource::open(&archive, "2.dat").is_err());
 }

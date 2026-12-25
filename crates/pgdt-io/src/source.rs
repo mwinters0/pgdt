@@ -5,6 +5,27 @@
 //! the compressed file pulled or fetched, the remote object, a directory
 //! archive, an archive's entry, the origin a `--source` argument resolves to, the buffer pool
 //! a read of a local file goes into, and the owner of an opened dump's and what the dump is.
+//!
+//! # How they stack
+//!
+//! **A dump is opened as one root source and each of its entries is a source
+//! over that one**, sharing its owner ([`Holdings`]). Two reads run through the
+//! stack: the contract every source answers ([`ByteRangeSource`]), its offsets
+//! a plaintext's, and beneath a decode the positioned read of the bytes a
+//! stream is stored in ([`positioned`]).
+//!
+//! | what is read | its source | over |
+//! |---|---|---|
+//! | a plain dump, or an archive's one file | [`LocalFileSource`], `RemoteSource` | the file, the object |
+//! | a compressed file | [`CompressedFileSource`], [`FetchedCompressedSource`], a first pass until its index is whole | the file's positioned read, or the object |
+//! | a directory archive | [`DirectorySource`], which reads its `toc.dat` | that file |
+//! | a custom archive's uncompressed entry | [`EntrySource`], its chunks' framing taken out | the root |
+//! | a directory's uncompressed file | [`EntryFileSource`] | the file |
+//! | a tar's member | [`MemberSource`] | the root |
+//! | a compressed entry | [`CompressedEntry`]: a first pass, then a [`CompressedFileSource`] | a positioned read of its stream: a directory's file, or a custom entry's chunks put back together over the root |
+//!
+//! So a compressed stream of rows is decoded in one place, [`compressed`],
+//! whatever holds it, and what an entry's source adds is where its bytes are.
 
 use std::future::Future;
 use std::ops::Range;
@@ -60,8 +81,8 @@ pub(crate) use self::holdings::Sealed;
 #[cfg(feature = "test-support")]
 pub use self::holdings::Told;
 pub use self::holdings::{
-    BuiltOver, EntryCharge, Holdings, OpenedDump, OwnedSource, Ownerless, ParkedReader,
-    RegisteredRun,
+    BuiltOver, EntryCharge, EntryStored, Holdings, OpenedDump, OwnedSource, Ownerless,
+    ParkedReader, RegisteredRun,
 };
 pub use self::identity::{Identity, RemoteIdentity, is_weak_tag};
 pub use self::local::LocalFileSource;
@@ -312,8 +333,8 @@ pub trait ByteRangeSource: Send + Sync {
     ///
     /// **The default does nothing**, right for a source whose bytes carry no
     /// check of their own or whose every read compares before it returns. An
-    /// archive's compressed entry compares nothing here either: its rows' reader
-    /// reads it to its end (`docs/design/decisions.md`, "D306"). It
+    /// archive's compressed entry's last check lies past its rows, whose reader
+    /// reads on to it (`docs/design/decisions.md`, "D306"). This
     /// is not a mid-run call: finishing a pallet a forward scan sits inside
     /// makes the scan's next read start that pallet again. It gives back no
     /// decoder standing for another reader, which is the end of a run's to do

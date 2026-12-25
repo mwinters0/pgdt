@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
+use pgdt_core::{ArchiveRefusal, ChunkPlace, EntryName, Error, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::source::ByteRangeSource;
@@ -20,8 +20,9 @@ pub(super) const FRAMED_READ: usize = 64 * 1024;
 const FRAMED_READ_LEAST: usize = 4 * 1024;
 
 /// The places kept in an entry, one a reader going on through it: as many as
-/// the sub-streams a plan is likely to cut one block's pruned runs into. A place dropped costs its reader one walk from the
-/// nearest kept before it, or the entry's start.
+/// the sub-streams a plan is likely to cut one block's pruned runs into. A
+/// place dropped costs its reader one walk from the nearest kept before it, or
+/// the entry's start.
 const PLACES: usize = 64;
 
 /// `BLK_DATA` and `BLK_BLOBS` (I109).
@@ -36,9 +37,9 @@ const HEAD: usize = 1 + INTEGER;
 pub(super) struct Entry {
     start: u64,
     name: Arc<EntryName>,
-    /// Its plaintext's length, and the byte of the file just past its data
-    /// block, once a read has met its end.
-    end: OnceLock<(u64, u64)>,
+    /// The length of 0 ending its chunks, once a read has met it: how many bytes
+    /// they hold, and where it is.
+    end: OnceLock<ChunkPlace>,
     /// Where reads ended, the latest last.
     places: Mutex<VecDeque<Place>>,
 }
@@ -46,8 +47,8 @@ pub(super) struct Entry {
 /// An offset of what an entry's chunks hold, and the byte of the file a walk
 /// reads on from there.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Place {
-    pub(super) offset: u64,
+struct Place {
+    offset: u64,
     at: u64,
     next: Next,
 }
@@ -68,18 +69,6 @@ enum Next {
     End,
 }
 
-impl Place {
-    /// Whether the entry ends here.
-    pub(super) fn ends(&self) -> bool {
-        matches!(self.next, Next::End)
-    }
-
-    /// The byte of the file a walk reads on from.
-    pub(super) fn at(&self) -> u64 {
-        self.at
-    }
-}
-
 impl Entry {
     /// Entry `name`, its data block starting `start` bytes into the file.
     pub(super) fn at(start: u64, name: Arc<EntryName>) -> Self {
@@ -87,29 +76,28 @@ impl Entry {
     }
 
     /// Where its data block starts.
-    pub(super) fn opening(&self) -> Place {
+    fn opening(&self) -> Place {
         Place { offset: 0, at: self.start, next: Next::Head }
     }
 
-    /// How long it is, once a read has met its end.
+    pub(super) fn name(&self) -> &Arc<EntryName> {
+        &self.name
+    }
+
+    /// How long what its chunks hold is, once a read has met its end.
     pub(super) fn end(&self) -> Option<u64> {
-        self.end.get().map(|(plaintext, _)| *plaintext)
+        self.ending().map(|end| end.offset)
+    }
+
+    /// The length of 0 ending its chunks, once a read has met it.
+    pub(super) fn ending(&self) -> Option<ChunkPlace> {
+        self.end.get().copied()
     }
 
     /// The byte of the file just past its data block, once a read has met its
     /// end.
     pub(super) fn data_end(&self) -> Option<u64> {
-        self.end.get().map(|(_, at)| *at)
-    }
-
-    /// A read met its end, `plaintext` bytes in and at `at` in the file: the
-    /// one value every read to it finds.
-    pub(super) fn ended(&self, plaintext: u64, at: u64) {
-        self.end.get_or_init(|| (plaintext, at));
-    }
-
-    pub(super) fn name(&self) -> &Arc<EntryName> {
-        &self.name
+        self.ending().map(past)
     }
 
     /// A walk filling a read from `offset`: from the place kept nearest
@@ -133,8 +121,8 @@ impl Entry {
 
     /// Keep where `walk` ended, and answer how many bytes it filled.
     pub(super) fn leave(&self, walk: Walk) -> usize {
-        if walk.place.ends() {
-            self.ended(walk.place.offset, walk.place.at);
+        if let Place { offset, at, next: Next::End } = walk.place {
+            self.end.get_or_init(|| ChunkPlace { offset, at: at - INTEGER as u64 });
         }
         let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
         if places.len() == PLACES {
@@ -155,6 +143,11 @@ impl Entry {
     }
 }
 
+/// The byte of the file just past the data block whose chunks `end` ends.
+pub(super) fn past(end: ChunkPlace) -> u64 {
+    end.at + INTEGER as u64
+}
+
 /// `WriteInt`'s integer at the front of `framed`: its sign and magnitude.
 fn integer(framed: &[u8]) -> (u8, u32) {
     (framed[0], u32::from_le_bytes([framed[1], framed[2], framed[3], framed[4]]))
@@ -163,16 +156,23 @@ fn integer(framed: &[u8]) -> (u8, u32) {
 /// **One read of what an entry's chunks hold**, handed the file's bytes as it asks
 /// for them: the whole of the de-framing, whichever way the file is read.
 pub(super) struct Walk {
-    pub(super) place: Place,
+    place: Place,
     /// The first byte wanted; those before it are walked over.
     from: u64,
-    pub(super) filled: usize,
+    filled: usize,
 }
 
 impl Walk {
-    /// A walk going on from `place`, passing over nothing.
-    pub(super) fn on_from(place: Place) -> Self {
-        Self { place, from: place.offset, filled: 0 }
+    /// This walk, not yet begun, from `place` where that is nearer what it
+    /// reads.
+    pub(super) fn or_from(mut self, place: Option<ChunkPlace>) -> Self {
+        if let Some(ChunkPlace { offset, at }) = place
+            && offset <= self.from
+            && offset > self.place.offset
+        {
+            self.place = Place { offset, at, next: Next::Length };
+        }
+        self
     }
 
     /// A walk from `place` to its entry's end, passing over everything.
@@ -199,6 +199,17 @@ impl Walk {
     /// Take `framed`, the file's bytes from where it asked and fewer than it
     /// asked for only where the file ends, filling `out` as far as they go.
     pub(super) fn take(&mut self, entry: &Entry, framed: &[u8], out: &mut [u8]) -> Result<()> {
+        self.take_telling(entry, framed, out, |_| ())
+    }
+
+    /// [`Self::take`], `chunk` told each chunk it meets the length of.
+    pub(super) fn take_telling(
+        &mut self,
+        entry: &Entry,
+        framed: &[u8],
+        out: &mut [u8],
+        mut chunk: impl FnMut(ChunkPlace),
+    ) -> Result<()> {
         let began = self.place.at;
         loop {
             let framed =
@@ -228,7 +239,10 @@ impl Walk {
                     self.place.next = match integer(framed) {
                         (0, 0) if entry.holds() == ROWS => Next::End,
                         (0, 0) => Next::Object,
-                        (0, length) => Next::Chunk(length.into()),
+                        (0, length) => {
+                            chunk(ChunkPlace { offset: self.place.offset, at: self.place.at });
+                            Next::Chunk(length.into())
+                        }
                         (sign, _) => {
                             let found = format!("a chunk's length whose sign is the byte {sign}");
                             return Err(entry.damaged(self.place.at, found));

@@ -92,6 +92,9 @@ pub(crate) struct Step {
     pub(crate) produced: usize,
     /// The compressed offset of the checkpoint the step placed, if it did.
     pub(crate) checkpoint: Option<u64>,
+    /// The first compressed byte a decode of the parcel the step met the start
+    /// of may read, if it met one: a checkpoint's, or a place between two.
+    pub(crate) parcel: Option<u64>,
     /// Whether the step moved the decode at all; one that did not needs more
     /// input than it was given.
     pub(crate) moved: bool,

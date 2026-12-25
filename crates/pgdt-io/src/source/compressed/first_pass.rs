@@ -384,7 +384,8 @@ impl<P: CodecPass> Shared<P> {
         let mut filled = 0usize;
         loop {
             let buffer = job.buffer(&mut out, leg);
-            let served = pass.serve(leg.route, job.offset(), buffer, &mut filled)?;
+            let mut parcel = |at| stream.parcel_begins(at);
+            let served = pass.serve(leg.route, job.offset(), buffer, &mut filled, &mut parcel)?;
             #[cfg(feature = "introspect")]
             heard_filled(&mut out, filled, &served);
             match served {
@@ -541,8 +542,9 @@ impl<P: CodecPass> Shared<P> {
                 if let Some((at, bytes)) = given {
                     pass.supply(leg.route, at, &bytes);
                 }
+                let buffer = job.buffer(&mut out, leg);
                 let served =
-                    pass.serve(leg.route, job.offset(), job.buffer(&mut out, leg), &mut filled)?;
+                    pass.serve(leg.route, job.offset(), buffer, &mut filled, &mut |_| ())?;
                 // The last step's thread, which may not be the first's.
                 #[cfg(feature = "introspect")]
                 heard_filled(&mut out, filled, &served);
@@ -601,13 +603,16 @@ impl<P: CodecPass> Shared<P> {
         }
         let (index, end) = pass.complete().expect("the frontier reached the end");
         let done: Arc<dyn ByteRangeSource> = match &self.feed {
-            Feed::Pulled { stream, .. } => Arc::new(CompressedFileSource::with_index_in(
-                Arc::clone(stream),
-                stream.size()?.unwrap_or(end),
-                index,
-                self.named.stream().cloned(),
-                &self.holdings,
-            )?),
+            Feed::Pulled { stream, .. } => {
+                stream.passed();
+                Arc::new(CompressedFileSource::with_index_in(
+                    Arc::clone(stream),
+                    stream.size()?.unwrap_or(end),
+                    index,
+                    self.named.stream().cloned(),
+                    &self.holdings,
+                )?)
+            }
             #[cfg(any(feature = "http", test))]
             Feed::Fetched(raw) => Arc::new(FetchedCompressedSource::with_index(raw, end, index)?),
         };

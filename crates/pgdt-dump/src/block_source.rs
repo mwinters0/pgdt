@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use pgdt_core::{EntryName, Error, Result};
+use pgdt_core::{ChunkPlace, EntryName, Error, Result};
 use pgdt_io::{
     ByteRangeSource, CompressedEntry, EntryCharge, EntryCodec, EntryFileSource, EntrySource,
     MemberSource, OwnedSource,
@@ -48,11 +48,13 @@ pub fn block_source(
 
 /// What an archive's entry is read through ([`entry_source`]).
 pub enum EntryRead {
-    /// Its chunks, in the archive's one file.
+    /// Its chunks, in a custom archive's one file and not compressed.
     Framed(Arc<EntrySource>),
-    /// A file of its own, in a directory archive's: an [`EntryFileSource`], or
-    /// a [`CompressedEntry`].
-    File(OwnedSource),
+    /// Its stream, decompressed: a custom archive's chunks', or a file of its
+    /// own, in a directory archive's.
+    Compressed(Arc<CompressedEntry>),
+    /// A file of its own, in a directory archive's, not compressed.
+    File(Arc<EntryFileSource>),
     /// Its member, in a tar's one file.
     Member(Arc<MemberSource>),
 }
@@ -63,19 +65,31 @@ impl EntryRead {
     pub fn source(&self) -> OwnedSource {
         match self {
             Self::Framed(framed) => OwnedSource::built(Arc::clone(framed)),
-            Self::File(file) => file.clone(),
+            Self::Compressed(entry) => OwnedSource::built(Arc::clone(entry)),
+            Self::File(file) => OwnedSource::built(Arc::clone(file)),
             Self::Member(member) => OwnedSource::built(Arc::clone(member)),
         }
     }
 
     /// The byte of the archive's file just past its data, once a read has met
-    /// its end, or a tar's member its header, where that is a place in the file ([`EntrySource::data_end`],
+    /// its end, or a tar's member its header, where that is a place in the file
+    /// ([`EntrySource::data_end`], [`CompressedEntry::data_end`],
     /// [`MemberSource::data_end`]).
     pub fn data_end(&self) -> Option<u64> {
         match self {
             Self::Framed(framed) => framed.data_end(),
+            Self::Compressed(entry) => entry.data_end(),
             Self::Member(member) => member.data_end(),
             Self::File(_) => None,
+        }
+    }
+
+    /// Where a read enters the chunks holding its compressed stream, once one
+    /// has met its end ([`CompressedEntry::places`]).
+    pub fn places(&self) -> Option<Arc<[ChunkPlace]>> {
+        match self {
+            Self::Compressed(entry) => entry.places(),
+            Self::Framed(_) | Self::File(_) | Self::Member(_) => None,
         }
     }
 }
@@ -85,9 +99,9 @@ impl EntryRead {
 /// the archive's readers hold (`docs/design/decisions.md`, "D327"): where the entry says, or a
 /// pass has walked to and not yet told the map ([`Frontier`]). A directory's
 /// entry is read through its own file, from its first byte, the place laid
-/// for it in the map being in no file (`docs/design/decisions.md`, "D309"),
-/// and by the compressed source where it is compressed ("D313"), told which
-/// entry it is here alone. A tar's is read
+/// for it in the map being in no file (`docs/design/decisions.md`, "D309"). One
+/// compressed, of either, is read by the compressed source over its stream
+/// ("D313", "D334"), told which entry it is here alone. A tar's is read
 /// through its member, found from `start` ("D314").
 pub fn entry_source(
     file: &OwnedSource,
@@ -96,21 +110,26 @@ pub fn entry_source(
     start: u64,
 ) -> Result<EntryRead> {
     let entry = &archive.entries[name.place as usize];
-    match archive.format {
-        ArchiveFormat::Custom => {
-            let framed = EntrySource::new(file, start, Arc::clone(name), entry_codec(entry));
-            return Ok(EntryRead::Framed(Arc::new(framed)));
+    let (name, codec) = (Arc::clone(name), entry_codec(entry));
+    Ok(match (archive.format, codec) {
+        (ArchiveFormat::Custom, None) => {
+            EntryRead::Framed(Arc::new(EntrySource::new(file, start, name)))
         }
-        ArchiveFormat::Tar => {
-            let member = MemberSource::new(file, start, Arc::clone(name));
-            return Ok(EntryRead::Member(Arc::new(member)));
+        (ArchiveFormat::Custom, Some(codec)) => {
+            EntryRead::Compressed(Arc::new(CompressedEntry::in_chunks(file, start, name, codec)))
         }
-        ArchiveFormat::Directory => {}
-    }
-    Ok(EntryRead::File(match entry_codec(entry) {
-        None => EntryFileSource::open(file, found(entry))?.into(),
-        Some(codec) => CompressedEntry::open(file, found(entry), Arc::clone(name), codec)?.into(),
-    }))
+        (ArchiveFormat::Directory, None) => {
+            EntryRead::File(Arc::new(EntryFileSource::open(file, found(entry))?))
+        }
+        (ArchiveFormat::Directory, Some(codec)) => {
+            let own = CompressedEntry::open(file, found(entry), name, codec)?;
+            EntryRead::Compressed(Arc::new(own))
+        }
+        // A member is never compressed (I119).
+        (ArchiveFormat::Tar, _) => {
+            EntryRead::Member(Arc::new(MemberSource::new(file, start, name)))
+        }
+    })
 }
 
 /// The name the file of `entry`, a placed one of a directory archive, was found
@@ -161,25 +180,19 @@ pub(crate) async fn announce_entry_charge(file: &OwnedSource, index: &DumpIndex)
     }
     let mut most = EntryCharge::default();
     for (codec, entry, start) in firsts {
-        most = most.most(match (start, archive.format) {
-            (Some(_), ArchiveFormat::Directory) => {
-                let own = CompressedEntry::open(file, found(entry), Arc::clone(&entry.name), codec);
-                match own {
-                    Ok(own) => {
-                        let longest = longest(file, archive, codec).await;
-                        own.charge(longest).await.unwrap_or_default()
-                    }
-                    // The read of its rows says why, and the others' are charged.
-                    Err(_) => EntrySource::charge(codec, None).await,
-                }
+        let own = start.map(|start| entry_source(file, archive, &entry.name, start));
+        most = most.most(match own {
+            Some(Ok(EntryRead::Compressed(own))) => {
+                let longest = match archive.format {
+                    ArchiveFormat::Directory => longest(file, archive, codec).await,
+                    // Nothing states one's length, and no pass over it asks.
+                    ArchiveFormat::Custom | ArchiveFormat::Tar => 0,
+                };
+                own.charge(longest).await.unwrap_or_default()
             }
-            (Some(start), ArchiveFormat::Custom) => {
-                // Its stream, undecoded.
-                let stream = EntrySource::new(file, start, Arc::clone(&entry.name), None);
-                EntrySource::charge(codec, Some(&stream)).await
-            }
-            // A tar's members are never compressed (I119).
-            (None, _) | (Some(_), ArchiveFormat::Tar) => EntrySource::charge(codec, None).await,
+            // Of one that does not open, the read of its rows says why, and the
+            // others' are charged.
+            Some(_) | None => CompressedEntry::least_charge(codec),
         });
     }
     if most != EntryCharge::default() {

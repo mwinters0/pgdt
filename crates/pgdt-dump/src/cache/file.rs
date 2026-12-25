@@ -130,10 +130,18 @@ pub struct StreamIndex {
 }
 
 impl StreamIndex {
-    /// Every index `dump` answers, in its order, their windows not yet placed.
-    pub fn of_dump(dump: &OpenedDump) -> Vec<StreamIndex> {
+    /// Every index `dump` answers, in its order, their windows not yet placed:
+    /// but a custom archive's entry's whose places `index`, `dump`'s map, was
+    /// never told, its read refused past the end of its stream, by which alone a
+    /// load reads one (`docs/design/decisions.md`, "D334").
+    pub fn of_dump(dump: &OpenedDump, index: &DumpIndex) -> Vec<StreamIndex> {
+        let entries = index.archive.as_deref().map(|archive| &archive.entries[..]);
+        let placed = |(entry, _): &(Option<Arc<EntryName>>, CompressionIndex)| {
+            let own = entry.as_ref().and_then(|name| entries?.get(name.place as usize));
+            own.is_none_or(|entry| entry.file.is_some() || !entry.places.is_empty())
+        };
         let stream = |(entry, index)| StreamIndex { entry, index, windows: Vec::new() };
-        dump.compression_indexes().into_iter().map(stream).collect()
+        dump.compression_indexes().into_iter().filter(placed).map(stream).collect()
     }
 
     /// The file's own alone, where it is compressed whole by `index`.

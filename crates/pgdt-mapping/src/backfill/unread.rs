@@ -233,8 +233,8 @@ async fn read_listed(
             return Ok(run);
         }
         // Its place told, its block is where the stretch ahead of it was.
-        let end = entry.as_ref().and_then(EntryRead::data_end);
-        from = if places.read(ctx, index, at, end).await? { at } else { at + 1 };
+        let entry = name.as_deref().zip(entry.as_ref());
+        from = if places.read(ctx, index, at, entry).await? { at } else { at + 1 };
         if ctx.cancel().is_cancelled() && left > 0 {
             run.interrupted = true;
             return Ok(run);

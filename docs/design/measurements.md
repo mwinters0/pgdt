@@ -5530,8 +5530,8 @@ bytes under two labels, 0 of the 9 cells separate either way, no median paired
 change is past 2.5%, and the resident leg held 1594 to 1657 MiB in the other arm
 (`--separation runs/measure-20261224T174858`).
 
-**A repeat query over an archive is slower by its readers, not by its work.** An
-entry is decoded by one reader ([`decisions.md`](decisions.md), "D306"), and each
+**A repeat query over an archive is slower by its readers, not by its work.** The
+build timed decodes an entry by one reader, from its start, and each
 archive's query spends CPU equal to its wall clock, where its twin's four readers
 keep 3.8 cores busy. Summed, user and system, the archive's query spends less
 than its twin's: 5.6 s against 6.1 under gzip, 10.5 against 11.6 under zstd.
@@ -5546,7 +5546,7 @@ median):
   not by the work.
 - **zstd's twin has a serial first pass at any count** ("D326"), so both are one
   thread's, and the pass spends 1.05 s more, 8.9 s against 7.8. The code names
-  two things it does that an entry's decode does not: each checkpoint's window
+  two things it does that the entry's decode in the build timed does not: each checkpoint's window
   compressed as it is placed ("D114"), and the state a checkpoint carries walked
   beside libzstd ("D286"). How the second divides between them is unattributed;
   a profile of the two parses would say.

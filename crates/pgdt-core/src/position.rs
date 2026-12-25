@@ -110,5 +110,18 @@ impl fmt::Display for EntryName {
     }
 }
 
+/// **A place in an entry's data held in an archive's chunks**
+/// (`docs/design/postgres-invariants.md`, I111): what a read of the entry goes
+/// on from, walking nothing ahead of it. Persisted as it is, in an archive's
+/// entries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChunkPlace {
+    /// How many of the entry's bytes, put back together, lie ahead of the
+    /// chunk's first.
+    pub offset: u64,
+    /// The byte of the file the chunk's length is at.
+    pub at: u64,
+}
+
 #[cfg(test)]
 mod tests;

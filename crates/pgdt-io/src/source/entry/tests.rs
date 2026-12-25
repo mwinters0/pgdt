@@ -19,9 +19,9 @@ fn named(dump_id: u32) -> Arc<EntryName> {
     Arc::new(EntryName { place: 3, dump_id, kind, table })
 }
 
-/// The uncompressed entry `dump_id` at `start` of `file`.
+/// The entry `dump_id`, uncompressed, at `start` of `file`.
 fn plain_entry(file: &OwnedSource, start: u64, dump_id: u32) -> EntrySource {
-    EntrySource::new(file, start, named(dump_id), None)
+    EntrySource::new(file, start, named(dump_id))
 }
 
 /// `WriteInt`'s encoding of a length.

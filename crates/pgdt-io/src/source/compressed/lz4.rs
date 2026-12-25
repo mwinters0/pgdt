@@ -27,7 +27,7 @@ pub(in crate::source::compressed) use self::checkpoints::Parts;
 pub(crate) use self::checkpoints::{is_lz4, skippable_len};
 pub(crate) use self::first_pass::Lz4FirstPass;
 pub(super) use self::first_pass::sizing as pass_sizing;
-pub(crate) use self::stream::{STREAM_BYTES, entry_stream};
+pub(crate) use self::stream::file_stream;
 
 /// The format's name, which the codec error and a message carry.
 const LZ4: &str = "lz4";

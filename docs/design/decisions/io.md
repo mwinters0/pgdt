@@ -196,7 +196,7 @@ Evidence: `runs/tests.rs`, `two_runs_reading_at_once_each_keep_a_decoder_a_reade
 ### D327 An opened dump's sources read into its owner's pools, one a read unit, and travel paired with it
 `pgdt_io::open` answers the root source and a `Holdings` as one `OwnedSource`; every source of the dump is built over
 it, which holds its pools: stored bytes' one, entries' plaintext another, its compressed sources' one decode budget
-(D332). Runs register, park, state read size and wait to it alone, the guard telling an entry's decode. A source built
+(D332). Runs register, park, state read size and wait to it alone, the guard telling an entry's pass. A source built
 over one pairs with it (sealed `BuiltOver`); a wrapper keeps its inner's and one over none takes a fresh one
 (`Ownerless`), on unchecked contracts; any a fresh one, the suite alone (`unseated`). Why: each entry held a pool sized
 to the whole run, read by one reader; a decode holds its plaintext while asking for input (D5). Rejected: one pool; an

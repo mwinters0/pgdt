@@ -12,7 +12,7 @@ use super::*;
 use crate::source::directory::CONTENTS_FILE;
 use crate::test_support::lz4_frame;
 use crate::{
-    DEFAULT_MEMORY_BUDGET, DirectorySource, Parallelism, ParkedReader,
+    DEFAULT_MEMORY_BUDGET, DirectorySource, EntryStored, Parallelism, ParkedReader,
     SCAN_CHUNK_DEFAULT_SIZE_BYTES, WaitPolicy,
 };
 
@@ -167,7 +167,7 @@ async fn a_read_of_an_entry_read_before_enters_at_its_rows() {
 
         let again = DirectorySource::open(archive.dump().directory().unwrap().path()).unwrap();
         let again = OwnedSource::from(again);
-        let rows = [(named(7), stream.len() as u64, index.clone())];
+        let rows = [(named(7), EntryStored::File(stream.len() as u64), index.clone())];
         assert!(again.dump().load_entry_indexes(rows), "{codec:?}");
         for (held, archive) in [("another source", &archive), ("another opening", &again)] {
             let at = format!("{codec:?}, {held}");

@@ -86,7 +86,7 @@ impl Decode for pgdt_lz4_seek::Forward {
         let step = self.read(input, out).map_err(lz4_error)?;
         let checkpoint = step.checkpoint.map(|c| c.offset);
         let moved = checkpoint.is_some() || step.progress != pgdt_lz4_seek::Progress::default();
-        Ok(Step { produced: step.progress.produced, checkpoint, moved })
+        Ok(Step { produced: step.progress.produced, checkpoint, parcel: checkpoint, moved })
     }
 }
 
@@ -129,7 +129,7 @@ impl Decode for pgdt_lz4_seek::PalletRead {
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let progress = self.read(input, out).map_err(lz4_error)?;
         let moved = progress != pgdt_lz4_seek::Progress::default() || self.is_finished();
-        Ok(Step { produced: progress.produced, checkpoint: None, moved })
+        Ok(Step { produced: progress.produced, checkpoint: None, parcel: None, moved })
     }
 
     fn pallet_ended(&self) -> bool {

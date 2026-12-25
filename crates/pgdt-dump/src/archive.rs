@@ -16,7 +16,7 @@ mod mapped;
 mod tar;
 
 pub(crate) use self::directory::lay;
-pub use self::frontier::{Frontier, mark_cut, reach};
+pub use self::frontier::{Frontier, enter_at, mark_cut, reach};
 
 use pgdt_core::{ArchiveRefusal, Error, Result};
 use pgdt_io::{OwnedSource, TAR_BLOCK, TarBlock};

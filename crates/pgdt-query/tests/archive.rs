@@ -5,10 +5,12 @@
 //! groups pruned, skipped and resumed into from an entry's first byte, where a
 //! plain block has a header; and a cold query reading its own blocks alone,
 //! walking to them where the archive does not say where they are, once
-//! ("D307"), and refused where the file ends ahead of them.
+//! ("D307"), and refused where the file ends ahead of them; and a wide
+//! compressed entry is read by index once a read has finished it ("D334").
 
 mod common;
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +22,7 @@ use pgdt_core::{ArchiveRefusal, Error};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, colocated_path};
 use pgdt_io::OwnedSource;
-use pgdt_io::{ByteRangeSource, LocalFileSource, Origin};
+use pgdt_io::{ByteRangeSource, CheckpointBudget, LocalFileSource, Origin};
 use pgdt_mapping::statistics::{
     RowGroupSize, StatisticsRequest, StatisticsSelection, StatisticsSizing,
 };
@@ -32,7 +34,7 @@ use pgdt_query::{
 
 use common::{
     Cold, EntryMethod, all_archives, archive_fixture, arranged, last_stored_byte, mapped,
-    recompressed_archive, rows_of, sweep_request, unplaced_archive,
+    recompressed_archive, rows_of, sweep_request, unplaced_archive, with_stream,
 };
 
 fn source(path: &Path) -> OwnedSource {
@@ -178,18 +180,17 @@ impl DynamicFilter for Constant {
 /// over `ordered`, whose `id` ascends, at groups from a byte up, under filters
 /// keeping its first rows, some inside it, its last, and two runs apart; each
 /// plan skipping what the plain one skips, and the tokens of a read a few rows
-/// a batch, some twenty of them, each resuming at the next; and all that is read of a compressed one is
-/// one sub-stream's, however many are asked for.
+/// a batch, some twenty of them, each resuming at the next; a compressed
+/// one's, read by its index, as an uncompressed one's.
 #[tokio::test]
 async fn an_entry_is_entered_where_a_block_is() {
     let dir = tempfile::tempdir().unwrap();
     let (archive, _) = archive_fixture(16, "statistics", "custom");
     let rewritten = uncompressed(&archive, dir.path()).await.unwrap();
-    let mut cut = 0;
     for (path, compressed) in [(rewritten, false), (archive, true)] {
-        cut += entered_as_a_block(&path, compressed).await;
+        let cut = entered_as_a_block(&path, compressed).await;
+        assert!(cut > 0, "compressed {compressed}: an entry is cut where its runs are apart");
     }
-    assert!(cut > 0, "an uncompressed entry is cut where its runs are apart");
 }
 
 /// [`an_entry_is_entered_where_a_block_is`] over the archive at `path`: how
@@ -222,7 +223,6 @@ async fn entered_as_a_block(path: &Path, compressed: bool) -> usize {
                 Arc::new(table.plan(read, options.clone(), &arranged(jobs)).unwrap())
             };
             let (own_plan, plain_plan) = (plan(&own, &options), plan(&plain, &options));
-            assert!(!compressed || own_plan.len() == 1, "{at}");
             cut += usize::from(own_plan.len() > 1);
             let expected = drained(plain_plan.in_file_order(100)).await;
             assert_eq!(drained(own_plan.in_file_order(100)).await, expected, "{at}");
@@ -264,7 +264,7 @@ async fn entered_as_a_block(path: &Path, compressed: bool) -> usize {
 }
 
 /// **A replay of every row of an entry compares its check**, though its reads
-/// end where the rows do, and one stopping at a `LIMIT` answers without it.
+/// end where the rows do.
 #[tokio::test]
 async fn a_replay_to_an_entry_s_end_compares_its_check() {
     let dir = tempfile::tempdir().unwrap();
@@ -293,9 +293,6 @@ async fn a_replay_to_an_entry_s_end_compares_its_check() {
     for jobs in [1, 3] {
         let read = ReadOptions::default().with_chunk_size(end);
         let plan = table.plan(read, QueryOptions::default(), &arranged(jobs)).unwrap();
-        let mut stream = plan.in_file_order(100);
-        assert_eq!(stream.next().await.unwrap().unwrap().num_rows(), 100);
-        drop(stream);
         let read: Vec<_> = plan.in_file_order(100).collect().await;
         let refused = read.into_iter().find_map(Result::err).expect("refused at its end");
         assert!(refused.to_string().contains("Adler-32"), "{refused}");
@@ -488,4 +485,141 @@ async fn a_query_of_a_cut_archive_answers_what_is_whole() {
         }
     }
     assert!(answered > 20 && refused > 20, "{answered}, {refused}");
+}
+
+/// A checkpoint's distance under which [`WIDE`]'s entry spans several pallets.
+const SPACING: std::num::NonZeroU64 = std::num::NonZeroU64::new(256 << 10).unwrap();
+
+/// The table whose entry holds rows of a test's own.
+const WIDE: &str = "public.escapes";
+
+/// `edge_cases` uncompressed, [`WIDE`]'s rows twelve [`SPACING`]s, and the same
+/// archive under each codec, written into `dir`; a checkpoint in the widest
+/// every [`SPACING`] or few, as `tests/directory.rs`'s are.
+async fn widened(dir: &Path) -> (PathBuf, Vec<PathBuf>) {
+    let place = async |path: &Path| {
+        let archive = stated(path).await;
+        let held = |entry: &&ArchiveEntry| entry.name.table.as_deref() == Some(WIDE);
+        let EntryData::At(at) = archive.entries.iter().find(held).unwrap().data else {
+            panic!("an archive written to a file states its places")
+        };
+        (places(&archive), at)
+    };
+    // No two alike, or a codec makes one block of them all.
+    let row = |n: u64| format!("{n}\t{:016x}\n", n.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    let mut wide: String = (0..12 * SPACING.get() / 20).map(row).collect();
+    wide.push_str("\\.\n\n\n");
+    let wide = wide.as_bytes();
+
+    let fixture = archive_fixture(16, "edge_cases", "custom-uncompressed").0;
+    let (starts, at) = place(&fixture).await;
+    let bytes = with_stream(&std::fs::read(&fixture).unwrap(), &starts, at, wide, 64 << 10);
+    let twin = dir.join("twin.dump");
+    std::fs::write(&twin, &bytes).unwrap();
+    let (starts, _) = place(&twin).await;
+
+    let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    zlib.write_all(wide).unwrap();
+    let mut zstd = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+    zstd.window_log(16).unwrap();
+    zstd.write_all(wide).unwrap();
+    let lz4 = wide.chunks(16 << 10).flat_map(|piece| common::compressed_as(piece, ".lz4"));
+    let mut written = Vec::new();
+    for (method, stream) in [
+        (EntryMethod::Gzip, zlib.finish().unwrap()),
+        (EntryMethod::Lz4, lz4.collect()),
+        (EntryMethod::Zstd, zstd.finish().unwrap()),
+    ] {
+        let path = dir.join(format!("{method:?}.dump"));
+        let bytes = recompressed_archive(&bytes, &starts, method, |_| 4096);
+        std::fs::write(&path, &bytes).unwrap();
+        let (starts, at) = place(&path).await;
+        std::fs::write(&path, with_stream(&bytes, &starts, at, &stream, 4096)).unwrap();
+        written.push(path);
+    }
+    (twin, written)
+}
+
+/// Every row of `table` in file order, read by `jobs` readers, and how many
+/// partitions its plan was cut into.
+async fn split(table: &Table, jobs: usize) -> (RecordBatch, usize) {
+    let read = ReadOptions::default().with_chunk_size(64 << 10);
+    let plan = table.plan(read, QueryOptions::default(), &arranged(jobs)).unwrap();
+    let cut = plan.len();
+    let batches: Vec<_> = plan.in_file_order(8192).collect().await;
+    let batches: Vec<RecordBatch> = batches.into_iter().map(Result::unwrap).collect();
+    (concat_batches(&plan.resolved_schema().schema().clone(), &batches).unwrap(), cut)
+}
+
+/// **A compressed entry a parse has read is indexed in the cache and its places
+/// kept in the archive's map, and a query of it is split among readers**
+/// (`docs/design/decisions.md`, "D334"), whether the archive states where its
+/// data is or not: one row an entry of rows, each complete, loaded by the next
+/// open; the widest entry's plan then cut at its pallets and its rows its
+/// uncompressed twin's; a cold query indexes what it read alone; and an index
+/// whose entry the map holds no places of is left out of a save, which the next
+/// open then loads.
+#[tokio::test]
+async fn an_entry_read_once_is_read_by_index_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let (twin, written) = widened(dir.path()).await;
+    let twin = mapped(source(&twin), &StatisticsRequest::default()).await;
+    let twin = twin.table(&common::selector(WIDE)).unwrap().unwrap();
+    let (expected, _) = split(&twin, 1).await;
+    for path in written {
+        let piped = tempfile::tempdir().unwrap();
+        for path in [path.clone(), to_a_pipe(&path, piped.path()).await] {
+            let (at, origin) = (path.display(), Origin::local(&path));
+            // Checkpoints this close take more than the default share.
+            let budget = Some(CheckpointBudget::percent(1000));
+            let mode = CacheMode::enabled(colocated_path(&path)).with_checkpoint_budget(budget);
+
+            let opened = mode.open(&origin).await.unwrap();
+            opened.source.dump().space_entries(SPACING);
+            let (four, token) = (arranged(4), tokio_util::sync::CancellationToken::new());
+            let invalid = pgdt_model::PostgresInvalidValues::Default;
+            let (read, request) = (ReadOptions::default(), StatisticsRequest::default());
+            let run = pgdt_mapping::map_file(opened, read, &four, invalid, &request, &token);
+            let mut index = run.await.unwrap().index;
+            let entries = index.blocks().count();
+            let placed = |index: &DumpIndex| {
+                let archive = index.archive.as_deref().unwrap();
+                archive.entries.iter().filter(|entry| !entry.places.is_empty()).count()
+            };
+            assert_eq!(placed(&index), entries, "{at}");
+            assert_eq!(saved(&path).await, index, "{at}");
+
+            let opened = mode.open(&origin).await.unwrap();
+            let indexes = opened.source.dump().compression_indexes();
+            assert_eq!(indexes.len(), entries, "{at}");
+            assert!(indexes.iter().all(|(entry, index)| entry.is_some() && index.is_complete()));
+            let dump = Dump::opened(opened).await.unwrap();
+            let table = dump.table(&common::selector(WIDE)).unwrap().unwrap();
+            for jobs in [1, 4] {
+                let (rows, cut) = split(&table, jobs).await;
+                assert!(rows == expected, "{at}, {jobs} readers");
+                assert_eq!(cut > 1, jobs > 1, "{at}, {jobs} readers: {cut} partitions");
+            }
+
+            let opened = mode.open(&origin).await.unwrap();
+            let archive = Arc::make_mut(index.archive.as_mut().unwrap());
+            let held = archive.entries.iter_mut().find(|entry| !entry.places.is_empty());
+            held.unwrap().places = Arc::default();
+            opened.writer.finish(&opened.watch, &opened.source, &index).await.unwrap();
+            drop(opened);
+            let opened = mode.open(&origin).await.unwrap();
+            assert!(matches!(opened.cache, Held::Loaded(_)), "{at}: {:?}", opened.cache);
+            assert_eq!(opened.source.dump().compression_indexes().len(), entries - 1, "{at}");
+            drop(opened);
+
+            std::fs::remove_file(colocated_path(&path)).unwrap();
+            let cold = Cold { cache: mode.clone(), ..Cold::default() };
+            let read = cold.table(source(&path), WIDE, SchemaMode::Typed).await;
+            assert!(split(&read.unwrap().unwrap(), 1).await.0 == expected, "{at}");
+            let opened = mode.open(&origin).await.unwrap();
+            let read = opened.source.dump().compression_indexes();
+            let named = |name: &pgdt_core::EntryName| name.table.as_deref() == Some(WIDE);
+            assert!(read.iter().any(|(name, _)| named(name.as_ref().unwrap())), "{at}: {read:?}");
+        }
+    }
 }

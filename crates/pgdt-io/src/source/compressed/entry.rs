@@ -93,14 +93,14 @@ impl EntryCodec {
 
     /// **What a reader running a first pass over an entry holds**, `stream`
     /// the first of an archive's under this codec, each held in `held`, and
-    /// `longest` how many bytes the longest is stored in: zstd's by the window its first frame declares,
-    /// one that does not read taken to ask the least, the read of its rows
-    /// saying why; and a gzip file's by whether any is long enough that a task
-    /// decodes ahead of the frontier.
+    /// `longest` how many bytes the longest is stored in: zstd's by the window
+    /// its first frame declares, and the least where there is no `stream` or it
+    /// does not read, the read of its rows saying why; and a gzip file's by
+    /// whether any is long enough that a task decodes ahead of the frontier.
     pub(crate) fn pass_charge(
         self,
         held: HeldIn,
-        stream: &dyn Positioned,
+        stream: Option<&dyn Positioned>,
         longest: u64,
     ) -> EntryCharge {
         let Sizing { chunks, pass_bytes, decoder_bytes, task_bytes, .. } = match self {
@@ -110,8 +110,9 @@ impl EntryCodec {
             },
             Self::Lz4 => lz4::pass_sizing(),
             Self::Zstd => {
-                let head = Head::read(stream).and_then(|head| head.frame().descriptor());
-                zstd::pass_sizing(head.map_or(0, |first| first.window))
+                let window = |stream| Ok(Head::read(stream)?.frame().descriptor()?.window);
+                let read = stream.map(window).and_then(Result::ok);
+                zstd::pass_sizing(read.unwrap_or(0))
             }
         };
         let held = if chunks > 1 { pass_bytes.max(task_bytes) } else { pass_bytes };

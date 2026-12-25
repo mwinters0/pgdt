@@ -25,6 +25,15 @@ pub(crate) trait Positioned: Send + Sync {
     fn slice_at(&self, _offset: u64, _len: usize) -> Option<&[u8]> {
         None
     }
+    /// Hear that a first pass over the stream has begun a parcel, a decode of
+    /// which may read from `at`, a byte of the last [`Positioned::read_at`]s:
+    /// what a stream whose bytes are found by walking keeps the place of.
+    /// Nothing, for one read by position.
+    fn parcel_begins(&self, _at: u64) {}
+    /// Hear that a first pass has read the stream to its end, every parcel
+    /// told ([`Positioned::parcel_begins`]), and is about to hand it over to
+    /// the source reading it by its index.
+    fn passed(&self) {}
     /// Where the bytes this source holds end, past which a decode is fed
     /// nothing: a fetched window's end, `None` for a file, which holds itself
     /// to its end. A decode reading one parcel's window stops at that

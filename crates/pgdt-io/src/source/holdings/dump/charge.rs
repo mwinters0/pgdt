@@ -10,37 +10,36 @@ use crate::parallelism::WorkerMemory;
 /// The default is an archive's decoding nothing.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntryCharge {
-    /// How many chunks it keeps beside the one it reads into.
-    kept: u64,
-    /// What decoding holds, whatever the chunk.
+    /// What a first pass over one holds, whatever the chunk.
     held: u64,
     /// The one decode inside `held`, which no floor shrinks
     /// (`docs/design/decisions.md`, "D288").
     decoder: u64,
+    /// The archive's bytes a read holds as it takes a stream's out of them,
+    /// whichever way the entry is read.
+    framed: usize,
 }
 
 impl EntryCharge {
-    /// A reader holding one decode of `decoder` bytes and, beside the chunk it
-    /// reads into, the last it answered: a custom archive's
-    /// ([`EntrySource`](crate::EntrySource)).
-    pub fn decoding(decoder: u64) -> Self {
-        Self { kept: 1, held: decoder, decoder }
+    /// A reader running a first pass holding `held` bytes, `decoder` of them
+    /// its frontier's decode.
+    pub(in crate::source) fn passing(held: u64, decoder: u64) -> Self {
+        Self { held, decoder, framed: 0 }
     }
 
-    /// A reader running a first pass holding `held` bytes, `decoder` of them
-    /// its frontier's decode: a directory's
-    /// ([`CompressedEntry`](crate::CompressedEntry)).
-    pub(in crate::source) fn passing(held: u64, decoder: u64) -> Self {
-        Self { kept: 0, held, decoder }
+    /// It, over a stream whose reads each hold `framed` bytes of an archive.
+    #[must_use]
+    pub(in crate::source) fn framed(self, framed: usize) -> Self {
+        Self { framed, ..self }
     }
 
     /// What holds either's reader.
     #[must_use]
     pub fn most(self, other: Self) -> Self {
         Self {
-            kept: self.kept.max(other.kept),
             held: self.held.max(other.held),
             decoder: self.decoder.max(other.decoder),
+            framed: self.framed.max(other.framed),
         }
     }
 
@@ -54,9 +53,15 @@ impl EntryCharge {
         self.decoder > 0
     }
 
-    /// One reader's cost, reading `chunk` bytes at a time.
-    pub(in crate::source) fn memory(self, chunk: usize) -> WorkerMemory {
-        let chunks = (1 + self.kept).saturating_mul(chunk as u64);
-        WorkerMemory::per_worker(chunks.saturating_add(self.held)).decoding(self.decoder)
+    /// What a read of `chunk` bytes of an entry reads into.
+    pub(in crate::source) fn beside(self, chunk: usize) -> usize {
+        chunk.saturating_add(self.framed)
+    }
+
+    /// The cost of one reader running a first pass, reading into `read` bytes
+    /// ([`Self::beside`]).
+    pub(in crate::source) fn memory(self, read: usize) -> WorkerMemory {
+        let bytes = (read as u64).saturating_add(self.held);
+        WorkerMemory::per_worker(bytes).decoding(self.decoder)
     }
 }

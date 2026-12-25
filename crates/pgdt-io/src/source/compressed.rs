@@ -62,12 +62,12 @@ pub(crate) use self::first_pass::{Feed, Named};
 pub(crate) use self::lz4::Lz4FirstPass;
 use self::spacing::CHECKPOINT_SPACING;
 pub use self::stream::EntryCodec;
-pub(crate) use self::stream::{EntryStream, Fed, HeldIn, StreamBound};
+pub(crate) use self::stream::{EntryStream, HeldIn};
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::xz::walk_seek_table;
 #[cfg(feature = "http")]
 pub(crate) use self::zstd::fetch_table as fetch_zstd_table;
-pub(crate) use self::zstd::{FrameHead, ZSTD_HEADER_MAX, ZstdFirstPass};
+pub(crate) use self::zstd::{FrameHead, ZstdFirstPass};
 use super::positioned::Positioned;
 
 /// The live piecewise decode: one [`PalletRead`] and the pallet it sits in, kept
@@ -241,34 +241,14 @@ pub(in crate::source) fn codec_over(
 }
 
 impl EntryCodec {
-    /// A decode of an archive's one stream, held in `held`, from its first
-    /// byte, refusing a frame `bound` cannot hold the decode of, no index kept:
-    /// a custom archive's entry's, or a file a directory is read by, its rows
-    /// aside.
-    pub(crate) fn begin(
-        self,
-        bound: Option<StreamBound>,
-        held: HeldIn,
-    ) -> Result<Box<dyn EntryStream>> {
+    /// A decode of a small file a directory archive is read by, from its first
+    /// byte, no index kept.
+    pub(crate) fn begin(self) -> Result<Box<dyn EntryStream>> {
         Ok(match self {
-            Self::Gzip => Box::new(deflate::entry_stream(held)?),
-            Self::Lz4 => Box::new(lz4::entry_stream()),
-            Self::Zstd => Box::new(zstd::ZstdStream::new(bound)),
+            Self::Gzip => Box::new(deflate::file_stream()?),
+            Self::Lz4 => Box::new(lz4::file_stream()),
+            Self::Zstd => Box::new(zstd::file_stream()),
         })
-    }
-
-    /// What a decode of a stream opening with `head` holds besides the
-    /// plaintext it hands out and the compressed bytes it is fed: for zstd
-    /// what the window its first frame declares sizes, which the least is
-    /// taken of where `head` is no frame's header, its decode refusing it
-    /// (`docs/design/decisions.md`, "D287"); for lz4 the most any frame makes
-    /// it hold ("D285").
-    pub(crate) fn decoder_bytes(self, head: &[u8]) -> u64 {
-        match self {
-            Self::Gzip => deflate::STREAM_BYTES,
-            Self::Lz4 => lz4::STREAM_BYTES,
-            Self::Zstd => zstd::stream_bytes(head),
-        }
     }
 }
 

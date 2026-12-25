@@ -48,13 +48,16 @@ pub(crate) trait CodecPass: Send + 'static {
     fn leave(&mut self) -> bool;
 
     /// Decode on along `route` into `out` for a read from `offset`, `filled`
-    /// bytes of it already there.
+    /// bytes of it already there, `parcel` told where in the stream a decode
+    /// of each parcel the frontier begins may read from. A pass read out of a
+    /// file, whose every byte is where it says, need tell it none.
     fn serve(
         &mut self,
         route: Route,
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
+        parcel: &mut dyn FnMut(u64),
     ) -> Result<Served>;
 
     /// The routed decode's input, pulled from `stream` at `at`: short only

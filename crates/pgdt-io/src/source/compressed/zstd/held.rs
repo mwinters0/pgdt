@@ -36,7 +36,7 @@ pub(crate) fn indexed_spaced(file: &[u8], spacing: pgdt_zstd_seek::Spacing) -> Z
         if step.checkpoint.is_some() {
             windows.push(pass.window().to_vec());
         }
-        if step.progress == Default::default() && step.checkpoint.is_none() {
+        if step.progress == Default::default() && step.parcel_start.is_none() {
             break;
         }
     }

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
-use pgdt_dump::internal::{Frontier, entry_codec, mark_cut, reach};
+use pgdt_dump::internal::{EntryRead, Frontier, enter_at, entry_codec, mark_cut, reach};
 use pgdt_io::{Extent, entry_end, large_objects_end, member_end, tar_ends_whole};
 use pgdt_model::{ArchiveEntry, ArchiveFormat, DumpIndex, EntryData};
 
@@ -126,18 +126,22 @@ impl Places {
         self.unsaved = true;
     }
 
-    /// The block at `at` in `index`'s spans was read, its entry's data ending at
-    /// `end` in the file where it is an entry's, which the file runs to at
-    /// least: told to the map where that was the next to place, its block then
-    /// the span before. Whether it was.
+    /// The block at `at` in `index`'s spans was read, through `entry` where it is
+    /// an entry's: where its chunks are entered told to the map, and where its
+    /// data ends in the file, which the file runs to at least, where that was the
+    /// next to place, its block then the span before. Whether it was.
     pub(super) async fn read(
         &mut self,
         ctx: &PassContext<'_>,
         index: &mut DumpIndex,
         at: usize,
-        end: Option<u64>,
+        entry: Option<(&EntryName, &EntryRead)>,
     ) -> Result<bool> {
         self.unsaved = true;
+        if let Some((name, places)) = entry.and_then(|(name, read)| Some((name, read.places()?))) {
+            enter_at(index, name, places);
+        }
+        let end = entry.and_then(|(_, read)| read.data_end());
         if let Some(end) = end {
             reach(index, end);
         }

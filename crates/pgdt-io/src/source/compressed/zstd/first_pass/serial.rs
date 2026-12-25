@@ -185,9 +185,9 @@ impl Decode for pgdt_zstd_seek::Forward {
 
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let step = self.read(input, out).map_err(zstd_error)?;
-        let checkpoint = step.checkpoint.map(|c| c.offset);
-        let moved = checkpoint.is_some() || step.progress != pgdt_zstd_seek::Progress::default();
-        Ok(Step { produced: step.progress.produced, checkpoint, moved })
+        let (checkpoint, parcel) = (step.checkpoint.map(|c| c.offset), step.parcel_start);
+        let moved = parcel.is_some() || step.progress != pgdt_zstd_seek::Progress::default();
+        Ok(Step { produced: step.progress.produced, checkpoint, parcel, moved })
     }
 }
 
@@ -230,7 +230,7 @@ impl Decode for pgdt_zstd_seek::PalletRead {
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let progress = self.read(input, out).map_err(zstd_error)?;
         let moved = progress != pgdt_zstd_seek::Progress::default() || self.is_finished();
-        Ok(Step { produced: progress.produced, checkpoint: None, moved })
+        Ok(Step { produced: progress.produced, checkpoint: None, parcel: None, moved })
     }
 
     fn pallet_ended(&self) -> bool {

@@ -28,7 +28,7 @@ pub use error::{
     Unpaired, Unusable,
 };
 pub use header::BlockHeader;
-pub use position::{EntryName, Position};
+pub use position::{ChunkPlace, EntryName, Position};
 
 pub type Result<T> = std::result::Result<T, Error>;
 

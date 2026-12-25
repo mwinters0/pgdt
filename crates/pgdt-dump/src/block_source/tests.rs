@@ -30,7 +30,7 @@ async fn rows(file: &OwnedSource, index: &DumpIndex) -> Vec<Vec<u8>> {
     out
 }
 
-/// What `file` is told a decode takes of an archive whose map is `index`.
+/// What `file` is told a pass takes of an archive whose map is `index`.
 async fn announced(file: &OwnedSource, index: &DumpIndex) -> u64 {
     file.dump().set_entry_charge(EntryCharge::default());
     announce_entry_charge(file, index).await;
@@ -53,7 +53,7 @@ async fn an_entry_is_decoded_by_its_own_method() {
     }
 }
 
-/// **What a decode takes is the most any entry of rows asks**, sized by the
+/// **What a pass takes is the most any entry of rows asks**, sized by the
 /// first of each codec, wherever among the others it is; nothing where none is
 /// compressed, or no entry holds rows.
 #[tokio::test]
@@ -63,8 +63,8 @@ async fn the_decode_announced_is_the_widest_of_the_entries() {
         assert_eq!(announced(&file, &index).await, 0, "{flag_set}");
     }
     let (file, mut index) = opened("custom").await;
-    let least = async |codec| EntrySource::charge(codec, None).await.decoder();
-    let (gzip, lz4) = (least(EntryCodec::Gzip).await, least(EntryCodec::Lz4).await);
+    let least = |codec| CompressedEntry::least_charge(codec).decoder();
+    let (gzip, lz4) = (least(EntryCodec::Gzip), least(EntryCodec::Lz4));
     assert_ne!(gzip, lz4);
     assert_eq!(announced(&file, &index).await, gzip);
 
@@ -94,9 +94,9 @@ async fn an_unplaced_archive_announces_what_a_placed_one_does() {
     else {
         panic!("an archive written to a file states its places")
     };
-    let stream = EntrySource::new(&file, start, name, None);
-    let sized = EntrySource::charge(EntryCodec::Zstd, Some(&stream)).await.decoder();
-    assert_ne!(sized, EntrySource::charge(EntryCodec::Zstd, None).await.decoder());
+    let own = CompressedEntry::in_chunks(&file, start, name, EntryCodec::Zstd);
+    let sized = own.charge(0).await.unwrap().decoder();
+    assert_ne!(sized, CompressedEntry::least_charge(EntryCodec::Zstd).decoder());
     assert_eq!(announced(&file, &index).await, sized);
 
     let path = archive_fixture(16, "edge_cases", "custom-zstd").0;

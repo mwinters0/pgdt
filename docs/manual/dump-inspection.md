@@ -599,11 +599,11 @@ as read and the rest as `not read`. `pgdt sql` reads what the cache holds: it
 lists the tables read so far and names each other one on stderr, until a `parse`.
 
 **Reading one is not yet fast.** A compressed table's data is first read by one reader,
-from its start, whatever `--jobs` says. In a directory, the cache then keeps where a
+from its start, whatever `--jobs` says. The cache then keeps where a
 later read can begin, so a query of the table skips to the rows it needs and splits
 them among readers, as in a compressed dump; stopped before the table's end, it keeps
-nothing of it. In a `--format=custom` archive nothing is kept, so each query of a
-large table decompresses it again as far as it needs, by one reader. `parse` reads one
+nothing of it. An uncompressed table of a `--format=custom` archive is read from its start,
+by one reader, each time. `parse` reads one
 table at a time. An interrupted one keeps every table it finished and reads the one it
 was in again. An uncompressed table's `COPY` data in a
 directory or a tar is read as a plain dump's is, by as many readers, and in a tar

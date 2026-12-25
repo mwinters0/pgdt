@@ -33,7 +33,7 @@ pub(super) use self::first_pass::sizing as pass_sizing;
 #[cfg(feature = "http")]
 pub(crate) use self::seekable::fetch_table;
 pub(crate) use self::seekable::{Table, read_table};
-pub(crate) use self::stream::{ZstdStream, stream_bytes};
+pub(crate) use self::stream::file_stream;
 
 /// The format's name, which the codec error and a message carry.
 const ZSTD: &str = "zstd";

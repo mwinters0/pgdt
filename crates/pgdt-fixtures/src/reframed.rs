@@ -135,6 +135,41 @@ pub fn recompressed_archive(
     out
 }
 
+/// **`archive` with the entry whose data block starts at `place` holding
+/// `stream`**, `chunk` bytes a chunk, stored as it is given: the archive's own
+/// method's, or its rows where it has none. The entries behind it move with
+/// it, `places` being as [`recompressed_archive`] takes them.
+pub fn with_stream(
+    archive: &[u8],
+    places: &[u64],
+    place: u64,
+    stream: &[u8],
+    chunk: usize,
+) -> Vec<u8> {
+    let end = places.first().map_or(archive.len(), |first| *first as usize);
+    let start = place as usize + 1 + INTEGER;
+    let mut out = archive[..start].to_vec();
+    for chunk in stream.chunks(chunk) {
+        out.push(0);
+        out.extend((chunk.len() as u32).to_le_bytes());
+        out.extend(chunk);
+    }
+    out.extend([0; INTEGER]);
+    let mut rest = start;
+    while let length @ 1.. = magnitude(&archive[rest..]) {
+        rest += INTEGER + length;
+    }
+    rest += INTEGER;
+    // Forward or back.
+    let behind = (out.len() as u64).wrapping_sub(rest as u64);
+    out.extend(&archive[rest..]);
+    for &moved in places.iter().filter(|moved| **moved > place) {
+        let field = offset_field(&archive[..end], moved) + 1;
+        out[field..field + 8].copy_from_slice(&moved.wrapping_add(behind).to_le_bytes());
+    }
+    out
+}
+
 /// **`archive` as `pg_dump` writes it to a pipe**: the same bytes, the place of
 /// each entry's data not set (`docs/design/postgres-invariants.md`, I110),
 /// `places` as [`recompressed_archive`] takes them.

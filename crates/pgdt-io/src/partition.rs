@@ -200,7 +200,7 @@ impl Partitioning {
     /// State that **one reader is to read all a plan reads of this range**,
     /// the pieces of it that plan keeps included, each reader more making the
     /// source decode what lies before its first piece again
-    /// (`docs/design/decisions.md`, "D306"). One partition alone says the range
+    /// (`docs/design/decisions.md`, "D333"). One partition alone says the range
     /// is not cut, not who reads the runs a filter leaves of it.
     pub fn by_one_reader(mut self) -> Self {
         self.one_reader = true;

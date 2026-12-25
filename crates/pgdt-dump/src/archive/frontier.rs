@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use pgdt_core::EntryName;
+use pgdt_core::{ChunkPlace, EntryName};
 use pgdt_model::{
     Archive, ArchiveFormat, DataBlock, DumpIndex, EntryData, LargeObjectRegion, Span, SpanBody,
     TocHeader,
@@ -135,6 +135,17 @@ impl Frontier {
         }
         (index.spans[span].start, index.spans[span].end) = (start, end);
         index.spans[span + 1].start = end;
+    }
+}
+
+/// **A read enters the chunks of the entry `name` of `index`'s custom archive at
+/// `places`**, found as its compressed stream was first read
+/// (`docs/design/decisions.md`, "D334"). The archive is copied only where it was
+/// told others, a save writing it again then.
+pub fn enter_at(index: &mut DumpIndex, name: &EntryName, places: Arc<[ChunkPlace]>) {
+    let at = name.place as usize;
+    if archive(index).entries[at].places != places {
+        archive_mut(index).entries[at].places = places;
     }
 }
 

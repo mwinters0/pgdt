@@ -23,7 +23,7 @@ async fn a_dump_is_the_same_whichever_source_of_it_is_asked() {
     let sources = [
         file.wrap(|inner| inner),
         file.unseated(),
-        EntrySource::new(&file, 0, named(1), None).into(),
+        EntrySource::new(&file, 0, named(1)).into(),
         MemberSource::new(&file, 0, named(1)).into(),
     ];
     let modified = std::fs::metadata(path).unwrap().modified().unwrap();
@@ -32,7 +32,7 @@ async fn a_dump_is_the_same_whichever_source_of_it_is_asked() {
         assert_eq!(dump.identity().stored_size().await.unwrap(), 10);
         assert_eq!(dump.identity().modified().await.unwrap(), Some(modified));
         assert!(!dump.is_fetched() && !dump.is_compressed() && dump.directory().is_none());
-        dump.set_entry_charge(EntryCharge::decoding(decoder));
+        dump.set_entry_charge(EntryCharge::passing(decoder, decoder));
         assert_eq!(file.default_worker_memory(1 << 10).unwrap().decoder(), decoder);
     }
 
@@ -53,7 +53,7 @@ async fn a_pair_identified_otherwise_is_the_same_dump_otherwise() {
     assert_eq!(other.dump().identity().stored_size().await.unwrap(), 0);
     assert_eq!(file.dump().identity().stored_size().await.unwrap(), 10);
     assert!(Arc::ptr_eq(&other.holdings().owned, &file.holdings().owned), "one owner");
-    other.dump().set_entry_charge(EntryCharge::decoding(7));
+    other.dump().set_entry_charge(EntryCharge::passing(7, 7));
     assert_eq!(file.default_worker_memory(1 << 10).unwrap().decoder(), 7);
 }
 
@@ -92,15 +92,25 @@ fn a_dump_takes_every_entry_s_index_or_none() {
     let index = CompressionIndex::Gzip(index);
     let (_held, plain) = source_of(b"0123456789");
     let dump = plain.dump();
-    let row = |place, stored| (named(place), stored, index.clone());
+    let row = |place, stored| (named(place), EntryStored::File(stored), index.clone());
     assert!(!dump.load_entry_indexes([row(1, stored), row(2, stored - 9)]));
+    let chunked =
+        |places: &[ChunkPlace]| (named(3), EntryStored::Chunks(places.into()), index.clone());
+    let end = |offset| ChunkPlace { offset, at: offset + 9 };
+    for places in [&[][..], &[end(stored), end(stored - 9)]] {
+        assert!(!dump.load_entry_indexes([row(1, stored), chunked(places)]), "{places:?}");
+    }
     assert!(dump.compression_indexes().is_empty(), "none of them");
+    assert_eq!(dump.entry_places(&named(3)), None);
 
     let chunk = 1 << 10;
     dump.set_entry_charge(EntryCharge::passing(1 << 10, 1 << 10));
     let first = dump.entry_memory(chunk).unwrap();
     assert!(dump.load_entry_indexes([row(1, stored), row(2, stored)]));
     assert_eq!(dump.compression_indexes().len(), 2);
+    let places = [end(9), end(stored)];
+    assert!(dump.load_entry_indexes([chunked(&places)]));
+    assert_eq!(dump.entry_places(&named(3)).as_deref(), Some(&places[..]));
     let then = dump.entry_memory(chunk).unwrap();
     assert!(then.bytes_per_worker() > first.bytes_per_worker(), "{then:?} over {first:?}");
     assert!(then.decoder() > first.decoder());

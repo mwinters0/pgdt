@@ -9,7 +9,7 @@ use std::io::Read;
 
 use pgdt_core::{Error, Result};
 
-use crate::source::compressed::{EntryCodec, EntryStream, HeldIn};
+use crate::source::compressed::{EntryCodec, EntryStream};
 
 /// How many of the file's bytes are read at a time.
 const INPUT: usize = 64 * 1024;
@@ -31,7 +31,7 @@ pub(super) struct SmallFile<R> {
 
 impl<R: Read> SmallFile<R> {
     pub(super) fn new(file: R, codec: EntryCodec) -> Result<Self> {
-        let stream = Some(codec.begin(None, HeldIn::File)?);
+        let stream = Some(codec.begin()?);
         Ok(Self { file, stream, input: Vec::new(), taken: 0, ended: false })
     }
 }

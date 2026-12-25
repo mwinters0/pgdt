@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use pgdt_core::EntryName;
+use pgdt_core::{ChunkPlace, EntryName};
 use serde::{Deserialize, Serialize};
 
 /// **What an archive states beside its spans** ([`crate::DumpIndex::archive`]).
@@ -86,6 +86,13 @@ pub struct ArchiveEntry {
     /// there ([`EntryFile::found`]) (`docs/design/decisions.md`, "D308").
     pub method: Option<ArchiveMethod>,
     pub data: EntryData,
+    /// **Where a read enters its data, a custom archive's**: the chunk its
+    /// compressed stream's every parcel past the first begins in, in order, and
+    /// last the length of 0 ending them, whose offset is the stream's length.
+    /// Empty until a read has met its end, and where its data is not
+    /// compressed or lies in a file of its own (`docs/design/decisions.md`,
+    /// "D334").
+    pub places: Arc<[ChunkPlace]>,
     /// The file holding its data, in a directory archive alone; a large-object
     /// entry's is its listing.
     pub file: Option<EntryFile>,

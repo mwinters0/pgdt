@@ -112,7 +112,8 @@ pub(super) fn map(contents: &Contents<'_>, placing: Placing) -> Result<DumpIndex
     let entries = entries
         .map(|((entry, name), placed)| {
             let Placed { data, start: _, method, file } = placed;
-            ArchiveEntry { name, section: entry.section, method, data, file }
+            let section = entry.section;
+            ArchiveEntry { name, section, method, data, places: Arc::default(), file }
         })
         .collect();
     let archive =

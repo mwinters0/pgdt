@@ -169,20 +169,23 @@ async fn a_plain_file_holds_one_pool() {
     assert_eq!(bills_of(&inheritance_fixture(16, "default")).await, expected);
 }
 
-/// **A custom archive's query holds its owner's two pools**, its file's
-/// framed reads and every entry's plaintext, each sized by the run and kept
-/// at its floor once the run ends (`docs/design/decisions.md`, "D327").
+/// **A custom archive's query holds its owner's file pool and its one decode
+/// budget**, as a directory's does: its file's framed reads out of the first,
+/// each entry's first pass and its indexed source answering out of the
+/// second's chunks and parcels (`docs/design/decisions.md`, "D332", "D334"). A
+/// reader is billed as a directory's is, and a framed read beside.
 #[tokio::test]
-async fn a_custom_archive_holds_its_owner_s_two_pools() {
+async fn a_custom_archive_holds_its_file_pool_and_one_decode_budget() {
     let _alone = ALONE.lock().await;
-    let file = alike(&["2 chunk 1048576x4+0"]);
+    let held = |parcels: &str| alike(&["2 chunk 1048576x4+0", parcels]);
+    let framed = JOBS as u64 * (64 << 10);
     let expected = Bills {
         opened: alike(&[UNREAD]),
-        parse: (2, Some(4653056)),
-        parsed: file.clone(),
-        query: (2, Some(128 << 20)),
-        reading: file.clone(),
-        read: file,
+        parse: (2, Some(6815744 + framed)),
+        parsed: held(UNDECODED),
+        query: (2, Some(6815843 + framed)),
+        reading: held("1 parcel 19x3+1"),
+        read: held("1 parcel 33x1+3"),
     };
     assert_eq!(bills_of(&archive_fixture(16, "inheritance", "custom").0).await, expected);
 }

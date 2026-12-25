@@ -241,6 +241,6 @@ async fn every_method_of_the_trait_is_the_file_s() {
         member.partitions(0..9, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, crate::DEFAULT_MEMORY_BUDGET);
     assert_eq!(*advice.boundaries(), PartitionBoundaries::Anywhere);
     assert_eq!(member.default_workers(), file.default_workers());
-    member.dump().set_entry_charge(crate::EntryCharge::decoding(1));
+    member.dump().set_entry_charge(crate::EntryCharge::passing(1, 1));
     assert_eq!(file.default_workers(), Recommendation::Workers(1));
 }

@@ -81,6 +81,8 @@ it again from its first byte, by one reader. A plain compressed file's stopped f
 it got, its scan resuming at a later block's start and its frontier at the last checkpoint
 (`crates/pgdt-mapping/src/forward.rs`, `first_pass.rs`), but reads what lies behind the frontier by one reader too
 ("One partition until the end"). No reader takes an indexed part by several readers and the rest by a first pass.
+A custom entry's places are filed only as its pass meets the end, the last of them that end
+([`decisions.md`](decisions.md), "D334"), so a partial index of one would need them open-ended.
 
 **Why P51 cares.** It gives a first read several readers. A reader of an indexed part and an unindexed rest is what
 would make a partial index of an entry worth saving, and koji's `buildroot_listing`, two hours of one reader, is where

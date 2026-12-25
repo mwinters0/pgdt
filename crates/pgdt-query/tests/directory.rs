@@ -19,7 +19,9 @@ use pgdt_codec::SchemaMode;
 use pgdt_core::{ArchiveRefusal, Error, NotWhole, Unusable};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Held, colocated_path};
-use pgdt_io::{CheckpointBudget, CompressionIndex, DirectorySource, LocalFileSource, Origin};
+use pgdt_io::{
+    CheckpointBudget, CompressionIndex, DirectorySource, EntryStored, LocalFileSource, Origin,
+};
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::PostgresInvalidValues;
@@ -301,7 +303,9 @@ async fn an_entry_s_index_of_another_stream_refuses_the_cache() {
     let named = |name: &pgdt_core::EntryName| name.table.as_deref() == Some(WIDE);
     let (_, longest) = indexes.iter().find(|(name, _)| named(name.as_ref().unwrap())).unwrap();
     let longest: CompressionIndex = longest.clone();
-    let all = indexes.into_iter().map(|(name, _)| (name.unwrap(), stored, longest.clone()));
+    let all = indexes
+        .into_iter()
+        .map(|(name, _)| (name.unwrap(), EntryStored::File(stored), longest.clone()));
     assert!(dump.load_entry_indexes(all));
     opened.writer.finish(&opened.watch, &opened.source, &index).await.unwrap();
     drop(opened);

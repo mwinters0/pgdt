@@ -159,7 +159,8 @@ pub fn run(
     run_keeping(&|_| true, forward, file, windows, snapshots, plaintext, input, output)
 }
 
-/// [`run`], each checkpoint `keep` does not keep withdrawn as it is placed.
+/// [`run`], each checkpoint `keep` does not keep withdrawn as it is placed; and
+/// each parcel the pass opens said by the step that opens it.
 #[allow(clippy::too_many_arguments)]
 pub fn run_keeping(
     keep: &dyn Fn(&Checkpoint) -> bool,
@@ -171,12 +172,14 @@ pub fn run_keeping(
     input: usize,
     output: usize,
 ) -> pgdt_zstd_seek::Result<Pass> {
-    let mut out = vec![0u8; output];
+    let (mut out, mut opened) = (vec![0u8; output], Vec::new());
+    let from = forward.compressed_position();
     loop {
         let at = forward.compressed_position() as usize;
         let fed = &file[at..file.len().min(at + input)];
         let step = forward.read(fed, &mut out)?;
         plaintext.extend_from_slice(&out[..step.progress.produced]);
+        opened.extend(step.parcel_start);
         if let Some(checkpoint) = step.checkpoint {
             match keep(&checkpoint) {
                 true => {
@@ -189,12 +192,15 @@ pub fn run_keeping(
                 }
             }
         }
-        if step.progress == Progress::default() && step.checkpoint.is_none() {
+        if step.progress == Progress::default() && step.parcel_start.is_none() {
             assert!(fed.is_empty(), "a pass fed bytes and room took neither");
             break;
         }
     }
     let index = forward.finish()?;
+    let starts = index.parcel_starts().iter().map(|start| start.offset);
+    let starts: Vec<u64> = starts.filter(|start| *start > from).collect();
+    assert_eq!(opened, starts, "each parcel past where the pass began");
     Ok(Pass { index, windows, snapshots, plaintext })
 }
 

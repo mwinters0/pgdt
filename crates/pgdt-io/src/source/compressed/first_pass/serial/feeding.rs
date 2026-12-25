@@ -4,7 +4,7 @@
 
 use pgdt_core::{Error, Result};
 
-use super::{Decode, SerialCodec};
+use super::{Decode, SerialCodec, Step};
 use crate::source::compressed::{INPUT_CHUNK, short_read};
 use crate::source::positioned::Positioned;
 
@@ -78,11 +78,11 @@ impl<D: Decode> Feeding<D> {
     }
 
     /// Decode on into `out[filled..]`, skipping the plaintext before
-    /// `offset` through `scratch`, `placed` told of each checkpoint a forward
-    /// pass places and its compressed offset, and failing the read where it fails; a closed pallet's
-    /// decode stops at the pallet's end, compared. `end` is where the stream
-    /// ends, `None` while that is unmet: the decode then ends only once a read
-    /// has met it.
+    /// `offset` through `scratch`, `placed` told of each step a forward pass
+    /// places a checkpoint or meets a parcel's start in, and failing the read
+    /// where it fails; a closed pallet's decode stops at the pallet's end,
+    /// compared. `end` is where the stream ends, `None` while that is unmet:
+    /// the decode then ends only once a read has met it.
     ///
     /// **A decode is fed nothing only where its bytes are all taken**: a
     /// codec's decode gathers a piece arriving short across calls, so a step given
@@ -95,7 +95,7 @@ impl<D: Decode> Feeding<D> {
         filled: &mut usize,
         end: Option<u64>,
         scratch: &mut [u8],
-        mut placed: impl FnMut(&mut D, u64) -> Result<()>,
+        mut placed: impl FnMut(&mut D, &Step) -> Result<()>,
     ) -> Result<Filled> {
         loop {
             let position = self.decode.position();
@@ -133,8 +133,8 @@ impl<D: Decode> Feeding<D> {
             if !skipping {
                 *filled += step.produced;
             }
-            if let Some(at) = step.checkpoint {
-                placed(&mut self.decode, at)?;
+            if step.parcel.is_some() {
+                placed(&mut self.decode, &step)?;
             }
             if !step.moved {
                 if self.decode.pallet_ended() {

@@ -355,6 +355,7 @@ impl CodecPass for Pass {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
+        _parcel: &mut dyn FnMut(u64),
     ) -> Result<Served> {
         match route {
             Route::Frontier => self.serve_frontier(offset, out, filled),

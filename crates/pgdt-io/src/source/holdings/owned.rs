@@ -78,7 +78,7 @@ pub(crate) mod sealed {
         /// from its owner's pools, which the guard registering or parking
         /// one of them tells as it tells the owner
         /// ([`ReadingRun::register`], [`ParkedReader`](super::ParkedReader)):
-        /// an archive's compressed entry's decode. `None`, the default, for
+        /// an archive's compressed entry's first pass. `None`, the default, for
         /// every other source.
         fn readers(&self) -> Option<Arc<dyn Readers>> {
             None

@@ -124,14 +124,18 @@ impl<C: SerialCodec> Pass<C> {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
+        parcel: &mut dyn FnMut(u64),
     ) -> Result<Served> {
         let Pass { end, frontier, scratch, placed, ended, stopped, windows, codec, .. } = self;
         let decode = frontier.as_mut().expect("a frontier read has its decode");
-        let served = decode.fill::<C>(offset, out, filled, *end, scratch, |forward, at| {
-            match windows.place(*placed, at, forward.window())? {
-                true => *placed += 1,
-                false => forward.withdraw(),
+        let served = decode.fill::<C>(offset, out, filled, *end, scratch, |forward, step| {
+            if let Some(at) = step.checkpoint {
+                match windows.place(*placed, at, forward.window())? {
+                    true => *placed += 1,
+                    false => forward.withdraw(),
+                }
             }
+            step.parcel.into_iter().for_each(&mut *parcel);
             Ok(())
         });
         codec.heard(&decode.decode);
@@ -330,9 +334,10 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
+        parcel: &mut dyn FnMut(u64),
     ) -> Result<Served> {
         match route {
-            Route::Frontier => self.serve_frontier(offset, out, filled),
+            Route::Frontier => self.serve_frontier(offset, out, filled, parcel),
             Route::Behind => {
                 let served = self.serve_behind(offset, out, filled);
                 served.map_err(|e| {

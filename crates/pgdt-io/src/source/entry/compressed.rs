@@ -1,7 +1,7 @@
-//! **A compressed entry of an archive whose stream is a file of its own**, a
-//! directory's: passed for the first time as a compressed dump is, then read
-//! by the index that pass built, as one is (`docs/design/decisions.md`,
-//! "D313", "D333").
+//! **A compressed entry of an archive**, whether its stream is a file of its
+//! own, a directory's, or lies in a custom archive's chunks: passed for the
+//! first time as a compressed dump is, then read by the index that pass built,
+//! as one is (`docs/design/decisions.md`, "D313", "D333", "D334").
 
 use std::future::Future;
 use std::io::{Error as IoError, ErrorKind};
@@ -13,7 +13,7 @@ use bytes::Bytes;
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 
-use pgdt_core::{ArchiveRefusal, EntryName, Error, Result};
+use pgdt_core::{ArchiveRefusal, ChunkPlace, EntryName, Error, Result};
 
 use crate::ledger::RunFloor;
 use crate::parallelism::WorkerMemory;
@@ -25,6 +25,26 @@ use super::super::local::DumpFile;
 use super::super::positioned::Positioned;
 use super::super::runs::Seats;
 use super::super::{BlockingRead, ByteRangeSource, EntryCodec, Extent, ReadingRun, Recommendation};
+use super::chunks::ChunkedStream;
+use super::walk::FRAMED_READ;
+
+impl HeldIn {
+    /// What a reader running a first pass over an entry is charged
+    /// ([`EntryCodec::pass_charge`]), and what a read of its stream holds
+    /// beside: a framed read of the archive, out of a file's own bytes nothing.
+    fn charge(
+        self,
+        codec: EntryCodec,
+        stream: Option<&dyn Positioned>,
+        longest: u64,
+    ) -> EntryCharge {
+        let framed = match self {
+            Self::Chunks => FRAMED_READ,
+            Self::File => 0,
+        };
+        codec.pass_charge(self, stream, longest).framed(framed)
+    }
+}
 
 /// How many of the entry's last bytes are kept as a pass meets its end.
 const TAIL: usize = 64;
@@ -35,6 +55,10 @@ const TAIL: usize = 64;
 /// them, and from then on by the index that pass filed with the dump, or a
 /// cache's, through the compressed source a compressed dump is read by. So a
 /// read of one indexed enters at its rows and is split among readers.
+///
+/// **What its stream is stored in shows only where it is opened**: past that
+/// every read of it is a positioned one, the bytes in a custom archive's chunks
+/// found by the places a pass kept (`ChunkedStream`).
 ///
 /// **A pass's index is the dump's only once it is whole**: one left short of
 /// the entry's end, its last reader's reading over or parked, is dropped with
@@ -52,6 +76,8 @@ pub struct CompressedEntry {
 /// handed out and the guards of the readers reading it.
 struct Reading {
     stream: Arc<dyn Positioned>,
+    /// That stream, where a custom archive's chunks hold it.
+    chunks: Option<Arc<ChunkedStream>>,
     /// What a status line names the stream by.
     origin: String,
     name: Arc<EntryName>,
@@ -96,9 +122,36 @@ impl CompressedEntry {
         let files = archive.dump().directory().expect("an entry's file is a directory's");
         let path = files.path().join(found);
         let stream = Arc::new(DumpFile::open(&path)?);
+        Ok(Self::over(archive, stream, None, path.display().to_string(), name, codec))
+    }
+
+    /// The entry `name` of the custom archive `archive` reads, its data block
+    /// starting `start` bytes into it and its chunks compressed by `codec`,
+    /// read into what the archive's owner owns, none of it read: that the block
+    /// is there, and is that entry's, is checked as a read begins at its start.
+    pub fn in_chunks(
+        archive: &OwnedSource,
+        start: u64,
+        name: Arc<EntryName>,
+        codec: EntryCodec,
+    ) -> Self {
+        let chunks = Arc::new(ChunkedStream::new(archive, start, Arc::clone(&name)));
+        let (stream, origin) = (Arc::clone(&chunks), name.to_string());
+        Self::over(archive, stream, Some(chunks), origin, name, codec)
+    }
+
+    fn over(
+        archive: &OwnedSource,
+        stream: Arc<dyn Positioned>,
+        chunks: Option<Arc<ChunkedStream>>,
+        origin: String,
+        name: Arc<EntryName>,
+        codec: EntryCodec,
+    ) -> Self {
         let entry = Reading {
             stream,
-            origin: path.display().to_string(),
+            chunks,
+            origin,
             name,
             codec,
             holdings: archive.holdings().clone(),
@@ -106,7 +159,22 @@ impl CompressedEntry {
             passing: Mutex::default(),
             seats: Seats::default(),
         };
-        Ok(Self { archive: Arc::clone(archive.source()), entry: Arc::new(entry) })
+        Self { archive: Arc::clone(archive.source()), entry: Arc::new(entry) }
+    }
+
+    /// **The byte of a custom archive's file just past its data block**, where
+    /// the next entry's starts, once a read has met its end: what a reader of
+    /// every row of it finds of an archive that states no entry's place
+    /// (`docs/design/decisions.md`, "D307"). `None` of a directory's.
+    pub fn data_end(&self) -> Option<u64> {
+        self.entry.chunks.as_ref()?.data_end()
+    }
+
+    /// **Where a read enters its chunks**, a custom archive's, once its index is
+    /// the dump's: what its archive's map keeps for the next open
+    /// (`docs/design/decisions.md`, "D334"). None, before, or of a directory's.
+    pub fn places(&self) -> Option<Arc<[ChunkPlace]>> {
+        self.entry.chunks.as_ref()?.places().cloned()
     }
 
     /// **What a reader of an archive's entries under its codec is charged**,
@@ -116,8 +184,20 @@ impl CompressedEntry {
     /// (`docs/design/decisions.md`, "D306", "D308").
     pub async fn charge(&self, longest: u64) -> Result<EntryCharge> {
         let entry = Arc::clone(&self.entry);
-        let charge = move || entry.codec.pass_charge(HeldIn::File, &*entry.stream, longest);
+        let charge = move || entry.held().charge(entry.codec, Some(&*entry.stream), longest);
         tokio::task::spawn_blocking(charge).await.map_err(Error::join)
+    }
+
+    /// The least [`Self::charge`] of any entry under `codec`: of an archive
+    /// whose first is nowhere yet, or does not open.
+    pub fn least_charge(codec: EntryCodec) -> EntryCharge {
+        HeldIn::Chunks.charge(codec, None, 0)
+    }
+
+    /// What a read of `chunk` bytes of it reads into, its stream's bytes in the
+    /// archive among them.
+    fn read_into(&self, chunk: usize) -> usize {
+        self.entry.holdings.dump().entry_charge().beside(chunk)
     }
 
     /// The read both faces of the trait make, its pass's tasks run on
@@ -128,12 +208,19 @@ impl CompressedEntry {
 }
 
 impl Reading {
+    /// What holds its stream.
+    fn held(&self) -> HeldIn {
+        if self.chunks.is_some() { HeldIn::Chunks } else { HeldIn::File }
+    }
+
     /// The source over the entry's index, where the dump holds it.
     fn indexed(&self) -> Option<&CompressedFileSource> {
         if let Some(indexed) = self.indexed.get() {
             return Some(indexed);
         }
         let codec = self.holdings.dump().entry_index(&self.name)?;
+        // The places the index is read with, filed ahead of it.
+        let _ = self.chunks.as_ref().map(|chunks| chunks.places());
         Some(self.indexed.get_or_init(|| {
             CompressedFileSource::decoding_by(Arc::clone(&self.stream), codec, &self.holdings)
         }))
@@ -149,7 +236,10 @@ impl Reading {
         let named = Named::entry(self.origin.clone(), Arc::clone(&self.name), spacing);
         let decoder = self.holdings.dump().entry_charge().decoder();
         let stream = Arc::clone(&self.stream);
-        let pass = self.codec.first_pass(HeldIn::File, named, stream, &self.holdings, decoder)?;
+        if let Some(chunks) = &self.chunks {
+            chunks.pass_begins();
+        }
+        let pass = self.codec.first_pass(self.held(), named, stream, &self.holdings, decoder)?;
         pass.hint_floor(passing.floor.clone());
         Ok(Arc::clone(passing.pass.insert(pass)))
     }
@@ -157,6 +247,9 @@ impl Reading {
     /// Up to `len` bytes at `offset`, on the calling thread, a pass's tasks
     /// run on `runtime`.
     fn read_at_most(&self, offset: u64, len: usize, runtime: Option<&Handle>) -> Result<Bytes> {
+        // Where a pass finds the runtime its tasks run on, and a stream one its
+        // archive's reads are awaited on.
+        let _entered = runtime.map(Handle::enter);
         if let Some(indexed) = self.indexed() {
             if let Some(held) = self.passing().tail_from(offset, len) {
                 return Ok(held);
@@ -164,8 +257,6 @@ impl Reading {
             return blocking(indexed).read_at_most(offset, len);
         }
         let pass = self.pass()?;
-        // Where a pass finds the runtime its tasks run on.
-        let _entered = runtime.map(Handle::enter);
         let read = blocking(&*pass).read_at_most(offset, len);
         match &read {
             // It met the end, and what it knew is the dump's.
@@ -187,11 +278,12 @@ impl Reading {
         self.passing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `error` as the entry's where it is its codec's: cut short where its
-    /// stream ends inside itself, as a file `pg_dump` was stopped writing does
-    /// (`docs/design/decisions.md`, "D313"), and damaged otherwise.
+    /// `error` as the entry's where it is its codec's: cut short where the file
+    /// its stream is ends inside it, as one `pg_dump` was stopped writing does
+    /// (`docs/design/decisions.md`, "D313"), and damaged otherwise, a stream
+    /// ending inside chunks that end whole among them.
     fn refused(&self, error: Error) -> Error {
-        let cut = ends_inside(&error);
+        let cut = self.held() == HeldIn::File && ends_inside(&error);
         match error {
             Error::Codec { .. } if cut => {
                 Error::ArchiveRefused(ArchiveRefusal::EntryCut(Arc::clone(&self.name)))
@@ -227,7 +319,7 @@ impl Passing {
 
 /// `source`'s read on the calling thread.
 fn blocking(source: &dyn ByteRangeSource) -> Arc<dyn BlockingRead> {
-    source.blocking_read().expect("a file is read on the caller's thread")
+    source.blocking_read().expect("a pulled stream is read on the caller's thread")
 }
 
 impl Readers for Reading {
@@ -316,7 +408,11 @@ impl ByteRangeSource for CompressedEntry {
         })
     }
 
+    /// None where its bytes are an archive's that gives none.
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        if self.entry.chunks.is_some() {
+            self.archive.blocking_read()?;
+        }
         Some(Arc::new(self.read(Handle::try_current().ok())))
     }
 
@@ -333,14 +429,14 @@ impl ByteRangeSource for CompressedEntry {
     /// archive's reader is.
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         if let Some(indexed) = self.entry.indexed() {
-            return indexed.partitions(range, chunk, budget);
+            return indexed.partitions(range, self.read_into(chunk), budget);
         }
         let memory = self.archive.default_worker_memory(chunk).unwrap_or_default();
         Partitioning::single(memory.bytes_per_worker()).by_one_reader()
     }
 
     fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
-        self.entry.indexed()?.parcel_decode_bytes(chunk)
+        self.entry.indexed()?.parcel_decode_bytes(self.read_into(chunk))
     }
 
     fn default_workers(&self) -> Recommendation {

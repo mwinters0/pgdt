@@ -197,7 +197,7 @@ impl ByteRangeSource for LocalFileSource {
     ///
     /// **One, of an archive whose entries are compressed**: a mapping pass
     /// reads them one after another, each by one reader, so a second would be
-    /// charged its decode and read nothing (`docs/design/decisions.md`,
+    /// charged a first pass and read nothing (`docs/design/decisions.md`,
     /// "D306").
     fn default_workers(&self) -> Recommendation {
         if self.holdings.dump().entry_charge().decodes() {

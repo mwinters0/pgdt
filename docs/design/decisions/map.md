@@ -131,9 +131,9 @@ archive's entries, so no reader says where one lies. A back-fill and a query's c
 told its entry's place (D307); a replay's plan holds one a block (`BlockSources`), a block's advice asked of the source
 its pieces read. One not the file's is told a loop's floor, the loop registered with the owner, before its read, on the
 thread its reader keeps (D281). A row's position is made from its block's header's (D298); a source over an entry is
-told which here alone, for the block head it checks and its refusals. The arrangement is the file's, told what an
-entry's decode takes (D306); so is what the notes say of compression. Rejected: a row's entry the source's, saying twice
-what the address does; a resolver a reader; one resolved a segment, its decoder lost between a block's pieces. Code:
+told which here alone, for the block head it checks and its refusals. The arrangement is the file's, told an entry's
+charge (D306); so is what the notes say of compression. Rejected: a row's entry the source's, saying twice what the
+address does; a resolver a reader; one resolved a segment, its decoder lost between a block's pieces. Code:
 `block_source.rs`. Evidence: `a_replay_reads_each_block_through_its_own_source`.
 
 ### D300 A statement the schema is folded from is a type apart from what tiles a file, and the fold is told its cut-off
@@ -179,27 +179,26 @@ bytes past it (D307). The scan meeting an archive refuses a fetched one and read
 no file; leaving unread tables out of the map; an archive crate, below the codecs' adapters and above the grammar both.
 Code: `pgdt-dump`'s `archive/`. Evidence: `pgdt-mapping`'s `tests/archive.rs`.
 
-### D304 An archive's entry is read start to finish through a source de-framing the file's, a cold query its table's alone
-`EntrySource` is told where an entry is, its name and its method, and answers its plaintext from zero. A chunk states
-its length alone and may hold one value (I111), so an offset is walked to: a read goes on from a kept place, one
-partition is advised, and the end is open until met. It answers every method of the trait, a forgotten forward
-compiling. No header line precedes the first row, so a replay enters there by name (`SegmentEntry::FirstRow`).
-`Table::settle` reads the unread blocks its table needs, TimescaleDB's catalog ahead of rows it may refuse, and saves
-them, so a strict parse checks each in its place among the unread, or ahead where the file's end is unknown (D315).
-Rejected: a whole walk first, or an index of chunks, as long as the rows; a virtual header byte, moving every offset
-printed; a query saving nothing, the next reading it again. Reopens: P50. Code: `source/entry.rs`, `dump/settle.rs`.
-Evidence: `every_entry_s_rows_are_its_plain_twin_s`, `every_table_of_an_archive_reads_as_its_plain_twin_s`.
+### D304 An uncompressed custom entry is read start to finish through a source de-framing the file's, a cold query its table's alone
+`EntrySource` is told where an entry is and its name, and answers its plaintext from zero. A chunk states its length
+alone and may hold one value (I111), so an offset is walked to: a read goes on from a kept place, one partition is
+advised, and the end is open until met. It answers every method of the trait, a forgotten forward compiling. No header
+line precedes the first row, so a replay enters there by name (`SegmentEntry::FirstRow`). `Table::settle` reads the
+unread blocks its table needs, TimescaleDB's catalog ahead of rows it may refuse, and saves them, so a strict parse
+checks each in its place among the unread, or ahead where the file's end is unknown (D315). Rejected: a whole walk
+first, or an index of chunks, as long as the rows; a virtual header byte, moving every offset printed; a query saving
+nothing, the next reading it again. Reopens: P50. Code: `source/entry.rs`, `dump/settle.rs`. Evidence:
+`every_entry_s_rows_are_its_plain_twin_s`, `every_table_of_an_archive_reads_as_its_plain_twin_s`.
 
-### D306 A custom archive's compressed entry is decoded start to finish by one reader, its checks met before what it read is kept
-`EntrySource` holds one decode, kept between reads: a read going on continues it, one behind the last begins again. The
-last answer is kept, so a chunk searched for a row then read, or dropped and read again, restarts nothing. No checkpoint
-is kept, so all a plan reads of an entry is one sub-stream's (`by_one_reader`). Rows end before the trailer, so a
-reader of them all reads to the end (`read_out`) before it saves or a replay leaves; one stopped short compares
-nothing. The file's source carves the arrangement, so opening an archive tells it what a reader is charged
-(`set_entry_charge`, D308), zstd's by its first entry's window; a wider one past the floor is refused by name (D289).
-Rejected: a decode a sub-stream, quadratic in a pruned entry's runs; decoding the rest of an entry a query left; a
-charge by the widest window, a seek an entry. Reopens: P50. Code: `source/entry/decode.rs`, `block_source.rs`.
-Evidence: `only_a_read_going_back_decodes_the_start_again`, `an_entry_s_check_is_compared_past_its_rows`.
+### D306 An archive entry's checks are met before what its rows say is kept, and its readers' charge is the file's to carve
+An entry's rows end ahead of its data's end, a compressed stream's trailer past them (I108, I112), so a reader of them
+all reads on to the entry's end (`read_out`) before it saves, or a replay leaves; one stopped short compares only what
+it read. The file's source carves the arrangement, so opening an archive tells it what a reader of its entries is
+charged (`set_entry_charge`, D308, D333), a zstd one's by its first entry's window, and it recommends one reader, a
+parse reading one entry after another; an entry of a wider window past the floor is refused by name (D289). Rejected:
+decoding the rest of an entry a query left, for a check of rows it did not answer with; a charge by the widest window, a
+seek an entry. Reopens: P50's recommendation. Code: `block_source.rs`, `source/local.rs`. Evidence:
+`an_entry_s_check_is_compared_past_its_rows`, `a_wider_entry_past_the_runs_floor_is_refused_by_name`.
 
 ### D307 An archive stating no place is walked as far as a read needs, each place found its map's
 An entry's data runs to the next one's start (I109), so one `Frontier` parts what is placed from what is not: the first
@@ -269,13 +268,24 @@ Code: `source/entry/compressed.rs`, `source/directory/small_file.rs`, `entry_sou
 ### D333 An entry's index is the dump's once a read has finished the entry, and what a reader is charged covers either read
 `CompressedEntry` begins a first pass at its first read and, once the dump's table holds the entry's index, reads by
 that: the pass's, filed as it meets the end, or a cache's, loaded all or none. A pass short of the end is dropped with
-its last reader's reads and files nothing. One charge covers an archive's readers (D308): a first pass sized as D306
-sizes a decode, a task's with it where a gzip file is over one chunk, and the widest indexed entry's reader. Passes over
-one owner divide the tasks its runs afford ahead. A pass says it started once read past a spacing. Its last bytes are
-kept, for the read past the rows (D306). Why: what a partial index saves is P51's to weigh, and an archive is thousands
+its last reader's reads and files nothing. One charge covers an archive's readers (D308): a first pass, a task's with it
+where a gzip file is over one chunk, and the widest indexed entry's reader. Passes over one owner divide the tasks its
+runs afford. A pass says it started once read past a spacing. Its last bytes are kept for the read past the rows (D306).
+Why: one machinery decodes every stream of rows; what a partial index saves is P51's to weigh; an archive is thousands
 of small entries, each a status line. Rejected: a partial row, a resume over it telling a stream's end unmet (D331); a
 charge an entry, the arrangement carved once. Code: `source/entry/compressed.rs`, `EntryCharge`. Evidence:
 `a_read_stopped_short_leaves_no_index`, `an_entry_read_once_is_read_by_index_after`.
+
+### D334 A custom archive's compressed entry is read by position through its chunks, entered where its first pass found its parcels
+`ChunkedStream` answers a positioned read of the stream an entry's chunks hold, so `CompressedEntry` reads it as it does
+a directory's file (D333), its reads' framed bytes charged beside. A first pass says where each parcel begins; the
+stream keeps the chunk there, out of those just read, and the length of 0 ending them, whose offset is the stream's
+length. The dump holds these ahead of the index, the map keeps them (`ArchiveEntry::places`), and a load checks an index
+by them. An index whose places the map was never told, the rows refused as its stream ended, is not saved. Why: a chunk
+states its length alone (I111), so an offset is otherwise walked to. Rejected: a place a chunk, as many as rows; places
+in the index, which describes a stream whatever holds it; a second walk for them. A parcel among chunks a few bytes
+long, or behind skippable frames, is walked to from the place before. Code: `source/entry/chunks.rs`, `enter_at`.
+Evidence: `a_read_of_an_entry_read_before_enters_at_its_rows`, `entry/chunks/tests.rs`.
 
 ### D314 A tar's entry is read through its member, hopped to from where the last ended, its large objects one span where it ends whole
 `MemberSource` finds `<dumpId>.dat` from where the last entry's data ended, passing another member and a block of zeros
