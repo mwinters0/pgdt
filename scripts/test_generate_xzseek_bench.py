@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import generate_xzseek_bench as gen
@@ -25,42 +26,71 @@ class Fixtures(unittest.TestCase):
 
 
 class Generate(unittest.TestCase):
-    def _builder(self, calls: list[list[str]]):
-        """A builder that writes every fixture into the directory it is
-        handed, each file its own name's bytes, and records its argv."""
+    CONTAINER = ["docker"]
+    TAG = "pgdt-release:test"
+
+    def setUp(self):
+        prepared = unittest.mock.patch.object(gen.release, "prepare_state")
+        prepared.start()
+        self.addCleanup(prepared.stop)
+
+    def _runner(self, calls: list[list[str]]):
+        """A runner recording each argv, which writes every fixture into the
+        corpus the builder's run names, each file its own name's bytes."""
 
         def run(argv, cwd, check):
             calls.append(argv)
             self.assertEqual(cwd, gen.REPO)
             self.assertTrue(check)
-            corpus = Path(argv[-1])
-            corpus.mkdir(parents=True, exist_ok=True)
-            for name in gen.FIXTURES:
-                (corpus / name).write_bytes(name.encode())
+            if argv[-2:-1] == ["bench"]:
+                corpus = Path(argv[-1])
+                self.assertTrue(corpus.is_dir(), "the corpus exists before the run mounts it")
+                for name in gen.FIXTURES:
+                    (corpus / name).write_bytes(name.encode())
 
         return run
+
+    def _generate(self, fixture: str, out: Path, calls: list[list[str]]) -> Path:
+        return gen.generate(fixture, out, run=self._runner(calls), container=self.CONTAINER, tag=self.TAG)
 
     def test_the_fixture_is_copied_out_of_the_corpus_beside_the_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "xzseek_hub.xz"
             calls: list[list[str]] = []
-            gen.generate("ratio-19.xz", out, run=self._builder(calls))
+            self._generate("ratio-19.xz", out, calls)
             self.assertEqual(out.read_bytes(), b"ratio-19.xz")
-            self.assertEqual(calls, [gen.builder_argv(Path(tmp) / gen.CORPUS_DIR)])
+            corpus = Path(tmp) / gen.CORPUS_DIR
+            self.assertEqual(
+                calls,
+                [gen.build_argv(self.CONTAINER, self.TAG), gen.builder_argv(corpus, self.CONTAINER, self.TAG)],
+            )
             # Only the output and the kept corpus: no partial copy left behind.
             self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), sorted([out.name, gen.CORPUS_DIR]))
 
-    def test_the_builder_is_the_crates_bench_subcommand(self):
-        argv = gen.builder_argv(Path("/c"))
-        self.assertEqual(argv[:2], ["cargo", "run"])
-        self.assertIn("--locked", argv)
-        self.assertEqual(argv[argv.index("-p") + 1], gen.PACKAGE)
-        self.assertEqual(argv[-3:], ["--", "bench", "/c"])
+    def test_the_builder_is_built_in_the_image_under_its_limit(self):
+        argv = gen.build_argv(self.CONTAINER, self.TAG)
+        self.assertIn(self.TAG, argv)
+        self.assertIn("-m", argv)
+        cargo = argv[argv.index("--", argv.index(self.TAG)) + 1 :]
+        self.assertEqual(cargo[:2], ["cargo", "build"])
+        self.assertIn("--locked", cargo)
+        self.assertIn("--release", cargo)
+        self.assertEqual(cargo[cargo.index("-p") + 1], gen.PACKAGE)
+        self.assertEqual(gen.BUILT.name, gen.PACKAGE)
+        self.assertEqual(gen.BUILT.parent.name, "release")
+
+    def test_the_builder_runs_in_the_image_the_corpus_mounted(self):
+        corpus = Path(tempfile.mkdtemp())
+        self.addCleanup(corpus.rmdir)
+        argv = gen.builder_argv(corpus, self.CONTAINER, self.TAG)
+        self.assertEqual(argv[-4:], [self.TAG, str(gen.BUILT), "bench", str(corpus)])
+        self.assertEqual(argv[argv.index("-m") + 1], gen.BUILDER_MEMORY)
+        self.assertIn(f"{corpus}:{corpus}", argv)
 
     def test_a_fixture_no_figure_reads_is_refused_before_anything_builds(self):
         calls: list[list[str]] = []
         with self.assertRaises(ValueError):
-            gen.generate("blocks-1MiB.xz", Path("/nonexistent/out.xz"), run=self._builder(calls))
+            self._generate("blocks-1MiB.xz", Path("/nonexistent/out.xz"), calls)
         self.assertEqual(calls, [])
 
 

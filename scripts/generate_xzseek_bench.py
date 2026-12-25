@@ -12,14 +12,19 @@ and copies out the one file asked for.
 
 **Built once into a directory beside the output, and kept** (`CORPUS_DIR`):
 the builder stamps it by its own source and the `xz` that wrote it and rebuilds
-nothing current, so every fixture after a sitting's first costs a `cargo run`
-of the builder finding its corpus current, then a copy. What
+nothing current, so every fixture after a sitting's first costs an image build
+that finds nothing to do and a run of the builder finding its corpus current,
+then a copy. What
 regenerates the copy is `measurement.inputs.input_stamp`, which folds the
 crate's sources in (`InputSpec.sources`).
 
-**The builder runs on the host**, as every generator does: no figure times it,
-and `xz -T4` given an explicit block size writes the same bytes however its
-threads are scheduled (`docs/design/xz-invariants.md`, XZ6).
+**The builder is built and run in the release image**: built there under its
+memory limit (`release.py run`), as a build on the host is unbounded and can
+take the machine with it, and run there under `contained.py`'s limit
+(`BUILDER_MEMORY`), the corpus's directory mounted at its own path. So the
+image's `xz` writes the corpus, and the corpus's stamp names it. No figure
+times the builder, and `xz -T4` given an explicit block size writes the same
+bytes however its threads are scheduled (`docs/design/xz-invariants.md`, XZ6).
 
 Generated, never committed. `scripts/measure.py` owns the paths; this script
 owns the choice of file.
@@ -31,10 +36,14 @@ owns the choice of file.
 from __future__ import annotations
 
 import argparse
+import shlex
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
+
+import contained
+import release
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -52,18 +61,49 @@ CORPUS_DIR = "xzseek-bench"
 FIXTURES: tuple[str, ...] = ("ratio-19.xz", "check-none.xz", "check-crc32.xz", "check-sha256.xz")
 
 
-def builder_argv(corpus: Path) -> list[str]:
-    """The crate's builder, writing the whole corpus into `corpus`."""
-    return ["cargo", "run", "--release", "--locked", "-q", "-p", PACKAGE, "--", "bench", str(corpus)]
+#: The builder's container limit: a fixture's 256 MiB of input and its
+#: output held at once, beside `xz -T4`'s four encoders.
+BUILDER_MEMORY = "8g"
+
+#: Where the image's build of the builder lands, under the state directory
+#: `release.run_in_image` mounts.
+BUILT = release.STATE / "target" / "release" / PACKAGE
 
 
-def generate(fixture: str, out: Path, run: Callable[..., object] = subprocess.run) -> Path:
+def build_argv(container: Sequence[str], tag: str) -> list[str]:
+    """The image run building the crate's builder into `BUILT`."""
+    cargo = ["cargo", "build", "--release", "--locked", "-q", "-p", PACKAGE]
+    return release.run_in_image(container, tag, ["run", "--cwd=.", "--", *cargo])
+
+
+def builder_argv(corpus: Path, container: Sequence[str], tag: str) -> list[str]:
+    """The crate's builder, run in the image, writing the whole corpus into
+    `corpus`."""
+    return contained.argv(
+        [str(BUILT), "bench", str(corpus)], BUILDER_MEMORY, image=tag, cwd=REPO, container=container
+    )
+
+
+def generate(
+    fixture: str,
+    out: Path,
+    run: Callable[..., object] = subprocess.run,
+    container: Sequence[str] | None = None,
+    tag: str | None = None,
+) -> Path:
     """`fixture` copied to `out`, the corpus built or found current beside it
-    first; the copy lands under its own name only once whole."""
+    first; the copy lands under its own name only once whole. `tag` is the
+    release image's, built first when `None` (`release.ensure_image`)."""
     if fixture not in FIXTURES:
         raise ValueError(f"{fixture!r} is no fixture a figure reads: one of {', '.join(FIXTURES)}")
+    container = shlex.split(release.CONTAINER) if container is None else list(container)
+    tag = release.ensure_image(container) if tag is None else tag
     corpus = out.parent / CORPUS_DIR
-    run(builder_argv(corpus), cwd=REPO, check=True)
+    # Both exist before a run names them, so the runtime creates neither as root.
+    release.prepare_state()
+    corpus.mkdir(parents=True, exist_ok=True)
+    run(build_argv(container, tag), cwd=REPO, check=True)
+    run(builder_argv(corpus, container, tag), cwd=REPO, check=True)
     partial = out.with_name(out.name + ".partial")
     shutil.copyfile(corpus / fixture, partial)
     partial.replace(out)
