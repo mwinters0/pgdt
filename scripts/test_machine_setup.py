@@ -313,9 +313,9 @@ CLAUDE_TEMPLATE = SCRIPTS.parent / "CLAUDE.local.md.example"
 TEMPLATE_VARIABLE = re.compile(r"^# ([A-Z][A-Z0-9_]*) = (.*)$")
 #: What the template may name that no script reads: a variable only the
 #: workspace's Rust reads, each found as a literal under `crates/`, and a
-#: tool's own, each found in the file naming it.
+#: tool's or a skill's own, each found in the file naming it.
 RUST_READ = ("PGDT_HTTP_CONFORMANCE_URL", "PGDT_HTTP_CONFORMANCE_XZ_URL", "XZ_SEEK_BENCH_DIR")
-TOOL_READ = {"NEXTEST_TEST_THREADS": "mise.toml"}
+TOOL_READ = {"NEXTEST_TEST_THREADS": "mise.toml", "PGDT_GRILLING_DIR": ".claude/skills/gm/SKILL.md"}
 
 
 def template_env() -> dict[str, str]:

@@ -35,6 +35,11 @@
 # The elevation helper (`measurement/config.py`); default the committed `scripts/pgdt_elevate.py`, else the copy `machine_setup.py apply` installs.
 # PGDT_MEASURE_ELEVATE = "/usr/local/libexec/pgdt-elevate"
 
+# --- Unattended sessions -----------------------------------------------------
+
+# Where `/gm` and `/gosolo` keep their transcripts and resume logs, outside the repo; required by both, no script reading it.
+# PGDT_GRILLING_DIR = "/path/to/grilling"
+
 # --- Source checkouts (`CONTRIBUTING.md`, "Source checkouts") -----------------
 
 # Each a source tree at the version its table there names (`source_dirs.py`, `REGISTER`); required only by the commands that table lists.

@@ -135,9 +135,9 @@ round did not finish", which is about an **implementation** round.
 
 ## The transcript is the maintainer's review queue
 
-**It lives outside the repo**, at
-`/mnt/ssd/fedora/scratch/pgdump_query/grilling/P<N>.md`, one file per phase,
-appended across sessions. It is **redundant by design**, every closure's
+**It lives outside the repo**, at `$PGDT_GRILLING_DIR/P<N>.md`, one file per
+phase, appended across sessions; the machine's `mise.local.toml` sets the
+variable, and unset, say so and stop before the first round. It is **redundant by design**, every closure's
 reasoning being filed beside its mechanism before the entry is deleted — hence a
 review criterion: **if losing a transcript would lose a decision's rationale,
 that closure was incomplete.** Each file opens with an index, rewritten each

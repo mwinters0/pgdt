@@ -77,8 +77,8 @@ start another round, or re-dispatch `/gm` with different framing.
 
 You are the one thing here that lives for the whole phase, and everything needed
 to resume is committed except the narrative. Write it as you go, in
-`/mnt/ssd/fedora/scratch/pgdump_query/grilling/P<N>-loop.md` beside the
-transcripts, **one line per round appended as that round's commit lands**:
+`$PGDT_GRILLING_DIR/P<N>-loop.md` beside the transcripts (`/gm`, "The
+transcript is the maintainer's review queue"), **one line per round appended as that round's commit lands**:
 `| Round | Work | Commit | Grilling | Verdicts |`. `Work` is the slice number or
 the `M<k>`; `Grilling` names the transcript segments the round's review produced,
 or is empty; `Verdicts` carries that grilling's `record`/`judgement`/`misfiled`
