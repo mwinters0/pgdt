@@ -1,0 +1,63 @@
+<!--
+A template of `CLAUDE.local.md`, this machine's own instructions, gitignored
+(`CONTRIBUTING.md`, "Machine-specific setup"; what belongs in it is
+`docs/process.md`, "CLAUDE.md vs. CLAUDE.local.md vs. docs"). Copy it to
+`CLAUDE.local.md`, replace each paragraph with this machine's facts, and drop
+this comment. Claude Code reads `CLAUDE.local.md`, never this file. A value the
+scripts read goes in `mise.local.toml` (from `mise.local.toml.example`), and
+this file names the variable rather than repeating its value.
+-->
+
+## This system
+
+What the machine is and what it is for: its name, the OS and kernel, and
+anything a session must read first (an open bring-up note, a handoff doc under
+`runs/`).
+
+## Commits and pushes
+
+The branch this machine commits to, whether that is `main` or a branch another
+machine picks from, how it is kept current with `origin/main`, and when a push
+is allowed.
+
+## Hardware
+
+The CPU, its core and thread count, its L3 groups (which CPUs share each, as
+`--pin-cpus` and `PGDT_RELEASE_RESERVE_CORES` read them), the RAM, and the swap
+and zram behind it.
+
+## Storage and volumes
+
+Each device by kind (NVMe, SATA SSD, HDD), its mount point, filesystem and
+compression, and where the repo, `target/` (a symlink, if it is one), the
+measurement cache, the NVMe and HDD staging dirs and the harness's build root
+live. Say which figures' rows this machine cannot take for want of a device,
+and which tmpfs mounts (`/tmp`, `/dev/shm`) are RAM and how large.
+
+## Container runtime
+
+The runtime `PGDT_CONTAINER` names, rootless or not, whether SELinux or
+AppArmor confines it, and what `python3 scripts/machine_setup.py check`
+reported, with each item applied or still missing.
+
+## Sudo and elevation
+
+Whether sudo asks for a password; if it does, whether the `elevate-helper` and
+`elevate-sudoers` items are installed, and so which cold figures can run here
+unattended.
+
+## Data locations
+
+The sample datasets this machine holds (the koji dump and its `.xz`, any
+other), which of them are shared with other projects and must not move, and the
+upstream source checkouts (`*_SOURCE_DIR`) set in `mise.local.toml`.
+
+## Long-running jobs
+
+What may run detached here, the memory limits a build, a test run and a sweep
+stay under, and anything that must not run at the same time as another.
+
+## Python and uv
+
+Anything this machine's Python or uv needs that the repository does not pin:
+an interpreter version, a link mode across filesystems, a cache location.

@@ -1,24 +1,30 @@
 """Tests for machine_setup.py: each item read off a fake cgroup tree and a
 runtime taken by its name (`test_container_runtime.setUpModule`), or off a
 stand-in install path with sudo's answers faked, and `apply` and `undo` held
-to printing before they run, through `sudo`, and skipping what is in place.
+to printing before they run, through `sudo`, and skipping what is in place;
+and the committed templates of a machine's `mise.local.toml` and
+`CLAUDE.local.md` held to their names and to the variables the code reads.
 Nothing here runs a command, `sudo` least of all, or reads the host's cgroup
 tree."""
 
 from __future__ import annotations
 
+import ast
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
 
 import container_runtime as cr
 import machine_setup as ms
+import source_dirs as sd
 from test_container_runtime import DELEGATED, SYSTEMD_DEFAULT, cgroup_tree
 from test_container_runtime import setUpModule, tearDownModule  # noqa: F401 -- runtimes by name, never asked
 
@@ -298,6 +304,121 @@ class Standalone(unittest.TestCase):
             if words[:1] == ["import"] or words[:1] == ["from"]:
                 imported.add(words[1].split(".")[0])
         self.assertEqual(imported & ours, {"container_runtime"})
+
+
+#: The committed templates of a machine's two gitignored files, beside them.
+MISE_TEMPLATE = SCRIPTS.parent / "mise.local.toml.example"
+CLAUDE_TEMPLATE = SCRIPTS.parent / "CLAUDE.local.md.example"
+#: A variable line of the template, commented out: `# NAME = "value"`.
+TEMPLATE_VARIABLE = re.compile(r"^# ([A-Z][A-Z0-9_]*) = (.*)$")
+#: What the template may name that no script reads: a variable only the
+#: workspace's Rust reads, each found as a literal under `crates/`, and a
+#: tool's own, each found in the file naming it.
+RUST_READ = ("PGDT_HTTP_CONFORMANCE_URL", "PGDT_HTTP_CONFORMANCE_XZ_URL", "XZ_SEEK_BENCH_DIR")
+TOOL_READ = {"NEXTEST_TEST_THREADS": "mise.toml"}
+
+
+def template_env() -> dict[str, str]:
+    """The template's `[env]`, every variable line uncommented."""
+    lines = []
+    for line in MISE_TEMPLATE.read_text().splitlines():
+        found = TEMPLATE_VARIABLE.match(line)
+        lines.append(f"{found[1]} = {found[2]}" if found else line)
+    return tomllib.loads("\n".join(lines))["env"]
+
+
+def is_environ(node: ast.expr) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr == "environ"
+
+
+def environment_reads(tree: ast.Module) -> set[str]:
+    """Each name a module reads from its environment by a constant: through
+    `os.environ` (`.get`, a subscript, `in`), the harness's `_env`, or a
+    `Location` the harness resolves, a module-level string constant followed."""
+    constants = {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }  # fmt: skip
+
+    def named(arg: ast.expr) -> str | None:
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return arg.value
+        return constants.get(arg.id) if isinstance(arg, ast.Name) else None
+
+    read: list[str | None] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and node.args:
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            if (name == "get" and is_environ(func.value)) or name in ("_env", "Location"):
+                read.append(named(node.args[0]))
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and is_environ(node.value):
+            read.append(named(node.slice))
+        elif isinstance(node, ast.Compare) and isinstance(node.ops[0], ast.In) and is_environ(node.comparators[0]):
+            read.append(named(node.left))
+    return {r for r in read if r is not None}
+
+
+def scripts_read() -> set[str]:
+    """Every `PGDT_*` a production script reads (`environment_reads`)."""
+    found: set[str] = set()
+    for path in SCRIPTS.rglob("*.py"):
+        if ".venv" in path.parts or path.name.startswith("test_"):
+            continue
+        found |= environment_reads(ast.parse(path.read_text(), str(path)))
+    return {name for name in found if name.startswith("PGDT_")}
+
+
+class Templates(unittest.TestCase):
+    """The templates of `mise.local.toml` and `CLAUDE.local.md` (`CONTRIBUTING.md`,
+    "Machine-specific setup"): named so neither mise nor Claude Code loads them,
+    and the mise one held to what the code reads."""
+
+    def test_the_reader_finds_what_it_must(self):
+        read = scripts_read()
+        for name in ("PGDT_CONTAINER", "PGDT_MEASURE_SUDO", "PGDT_MEASURE_CACHE_DIR", "PGDT_KOJI_XZ_OFFSET"):
+            self.assertIn(name, read)
+
+    def test_every_variable_a_script_reads_is_in_the_mise_template(self):
+        self.assertEqual(scripts_read() - set(template_env()), set())
+
+    def test_every_source_checkout_is_in_the_mise_template(self):
+        self.assertEqual({s.var for s in sd.REGISTER} - set(template_env()), set())
+
+    def test_the_mise_template_names_nothing_the_code_does_not_read(self):
+        known = scripts_read() | {s.var for s in sd.REGISTER} | set(RUST_READ) | set(TOOL_READ)
+        self.assertEqual(set(template_env()) - known, set())
+
+    def test_each_variable_only_rust_or_a_tool_reads_is_read_there(self):
+        rust = "\n".join(p.read_text() for p in (SCRIPTS.parent / "crates").rglob("*.rs"))
+        for name in RUST_READ:
+            self.assertIn(f'"{name}"', rust)
+        for name, where in TOOL_READ.items():
+            self.assertIn(name, (SCRIPTS.parent / where).read_text())
+
+    def test_every_variable_is_commented_out_under_a_description(self):
+        lines = MISE_TEMPLATE.read_text().splitlines()
+        for i, line in enumerate(lines):
+            with self.subTest(line=line):
+                self.assertNotRegex(line, r"^\s*[A-Za-z][A-Za-z0-9_]* *=")
+                if TEMPLATE_VARIABLE.match(line):
+                    above = next(lines[j] for j in range(i - 1, -1, -1) if not TEMPLATE_VARIABLE.match(lines[j]))
+                    self.assertRegex(above, r"^# \S")
+
+    def test_no_template_has_a_name_mise_or_claude_code_loads(self):
+        # mise loads only `.toml` names (and `.tool-versions`); Claude Code only
+        # `CLAUDE.md` and `CLAUDE.local.md`.
+        self.assertNotEqual(MISE_TEMPLATE.suffix, ".toml")
+        self.assertNotIn(CLAUDE_TEMPLATE.name, ("CLAUDE.md", "CLAUDE.local.md"))
+
+    def test_contributing_cites_both(self):
+        text = (SCRIPTS.parent / "CONTRIBUTING.md").read_text()
+        section = text[text.index("## Machine-specific setup") : text.index("### System changes")]
+        for template in (MISE_TEMPLATE, CLAUDE_TEMPLATE):
+            self.assertIn(f"[`{template.name}`]({template.name})", section)
 
 
 if __name__ == "__main__":

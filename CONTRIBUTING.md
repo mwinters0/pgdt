@@ -138,9 +138,13 @@ it produces as a measurement.
 ## Machine-specific setup
 
 Paths, volumes, sample datasets and local services differ per machine and are
-deliberately not in this file or in `CLAUDE.md`. On a machine already set up
-for this project they are in `CLAUDE.local.md`, which is gitignored; on a new
-one, that file is what you write as you go.
+deliberately not in this file or in `CLAUDE.md`. They live in two gitignored
+files: `mise.local.toml`, the environment every script reads, and
+`CLAUDE.local.md`, the machine described for a session. On a new machine, copy
+[`mise.local.toml.example`](mise.local.toml.example) and
+[`CLAUDE.local.md.example`](CLAUDE.local.md.example) to those names, fill each
+in, and run `mise exec -- python3 scripts/machine_setup.py check`. Neither
+template is loaded as it stands, by mise or by Claude Code.
 
 ### System changes
 

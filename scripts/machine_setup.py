@@ -40,7 +40,9 @@ Items:
 
 What the runtime is, and whether it honours a cpuset, is
 `container_runtime`'s to say, off `PGDT_CONTAINER` as every script reads it
-(`mise exec --` sets it from `mise.local.toml`). That module beside the
+(`mise exec --` sets it from `mise.local.toml`, a machine's copy of the
+committed `mise.local.toml.example`, which `test_machine_setup` holds to
+every variable the scripts read). That module beside the
 standard library is all this script imports, so it runs as `python3
 scripts/machine_setup.py` from the repository's root as well as from
 `scripts/`, the script's own directory being on `sys.path` either way.

@@ -1,0 +1,89 @@
+# A template of `mise.local.toml`, the machine's own environment, gitignored
+# (`CONTRIBUTING.md`, "Machine-specific setup"). Copy it to `mise.local.toml`,
+# uncomment what this machine needs, replace every placeholder, then run
+# `mise exec -- python3 scripts/machine_setup.py check`. mise never loads this
+# file: no name ending `.example` is one of its config files.
+#
+# Every variable the repository reads that a machine may set is here, and
+# `scripts/test_machine_setup.py` holds the list to the scripts. A variable
+# left commented takes the default its line names; one "required by" a command
+# is refused by name there while unset.
+
+[env]
+
+# --- Containers and builds (`CONTRIBUTING.md`, "Building and testing") -------
+
+# The container runtime's command line, for every container the scripts start (`container_runtime.py`); default `docker`.
+# PGDT_CONTAINER = "podman"
+# Physical cores a build or test container leaves the host (`release.py`, `RESERVE_CORES`); default 1, and 0 passes no `--cpuset-cpus`.
+# PGDT_RELEASE_RESERVE_CORES = "1"
+# The release image's build state on the host (`release.py`, `STATE`); default `target/release-image` in the checkout.
+# PGDT_RELEASE_STATE = "/path/to/release-image"
+# The memory limit of a build or test container stating none of its own (`memory_limits.py`); default 20g, 14g for an x86-64 release build.
+# PGDT_RELEASE_MEMORY = "20g"
+# The opt-in HTTP conformance test's plain object (`crates/pgdt/tests/http_conformance.rs`); unset, the test does nothing.
+# PGDT_HTTP_CONFORMANCE_URL = "http://127.0.0.1:8091/fixtures/16/edge_cases/default.sql"
+# The same test's multistream `.xz` object, made as `CONTRIBUTING.md`, "Building and testing", says; unset, its half does nothing.
+# PGDT_HTTP_CONFORMANCE_XZ_URL = "http://127.0.0.1:8091/default.sql.xz"
+# Threads `cargo nextest run` runs tests on (nextest's own; `mise.toml` names it); default one a CPU.
+# NEXTEST_TEST_THREADS = "8"
+
+# --- Elevation (`CONTRIBUTING.md`, "System changes") -------------------------
+
+# The prefix the harness elevates through (`measurement/config.py`); default `sudo`, and `sudo -n` where sudo asks for a password.
+# PGDT_MEASURE_SUDO = "sudo -n"
+# The elevation helper (`measurement/config.py`); default the committed `scripts/pgdt_elevate.py`, else the copy `machine_setup.py apply` installs.
+# PGDT_MEASURE_ELEVATE = "/usr/local/libexec/pgdt-elevate"
+
+# --- Source checkouts (`CONTRIBUTING.md`, "Source checkouts") -----------------
+
+# Each a source tree at the version its table there names (`source_dirs.py`, `REGISTER`); required only by the commands that table lists.
+# POSTGRES_13_SOURCE_DIR = "/path/to/postgres/release-v13"
+# POSTGRES_14_SOURCE_DIR = "/path/to/postgres/release-v14"
+# POSTGRES_15_SOURCE_DIR = "/path/to/postgres/release-v15"
+# POSTGRES_16_SOURCE_DIR = "/path/to/postgres/release-v16"
+# POSTGRES_17_SOURCE_DIR = "/path/to/postgres/release-v17"
+# POSTGRES_18_SOURCE_DIR = "/path/to/postgres/release-v18"
+# POSTGRES_19_SOURCE_DIR = "/path/to/postgres/release-v19"
+# TIMESCALEDB_SOURCE_DIR = "/path/to/timescaledb"
+
+# --- Measurement locations (`CONTRIBUTING.md`, "Measurement locations") -------
+
+# The generated inputs' cache, on a disk; required by every sitting, count pair and profiling recipe.
+# PGDT_MEASURE_CACHE_DIR = "/path/to/measure-cache"
+# The root of the harness's own cargo target dirs; required by the same.
+# PGDT_MEASURE_ALLOC_BUILD_ROOT = "/path/to/alloc-builds"
+# The cold-NVMe staging area, on an NVMe device; required by a cold-NVMe figure.
+# PGDT_MEASURE_NVME_DIR = "/path/to/nvme/measure"
+# The cold-HDD staging area, on a rotational disk; required by a figure with a cold-HDD leg.
+# PGDT_MEASURE_HDD_DIR = "/path/to/hdd/measure"
+# The koji sample, a plain-format dump; required by `--koji-recipe`.
+# PGDT_KOJI_DUMP = "/path/to/koji.dump"
+# The koji sample's multistream `.xz` download; required by the figure reading `koji_xz`.
+# PGDT_KOJI_XZ = "/path/to/koji.dump.multistream.xz"
+# The `xz-seek` bench's staging directory (`crates/pgdt-xz-seek-fixtures/src/bench.rs`); required by a bench given none.
+# XZ_SEEK_BENCH_DIR = "/path/to/xz-seek-bench"
+
+# --- The harness's apparatus (`measurement/config.py`; `docs/design/measurements.md`, "The apparatus") ---
+# Each defaults to the recorded apparatus; where its line says so, any other value marks a run unpublishable.
+
+# The warm figures' staging area, a tmpfs; default `/dev/shm/pgdt`.
+# PGDT_MEASURE_WARM_DIR = "/path/to/tmpfs/pgdt"
+# A cap, in GiB, below the warm staging bound the harness sets; unset, no cap.
+# PGDT_MEASURE_TMPFS_BUDGET_GIB = "4"
+# Where a sitting writes its run directories; default `runs/` in the checkout.
+# PGDT_MEASURE_OUT_DIR = "/path/to/runs"
+# The sweep's container memory limit; default `REGISTER_MEMORY` (2g).
+# PGDT_MEASURE_MEMORY = "2g"
+# The `pgdt` binary timed; default the release image's build, which the harness makes; another is timed as is and must load in the image.
+# PGDT_MEASURE_BIN = "/path/to/pgdt"
+# The inputs' size in GiB; default 3.0, and any other is unpublishable.
+# PGDT_MEASURE_SIZE_GIB = "3.0"
+# Pin every CPU's governor for the sweep (`machine_state.SWEEP_GOVERNOR`); default off ("", "0" or "no").
+# PGDT_MEASURE_PIN_GOVERNOR = "1"
+# Place each leg on L3 groups (`--pin-cpus`); default `off`, and any other is unpublishable.
+# PGDT_MEASURE_PIN_CPUS = "off"
+# Mount the timed binaries from tmpfs (`--stage-binaries`); default `on`, and any other is unpublishable.
+# PGDT_MEASURE_STAGE_BINARIES = "on"
+# The offset into the koji `.xz` download the `koji_xz` input is cut at (`measurement/inputs.py`); default 20000000000.
+# PGDT_KOJI_XZ_OFFSET = "20000000000"
