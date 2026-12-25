@@ -169,7 +169,10 @@ CLOCK = 1792559464
 #: siblings: a whole-workspace build or suite otherwise takes every CPU, and
 #: the machine stops answering until it ends. A timed run is the exception and
 #: takes them all (`Bench`). A CI runner is the build's alone and sets 0, which
-#: refuses no build for want of memory either (`refuse_short`).
+#: refuses no build for want of memory either (`refuse_short`). The cores are
+#: left by `--cpuset-cpus`, which a rootless runtime honours only where systemd
+#: delegates `cpuset` to the user (`scripts/machine_setup.py`'s
+#: `cpuset-delegation`): elsewhere a run is refused (`refuse_cpuset`).
 RESERVE_CORES = int(os.environ.get("PGDT_RELEASE_RESERVE_CORES", "1"))
 CPU_SYSFS = Path("/sys/devices/system/cpu")
 #: The build's state on the host. Under the repository's `target/`, so it is
@@ -349,6 +352,21 @@ def run_cpus(
     return frozenset().union(*cores[:-reserve])
 
 
+def refuse_cpuset(container: Sequence[str], reserve: int) -> None:
+    """Refuse a run on `container` leaving the host `reserve` physical cores
+    where the runtime cannot honour the cpuset that leaves them
+    (`container_runtime.cpuset_refusal`), before its container starts: a run
+    given one it cannot apply fails to start at all."""
+    if run_cpus(reserve) is None:
+        return
+    refusal = container_runtime.cpuset_refusal(container)
+    if refusal is not None:
+        raise ReleaseError(
+            f"the run is not started: it leaves the host {reserve} physical core{'' if reserve == 1 else 's'} "
+            f"(PGDT_RELEASE_RESERVE_CORES) by `--cpuset-cpus`; {refusal}"
+        )
+
+
 def run_in_image(
     container: Sequence[str],
     tag: str,
@@ -379,7 +397,8 @@ def run_in_image(
     own.
 
     `reserve` is how many physical cores the run leaves the host
-    (`RESERVE_CORES`, `run_cpus`); a timed run passes 0.
+    (`RESERVE_CORES`, `run_cpus`); a timed run passes 0. A runtime that
+    cannot honour the cpuset leaving them is refused here (`refuse_cpuset`).
 
     **Seccomp is unconfined**: the suite runs `pgdt` as a user namespace's
     init (`crates/pgdt/tests/namespace_init.rs`), which the runtime's default
@@ -396,6 +415,7 @@ def run_in_image(
         "-v", f"{tree}:{WORKDIR}",
         "-w", WORKDIR,
     ]  # fmt: skip
+    refuse_cpuset(container, reserve)
     cpus = run_cpus(reserve)
     if cpus is not None:
         argv += ["--cpuset-cpus", cpu_list(cpus)]
@@ -1450,6 +1470,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.cmd == "notices":
                 return step_notices(args.target or list(TARGETS))
             return step_suite() if args.cmd == "suite" else step_build(builds)
+        # A bench is timed, so it takes every core.
+        reserve = 0 if bench is not None else RESERVE_CORES
+        # Refused before the image is built or the state prepared, as
+        # `run_in_image` would after both.
+        refuse_cpuset(container, reserve)
         tag = ensure_image(container)
         prepare_state(target=target)
         env: dict[str, str] = {}
@@ -1466,8 +1491,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.release:
                 env[RELEASE_VARIABLE] = workspace_version()
             return subprocess.run(build_run(container, tag, builds, target=target, env=env)).returncode
-        # A bench is timed, so it takes every core.
-        reserve = 0 if bench is not None else RESERVE_CORES
         memory = args.memory if args.cmd == "run" else MEMORY
         argv = run_in_image(
             container, tag, step, target=target, memory=memory, git=git, env=env, reserve=reserve

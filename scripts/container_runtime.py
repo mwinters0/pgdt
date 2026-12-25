@@ -32,6 +32,14 @@ nothing; nor is nerdctl, whose documentation puts SELinux behind its own
 `label=disable`, and whether a nerdctl so started labels a run is unknown and
 untested.
 
+**A cpuset is honoured** (`honours_cpuset`) by a rootful runtime, and by a
+rootless one only where systemd delegates the cgroup v2 `cpuset` controller to
+the user's manager: its cgroup's `cgroup.controllers`, under `CGROUP_ROOT`,
+lists `cpuset`. systemd's default delegates `cpu io memory pids` alone, and
+there a run given `--cpuset-cpus` fails to start. `cpuset_refusal` says so,
+naming the fix (`CPUSET_FIX`), for each script passing one to refuse with
+before its container starts. The file is read at each ask, never at import.
+
 **A run as the invoking user** (`user_args`) is `--user uid:gid`, and under a
 rootless podman `--userns=keep-id` beside it, without which the container's
 `uid` is a subordinate id on the host and the user's own mounts are not
@@ -67,6 +75,7 @@ import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Sequence
 
 #: The variable naming the runtime, and what it names unset.
@@ -79,6 +88,11 @@ ENGINES = frozenset({"docker", "nerdctl", "podman"})
 ROOTLESS_ENGINES = frozenset({"nerdctl", "podman"})
 #: How long `probe` waits for `--version`.
 PROBE_SECONDS = 30
+#: The cgroup v2 hierarchy, where a user's manager lists its controllers.
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+#: What makes a rootless runtime honour `--cpuset-cpus`: the drop-in
+#: delegating `cpuset`, which systemd applies to a manager it starts anew.
+CPUSET_FIX = "run `python3 scripts/machine_setup.py apply`, then end every session of yours and log in again"
 
 
 def qualified(image: str) -> bool:
@@ -140,6 +154,41 @@ def runtime(command: Sequence[str]) -> Runtime:
     return probe(tuple(command))
 
 
+def manager_controllers(uid: int, root: Path | None = None) -> frozenset[str] | None:
+    """The controllers user `uid`'s systemd manager was delegated, under
+    `root` (`CGROUP_ROOT` unless named), or `None` where it has no cgroup of
+    its own: no systemd, cgroup v1, or the user not logged in."""
+    root = CGROUP_ROOT if root is None else root
+    path = root / "user.slice" / f"user-{uid}.slice" / f"user@{uid}.service" / "cgroup.controllers"
+    try:
+        return frozenset(path.read_text().split())
+    except OSError:
+        return None
+
+
+def honours_cpuset(command: Sequence[str], uid: int | None = None, root: Path | None = None) -> bool:
+    """Whether a run on `command` given `--cpuset-cpus` starts: rootful, or
+    rootless with `cpuset` delegated to the manager of `uid`, the invoking
+    user unless named."""
+    if not runtime(command).rootless:
+        return True
+    have = manager_controllers(os.getuid() if uid is None else uid, root)
+    return have is not None and "cpuset" in have
+
+
+def cpuset_refusal(command: Sequence[str], uid: int | None = None, root: Path | None = None) -> str | None:
+    """Why a run on `command` cannot be given `--cpuset-cpus`, naming the
+    fix, or `None` where it can (`honours_cpuset`)."""
+    if honours_cpuset(command, uid, root):
+        return None
+    have = manager_controllers(os.getuid() if uid is None else uid, root)
+    said = "has no cgroup of its own" if have is None else f"is delegated {' '.join(sorted(have)) or 'nothing'}"
+    return (
+        f"`{shlex.join(command)}` runs rootless, and your systemd manager {said}, not cpuset, "
+        f"so it cannot honour `--cpuset-cpus`: {CPUSET_FIX}"
+    )
+
+
 def run_argv(command: Sequence[str]) -> list[str]:
     """`command`'s `run`, with what every run on it takes."""
     extra = ["--security-opt", "label=disable"] if runtime(command).engine == "podman" else []
@@ -177,6 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"run {shlex.join(run_argv(command))}")
     print(f"user {shlex.join(user_args(command, os.getuid(), os.getgid()))}")
     print(f"exec --user {exec_user(command)}")
+    print(f"cpuset {cpuset_refusal(command) or 'honoured'}")
     return 0
 
 

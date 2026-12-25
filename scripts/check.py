@@ -110,7 +110,8 @@ never the host's `target/`, which a session's own `cargo` keeps. The scripts'
 checks stay on the host, building nothing. `PGDT_CONTAINER` and
 `PGDT_RELEASE_MEMORY` name the runtime (`container_runtime.py`) and the limit
 (`memory_limits.MEMORY`), and `PGDT_RELEASE_RESERVE_CORES` how many cores it
-leaves (`release.py`).
+leaves (`release.py`), by a cpuset a rootless runtime honours only where
+`scripts/machine_setup.py apply` has delegated it (`release.refuse_cpuset`).
 
 **The suite is built in one container and run in a second**
 (`Check.build`, `suite_check`): `cargo nextest run --no-run` under the image's
