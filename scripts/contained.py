@@ -258,29 +258,145 @@ BUILT_DIRS = ("target", "runs", "alloc-builds", "release-image")
 #: Arguments that ask a binary about itself and run nothing.
 SELF_REPORTS = frozenset({"--version", "-V", "--help", "-h"})
 
-_HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+#: A heredoc's operator and delimiter: a quote around the delimiter, or a
+#: backslash before it, makes the body literal; without one the shell expands
+#: the body's substitutions. A `<<<` is a here-string, which opens no body.
+_HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?\s*(\\?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+
+#: What starts a word, so that a `#` after it starts a comment.
+_WORD_START = frozenset(" \t\r\n;&|()")
+
+
+def _uncommented(text: str) -> str:
+    """`text` without its comments, read as a command line: a `#` starting a
+    word outside quotes, to the end of its line, the newline kept. A `#`
+    inside a word, as in `a#b`, `$#` or `${#x}`, is a character."""
+    out: list[str] = []
+    single = double = False
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if single:
+            single = c != "'"
+        elif c == "\\":
+            out.append(text[i : i + 2])
+            i += 2
+            continue
+        elif c == "'" and not double:
+            single = True
+        elif c == '"':
+            double = not double
+        elif c == "#" and not double and (i == 0 or text[i - 1] in _WORD_START):
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _without_arithmetic(line: str) -> str:
+    """`line` without its `((…))` and `$((…))` spans, whose `<<` is a shift."""
+    i = line.find("((")
+    while i >= 0:
+        line = line[:i] + line[_closing(line, i + 1) + 1 :]
+        i = line.find("((", i)
+    return line
+
+
+def _heredocs(command: str) -> tuple[str, list[tuple[str, bool, str]]]:
+    """`command` without its heredoc bodies, and each body with the line that
+    opened it and whether its delimiter was quoted. An operator in a comment
+    or in arithmetic opens none."""
+    out: list[str] = []
+    bodies: list[tuple[str, bool, str]] = []
+    pending: list[tuple[str, bool, str]] = []
+    body: list[str] = []
+    for line in command.split("\n"):
+        if pending:
+            if line.strip() == pending[0][2]:
+                opened, quoted, _ = pending.pop(0)
+                bodies.append((opened, quoted, "\n".join(body)))
+                body = []
+            else:
+                body.append(line)
+            continue
+        out.append(line)
+        operators = _HEREDOC_RE.finditer(_without_arithmetic(_uncommented(line)))
+        pending += [(line, bool(m.group(1) or m.group(2)), m.group(3)) for m in operators]
+    if pending:
+        bodies.append((pending[0][0], pending[0][1], "\n".join(body)))
+    return "\n".join(out), bodies
 
 
 def _strip_heredocs(command: str) -> str:
     """`command` without its heredoc bodies, which are data, not commands."""
-    lines = command.split("\n")
-    out: list[str] = []
-    ending: list[str] = []
-    for line in lines:
-        if ending:
-            if line.strip() == ending[0]:
-                ending.pop(0)
-            continue
-        out.append(line)
-        ending += [m.group(2) for m in _HEREDOC_RE.finditer(line)]
-    return "\n".join(out)
+    return _heredocs(command)[0]
+
+
+def _closing(text: str, start: int) -> int:
+    """Where the `$(` whose body starts at `start` closes, or the end of
+    `text`: parentheses counted, quoting not, as a guard need not be a shell."""
+    depth = 1
+    for i in range(start, len(text)):
+        if text[i] == "(":
+            depth += 1
+        elif text[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(text)
+
+
+def _substitutions(text: str, quotes: bool = True) -> list[str]:
+    """The commands `text`'s `$(…)` and backquoted substitutions run, the
+    outermost of each. With `quotes`, as the shell reads a command line: none
+    inside single quotes or a comment, and those inside double quotes too.
+    Without, as it reads an unquoted heredoc's body, where a quote and a `#`
+    are characters."""
+    if quotes:
+        text = _uncommented(text)
+    found: list[str] = []
+    single = double = False
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if single:
+            single = c != "'"
+        elif c == "\\":
+            i += 1
+        elif quotes and c == "'" and not double:
+            single = True
+        elif quotes and c == '"':
+            double = not double
+        elif text.startswith("$(", i):
+            end = _closing(text, i + 2)
+            found.append(text[i + 2 : end])
+            i = end
+        elif c == "`":
+            end = i + 1
+            while end < len(text) and text[end] != "`":
+                end += 2 if text[end] == "\\" else 1
+            found.append(text[i + 1 : end])
+            i = end
+        i += 1
+    return found
 
 
 def segments(command: str) -> list[list[str]]:
     """`command`'s simple commands, as words, split at `;`, `&&`, `||`, `|`,
     `&`, newlines and parentheses outside quotes; comments and heredoc bodies
     dropped."""
-    lexer = shlex.shlex(_strip_heredocs(command), posix=True, punctuation_chars="();<>|&\n")
+    return _segments(_strip_heredocs(command))
+
+
+def _segments(stripped: str) -> list[list[str]]:
+    """`segments` of a command whose heredoc bodies are already gone. Its
+    comments go as `_substitutions` drops them: shlex's own would end a
+    comment inside a word and take the newline after it, joining two lines'
+    commands into one."""
+    lexer = shlex.shlex(_uncommented(stripped), posix=True, punctuation_chars="();<>|&\n")
+    lexer.commenters = ""
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     out: list[list[str]] = [[]]
@@ -296,6 +412,53 @@ def segments(command: str) -> list[list[str]]:
         elif word:
             out[-1].append(word)
     return [seg for seg in out if seg]
+
+
+#: A shell's options that take the next word as their value: `-o`/`+o` and
+#: bash's `-O`/`+O` inside a cluster, as in `-euo pipefail`, and these whole.
+_SHELL_VALUED = "oO"
+_SHELL_VALUED_LONG = frozenset({"--rcfile", "--init-file"})
+
+
+def _shell_reads(words: list[str]) -> tuple[str, str | None]:
+    """What the shell `words` runs: `("c", string)` for a `-c` (`None` if no
+    string follows), `("stdin", None)` with no script file or after `-s`,
+    whose remaining words are positional parameters, else `("file", None)`."""
+    i, string, stdin = 1, False, False
+    while i < len(words):
+        word = words[i]
+        if word in ("-", "--"):
+            i += 1
+            break
+        if word in _SHELL_VALUED_LONG:
+            i += 2
+        elif word.startswith("--"):
+            i += 1
+        elif len(word) > 1 and word[0] in "-+":
+            string |= word[0] == "-" and "c" in word
+            stdin |= word[0] == "-" and "s" in word
+            i += 1 + sum(word[1:].count(f) for f in _SHELL_VALUED)
+        else:
+            break
+    rest = words[i:]
+    if string:
+        return "c", rest[0] if rest else None
+    return ("stdin", None) if stdin or not rest else ("file", None)
+
+
+def _reads_a_script(opened: str) -> bool:
+    """Whether the line that opened a heredoc has a shell reading its standard
+    input as a script: one with no `-c` and no script file, or with `-s`, as
+    in `bash <<EOF`, `bash -s a b <<EOF` or `cat <<EOF | sh`."""
+    try:
+        found = _segments(opened)
+    except ValueError:
+        return False
+    for seg in found:
+        words = _program(seg)
+        if words and os.path.basename(words[0]) in SHELLS and _shell_reads(words)[0] == "stdin":
+            return True
+    return False
 
 
 def _program(words: list[str]) -> list[str]:
@@ -329,12 +492,21 @@ def _built(program: str) -> bool:
 
 
 def _simple_commands(command: str) -> Iterable[tuple[list[str], list[str]]]:
-    """Each simple command in `command` and in a shell's `-c` string, as its
-    segment and as the words from its program on, a container runtime's left
-    out. A command that does not parse has none: the hook is a guard, not a
-    shell."""
+    """Each simple command in `command`, in a shell's `-c` string, in each
+    substitution the shell runs and in a heredoc a shell reads as its script,
+    as its segment and as the words from its program on, a container
+    runtime's left out. An unquoted heredoc's other text stays data, only its
+    substitutions run. A command that does not parse has none: the hook is a
+    guard, not a shell.
+
+    Known blind spots, the shell's own reading being out of reach: a string
+    run by `eval`, as in `eval "target/release/pgdt …"`; a here-string a
+    shell reads, as in `bash <<< '…'`; and a `)` quoted inside a
+    substitution, as in `"$(echo ')'; …)"`, which ends it early, `_closing`
+    counting parentheses and not quotes."""
+    stripped, bodies = _heredocs(command)
     try:
-        found = segments(command)
+        found = _segments(stripped)
     except ValueError:
         return
     for seg in found:
@@ -344,10 +516,23 @@ def _simple_commands(command: str) -> Iterable[tuple[list[str], list[str]]]:
         name = os.path.basename(words[0])
         if name in CONTAINERS:
             continue
-        if name in SHELLS and "-c" in words[1:-1]:
-            yield from _simple_commands(words[words.index("-c") + 1])
-            continue
+        if name in SHELLS:
+            reads, string = _shell_reads(words)
+            if reads == "c":
+                if string is not None:
+                    yield from _simple_commands(string)
+                continue
         yield seg, words
+    # The shell runs a substitution wherever it stands but in single quotes:
+    # inside double quotes, in an assignment, in a body it expands.
+    for sub in _substitutions(stripped):
+        yield from _simple_commands(sub)
+    for opened, quoted, body in bodies:
+        if _reads_a_script(opened):
+            yield from _simple_commands(body)
+        elif not quoted:
+            for sub in _substitutions(body, quotes=False):
+                yield from _simple_commands(sub)
 
 
 def uncontained(command: str) -> str | None:
