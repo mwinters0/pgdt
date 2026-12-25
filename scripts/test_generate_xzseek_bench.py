@@ -71,7 +71,7 @@ class Generate(unittest.TestCase):
     def test_the_builder_is_built_in_the_image_under_its_limit(self):
         argv = gen.build_argv(self.CONTAINER, self.TAG)
         self.assertIn(self.TAG, argv)
-        self.assertIn("-m", argv)
+        self.assertEqual(argv[argv.index("-m") + 1], gen.BUILD_MEMORY)
         cargo = argv[argv.index("--", argv.index(self.TAG)) + 1 :]
         self.assertEqual(cargo[:2], ["cargo", "build"])
         self.assertIn("--locked", cargo)

@@ -151,11 +151,19 @@ def ensure_peak_rss_binary(cfg: Config, log: Callable[[str], None]) -> Path:
     return out
 
 
+#: Each static instrument's build limit: its cold build's `memory.peak` in the
+#: image, most of it page cache, with room. A limit of its own, rather than a
+#: `release.py run`'s ceiling, is what the host is refused for lacking
+#: (`release.refuse_short`, `docs/design/decisions.md`, "D329").
+INSTRUMENT_BUILD_MEMORY = {"peak-rss": "2g", "count-instructions": "1g"}
+
+
 def _build_static_instrument(
     cfg: Config, package: str, out: Path, log: Callable[[str], None]
 ) -> None:
     """One static instrument crate built for `peak_rss_target` in the release
-    image, under its memory limit (`release.py run`), and copied to `out`,
+    image, under its own limit (`INSTRUMENT_BUILD_MEMORY`, `release.command_run`,
+    refused where the host lacks it), and copied to `out`,
     the path the harness mounts it from: a build on the host is unbounded,
     and can take the machine with it. The image's toolchain
     carries the target, `rust-toolchain.toml` listing it."""
@@ -168,9 +176,8 @@ def _build_static_instrument(
     tag = release.ensure_image(container)
     release.prepare_state()
     cargo = ["cargo", "build", "--release", "--locked", "-p", package, "--target", target]
-    host.run(
-        release.run_in_image(container, tag, ["run", "--cwd=.", "--", *cargo]), cwd=config.REPO
-    )
+    memory = INSTRUMENT_BUILD_MEMORY[package]
+    host.run(release.command_run(container, tag, cargo, memory=memory), cwd=config.REPO)
     built = release.STATE / "target" / target / "release" / package
     out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(built, out)

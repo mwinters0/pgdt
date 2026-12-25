@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a reading in a memory-limited container, and refuse one that is not.
+"""Run a reading in a memory-limited container, and refuse one that is not, or a host cargo build.
 
 **Every run of a built binary a reading takes is made in the release image
 under a memory limit** (`docs/design/measurements.md`, "The apparatus"): a
@@ -25,9 +25,12 @@ the host may need a newer glibc than the image's; build it in the image
 
 `--hook` is the check: a Claude Code `PreToolUse` hook (`.claude/settings.json`)
 handing it a Bash command, which it refuses when the command runs a built
-binary, `cargo run`, `cargo bench` or a profiler outside a container
-(`uncontained`). The printed recipes are held to the same classifier in
-`scripts/measurement/recipes/test_recipes.py`. It refuses too an `rm` or
+binary or a profiler outside a container (`uncontained`), or builds or tests
+with cargo on the host (`host_cargo`): a host build is unbounded in memory, and
+can take the machine with it, so every one runs in the release image under a
+limit (`release.py run -- cargo …`, `mise run check`). The printed recipes are
+held to the same classifiers in `scripts/measurement/recipes/test_recipes.py`.
+It refuses too an `rm` or
 `rmdir` naming what it removes by a variable, a substitution or a glob (`unnamed_removal`):
 Claude Code holds some of those for a person's approval even where its
 permissions are bypassed, and an unattended session would wait on one for good.
@@ -235,6 +238,17 @@ WRAPPERS: dict[str, frozenset[str]] = {
 #: duration, `taskset`'s mask.
 _POSITIONAL = {"timeout": 1, "taskset": 1}
 
+#: Two-word wrappers (`_program`): `mise exec` and `mise x` run what follows
+#: their `--`, or their `-c` string (`_mise_command`); `uv run` runs what
+#: follows its options, of which these take a value after them.
+MISE_EXEC = frozenset({"exec", "x"})
+UV_RUN_VALUED = frozenset({
+    "--with", "-w", "--with-editable", "--with-requirements", "-p", "--python",
+    "--project", "--directory", "--package", "--extra", "--group", "--only-group",
+    "--no-group", "--env-file", "--index", "--default-index", "--index-url",
+    "--extra-index-url", "--cache-dir", "--config-file",
+})  # fmt: skip
+
 #: Words of the shell's grammar a simple command may follow in its segment.
 KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "{", "!"})
 
@@ -255,6 +269,21 @@ BUILT_DIRS = ("target", "runs", "alloc-builds", "release-image")
 
 #: Arguments that ask a binary about itself and run nothing.
 SELF_REPORTS = frozenset({"--version", "-V", "--help", "-h"})
+
+#: The cargo subcommands that build nothing, which run where they are. Every
+#: other is refused on the host (`host_cargo`): a list of the ones that build
+#: would miss a plugin that does, `cargo hack`, `llvm-cov` or `expand`, and
+#: whatever is installed next. `run` and `bench` run a reading as well.
+CARGO_BUILDING_NOTHING = frozenset({
+    "fmt", "metadata", "tree", "update", "fetch", "vendor", "generate-lockfile", "search",
+    "help", "locate-project", "pkgid", "verify-project", "read-manifest", "init", "new",
+    "add", "remove", "rm", "clean", "owner", "login", "logout", "yank", "info", "config",
+    "report", "uninstall", "version", "about",
+})  # fmt: skip
+
+#: cargo's own options that take the next word as their value, before its
+#: subcommand.
+CARGO_VALUED = frozenset({"-C", "--config", "-Z", "--color", "--explain"})
 
 #: A heredoc's operator and delimiter: a quote around the delimiter, or a
 #: backslash before it, makes the body literal; without one the shell expands
@@ -461,13 +490,25 @@ def _reads_a_script(opened: str) -> bool:
 
 def _program(words: list[str]) -> list[str]:
     """`words` from the program a keyword, a wrapper or an assignment leaves
-    running."""
+    running: `mise exec … --` and `uv run`'s among them. A `mise exec` with no
+    `--` runs no program of its own here, its `-c` string being read by
+    `_simple_commands`."""
     i = 0
     while i < len(words):
         word = words[i]
         name = os.path.basename(word)
         if word in KEYWORDS or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
             i += 1
+        elif name == "mise" and words[i + 1 : i + 2] and words[i + 1] in MISE_EXEC:
+            rest = words[i + 2 :]
+            if "--" not in rest:
+                return words[i:]
+            i += 3 + rest.index("--")
+        elif name == "uv" and words[i + 1 : i + 2] == ["run"]:
+            i += 2
+            while i < len(words) and words[i].startswith("-") and words[i] != "--":
+                i += 2 if words[i] in UV_RUN_VALUED else 1
+            i += words[i : i + 1] == ["--"]
         elif name in WRAPPERS:
             takes = WRAPPERS[name]
             i += 1
@@ -479,6 +520,19 @@ def _program(words: list[str]) -> list[str]:
         else:
             return words[i:]
     return []
+
+
+def _mise_command(words: list[str]) -> str | None:
+    """The string a `mise exec -c` runs, or `None`."""
+    if os.path.basename(words[0]) != "mise" or words[1:2] == [] or words[1] not in MISE_EXEC:
+        return None
+    rest = words[2 : words.index("--") if "--" in words else len(words)]
+    for k, word in enumerate(rest):
+        if word in ("-c", "--command") and k + 1 < len(rest):
+            return rest[k + 1]
+        if word.startswith("--command="):
+            return word.partition("=")[2]
+    return None
 
 
 def _built(program: str) -> bool:
@@ -520,6 +574,10 @@ def _simple_commands(command: str) -> Iterable[tuple[list[str], list[str]]]:
                 if string is not None:
                     yield from _simple_commands(string)
                 continue
+        string = _mise_command(words)
+        if string is not None:
+            yield from _simple_commands(string)
+            continue
         yield seg, words
     # The shell runs a substitution wherever it stands but in single quotes:
     # inside double quotes, in an assignment, in a body it expands.
@@ -537,20 +595,50 @@ def uncontained(command: str) -> str | None:
     """The simple command in `command` that runs a reading outside a
     container, as text, or `None`.
 
-    A reading is a built binary run (bar `--version` and `--help`), `cargo
-    run` or `cargo bench`, or an instrument running a program; a segment
-    whose program is a container runtime is contained."""
+    A reading is a built binary run (bar `--version` and `--help`) or an
+    instrument running a program; a segment whose program is a container
+    runtime is contained. A `cargo run` or `cargo bench` is `host_cargo`'s,
+    refused for its build first."""
     for seg, words in _simple_commands(command):
         name = os.path.basename(words[0])
         args = words[1:]
         refused = (
             (_built(words[0]) and not (args and set(args) <= SELF_REPORTS))
-            or (name == "cargo" and next((a for a in args if not a.startswith("+")), "") in ("run", "bench", "r"))
             or name in INSTRUMENTS
             or (name == "perf" and next((a for a in args if not a.startswith("-")), "") in PERF_RUNNING)
         )
         if refused:
             return shlex.join(seg)
+    return None
+
+
+def _cargo_subcommand(args: list[str]) -> str | None:
+    """The subcommand cargo's `args` run, past a `+toolchain` and cargo's own
+    options; `None` for none, as in `cargo --version`."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg.startswith("+"):
+            i += 1
+        elif arg.startswith("-"):
+            i += 2 if arg in CARGO_VALUED else 1
+        else:
+            return arg
+    return None
+
+
+def host_cargo(command: str) -> str | None:
+    """The simple command in `command` that may build with cargo on the
+    host, as text, or `None`: any cargo subcommand but those that build
+    nothing (`CARGO_BUILDING_NOTHING`), behind a `+toolchain` or a wrapper as
+    anywhere. cargo naming no subcommand, as in `cargo --version`, runs
+    nothing. One run in a container, as `release.py run -- cargo …` or
+    `contained.py -- cargo …` runs it, is not on the host."""
+    for seg, words in _simple_commands(command):
+        if os.path.basename(words[0]) == "cargo":
+            sub = _cargo_subcommand(words[1:])
+            if sub is not None and sub not in CARGO_BUILDING_NOTHING:
+                return shlex.join(seg)
     return None
 
 
@@ -567,10 +655,20 @@ def unnamed_removal(command: str) -> str | None:
 
 REFUSAL = (
     "Refused: `{segment}` runs a reading outside a memory-limited container. "
-    "Every run of a built binary, `cargo run`, `cargo bench` or a profiler is made "
+    "Every run of a built binary or a profiler is made "
     "in the release image under a limit (docs/design/measurements.md, \"The apparatus\"): "
     "`python3 scripts/contained.py [--memory 4g] -- <command>`, binaries built in the "
     "image by `cd scripts && uv run release.py build`."
+)
+
+
+CARGO_REFUSAL = (
+    "Refused: `{segment}` builds with cargo on the host, unbounded in memory, which can take "
+    "the machine with it. Every cargo build or test runs in the release image under a limit "
+    "(CLAUDE.md, \"Standing rules\"): `cd scripts && {cargo}`, the tree "
+    "mounted, or `mise run check` for the round's checks; a binary to run or profile is built "
+    "by `cd scripts && uv run release.py build`, a bench run by `release.py bench`. Nothing in "
+    "the command was run."
 )
 
 
@@ -584,7 +682,8 @@ REMOVAL_REFUSAL = (
 
 def hook(stdin: str) -> int:
     """A `PreToolUse` event: 2, the refusal on stderr, for a Bash command
-    that is uncontained or removes what it does not name; 0 otherwise."""
+    that is uncontained, builds with cargo on the host or removes what it does
+    not name (`refused`); 0 otherwise."""
     try:
         event = json.loads(stdin)
     except json.JSONDecodeError:
@@ -592,12 +691,35 @@ def hook(stdin: str) -> int:
     if event.get("tool_name") != "Bash":
         return 0
     command = (event.get("tool_input") or {}).get("command") or ""
-    for find, refusal in ((uncontained, REFUSAL), (unnamed_removal, REMOVAL_REFUSAL)):
+    found = refused(command)
+    if found is None:
+        return 0
+    print(found, file=sys.stderr)
+    return 2
+
+
+def refused(command: str) -> str | None:
+    """The refusal `command` meets, with its simple command filled in, or
+    `None`: one of `uncontained`'s, `host_cargo`'s and `unnamed_removal`'s,
+    the first found, so no command is refused twice."""
+    for find, refusal in (
+        (uncontained, REFUSAL), (host_cargo, CARGO_REFUSAL), (unnamed_removal, REMOVAL_REFUSAL)
+    ):  # fmt: skip
         segment = find(command)
         if segment is not None:
-            print(refusal.format(segment=segment), file=sys.stderr)
-            return 2
-    return 0
+            cargo = _in_image(shlex.split(segment)) if find is host_cargo else ""
+            return refusal.format(segment=segment, cargo=cargo)
+    return None
+
+
+def _in_image(words: list[str]) -> str:
+    """The `release.py run` running the cargo command `words` hold, its
+    variables kept before it, which `release.RUN_PASSES` forwards, and a
+    `+toolchain` dropped, the image's being pinned."""
+    cargo = _program(words)
+    assigned = [w for w in words[: len(words) - len(cargo)] if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w)]
+    args = [w for w in cargo[1:] if not w.startswith("+")]
+    return shlex.join([*assigned, "uv", "run", "release.py", "run", "--", "cargo", *args])
 
 
 def main(args: Sequence[str] | None = None) -> int:

@@ -739,9 +739,9 @@ the statistics account, `gather::charge::map_heap` and `grown_map_heap`.
 
 ```sh
 grep -A2 'name = "hashbrown"' "$(rustc --print sysroot)/lib/rustlib/src/rust/library/Cargo.lock"
-cargo test -p pgdt-mapping --lib a_full_map_grows_into_the_table_it_is_charged
-cargo test -p pgdt-mapping --lib a_map_made_to_hold_its_entries_allocates_the_table_it_is_charged
-cargo test -p pgdt --features introspect --test statistics_account --target-dir <own>
+python3 scripts/release.py run -- cargo test -p pgdt-mapping --lib a_full_map_grows_into_the_table_it_is_charged
+python3 scripts/release.py run -- cargo test -p pgdt-mapping --lib a_map_made_to_hold_its_entries_allocates_the_table_it_is_charged
+python3 scripts/release.py run -- cargo test -p pgdt --features introspect --test statistics_account --target-dir <own>
 ```
 
 The first names the version whose `src/raw.rs` the proof reads; the second and
@@ -777,8 +777,8 @@ ahead of its growth, `gather::charge::reserve_charged` and `push_charged`.
 
 ```sh
 grep -n -A20 'fn grow_exact' "$(rustc --print sysroot)/lib/rustlib/src/rust/library/alloc/src/raw_vec/mod.rs"
-cargo test -p pgdt-mapping --lib a_vector_grows_into_the_capacity_it_is_charged
-cargo test -p pgdt --features introspect --test statistics_account --target-dir <own>
+python3 scripts/release.py run -- cargo test -p pgdt-mapping --lib a_vector_grows_into_the_capacity_it_is_charged
+python3 scripts/release.py run -- cargo test -p pgdt --features introspect --test statistics_account --target-dir <own>
 ```
 
 The first shows the capacity stored; the second holds the capacities to the
@@ -813,7 +813,7 @@ oracle, `crates/pgdt/tests/remote.rs`).
 **Re-verify:**
 
 ```sh
-cargo test -p pgdt --test remote the_origin_probe_costs_one_round_trip
+python3 scripts/release.py run -- cargo test -p pgdt --test remote the_origin_probe_costs_one_round_trip
 ```
 
 The assertion is on the request log, so a crate that started asking twice fails
@@ -844,7 +844,7 @@ one does not download the object to find that out.
 **Re-verify:**
 
 ```sh
-cargo test -p pgdt --test remote a_range_ignoring_server_is_refused_rather_than_read_whole
+python3 scripts/release.py run -- cargo test -p pgdt --test remote a_range_ignoring_server_is_refused_rather_than_read_whole
 ```
 
 ## RT15 — a ranged GET delivers exactly the span asked for, or fails
@@ -881,8 +881,8 @@ of every source.
 **Re-verify:**
 
 ```sh
-cargo test -p pgdt --test remote a_short_206_is_a_fault_rather_than_a_short_read
-cargo test -p pgdt --test remote a_body_that_stops_short_of_its_declared_length_is_a_failure
+python3 scripts/release.py run -- cargo test -p pgdt --test remote a_short_206_is_a_fault_rather_than_a_short_read
+python3 scripts/release.py run -- cargo test -p pgdt --test remote a_body_that_stops_short_of_its_declared_length_is_a_failure
 ```
 
 ## RT16 — an absent `Last-Modified` is reported as the Unix epoch, not as absence
@@ -915,7 +915,7 @@ by it, and a run over a server stating no strong tag either is refused unless
 **Re-verify:**
 
 ```sh
-cargo test -p pgdt --test remote a_server_sending_no_modification_time_reads_as_silence
+python3 scripts/release.py run -- cargo test -p pgdt --test remote a_server_sending_no_modification_time_reads_as_silence
 ```
 
 ## RT17 — the HTTP backend runs on a `current_thread` runtime
@@ -948,7 +948,7 @@ them.
 
 ```sh
 cargo tree -p pgdt-query --features pgdt-io/http -e normal,features -i tokio | grep -c rt-multi-thread
-cargo test -p pgdt --test remote
+python3 scripts/release.py run -- cargo test -p pgdt --test remote
 ```
 
 The first must print `0`: the library's HTTP path, without `pgdt`, whose build
@@ -988,8 +988,8 @@ silently.
 **Re-verify:**
 
 ```sh
-cargo test -p pgdt --test remote every_ranged_get_after_the_probe_pins_the_object
-cargo test -p pgdt --test remote an_object_rewritten_under_a_read_is_refused_by_the_server
+python3 scripts/release.py run -- cargo test -p pgdt --test remote every_ranged_get_after_the_probe_pins_the_object
+python3 scripts/release.py run -- cargo test -p pgdt --test remote an_object_rewritten_under_a_read_is_refused_by_the_server
 ```
 
 ## RT19 — a PID namespace's init is not killed by `SIGINT` or `SIGTERM` under the default action, whoever sends it
@@ -1105,7 +1105,7 @@ records and a build whose calendar ends elsewhere refuses where it holds a count
 **Re-verify:**
 
 ```sh
-cargo nextest run -p datafusion-pgdump --test unrepresentable every_extreme_is_held_by_arrow_or_recorded
+python3 scripts/release.py run -- cargo nextest run -p datafusion-pgdump --test unrepresentable every_extreme_is_held_by_arrow_or_recorded
 grep -n 'MAX_YEAR: i32' ~/.cargo/registry/src/*/chrono-$(cargo tree -i chrono -e normal --depth 0 | awk '{print substr($2,2)}')/src/naive/date/mod.rs
 ```
 
@@ -1153,7 +1153,7 @@ walks every node's expressions and finds the function in none a scan answers.
 **Re-verify:**
 
 ```sh
-cargo nextest run -p datafusion-pgdump --test unrepresentable unrepresentable_function
+python3 scripts/release.py run -- cargo nextest run -p datafusion-pgdump --test unrepresentable unrepresentable_function
 ```
 
 Both tests pass only while the function is planned where a scan answers it
@@ -1215,7 +1215,7 @@ where the header runs past them; D118.
 **Re-verify:**
 
 ```sh
-cargo nextest run -p pgdt-gzip-seek
+python3 scripts/release.py run -- cargo nextest run -p pgdt-gzip-seek
 ```
 
 The suite passes only while every buffer size gives one index and every pallet
@@ -1255,7 +1255,7 @@ nothing and has no name for the cache's identity checks to cover.
 **Re-verify:**
 
 ```sh
-cargo nextest run -p pgdt-io --features http,test-support first_pass
+python3 scripts/release.py run -- cargo nextest run -p pgdt-io --features http,test-support first_pass
 rg -n "O_TMPFILE|TMPFILE|fn create_unlinked" "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "tempfile") | .manifest_path' | xargs dirname)/src/file/imp/unix.rs"
 ```
 
@@ -1340,9 +1340,9 @@ nothing zeroed.
 **Re-verify:**
 
 ```sh
-cargo nextest run -p pgdt-gzip-seek
-cargo nextest run -p pgdt-gzip-seek --no-default-features --features zlib-ng
-cargo nextest run -p pgdt-gzip-seek --no-default-features --features zlib
+python3 scripts/release.py run -- cargo nextest run -p pgdt-gzip-seek
+python3 scripts/release.py run -- cargo nextest run -p pgdt-gzip-seek --no-default-features --features zlib-ng
+python3 scripts/release.py run -- cargo nextest run -p pgdt-gzip-seek --no-default-features --features zlib
 src() { cargo metadata --format-version 1 | jq -r --arg n "$1" '.packages[] | select(.name == $n) | .manifest_path' | xargs dirname; }
 grep -n 'new_uninit' "$(src zlib-rs)/src/inflate.rs"
 grep -n 'beg = ' "$(src libz-sys)/src/zlib/inffast.c" "$(src libz-sys)/src/zlib-ng/inffast_tpl.h"
@@ -1407,7 +1407,7 @@ for c in 0,5,12 0-11 0-23; do
       while read n; do cat /sys/devices/system/cpu/cpu$n/topology/core_cpus_list; done |
       sort -u | wc -l'
 done
-cargo nextest run -p pgdt-io cores
+python3 scripts/release.py run -- cargo nextest run -p pgdt-io cores
 ```
 
 On a host of the table's shape each run prints its row; on another, the
@@ -1448,7 +1448,7 @@ sender a parked task holds (`crates/pgdt-io/src/kept.rs`).
 **Re-verify:**
 
 ```sh
-cargo nextest run -p pgdt-io --features http,test-support kept
+python3 scripts/release.py run -- cargo nextest run -p pgdt-io --features http,test-support kept
 src="$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "tokio") | .manifest_path' | xargs dirname)/src/runtime"
 grep -n 'close_and_shutdown_all' "$src/scheduler/current_thread/mod.rs" "$src/scheduler/multi_thread/worker.rs"
 grep -n 'self.shutdown(None)' "$src/blocking/pool.rs"
@@ -1600,7 +1600,7 @@ block repeating an RLE table restated (`crates/pgdt-zstd-seek/src/block.rs`).
 **Re-verify:**
 
 ```sh
-cargo nextest run -p pgdt-zstd-seek
+python3 scripts/release.py run -- cargo nextest run -p pgdt-zstd-seek
 ```
 
 The suite passes only while every boundary resumes and the one-symbol table
@@ -1639,7 +1639,7 @@ file being an error and never a read out of bounds.
 **Re-verify:**
 
 ```sh
-cargo nextest run -p pgdt-lz4-seek
+python3 scripts/release.py run -- cargo nextest run -p pgdt-lz4-seek
 rg -n 'could be skipped with unchecked-decode' "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "lz4_flex") | .manifest_path' | xargs dirname)/src/block/decompress.rs"
 ```
 
@@ -1686,7 +1686,7 @@ wrong.
 **Re-verify:**
 
 ```sh
-cargo nextest run -p pgdt-zstd-seek
+python3 scripts/release.py run -- cargo nextest run -p pgdt-zstd-seek
 ```
 
 ## RT34 — libzstd declares a 2 MiB window for a level-3 stream of unknown size, and 128 MiB in long mode
@@ -1727,7 +1727,7 @@ grep -A5 '"default" - for any srcSize' "$z/compress/clevels.h" | grep 'level  3'
 grep -n 'enableLdm == ZSTD_ps_enable) cParams.windowLog' "$z/compress/zstd_compress.c"
 grep -n 'define ZSTD_LDM_DEFAULT_WINDOW_LOG' "$z/compress/zstd_ldm.h"
 grep -n 'define ZSTD_WINDOWLOG_LIMIT_DEFAULT' "$z/zstd.h"
-cargo nextest run -p pgdt-io pg_dump_s_zstd
+python3 scripts/release.py run -- cargo nextest run -p pgdt-io pg_dump_s_zstd
 ```
 
 ## RT35 — the seekable format's seek table ends the file, lists every frame before it, and checks each by its plaintext's XXH64
@@ -1773,7 +1773,7 @@ u=https://raw.githubusercontent.com/facebook/zstd/v1.5.7/contrib/seekable_format
 curl -s "$u/zstd_seekable_compression_format.md" | grep -n -e 0x184D2A5E -e 0x8F92EAB1 -e 'least significant 32 bits'
 curl -s "$u/zstdseek_compress.c" | grep -n -e 'XXH64_digest' -e 'MAGIC_SKIPPABLE_START | 0xE'
 curl -s "$u/zstdseek_decompress.c" | grep -n -e 'check reserved bits' -e 'cOffset += '
-cargo nextest run -p pgdt-zstd-seek --test seekable
+python3 scripts/release.py run -- cargo nextest run -p pgdt-zstd-seek --test seekable
 ```
 
 ## RT36 — libzstd's streaming decode, fed a block whole, decodes it from the caller's bytes, buffering past the window two blocks and their overlength
@@ -1859,7 +1859,7 @@ and takes `EACCES` for another's lock, for what SMB and NFS ask.
 
 ```sh
 docker run --rm docker.io/library/debian:stable-slim perl -e 'use Fcntl ":flock"; open A,"+>","/tmp/c"; open B,"<","/tmp/c"; for (1,2) { print flock(A,LOCK_EX|LOCK_NB)?"held ":"refused " if $_==1; print flock(B,LOCK_EX|LOCK_NB)?"held\n":"refused: $!\n"; close A }'
-cargo nextest run -p pgdt-dump cache::writer && cargo nextest run -p pgdt --test cache_writer
+python3 scripts/release.py run -- cargo nextest run -p pgdt-dump cache::writer && python3 scripts/release.py run -- cargo nextest run -p pgdt --test cache_writer
 grep -n "LOCK_EX | libc::LOCK_NB" "$(rustc --print sysroot)/lib/rustlib/src/rust/library/std/src/sys/fs/unix.rs"
 ```
 

@@ -14,6 +14,15 @@ doctests to `cargo test --workspace --doc`. The Python-side checks under `script
 generator, the oracles, the measurement harness — run under `uv`, from that
 directory. [`CLAUDE.md`](CLAUDE.md) lists every one of them with its purpose.
 
+**Plain `cargo` on the host is for a contributor with no container runtime.**
+This project's own Claude sessions never build or test on the host: a build
+there is unbounded in memory, and a whole-workspace one can take the machine
+with it. Each runs in the release image under a limit instead — `mise run
+check`, or `cd scripts && uv run release.py run -- cargo …`, the tree mounted
+and written in place — and a hook refuses a host one
+([`CLAUDE.md`](CLAUDE.md), "Standing rules"). With a runtime, that is the way
+to run them by hand too.
+
 **`mise run check`, the round's checks, needs a container runtime as well**:
 it runs its cargo checks in the release image, `release/Dockerfile`, under a
 memory limit (`scripts/check.py`), so the runtime must build and run that
@@ -76,6 +85,13 @@ The two variables are independent: either, both or neither may be set, and
 each turns on the tests that need it. An object under the compressed one that
 is not `.xz`, holds another dump, or has only one stream or one block fails by
 name like everything else here.
+
+**In the release image the same URLs work**:
+`cd scripts && PGDT_HTTP_CONFORMANCE_URL=… uv run release.py run -- cargo test -p pgdt --test http_conformance`.
+`release.py run` hands the container every `PGDT_HTTP_CONFORMANCE_*` variable
+set on the host and, where one names a URL, the host's network
+(`--network host`, `release.run_network`), so a server on the host's
+`127.0.0.1` answers there at the same address.
 
 ## Cutting a release
 

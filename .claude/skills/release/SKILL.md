@@ -44,7 +44,8 @@ otherwise; read it from the remote, a local tag proving nothing, and a
 ## 3. Bump and commit
 
 Skip when `V` is cut as it stands. Otherwise edit that one `version = "…"` line,
-then `cargo check --workspace` to move `Cargo.lock`'s member entries. `git diff`
+then `cd scripts && uv run release.py run -- cargo check --workspace` to move
+`Cargo.lock`'s member entries, the tree mounted in the image. `git diff`
 must show those two files and nothing else; anything more is a mistake to
 revert, not a release. Then `git add Cargo.toml Cargo.lock` and commit as
 `Release v<V>`.

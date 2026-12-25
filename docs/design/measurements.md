@@ -521,9 +521,10 @@ shape stating no allowance discovers it. **Half the machine is the one ceiling**
 `measurement.preflight.memory_preflight` a sweep with any figure's or leg's container past it,
 before the first reading.
 **The rule is checked, not remembered**: a `PreToolUse` hook
-(`.claude/settings.json`) refuses a Bash command running a built binary, `cargo
-run`, `cargo bench` or a profiler outside a container, and
-`measurement/recipes/test_recipes.py`'s `ReadingsContained` holds every printed recipe line to that classifier.
+(`.claude/settings.json`) refuses a Bash command running a built binary or a
+profiler outside a container, and any cargo build or test on the host, `cargo
+run` and `cargo bench` among them (`contained.host_cargo`), and
+`measurement/recipes/test_recipes.py`'s `ReadingsContained` holds every printed recipe line to those classifiers.
 *Rejected:* a profile on the host, the cgroup changing no proportion it reads;
 a heaptrack recording on the host, its bookkeeping meeting the limit, which its
 figure's own container plus a stated heaptrack term does not, each recording
@@ -7025,13 +7026,15 @@ in a container as every run of a built binary does.
 
 `criterion`, `harness = false`. A regression tripwire for per-byte CPU cost,
 not an optimization campaign. Nothing here is a figure: these quote no number in
-this document, and `cargo bench` rather than `measure.py` runs them, so the
+this document, and `cargo bench` in the image (`release.py bench`, one target a
+run) rather than `measure.py` runs them, so the
 session stamp above says nothing about them either. Both take `pgdt`'s
 allocator as their `#[global_allocator]`, so a tripwire moves with the heap the
 binary ships ([`decisions.md`](decisions.md), "D13").
 
 ```sh
-cargo bench -p pgdt-codec -p pgdt-query
+cd scripts && uv run release.py bench --package pgdt-codec --bench decoders
+cd scripts && uv run release.py bench --package pgdt-query --bench whole_file
 ```
 
 - `benches/decoders.rs` — one `decode`/`render` pair per mapped type family.

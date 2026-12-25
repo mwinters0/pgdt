@@ -10,10 +10,10 @@ decisions the code cannot explain, nothing more.
 
 ```sh
 mise run check [--affected] [--rerun]             # the round's checks, once a tree: a pass is reused, a run in progress waited for; logs in runs/check/
-cargo check --workspace
-cargo nextest run -p <crate> [--test <target>] [<filter>]   # part of the suite; nextest pinned in mise.toml
+cd scripts && uv run release.py run -- cargo check --workspace   # any cargo build or test: in the image, the tree mounted
+cd scripts && uv run release.py run -- cargo nextest run -p <crate> [--test <target>] [<filter>]   # part of the suite; nextest pinned in mise.toml
 cargo fmt                                         # config: rustfmt.toml
-INSTA_UPDATE=always cargo test -p <crate> --test <target>   # accept snapshots (no cargo-insta here)
+cd scripts && INSTA_UPDATE=always uv run release.py run -- cargo test -p <crate> --test <target>   # accept snapshots (no cargo-insta here)
 python3 scripts/contained.py [--memory 4g] -- <binary> <args>   # any built binary, perf, heaptrack: the image, a limit
 (cd scripts && uv run release.py build --features introspect --target-dir <own>)  # the instrument; never timed
 
@@ -118,12 +118,12 @@ A citation names a document and a section; `citations.py` resolves every one: ru
 
 ## Standing rules
 
-- **Pre-1.0**: no backwards-compatibility or API-stability guarantee. No
-  shims, no migration caveats.
+- **Pre-1.0**: no backwards-compatibility or API-stability guarantee. No shims, no migration caveats.
 - **The library never replaces cache data automatically** — see
   `decisions.md`'s cache entry before touching a cache path.
-- **Every reading runs in a memory-limited container** (`scripts/contained.py`,
-  whose hook refuses one outside), and none on an `introspect` build is timed.
+- **Every cargo build or test, and every reading, runs in a memory-limited container**: one on the host is unbounded
+  and can take the machine with it. A build is `mise run check` or `cd scripts && uv run release.py run -- cargo …`,
+  a reading `scripts/contained.py`, whose hook refuses either outside. None on an `introspect` build is timed.
 - **Find code with `rg`; settle callers, references and impls with `LSP`**, and
   confirm with `rg` where it cannot see ([`.claude/CLAUDE.md`](.claude/CLAUDE.md)).
 - **Document what _is_, not what _was_**, inside `docs/status/history/` too. A

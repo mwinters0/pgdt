@@ -322,9 +322,9 @@ def resolve_source(crate: Crate, roots: Sequence[Path]) -> tuple[Path | None, st
             return directory, None
     return None, (
         f"{crate.id} has no unpacked source under the registry — build the "
-        "configuration first, in the release image (`mise run check`) or on the "
-        "host (`cargo build -p pgdt-xz-seek --no-default-features --features "
-        "xz4rust`)"
+        "configuration first, in the release image (`mise run check`, or `cd scripts "
+        "&& uv run release.py run -- cargo build -p pgdt-xz-seek --no-default-features "
+        "--features xz4rust`)"
     )
 
 

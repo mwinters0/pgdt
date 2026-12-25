@@ -128,13 +128,14 @@ def _peak_rss_specs() -> list:
 
 def recipe_uncontained(recipe: str) -> list[str]:
     """Each command of a printed recipe, continuations joined and comments
-    dropped, that runs a reading outside a container, by the hook's own
-    classifier (`contained.uncontained`)."""
+    dropped, that runs a reading outside a container or builds with cargo on
+    the host, by the hook's own classifiers (`contained.uncontained`,
+    `contained.host_cargo`)."""
     joined = re.sub(r"\\\n", " ", recipe)
     found = []
     for line in joined.splitlines():
         if line.strip() and not line.lstrip().startswith("#"):
-            refused = contained.uncontained(line)
+            refused = contained.uncontained(line) or contained.host_cargo(line)
             if refused is not None:
                 found.append(refused)
     return found

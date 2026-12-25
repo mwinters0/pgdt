@@ -49,7 +49,17 @@ another compiler's C and another glibc fill.
 (`docs/design/decisions.md`, "D329"): each container is killed before the
 host's own processes (`memory_limits.OOM_SCORE_ADJ`), and a `build`, under the
 limit its target needs (`Build.memory`), is refused before it starts where the
-host has less than that to give (`refuse_short`).
+host has less than that to give (`refuse_short`), as is a script's own
+build in the image under the limit it states (`command_run`). A `run` is
+not: its limit, `--memory`, is a ceiling a cargo build fills with cache.
+
+**`run` is how a session builds or tests with cargo**: never on the host, whose
+build is unbounded (`CLAUDE.md`, "Standing rules"; `contained.host_cargo`
+refuses one), but `cd scripts && uv run release.py run -- cargo …`, the tree
+mounted and written in place, as a snapshot `INSTA_UPDATE` accepts is. It
+hands the container what a test run reads of the host's environment
+(`RUN_PASSES`), and the host's network where a conformance URL names a server
+there (`run_network`).
 
 **The workflows run these steps** (`.github/workflows/`): a job on a runner
 runs `release.py <step>` as a host does, building the image from the
@@ -381,10 +391,12 @@ def run_in_image(
     git: Path | None = None,
     env: Mapping[str, str] = {},
     tree: Path = REPO,
+    host_network: bool = False,
 ) -> list[str]:
     """The container run that executes `release.py <step> --inside` in the
     image, as the invoking user, the tree mounted at `WORKDIR`. `env` is the
-    host's only say in the container's environment.
+    host's only say in the container's environment; `host_network` gives it
+    the host's network (`run_network`).
 
     `tree` is the checkout mounted, the repository's own unless another is
     named: a worktree of another commit, built at the same path in the image
@@ -421,6 +433,8 @@ def run_in_image(
         argv += ["--cpuset-cpus", cpu_list(cpus)]
     if git is not None:
         argv += ["-v", f"{git.resolve()}:{WORKDIR}/.git"]
+    if host_network:
+        argv += ["--network", "host"]
     for key, value in env.items():
         argv += ["-e", f"{key}={value}"]
     dirs = state_dirs(state, target)
@@ -1334,8 +1348,35 @@ def step_suite() -> int:
 
 
 #: What the host passes a `run` step of its own environment: the colour
-#: settings `check.py` sets, so a log reads as it did on the host.
-RUN_PASSES = ("CARGO_TERM_COLOR", "NO_COLOR")
+#: settings `check.py` sets, so a log reads as it did on the host, insta's
+#: two, so a snapshot is accepted or reviewed as on the host, and every
+#: variable `RUN_PASSES_PREFIX` starts, the opt-in conformance test's URLs
+#: (`crates/pgdt/tests/http_conformance.rs`).
+RUN_PASSES = ("CARGO_TERM_COLOR", "NO_COLOR", "INSTA_UPDATE", "INSTA_FORCE_PASS")
+RUN_PASSES_PREFIX = "PGDT_HTTP_CONFORMANCE_"
+
+
+def run_env(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """The host's variables a `run` step is handed (`RUN_PASSES`)."""
+    return {k: v for k, v in environ.items() if k in RUN_PASSES or k.startswith(RUN_PASSES_PREFIX)}
+
+
+def run_network(env: Mapping[str, str]) -> bool:
+    """Whether a `run` handed `env` shares the host's network: where a
+    conformance URL names a server, which is one on the host's loopback as
+    often as not, and the container's own `127.0.0.1` is not the host's. A
+    run naming none keeps the runtime's own network."""
+    return any(k.startswith(RUN_PASSES_PREFIX) and v.strip() for k, v in env.items())
+
+
+def command_run(container: Sequence[str], tag: str, command: Sequence[str], *, memory: str) -> list[str]:
+    """`run_in_image` for a `run` step of `command` from the tree's root: a
+    script's own build in the image, under `memory`, the limit measured for
+    it, and refused where the host lacks that (`refuse_short`), as a `build`
+    is. A `release.py run` states a ceiling, not a need, and is refused
+    nothing."""
+    refuse_short(memory, RESERVE_CORES)
+    return run_in_image(container, tag, ["run", "--cwd=.", "--", *command], memory=memory)
 
 
 def step_run(command: Sequence[str], cwd: str) -> int:
@@ -1410,7 +1451,7 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--inside", action="store_true", help="run here: this is the image")
     s = sub.add_parser("suite", help="the suite, built and run in the image for its architecture")
     s.add_argument("--inside", action="store_true", help="run here: this is the image")
-    u = sub.add_parser("run", help="one command in the image: a check of check.py's")
+    u = sub.add_parser("run", help="one command in the image: a session's cargo build or test, a check of check.py's")
     u.add_argument("--cwd", default=".", help="where it runs, under the tree (default: its root)")
     u.add_argument("--memory", default=MEMORY, help=f"its container's memory limit (default: {MEMORY})")
     u.add_argument("--inside", action="store_true", help="run here: this is the image")
@@ -1482,7 +1523,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             step, git = ["suite"], git_view()
         elif args.cmd == "run":
             step, git = ["run", f"--cwd={args.cwd}", "--", *command], git_view()
-            env = {key: os.environ[key] for key in RUN_PASSES if key in os.environ}
+            env = run_env()
         elif bench is not None:
             step, git = bench.step(), None
         elif args.cmd == "notices":
@@ -1493,8 +1534,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return subprocess.run(build_run(container, tag, builds, target=target, env=env)).returncode
         memory = args.memory if args.cmd == "run" else MEMORY
         argv = run_in_image(
-            container, tag, step, target=target, memory=memory, git=git, env=env, reserve=reserve
-        )
+            container, tag, step, target=target, memory=memory, git=git, env=env, reserve=reserve,
+            host_network=args.cmd == "run" and run_network(env),
+        )  # fmt: skip
         try:
             return subprocess.run(argv).returncode
         finally:

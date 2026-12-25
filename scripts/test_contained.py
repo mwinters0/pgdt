@@ -29,8 +29,6 @@ REFUSED = [
     "env A=1 B=2 runs/pgdt-alloc-system parse --source a",
     "cd .. && timeout 60 ./target/debug/deps/pgdt_gzip_seek-0123abcd",
     "pgdt parse --source dump.sql",
-    "cargo run -p pgdt -- parse --source x",
-    "cargo +nightly bench -p pgdt-codec",
     "perf record -F 4999 -- target/profiling/pgdt parse",
     "perf stat -e instructions:u -- ls",
     "heaptrack --record-only -o x pgdt",
@@ -90,8 +88,10 @@ ALLOWED = [
     "perf report -i runs/profile.data --stdio",
     "perf diff a.data b.data",
     "heaptrack_print --merge-backtraces=0 x.zst | c++filt",
+    # A host cargo build is `host_cargo`'s to refuse, a run and a bench too.
     "cargo build --release -p pgdt",
     "cargo nextest run -p pgdt-gzip-seek",
+    "cargo run -p pgdt -- parse --source x",
     "cat <<'EOF' > runs/x.sh\ntarget/release/pgdt parse\nperf record -- ls\nEOF\nchmod +x runs/x.sh",
     "echo 'unbalanced",
     "echo '$(target/release/pgdt parse x)'",
@@ -115,6 +115,91 @@ ALLOWED = [
     "rg '$(target/release/pgdt parse x)' scripts/",
     "cat <<-EOF\n\ttarget/release/pgdt parse x\n\tEOF",
     "cat << 'EOF'\ntarget/release/pgdt parse x\nEOF",
+]
+
+
+#: Each cargo command that compiles, on the host: refused by `host_cargo`.
+HOST_CARGO = [
+    *(f"cargo {sub} -p pgdt" for sub in (
+        "build", "b", "check", "c", "test", "t", "nextest", "clippy", "bench", "run", "r",
+        "doc", "d", "rustc", "rustdoc", "install", "miri", "fix", "package", "publish",
+    )),  # fmt: skip
+    # A plugin that builds, and one nobody has heard of: refused by default.
+    "cargo hack check --each-feature --workspace",
+    "cargo llvm-cov --workspace",
+    "cargo expand -p pgdt",
+    "cargo frobnicate",
+    "cargo build --release -p pgdt",
+    "cargo nextest run -p pgdt-gzip-seek",
+    "cargo check --workspace",
+    "INSTA_UPDATE=always cargo test -p pgdt --test snapshots",
+    "cargo run -p pgdt -- parse --source x",
+    "cargo +nightly bench -p pgdt-codec",
+    "cargo +nightly t",
+    "cargo +1.98.0 miri test",
+    "cargo -q --locked build -p pgdt",
+    "cargo --config net.offline=true check",
+    "cargo -C crates/pgdt test",
+    "~/.cargo/bin/cargo clippy --workspace",
+    "mise exec -- cargo b",
+    "mise x -- cargo nextest run -p pgdt",
+    "mise exec rust@1.98.0 -- cargo test",
+    "mise exec -c 'cargo test -p pgdt'",
+    "mise x --command='cargo doc'",
+    "uv run cargo test",
+    "uv run --with foo -- cargo clippy",
+    "cd crates/pgdt && cargo test",
+    "timeout 600 nice -n 10 cargo nextest run",
+    "env RUSTFLAGS=-g cargo build",
+    "bash -c 'cargo test -p pgdt'",
+    "echo \"$(cargo build -q 2>&1)\"",
+    "setsid -f cargo test > runs/x.log 2>&1 &",
+]
+
+#: Each cargo command that builds nothing, each one run in a container, and
+#: each look-alike: let through.
+CARGO_ALLOWED = [
+    "cargo fmt",
+    "cargo fmt --all -- --check",
+    "cargo metadata --format-version 1 --no-deps",
+    "cargo tree -i chrono -e normal --depth 0",
+    "cargo update -p chrono",
+    "cargo search xz4rust",
+    "cargo --version",
+    "cargo -V",
+    "cargo +nightly --version",
+    "cargo help build",
+    "cargo locate-project --workspace",
+    "cargo pkgid pgdt",
+    "cargo vendor",
+    "cargo fetch",
+    "cargo generate-lockfile",
+    "cargo init --name x -q .",
+    "cargo add xz4rust@0.2.3 --no-default-features",
+    "cargo clean -p pgdt",
+    "cargo",
+    "cargo --list",
+    "cargo --explain E0499",
+    *(f"cargo {sub}" for sub in sorted(contained.CARGO_BUILDING_NOTHING)),
+    "mise run check",
+    "mise run check --affected",
+    "mise exec -- python3 scripts/machine_setup.py check",
+    "mise exec -- cargo fmt",
+    "cd scripts && uv run release.py run -- cargo nextest run -p pgdt",
+    "cd scripts && INSTA_UPDATE=always uv run release.py run -- cargo test -p pgdt --test snapshots",
+    "python3 scripts/release.py run -- cargo check --workspace",
+    "cd scripts && uv run release.py build --features introspect --target-dir /x",
+    "cd scripts && mise exec -- uv run release.py run -- cargo b",
+    "python3 scripts/contained.py -- cargo test -p pgdt",
+    "python3 scripts/contained.py --memory 4g -- cargo build",
+    "podman run --rm img cargo test",
+    "sudo nerdctl run --rm img sh -c 'cargo build'",
+    'git commit -m "cargo test -p pgdt"',
+    "rg 'cargo build' scripts/",
+    "echo cargo test",
+    "cat <<'EOF' > runs/x.sh\ncargo build\nEOF",
+    "cd scripts && uv run python -m unittest test_contained",
+    "rustc --print sysroot",
 ]
 
 
@@ -179,6 +264,32 @@ class Uncontained(unittest.TestCase):
         )
 
 
+class HostCargo(unittest.TestCase):
+    def test_each_cargo_build_or_test_on_the_host_is_refused(self):
+        for command in HOST_CARGO:
+            with self.subTest(command=command):
+                self.assertIsNotNone(contained.host_cargo(command))
+
+    def test_each_cargo_command_building_nothing_or_contained_is_let_through(self):
+        for command in CARGO_ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(contained.host_cargo(command))
+                self.assertIsNone(contained.refused(command))
+
+    def test_a_cargo_command_is_refused_once_for_its_build(self):
+        # `cargo run` and `cargo bench` were refused as readings; their build
+        # is refused first now, and by one text alone.
+        for command in HOST_CARGO:
+            with self.subTest(command=command):
+                self.assertIsNone(contained.uncontained(command))
+
+    def test_the_remedy_is_the_same_cargo_command_in_the_image(self):
+        said = contained.refused("cd /x && INSTA_UPDATE=always mise exec -- cargo +nightly test -p pgdt | tail")
+        self.assertIn("`INSTA_UPDATE=always mise exec -- cargo +nightly test -p pgdt` builds with cargo", said)
+        self.assertIn("`cd scripts && INSTA_UPDATE=always uv run release.py run -- cargo test -p pgdt`", said)
+        self.assertIn("mise run check", said)
+
+
 class UnnamedRemoval(unittest.TestCase):
     def test_each_rm_of_an_unwritten_path_is_refused(self):
         for command in UNNAMED:
@@ -202,6 +313,13 @@ class Hook(unittest.TestCase):
         self.assertIn("scripts/contained.py", err.getvalue())
         self.assertIn("perf record -- ls", err.getvalue())
 
+    def test_a_host_cargo_build_exits_2_naming_the_image(self):
+        for command in ("cargo nextest run -p pgdt", "mise exec -- cargo b", "cargo +nightly t"):
+            with self.subTest(command=command), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(contained.hook(self.event(command)), 2)
+                self.assertIn("release.py run -- cargo", err.getvalue())
+                self.assertIn("builds with cargo on the host", err.getvalue())
+
     def test_a_refused_removal_exits_2_and_says_to_write_the_path(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             code = contained.hook(self.event("rm $D/*.pgdt"))
@@ -210,6 +328,8 @@ class Hook(unittest.TestCase):
 
     def test_anything_else_exits_0(self):
         self.assertEqual(contained.hook(self.event("ls")), 0)
+        self.assertEqual(contained.hook(self.event("cargo fmt")), 0)
+        self.assertEqual(contained.hook(self.event("mise run check")), 0)
         self.assertEqual(contained.hook(self.event("perf record -- ls", tool="Read")), 0)
         self.assertEqual(contained.hook("not json"), 0)
 

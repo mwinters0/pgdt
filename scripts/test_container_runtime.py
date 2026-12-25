@@ -30,6 +30,7 @@ import unittest.mock
 from pathlib import Path
 
 import container_runtime as cr
+import memory_limits
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -87,14 +88,16 @@ _TREES: list[tempfile.TemporaryDirectory] = []
 
 def setUpModule() -> None:
     """Stand in for `probe` with `by_name`, for the machine's runtime with
-    `docker`, and for the cgroup tree with one delegating `cpuset`, while a
-    module runs."""
+    `docker`, for the cgroup tree with one delegating `cpuset`, and for the
+    host's room with a tebibyte (`memory_limits.host_room`), while a module
+    runs."""
     tree = tempfile.TemporaryDirectory()
     _TREES.append(tree)
     for patch in (
         unittest.mock.patch.object(cr, "probe", by_name),
         unittest.mock.patch.object(cr, "CONTAINER", "docker"),
         unittest.mock.patch.object(cr, "CGROUP_ROOT", cgroup_tree(Path(tree.name), DELEGATED)),
+        unittest.mock.patch.object(memory_limits, "host_room", return_value=1024**4),
     ):
         patch.start()
         _STANDING.append(patch)

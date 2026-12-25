@@ -29,7 +29,8 @@ specification for the format. `$GEN` in a re-verify is the corpus directory, `cr
 `X` is `~/.cargo/registry/src/*/liblzma-sys-0.4.8/xz` and `R` is `~/.cargo/registry/src/*/xz4rust-0.2.3/src`.
 
 Sources: XZ Utils as `liblzma-sys` vendors it, `~/.cargo/registry/src/*/liblzma-sys-<version>/xz/`, the `liblzma`
-binding and `xz4rust` beside it, present wherever the crate has been built; the format specification is that tree's
+binding and `xz4rust` beside it, present wherever the crate has been fetched (`cargo fetch` on the host; a build in the
+release image fills `target/release-image/cargo-home/registry/src/` instead); the format specification is that tree's
 `doc/xz-file-format.txt`. **Identifiers are `XZ<n>`**, allocated on discovery and never reused; **`XZ1`–`XZ27` are
 allocated**, a struck entry's number spent with it.
 
@@ -53,8 +54,9 @@ survives a positional read, a reordering does not.
 **Relied on by:** `decisions/xz.md`, "D221" — the table oracle is a field-for-field diff against this listing;
 `oracle::parse` and `check_from_name` (`pgdt-xz-seek-harness`'s `oracle.rs`);
 `the_walk_is_the_oracle_s_table_for_every_fixture_xz_can_list`.
-**Re-verify:** `cargo run -q -p pgdt-xz-seek-fixtures >/dev/null; xz --list -vv --robot $GEN/many-streams.xz | grep
-^block; xz --list -vv --robot $GEN/reserved-check.xz | grep ^block | grep -c Unknown-5` (one per block).
+**Re-verify:** `python3 scripts/release.py run -- cargo run -q -p pgdt-xz-seek-fixtures >/dev/null; xz --list -vv
+--robot $GEN/many-streams.xz | grep ^block; xz --list -vv --robot $GEN/reserved-check.xz | grep ^block | grep -c
+Unknown-5` (one per block).
 
 ---
 
@@ -75,8 +77,8 @@ status 2.
 xz does, and the binary warns as xz does; `BlockDecode::start_chunked`, the only raise site of
 that variant; `plaintext_for`, which takes status 2 as delivered bytes; `touches_unsupported_check`;
 `reserved_check_decodes_with_a_warning`.
-**Re-verify:** `cargo test -q -p pgdt-xz-seek-fixtures reserved_check_decodes_with_a_warning; grep -n
-"TELL_UNSUPPORTED_CHECK\|LZMA_UNSUPPORTED_CHECK" $X/src/xz/coder.c`.
+**Re-verify:** `python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek-fixtures
+reserved_check_decodes_with_a_warning; grep -n "TELL_UNSUPPORTED_CHECK\|LZMA_UNSUPPORTED_CHECK" $X/src/xz/coder.c`.
 
 ---
 
@@ -133,7 +135,8 @@ test run by `every_block_in_the_corpus_decodes_to_the_bytes_xz_produces`. `liblz
 **Relied on by:** `decisions/xz.md`, "D227" and "D269" — the seam fits liblzma natively, and the check is this
 crate's under either backend; `Liblzma::new`, `Liblzma::decode`; `BlockDecode::fill`, which keeps padding and check
 from the seam.
-**Re-verify:** `cargo test -q -p pgdt-xz-seek --lib every_block_in_the_corpus_decodes_to_the_bytes_xz_produces`.
+**Re-verify:** `python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek --lib
+every_block_in_the_corpus_decodes_to_the_bytes_xz_produces`.
 
 ---
 
@@ -152,7 +155,7 @@ neither.
 **Relied on by:** `decisions/xz.md`, "D276" — the corpus is generated rather than committed, its stamp recording the
 xz version; `ensure_corpus`; `bench::compress`, which compresses every bench fixture `-T4` with an explicit
 `--block-size`.
-**Re-verify:** `cargo test -q -p pgdt-xz-seek-fixtures the_recipes_are_deterministic`.
+**Re-verify:** `python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek-fixtures the_recipes_are_deterministic`.
 
 ---
 
@@ -219,7 +222,7 @@ is computed. Which of the two a damaged payload lands on is XZ13.
 variant comes from the recipe that damaged it; `each_corrupt_payload_fixture_is_refused_the_way_its_flip_point_requires`;
 `a_flipped_bit_in_a_stored_chunk_is_a_check_failure`; `a_flipped_bit_in_a_coded_chunk_is_a_data_error_under_every_state`.
 **Re-verify:** `sed -n '185,195p' $X/src/liblzma/common/block_decoder.c; sed -n '813,815p' $X/src/xz/message.c;
-cargo test -q -p pgdt-xz-seek --lib decode::tests::each_corrupt_payload_fixture`.
+python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek --lib decode::tests::each_corrupt_payload_fixture`.
 
 ---
 
@@ -239,7 +242,7 @@ on every listing it parses; the `file` line's place, and `summary` and `totals`,
 **Relied on by:** `oracle::parse`, which refuses a stream line after a block line and fills a stream's first block
 from the block lines once the listing is read; `tiles` and `table_for`, which hold the streams and padding to the
 file line and that to stat.
-**Re-verify:** `cargo test -q -p pgdt-xz-seek --test oracle`.
+**Re-verify:** `python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek --test oracle`.
 
 ---
 
@@ -287,8 +290,9 @@ Observed over `filter-x86.xz`, `filter-delta.xz`, `large-dict.xz`, `header-decla
 **Relied on by:** `decisions/xz.md`, "D221" — the table's `first_block_dict_size` reads the first block line's
 filters column; `every_header_in_the_corpus_is_the_one_xz_reports`, the only evidence the chain was cut from the
 header at the right offsets; `dict_from_filters`, which undoes the suffix loop.
-**Re-verify:** `cargo test -q -p pgdt-xz-seek --lib block::; cargo test -q -p pgdt-xz-seek --test oracle --test walk;
-xz --list -vv --robot $GEN/filter-delta.xz | grep ^block | head -1 | cut -f16`.
+**Re-verify:** `python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek --lib block::; python3
+scripts/release.py run -- cargo test -q -p pgdt-xz-seek --test oracle --test walk; xz --list -vv --robot
+$GEN/filter-delta.xz | grep ^block | head -1 | cut -f16`.
 
 ---
 
@@ -313,9 +317,9 @@ recipe is checked rather than assumed; the 2⁻³² is the range coder's, not an
 `corrupt-payload-check.xz` and `corrupt-payload-derail.xz`, a producer for each of BlockCheckFailed and
 BlockDataError; `stored_chunk_byte`; `coded_chunk_byte`;
 `the_corrupt_payload_pair_stops_where_its_two_verdicts_require`.
-**Re-verify:** `cargo run -q -p pgdt-xz-seek-fixtures >/dev/null; od -An -tx1 -j 24 -N 3
-$GEN/corrupt-payload-check.xz` (`01` first); `sed -n '178,198p' $X/src/liblzma/lzma/lzma2_decoder.c; sed -n
-'668,676p' $X/src/liblzma/lzma/lzma_decoder.c; cargo test -q -p pgdt-xz-seek --lib
+**Re-verify:** `python3 scripts/release.py run -- cargo run -q -p pgdt-xz-seek-fixtures >/dev/null; od -An -tx1 -j 24 -N
+3 $GEN/corrupt-payload-check.xz` (`01` first); `sed -n '178,198p' $X/src/liblzma/lzma/lzma2_decoder.c; sed -n '668,676p'
+$X/src/liblzma/lzma/lzma_decoder.c; python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek --lib
 decode::tests::each_corrupt_payload_fixture`.
 
 ---
@@ -364,8 +368,8 @@ stream's start and each block's offset from rounded unpadded sizes; `block::pars
 `BlockDecode::fill`, which reads padding and check behind the payload; `trailer`, which writes the layout for the
 xz4rust arm; `oracle::parse`, whose `(unpadded + 3) & !3 == total_size` holds it to xz's listing; `requests`
 (`walklog.rs`).
-**Re-verify:** `sed -n '476,481p;626,646p;713,731p' $X/doc/xz-file-format.txt; cargo test -q -p pgdt-xz-seek --lib
-table::tests::total_size_rounds_the_unpadded_size_up_to_four`.
+**Re-verify:** `sed -n '476,481p;626,646p;713,731p' $X/doc/xz-file-format.txt; python3 scripts/release.py run -- cargo
+test -q -p pgdt-xz-seek --lib table::tests::total_size_rounds_the_unpadded_size_up_to_four`.
 
 ---
 
@@ -385,7 +389,7 @@ a real block's payload.
 **Relied on by:** `decisions/xz.md`, "D233" — the seam takes either slice empty and the xz4rust arm pays for it;
 `Xz4rust::decode`, which never forwards an empty input; `push_trailer`, the call that takes its place once the payload
 is spent.
-**Re-verify:** `sed -n '3036,3050p' R/decoder.rs; cargo test -q -p pgdt-xz-seek --lib
+**Re-verify:** `sed -n '3036,3050p' R/decoder.rs; python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek --lib
 backend::seam::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one`.
 
 ---
@@ -409,9 +413,9 @@ writes one.
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D233"; `Xz4rust::decode`, passing an empty output through unchanged; `push_trailer`;
 `BlockDecode::read`, which treats a call moving nothing as fatal.
-**Re-verify:** `cargo test -q -p pgdt-xz-seek --lib
-backend::seam::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one; cargo test -q -p pgdt-xz-seek
---lib decode::tests::every_block_in_the_corpus_decodes_to_the_bytes_xz_produces`.
+**Re-verify:** `python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek --lib
+backend::seam::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one; python3 scripts/release.py
+run -- cargo test -q -p pgdt-xz-seek --lib decode::tests::every_block_in_the_corpus_decodes_to_the_bytes_xz_produces`.
 
 ---
 
@@ -432,8 +436,8 @@ private field's length, so a release widening it moves the bound, not the shape.
 **Relied on by:** `decisions/xz.md`, "D233" — with XZ16 refusing an input-free call, the block's last bytes come out
 only through the trailer push; `push_trailer`, resumable through its offset into the trailer; `BlockDecode::read`,
 which re-enters it with an empty input.
-**Re-verify:** `grep -n "filtered = self.size\|fn flush\|buf: \[u8; 16\]" R/bcj.rs; cargo test -q -p pgdt-xz-seek
---lib a_chain_that_holds_bytes_back_drains_through_a_buffer_narrower_than_the_tail`.
+**Re-verify:** `grep -n "filtered = self.size\|fn flush\|buf: \[u8; 16\]" R/bcj.rs; python3 scripts/release.py run --
+cargo test -q -p pgdt-xz-seek --lib a_chain_that_holds_bytes_back_drains_through_a_buffer_narrower_than_the_tail`.
 
 ---
 
@@ -455,8 +459,9 @@ having is `xzseek-decoder-reuse`; a larger declared dictionary allocates as a ne
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D232"; `take_spare`, under `--cfg pgdt_xz_seek_decoder_reuse`, the arm
 `xzseek-decoder-reuse` prices the shipped seam against, which without this would do the same work as it.
-**Re-verify:** `sed -n '2228,2233p;1367,1377p;3101,3113p' R/decoder.rs; RUSTFLAGS="--cfg pgdt_xz_seek_decoder_reuse"
-cargo test -p pgdt-xz-seek --features xz4rust`.
+**Re-verify:** `sed -n '2228,2233p;1367,1377p;3101,3113p' R/decoder.rs; python3 scripts/release.py run -- env
+RUSTFLAGS="--cfg pgdt_xz_seek_decoder_reuse" CARGO_TARGET_DIR=/state/target/decoder-reuse cargo test -p pgdt-xz-seek
+--features xz4rust` (the flags in a target directory of their own, as `release.py build --rustflags` needs).
 
 ---
 
@@ -610,13 +615,15 @@ EOF
 cc -O2 -o /tmp/i24 /tmp/i24.c -llzma && /tmp/i24
 # allocs=5 total=1082112  beyond-D=33536  memusage=1114776
 
-# xz4rust: the boxed struct, under this crate's feature set.
-D=$(mktemp -d) && cd "$D" && cargo init --name xzsize -q . \
+# xz4rust: the boxed struct, under this crate's feature set, built in the image
+# by the toolchain the tree pins, which a scratch crate outside it does not name.
+python3 scripts/release.py run -- sh -c 'export RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d" " -f1) \
+  && D=$(mktemp -d) && cd "$D" && cargo init --name xzsize -q . \
   && cargo add xz4rust@0.2.3 --no-default-features \
        -F alloc,std,bcj,delta,no_unsafe -q \
-  && printf 'fn main() { println!("{}", size_of::<xz4rust::XzDecoder<%s>>()); }\n' \
-       "'static" > src/main.rs \
-  && cargo run -q
+  && printf "fn main() { println!(\"{}\", size_of::<xz4rust::XzDecoder<\047static>>()); }\n" \
+       > src/main.rs \
+  && CARGO_TARGET_DIR="$D/target" cargo run -q'
 # 30680
 ```
 
@@ -638,9 +645,9 @@ is corrupt", prints the lines already emitted and a zeroed `totals`, and exits 1
 **Relied on by:** `build_into`'s `corrupt-block-header.xz`, a fixture the walk reads and the oracle cannot;
 `the_oracle_refuses_the_fixtures_xz_cannot_list`, the arm noticing a `-vv` that dropped the header parse;
 `a_damaged_first_block_header_is_an_unknown_dictionary_and_not_a_zero`.
-**Re-verify:** `cargo run -q -p pgdt-xz-seek-fixtures >/dev/null; xz --list -vv --robot
-$GEN/corrupt-block-header.xz; echo "vv: $?"; xz --list --robot $GEN/corrupt-block-header.xz; echo "plain: $?"` (1,
-then 0).
+**Re-verify:** `python3 scripts/release.py run -- cargo run -q -p pgdt-xz-seek-fixtures >/dev/null; xz --list -vv
+--robot $GEN/corrupt-block-header.xz; echo "vv: $?"; xz --list --robot $GEN/corrupt-block-header.xz; echo "plain: $?"`
+(1, then 0).
 
 ---
 

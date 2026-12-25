@@ -1118,9 +1118,26 @@ class ThisRepo(unittest.TestCase):
 
         self.assertEqual(status(["build"]), 2)
         self.assertEqual(ran, [])
-        # A check's or the suite's limit is no reading of its need: neither is refused.
-        self.assertEqual((status(["suite"]), status(["run", "--", "true"])), (0, 0))
+        # A check's, a session's or the suite's limit is no reading of its need: none is refused.
+        self.assertEqual((status(["suite"]), status(["run", "--", "cargo", "test"])), (0, 0))
         self.assertEqual(len(ran), 2)
+
+    def test_a_script_s_build_in_the_image_is_refused_where_the_host_lacks_its_own_limit(self):
+        needs = memory_limits.size_bytes("3g")
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(release, "STATE", Path(tmp)), \
+                unittest.mock.patch.object(release, "RESERVE_CORES", 1):
+            with unittest.mock.patch.object(memory_limits, "host_room", return_value=needs - 1):
+                with self.assertRaisesRegex(release.ReleaseError, "^the build is not started: its limit of 3g "):
+                    release.command_run(["docker"], "t", ["cargo", "build"], memory="3g")
+            with unittest.mock.patch.object(memory_limits, "host_room", return_value=needs):
+                argv = release.command_run(["docker"], "t", ["cargo", "build"], memory="3g")
+            with unittest.mock.patch.object(release, "RESERVE_CORES", 0), \
+                    unittest.mock.patch.object(memory_limits, "host_room", return_value=0):
+                release.command_run(["docker"], "t", ["cargo", "build"], memory="3g")
+        self.assertEqual(argv[argv.index("-m") + 1], "3g")
+        self.assertEqual(argv[argv.index("t"):], ["t", "python3", "scripts/release.py", "run", "--cwd=.", "--inside",
+                                                  "--", "cargo", "build"])
 
     def test_the_rehearsal_builds_every_target_by_name(self):
         skill = (release.REPO / ".claude/skills/release/SKILL.md").read_text()
@@ -1266,6 +1283,7 @@ class ThisRepo(unittest.TestCase):
         ran: list[list[str]] = []
         with tempfile.TemporaryDirectory() as tmp, \
                 unittest.mock.patch.dict(release.os.environ, {"NO_COLOR": "1", "SECRET": "x"}), \
+                unittest.mock.patch.object(release, "RUN_PASSES_PREFIX", "PGDT_NOTHING_"), \
                 unittest.mock.patch.object(release, "ensure_image", return_value="t"), \
                 unittest.mock.patch.object(release, "prepare_state"), \
                 unittest.mock.patch.object(release, "git_view", return_value=None), \
@@ -1282,12 +1300,46 @@ class ThisRepo(unittest.TestCase):
         )  # fmt: skip
         self.assertIn("-e NO_COLOR=1", " ".join(argv))
         self.assertNotIn("SECRET", " ".join(argv))
+        self.assertNotIn("--network", argv)
         seen = []
         with unittest.mock.patch.object(release, "ready_inside"), \
                 unittest.mock.patch.object(release, "step_run", lambda c, cwd: seen.append((c, cwd)) or 0):
             self.assertEqual(release.main(argv[argv.index("scripts/release.py") + 1 :]), 0)
         self.assertEqual(seen, [(["uv", "run", "x.py", "--inside"], "scripts")])
         self.assertEqual(release.main(["run", "--"]), 2)
+
+    def test_a_test_run_is_handed_insta_s_and_the_conformance_variables_and_the_host_s_network(self):
+        url = "http://127.0.0.1:8091/fixtures/16/edge_cases/default.sql"
+        host = {
+            "INSTA_UPDATE": "always", "INSTA_FORCE_PASS": "1", "PGDT_HTTP_CONFORMANCE_URL": url,
+            "PGDT_HTTP_CONFORMANCE_XZ_URL": "http://127.0.0.1:8091/default.sql.xz", "PGDT_KOJI_XZ": "/x", "HOME": "/h",
+        }  # fmt: skip
+        passed = release.run_env(host)
+        self.assertEqual(set(passed), set(host) - {"PGDT_KOJI_XZ", "HOME"})
+        self.assertTrue(release.run_network(passed))
+        self.assertFalse(release.run_network({"INSTA_UPDATE": "always"}))
+        self.assertFalse(release.run_network({"PGDT_HTTP_CONFORMANCE_URL": " "}), "unset, as the test reads it")
+        # The test's own names, so a variable it gains is one this passes.
+        source = (release.REPO / "crates/pgdt/tests/http_conformance.rs").read_text()
+        names = set(re.findall(r'"(PGDT_HTTP_CONFORMANCE_[A-Z_]+)"', source))
+        self.assertEqual(names, {"PGDT_HTTP_CONFORMANCE_URL", "PGDT_HTTP_CONFORMANCE_XZ_URL"})
+        self.assertTrue(all(n.startswith(release.RUN_PASSES_PREFIX) for n in names))
+
+        ran: list[list[str]] = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.dict(release.os.environ, {"PGDT_HTTP_CONFORMANCE_URL": url}), \
+                unittest.mock.patch.object(release, "ensure_image", return_value="t"), \
+                unittest.mock.patch.object(release, "prepare_state"), \
+                unittest.mock.patch.object(release, "git_view", return_value=None), \
+                unittest.mock.patch.object(release, "STATE", Path(tmp)), \
+                unittest.mock.patch.object(
+                    release.subprocess, "run", lambda argv, **_: ran.append(argv) or unittest.mock.Mock(returncode=0)
+                ):  # fmt: skip
+            self.assertEqual(release.main(["run", "--", "cargo", "test", "--test", "http_conformance"]), 0)
+        (argv,) = ran
+        self.assertEqual(argv[argv.index("--network") + 1], "host")
+        self.assertIn(f"PGDT_HTTP_CONFORMANCE_URL={url}", argv)
+        self.assertLess(argv.index("--network"), argv.index("t"), "a runtime's option, before the image")
 
     def test_a_target_dir_is_the_host_s(self):
         self.assertEqual(release.main(["build", "--target-dir", "/x", "--inside"]), 2)

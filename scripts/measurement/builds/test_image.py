@@ -118,3 +118,37 @@ class ShippedBinary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaticInstruments(unittest.TestCase):
+    """Each static instrument is built in the image under a limit of its own,
+    which alone the host is refused for lacking."""
+
+    def setUp(self):
+        test_support.without_the_release_image(self)
+
+    def build(self, package: str, ran: list) -> None:
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(host, "run", lambda argv, **_: ran.append(argv)), \
+                unittest.mock.patch.object(image.shutil, "copyfile"), \
+                unittest.mock.patch.object(Path, "chmod"):
+            image._build_static_instrument(config.Config(), package, Path(tmp) / package, lambda _: None)
+
+    def test_each_is_built_under_its_own_limit(self):
+        for package, memory in image.INSTRUMENT_BUILD_MEMORY.items():
+            with self.subTest(package=package):
+                ran: list = []
+                self.build(package, ran)
+                (argv,) = ran
+                self.assertEqual(argv[argv.index("-m") + 1], memory)
+                self.assertEqual(argv[argv.index("-p") + 1], package)
+
+    def test_a_host_without_room_for_it_is_refused_before_the_build(self):
+        import memory_limits
+
+        ran: list = []
+        with unittest.mock.patch.object(release, "RESERVE_CORES", 1), \
+                unittest.mock.patch.object(memory_limits, "host_room", return_value=0):
+            with self.assertRaisesRegex(release.ReleaseError, "the build is not started"):
+                self.build("peak-rss", ran)
+        self.assertEqual(ran, [])

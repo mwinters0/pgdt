@@ -19,7 +19,7 @@ regenerates the copy is `measurement.inputs.input_stamp`, which folds the
 crate's sources in (`InputSpec.sources`).
 
 **The builder is built and run in the release image**: built there under its
-memory limit (`release.py run`), as a build on the host is unbounded and can
+own memory limit (`BUILD_MEMORY`), as a build on the host is unbounded and can
 take the machine with it, and run there under `contained.py`'s limit
 (`BUILDER_MEMORY`), the corpus's directory mounted at its own path. So the
 image's `xz` writes the corpus, and the corpus's stamp names it. No figure
@@ -62,8 +62,14 @@ FIXTURES: tuple[str, ...] = ("ratio-19.xz", "check-none.xz", "check-crc32.xz", "
 
 
 #: The builder's container limit: a fixture's 256 MiB of input and its
-#: output held at once, beside `xz -T4`'s four encoders.
+#: output held at once, beside `xz -T4`'s four encoders. An estimate, not a
+#: measured peak, unlike `BUILD_MEMORY`.
 BUILDER_MEMORY = "8g"
+
+#: The builder's build limit: its cold build's `memory.peak` in the image, most
+#: of it page cache, with room; refused where the host lacks it
+#: (`release.refuse_short`).
+BUILD_MEMORY = "1g"
 
 #: Where the image's build of the builder lands, under the state directory
 #: `release.run_in_image` mounts.
@@ -71,9 +77,10 @@ BUILT = release.STATE / "target" / "release" / PACKAGE
 
 
 def build_argv(container: Sequence[str], tag: str) -> list[str]:
-    """The image run building the crate's builder into `BUILT`."""
+    """The image run building the crate's builder into `BUILT` under
+    `BUILD_MEMORY`, refused where the host lacks it (`release.command_run`)."""
     cargo = ["cargo", "build", "--release", "--locked", "-q", "-p", PACKAGE]
-    return release.run_in_image(container, tag, ["run", "--cwd=.", "--", *cargo])
+    return release.command_run(container, tag, cargo, memory=BUILD_MEMORY)
 
 
 def builder_argv(corpus: Path, container: Sequence[str], tag: str) -> list[str]:

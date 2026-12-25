@@ -120,8 +120,8 @@ NOT_OURS = {
             "benches",
             "benches/decoders.rs per-type pairs, benches/whole_file.rs",
             "Tripwires, not figures: they quote no number in the doc, so there is no table to "
-            "emit. That is a decision, not an oversight -- `cargo bench -p pgdt-codec` and "
-            "`-p pgdt-query` run them.",
+            "emit. That is a decision, not an oversight -- `release.py bench --package pgdt-codec` "
+            "and `--package pgdt-query` run them, in the image.",
             # No edge, and the empty tuple is the claim rather than an omission:
             # this section publishes no reading, so there is nothing a diff
             # could invalidate. It is the same sentence that puts it outside the

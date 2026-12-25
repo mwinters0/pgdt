@@ -400,7 +400,7 @@ the empty-`search_path` line.
 confirm fixtures still contain `set_config('search_path', '', false)`;
 `grep -n 'BPCHAROID' -A14 src/backend/utils/adt/format_type.c`;
 `grep -n 'implicitly-searched namespaces' -A14 src/backend/catalog/namespace.c`; and
-`cargo test -p pgdt-query --test pgtype`, which reads `t_type_spelling` and
+`python3 scripts/release.py run -- cargo test -p pgdt-query --test pgtype`, which reads `t_type_spelling` and
 `t_bit`.
 
 ---
@@ -2955,7 +2955,7 @@ grep -n -B2 -A4 'nondeterministic collations not supported' \
 grep -h 'CREATE COLLATION' fixtures/*/types/default.sql | sort | uniq -c
 grep -h 'CREATE COLLATION public.nd_collation' fixtures/*/types/binary-upgrade.sql \
   | sort | uniq -c
-cargo test -p pgdt-query --test preamble the_icu_collversion
+python3 scripts/release.py run -- cargo test -p pgdt-query --test preamble the_icu_collversion
 ```
 
 ---
@@ -6587,7 +6587,7 @@ for v in "$POSTGRES_16_SOURCE_DIR" "$POSTGRES_17_SOURCE_DIR" "$POSTGRES_18_SOURC
     "$(grep -A3 'case PG_COMPRESSION_ZSTD' $v/src/common/compression.c | grep -c 'ZSTD_CLEVEL_DEFAULT')" \
     "$(grep -o 'state->prefs\.[a-zA-Z]* =' $v/src/bin/pg_dump/compress_lz4.c | sort -u)"
 done
-cargo nextest run -p pgdt-io pg_dump_s_
+python3 scripts/release.py run -- cargo nextest run -p pgdt-io pg_dump_s_
 ```
 
 It prints `0 1 0 1 1 state->prefs.compressionLevel =` at every major, and the
