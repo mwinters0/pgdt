@@ -26,6 +26,7 @@ from typing import Sequence
 import check
 import memory_limits
 import release
+from test_container_runtime import DELEGATED, SYSTEMD_DEFAULT, manager_delegated
 from test_container_runtime import setUpModule, tearDownModule  # noqa: F401 -- runtimes by name, never asked
 
 #: The round's nextest run, which the release suite starts with.
@@ -282,6 +283,53 @@ class Image(unittest.TestCase):
             at = reserved.index("--cpuset-cpus")
             self.assertEqual(reserved[at + 1], release.cpu_list(given))
         self.assertEqual(reserved[-5:], timed[-5:], "the step is the same, and still last")
+
+    @staticmethod
+    def reserving(reserve: int, *a, **k) -> frozenset[int] | None:
+        """`run_cpus` on a host of two cores: a reserve leaves one."""
+        return frozenset({0, 2}) if reserve > 0 else None
+
+    def test_a_cpuset_a_rootless_runtime_cannot_honour_is_refused_before_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                unittest.mock.patch.object(release, "run_cpus", self.reserving):
+            with manager_delegated(SYSTEMD_DEFAULT):
+                with self.assertRaisesRegex(release.ReleaseError, "not started: it leaves the host 1 physical core .*"
+                                            "delegated cpu io memory pids, not cpuset.*machine_setup.py apply"):
+                    release.run_in_image(["podman"], "t", ["suite"], state=Path(tmp), reserve=1)
+                timed = release.run_in_image(["podman"], "t", ["suite"], state=Path(tmp), reserve=0)
+                rootful = release.run_in_image(["sudo", "nerdctl"], "t", ["suite"], state=Path(tmp), reserve=1)
+            with manager_delegated(DELEGATED):
+                delegated = release.run_in_image(["podman"], "t", ["suite"], state=Path(tmp), reserve=1)
+        self.assertNotIn("--cpuset-cpus", timed)
+        for argv in (rootful, delegated):
+            self.assertEqual(argv[argv.index("--cpuset-cpus") + 1], "0,2")
+
+    def test_main_refuses_the_cpuset_before_the_image_is_built(self):
+        ran: list[list[str]] = []
+
+        def status(reserve: int, args: list[str]) -> tuple[int, str]:
+            err = io.StringIO()
+            with unittest.mock.patch.object(release.container_runtime, "CONTAINER", "podman"), \
+                    unittest.mock.patch.object(release, "RESERVE_CORES", reserve), \
+                    unittest.mock.patch.object(release, "run_cpus", self.reserving), \
+                    unittest.mock.patch.object(release, "ensure_image", lambda c: ran.append(["image"]) or "t"), \
+                    unittest.mock.patch.object(release, "prepare_state"), \
+                    unittest.mock.patch.object(release, "git_view", return_value=None), \
+                    unittest.mock.patch.object(
+                        release.subprocess, "run", lambda argv, **_: ran.append(argv) or unittest.mock.Mock(returncode=0)
+                    ), \
+                    manager_delegated(SYSTEMD_DEFAULT), contextlib.redirect_stderr(err):  # fmt: skip
+                return release.main(args), err.getvalue()
+
+        for args in (["run", "--", "true"], ["suite"], ["build"]):
+            with self.subTest(args=args):
+                code, said = status(1, args)
+                self.assertEqual(code, 2)
+                self.assertIn("python3 scripts/machine_setup.py apply", said)
+                self.assertEqual(ran, [])
+        # A CI runner reserves nothing, and a bench takes every core: neither passes a cpuset.
+        self.assertEqual(status(0, ["run", "--", "true"])[0], 0)
+        self.assertEqual(status(1, ["bench", "--package", "p", "--bench", "b"])[0], 0)
 
     def test_a_target_dir_of_its_own_replaces_the_state_s_alone(self):
         with tempfile.TemporaryDirectory() as tmp:

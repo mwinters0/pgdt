@@ -47,8 +47,9 @@ def setUpModule() -> None:
     directory or file of each kind under one temporary root, so a test's
     `Config()` reads these and never the developer's: the suite runs the same
     where nothing is named. Each container runtime is taken for what its name
-    says, never asked (`test_container_runtime.setUpModule`). A module imports
-    this and `tearDownModule`."""
+    says, never asked, and the user's manager is delegated `cpuset` in a fake
+    cgroup tree (`test_container_runtime.setUpModule`). A module imports this
+    and `tearDownModule`."""
     runtimes.setUpModule()
     root = tempfile.TemporaryDirectory(prefix="pgdt-test-locations-")
     env = {}

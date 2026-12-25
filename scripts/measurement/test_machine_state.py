@@ -28,6 +28,7 @@ from measurement.builds import leg_binaries
 from measurement.figures import register
 from measurement.figures import throughput
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
+from test_container_runtime import SYSTEMD_DEFAULT, manager_delegated
 
 
 class ColdNvme(unittest.TestCase):
@@ -728,6 +729,18 @@ class Arms(unittest.TestCase):
         record = session.records[-1]
         self.assertEqual((record["arm"], record["cpuset"]), ("pinned+staged", "3-5,15-17"))
         self.assertEqual(record["cpu_seconds"], {"user": 0.008, "sys": 0.004})
+
+    def test_a_pinned_leg_on_a_runtime_refused_a_cpuset_starts_no_container(self):
+        session = self._session(pin_cpus="on", stage_binaries="on", container="podman")
+        spec = runspec.RunSpec("dfcli", "dynfilter", shapes.DYNFILTER_STARTUP, "warm", "")
+        with manager_delegated(SYSTEMD_DEFAULT), unittest.mock.patch.object(subprocess, "run") as ran:
+            with self.assertRaisesRegex(RuntimeError, "pinned by `--cpuset-cpus`.*machine_setup.py apply"):
+                session.time_run(spec)
+        ran.assert_not_called()
+        # Unpinned, the same runtime is given no cpuset and nothing is refused.
+        with manager_delegated(SYSTEMD_DEFAULT):
+            argv = self._argv(self._session(container="podman"), spec)
+        self.assertNotIn("--cpuset-cpus", argv)
 
     def test_the_recorded_apparatus_stages_and_adds_nothing_else(self):
         session = self._session()

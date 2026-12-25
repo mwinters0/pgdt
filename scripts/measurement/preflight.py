@@ -1,5 +1,6 @@
 """What is refused before the first reading: an apparatus that cannot run, a container limit the
-machine cannot hold, a mount the container cannot see, a counter that does not count."""
+machine cannot hold, a mount the container cannot see, a counter that does not count, a cpuset the
+runtime cannot honour."""
 
 from __future__ import annotations
 
@@ -11,6 +12,8 @@ from typing import Callable, Sequence
 from typing import TYPE_CHECKING
 
 import contained
+import container_runtime
+import release
 
 from measurement import formatting
 from measurement import parsing
@@ -33,7 +36,7 @@ def counter_preflight(cfg: Config, log: Callable[[str], None]) -> list[str]:
     at the command's `exec` and counts nothing of its own."""
     try:
         counter = image.ensure_count_instructions_binary(cfg, log)
-    except (RuntimeError, subprocess.CalledProcessError) as exc:
+    except (RuntimeError, subprocess.CalledProcessError, release.ReleaseError) as exc:
         return [f"`count-instructions` could not be built: {exc}"]
     if cfg.dry_run:
         return []
@@ -78,13 +81,18 @@ def apparatus_preflight(cfg: Config, log: Callable[[str], None]) -> list[str]:
 
     **`peak-rss` around `/bin/true`** proves it starts there, and its reading
     is the floor every resident reading stands on — the spawning side's share
-    it bounds (`crates/peak-rss/src/main.rs`) — logged, never published."""
+    it bounds (`crates/peak-rss/src/main.rs`) — logged, never published.
+
+    **A build the release image refuses is a problem here**, as one that
+    fails is: the host short of its memory (`release.refuse_short`), or a
+    runtime that cannot honour the cpuset leaving the host its reserved cores
+    (`release.refuse_cpuset`)."""
     if cfg.dry_run:
         image.ensure_peak_rss_binary(cfg, log)
         return []
     try:
         peak = image.ensure_peak_rss_binary(cfg, log)
-    except (RuntimeError, subprocess.CalledProcessError) as exc:
+    except (RuntimeError, subprocess.CalledProcessError, release.ReleaseError) as exc:
         return [f"`peak-rss` could not be built: {exc}"]
     base = [
         *cfg.run_argv(), "--rm",
@@ -121,6 +129,23 @@ def apparatus_preflight(cfg: Config, log: Callable[[str], None]) -> list[str]:
             "image — what a resident reading stands on, never published"
         )
     return problems
+
+
+def cpuset_preflight(cfg: Config) -> list[str]:
+    """A sitting pinning legs (`--pin-cpus`, `Arm.pinned`) held to a runtime
+    that honours `--cpuset-cpus`, which pins each (`Session.leg_cpus`): one
+    problem line where it does not (`container_runtime.cpuset_refusal`).
+
+    **Before the first reading, not at the first pinned leg**: a rootless
+    runtime without `cpuset` delegated starts no container given one, so the
+    sitting would end at that leg. It starts nothing, so a dry run is held to
+    it too."""
+    if not any(arm.pinned for arm in cfg.arms):
+        return []
+    refusal = container_runtime.cpuset_refusal(cfg.container_argv())
+    if refusal is None:
+        return []
+    return [f"`--pin-cpus {cfg.pin_cpus}` pins legs by `--cpuset-cpus`; {refusal}"]
 
 
 def memory_preflight(cfg: Config, figures: Sequence[Figure], machine: int) -> list[str]:

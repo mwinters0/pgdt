@@ -395,6 +395,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     stager = staging.Stager(cfg, log)
     stager.plan(figures)
     problems = stager.preflight(figures)
+    problems += preflight.cpuset_preflight(cfg)
     problems += preflight.apparatus_preflight(cfg, log)
     problems += preflight.memory_preflight(cfg, figures, contained.machine_bytes())
     problems += preflight.mount_preflight(

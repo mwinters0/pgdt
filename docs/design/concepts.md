@@ -834,7 +834,8 @@ window its Debian pin must sit in ([`decisions.md`](decisions.md), "D104",
   them; the container image the archives are published as (D171); the pin
   against the window; the limit a build runs under, the host's memory and what
   a container is killed before (D329); and the runtime every container is
-  started with, what it is and what a run on it is given; the last two leaves
+  started with, what it is, what a run on it is given and whether it honours
+  a cpuset; the last two leaves
   the check, the apparatus and the generators read too.
 
 ## The apparatus
@@ -844,11 +845,13 @@ is on this machine, the machine's state and the contention a reading is refused
 over, and what is refused before the first reading
 ([`measurements.md`](measurements.md), "The apparatus").
 
-- **scripts** — `contained.py`, `measurement/config.py`,
+- **scripts** — `contained.py`, `machine_setup.py`, `measurement/config.py`,
   `measurement/host.py`, `measurement/machine_state.py`,
   `measurement/contention.py`, `measurement/preflight.py`: the container a
   top-level script, since a hand run, a hook and the recipes run through it
-  as the harness does; the rest the bottom of the harness's package.
+  as the harness does; the changes a machine needs outside the repository
+  one beside it, run by a person; the rest the bottom of the harness's
+  package.
 
 ## A reading
 

@@ -4,11 +4,15 @@ each, and that every image the scripts and the Dockerfiles name is named in
 full. No test asks a real runtime: each answers through a fake `subprocess.run`
 or by its own name (`by_name`).
 
+Nor does any read the host's cgroup tree: `honours_cpuset` reads a fake one,
+written under a temporary directory (`cgroup_tree`).
+
 A test module that builds a container run imports `setUpModule` and
 `tearDownModule` from here, so every runtime it names is taken for what its
-name says rather than asked, and the one it reads unnamed is `docker`: the
-suite reads the same on a host whose `docker` is podman's shim, or whose
-`PGDT_CONTAINER` names another, as on one with Docker's.
+name says rather than asked, the one it reads unnamed is `docker`, and the
+invoking user's manager is delegated `cpuset`: the suite reads the same on a
+host whose `docker` is podman's shim, whose `PGDT_CONTAINER` names another, or
+whose rootless runtime is refused a cpuset, as on one with Docker's.
 """
 
 from __future__ import annotations
@@ -59,15 +63,38 @@ def by_name(command: tuple[str, ...]) -> cr.Runtime:
     return cr.identify(command, f"{os.path.basename(command[-1])} version 0", 1000)
 
 
+#: systemd's own default delegation, which holds no `cpuset`.
+SYSTEMD_DEFAULT = "cpu io memory pids"
+#: What the drop-in delegates.
+DELEGATED = "cpuset cpu io memory pids"
+
+
+def cgroup_tree(root: Path, controllers: str | None, uid: int | None = None) -> Path:
+    """A cgroup hierarchy under `root` whose user `uid` (the invoking one
+    unless named) has a manager delegated `controllers`, or none at all where
+    `None`."""
+    if controllers is not None:
+        uid = os.getuid() if uid is None else uid
+        manager = root / "user.slice" / f"user-{uid}.slice" / f"user@{uid}.service"
+        manager.mkdir(parents=True, exist_ok=True)
+        (manager / "cgroup.controllers").write_text(controllers + "\n")
+    return root
+
+
 _STANDING: list[unittest.mock._patch] = []
+_TREES: list[tempfile.TemporaryDirectory] = []
 
 
 def setUpModule() -> None:
-    """Stand in for `probe` with `by_name`, and for the machine's runtime with
-    `docker`, while a module runs."""
+    """Stand in for `probe` with `by_name`, for the machine's runtime with
+    `docker`, and for the cgroup tree with one delegating `cpuset`, while a
+    module runs."""
+    tree = tempfile.TemporaryDirectory()
+    _TREES.append(tree)
     for patch in (
         unittest.mock.patch.object(cr, "probe", by_name),
         unittest.mock.patch.object(cr, "CONTAINER", "docker"),
+        unittest.mock.patch.object(cr, "CGROUP_ROOT", cgroup_tree(Path(tree.name), DELEGATED)),
     ):
         patch.start()
         _STANDING.append(patch)
@@ -76,6 +103,17 @@ def setUpModule() -> None:
 def tearDownModule() -> None:
     while _STANDING:
         _STANDING.pop().stop()
+    while _TREES:
+        _TREES.pop().cleanup()
+
+
+@contextlib.contextmanager
+def manager_delegated(controllers: str | None):
+    """The invoking user's manager delegated `controllers` (none where
+    `None`) for the block: a fake tree standing in for `CGROUP_ROOT`."""
+    with tempfile.TemporaryDirectory() as tmp, \
+            unittest.mock.patch.object(cr, "CGROUP_ROOT", cgroup_tree(Path(tmp), controllers)):
+        yield
 
 
 @contextlib.contextmanager
@@ -282,6 +320,51 @@ class Images(unittest.TestCase):
         self.assertEqual(short, {})
 
 
+class Cpuset(unittest.TestCase):
+    """Each runtime by its name (`setUpModule`), each tree a fake."""
+
+    def test_the_manager_s_controllers_are_read_off_its_cgroup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = cgroup_tree(Path(tmp), SYSTEMD_DEFAULT, uid=1000)
+            self.assertEqual(cr.manager_controllers(1000, root), frozenset(SYSTEMD_DEFAULT.split()))
+            self.assertIsNone(cr.manager_controllers(1001, root), "a user with no manager")
+
+    def test_a_rootless_runtime_honours_a_cpuset_only_where_its_manager_is_delegated_one(self):
+        for controllers, honoured in ((DELEGATED, True), (SYSTEMD_DEFAULT, False), (None, False)):
+            with self.subTest(controllers=controllers), manager_delegated(controllers):
+                for rootless in (["podman"], ["nerdctl"]):
+                    self.assertEqual(cr.honours_cpuset(rootless), honoured)
+
+    def test_a_rootful_runtime_honours_one_without_its_tree_being_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            absent = Path(tmp) / "absent"
+            for rootful in (["docker"], ["sudo", "nerdctl"], ["sudo", "podman"]):
+                with self.subTest(rootful=rootful):
+                    self.assertTrue(cr.honours_cpuset(rootful, root=absent))
+                    self.assertIsNone(cr.cpuset_refusal(rootful, root=absent))
+
+    def test_the_refusal_says_what_the_manager_has_and_names_the_fix(self):
+        with manager_delegated(SYSTEMD_DEFAULT):
+            said = cr.cpuset_refusal(["podman"])
+        self.assertIn("`podman` runs rootless", said)
+        self.assertIn("delegated cpu io memory pids, not cpuset", said)
+        self.assertIn("python3 scripts/machine_setup.py apply", said)
+        self.assertIn("log in again", said)
+        with manager_delegated(None):
+            self.assertIn("has no cgroup of its own", cr.cpuset_refusal(["podman"]))
+        with manager_delegated(DELEGATED):
+            self.assertIsNone(cr.cpuset_refusal(["podman"]))
+
+    def test_the_tree_is_read_at_each_ask_never_at_import(self):
+        ran = subprocess.run(
+            [sys.executable, "-c", "import pathlib, sys\n"
+             "pathlib.Path.read_text = lambda *a, **k: sys.exit('read')\n"
+             "import container_runtime"],
+            cwd=SCRIPTS, capture_output=True, text=True,
+        )  # fmt: skip
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+
+
 class Variable(unittest.TestCase):
     def read(self, env: dict[str, str]) -> str:
         clean = {k: v for k, v in os.environ.items() if k != cr.VARIABLE and k not in RETIRED}
@@ -317,6 +400,7 @@ class Main(unittest.TestCase):
         self.assertIn("engine podman, rootless\n", text)
         self.assertIn("run podman run --security-opt label=disable\n", text)
         self.assertIn("exec --user 0:0\n", text)
+        self.assertIn("cpuset honoured\n", text)
 
 
 if __name__ == "__main__":

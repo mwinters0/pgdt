@@ -122,6 +122,26 @@ deliberately not in this file or in `CLAUDE.md`. On a machine already set up
 for this project they are in `CLAUDE.local.md`, which is gitignored; on a new
 one, that file is what you write as you go.
 
+### System changes
+
+Some machines need a change outside the repository before the scripts run
+there. `scripts/machine_setup.py` makes each one: run it as yourself, never
+under `sudo`, with the environment `mise.local.toml` sets (`mise exec --`).
+`check` changes nothing and names what is missing; `apply` prints each
+missing change's commands, asks, and runs them through `sudo`, so it is safe
+to run again; `undo` removes what `apply` installed.
+
+```sh
+mise exec -- python3 scripts/machine_setup.py check
+mise exec -- python3 scripts/machine_setup.py apply
+```
+
+Every change it makes, for making it by hand instead:
+
+| Change | Needed where | What it is |
+|---|---|---|
+| `cpuset-delegation` | the container runtime `PGDT_CONTAINER` names runs rootless (podman, or nerdctl, as a user) | `/etc/systemd/system/user@.service.d/pgdt-delegate.conf` holding `[Service]` and `Delegate=cpu cpuset io memory pids`, then `systemctl daemon-reload`. systemd then delegates the `cpuset` controller to each user's manager, so `--cpuset-cpus` is honoured: `release.py`'s reserved cores (`PGDT_RELEASE_RESERVE_CORES`) and the harness's pinned legs (`--pin-cpus`), each refused before its container starts where it is not. It takes effect at the user's next login, once every session of theirs has ended. |
+
 ### Source checkouts
 
 An upstream source tree a script or a doc reads is named by an environment

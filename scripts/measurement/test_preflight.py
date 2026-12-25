@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contained
 import dataclasses
+import release
 import inspect
 import re
 import subprocess
@@ -19,6 +20,7 @@ from measurement import preflight
 from measurement.builds import image
 from measurement.figures import register
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
+from test_container_runtime import DELEGATED, SYSTEMD_DEFAULT, manager_delegated
 
 
 class ApparatusPreflight(unittest.TestCase):
@@ -93,6 +95,39 @@ class ApparatusPreflight(unittest.TestCase):
         self.assertLess(
             source.index("apparatus_preflight(cfg, log)"), source.index("Session(cfg, stager")
         )
+
+
+class CpusetPreflight(unittest.TestCase):
+    """A sitting pinning legs is refused before its first reading where the
+    runtime cannot honour `--cpuset-cpus`, and one pinning none never asks."""
+
+    def test_a_pinning_sitting_on_a_rootless_runtime_without_cpuset_is_refused(self):
+        for pin in ("on", "alternate"):
+            with self.subTest(pin=pin), manager_delegated(SYSTEMD_DEFAULT):
+                (problem,) = preflight.cpuset_preflight(config.Config(container="podman", pin_cpus=pin))
+                self.assertIn(f"--pin-cpus {pin}", problem)
+                self.assertIn("python3 scripts/machine_setup.py apply", problem)
+
+    def test_a_runtime_that_honours_one_or_a_sitting_pinning_nothing_passes(self):
+        with manager_delegated(DELEGATED):
+            self.assertEqual(preflight.cpuset_preflight(config.Config(container="podman", pin_cpus="on")), [])
+        with manager_delegated(SYSTEMD_DEFAULT):
+            self.assertEqual(preflight.cpuset_preflight(config.Config(container="sudo nerdctl", pin_cpus="on")), [])
+            self.assertEqual(preflight.cpuset_preflight(config.Config(container="podman", pin_cpus="off")), [])
+
+    def test_a_build_the_release_image_refuses_is_a_problem_not_a_crash(self):
+        refused = release.ReleaseError("the run is not started: it leaves the host 1 physical core(s)")
+        with unittest.mock.patch.object(image, "ensure_peak_rss_binary", side_effect=refused):
+            (problem,) = preflight.apparatus_preflight(config.Config(), lambda _m: None)
+        self.assertIn("not started", problem)
+        with unittest.mock.patch.object(image, "ensure_count_instructions_binary", side_effect=refused):
+            (problem,) = preflight.counter_preflight(config.Config(), lambda _m: None)
+        self.assertIn("not started", problem)
+
+    def test_the_sweep_refuses_before_its_first_reading(self):
+        source = inspect.getsource(emit.emit)
+        self.assertIn("problems += preflight.cpuset_preflight(cfg)", source)
+        self.assertLess(source.index("cpuset_preflight(cfg)"), source.index("Session(cfg, stager"))
 
 
 class MemoryPreflight(unittest.TestCase):

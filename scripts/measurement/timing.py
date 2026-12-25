@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
+import container_runtime
 import release
 
 from measurement import config
@@ -676,6 +677,11 @@ class Session:
             memory,
         ]
         if cpus is not None:
+            # `preflight.cpuset_preflight` refuses this before a sweep's first
+            # reading; a sitting taken without it is refused here, at the leg.
+            refusal = container_runtime.cpuset_refusal(self.cfg.container_argv())
+            if refusal is not None:
+                raise RuntimeError(f"{spec.label} is pinned by `--cpuset-cpus`; {refusal}")
             argv += ["--cpuset-cpus", release.cpu_list(cpus)]
         if counted:
             argv += [a for cap in parsing.COUNT_INSTRUCTIONS_CAPS for a in ("--cap-add", cap)]
