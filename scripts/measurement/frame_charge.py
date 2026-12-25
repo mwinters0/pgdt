@@ -37,7 +37,7 @@ ZSTD_WILDCOPY_OVERLENGTH = 32
 #: pass's spacing is at least (`docs/design/decisions.md`, "D286").
 ZSTD_WINDOWS_A_PALLET = 12
 
-#: The zstd and lz4 passes' `SKIP_SCRATCH` (`first_pass/serial/pass.rs`),
+#: The first pass's `SKIP_SCRATCH` (`first_pass/serial/pass.rs`),
 #: mirrored: gzip's (`gzip_charge.GZIP_SKIP_SCRATCH`), held equal by a test.
 FRAME_SKIP_SCRATCH = 64 * 1024
 

@@ -4,7 +4,8 @@
 //! **A read behind the frontier is checked as the indexed source's piecewise
 //! arm checks a pallet.** Inside a closed pallet, one whose end the frontier has
 //! placed, it decodes that pallet alone from its checkpoint, so its bytes are
-//! compared against the CRC-32 the pallet recorded when the decode leaves it —
+//! compared against the CRC-32 the pallet recorded, or its members' trailers
+//! where it is whole BGZF members, when the decode leaves it —
 //! reaching its end, giving way to a decode elsewhere, or as the run's reads
 //! complete — whichever provider its window was read through. Inside the open
 //! pallet it is a forward decode resumed at the pallet's checkpoint, whose bytes
@@ -36,7 +37,7 @@ pub(crate) struct Pass<C: SerialCodec> {
     /// either decode's input meets it (`docs/design/decisions.md`, "D331").
     end: Option<u64>,
     /// The decode at the frontier, until it reaches the end or fails.
-    frontier: Option<Feeding<C::Forward>>,
+    frontier: Option<Feeding<C::Frontier>>,
     /// The complete index, once the frontier has reached the end.
     ended: Option<C::Index>,
     /// The index as far as a frontier decode got before it failed, which
@@ -85,7 +86,7 @@ impl<C: SerialCodec> Pass<C> {
     pub(crate) fn new(
         codec: C,
         end: Option<u64>,
-        frontier: C::Forward,
+        frontier: C::Frontier,
         placed: usize,
         windows: Arc<PassWindows>,
     ) -> Pass<C> {
@@ -130,9 +131,15 @@ impl<C: SerialCodec> Pass<C> {
         let decode = frontier.as_mut().expect("a frontier read has its decode");
         let served = decode.fill::<C>(offset, out, filled, *end, scratch, |forward, step| {
             if let Some(at) = step.checkpoint {
-                match windows.place(*placed, at, forward.window())? {
-                    true => *placed += 1,
-                    false => forward.withdraw(),
+                match windows.place(*placed, at, forward.window()) {
+                    Ok(true) => *placed += 1,
+                    Ok(false) => forward.withdraw(),
+                    // Its window is kept nowhere, so the index the pass stops
+                    // at holds no checkpoint nothing can begin at.
+                    Err(e) => {
+                        forward.withdraw();
+                        return Err(e);
+                    }
                 }
             }
             step.parcel.into_iter().for_each(&mut *parcel);
@@ -156,6 +163,7 @@ impl<C: SerialCodec> Pass<C> {
             }
             Ok(Filled::Full) => Ok(Served::Full),
             Ok(Filled::Needs(at)) => Ok(Served::Needs(at)),
+            Ok(Filled::Waits) => Ok(Served::Waits),
             Ok(Filled::PalletEnded) => unreachable!("the frontier is a forward pass"),
             Err(e) => {
                 let decode = frontier.take().expect("the frontier was decoding");
@@ -184,7 +192,7 @@ impl<C: SerialCodec> Pass<C> {
                     )? {
                         Filled::PalletEnded => {}
                         Filled::Needs(at) => return Ok(Served::Needs(at)),
-                        Filled::Full | Filled::Ended => {
+                        Filled::Full | Filled::Ended | Filled::Waits => {
                             return Err(Error::Io(std::io::Error::other(format!(
                                 "{} pallet's decode stopped short of its check",
                                 C::A_CODEC
@@ -210,6 +218,7 @@ impl<C: SerialCodec> Pass<C> {
                 Filled::Full => return Ok(Served::Full),
                 Filled::Needs(at) => return Ok(Served::Needs(at)),
                 Filled::Ended => return Ok(Served::Ended),
+                Filled::Waits => unreachable!("only the frontier waits for a task"),
                 Filled::PalletEnded => {
                     let Behind::Closed(read) = &decode.decode else {
                         unreachable!("only a closed pallet's decode ends at its pallet's end")
@@ -243,19 +252,25 @@ impl<C: SerialCodec> Pass<C> {
             Some(read) => Behind::Closed(read?),
             None => {
                 let mut forward = C::resume(&index, &window)?;
-                self.codec.limit(&mut forward);
+                forward.limit_window(self.codec.window_ceiling());
                 Behind::Open(forward)
             }
         };
         Ok(Feeding::new(decode))
     }
 
-    fn frontier_input(&mut self) -> &mut Feeding<C::Forward> {
+    fn frontier_input(&mut self) -> &mut Feeding<C::Frontier> {
         self.frontier.as_mut().expect("a frontier read has its decode")
     }
 
     fn behind_input(&mut self) -> &mut Feeding<Behind<C>> {
         self.behind.as_mut().expect("a read behind has its decode")
+    }
+
+    /// The decode at the frontier, until it reaches the end or fails.
+    #[cfg(test)]
+    pub(crate) fn frontier(&mut self) -> Option<&mut C::Frontier> {
+        self.frontier.as_mut().map(|frontier| &mut frontier.decode)
     }
 
     /// Whether the decode kept behind the frontier, if there is one, is a
@@ -369,20 +384,23 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
 
     /// The codec hears the floor, and the forward decodes are held to what
     /// it admits: the frontier, and a decode behind it resumed in the open
-    /// pallet ([`SerialCodec::limit`]).
+    /// pallet ([`SerialCodec::window_ceiling`]).
     fn bound(&mut self, floor: Option<RunFloor>) {
         self.codec.bound(floor);
+        let widest = self.codec.window_ceiling();
         if let Some(frontier) = &mut self.frontier {
-            self.codec.limit(&mut frontier.decode);
+            frontier.decode.limit_window(widest);
         }
         if let Some(Feeding { decode: Behind::Open(forward), .. }) = &mut self.behind {
-            self.codec.limit(forward);
+            forward.limit_window(widest);
         }
     }
 
-    /// Nothing runs ahead of a serial frontier, so a fetched download's room
-    /// stays its opening two pieces.
-    fn lift(&mut self, _lift: &Lift) {}
+    fn lift(&mut self, lift: &Lift) {
+        if let Some(frontier) = &mut self.frontier {
+            frontier.decode.lift(lift);
+        }
+    }
 
     fn extent(&self) -> Extent {
         match (&self.ended, &self.frontier) {
@@ -402,14 +420,7 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
 
     fn say_complete(&self, named: &str) {
         let index = self.ended.as_ref().expect("the frontier reached the end");
-        let (pallets, frames) = (index.pallet_count(), index.frame_count());
-        tracing::info!(
-            source = %named,
-            codec = %C::CODEC,
-            pallets,
-            frames,
-            "first pass complete, the index built",
-        );
+        C::say_complete(index, named);
     }
 }
 

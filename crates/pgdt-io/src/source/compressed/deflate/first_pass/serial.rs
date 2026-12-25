@@ -1,102 +1,40 @@
-//! A zlib stream's first pass, the serial pass ([`Pass`]) run by the
-//! codec-neutral shell ([`FirstPass`]), and what that pass reads of
-//! `pgdt_gzip_seek`: its index, its errors and its decode step
-//! (`docs/design/decisions.md`, "D326"). A stream's end need not be stated,
-//! which a pass cut into chunks has to be told ("D331").
+//! What the first pass reads of `pgdt_gzip_seek`, over a gzip file and a zlib
+//! stream alike: its index, its errors and its decode steps
+//! (`docs/design/decisions.md`, "D326").
 
-use std::num::NonZeroU64;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use pgdt_core::Result;
-use pgdt_gzip_seek::Framing;
 
 use super::super::super::first_pass::serial::{
-    Decode, Mark, Pass, SKIP_SCRATCH, SerialCodec, SerialForward, SerialIndex, SerialRead, Step,
+    Decode, Mark, SerialCodec, SerialForward, SerialIndex, SerialRead, Step,
 };
-use super::super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
-use super::super::super::window::WindowStore;
 use super::super::super::{CompressionIndex, WindowProvider, WindowSpend};
 use super::super::{GZIP, GzipIndex, gzip_error, parcel_opens};
-use super::{DECODE_BYTES, SPILLING};
 
-/// A zlib stream read by its first pass, building its index as a forward
-/// decode reaches each checkpoint.
-///
-/// **What the frontier hands out is checked at the stream's end**, by the
-/// Adler-32 its trailer holds; each parcel's CRC-32 is recorded from the
-/// plaintext this pass decodes, and a read behind the frontier inside a closed
-/// pallet is compared against it, as [`Pass`] leaves the pallet.
-pub(crate) type ZlibFirstPass = FirstPass<Pass<Zlib>>;
+/// gzip, as the first pass reads it with `F` its frontier: a gzip file's, which
+/// runs tasks ahead of itself, or a zlib stream's, a plain forward decode. Every
+/// hook bounding a decode is answered with nothing: any stream's is held within
+/// what the pass is charged.
+pub(crate) struct Deflate<F>(PhantomData<F>);
 
-impl FirstPass<Pass<Zlib>> {
-    /// A pass from the stream's first byte, placing checkpoints at `store`'s
-    /// spacing and keeping their windows in it, its status lines naming the
-    /// stream `named`. `end` is where the stream ends, `None` where nothing
-    /// states it.
-    ///
-    /// # Errors
-    ///
-    /// The inflater's, where it cannot be made.
-    pub(crate) fn fresh(
-        named: Named,
-        feed: Feed,
-        end: Option<u64>,
-        store: &WindowStore,
-    ) -> Result<ZlibFirstPass> {
-        Self::spaced(named, feed, end, store.spacing(), store)
-    }
-
-    /// [`FirstPass::fresh`], placing checkpoints at `spacing`.
-    pub(crate) fn spaced(
-        named: Named,
-        feed: Feed,
-        end: Option<u64>,
-        spacing: NonZeroU64,
-        store: &WindowStore,
-    ) -> Result<ZlibFirstPass> {
-        let frontier = pgdt_gzip_seek::Forward::new(Framing::Zlib, spacing).map_err(gzip_error)?;
-        // The stream's start is a checkpoint the pass places with its first
-        // step, so none is held yet.
-        let windows = PassWindows::fresh(0, store, &SPILLING);
-        let pass = Pass::new(Zlib, end, frontier, 0, Arc::new(windows));
-        Ok(FirstPass::over(named, feed, end, pass, SIZING, Started::Fresh))
+impl<F> Deflate<F> {
+    pub(super) fn new() -> Deflate<F> {
+        Deflate(PhantomData)
     }
 }
 
-/// What any pass over a zlib stream holds.
-pub(in crate::source::compressed) fn serial_sizing() -> Sizing {
-    SIZING
-}
-
-/// What the pass holds, running nothing ahead of its frontier: one chunk,
-/// and no task.
-const SIZING: Sizing = Sizing {
-    chunks: 1,
-    pass_bytes: 2 * DECODE_BYTES + SKIP_SCRATCH as u64,
-    decoder_bytes: DECODE_BYTES,
-    task_bytes: 0,
-    reader_bytes: DECODE_BYTES + SKIP_SCRATCH as u64,
-    #[cfg(any(feature = "http", test))]
-    piece: PIECE,
-    #[cfg(any(feature = "http", test))]
-    download_bytes: 2 * PIECE.get(),
-};
-
-/// A fetched download's piece: the input chunk, so the frontier's refill is
-/// one piece's rest.
-#[cfg(any(feature = "http", test))]
-const PIECE: NonZeroU64 = NonZeroU64::new(super::super::INPUT_CHUNK).unwrap();
-
-/// A zlib stream, as the serial pass reads it, every hook answered with
-/// nothing: any stream's decode is held within what the pass is charged.
-pub(crate) struct Zlib;
-
-impl SerialCodec for Zlib {
+impl<F> SerialCodec for Deflate<F>
+where
+    F: SerialForward<Index = pgdt_gzip_seek::Index> + 'static,
+{
     const CODEC: &'static str = GZIP;
     const A_CODEC: &'static str = "a gzip";
     const KEPT: &'static str = "a gzip first pass's frontier";
 
     type Index = pgdt_gzip_seek::Index;
+    type Frontier = F;
     type Forward = pgdt_gzip_seek::Forward;
     type Read = pgdt_gzip_seek::PalletRead;
 
@@ -114,6 +52,18 @@ impl SerialCodec for Zlib {
         spend: WindowSpend,
     ) -> CompressionIndex {
         CompressionIndex::Gzip(GzipIndex { index, windows: Some(windows), spend: Some(spend) })
+    }
+
+    /// Its frames named as gzip names them.
+    fn say_complete(index: &Self::Index, named: &str) {
+        let (pallets, members) = (index.pallet_count(), index.member_count());
+        tracing::info!(
+            source = %named,
+            codec = %GZIP,
+            pallets,
+            members,
+            "first pass complete, the index built",
+        );
     }
 }
 
@@ -143,7 +93,7 @@ impl SerialIndex for pgdt_gzip_seek::Index {
         pgdt_gzip_seek::Index::pallet_count(self)
     }
 
-    /// The one member a zlib stream is read as.
+    /// Its members, a zlib stream being read as one.
     fn frame_count(&self) -> u64 {
         self.member_count()
     }
@@ -163,7 +113,7 @@ impl Decode for pgdt_gzip_seek::Forward {
         let checkpoint = step.checkpoint.map(|c| c.bit / 8);
         let parcel = step.checkpoint.map(|c| parcel_opens(c.bit));
         let moved = checkpoint.is_some() || step.progress != pgdt_gzip_seek::Progress::default();
-        Ok(Step { produced: step.progress.produced, checkpoint, parcel, moved })
+        Ok(Step { produced: step.progress.produced, checkpoint, parcel, moved, waits: false })
     }
 }
 
@@ -206,7 +156,13 @@ impl Decode for pgdt_gzip_seek::PalletRead {
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let progress = self.read(input, out).map_err(gzip_error)?;
         let moved = progress != pgdt_gzip_seek::Progress::default() || self.is_finished();
-        Ok(Step { produced: progress.produced, checkpoint: None, parcel: None, moved })
+        Ok(Step {
+            produced: progress.produced,
+            checkpoint: None,
+            parcel: None,
+            moved,
+            waits: false,
+        })
     }
 
     fn pallet_ended(&self) -> bool {
@@ -219,6 +175,3 @@ impl SerialRead for pgdt_gzip_seek::PalletRead {
         self.task().pallet()
     }
 }
-
-#[cfg(test)]
-mod tests;

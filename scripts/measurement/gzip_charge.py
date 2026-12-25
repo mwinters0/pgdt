@@ -83,7 +83,7 @@ GZIP_CHAIN_PAST = (1 << 16) + 18
 #: inflater, and the window read as the pallet begins.
 GZIP_PALLET_DECODE = GZIP_DECODER_BYTES + GZIP_WINDOW_BYTES
 
-#: The first pass's `SKIP_SCRATCH` (`first_pass/pass.rs`), mirrored: what a
+#: The first pass's `SKIP_SCRATCH` (`first_pass/serial/pass.rs`), mirrored: what a
 #: read skipping to its first wanted byte decodes into.
 GZIP_SKIP_SCRATCH = 64 * 1024
 

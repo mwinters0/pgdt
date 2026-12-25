@@ -1,14 +1,14 @@
-//! The first pass of lz4, zstd and a zlib stream, written once: one forward
-//! decode at the frontier placing checkpoints, one behind it reading what the
-//! frontier has passed, and which of them serves a read — generic over [`SerialCodec`],
-//! what each codec's adapter reads of its leaf crate (`docs/design/decisions.md`,
+//! Every codec's first pass, written once: one forward decode at the frontier
+//! placing checkpoints, one behind it reading what the frontier has passed, and
+//! which of them serves a read — generic over [`SerialCodec`], what each
+//! codec's adapter reads of its leaf crate (`docs/design/decisions.md`,
 //! "D326").
 //!
-//! **The frontier is serial**: one forward decode stepped under the pass's
-//! lock, nothing run ahead of it, so its started line says it reads serially;
-//! it decodes inside its reader's read, no thread ahead of it
-//! (`docs/design/decisions.md`, "D295"). A gzip file's pass, which runs tasks
-//! ahead, is its own (`deflate/first_pass/pass.rs`).
+//! **The frontier is serial**: one decode stepped under the pass's lock, a
+//! read at a time, inside its reader's read (`docs/design/decisions.md`,
+//! "D295"). A gzip file's alone has tasks run ahead of it, which it hands out
+//! and takes back within its own steps ([`SerialForward::lift`]): the pass
+//! knows of them only that a step may need no input, or stand waiting for one.
 
 use std::sync::Arc;
 
@@ -17,12 +17,14 @@ use pgdt_core::{Error, Result};
 use crate::ledger::RunFloor;
 use crate::source::compressed::{CompressionIndex, WindowProvider, WindowSpend};
 
+use super::Lift;
+
 mod feeding;
 mod pass;
 
 pub(crate) use self::pass::{Pass, SKIP_SCRATCH};
 
-/// A codec whose first pass is one serial frontier: what the pass reads of its
+/// A codec, as the first pass reads it: what the pass asks of its
 /// leaf crate — its index, its errors and its decode step, each adapter
 /// mapping its crate's errors as it answers — and the hooks a codec whose
 /// decodes can outgrow their charge answers, which a pass charged its widest
@@ -45,8 +47,11 @@ pub(crate) trait SerialCodec: Send + 'static {
     /// The checkpoint index the pass builds.
     type Index: SerialIndex;
 
-    /// A forward decode placing checkpoints: the frontier, or one behind it
-    /// resumed in the open pallet.
+    /// The decode at the frontier, placing checkpoints: a [`Self::Forward`],
+    /// or one that runs tasks ahead of itself.
+    type Frontier: SerialForward<Index = Self::Index>;
+
+    /// A forward decode behind the frontier, resumed in the open pallet.
     type Forward: SerialForward<Index = Self::Index>;
 
     /// A closed pallet's decode from its checkpoint, compared against the
@@ -70,19 +75,35 @@ pub(crate) trait SerialCodec: Send + 'static {
 
     /// Hear what the frontier has done since it was last heard, once a read
     /// has stepped it.
-    fn heard(&mut self, _frontier: &Self::Forward) {}
+    fn heard(&mut self, _frontier: &Self::Frontier) {}
 
     /// Hear the floor of the run about to read
     /// ([`CodecPass::bound`](super::CodecPass::bound)).
     fn bound(&mut self, _floor: Option<RunFloor>) {}
 
-    /// Hold `forward` to what the floor last heard admits.
-    fn limit(&self, _forward: &mut Self::Forward) {}
+    /// The widest window a forward decode may be asked for under the floor last
+    /// heard ([`SerialForward::limit_window`]), `None` where nothing bounds it.
+    fn window_ceiling(&self) -> Option<u64> {
+        None
+    }
 
     /// `error`, which a forward decode failed with `reached` bytes of
     /// plaintext in, as the run says it.
     fn refused(&self, error: Error, _reached: u64) -> Error {
         error
+    }
+
+    /// Say the pass over what is called `named` has completed, and what its
+    /// complete `index` holds.
+    fn say_complete(index: &Self::Index, named: &str) {
+        let (pallets, frames) = (index.pallet_count(), index.frame_count());
+        tracing::info!(
+            source = %named,
+            codec = %Self::CODEC,
+            pallets,
+            frames,
+            "first pass complete, the index built",
+        );
     }
 }
 
@@ -98,6 +119,9 @@ pub(crate) struct Step {
     /// Whether the step moved the decode at all; one that did not needs more
     /// input than it was given.
     pub(crate) moved: bool,
+    /// Whether the decode stands waiting for a task ahead of it, which its
+    /// read awaits before stepping again: a fetched gzip file's frontier.
+    pub(crate) waits: bool,
 }
 
 /// A decode the pass feeds: the frontier, or the decode behind it — each
@@ -117,6 +141,11 @@ pub(crate) trait Decode {
     /// Whether it is a closed pallet decoded to its end and compared: never,
     /// for a forward decode.
     fn pallet_ended(&self) -> bool {
+        false
+    }
+    /// Whether a step can go on with no input held, so it is taken before any
+    /// is read: a frontier's that may hand out plaintext a task decoded.
+    fn steps_without_input(&self) -> bool {
         false
     }
 }
@@ -156,6 +185,13 @@ pub(crate) trait SerialForward: Decode + Send {
     fn window(&self) -> &[u8];
     /// Take back the checkpoint it has just placed.
     fn withdraw(&mut self);
+    /// Refuse a frame declaring a window wider than `widest`, at its header.
+    /// Nothing, for a codec whose every decode is within its charge.
+    fn limit_window(&mut self, _widest: Option<u64>) {}
+    /// Let tasks run ahead of it as `lift` says. Nothing, for a decode that
+    /// runs none, a fetched download's room then staying its opening two
+    /// pieces.
+    fn lift(&mut self, _lift: &Lift) {}
     /// The index as far as it has got.
     fn index(&self) -> Self::Index;
     /// The complete index, the input having ended.

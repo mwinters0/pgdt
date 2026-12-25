@@ -46,13 +46,6 @@ impl Zstd {
         Zstd { charged, bound: None, named, said_set_aside: false }
     }
 
-    /// The widest window a forward decode of the pass admits, `None` without
-    /// a floor: the frontier's, and a decode behind it resumed in the open
-    /// pallet, over the frames the frontier has met.
-    fn window_ceiling(&self) -> Option<u64> {
-        self.bound.as_ref().map(|floor| self.ceiling(floor.holds()))
-    }
-
     /// **The widest window whose decode `holds` holds beside the one the
     /// pass was charged**: what the decode of a wider frame adds to the
     /// charged one, which the floor is net of already, is all it may add
@@ -80,6 +73,7 @@ impl SerialCodec for Zstd {
     const KEPT: &'static str = "a zstd first pass's frontier";
 
     type Index = pgdt_zstd_seek::Index;
+    type Frontier = pgdt_zstd_seek::Forward;
     type Forward = pgdt_zstd_seek::Forward;
     type Read = pgdt_zstd_seek::PalletRead;
 
@@ -123,8 +117,8 @@ impl SerialCodec for Zstd {
     /// hold beside its charge**, at that frame's header, before a decoder or
     /// history is built for it; a run without limit lifts the ceiling
     /// (`docs/design/decisions.md`, "D289").
-    fn limit(&self, forward: &mut Self::Forward) {
-        forward.limit_window(self.window_ceiling());
+    fn window_ceiling(&self) -> Option<u64> {
+        self.bound.as_ref().map(|floor| self.ceiling(floor.holds()))
     }
 
     /// `error` as the run's refusal where it is a forward decode meeting a
@@ -187,7 +181,7 @@ impl Decode for pgdt_zstd_seek::Forward {
         let step = self.read(input, out).map_err(zstd_error)?;
         let (checkpoint, parcel) = (step.checkpoint.map(|c| c.offset), step.parcel_start);
         let moved = parcel.is_some() || step.progress != pgdt_zstd_seek::Progress::default();
-        Ok(Step { produced: step.progress.produced, checkpoint, parcel, moved })
+        Ok(Step { produced: step.progress.produced, checkpoint, parcel, moved, waits: false })
     }
 }
 
@@ -200,6 +194,10 @@ impl SerialForward for pgdt_zstd_seek::Forward {
 
     fn withdraw(&mut self) {
         pgdt_zstd_seek::Forward::withdraw(self);
+    }
+
+    fn limit_window(&mut self, widest: Option<u64>) {
+        pgdt_zstd_seek::Forward::limit_window(self, widest);
     }
 
     fn index(&self) -> Self::Index {
@@ -230,7 +228,13 @@ impl Decode for pgdt_zstd_seek::PalletRead {
     fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
         let progress = self.read(input, out).map_err(zstd_error)?;
         let moved = progress != pgdt_zstd_seek::Progress::default() || self.is_finished();
-        Ok(Step { produced: progress.produced, checkpoint: None, parcel: None, moved })
+        Ok(Step {
+            produced: progress.produced,
+            checkpoint: None,
+            parcel: None,
+            moved,
+            waits: false,
+        })
     }
 
     fn pallet_ended(&self) -> bool {

@@ -89,7 +89,7 @@ are `docs/process.md`, "The decision register".
 - **D292** A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums
 - **D295** A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
 - **D296** Each codec's positioned read is a leaf crate of its own, its adapter the one `pgdt-io` module naming it
-- **D326** lz4's, zstd's and a zlib stream's first passes are one serial pass, generic over what each adapter reads of its leaf crate
+- **D326** Every codec's first pass is one pass, generic over what each adapter reads of its leaf crate
 - **D331** A stream's end is told or met, and the pass over it keeps which
 - **D305** A zlib stream is read as a gzip file of one member, each pallet's Adler-32 beside its CRC-32
 - **D297** A writer's checks are verified where a decode reads them whole, and `pgdt info` names no file's checks

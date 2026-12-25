@@ -708,7 +708,7 @@ fn lifted(jobs: usize) -> Parallelism {
 
 /// How many chunks' decodes `pass`'s frontier has taken from a task so far.
 fn taken(pass: &GzipFirstPass) -> u64 {
-    pass.lock().frontier.as_ref().map_or(0, |frontier| frontier.decode.taken())
+    pass.lock().frontier().map_or(0, |frontier| frontier.taken())
 }
 
 /// **A pass inflates ahead on the workers its parallelism affords and builds
@@ -887,7 +887,7 @@ async fn read_until_a_decode_is_ready(pass: &GzipFirstPass, got: &mut Vec<u8>, e
         got.extend_from_slice(&pass.read_range(got.len() as u64, len).await.unwrap());
         loop {
             let (ready, running) =
-                pass.lock().frontier.as_mut().map_or((0, 0), |frontier| frontier.decode.settle());
+                pass.lock().frontier().map_or((0, 0), |frontier| frontier.settle());
             if ready > 0 {
                 return true;
             }
@@ -1056,11 +1056,8 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
             let mut got = pass.read_range(0, STEP).await.unwrap().to_vec();
             pass.kept().retire();
             loop {
-                let (ready, running) = pass
-                    .lock()
-                    .frontier
-                    .as_mut()
-                    .map_or((0, 0), |frontier| frontier.decode.settle());
+                let (ready, running) =
+                    pass.lock().frontier().map_or((0, 0), |frontier| frontier.settle());
                 assert_eq!(ready, 0, "{feed_name}: a decode before the frontier anchored");
                 if running == 0 {
                     break;
@@ -1071,7 +1068,7 @@ fn a_frontier_waits_for_a_task_that_nothing_has_started_on_either_feed() {
             }
             let wide = payload.len() / 2;
             got.extend_from_slice(&pass.read_range(STEP as u64, wide).await.unwrap());
-            let (waits, ran_here) = pass.lock().frontier.as_ref().unwrap().decode.waits();
+            let (waits, ran_here) = pass.lock().frontier().unwrap().waits();
             if feed_name == "pulled" {
                 assert!(waits > 0, "{feed_name}: the frontier waited for no decode");
                 assert_eq!(ran_here, waits, "{feed_name}: a wait for a decode started");

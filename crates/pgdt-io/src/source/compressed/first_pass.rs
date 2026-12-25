@@ -10,9 +10,9 @@
 //! fetched file's frontier and tasks read (`download.rs`), the provider
 //! (`windows.rs`) serving both the windows it placed, from the store's file
 //! (`window/store.rs`), and a resumed index's, and the kept thread a local
-//! file's async reads run on. What a codec's pass decides — where a checkpoint lies, what
-//! it carries, which decode serves a read and what runs ahead of the frontier
-//! — is its adapter's.
+//! file's async reads run on. Which decode serves a read is the pass's
+//! (`serial.rs`), one for every codec; where a checkpoint lies, what it carries
+//! and what runs ahead of the frontier are the codec's adapter's.
 //!
 //! **One partition until the end, then the indexed source.** The extent is
 //! open until a read meets the file's end, so nothing cuts the file and one

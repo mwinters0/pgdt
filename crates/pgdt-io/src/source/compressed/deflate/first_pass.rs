@@ -1,7 +1,7 @@
-//! gzip's first passes, each run by the codec-neutral shell ([`FirstPass`]):
-//! a gzip file's, its decodes, the tasks it runs ahead of its frontier, and what
-//! its own window file's failures say; and a zlib stream's, the serial pass
-//! (`serial.rs`).
+//! gzip's first passes, a gzip file's and a zlib stream's: the pass every
+//! codec shares ([`Pass`]) over what it reads of `pgdt_gzip_seek`
+//! (`serial.rs`), the file's with tasks run ahead of its frontier (`ahead.rs`),
+//! the stream's with none (`zlib.rs`).
 //!
 //! **The index is the first full pass's by-product**
 //! (`docs/design/decisions.md`, "D128"): a single
@@ -22,20 +22,19 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
+use super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
 use super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
 use super::{GzipIndex, INPUT_CHUNK, gzip_error};
 
 mod ahead;
-mod inflating;
-mod pass;
 mod serial;
+mod zlib;
 
 use self::ahead::{Chunking, Frontier};
-use self::inflating::Inflating;
-use self::pass::{Pass, SKIP_SCRATCH};
-pub(crate) use self::serial::ZlibFirstPass;
-pub(in crate::source::compressed) use self::serial::serial_sizing;
+use self::serial::Deflate;
+pub(crate) use self::zlib::ZlibFirstPass;
+pub(in crate::source::compressed) use self::zlib::serial_sizing;
 
 /// What a failure of a gzip pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {
@@ -77,15 +76,15 @@ const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;
 /// members, as the decode leaves the pallet, or as the run's reads
 /// complete; one inside the open pallet decodes the frontier's own bytes and is
 /// the frontier's to check, and is left once the frontier closes that pallet,
-/// the next read there decoding the closed pallet (`pass.rs`).
-pub(crate) type GzipFirstPass = FirstPass<Pass>;
+/// the next read there decoding the closed pallet ([`Pass`]).
+pub(crate) type GzipFirstPass = FirstPass<Pass<Deflate<Frontier>>>;
 
 /// What a pass over a file `stored_size` bytes long holds, cut as it ships.
 pub(in crate::source::compressed) fn shipped_sizing(stored_size: u64) -> Sizing {
     sizing(Chunking::SHIPPED, stored_size)
 }
 
-impl FirstPass<Pass> {
+impl FirstPass<Pass<Deflate<Frontier>>> {
     /// A pass from the file's first byte, placing checkpoints at
     /// `store`'s spacing and keeping their windows in it, its
     /// status lines naming the file `named`.
@@ -126,8 +125,8 @@ impl FirstPass<Pass> {
                 .map_err(gzip_error)?;
         pass.set_lead(chunking.lead);
         let windows = PassWindows::fresh(0, store, &SPILLING);
-        let frontier = Inflating::new(Frontier::new(pass));
-        let pass = Pass::new(stored_size, frontier, 0, None, Arc::new(windows));
+        let frontier = Frontier::new(pass, stored_size);
+        let pass = Pass::new(Deflate::new(), Some(stored_size), frontier, 0, Arc::new(windows));
         let sizing = sizing(chunking, stored_size);
         Ok(FirstPass::over(named, feed, Some(stored_size), pass, sizing, Started::Fresh))
     }
@@ -193,9 +192,10 @@ impl FirstPass<Pass> {
         let placed = checkpoints.len() - usize::from(last.start == pgdt_gzip_seek::Start::Member);
         let base = checkpoints.len();
         let pass_windows = PassWindows::after(windows, base, spend, store, &SPILLING);
-        let frontier = Inflating::new(Frontier::new(pass));
+        let frontier = Frontier::new(pass, stored_size);
         let started = Started::Resumed { checkpoint: base - 1, plaintext: last.plaintext };
-        let pass = Pass::new(stored_size, frontier, placed, Some(index), Arc::new(pass_windows));
+        let end = Some(stored_size);
+        let pass = Pass::new(Deflate::new(), end, frontier, placed, Arc::new(pass_windows));
         let sizing = sizing(chunking, stored_size);
         Ok(FirstPass::over(named, feed, Some(stored_size), pass, sizing, started))
     }

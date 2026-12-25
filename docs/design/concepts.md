@@ -63,10 +63,10 @@ deflate, lz4, zstd or `.xz` block.
   cache and standing decoders, what a stream's reader is charged against it and
   which arm that picks, the compression index, and each
   codec's adapter, the only modules naming its codec's crate — gzip's with
-  the BGZF walk that reads a local BGZF file's index at open, its first
-  pass's decodes, which build any other's and run tasks ahead of the frontier
-  on the caller's threads, and what the serial pass over a zlib stream reads of
-  its leaf crate; lz4's and zstd's each with what its serial first
+  the BGZF walk that reads a local BGZF file's index at open, what a first
+  pass over any other gzip file or a zlib stream reads of its leaf crate, and
+  the file's frontier, which runs tasks ahead of itself on the caller's threads;
+  lz4's and zstd's each with what its first
   pass reads of its leaf crate, zstd's spaced and charged by the first frame's
   header and with its hooks, and zstd's
   with the seek table read that indexes a local seekable-format file at open,
@@ -79,8 +79,8 @@ deflate, lz4, zstd or `.xz` block.
   cache's windows are read back from too — the budget each checkpoint's window
   is judged against, one rule for every codec (D319), and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
-  over a trait each codec's pass implements, with the serial pass gzip's, lz4's and
-  zstd's adapters each answer a narrower trait for (D326), the one download a fetched
+  over a trait the pass implements, with that pass, one for every codec, gzip's, lz4's
+  and zstd's adapters each answering a narrower trait for it (D326), the one download a fetched
   file's frontier and tasks read, and where it keeps its windows, the file
   `open`'s caller offers or one of its own, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic
@@ -147,11 +147,6 @@ deflate, lz4, zstd or `.xz` block.
   begin, the checkpoint index, the first pass placing it, a pallet decoded from
   its checkpoint — a leaf beneath io naming no `pg_dump`, licensed apart
   (D127, D284).
-
-**Not in one place.** A first pass's decode behind its frontier — which
-decode serves a read, leaving a closed pallet compared, the feed a decode steps
-over — is written twice, a gzip file's in `deflate/first_pass/pass.rs` and
-`inflating.rs`, and lz4's, zstd's and a zlib stream's in `first_pass/serial/`.
 
 ## Memory and parallelism
 

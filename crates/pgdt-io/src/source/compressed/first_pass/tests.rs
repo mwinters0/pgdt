@@ -252,6 +252,48 @@ async fn no_budget_keeps_only_the_checkpoints_needing_no_window() {
     }
 }
 
+/// **A pass its window store stops answers an index a later pass resumes
+/// from, whatever the codec**: the checkpoint whose window could not be kept is
+/// taken back, so every window the index names reads back, the one a pass from
+/// the start holds and those one resumed was handed alike; and a pass resumed
+/// from it builds the index an unstopped pass builds.
+#[tokio::test]
+async fn a_pass_its_store_stops_answers_an_index_that_resumes() {
+    let payload = lz4_test_payload();
+    let store = WindowStore::default().unbudgeted();
+    let refusing = WindowStore::nameless_in("/nowhere").unbudgeted();
+    for passes in Passes::all(&payload) {
+        let codec = passes.codec;
+        let whole = passes.fresh(&store);
+        read_out(&*whole, 0, &payload, codec).await;
+        let expected = whole.dump().compression_index().unwrap();
+
+        let halfway = passes.fresh(&store);
+        halfway.read_range(0, payload.len() / 2).await.unwrap();
+        let partial = halfway.dump().compression_index().unwrap();
+        let resumed = passes.resumes().then(|| {
+            let held = checkpoints(&partial);
+            (passes.resumed(partial, &refusing), held)
+        });
+        let fresh = (passes.fresh(&refusing), vec![(0, 0)]);
+        for (pass, held) in [fresh].into_iter().chain(resumed) {
+            let from = held.last().unwrap().0;
+            let refused = pass.read_at_most(from, payload.len()).await.unwrap_err().to_string();
+            assert!(refused.contains("/nowhere"), "{codec}: {refused}");
+            let index = pass.dump().compression_index().unwrap();
+            assert_eq!(checkpoints(&index), held, "{codec}");
+            assert_eq!(stored_windows(&index), stored_windows(&expected)[..held.len()], "{codec}");
+            if passes.resumes() {
+                let again = passes.resumed(index, &store);
+                read_out(&*again, from as usize, &payload, codec).await;
+                let built = again.dump().compression_index().unwrap();
+                assert_eq!(built, expected, "{codec}, from {from}");
+                assert_eq!(built.window_spend(), expected.window_spend(), "{codec}, from {from}");
+            }
+        }
+    }
+}
+
 /// **A file replaced by rename during its pass is read as the file the pass
 /// opened, whatever the codec**: the indexed source it hands over to reads the
 /// pass's descriptor, not the path, so reads behind the end read the original's

@@ -46,7 +46,6 @@ message and for nothing else, and no cut names either.
   wants windows of de-framed bytes ([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled").
 - **`source/` says its layers in its tree**: the transports, the framings and the compressed layer as three named
   groups, the owner's modules a fourth beside them.
-- **One first pass for every codec**, gzip's tasks ahead laid over the serial pass, if P50's slice trying it fits.
 - **A reader is told which memory object blocks and which only counts**, in one picture, and why the scan keeps an
   account of its own beside DataFusion's pool.
 - **The page an outside reader starts from walks one query down the layers**, plain, compressed and archive, with a

@@ -1,4 +1,5 @@
-use crate::source::compressed::zlib_indexed_in_memory;
+use crate::source::compressed::first_pass::serial::Decode;
+use crate::source::compressed::{CompressionIndex, GzipIndex, zlib_indexed_in_memory};
 use crate::test_support::*;
 use crate::{BuiltOver, ByteRangeSource, Extent, LocalFileSource, OpenedDump, Recommendation};
 

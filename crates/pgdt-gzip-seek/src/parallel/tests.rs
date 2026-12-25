@@ -749,6 +749,24 @@ fn drive_buffers(
     (pass.taken(), pass.finish().unwrap())
 }
 
+/// **A step given any input takes some of it**, over every kind of file: the
+/// driver reads a step that moved nothing as the file's end, so a pass fed a
+/// few bytes at a time, whose decode did not gather a header, a symbol or a
+/// trailer across them, would end short.
+#[test]
+fn a_pass_fed_a_few_bytes_at_a_time_reads_every_file_whole() {
+    for (name, file) in files() {
+        let serial = forward(&file, 64 * 1024, 1 << 20, 1 << 20).unwrap();
+        for input in [1, 3] {
+            let (chunk, buffers) = (32 * 1024, (input, 1 << 16));
+            let (pass, _) =
+                parallel(&file, 64 * 1024, chunk, NO_LIMIT, Driver::Lazily(2), buffers).unwrap();
+            assert_eq!(pass.index, serial.index, "{name}, {input} at a time");
+            assert!(pass.plaintext == serial.plaintext, "{name}, {input} at a time");
+        }
+    }
+}
+
 /// The buffers a pass is fed and given are its caller's to choose.
 #[test]
 fn the_index_is_one_whatever_the_buffers() {

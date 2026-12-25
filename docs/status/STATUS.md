@@ -111,7 +111,8 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
   ([notes](roadmap-P50.8-uncompressed-entries-notes.md)).
 - [x] **50.9** The archive's recommendation, capped by its widest stream
   ([notes](roadmap-P50.9-archive-recommendation-notes.md)).
-- [ ] **50.10** A gzip file's pass as the serial pass with its tasks ahead, if it fits; what blocks it filed for P51.
+- [x] **50.10** A gzip file's pass as the serial pass with its tasks ahead, if it fits; what blocks it filed for P51
+  ([notes](roadmap-P50.10-one-first-pass-notes.md)).
 - [ ] **50.11** Both koji archives read by hand, each held to the plain dump's counts, their caches made again.
 - [ ] **50.12** The probe of the tidier feed, nothing landed, its reading filed in P53's inbox.
 

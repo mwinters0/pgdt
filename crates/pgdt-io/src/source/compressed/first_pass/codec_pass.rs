@@ -49,8 +49,7 @@ pub(crate) trait CodecPass: Send + 'static {
 
     /// Decode on along `route` into `out` for a read from `offset`, `filled`
     /// bytes of it already there, `parcel` told where in the stream a decode
-    /// of each parcel the frontier begins may read from. A pass read out of a
-    /// file, whose every byte is where it says, need tell it none.
+    /// of each parcel the frontier begins may read from.
     fn serve(
         &mut self,
         route: Route,
@@ -88,17 +87,7 @@ pub(crate) trait CodecPass: Send + 'static {
     /// end — its windows read through the pass's own provider: what a save
     /// persists and a later pass resumes from
     /// ([`OpenedDump::compression_index`](crate::OpenedDump::compression_index)).
-    ///
-    /// Deficiency register: `deficiency: KD156` — a pass stopped by its
-    /// window store refusing a window's write answers the index holding that window's
-    /// checkpoint, which the pass placed before handing it out (each codec's
-    /// `Pass::serve_frontier`'s `stopped`) — but a gzip pass resumed and
-    /// placing none since, which answers the index it resumed over — so a save of it
-    /// refuses at that checkpoint's window, and a pass resumed from it would.
-    /// `pgdt` saves nothing after the failure; a library caller saving or
-    /// resuming does. **(c) unowned**; promoted by a caller that saves after a
-    /// failed read. Closed by each codec's pass withdrawing such a checkpoint
-    /// (`Forward::withdraw`), as it withdraws one its budget refuses.
+    /// Every window it names is kept, a pass its window store stopped included.
     fn compression_index(&self) -> CompressionIndex;
 
     /// The complete index and where the stream ended, once the frontier has
@@ -122,7 +111,7 @@ pub(crate) struct Sizing {
     ///
     /// **Two decodes, the frontier and one behind it**: a read moving to
     /// another pallet drops the decode it leaves before the next is begun
-    /// (each `pass.rs`'s `begin_behind`), which an `introspect` build holds
+    /// (`Pass::begin_behind`), which an `introspect` build holds
     /// it to (`first_pass_behind_begun_holding`, counted zero by each codec's
     /// tests).
     pub(crate) pass_bytes: u64,

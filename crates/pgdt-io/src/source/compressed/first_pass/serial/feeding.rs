@@ -15,6 +15,7 @@ pub(super) enum Filled {
     Needs(u64),
     Ended,
     PalletEnded,
+    Waits,
 }
 
 /// One decode, and the compressed input it is fed from.
@@ -87,7 +88,8 @@ impl<D: Decode> Feeding<D> {
     /// **A decode is fed nothing only where its bytes are all taken**: a
     /// codec's decode gathers a piece arriving short across calls, so a step given
     /// some input always moves, and one given none is asked only for
-    /// plaintext a block decoded earlier, or to say the input has ended.
+    /// plaintext a block or a task ahead decoded earlier, or to say the input
+    /// has ended.
     pub(super) fn fill<C: SerialCodec>(
         &mut self,
         offset: u64,
@@ -118,7 +120,7 @@ impl<D: Decode> Feeding<D> {
                 &[]
             };
             let reaches_end = limit.is_some_and(|limit| at + held.len() as u64 >= limit);
-            if held.is_empty() && !reaches_end {
+            if held.is_empty() && !reaches_end && !self.decode.steps_without_input() {
                 return Ok(Filled::Needs(at));
             }
             let target = if skipping {
@@ -135,6 +137,9 @@ impl<D: Decode> Feeding<D> {
             }
             if step.parcel.is_some() {
                 placed(&mut self.decode, &step)?;
+            }
+            if step.waits {
+                return Ok(Filled::Waits);
             }
             if !step.moved {
                 if self.decode.pallet_ended() {

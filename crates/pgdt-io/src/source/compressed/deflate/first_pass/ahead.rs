@@ -33,8 +33,9 @@ use pgdt_core::{Error, Result};
 
 #[cfg(any(feature = "http", test))]
 use super::super::super::first_pass::Download;
+use super::super::super::first_pass::serial::{Decode, SerialForward, Step};
 use super::super::super::first_pass::{Lift, Reads};
-use super::super::{INPUT_CHUNK, gzip_error};
+use super::super::{INPUT_CHUNK, gzip_error, parcel_opens};
 use crate::source::positioned::Positioned;
 
 /// How many decodes a task may have handed out or held for the frontier,
@@ -145,8 +146,11 @@ impl Chunking {
 
 /// The frontier's decode: the parallel pass, the tasks running ahead of it
 /// where its feed runs any, and the download a fetched one reads.
-pub(super) struct Frontier {
-    pub(super) pass: pgdt_gzip_seek::Parallel,
+pub(crate) struct Frontier {
+    pass: pgdt_gzip_seek::Parallel,
+    /// The compressed file's length, told at the open: what its chunks are cut
+    /// from.
+    stored_size: u64,
     ahead: Option<Ahead>,
     #[cfg(any(feature = "http", test))]
     download: Option<Arc<Download>>,
@@ -157,9 +161,11 @@ pub(super) struct Frontier {
 }
 
 impl Frontier {
-    pub(super) fn new(pass: pgdt_gzip_seek::Parallel) -> Frontier {
+    /// The frontier `pass` is, over a file `stored_size` bytes long.
+    pub(super) fn new(pass: pgdt_gzip_seek::Parallel, stored_size: u64) -> Frontier {
         Frontier {
             pass,
+            stored_size,
             ahead: None,
             #[cfg(any(feature = "http", test))]
             download: None,
@@ -168,43 +174,11 @@ impl Frontier {
         }
     }
 
-    /// Let `tasks` run ahead at once, each reading what `lift` reads, of
-    /// `stored_size` bytes, on `runtime`: the count, and a fetched download's
-    /// room with it, set at each read, so they follow the runs
-    /// registered then; what the tasks read and the runtime they run on, at
-    /// the first lift with any. None is the serial pass.
-    pub(super) fn lift(&mut self, lift: &Lift, stored_size: u64) {
-        #[cfg(any(feature = "http", test))]
-        if let Reads::Fetched(download) = &lift.reads {
-            download.set_room(Chunking::download_pieces(lift.tasks));
-            self.download = Some(Arc::clone(download));
-        }
-        if lift.tasks == 0 && self.ahead.is_none() {
-            return;
-        }
-        let ahead = self.ahead.get_or_insert_with(|| {
-            let (landing, landed) = mpsc::channel();
-            Ahead {
-                reads: lift.reads.clone(),
-                stored_size,
-                runtime: lift.runtime.clone(),
-                notify: Arc::clone(&lift.landed),
-                tasks: 0,
-                running: 0,
-                landing,
-                landed,
-                unstarted: BTreeMap::new(),
-                failed: BTreeSet::new(),
-            }
-        });
-        ahead.tasks = lift.tasks;
-    }
-
     /// A step of the pass, the tasks' results it can use handed to it first
     /// and the tasks it has room for handed out, and the task it stands
     /// waiting for where its read is to await it: a pulled frontier waits
     /// here, so its next step goes on with the result.
-    pub(super) fn read(
+    fn read(
         &mut self,
         input: &[u8],
         out: &mut [u8],
@@ -283,6 +257,86 @@ impl Frontier {
         ahead.reap(&mut self.pass);
         ahead.top_up(&mut self.pass, last);
         (self.pass.ready(), ahead.running)
+    }
+}
+
+impl Decode for Frontier {
+    fn position(&self) -> u64 {
+        self.pass.position()
+    }
+
+    fn compressed_position(&self) -> u64 {
+        self.pass.compressed_position()
+    }
+
+    /// A step standing waiting for a task has waited for it, or says its read
+    /// is to await it, so it needs no input to go on.
+    fn step(&mut self, input: &[u8], out: &mut [u8]) -> Result<Step> {
+        let (step, waits) = self.read(input, out)?;
+        Ok(Step {
+            produced: step.progress.produced,
+            checkpoint: step.checkpoint.map(|c| c.bit / 8),
+            parcel: step.checkpoint.map(|c| parcel_opens(c.bit)),
+            moved: !step.needs_input(),
+            waits: waits.is_some(),
+        })
+    }
+
+    /// A step may hand out a chunk's plaintext, or move past one, with no
+    /// compressed input at all.
+    fn steps_without_input(&self) -> bool {
+        true
+    }
+}
+
+impl SerialForward for Frontier {
+    type Index = pgdt_gzip_seek::Index;
+
+    fn window(&self) -> &[u8] {
+        self.pass.window()
+    }
+
+    fn withdraw(&mut self) {
+        self.pass.withdraw();
+    }
+
+    /// The count of tasks, and a fetched download's room with it, set at each
+    /// read, so they follow the runs registered then; what the tasks read and
+    /// the runtime they run on, at the first lift with any. None is the serial
+    /// pass.
+    fn lift(&mut self, lift: &Lift) {
+        #[cfg(any(feature = "http", test))]
+        if let Reads::Fetched(download) = &lift.reads {
+            download.set_room(Chunking::download_pieces(lift.tasks));
+            self.download = Some(Arc::clone(download));
+        }
+        if lift.tasks == 0 && self.ahead.is_none() {
+            return;
+        }
+        let ahead = self.ahead.get_or_insert_with(|| {
+            let (landing, landed) = mpsc::channel();
+            Ahead {
+                reads: lift.reads.clone(),
+                stored_size: self.stored_size,
+                runtime: lift.runtime.clone(),
+                notify: Arc::clone(&lift.landed),
+                tasks: 0,
+                running: 0,
+                landing,
+                landed,
+                unstarted: BTreeMap::new(),
+                failed: BTreeSet::new(),
+            }
+        });
+        ahead.tasks = lift.tasks;
+    }
+
+    fn index(&self) -> Self::Index {
+        self.pass.index()
+    }
+
+    fn finish(self) -> Result<Self::Index> {
+        self.pass.finish().map_err(gzip_error)
     }
 }
 
