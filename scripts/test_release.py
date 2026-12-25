@@ -26,6 +26,7 @@ from typing import Sequence
 import check
 import memory_limits
 import release
+from test_container_runtime import setUpModule, tearDownModule  # noqa: F401 -- runtimes by name, never asked
 
 #: The round's nextest run, which the release suite starts with.
 NEXTEST: tuple[str, ...] = next(c.argv for c in check.CHECKS if c.name == "nextest")

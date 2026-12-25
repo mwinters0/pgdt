@@ -528,7 +528,7 @@ class Session:
             cache = dump.with_name(dump.name + suffix)
             memory = self.container()
             argv = [
-                *self.cfg.container_argv(), "run", "--rm",
+                *self.cfg.run_argv(), "--rm",
                 "-m", memory, "--memory-swap", memory,
                 "-v", f"{self.binary_path(spec.binary, build)}:/pgdt:ro",
                 "-v", f"{dump}:/dump.sql:ro",
@@ -668,8 +668,7 @@ class Session:
                 )
         memory = spec.memory or self.container()
         argv = [
-            *self.cfg.container_argv(),
-            "run",
+            *self.cfg.run_argv(),
             "--rm",
             "-m",
             memory,

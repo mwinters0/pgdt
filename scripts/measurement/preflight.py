@@ -38,7 +38,7 @@ def counter_preflight(cfg: Config, log: Callable[[str], None]) -> list[str]:
     if cfg.dry_run:
         return []
     argv = [
-        *cfg.container_argv(), "run", "--rm",
+        *cfg.run_argv(), "--rm",
         *(a for cap in parsing.COUNT_INSTRUCTIONS_CAPS for a in ("--cap-add", cap)),
         "-v", f"{counter}:{parsing.COUNT_INSTRUCTIONS}:ro",
         cfg.image, parsing.COUNT_INSTRUCTIONS, "/bin/true",
@@ -87,7 +87,7 @@ def apparatus_preflight(cfg: Config, log: Callable[[str], None]) -> list[str]:
     except (RuntimeError, subprocess.CalledProcessError) as exc:
         return [f"`peak-rss` could not be built: {exc}"]
     base = [
-        *cfg.container_argv(), "run", "--rm",
+        *cfg.run_argv(), "--rm",
         "-v", f"{cfg.bin_pgdt}:/pgdt:ro",
         "-v", f"{peak}:{parsing.PEAK_RSS}:ro",
         cfg.image,
@@ -178,7 +178,7 @@ def mount_preflight(cfg: Config, dirs: Sequence[Path]) -> list[str]:
             problems.append(f"{d} could not take the mount probe: {exc}")
     if not written:
         return problems
-    argv = [*cfg.container_argv(), "run", "--rm"]
+    argv = [*cfg.run_argv(), "--rm"]
     for i, d in enumerate(written):
         argv += ["-v", f"{d}:/probe/{i}:ro"]
     script = "; ".join(f"cat /probe/{i}/{probe} 2>/dev/null; echo" for i in range(len(written)))

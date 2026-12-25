@@ -29,10 +29,12 @@ from pathlib import Path
 from typing import Any
 
 import check
+import container_runtime
 import release
 import release_ci
 import release_container
 from release import ReleaseError
+from test_container_runtime import setUpModule, tearDownModule  # noqa: F401 -- runtimes by name, never asked
 
 SHA = "a" * 40
 OTHER = "b" * 40
@@ -308,7 +310,7 @@ class Smoke(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
 
             with unittest.mock.patch.object(release_ci.subprocess, "run", fake), \
-                    unittest.mock.patch.object(release, "CONTAINER", "docker"), \
+                    unittest.mock.patch.object(container_runtime, "CONTAINER", "docker"), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(release_ci.step_smoke(target, dist), 0)
             self.assertEqual([a[a.index("/pgdt/pgdt") + 1] for a in ran], ["--version", "parse", "query"])
@@ -323,7 +325,7 @@ class Smoke(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 3, stdout="", stderr="boom")
 
             with unittest.mock.patch.object(release_ci.subprocess, "run", failing), \
-                    unittest.mock.patch.object(release, "CONTAINER", "docker"), \
+                    unittest.mock.patch.object(container_runtime, "CONTAINER", "docker"), \
                     contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaisesRegex(ReleaseError, "exited 3"):
                     release_ci.step_smoke(target, dist)
@@ -765,7 +767,7 @@ class Workflows(unittest.TestCase):
 
     def test_the_build_workflow_uses_the_image_runtime_and_the_ref_through_the_environment(self):
         text = "\n".join(lines_of("release-build.yml"))
-        self.assertRegex(text, r"(?m)^  PGDT_RELEASE_CONTAINER: docker$")
+        self.assertRegex(text, r"(?m)^  PGDT_CONTAINER: docker$")
         self.assertRegex(text, r"(?m)^  INPUT_REF: \$\{\{ inputs\.ref \}\}$")
         for job, body in jobs_of("release-build.yml").items():
             checkout = "\n".join(body)
@@ -836,7 +838,7 @@ class Workflows(unittest.TestCase):
         self.assertIn("    needs: fetch", jobs["arm64-smoke"])
         self.assertIn("    needs: [fetch, arm64-smoke, container, arm64-container-smoke]", jobs["publish"])
         text = "\n".join(lines_of("release-publish.yml"))
-        self.assertRegex(text, r"(?m)^  PGDT_RELEASE_CONTAINER: docker$")
+        self.assertRegex(text, r"(?m)^  PGDT_CONTAINER: docker$")
         fetch, smoke = "\n".join(jobs["fetch"]), "\n".join(jobs["arm64-smoke"])
         artifact = f"name: archive-{release.CROSS_TARGET}"
         self.assertIn(artifact, fetch)

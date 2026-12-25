@@ -20,10 +20,12 @@ import unittest.mock
 from pathlib import Path
 from typing import Any, Callable
 
+import container_runtime
 import release
 import release_ci
 import release_container as rc
 from release import ReleaseError
+from test_container_runtime import setUpModule, tearDownModule  # noqa: F401 -- runtimes by name, never asked
 
 VERSION = "0.4.1"
 SHA = "a" * 40
@@ -89,7 +91,7 @@ def at_head(runtime: FakeRuntime, container: str = "docker"):
             unittest.mock.patch.object(release_ci, "head_commit", return_value=SHA), \
             unittest.mock.patch.object(release_ci, "commit_time", return_value=MTIME), \
             unittest.mock.patch.object(release_ci, "origin_repo", return_value=REPO_NAME), \
-            unittest.mock.patch.object(release, "CONTAINER", container), \
+            unittest.mock.patch.object(container_runtime, "CONTAINER", container), \
             unittest.mock.patch.object(rc.subprocess, "run", runtime), quiet():
         yield
 

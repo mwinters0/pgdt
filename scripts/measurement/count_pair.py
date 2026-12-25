@@ -294,7 +294,7 @@ def count_pair_argv(cfg: Config, binary: Path, counter: Path, dump: Path, comman
     dropped."""
     memory = count_pair_memory(cfg, command)
     return [
-        *cfg.container_argv(), "run", "--rm",
+        *cfg.run_argv(), "--rm",
         "-m", memory, "--memory-swap", memory,
         *(a for cap in parsing.COUNT_INSTRUCTIONS_CAPS for a in ("--cap-add", cap)),
         "-v", f"{binary}:/pgdt:ro",

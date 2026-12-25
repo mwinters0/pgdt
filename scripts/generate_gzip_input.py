@@ -43,8 +43,8 @@ on Fedora is written by the `libz.so.1` Fedora ships. It is copied out of
 `FEDORA_IMAGE`, pinned by digest, once its package is checked to be
 `ZLIBNG_COMPAT_VERSION`, and `deflate` is called through `ctypes` at the
 parameters `gzwrite` opens it with (`LibzDeflater`). The library needs only
-glibc, so the host loads it. `PGDT_MEASURE_CONTAINER` names the container
-runtime, as it does for `measure.py`.
+glibc, so the host loads it. `PGDT_CONTAINER` names the container runtime
+(`container_runtime.py`), as it does for `measure.py`.
 
 **`--bgzf` writes BGZF instead**, the shape `bgzip` writes: one member a
 `BGZF_BLOCK` of plaintext, each deflated alone at the same level with no
@@ -70,7 +70,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import os
 import shutil
 import struct
 import subprocess
@@ -78,6 +77,8 @@ import sys
 import tempfile
 import zlib
 from pathlib import Path
+
+import container_runtime
 
 #: The zlib this script's bytes come from. Moving it is a decision about
 #: which stream the figure is taken on.
@@ -190,11 +191,11 @@ def load_zlib_ng_compat() -> ctypes.CDLL:
     """Fedora's `libz.so.1`, copied out of `FEDORA_IMAGE` once its package's
     version is checked, loaded, and its copy removed: the mapping outlives the
     file."""
-    container = os.environ.get("PGDT_MEASURE_CONTAINER", "docker").split()
+    container = container_runtime.container()
     with tempfile.TemporaryDirectory() as tmp:
         ran = subprocess.run(
             [
-                *container, "run", "--rm", "--network", "none", "-v", f"{tmp}:/out",
+                *container_runtime.run_argv(container), "--rm", "--network", "none", "-v", f"{tmp}:/out",
                 FEDORA_IMAGE, "sh", "-c",
                 'rpm -q --qf "%{VERSION}-%{RELEASE}" zlib-ng-compat '
                 "&& cp -L /usr/lib64/libz.so.1 /out/libz.so.1",

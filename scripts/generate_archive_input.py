@@ -29,7 +29,7 @@ each time it is generated (`measure.py --verify-additive`). Every other byte is
 The server is the image's defaults but for what makes loading fast, none of
 which reaches a dump: nothing is synced and nothing is vacuumed. It runs in a
 container under a memory limit, its data in the container's own layer and gone
-with it. `PGDT_MEASURE_CONTAINER` names the container runtime.
+with it, on the runtime `PGDT_CONTAINER` names (`container_runtime.py`).
 
 Generated, never committed. `scripts/measure.py` owns the paths; this script
 owns the bytes.
@@ -48,6 +48,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import container_runtime
 import generate_perf_data as perf
 
 #: The server and the `pg_dump` that write the archive, the newest major this
@@ -127,7 +128,7 @@ class Server:
     seeing the source's directory read-only and the output's writable."""
 
     def __init__(self, source: Path, out: Path) -> None:
-        self.runtime = shlex.split(os.environ.get("PGDT_MEASURE_CONTAINER", "docker"))
+        self.runtime = container_runtime.container()
         self.name = f"pgdt-archive-input-{os.getpid()}"
         self.mounts = ("-v", f"{source}:/source.sql:ro", "-v", f"{out}:/out")
 
@@ -136,7 +137,7 @@ class Server:
         try:
             subprocess.run(
                 [
-                    *self.runtime, "run", "-d", "--name", self.name, "--network", "none",
+                    *container_runtime.run_argv(self.runtime), "-d", "--name", self.name, "--network", "none",
                     "--memory", MEMORY, "--memory-swap", MEMORY,
                     "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", f"POSTGRES_DB={DATABASE}",
                     *self.mounts, IMAGE, "postgres", *settings,
@@ -168,12 +169,13 @@ class Server:
         raise SystemExit(f"{IMAGE} did not become ready in {READY_SECONDS:g}s")
 
     def run(self, script: str) -> str:
-        """`script` in the container, as this process's user, so that what it
-        writes is the user's: its standard output, or the end of the run where
-        any command of it fails."""
+        """`script` in the container, as this process's user
+        (`container_runtime.exec_user`), so that what it writes is the user's:
+        its standard output, or the end of the run where any command of it
+        fails."""
         ran = subprocess.run(
             [
-                *self.runtime, "exec", "--user", f"{os.getuid()}:{os.getgid()}", "-e", "PGUSER=postgres",
+                *self.runtime, "exec", "--user", container_runtime.exec_user(self.runtime), "-e", "PGUSER=postgres",
                 self.name, "bash", "-c", f"set -euo pipefail; {script}",
             ],
             stdout=subprocess.PIPE,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 
 import release
@@ -49,6 +50,7 @@ def koji_recipe(
     second variable in a check that has one.
     """
     runtime = cfg.container
+    run = shlex.join(cfg.run_argv())
     mounts = (
         f'  -v "{cfg.bin_pgdt}:/pgdt:ro" \\\n'
         f'  -v "{cfg.out_dir}:/out" \\\n'
@@ -56,7 +58,7 @@ def koji_recipe(
     )
     def leg(container: str, cache: str, log: str) -> str:
         return (
-            f"{runtime} run -d --name {container} "
+            f"{run} -d --name {container} "
             f"-m {cfg.memory} --memory-swap {cfg.memory} \\\n"
             + mounts
             + f"  {cfg.image} \\\n"
@@ -98,7 +100,7 @@ def koji_recipe(
             f"{runtime} inspect -f '{{{{.State.ExitCode}}}}' {name}-wrap1   # 143 (SIGTERM)",
             "",
             "# the interrupted cache must come back typed — both counts zero",
-            f"{runtime} run --rm -m {cfg.memory} --memory-swap {cfg.memory} \\",
+            f"{run} --rm -m {cfg.memory} --memory-swap {cfg.memory} \\",
             # keep the trailing line-continuation: the mounts run straight on
             # into the image name below.
             mounts.rstrip("\n"),
@@ -111,7 +113,7 @@ def koji_recipe(
             # Each cache's file opens with an id of its own, so what is compared
             # is what each holds.
             *(
-                f"{runtime} run --rm -m {cfg.memory} --memory-swap {cfg.memory} \\\n{mounts}"
+                f"{run} --rm -m {cfg.memory} --memory-swap {cfg.memory} \\\n{mounts}"
                 f"  {cfg.image} /pgdt info --cache '/out/{cache}.pgdt' --json --detail > runs/{side}.json"
                 for side, cache in (("wrap", f"{name}-wrap"), ("full", "<a previous full run>"))
             ),

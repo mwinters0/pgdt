@@ -6,7 +6,7 @@ the suite run there.
 `release/Dockerfile`, pinned by digest, builds every binary and notice a
 release ships, and the glibc it links against is the floor a release promises. Each step is an argv run in that image, so a rehearsal here and CI
 run the same commands: on the host a step is wrapped in a container run (CI's
-runner is such a host, `PGDT_RELEASE_CONTAINER=docker`; a `container:` job
+runner is such a host, `PGDT_CONTAINER=docker`; a `container:` job
 takes an image reference and the image is never pushed), and `--inside` runs
 it as it stands, which is what the image itself does.
 
@@ -120,6 +120,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
 
 import check
+import container_runtime
 import memory_limits
 from memory_limits import MEMORY
 
@@ -164,7 +165,6 @@ RELEASE_VARIABLE = "PGDT_RELEASE_VERSION"
 CLOCK_VARIABLE = "SOURCE_DATE_EPOCH"
 CLOCK = 1792559464
 
-CONTAINER = os.environ.get("PGDT_RELEASE_CONTAINER", "docker")
 #: Physical cores a container run leaves the host, each with all its SMT
 #: siblings: a whole-workspace build or suite otherwise takes every CPU, and
 #: the machine stops answering until it ends. A timed run is the exception and
@@ -387,11 +387,11 @@ def run_in_image(
     uid = os.getuid() if uid is None else uid
     gid = os.getgid() if gid is None else gid
     argv = [
-        *container, "run", "--rm",
+        *container_runtime.run_argv(container), "--rm",
         "-m", memory, "--memory-swap", memory,
         "--oom-score-adj", str(memory_limits.OOM_SCORE_ADJ),
         "--security-opt", "seccomp=unconfined",
-        "--user", f"{uid}:{gid}",
+        *container_runtime.user_args(container, uid, gid),
         "-e", "HOME=/tmp",
         "-v", f"{tree}:{WORKDIR}",
         "-w", WORKDIR,
@@ -1409,7 +1409,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ok, lines = check_floor(readelf_of(args.binary), parse_floor(args.floor))
             print("\n".join(lines))
             return 0 if ok else 1
-        container = shlex.split(CONTAINER)
+        container = container_runtime.container()
         if args.cmd == "image":
             print(ensure_image(container))
             return 0
