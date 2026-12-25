@@ -11,3 +11,7 @@ __pycache__/
 /crates/pgdt-xz-seek-fixtures/generated/
 
 /dist
+# A machine's own files (CONTRIBUTING.md, "Machine-specific setup").
+/CLAUDE.local.md
+/mise.local.toml
+/.claude/settings.local.json
