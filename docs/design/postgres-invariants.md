@@ -2373,7 +2373,7 @@ image:
 
 ```sh
 sudo docker run -d --name i37 --memory 512m -e POSTGRES_HOST_AUTH_METHOD=trust \
-  postgres:<N>-trixie
+  docker.io/library/postgres:<N>-trixie
 # pg_isready can answer from the image's transient init instance, so retry
 # the first DDL-capable command rather than trusting it.
 until sudo docker exec i37 createdb -U postgres probe; do sleep 1; done
@@ -2813,7 +2813,7 @@ constructs. The SQL arrives on stdin rather than inside the `sh -c` string:
 
 ```sh
 sudo nerdctl run --rm -i -m 512m -e POSTGRES_HOST_AUTH_METHOD=trust \
-  postgres:<N>-trixie sh -c 'docker-entrypoint.sh postgres >/tmp/pg.log 2>&1 &
+  docker.io/library/postgres:<N>-trixie sh -c 'docker-entrypoint.sh postgres >/tmp/pg.log 2>&1 &
     for i in $(seq 60); do pg_isready -q && break; sleep 1; done
     cat > /tmp/q.sql; psql -U postgres -X -q -f /tmp/q.sql' <<'SQL'
 SELECT '1'::jsonb > '[]'::jsonb    AS scalar_gt_empty_array,
@@ -3186,7 +3186,7 @@ grep -n -A40 'MULTIRANGE_BEFORE_RANGE' src/backend/utils/adt/multirangetypes.c
 And ask a server, which is a minute per major:
 
 ```sh
-docker run -d --rm --name pgdt-i44 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:<N>-trixie
+docker run -d --rm --name pgdt-i44 -e POSTGRES_HOST_AUTH_METHOD=trust docker.io/library/postgres:<N>-trixie
 docker exec -i pgdt-i44 psql -qtA -U postgres <<'SQL'
 CREATE TYPE point2d AS (x integer, y text);
 CREATE FUNCTION probe(typ text, lit text) RETURNS text LANGUAGE plpgsql AS $$
@@ -3322,7 +3322,7 @@ grep -n -B5 -A40 'We consider two NULLs equal' src/backend/utils/adt/rowtypes.c
 And ask a server, which is a minute per major:
 
 ```sh
-docker run -d --rm --name pgdt-i45 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:<N>-trixie
+docker run -d --rm --name pgdt-i45 -e POSTGRES_HOST_AUTH_METHOD=trust docker.io/library/postgres:<N>-trixie
 docker exec -i pgdt-i45 psql -qtA -U postgres <<'SQL'
 CREATE TYPE point2d AS (x integer, y text);
 SELECT '{1,2}'::int[]        > '[0:1]={1,2}'::int[]   AS lower_bound_last,
@@ -3468,7 +3468,7 @@ grep -n -A50 '^multirange_canonicalize'        src/backend/utils/adt/multiranget
 And ask a server, which is a minute per major:
 
 ```sh
-docker run -d --name pgdt-i46 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:<N>-trixie
+docker run -d --name pgdt-i46 -e POSTGRES_HOST_AUTH_METHOD=trust docker.io/library/postgres:<N>-trixie
 docker exec -i pgdt-i46 psql -qtA -U postgres <<'SQL'
 SELECT 'empty'::int4range < '(,)'::int4range   AS empty_below_unbounded,
        '(,5)'::int4range < '[1,10)'::int4range AS unbounded_lower_first,
@@ -3614,7 +3614,7 @@ grep -n -A6 "typname => 'int2vector'" src/include/catalog/pg_type.dat
 And ask a server:
 
 ```sh
-docker run -d --name pgdt-i47 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:<N>-trixie
+docker run -d --name pgdt-i47 -e POSTGRES_HOST_AUTH_METHOD=trust docker.io/library/postgres:<N>-trixie
 docker exec -i pgdt-i47 psql -qtA -U postgres <<'SQL'
 SELECT 'ops', count(*) FROM pg_operator WHERE 'int2vector'::regtype IN (oprleft, oprright);
 SELECT 'casts', count(*) FROM pg_cast WHERE 'int2vector'::regtype IN (castsource, casttarget);

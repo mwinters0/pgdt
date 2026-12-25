@@ -127,12 +127,12 @@ HOST_PORT = 55432
 # a different base is a reported fault rather than five hundred silent
 # differences.
 ROUTINE_VERSIONS = {
-    "13": "postgres:13.23-trixie",
-    "14": "postgres:14.25-trixie",
-    "15": "postgres:15.20-trixie",
-    "16": "postgres:16.16-trixie",
-    "17": "postgres:17.12-trixie",
-    "18": "postgres:18.7-trixie",
+    "13": "docker.io/library/postgres:13.23-trixie",
+    "14": "docker.io/library/postgres:14.25-trixie",
+    "15": "docker.io/library/postgres:15.20-trixie",
+    "16": "docker.io/library/postgres:16.16-trixie",
+    "17": "docker.io/library/postgres:17.12-trixie",
+    "18": "docker.io/library/postgres:18.7-trixie",
 }
 
 DB_NAME = "pgdt_fixture"
@@ -495,25 +495,25 @@ TIMESCALEDB_SCHEMA = "timescaledb"
 # exception); a pin with no `-ha` tag takes TimescaleDB's Debian packages on
 # the routine image, and one with neither goes to the maintainer.
 TIMESCALEDB_PINS = {
-    "13": TimescalePin("2.13.1", "timescale/timescaledb-ha:pg13.13-ts2.13.1"),
+    "13": TimescalePin("2.13.1", "docker.io/timescale/timescaledb-ha:pg13.13-ts2.13.1"),
     "15": TimescalePin(
         "2.21.4",
-        "timescale/timescaledb-ha:pg15.14-ts2.21.4",
+        "docker.io/timescale/timescaledb-ha:pg15.14-ts2.21.4",
         ("fixture_schema_timescaledb_hypercore.sql",),
     ),
     "16": TimescalePin(
         "2.27.2",
-        "timescale/timescaledb-ha:pg16.14-ts2.27.2",
+        "docker.io/timescale/timescaledb-ha:pg16.14-ts2.27.2",
         ("fixture_schema_timescaledb_root_rows.sql",),
     ),
     "17": TimescalePin(
         "2.28.3",
-        "timescale/timescaledb-ha:pg17.10-ts2.28.3",
+        "docker.io/timescale/timescaledb-ha:pg17.10-ts2.28.3",
         ("fixture_schema_timescaledb_root_rows.sql",),
     ),
     "18": TimescalePin(
         "2.31.0",
-        "timescale/timescaledb-ha:pg18.6-ts2.31.0",
+        "docker.io/timescale/timescaledb-ha:pg18.6-ts2.31.0",
         ("fixture_schema_timescaledb_root_rows.sql",),
     ),
 }
