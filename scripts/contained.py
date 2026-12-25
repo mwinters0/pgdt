@@ -31,9 +31,10 @@ can take the machine with it, so every one runs in the release image under a
 limit (`release.py run -- cargo …`, `mise run check`). The printed recipes are
 held to the same classifiers in `scripts/measurement/recipes/test_recipes.py`.
 It refuses too an `rm` or
-`rmdir` naming what it removes by a variable, a substitution or a glob (`unnamed_removal`):
-Claude Code holds some of those for a person's approval even where its
-permissions are bypassed, and an unattended session would wait on one for good.
+`rmdir` naming what it removes by a variable, a substitution or a glob, or
+handed it by `xargs` (`unnamed_removal`): Claude Code holds some of those for a
+person's approval even where its permissions are bypassed, and an unattended
+session would wait on one for good.
 
 Usage:
 
@@ -217,7 +218,10 @@ def argv(
 CONTAINERS = frozenset({"nerdctl", "docker", "podman", "ctr"})
 
 #: Words that run the rest of a command line as a program, each with the flags
-#: that take a value after them.
+#: that take a value after them: as the next word, a value attached (`-n1`,
+#: `--max-args=1`) being one word with its flag. A flag whose value is
+#: optional takes one only attached, as `xargs`'s `-i`, `-l`, `-e` and their
+#: long forms do, so it is not listed.
 WRAPPERS: dict[str, frozenset[str]] = {
     "sudo": frozenset({"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}),
     "env": frozenset({"-u", "-C", "-S"}),
@@ -232,6 +236,10 @@ WRAPPERS: dict[str, frozenset[str]] = {
     "builtin": frozenset(),
     "taskset": frozenset(),
     "timeout": frozenset({"-s", "-k"}),
+    "xargs": frozenset({
+        "-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
+        "--max-args", "--max-procs", "--max-chars", "--process-slot-var",
+    }),
 }
 
 #: Words naming the program that follows them positionally: `timeout`'s
@@ -644,11 +652,14 @@ def host_cargo(command: str) -> str | None:
 
 def unnamed_removal(command: str) -> str | None:
     """The `rm` or `rmdir` in `command` that names what it removes by a
-    variable, a substitution or a glob, as text, or `None`. Quoting is gone by here, so a
-    quoted `*` is refused as a bare one is."""
+    variable, a substitution or a glob, or that `xargs` runs, as text, or
+    `None`. `xargs` adds the words it reads to the command, so what it
+    removes is unwritten whatever paths it also names. Quoting is gone by
+    here, so a quoted `*` is refused as a bare one is."""
     for seg, words in _simple_commands(command):
         removes = os.path.basename(words[0]) in ("rm", "rmdir")
-        if removes and any(c in word for word in words[1:] for c in "$`*?["):
+        fed = any(os.path.basename(word) == "xargs" for word in seg[: len(seg) - len(words)])
+        if removes and (fed or any(c in word for word in words[1:] for c in "$`*?[")):
             return shlex.join(seg)
     return None
 
@@ -673,9 +684,10 @@ CARGO_REFUSAL = (
 
 
 REMOVAL_REFUSAL = (
-    "Refused: `{segment}` names what it removes by a variable, a substitution or a glob, "
-    "which can stop this session until a person approves it. Write each path out in full, "
-    "with no variable and no wildcard: `rm /full/path/a /full/path/b`, or `rm -r` of a "
+    "Refused: `{segment}` names what it removes by a variable, a substitution, a glob or "
+    "what `xargs` reads, which can stop this session until a person approves it. Write each "
+    "path out in full, with no variable, no wildcard and no `xargs`: "
+    "`rm /full/path/a /full/path/b`, or `rm -r` of a "
     "directory you made, by its full path. Nothing in the command was run."
 )
 

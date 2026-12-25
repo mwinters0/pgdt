@@ -200,11 +200,16 @@ class Elevation(unittest.TestCase):
         )
         self.assertEqual(relabel, ms.Command(["restorecon", str(self.dropin)]))
 
-    def test_the_rule_is_in_place_where_sudo_grants_the_copy_unasked(self):
+    def test_the_rule_is_in_place_where_sudo_runs_the_copy_unasked(self):
+        # The question is whether that exact command runs without a password,
+        # never `sudo -l`: listing needs none once any rule is NOPASSWD
+        # (`listpw=any`), and lists a command allowed only with one.
         item = self.sudoers(granted=True)
         self.assertTrue(item.state()[0])
-        self.assertEqual(self.asked, [["sudo", "-n", "-k", "-l", str(self.installed)]])
-        self.assertFalse(self.sudoers(granted=False).state()[0])
+        self.assertEqual(self.asked, [["sudo", "-n", "-k", str(self.installed), "identity"]])
+        ok, said = self.sudoers(granted=False).state()
+        self.assertFalse(ok)
+        self.assertIn("does not run", said)
 
     def test_undo_removes_the_rule_then_the_copy_where_installed(self):
         self.assertEqual(self.helper().undo(), [])
@@ -213,6 +218,8 @@ class Elevation(unittest.TestCase):
         self.installed.write_text("x")
         self.assertEqual(self.sudoers().undo(), [ms.Command(["rm", "-f", str(self.dropin)])])
         self.assertEqual(self.helper().undo(), [ms.Command(["rm", "-f", str(self.installed)])])
+        # Undo reads the copy alone: the probe runs it, so it is never asked.
+        self.assertEqual(self.asked, [])
 
     def test_apply_prints_every_command_and_runs_none_on_no(self):
         run = recording()

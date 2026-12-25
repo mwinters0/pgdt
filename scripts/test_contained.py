@@ -71,6 +71,11 @@ REFUSED = [
     "cat <<<foo\ntarget/release/pgdt parse x",
     "echo $((1 << n))\ntarget/release/pgdt parse x",
     "(( x << 2 ))\ntarget/release/pgdt parse x",
+    # `xargs` runs what follows its options, a value as the next word or attached.
+    "xargs -n1 -P4 target/release/pgdt parse",
+    "ls | xargs -n 1 -P 4 target/release/pgdt parse --source",
+    "ls | xargs --max-procs 4 --max-args=1 target/release/pgdt parse --source",
+    "xargs -0 -a list -- perf record -- ls",
 ]
 
 ALLOWED = [
@@ -115,6 +120,12 @@ ALLOWED = [
     "rg '$(target/release/pgdt parse x)' scripts/",
     "cat <<-EOF\n\ttarget/release/pgdt parse x\n\tEOF",
     "cat << 'EOF'\ntarget/release/pgdt parse x\nEOF",
+    "ls | xargs rg foo",
+    "echo x | xargs -I{} echo {}",
+    "ls target/release | xargs -n 1 echo",
+    # `-I`'s value is its next word, and `--max-lines`' only ever attached.
+    "xargs -I target/release/pgdt echo target/release/pgdt",
+    "xargs --max-lines ls target/release",
 ]
 
 
@@ -154,6 +165,12 @@ HOST_CARGO = [
     "bash -c 'cargo test -p pgdt'",
     "echo \"$(cargo build -q 2>&1)\"",
     "setsid -f cargo test > runs/x.log 2>&1 &",
+    "ls | xargs cargo test",
+    "find . -name '*.rs' | xargs -I{} cargo build",
+    "find . -name '*.rs' | xargs -I {} -n 1 cargo build",
+    "xargs --max-args 1 cargo test",
+    "xargs --max-args=1 -d , cargo test",
+    "xargs -r -- cargo clippy",
 ]
 
 #: Each cargo command that builds nothing, each one run in a container, and
@@ -227,6 +244,13 @@ UNNAMED = [
     "# don't\necho \"$(rm $D/x)\"",
     "bash -euo pipefail <<'EOF'\nrm $D/x\nEOF",
     "cat <<<foo\nrm $D/x",
+    # `xargs` hands `rm` what it reads, whatever `rm` names besides.
+    "ls | xargs rm",
+    "find . -name '*.o' | xargs rm -f",
+    "find . -name '*.o' -print0 | xargs -0 rm -f /tmp/s/a",
+    "ls | xargs -I{} rm /tmp/s/{}",
+    "ls | xargs -n 1 sudo rm",
+    "xargs -a list rmdir",
 ]
 
 NAMED = [
@@ -243,6 +267,9 @@ NAMED = [
     "cat <<EOF > runs/x.sh\nrm $D/*\nEOF",
     "# rm $D/*\nls",
     "# don't\necho '$(rm $D/x)'",
+    "ls | xargs rg rm",
+    "ls | xargs -I{} echo rm {}",
+    "rm /tmp/s/a; ls | xargs echo",
 ]
 
 

@@ -231,27 +231,34 @@ def elevate_sudoers(user: str, unrestricted: Callable[[], bool] = sudo_unrestric
                     installed: Path = ELEVATE_INSTALLED, dropin: Path = ELEVATE_SUDOERS) -> Item:  # fmt: skip
     """The sudoers drop-in letting `user` run `installed` as root, no
     password asked. The drop-in is root's alone to read, so whether it is in
-    place is what sudo says of the helper (`sudo -n -k -l`), never its text."""
+    place is whether sudo runs the helper's `identity`, which only prints,
+    unasked: `sudo -n -k <installed> identity`, `-n` failing where a password
+    is required and `-k` keeping a password typed a minute ago from
+    answering. Never `sudo -l`: sudoers' default `listpw=any` lists without a
+    password once any one of the user's entries is NOPASSWD, and `-l
+    <command>` succeeds for a command allowed only with one. What the copy
+    answers is not compared here: whether it is the committed file is
+    `elevate-helper`'s state, read off its bytes."""
     rule = sudoers_rule(user, installed)
 
     def granted() -> bool:
-        return grants(["sudo", "-n", "-k", "-l", str(installed)])
+        return grants(["sudo", "-n", "-k", str(installed), "identity"])
 
     def state() -> tuple[bool, str]:
         if granted():
             return True, f"sudo runs {installed} for {user} without a password"
-        return False, f"sudo asks {user} for a password to run {installed}"
+        return False, f"sudo does not run {installed} for {user} without a password"
 
     def make() -> list[Command]:
         install = ["install", "-o", "root", "-g", "root", "-m", "0440", "/dev/stdin", str(dropin)]
         return [Command(["visudo", "-cf", "-"], rule), Command(install, rule), *_relabel(dropin, restorecon)]
 
     def undo() -> list[Command]:
-        # Installed with the helper, and granting it where sudo is otherwise
-        # asked for a password: either says the rule is there.
-        if installed.exists() or (not unrestricted() and granted()):
-            return [Command(["rm", "-f", str(dropin)])]
-        return []
+        # Installed with the helper, which `undo` removes after it: the probe
+        # runs the helper, so where the copy is gone it cannot say the rule is
+        # there; a rule left naming a missing copy grants nothing until root
+        # writes that path.
+        return [Command(["rm", "-f", str(dropin)])] if installed.exists() else []
 
     return Item(
         name="elevate-sudoers",
