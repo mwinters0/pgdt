@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections
 import dataclasses
+import inspect
 import release
 import shutil
 import signal
@@ -18,6 +19,7 @@ from measurement import config
 from measurement import consumers
 from measurement import drift
 from measurement import inputs
+from measurement import host
 from measurement import machine_state
 from measurement import parsing
 from measurement import runspec
@@ -29,6 +31,7 @@ from measurement.figures import register
 from measurement.figures import throughput
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 from test_container_runtime import SYSTEMD_DEFAULT, manager_delegated
+from test_pgdt_elevate import fake_elevation, fake_root
 
 
 class ColdNvme(unittest.TestCase):
@@ -348,8 +351,8 @@ def governors(root: Path, *values: str) -> list[Path]:
 
 def writing(written: list, refuse: frozenset[Path] = frozenset()):
     """A `_write_all` that records each set and writes it as sysfs would,
-    leaving a file in `refuse` as it was, its failure unreported -- as the
-    `;`-joined `sh -c` leaves any but its last write's."""
+    leaving a file in `refuse` as it was, its failure unreported -- a write
+    the kernel reports otherwise, or a CPU no call reached."""
 
     def write(values):
         written.append(dict(values))
@@ -368,7 +371,7 @@ class Governor(unittest.TestCase):
 
     def test_a_machine_without_cpufreq_is_reported_not_crashed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            pin = machine_state.GovernorPin(log=lambda _m: None, root=Path(tmp))
+            pin = machine_state.GovernorPin((), log=lambda _m: None, root=Path(tmp))
             pin.__enter__()
             self.assertFalse(pin.ok)
             pin.__exit__()
@@ -378,7 +381,7 @@ class Governor(unittest.TestCase):
             root = Path(tmp)
             files = governors(root, "powersave", "powersave")
             written = []
-            pin = machine_state.GovernorPin(log=lambda _m: None, root=root)
+            pin = machine_state.GovernorPin((), log=lambda _m: None, root=root)
             pin._write_all = writing(written)
             pin.__enter__()
             self.assertTrue(pin.ok)
@@ -388,13 +391,13 @@ class Governor(unittest.TestCase):
             self.assertEqual([f.read_text().strip() for f in files], ["powersave", "powersave"])
 
     def test_a_cpu_the_pin_did_not_take_restores_every_cpu(self):
-        # A write failing before the `sh -c`'s last exits 0: only reading
-        # sysfs back sees it, and the CPUs that did take it are put back.
+        # A write that exits 0 and does not take: only reading sysfs back
+        # sees it, and the CPUs that did take it are put back.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             files = governors(root, "powersave", "schedutil", "powersave")
             written, said = [], []
-            pin = machine_state.GovernorPin(log=said.append, root=root)
+            pin = machine_state.GovernorPin((), log=said.append, root=root)
             pin._write_all = writing(written, refuse=frozenset({files[1]}))
             pin.__enter__()
             self.assertFalse(pin.ok)
@@ -407,7 +410,7 @@ class Governor(unittest.TestCase):
             self.assertEqual(len(written), 2)
 
     def test_a_failed_pin_write_restores_the_cpus_it_reached(self):
-        # The `sh -c` failing on its last write, after the others took.
+        # The write failing after it reached some of the CPUs.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             files = governors(root, "powersave", "powersave")
@@ -419,7 +422,7 @@ class Governor(unittest.TestCase):
                 writing(written, refuse=frozenset({files[1]}))(values)
                 raise subprocess.CalledProcessError(1, ["sh"])
 
-            pin = machine_state.GovernorPin(log=lambda _m: None, root=root)
+            pin = machine_state.GovernorPin((), log=lambda _m: None, root=root)
             pin._write_all = write
             pin.__enter__()
             self.assertFalse(pin.ok)
@@ -431,7 +434,7 @@ class Governor(unittest.TestCase):
             root = Path(tmp)
             files = governors(root, "powersave", "powersave")
             written, said = [], []
-            pin = machine_state.GovernorPin(log=said.append, root=root)
+            pin = machine_state.GovernorPin((), log=said.append, root=root)
             pin._write_all = writing(written)
             pin.__enter__()
             self.assertTrue(pin.ok)
@@ -452,7 +455,7 @@ class Governor(unittest.TestCase):
             root = Path(tmp)
             governors(root, "powersave")
             written = []
-            pin = machine_state.GovernorPin(log=lambda _m: None, root=root)
+            pin = machine_state.GovernorPin((), log=lambda _m: None, root=root)
             pin._write_all = writing(written)
             pin.__enter__()
             pin.restore()
@@ -472,7 +475,7 @@ class Governor(unittest.TestCase):
                 if len(written) == 2:
                     raise SystemExit(143)
 
-            pin = machine_state.GovernorPin(log=lambda _m: None, root=root)
+            pin = machine_state.GovernorPin((), log=lambda _m: None, root=root)
             pin._write_all = write
             pin.__enter__()
             with self.assertRaises(SystemExit):
@@ -515,18 +518,71 @@ class CpufreqPolicy(unittest.TestCase):
         self.assertEqual(machine_state.cpufreq_summary(state), "cpufreq: not exposed here")
 
 
+class GovernorThroughTheHelper(unittest.TestCase):
+    """The pin's writes are the helper's `governor` action, one call a value,
+    run here as the user against a stand-in root (`fake_elevation`)."""
+
+    def test_a_pin_is_one_call_and_a_restore_one_a_value(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {0: "powersave", 1: "schedutil", 2: "powersave"},
+                             offered="performance powersave schedutil")  # fmt: skip
+            sysfs = root / "sys/devices/system/cpu"
+            elevation = fake_elevation(root)
+            calls = []
+            real = host.run
+
+            def run(argv, **kw):
+                calls.append(list(argv[len(elevation):]))
+                return real(argv, **kw)
+
+            with unittest.mock.patch.object(host, "run", run):
+                pin = machine_state.GovernorPin(elevation, log=lambda _m: None, root=sysfs)
+                pin.__enter__()
+                self.assertTrue(pin.ok, pin.error)
+                self.assertEqual(calls, [["governor", "performance", "0-2"]])
+                pin.__exit__()
+            self.assertEqual(calls[1:], [["governor", "powersave", "0,2"], ["governor", "schedutil", "1"]])
+            got = [(sysfs / f"cpu{n}/cpufreq/scaling_governor").read_text() for n in range(3)]
+            self.assertEqual(got, ["powersave", "schedutil", "powersave"])
+
+    def test_a_governor_the_kernel_does_not_offer_leaves_the_sitting_unpinned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {0: "powersave"}, offered="powersave")
+            sysfs = root / "sys/devices/system/cpu"
+            pin = machine_state.GovernorPin(fake_elevation(root), log=lambda _m: None, root=sysfs)
+            pin.__enter__()
+            self.assertFalse(pin.ok)
+            self.assertEqual((sysfs / "cpu0/cpufreq/scaling_governor").read_text().strip(), "powersave")
+
+    def test_every_value_is_written_though_one_before_it_failed(self):
+        calls = []
+
+        def run(argv, **_kw):
+            calls.append(argv[-2])
+            if argv[-2] == "a":
+                raise subprocess.CalledProcessError(2, argv)
+            return ""
+
+        pin = machine_state.GovernorPin(["elevate"], log=lambda _m: None)
+        files = {Path(f"/c/cpu{n}/cpufreq/scaling_governor"): v for n, v in enumerate("aba")}
+        with unittest.mock.patch.object(host, "run", run), self.assertRaises(subprocess.CalledProcessError):
+            pin._write_all(files)
+        self.assertEqual(calls, ["a", "b"])
+
+    def test_no_elevation_is_shell_text(self):
+        self.assertNotIn('"sh", "-c"', inspect.getsource(machine_state))
+
+
 class LlcBalancing(unittest.TestCase):
     """What a sitting records of the kernel's cache-aware scheduling: each
-    knob as read, or why none was. The reads here elevate nothing (`sudo`
-    empty), the directory a stand-in."""
+    knob as read, or why none was. The reads run the helper's `llc-read` as
+    the user against a stand-in root (`fake_elevation`)."""
 
     def test_each_knob_is_read_by_name(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name, value in {"enabled": "1", "imb_pct": "20", "epoch_period": "10"}.items():
-                (root / name).write_text(value + "\n")
-            (root / "nested").mkdir()
-            state = machine_state.llc_balancing("", root)
+            root = fake_root(Path(tmp), llc={"enabled": "1", "imb_pct": "20", "epoch_period": "10"})
+            (root / "sys/kernel/debug/sched/llc_balancing/nested").mkdir()
+            state = machine_state.llc_balancing(fake_elevation(root))
         self.assertEqual(state, {"knobs": {"enabled": "1", "epoch_period": "10", "imb_pct": "20"}, "error": None})
         self.assertEqual(
             machine_state.llc_balancing_summary(state),
@@ -535,14 +591,13 @@ class LlcBalancing(unittest.TestCase):
 
     def test_a_kernel_without_it_records_no_knob_and_says_why(self):
         with tempfile.TemporaryDirectory() as tmp:
-            state = machine_state.llc_balancing("", Path(tmp) / "llc_balancing")
+            state = machine_state.llc_balancing(fake_elevation(fake_root(Path(tmp))))
         self.assertEqual(state["knobs"], {})
-        self.assertIn("is not there", state["error"])
+        self.assertIn(f"{machine_state.LLC_BALANCING} is not there", state["error"])
         self.assertTrue(machine_state.llc_balancing_summary(state).startswith("llc_balancing: "))
 
     def test_a_failed_elevation_records_the_failure_rather_than_raising(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            state = machine_state.llc_balancing("false", Path(tmp))
+        state = machine_state.llc_balancing(["false"])
         self.assertEqual(state["knobs"], {})
         self.assertIn("not read", state["error"])
 
@@ -582,7 +637,7 @@ class Stops(unittest.TestCase):
             "from pathlib import Path\n"
             "from measurement import machine_state\n"
             "root = Path(sys.argv[1])\n"
-            "pin = machine_state.GovernorPin(log=lambda _m: None, root=root)\n"
+            "pin = machine_state.GovernorPin((), log=lambda _m: None, root=root)\n"
             "pin._write_all = lambda values: [p.write_text(v + '\\n') for p, v in values.items()]\n"
             "machine_state.ExitOnSignals().__enter__()\n"
             "pin.__enter__()\n"

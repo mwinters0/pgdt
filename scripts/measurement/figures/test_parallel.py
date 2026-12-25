@@ -443,7 +443,7 @@ class ParallelScanThroughputColdNvme(unittest.TestCase):
             session.time_run(self._cold()[0])
             cache = dump.with_name(dump.name + ".pgdt")
             self.assertTrue(any(f"{cache}:/dump.sql.pgdt:ro" in m for m in logged), logged)
-            self.assertTrue(any("drop_caches" in m for m in logged), logged)
+            self.assertTrue(any(m.endswith(" drop-caches") for m in logged), logged)
 
     def test_a_warm_leg_is_given_no_built_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -561,7 +561,7 @@ class ParallelScanThroughputColdHddProvider(unittest.TestCase):
                     logged.clear()
                     session.time_run(spec)
                     self.assertTrue(any(f"{cache}:/dump.sql.pgdt:ro" in m for m in logged), logged)
-                    self.assertTrue(any("drop_caches" in m for m in logged), logged)
+                    self.assertTrue(any(m.endswith(" drop-caches") for m in logged), logged)
 
     def test_a_row_that_did_not_say_its_count_is_refused(self):
         spec = self._unstated()

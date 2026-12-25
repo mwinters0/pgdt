@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 import tempfile
 import unittest
@@ -183,6 +184,14 @@ class CommandLine(unittest.TestCase):
         with unittest.mock.patch.object(cell_count, "cmd_count_cells", return_value=0) as cmd:
             self.assertEqual(measure.main(["--count-cells", "a", "b"]), 0)
         self.assertEqual(cmd.call_args.args[0], ["a", "b"])
+
+
+
+class Elevation(unittest.TestCase):
+    def test_a_cell_dropping_the_page_cache_is_held_to_the_helper_first(self):
+        source = inspect.getsource(cell_count.cmd_count_cells)
+        self.assertIn("preflight.elevation_preflight(cfg, log, required=True) if drops else []", source)
+        self.assertLess(source.index("elevation_preflight"), source.index("timing.Session("))
 
 
 if __name__ == "__main__":

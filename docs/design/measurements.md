@@ -1136,8 +1136,9 @@ with a genuine `ondemand` governor would show exactly the effect this was
 written for. Pinned or not, every sitting's `raw.json` records each CPU's
 governor and energy-performance preference as it read them before the first
 reading (`cpufreq_policy`, `measurement.machine_state.cpufreq_policy`), and
-beside them each knob of the kernel's cache-aware scheduling, read through
-`sudo` as the sitting's other elevations are, or why none was
+beside them each knob of the kernel's cache-aware scheduling, read by the
+elevation helper's `llc-read` as the sitting's other elevations are its
+actions (`scripts/pgdt_elevate.py`), or why none was
 (`llc_balancing`, `measurement.machine_state.llc_balancing`).
 
 **Staging the binaries on tmpfs is the apparatus, in every regime; pinning a

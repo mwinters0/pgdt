@@ -23,6 +23,20 @@ Items:
   (`container_runtime.cpuset_refusal`). Needed only where the runtime
   `PGDT_CONTAINER` names is rootless; it takes effect at the next login of
   the user, after every session of theirs has ended.
+* `elevate-helper` -- a root-owned copy of `scripts/pgdt_elevate.py`, the
+  measurement harness's only work as root as named actions, at
+  `/usr/local/libexec/pgdt-elevate`, outside the checkout: a sudoers rule
+  naming a file the user can write would be root for that user.
+* `elevate-sudoers` -- `/etc/sudoers.d/pgdt-elevate`, letting the user run
+  that copy as root without a password, so a sitting dropping the page cache
+  runs unattended; the rule is checked by `visudo` before it is installed.
+
+  Both are needed only where the user's sudo asks for a password (`sudo -n
+  -k true` fails): where it does not, the harness runs the committed helper
+  through `sudo` itself. The installed copy is in place only while it is the
+  committed file byte for byte, root's and mode 0755; the harness refuses a
+  sitting where it is not the committed file
+  (`measurement.preflight.elevation_preflight`).
 
 What the runtime is, and whether it honours a cpuset, is
 `container_runtime`'s to say, off `PGDT_CONTAINER` as every script reads it
@@ -44,7 +58,9 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import os
+import pwd
 import shlex
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -56,6 +72,21 @@ import container_runtime
 #: controllers systemd's own default delegates, and `cpuset`.
 DELEGATE_DROPIN = Path("/etc/systemd/system/user@.service.d/pgdt-delegate.conf")
 DELEGATE_TEXT = "[Service]\nDelegate=cpu cpuset io memory pids\n"
+
+#: The elevation helper as committed, its root-owned copy, and the sudoers
+#: drop-in naming that copy.
+ELEVATE_SOURCE = Path(__file__).resolve().parent / "pgdt_elevate.py"
+ELEVATE_INSTALLED = Path("/usr/local/libexec/pgdt-elevate")
+ELEVATE_SUDOERS = Path("/etc/sudoers.d/pgdt-elevate")
+#: Where `restorecon` is looked for, sudo's own `secure_path` included: the
+#: user's `PATH` need not hold an `sbin`.
+RESTORECON_PATH = os.pathsep.join([os.environ.get("PATH", ""), "/usr/local/sbin", "/usr/sbin", "/sbin"])
+
+
+def sudoers_rule(user: str, helper: Path = ELEVATE_INSTALLED) -> str:
+    """The one line `elevate-sudoers` installs: `user` runs `helper`, and
+    nothing else, as root without a password."""
+    return f"{user} ALL=(root) NOPASSWD: {helper}\n"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -127,9 +158,121 @@ def cpuset_delegation(container: Sequence[str], uid: int, root: Path | None = No
     )
 
 
+def _succeeds(argv: Sequence[str]) -> bool:
+    try:
+        return subprocess.run(list(argv), stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def sudo_unrestricted(run: Callable[[Sequence[str]], bool] = _succeeds) -> bool:
+    """Whether sudo runs anything as root without asking: `sudo -n -k true`,
+    `-k` so a password typed a minute ago, by `apply` say, does not answer
+    for one."""
+    return run(["sudo", "-n", "-k", "true"])
+
+
+def _needs_password(unrestricted: Callable[[], bool]) -> str | None:
+    if unrestricted():
+        return None
+    return "your sudo asks for a password (`sudo -n -k true` fails), so a sitting cannot elevate unattended"
+
+
+def _relabel(path: Path, restorecon: bool) -> list[Command]:
+    """`restorecon` on `path` where SELinux's tools are installed: a file
+    `install` writes takes the label of where it came from or none."""
+    return [Command(["restorecon", str(path)])] if restorecon else []
+
+
+def restorecon_present() -> bool:
+    return shutil.which("restorecon", path=RESTORECON_PATH) is not None
+
+
+def elevate_helper(unrestricted: Callable[[], bool] = sudo_unrestricted, restorecon: bool = False,
+                   source: Path = ELEVATE_SOURCE, installed: Path = ELEVATE_INSTALLED) -> Item:  # fmt: skip
+    """The helper's root-owned copy: `source` installed at `installed`."""
+
+    def state() -> tuple[bool, str]:
+        try:
+            st = installed.stat()
+            same = installed.read_bytes() == source.read_bytes()
+        except FileNotFoundError:
+            return False, f"{installed} is not installed"
+        except OSError as exc:
+            return False, f"{installed} is not readable: {exc.strerror or exc}"
+        if not same:
+            return False, f"{installed} is not the committed {source.name}"
+        if st.st_uid != 0 or st.st_gid != 0 or st.st_mode & 0o7777 != 0o755:
+            return False, f"{installed} is not root:root 0755"
+        return True, f"{installed} is the committed {source.name}"
+
+    def make() -> list[Command]:
+        install = ["install", "-D", "-o", "root", "-g", "root", "-m", "0755", str(source), str(installed)]
+        return [Command(install), *_relabel(installed, restorecon)]
+
+    def undo() -> list[Command]:
+        return [Command(["rm", "-f", str(installed)])] if installed.exists() else []
+
+    return Item(
+        name="elevate-helper",
+        why="the harness's work as root is named actions of a helper, and a sudoers rule may name "
+        "only a copy that is root's to write",
+        needed=lambda: _needs_password(unrestricted),
+        state=state,
+        make=make,
+        undo=undo,
+    )
+
+
+def elevate_sudoers(user: str, unrestricted: Callable[[], bool] = sudo_unrestricted,
+                    grants: Callable[[Sequence[str]], bool] = _succeeds, restorecon: bool = False,
+                    installed: Path = ELEVATE_INSTALLED, dropin: Path = ELEVATE_SUDOERS) -> Item:  # fmt: skip
+    """The sudoers drop-in letting `user` run `installed` as root, no
+    password asked. The drop-in is root's alone to read, so whether it is in
+    place is what sudo says of the helper (`sudo -n -k -l`), never its text."""
+    rule = sudoers_rule(user, installed)
+
+    def granted() -> bool:
+        return grants(["sudo", "-n", "-k", "-l", str(installed)])
+
+    def state() -> tuple[bool, str]:
+        if granted():
+            return True, f"sudo runs {installed} for {user} without a password"
+        return False, f"sudo asks {user} for a password to run {installed}"
+
+    def make() -> list[Command]:
+        install = ["install", "-o", "root", "-g", "root", "-m", "0440", "/dev/stdin", str(dropin)]
+        return [Command(["visudo", "-cf", "-"], rule), Command(install, rule), *_relabel(dropin, restorecon)]
+
+    def undo() -> list[Command]:
+        # Installed with the helper, and granting it where sudo is otherwise
+        # asked for a password: either says the rule is there.
+        if installed.exists() or (not unrestricted() and granted()):
+            return [Command(["rm", "-f", str(dropin)])]
+        return []
+
+    return Item(
+        name="elevate-sudoers",
+        why="a sitting elevates unattended only where sudo asks no password for the helper",
+        needed=lambda: _needs_password(unrestricted),
+        state=state,
+        make=make,
+        undo=undo,
+        after='Set PGDT_MEASURE_SUDO="sudo -n" and '
+        f"PGDT_MEASURE_ELEVATE={installed} in mise.local.toml, then run `check`.",
+    )
+
+
 def items(container: Sequence[str], uid: int) -> list[Item]:
-    """Every item, in the order `apply` makes them."""
-    return [cpuset_delegation(container, uid)]
+    """Every item, in the order `apply` makes them: the helper before the
+    rule naming it."""
+    restorecon = restorecon_present()
+    user = pwd.getpwuid(uid).pw_name
+    return [
+        cpuset_delegation(container, uid),
+        elevate_helper(restorecon=restorecon),
+        elevate_sudoers(user, restorecon=restorecon),
+    ]
 
 
 def _run_all(commands: Sequence[Command], run: Callable[..., subprocess.CompletedProcess], out) -> bool:

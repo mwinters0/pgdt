@@ -1,7 +1,9 @@
 """Tests for machine_setup.py: each item read off a fake cgroup tree and a
-runtime taken by its name (`test_container_runtime.setUpModule`), and `apply`
-and `undo` held to printing before they run, through `sudo`, and skipping what
-is in place. Nothing here runs a command or reads the host's cgroup tree."""
+runtime taken by its name (`test_container_runtime.setUpModule`), or off a
+stand-in install path with sudo's answers faked, and `apply` and `undo` held
+to printing before they run, through `sudo`, and skipping what is in place.
+Nothing here runs a command, `sudo` least of all, or reads the host's cgroup
+tree."""
 
 from __future__ import annotations
 
@@ -102,8 +104,126 @@ class Delegation(unittest.TestCase):
 
     def test_the_items_run_on_the_runtime_pgdt_container_names(self):
         with unittest.mock.patch.object(cr, "CONTAINER", "sudo nerdctl"):
-            (item,) = ms.items(cr.container(), 1000)
+            item = ms.items(cr.container(), os.getuid())[0]
+        self.assertEqual(item.name, "cpuset-delegation")
         self.assertIsNone(item.needed())
+
+
+class Elevation(unittest.TestCase):
+    """The helper's root-owned copy and the sudoers rule naming it: needed
+    where sudo asks for a password, read as the user, and the rule held to
+    `visudo` before it is installed. `sudo` itself is never run here."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.installed = self.tmp / "libexec" / "pgdt-elevate"
+        self.dropin = self.tmp / "sudoers.d" / "pgdt-elevate"
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def helper(self, unrestricted=False, restorecon=False):
+        return ms.elevate_helper(lambda: unrestricted, restorecon, installed=self.installed)
+
+    def sudoers(self, unrestricted=False, granted=False, restorecon=False):
+        """The rule's item, what it asks sudo recorded in `self.asked`."""
+        self.asked = []
+
+        def grants(argv):
+            self.asked.append(list(argv))
+            return granted
+
+        return ms.elevate_sudoers("someone", lambda: unrestricted, grants, restorecon,
+                                  installed=self.installed, dropin=self.dropin)  # fmt: skip
+
+    def test_needed_only_where_sudo_asks_for_a_password(self):
+        for unrestricted in (False, True):
+            with self.subTest(unrestricted=unrestricted):
+                for item in (self.helper(unrestricted), self.sudoers(unrestricted)):
+                    self.assertEqual(item.needed() is None, unrestricted)
+        self.assertIn("sudo -n -k true", self.helper().needed())
+
+    def test_unrestricted_is_sudo_n_k_true(self):
+        asked = []
+        self.assertTrue(ms.sudo_unrestricted(lambda argv: asked.append(argv) or True))
+        self.assertEqual(asked, [["sudo", "-n", "-k", "true"]])
+        self.assertFalse(ms.sudo_unrestricted(lambda _argv: False))
+
+    def test_the_copy_is_missing_until_it_is_the_committed_file(self):
+        ok, said = self.helper().state()
+        self.assertFalse(ok)
+        self.assertIn("not installed", said)
+        self.installed.parent.mkdir()
+        self.installed.write_bytes(ms.ELEVATE_SOURCE.read_bytes() + b"# stale\n")
+        ok, said = self.helper().state()
+        self.assertFalse(ok)
+        self.assertIn("is not the committed pgdt_elevate.py", said)
+
+    def test_a_copy_the_user_owns_is_not_in_place(self):
+        # Here the copy is the user's: byte for byte the committed file, and
+        # still not one a sudoers rule may name.
+        self.installed.parent.mkdir()
+        shutil.copyfile(ms.ELEVATE_SOURCE, self.installed)
+        self.installed.chmod(0o755)
+        ok, said = self.helper().state()
+        self.assertEqual((ok, said), (False, f"{self.installed} is not root:root 0755"))
+        with unittest.mock.patch.object(Path, "stat", lambda _p: os.stat_result((0o100755, 0, 0, 1, 0, 0, 1, 0, 0, 0))):
+            self.assertTrue(self.helper().state()[0])
+
+    def test_the_copy_is_installed_root_owned_0755_then_relabelled(self):
+        install, relabel = self.helper(restorecon=True).make()
+        self.assertEqual(
+            install.argv,
+            ["install", "-D", "-o", "root", "-g", "root", "-m", "0755", str(ms.ELEVATE_SOURCE), str(self.installed)],
+        )
+        self.assertEqual(relabel, ms.Command(["restorecon", str(self.installed)]))
+        self.assertEqual(len(self.helper(restorecon=False).make()), 1)
+
+    def test_the_rule_names_the_installed_copy_alone(self):
+        self.assertEqual(
+            ms.sudoers_rule("someone"), "someone ALL=(root) NOPASSWD: /usr/local/libexec/pgdt-elevate\n"
+        )
+
+    def test_the_rule_is_validated_by_visudo_before_it_is_installed(self):
+        validate, install, relabel = self.sudoers(restorecon=True).make()
+        rule = ms.sudoers_rule("someone", self.installed)
+        self.assertEqual(validate, ms.Command(["visudo", "-cf", "-"], rule))
+        self.assertEqual(
+            install,
+            ms.Command(["install", "-o", "root", "-g", "root", "-m", "0440", "/dev/stdin", str(self.dropin)], rule),
+        )
+        self.assertEqual(relabel, ms.Command(["restorecon", str(self.dropin)]))
+
+    def test_the_rule_is_in_place_where_sudo_grants_the_copy_unasked(self):
+        item = self.sudoers(granted=True)
+        self.assertTrue(item.state()[0])
+        self.assertEqual(self.asked, [["sudo", "-n", "-k", "-l", str(self.installed)]])
+        self.assertFalse(self.sudoers(granted=False).state()[0])
+
+    def test_undo_removes_the_rule_then_the_copy_where_installed(self):
+        self.assertEqual(self.helper().undo(), [])
+        self.assertEqual(self.sudoers().undo(), [])
+        self.installed.parent.mkdir()
+        self.installed.write_text("x")
+        self.assertEqual(self.sudoers().undo(), [ms.Command(["rm", "-f", str(self.dropin)])])
+        self.assertEqual(self.helper().undo(), [ms.Command(["rm", "-f", str(self.installed)])])
+
+    def test_apply_prints_every_command_and_runs_none_on_no(self):
+        run = recording()
+        out = io.StringIO()
+        found = [self.helper(restorecon=True), self.sudoers(restorecon=True)]
+        self.assertEqual(ms.apply(found, run, ask=lambda _p: "n", out=out), 0)
+        self.assertEqual(run.calls, [])
+        said = out.getvalue()
+        for command in ("sudo install -D -o root -g root -m 0755", "sudo visudo -cf -",
+                        f"sudo install -o root -g root -m 0440 /dev/stdin {self.dropin}",
+                        f"sudo restorecon {self.installed}", f"sudo restorecon {self.dropin}"):  # fmt: skip
+            self.assertIn(command, said)
+
+    def test_the_items_are_the_helper_before_its_rule(self):
+        with unittest.mock.patch.object(cr, "CONTAINER", "sudo nerdctl"):
+            names = [item.name for item in ms.items(cr.container(), os.getuid())]
+        self.assertEqual(names, ["cpuset-delegation", "elevate-helper", "elevate-sudoers"])
 
 
 def fake_item(needed=True, ok=False, make=(("touch", "/x"),), undo=(("rm", "-f", "/x"),)):

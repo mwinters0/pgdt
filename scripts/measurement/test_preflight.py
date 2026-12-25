@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import contained
 import dataclasses
+import os
 import release
 import inspect
 import re
+import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 import unittest.mock
@@ -15,12 +18,19 @@ from pathlib import Path
 
 from measurement import config
 from measurement import emit
+from measurement import machine_state
 from measurement import parsing
 from measurement import preflight
+from measurement import test_support
+from measurement import timing
 from measurement.builds import image
 from measurement.figures import register
 from measurement.test_support import setUpModule, tearDownModule  # noqa: F401 -- stand-in locations
 from test_container_runtime import DELEGATED, SYSTEMD_DEFAULT, manager_delegated
+
+
+def pgdt_elevate_path() -> Path:
+    return config.SCRIPTS / "pgdt_elevate.py"
 
 
 class ApparatusPreflight(unittest.TestCase):
@@ -128,6 +138,130 @@ class CpusetPreflight(unittest.TestCase):
         source = inspect.getsource(emit.emit)
         self.assertIn("problems += preflight.cpuset_preflight(cfg)", source)
         self.assertLess(source.index("cpuset_preflight(cfg)"), source.index("Session(cfg, stager"))
+
+
+class ElevationPreflight(unittest.TestCase):
+    """The helper's `identity`, run as every elevation is before the first
+    reading: refused where it does not run only if a selected regime drops
+    the page cache, and refused as a stale copy wherever it runs. The helper
+    runs here as the user, `PGDT_MEASURE_SUDO` this interpreter; a failing
+    elevation is `PGDT_MEASURE_SUDO=false`, as `sudo -n` asking for a
+    password fails."""
+
+    FAILING = dict(sudo="false", elevate=pgdt_elevate_path())
+
+    def cfg(self, helper: Path = pgdt_elevate_path(), **kw) -> config.Config:
+        return config.Config(sudo=shlex.quote(sys.executable), elevate=helper, **kw)
+
+    @staticmethod
+    def selection(drops: bool) -> list:
+        """Every registered figure whose regimes do, or all do not, drop the
+        page cache."""
+        found = [fig for fig in register.FIGURES if preflight.drops_caches([fig]) == drops]
+        assert found, drops
+        return found
+
+    def test_the_committed_helper_passes_and_is_named(self):
+        for required in (True, False):
+            logged = []
+            self.assertEqual(preflight.elevation_preflight(self.cfg(), logged.append, required), [])
+            self.assertIn("the committed helper", logged[-1])
+
+    def test_a_stale_installed_copy_is_refused_naming_apply_required_or_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stale = Path(tmp) / "pgdt-elevate"
+            stale.write_text(pgdt_elevate_path().read_text() + "# an older copy\n")
+            for required in (True, False):
+                with self.subTest(required=required):
+                    (problem,) = preflight.elevation_preflight(self.cfg(stale), lambda _m: None, required)
+                    self.assertIn(f"{stale} is not the committed scripts/pgdt_elevate.py", problem)
+                    self.assertIn("python3 scripts/machine_setup.py apply", problem)
+
+    def test_a_cold_selection_whose_elevation_fails_is_refused_naming_the_kit(self):
+        figures = self.selection(drops=True)
+        self.assertIn("cold", {token for fig in figures for token in fig.stage.split("+")})
+        cfg = config.Config(**self.FAILING)
+        (problem,) = preflight.elevation_preflight(cfg, lambda _m: None, preflight.drops_caches(figures))
+        self.assertIn("identity` failed (exit 1", problem)
+        self.assertIn("python3 scripts/machine_setup.py apply", problem)
+        self.assertIn("PGDT_MEASURE_ELEVATE=/usr/local/libexec/pgdt-elevate", problem)
+
+    def test_a_warm_selection_whose_elevation_fails_goes_on_its_knobs_not_read(self):
+        # As the 2026-12-24 sitting did: warm figures under a `sudo -n` that
+        # asks for a password, the knobs recorded as not read.
+        figures = self.selection(drops=False)
+        cfg = config.Config(**self.FAILING)
+        logged = []
+        self.assertEqual(preflight.elevation_preflight(cfg, logged.append, preflight.drops_caches(figures)), [])
+        self.assertIn("the sitting goes on", logged[-1])
+        state = machine_state.llc_balancing(cfg.elevation)
+        self.assertEqual(state["knobs"], {})
+        self.assertIn("not read", state["error"])
+
+    def test_a_helper_that_is_not_there_is_refused_only_where_required(self):
+        cfg = config.Config(sudo="", elevate=Path("/nonexistent/pgdt-elevate"))
+        (problem,) = preflight.elevation_preflight(cfg, lambda _m: None, True)
+        self.assertIn("did not start", problem)
+        self.assertEqual(preflight.elevation_preflight(cfg, lambda _m: None, False), [])
+
+    def test_only_a_regime_dropping_the_page_cache_requires_it(self):
+        for fig in register.FIGURES:
+            regimes = [t for t in fig.stage.split("+") if t not in machine_state.NON_REGIME_STAGES]
+            with self.subTest(figure=fig.id):
+                self.assertEqual(
+                    preflight.drops_caches([fig]),
+                    any(machine_state.regime_spec(t).drops_caches for t in regimes),
+                )
+        self.assertFalse(preflight.drops_caches([]))
+
+    def test_a_dry_run_elevates_nothing_and_says_what_it_would_run(self):
+        logged = []
+        with unittest.mock.patch.object(subprocess, "run") as started:
+            problems = preflight.elevation_preflight(config.Config(dry_run=True), logged.append, True)
+        self.assertEqual(problems, [])
+        started.assert_not_called()
+        self.assertIn(f"`{shlex.join([*config.Config().elevation, 'identity'])}` not run", logged[0])
+
+    def test_the_sweep_refuses_before_its_first_reading_on_what_it_selected(self):
+        source = inspect.getsource(emit.emit)
+        self.assertIn(
+            "problems += preflight.elevation_preflight(cfg, log, preflight.drops_caches(figures))", source
+        )
+        self.assertLess(source.index("elevation_preflight(cfg, log"), source.index("Session(cfg, stager"))
+
+
+class Elevation(unittest.TestCase):
+    """Every elevation is `PGDT_MEASURE_SUDO`, then `PGDT_MEASURE_ELEVATE`,
+    then one of the helper's actions: none is shell text."""
+
+    def test_the_default_is_the_committed_helper_through_sudo(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("PGDT_MEASURE_SUDO", "PGDT_MEASURE_ELEVATE")}
+        ran = subprocess.run(
+            [sys.executable, "-c", "from measurement import config; print(config.Config().elevation)"],
+            cwd=config.SCRIPTS, env=env, capture_output=True, text=True,
+        )  # fmt: skip
+        self.assertEqual(ran.stdout.strip(), repr(["sudo", str(pgdt_elevate_path())]), ran.stderr)
+
+    def test_the_prefix_is_split_and_the_helper_follows_it(self):
+        cfg = config.Config(sudo="sudo -n", elevate=Path("/usr/local/libexec/pgdt-elevate"))
+        self.assertEqual(cfg.elevation, ["sudo", "-n", "/usr/local/libexec/pgdt-elevate"])
+
+    def test_a_dry_run_drop_caches_names_the_action(self):
+        cfg = config.Config(dry_run=True)
+        logged = []
+        session = timing.Session.__new__(timing.Session)
+        session.cfg, session.log = cfg, logged.append
+        session.drop_caches()
+        self.assertEqual(logged, ["  [dry-run] " + shlex.join([*cfg.elevation, "drop-caches"])])
+
+    def test_no_harness_module_elevates_through_a_shell(self):
+        for module in test_support.harness_modules():
+            source = inspect.getsource(module)
+            with self.subTest(module=module.__name__):
+                self.assertNotIn("drop_caches'", source)
+                self.assertNotIn("sudo) +", source)
+                self.assertNotIn("cfg.sudo}", source)
+                self.assertNotIn("cfg.sudo)", source)
 
 
 class MemoryPreflight(unittest.TestCase):

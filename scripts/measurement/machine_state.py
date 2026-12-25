@@ -5,13 +5,13 @@ contention a reading is refused over."""
 from __future__ import annotations
 
 import atexit
-import shlex
 import signal
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
+import pgdt_elevate
 import release
 
 from measurement import host
@@ -437,8 +437,13 @@ class GovernorPin:
     not see -- SIGKILL, or a stopping signal nothing turned into an exit --
     leaves it pinned.
 
-    **Every write is read back**, never trusted to its exit status: the one
-    `sh -c` exits with its last write's alone, so an earlier failure would go
+    **Every write is one `governor` action of the elevation helper a value**
+    (`pgdt_elevate.py`, run through `elevation`, `Config.elevation`), the
+    CPUs holding that value its list: a pin is one call, a restore one for
+    each value the CPUs held before it.
+
+    **Every write is read back**, never trusted to its exit status: a CPU
+    the call never reached, or one the kernel reports otherwise, would go
     unseen. A pin any CPU does not read back as asked restores every CPU from
     what was read before it and leaves the sitting unpinned (`ok` false); a
     restore any CPU does not read back is logged loudly, with the commands to
@@ -448,13 +453,13 @@ class GovernorPin:
 
     def __init__(
         self,
+        elevation: Sequence[str],
         governor: str = SWEEP_GOVERNOR,
-        sudo: str = "sudo",
         log: Callable[[str], None] = print,
-        root: Path = Path("/sys/devices/system/cpu"),
+        root: Path = release.CPU_SYSFS,
     ) -> None:
+        self.elevation = list(elevation)
         self.governor = governor
-        self.sudo = sudo
         self.log = log
         self.root = root
         self.previous: dict[Path, str] = {}
@@ -464,12 +469,19 @@ class GovernorPin:
         return sorted(self.root.glob("cpu[0-9]*/cpufreq/scaling_governor"))
 
     def _write_all(self, values: dict[Path, str]) -> None:
-        # One `sudo sh -c` for the whole set: 24 separate elevations is 24
-        # chances to be prompted, and the point is an unattended sweep.
-        script = "; ".join(
-            f"echo {shlex.quote(v)} > {shlex.quote(str(p))}" for p, v in values.items()
-        )
-        host.run(shlex.split(self.sudo) + ["sh", "-c", script])
+        """One `governor` action for each value, every CPU holding it listed,
+        each tried though one before it failed, the first failure raised."""
+        by_value: dict[str, list[int]] = {}
+        for p, v in values.items():
+            by_value.setdefault(v, []).append(int(p.parent.parent.name[3:]))
+        failed: Exception | None = None
+        for v, cpus in sorted(by_value.items()):
+            try:
+                host.run([*self.elevation, "governor", v, release.cpu_list(cpus)])
+            except (subprocess.CalledProcessError, OSError) as exc:
+                failed = failed or exc
+        if failed is not None:
+            raise failed
 
     @staticmethod
     def _misread(values: dict[Path, str]) -> str | None:
@@ -589,30 +601,25 @@ def cpufreq_summary(state: dict[str, dict[str, str]]) -> str:
 #: Where the kernel's cache-aware scheduling (`CONFIG_SCHED_CACHE`) is tuned,
 #: a file a knob (`docs/design/threading.md`, "How the kernel places
 #: threads"): debugfs, which only root reads.
-LLC_BALANCING = Path("/sys/kernel/debug/sched/llc_balancing")
-
-#: `llc_balancing`'s exit where its directory is not there to enter.
-_LLC_ABSENT = 3
+LLC_BALANCING = pgdt_elevate.LLC_BALANCING
 
 
-def llc_balancing(sudo: str = "sudo", root: Path = LLC_BALANCING) -> dict:
-    """Each knob under `root` as the kernel reads it now, by name, as
+def llc_balancing(elevation: Sequence[str]) -> dict:
+    """Each knob under `LLC_BALANCING` as the kernel reads it now, by name, as
     `{"knobs": {...}, "error": None}`; `knobs` empty and `error` saying why
     where the directory is not there -- a kernel without cache-aware
     scheduling, or debugfs unmounted -- or the elevation failed; a knob whose
     own read fails is recorded empty.
 
-    **Read in one elevation through `sudo`**, debugfs being root's, as a
-    sitting's `drop_caches` and any governor pin elevate. Read once, as
-    `cpufreq_policy` is: a change mid-sitting is not seen."""
-    script = (
-        f"cd {shlex.quote(str(root))} 2>/dev/null || exit {_LLC_ABSENT}; "
-        'for f in *; do [ -f "$f" ] && printf \'%s=%s\\n\' "$f" "$(cat "$f")"; done; true'
-    )
+    **Read by the elevation helper's `llc-read`** (`elevation`,
+    `Config.elevation`), debugfs being root's, as a sitting's `drop_caches`
+    and any governor pin elevate. Read once, as `cpufreq_policy` is: a change
+    mid-sitting is not seen."""
+    root = LLC_BALANCING
     try:
-        out = host.run([*shlex.split(sudo), "sh", "-c", script], capture=True)
+        out = host.run([*elevation, "llc-read"], capture=True)
     except subprocess.CalledProcessError as exc:
-        if exc.returncode == _LLC_ABSENT:
+        if exc.returncode == pgdt_elevate.LLC_ABSENT:
             why = f"{root} is not there: no cache-aware scheduling on this kernel, or debugfs unmounted"
         else:
             why = f"{root} not read: {exc}"

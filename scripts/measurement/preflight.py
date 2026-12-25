@@ -1,10 +1,11 @@
 """What is refused before the first reading: an apparatus that cannot run, a container limit the
 machine cannot hold, a mount the container cannot see, a counter that does not count, a cpuset the
-runtime cannot honour."""
+runtime cannot honour, an elevation that does not run the committed helper."""
 
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -13,9 +14,11 @@ from typing import TYPE_CHECKING
 
 import contained
 import container_runtime
+import pgdt_elevate
 import release
 
 from measurement import formatting
+from measurement import machine_state
 from measurement import parsing
 from measurement.builds import image
 
@@ -146,6 +149,76 @@ def cpuset_preflight(cfg: Config) -> list[str]:
     if refusal is None:
         return []
     return [f"`--pin-cpus {cfg.pin_cpus}` pins legs by `--cpuset-cpus`; {refusal}"]
+
+
+#: What a refused elevation is told to do: where sudo asks for a password,
+#: the helper's root-owned copy and the rule naming it, and the two variables
+#: pointing the harness at them.
+ELEVATION_FIX = (
+    "where sudo asks for a password, run `python3 scripts/machine_setup.py apply` to install "
+    "the helper's root-owned copy and the sudoers rule naming it, then set "
+    'PGDT_MEASURE_SUDO="sudo -n" and PGDT_MEASURE_ELEVATE=/usr/local/libexec/pgdt-elevate '
+    "(`CONTRIBUTING.md`, \"System changes\")"
+)
+
+
+def drops_caches(figures: Sequence[Figure]) -> bool:
+    """Whether any of `figures` is taken in a regime that drops the page cache
+    before every rep (`Regime.drops_caches`): the one elevation a sitting
+    cannot go on without."""
+    return any(
+        machine_state.regime_spec(token).drops_caches
+        for fig in figures
+        for token in fig.stage.split("+")
+        if token not in machine_state.NON_REGIME_STAGES
+    )
+
+
+def elevation_preflight(cfg: Config, log: Callable[[str], None], required: bool) -> list[str]:
+    """The elevation helper's `identity` action, run as every elevation is
+    (`Config.elevation`), before the first reading: a problem line where what
+    ran is not the committed `pgdt_elevate.py`, and, where the sitting
+    `required` elevation, where it does not run.
+
+    **Required only where a regime drops the page cache** (`drops_caches`;
+    `--count-cells` where a cell does), which fails the figure at its first
+    cold rep otherwise. The sitting's other elevations are best-effort and
+    stay so: the scheduler's knobs are recorded as not read
+    (`machine_state.llc_balancing`), and a `--pin-governor` that fails leaves
+    the sitting unpinned and unpublishable. So where nothing requires it, a
+    helper that does not run is logged and the sitting goes on. **A stale
+    copy is refused wherever it runs**, required or not: it would answer the
+    knobs' read, or pin the governor, by code the checkout no longer holds. A
+    dry run elevates nothing, and says what it would have run."""
+    argv = [*cfg.elevation, "identity"]
+    if cfg.dry_run:
+        log(f"elevation: `{shlex.join(argv)}` not run: a dry run elevates nothing")
+        return []
+    try:
+        proc = subprocess.run(argv, text=True, capture_output=True, stdin=subprocess.DEVNULL)
+    except OSError as exc:
+        failure = f"the elevation helper did not start (`{shlex.join(argv)}`: {exc})"
+    else:
+        tail = " / ".join(proc.stderr.strip().splitlines()[-PREFLIGHT_STDERR_LINES:])
+        failure = f"`{shlex.join(argv)}` failed (exit {proc.returncode}: {tail})" if proc.returncode else None
+    if failure is not None:
+        if required:
+            return [f"{failure}, so no cold rep can drop the page cache; {ELEVATION_FIX}"]
+        log(
+            f"elevation: {failure}; nothing selected drops the page cache, so the sitting goes on "
+            "and the scheduler's knobs are recorded as not read"
+        )
+        return []
+    want = pgdt_elevate.identity()
+    got = proc.stdout.strip()
+    if got != want:
+        return [
+            f"{cfg.elevate} is not the committed scripts/pgdt_elevate.py: it answers {got or 'nothing'}, "
+            f"the checkout's is {want}; run `python3 scripts/machine_setup.py apply` to install the "
+            "checkout's"
+        ]
+    log(f"elevation: `{shlex.join(cfg.elevation)}`, the committed helper")
+    return []
 
 
 def memory_preflight(cfg: Config, figures: Sequence[Figure], machine: int) -> list[str]:

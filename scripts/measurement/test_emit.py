@@ -191,7 +191,7 @@ class TheCpufreqStateIsRecorded(unittest.TestCase):
 
     def test_the_cache_aware_scheduling_state_is_recorded_beside_it_but_on_a_dry_run(self):
         source = inspect.getsource(emit.emit)
-        read = source.index("machine_state.llc_balancing(cfg.sudo)")
+        read = source.index("machine_state.llc_balancing(cfg.elevation)")
         self.assertLess(source.index("machine_state.cpufreq_policy()"), read)
         self.assertEqual(
             source[:read].rsplit("\n", 1)[1],

@@ -163,7 +163,16 @@ class Config:
     # tag's. A digest the machine lacks is pulled by the first run.
     image: str = field(default_factory=register_image)
     memory: str = _env("PGDT_MEASURE_MEMORY", REGISTER_MEMORY)
+    # Every elevation is one of `pgdt_elevate.py`'s named actions, run as
+    # `sudo` then `elevate` (`elevation`): by default the committed helper
+    # through plain `sudo`, which a machine whose sudo is unrestricted needs
+    # nothing more for; where sudo asks for a password, `sudo -n` and the
+    # root-owned copy `machine_setup.py` installs and a sudoers rule names
+    # (`CONTRIBUTING.md`, "System changes"). Either is held to the committed
+    # file before the first reading, and to running at all only where a cold
+    # regime drops the page cache (`preflight.elevation_preflight`).
     sudo: str = _env("PGDT_MEASURE_SUDO", "sudo")
+    elevate: Path = Path(_env("PGDT_MEASURE_ELEVATE", str(SCRIPTS / "pgdt_elevate.py")))
 
     bin_pgdt: Path = Path(_env("PGDT_MEASURE_BIN", str(REGISTER_BIN)))
     # The `allocator` figure's three legs, the `release-profile` figure's
@@ -309,6 +318,12 @@ class Config:
         figures apart from what they borrow (`--alone`), must not have its
         tables pasted into the doc."""
         return self.unpublishable_reason is None
+
+    @property
+    def elevation(self) -> list[str]:
+        """The argv every elevation starts with, its action and arguments
+        after it: `PGDT_MEASURE_SUDO`'s words, then the helper."""
+        return [*shlex.split(self.sudo), str(self.elevate)]
 
     def container_argv(self) -> list[str]:
         return shlex.split(self.container)

@@ -39,7 +39,11 @@ preflight builds the helper and starts it and `pgdt` in the pinned image
 before the first reading, refusing where either cannot be built or run; a
 sweep taking `release-profile` also counts `/bin/true` there under
 `CAP_PERFMON`, refusing where the kernel or the runtime will not let the
-counter open.
+counter open. **And root, for a few named actions**: dropping the page cache,
+reading and toggling the scheduler's cache-aware knobs, pinning governors —
+`scripts/pgdt_elevate.py`'s, run through `sudo`, held to the committed file
+before the first reading; only a cold regime's needs it to run
+("System changes" below).
 
 **One test file is opt-in**, and it is the only thing a full run leaves
 unexercised: `crates/pgdt/tests/http_conformance.rs` reads a dump over HTTP from a
@@ -157,6 +161,23 @@ Every change it makes, for making it by hand instead:
 | Change | Needed where | What it is |
 |---|---|---|
 | `cpuset-delegation` | the container runtime `PGDT_CONTAINER` names runs rootless (podman, or nerdctl, as a user) | `/etc/systemd/system/user@.service.d/pgdt-delegate.conf` holding `[Service]` and `Delegate=cpu cpuset io memory pids`, then `systemctl daemon-reload`. systemd then delegates the `cpuset` controller to each user's manager, so `--cpuset-cpus` is honoured: `release.py`'s reserved cores (`PGDT_RELEASE_RESERVE_CORES`) and the harness's pinned legs (`--pin-cpus`), each refused before its container starts where it is not. It takes effect at the user's next login, once every session of theirs has ended. |
+| `elevate-helper` | your sudo asks for a password (`sudo -n -k true` fails) | `scripts/pgdt_elevate.py` copied to `/usr/local/libexec/pgdt-elevate` by `install -D -o root -g root -m 0755`, then `restorecon` on it where SELinux's tools are installed. A sudoers rule naming a file in the checkout would be root for anyone who can write the checkout, so the rule below names this root-owned copy. It is in place while it is the committed file byte for byte, root's and mode 0755: re-run `apply` after a commit changes the helper, which a sitting refuses to start without. |
+| `elevate-sudoers` | the same | `/etc/sudoers.d/pgdt-elevate`, mode 0440 root:root, holding the one line `<you> ALL=(root) NOPASSWD: /usr/local/libexec/pgdt-elevate`, checked by `visudo -cf -` before it is installed, then `restorecon` on it likewise. It lets you run that copy, and nothing else, as root without a password, so a sitting runs unattended. Then set `PGDT_MEASURE_SUDO="sudo -n"` and `PGDT_MEASURE_ELEVATE=/usr/local/libexec/pgdt-elevate` in `mise.local.toml`. |
+
+**The measurement harness's only work as root is the helper's named
+actions** (`scripts/pgdt_elevate.py`: `identity`, `drop-caches`, `governor
+<governor> <cpu-list>`, `llc-read`, `llc-write 0|1`), each run as
+`$PGDT_MEASURE_SUDO $PGDT_MEASURE_ELEVATE <action>`; it takes no path and no
+shell text. `PGDT_MEASURE_SUDO` is the prefix, `sudo` unless set;
+`PGDT_MEASURE_ELEVATE` the helper, the committed file unless set. Where sudo
+asks for no password, the defaults need nothing installed; where it does, the
+two items above and the two variables. Before a sitting's first reading its
+preflight runs `identity` that way, and refuses a helper that is not the
+committed file, naming `apply`. One that does not run is refused only where a
+selected figure drops the page cache (a cold regime, or `--count-cells` over
+such a cell); elsewhere the sitting goes on, the scheduler's knobs recorded
+as not read and a `--pin-governor` left unpinned and unpublishable. A dry run
+runs none of it.
 
 ### Source checkouts
 

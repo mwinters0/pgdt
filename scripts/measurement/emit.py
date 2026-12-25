@@ -396,6 +396,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     stager.plan(figures)
     problems = stager.preflight(figures)
     problems += preflight.cpuset_preflight(cfg)
+    problems += preflight.elevation_preflight(cfg, log, preflight.drops_caches(figures))
     problems += preflight.apparatus_preflight(cfg, log)
     problems += preflight.memory_preflight(cfg, figures, contained.machine_bytes())
     problems += preflight.mount_preflight(
@@ -435,7 +436,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     if not cfg.dry_run:
         stops.__enter__()
         if cfg.pin_governor:
-            governor = machine_state.GovernorPin(sudo=cfg.sudo, log=log)
+            governor = machine_state.GovernorPin(cfg.elevation, log=log)
             governor.__enter__()
         session.sampler.start()
     # What the sitting runs in, read after any pin and whether or not there is
@@ -444,7 +445,7 @@ def emit(cfg: Config, figures: Sequence[Figure]) -> int:
     log(machine_state.cpufreq_summary(cpufreq_policy))
     # The kernel's cache-aware scheduling, beside it: root's to read, so a dry
     # run, which must not need root, records that it read nothing.
-    llc_balancing = machine_state.LLC_UNREAD if cfg.dry_run else machine_state.llc_balancing(cfg.sudo)
+    llc_balancing = machine_state.LLC_UNREAD if cfg.dry_run else machine_state.llc_balancing(cfg.elevation)
     log(machine_state.llc_balancing_summary(llc_balancing))
 
     #: One entry per figure that produced a table: its id, the section heading

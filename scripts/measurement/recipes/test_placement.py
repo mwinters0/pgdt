@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import unittest
 
 import release
@@ -123,16 +124,29 @@ class PlacementRecipe(unittest.TestCase):
     def test_the_toggle_reads_off_then_on_and_restores_what_was(self):
         cfg = config.Config()
         lines = self._recipe(cfg).splitlines()
-        enabled = machine_state.LLC_BALANCING / "enabled"
-        saved = lines.index(f"was=$({cfg.sudo} cat {enabled})")
-        off = lines.index(f"{cfg.sudo} sh -c 'echo 0 > {enabled}'")
-        on = lines.index(f"{cfg.sudo} sh -c 'echo 1 > {enabled}'")
-        restored = lines.index(f'{cfg.sudo} sh -c "echo $was > {enabled}"')
+        elevate = shlex.join(cfg.elevation)
+        saved = lines.index(f"was=$({elevate} llc-read | sed -n 's/^enabled=//p')")
+        off = lines.index(f"{elevate} llc-write 0")
+        on = lines.index(f"{elevate} llc-write 1")
+        restored = lines.index(f'{elevate} llc-write "$was"')
         self.assertLess(saved, off)
         self.assertLess(off, on)
         self.assertLess(on, restored)
         self.assertTrue(all("llc-off" in ln for ln in lines[off:on] if " 2>" in ln))
         self.assertTrue(all("llc-on" in ln for ln in lines[on:restored] if " 2>" in ln))
+
+    def test_every_elevation_is_one_of_the_helper_s_actions(self):
+        cfg = config.Config()
+        recipe = self._recipe(cfg)
+        elevate = shlex.join(cfg.elevation)
+        elevations = [ln for ln in recipe.splitlines() if elevate in ln]
+        self.assertEqual(len(elevations), placement.PLACEMENT_REPS + 4)
+        for line in elevations:
+            with self.subTest(line=line):
+                action = line.split(elevate, 1)[1].split()[0]
+                self.assertIn(action, ("drop-caches", "llc-read", "llc-write"))
+        self.assertNotIn("sh -c", recipe.replace(f"{cfg.image} sh -c", ""))
+        self.assertNotIn("sudo", recipe.replace(cfg.sudo, "").replace(cfg.container, ""))
 
     def test_the_cold_leg_reads_the_nvme_after_a_drop_caches_each_time(self):
         cfg = config.Config()
@@ -142,7 +156,7 @@ class PlacementRecipe(unittest.TestCase):
         reads = [i for i, ln in enumerate(lines) if f"--source {cold} " in ln]
         self.assertEqual(len(reads), placement.PLACEMENT_REPS)
         for i in reads:
-            self.assertIn("drop_caches", lines[i - 1])
+            self.assertEqual(lines[i - 1], f"{shlex.join(cfg.elevation)} drop-caches")
             self.assertNotIn("--jobs", lines[i])
 
     def test_the_join_reads_every_log_of_the_sitting(self):

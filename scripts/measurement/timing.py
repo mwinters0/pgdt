@@ -445,9 +445,9 @@ class Session:
             self.stager.warm_path(name, self.step)
 
     def drop_caches(self) -> None:
-        argv = shlex.split(self.cfg.sudo) + ["sh", "-c", "sync; echo 3 > /proc/sys/vm/drop_caches"]
+        argv = [*self.cfg.elevation, "drop-caches"]
         if self.cfg.dry_run:
-            self.log("  [dry-run] " + " ".join(argv))
+            self.log("  [dry-run] " + shlex.join(argv))
             return
         host.run(argv)
 

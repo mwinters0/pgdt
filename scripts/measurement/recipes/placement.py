@@ -6,6 +6,7 @@ so printed."""
 
 from __future__ import annotations
 
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -187,7 +188,7 @@ def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | Non
     cache = warm / "placement.pgdt"
     staged = list(dict.fromkeys([*(name for name, _ in WARM_LEGS), QUERY_INPUT]))
     control = control_arms(machine_state.l3_groups()) if control is None else control
-    enabled = machine_state.LLC_BALANCING / "enabled"
+    elevate = shlex.join(cfg.elevation)
     if cfg.nvme_dir is None:
         raise ValueError("the cold leg reads the NVMe, and PGDT_MEASURE_NVME_DIR names none")
     cold = cfg.nvme_dir / inputs.input_file(COLD_INPUT)
@@ -234,7 +235,7 @@ def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | Non
         argv = " ".join(placement_argv(None, cold, cache))
         lines += [
             f"rm -f {cache}",
-            f"{cfg.sudo} sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'",
+            f"{elevate} drop-caches",
             run(f"parse-{COLD_INPUT}-nvme-unstated-{rep}", f"{binary} {argv}"),
         ]
     lines.append("")
@@ -262,13 +263,13 @@ def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | Non
         "every sitting records its knobs (`machine_state.llc_balancing`).",
     )
     dump = warm / inputs.input_file(TOGGLE_INPUT)
-    lines.append(f"was=$({cfg.sudo} cat {enabled})")
+    lines.append(f"was=$({elevate} llc-read | sed -n 's/^enabled=//p')")
     for state, value in (("off", 0), ("on", 1)):
-        lines.append(f"{cfg.sudo} sh -c 'echo {value} > {enabled}'")
+        lines.append(f"{elevate} llc-write {value}")
         for rep in range(1, PLACEMENT_REPS + 1):
             argv = " ".join(placement_argv(None, dump, cache))
             lines += [f"rm -f {cache}", run(f"parse-{TOGGLE_INPUT}-llc-{state}-unstated-{rep}", f"{binary} {argv}")]
-    lines += [f"{cfg.sudo} sh -c \"echo $was > {enabled}\"", ""]
+    lines += [f'{elevate} llc-write "$was"', ""]
 
     head(
         "Reading 5: a query's replay over a data-level cache built beside the dump,",

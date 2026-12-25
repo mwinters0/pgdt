@@ -845,14 +845,17 @@ is on this machine, the machine's state and the contention a reading is refused
 over, and what is refused before the first reading
 ([`measurements.md`](measurements.md), "The apparatus").
 
-- **scripts** — `contained.py`, `machine_setup.py`, `measurement/config.py`,
-  `measurement/host.py`, `measurement/machine_state.py`,
-  `measurement/contention.py`, `measurement/preflight.py`: the container, and
+- **scripts** — `contained.py`, `machine_setup.py`, `pgdt_elevate.py`,
+  `measurement/config.py`, `measurement/host.py`,
+  `measurement/machine_state.py`, `measurement/contention.py`,
+  `measurement/preflight.py`: the container, and
   the hook refusing a reading or a cargo build outside one, a top-level
   script, since a hand run, a hook and the recipes run through it as the
   harness does; the changes a machine needs outside the repository
-  one beside it, run by a person; the rest the bottom of the harness's
-  package.
+  one beside it, run by a person; the harness's only work as root, named
+  actions of a top-level script on the standard library alone, since a
+  root-owned copy of it is installed outside the checkout; the rest the
+  bottom of the harness's package.
 
 ## A reading
 
