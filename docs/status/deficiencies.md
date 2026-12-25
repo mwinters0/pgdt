@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD256 -->
+rather than being deleted. <!-- deficiency-watermark: KD257 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -870,3 +870,10 @@ than reading as a phase nobody has sliced.
   (`KD57`), so over a table of short rows printing takes longer than reading
   them. **(c) unowned**; promoted with `KD57`, whose fix alone leaves it, or by
   the next change to how a row is printed. Detail: `crates/pgdt/src/query.rs`.
+
+- **KD257** — the statistics account and the live statistics heap disagree past
+  the registered tolerance, by 293 bytes more live than charged at return in
+  the serial leg and by the account far over at an update in the split one, so
+  a parse's allowance is checked by a sum nothing now confirms; no check runs
+  the test that says so. **(b) owned by `M442`**. Detail:
+  `crates/pgdt-mapping/src/statistics/account.rs`.

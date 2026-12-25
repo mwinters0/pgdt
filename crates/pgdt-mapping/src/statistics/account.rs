@@ -138,6 +138,14 @@ impl StatisticsAccount {
         let total = state.terms.iter().sum::<u64>();
         state.peak = state.peak.max(total);
         let tolerance = open * STATISTICS_ACCOUNT_CHARGE_STEP;
+        // deficiency: KD257 — `total` and the instrument's live bytes disagree
+        // past the tolerance, and `crates/pgdt/tests/statistics_account.rs`
+        // fails: its `reasonable serial` leg returns with 293 bytes more live
+        // than charged, on two machines alike, where at `1a0e05de` the two were
+        // equal; its `reasonable split` leg, which it now stops short of, had
+        // the account far over the live bytes at an update there. Whether the
+        // account misses a charge or the instrument bills a free to the wrong
+        // scope, as `KD189` describes, is unread. No check runs that test.
         instrument::statistics_account_updated(total, state.announced, tolerance);
         self.ledger.draw_statistics(total);
         self.allowance.is_some_and(|allowance| total > allowance)
