@@ -6,6 +6,8 @@ the wrap inherit. **It settles no cell and files none for P58.**
 
 ## What 50.14 is to settle
 
+Each is settled, and what was found of its cause since is [50.14's notes](roadmap-P50.14-figures-settled-notes.md).
+
 - **An archive's first parse under zstd is 8% slower than the baseline's**, every rep: line 6 missed. The entry is now
   read by the pass its plain twin is, on the twin's CPU, the two level; gzip's is 5% faster and meets the line.
 - **A repeat query of a gzip archive is about 5% slower than its twin's**, on 5% more CPU: line 5 missed, zstd's level.
@@ -17,7 +19,7 @@ the wrap inherit. **It settles no cell and files none for P58.**
   2000-block row is past 5% in this sitting and P56's both.
 - **The query of 32 entries holds 41% more**, inside its allowance: line 8 met. It is accounted for by parcels, held one
   a reader in hand and one retained, where the baseline held a batch's chunks; about two fifths of the rise was there
-  before 50.2. Its wall is 6% slower and its CPU 12% up, unattributed.
+  before 50.2. Its wall is 6% slower and its CPU 12% up.
 - **A re-take is not spent**: the separation prints the command, and `READING.md` quotes it.
 
 ## What the wrap inherits

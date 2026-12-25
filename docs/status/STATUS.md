@@ -119,8 +119,8 @@ ships a directory archive's entries indexed and split, and the phase may wrap th
   ([notes](roadmap-P50.12-fed-windows-notes.md)).
 - [x] **50.13** The phase's sitting, two builds, the tree's and `4a9aa2d5`'s, and its reading beside P56's: every cell
   the arc's rule names, none settled and none filed ([notes](roadmap-P50.13-sitting-notes.md)).
-- [ ] **50.14** *The maintainer's:* what the figures say: each cell the reading names reworked, by slices admitted
-  here, or accepted and filed for P58.
+- [x] **50.14** *The maintainer's:* what the figures say: every cell the reading names accepted, none reworked, and filed
+  for P58 ([notes](roadmap-P50.14-figures-settled-notes.md)).
 
 ## Not started
 

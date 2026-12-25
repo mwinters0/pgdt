@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD257 -->
+rather than being deleted. <!-- deficiency-watermark: KD258 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -877,3 +877,10 @@ than reading as a phase nobody has sliced.
   held by; and the serial leg reads 293 bytes more live, a static the instrument
   bills to statistics. No check runs the test that says so. **(b) owned by
   `M442`**. Detail: `crates/pgdt-mapping/src/statistics/account.rs`.
+
+- **KD258** — a query of many compressed blocks at once decodes some parcels
+  twice or more: its scans' readers outnumber the parcels their budgets
+  together retain, so one a sibling reads next is dropped first. It costs CPU
+  and no row. **(c) unowned**; promoted by a change to how one allowance is
+  drawn by many scans (`KD38`, `KD220`), or by P58 attributing the query of 32
+  entries. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.

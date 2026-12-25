@@ -21,7 +21,9 @@ each accepted by the maintainer and none attributed:
   lengths is level or faster, and the DataFusion CLI's `long_int8array_*` query slower. `measure.py --count-pair
   4a9aa2d5..d712d814` over a `long_bytea` strict parse says whether it is instructions.
 - **Warm runs over many blocks**, in `per-block-quadratic`, `peak-rss`, `rss-attribution` and `map-only`. The phase
-  moved `block_source`, the mapping pass and the replay, so a cost per block is a candidate the code could name.
+  moved `block_source`, the mapping pass and the replay, so a cost per block is a candidate the code could name. P50's
+  sitting repeats the group and not its cells: `per-block-quadratic`'s 2000 blocks alone is slower in both, its reps
+  apart in each, and the 4000 are faster in one and slower in the other, which no steady cost per block gives.
 - **Two scattered cells**: `purge-delay`'s DataFusion CLI query at 24 jobs, of wide spread, and `zstd-resident`'s lz4
   parcel path at 24 readers.
 
@@ -31,3 +33,30 @@ reads these cells again.
 
 **Origin.** P56's wrap sitting, 2026-12-23 (`runs/p56-wrap-sitting-20261222-1939/READING.md`). *Contingent on* no
 later phase of the arc reading a group level against `4a9aa2d5`.
+
+---
+
+## P50 accepted its archive cells, and found what two of them are
+
+**Fact.** Against `4a9aa2d5`, the tree at `34730d76` misses or passes the arc's rule in these cells, each accepted by the
+maintainer (`runs/p50.13-sitting-20261225-1412/READING.md`, the figure `archive-entries` but where named). What is
+attributed was read by hand, no figure (`runs/p50.14-causes-20261225/README.md`).
+
+- **A zstd archive's first parse is 8% slower**: the entry is read by the pass its plain twin is, and costs what the
+  twin does. It pays for the index, which its first repeat query wins back several times over. A pass doing less for
+  entries alone was refused, being the second mechanism P50 took out.
+- **A gzip archive's first parse is 1.37 times its twin's**, one reader beside a parallel pass. **P51 owns it**, its
+  must-pass line being this cell: strike this one if P51 meets it.
+- **The query of 32 entries holds 41% more, is 6% slower and spends more CPU.** What it holds is a reader's whole
+  parcels, inside its allowance. The CPU is P50's, P56 having lowered it by about as much, in two parts: parcels decoded
+  again (`KD258`), about a quarter of the rise, and contention, the builds being level on four CPUs and apart on
+  twenty-four. What they contend for is not named; page faults and the allocator's purging are ruled out.
+- **Two gzip cells the sitting read slower and the probes do not**: `gzip-resident`'s finished index at one reader, +6%
+  over three pairs, is level over five runs a build at equal instructions; a gzip archive's repeat query, 5% behind its
+  twin over five pairs, is 2% behind over six.
+- **`dynamic-filter-join`'s startup cell**, one millisecond in twenty-two, level in `dynamic-filter-topk`.
+
+**Why P58 cares.** The contention is the one whose cause is open, and is where a wide machine's CPU goes in a query of
+many tables. The probe's scripts are beside its README, and a run on four CPUs against one on all is what shows it.
+
+**Origin.** 50.14, 2026-12-25. *Contingent on* P53's sitting, which reads every one of these cells again.

@@ -361,6 +361,17 @@ impl ParcelCache {
     /// order is load-bearing: a release seeing the pre-eviction reservation
     /// would find no room and discard the very buffer this take is about to
     /// reuse.
+    // Deficiency register: `deficiency: KD258` — the slots kept are what the
+    // seated runs' budgets afford together, and a scan planned once others drew
+    // the session's allowance brings its readers and next to no budget (`KD38`).
+    // Where such scans are many the readers outnumber the slots, so the drain
+    // drops a parcel that a sibling reader of the same block, finishing its last
+    // line in it or beginning there, has yet to read, and that reader decodes it
+    // again. That the parcels are decoded again is counted (`slots_parcel_*` on
+    // an `introspect` build, one partition a scan against several); that this
+    // drain is why is read off the code, and no test holds either. **(c)
+    // unowned**; closing it means an allowance divided among the scans that
+    // share it, or a retention that knows which parcels are still to be read.
     pub(super) fn slot(&self, len: usize) -> PooledBuffer {
         self.pool.widen(len);
         self.give_back();
