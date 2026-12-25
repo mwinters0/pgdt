@@ -18,7 +18,7 @@ anything a session must read first (an open bring-up note, a handoff doc under
 
 The branch this machine commits to, whether that is `main` or a branch another
 machine picks from, how it is kept current with `origin/main`, and when a push
-is allowed.
+is allowed (`CONTRIBUTING.md`, "Working from more than one machine").
 
 ## Hardware
 

@@ -146,6 +146,37 @@ files: `mise.local.toml`, the environment every script reads, and
 in, and run `mise exec -- python3 scripts/machine_setup.py check`. Neither
 template is loaded as it stands, by mise or by Claude Code.
 
+### Working from more than one machine
+
+Several machines work on this tree at once, each with its own Claude sessions,
+under these rules. A machine's own part of them, its branch and when it pushes,
+is in its `CLAUDE.local.md`.
+
+- **One machine owns `main`**, `cid` today: it alone commits there, and pushes
+  it whenever `mise run check` passes on what is pushed.
+- **Every other machine works on a branch named for it** (`he`), which it alone
+  commits to and pushes, by force after a rebase. **It is rebased onto
+  `origin/main` and never merged, in either direction**: the owner reviews each
+  commit and cherry-picks it. After a pick is pushed, `git rebase --onto
+  origin/main <the last commit picked>` drops what landed, whose copies on
+  `main` carry more than it did.
+- **A branch's commit is one item, green under `mise run check` there**, its
+  message holding its evidence and `id: TBD`.
+- **Ids are allocated, and the record written, on `main` alone**: an `M<k>`,
+  `KD<k>` or any other register's number, a ledger row, `STATUS.md`, a history
+  entry. Two branches allocating would spend one number twice. What a branch's
+  machine must remember before then, a run it launched among it, goes under its
+  own `runs/`.
+- **Work is claimed on `main` before it is started elsewhere**: its checklist
+  line or ledger row names the machine that has it, and a session on another
+  leaves it.
+- **A branch prefixed with a machine's name** (`he-p53-images`) is pushed only
+  where nothing else will do, and is temporary: an item on `main` names it and
+  what resolves it, and whoever lands that deletes it.
+- **The published figures are `main`'s owner's** until readings carry the
+  machine they were taken on
+  ([`docs/design/roadmap-P57-routine-sittings.md`](docs/design/roadmap-P57-routine-sittings.md)).
+
 ### System changes
 
 Some machines need a change outside the repository before the scripts run

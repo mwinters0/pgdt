@@ -137,7 +137,7 @@ A citation names a document and a section; `citations.py` resolves every one: ru
   here**: it is machine-local, and development may move machines. A lesson
   goes into the repo, in the doc or skill that governs it, proposed to the
   maintainer first if it adds a rule.
-- **Push only when asked.**
+- **Push only when asked, unless `CLAUDE.local.md` says when** (`CONTRIBUTING.md`, "Working from more than one machine").
 - **What the user must know goes in the turn's last message.** Text before a
   tool call, past a sentence or two, reaches them only as another model's
   paraphrase: write one short sentence there, and repeat at the end any answer

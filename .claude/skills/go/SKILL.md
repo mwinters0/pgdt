@@ -44,6 +44,9 @@ order is run order; the history entry a row points at says if it is not. An open
 phase whose boxes are all ticked is a wrap waiting, not a licence to drain the
 ledger: stop there.
 
+**A row or slice naming another machine is that machine's**: pass over a row,
+stop at a slice (`CONTRIBUTING.md`, "Working from more than one machine").
+
 **Re-test the premise before building, and stop if it fails.** For an out-of-band
 row that is the admission rule — changes no decision any spec records, *and* fits
 one session — which the admitting session applied to a description while you are
