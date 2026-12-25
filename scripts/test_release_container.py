@@ -112,7 +112,7 @@ class Names(unittest.TestCase):
         self.assertEqual(rc.platforms(), "linux/amd64,linux/arm64")
 
     def test_the_builder_s_buildkit_is_pinned_by_digest(self):
-        self.assertRegex(rc.BUILDKIT, r"^moby/buildkit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
+        self.assertRegex(rc.BUILDKIT, r"^docker\.io/moby/buildkit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
 
     def test_a_host_names_its_architecture_or_is_refused(self):
         self.assertEqual(rc.host_arch("x86_64"), "amd64")

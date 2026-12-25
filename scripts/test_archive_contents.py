@@ -163,7 +163,7 @@ class Committed(unittest.TestCase):
                 if version < 16:
                     self.assertEqual(archive.level, 0 if archive.method == "none" else -1)
                 self.assertEqual(archive.database, gf.DB_NAME)
-                pinned = gf.ROUTINE_VERSIONS[str(version)].removeprefix("postgres:").removesuffix("-trixie")
+                pinned = gf.ROUTINE_VERSIONS[str(version)].partition(":")[2].removesuffix("-trixie")
                 self.assertTrue(archive.dump_version.startswith(f"{pinned} "), archive.dump_version)
                 self.assertTrue(archive.server_version.startswith(f"{version}."), archive.server_version)
 

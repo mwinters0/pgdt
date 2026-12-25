@@ -31,6 +31,14 @@ writable inside. **An `exec` into a container started without that**
 (`exec_user`) is the user's under a rootless runtime as container root, which
 the runtime maps to the user, and as `uid:gid` elsewhere.
 
+**An image a run pulls is named in full** (`qualified`): its registry first,
+`docker.io/library/<name>` for an official image and `docker.io/<org>/<name>`
+for another. Podman refuses a short name it would have to ask about, and with
+no TTY to ask on it fails the run ("short-name resolution enforced but cannot
+prompt without a TTY"); nerdctl and Docker take the full name as they take the
+short one, so nothing depends on a machine's `registries.conf`. An image we
+build is local, and named by its tag alone.
+
 A leaf: it imports nothing of ours, so `release.py`, `contained.py`, the
 harness and every generator read it.
 
@@ -62,6 +70,14 @@ ENGINES = frozenset({"docker", "nerdctl", "podman"})
 ROOTLESS_ENGINES = frozenset({"nerdctl", "podman"})
 #: How long `probe` waits for `--version`.
 PROBE_SECONDS = 30
+
+
+def qualified(image: str) -> bool:
+    """Whether `image` names its registry: a first component, before a `/`,
+    that is a host, as the runtimes read one (a `.` or a `:` in it, or
+    `localhost`)."""
+    host, slash, _ = image.partition("/")
+    return bool(slash) and ("." in host or ":" in host or host == "localhost")
 
 
 def container() -> list[str]:

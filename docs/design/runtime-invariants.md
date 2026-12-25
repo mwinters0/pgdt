@@ -133,9 +133,9 @@ begins here.
 **Re-verify.**
 
 ```sh
-docker run --rm --memory 512m alpine:3 sh -c \
+docker run --rm --memory 512m docker.io/library/alpine:3 sh -c \
   'cat /proc/self/cgroup; grep -E " cgroup2? " /proc/self/mountinfo'
-docker run --rm --memory 512m --cgroupns=host alpine:3 cat /proc/self/cgroup
+docker run --rm --memory 512m --cgroupns=host docker.io/library/alpine:3 cat /proc/self/cgroup
 ```
 
 The first prints `0::/` and one `cgroup2` mount at `/sys/fs/cgroup`; the second
@@ -186,9 +186,9 @@ all).
 **Re-verify.**
 
 ```sh
-docker run --rm --memory 512m       alpine:3 cat /sys/fs/cgroup/memory.max
-docker run --rm --memory 100000001b alpine:3 cat /sys/fs/cgroup/memory.max
-docker run --rm                     alpine:3 cat /sys/fs/cgroup/memory.max
+docker run --rm --memory 512m       docker.io/library/alpine:3 cat /sys/fs/cgroup/memory.max
+docker run --rm --memory 100000001b docker.io/library/alpine:3 cat /sys/fs/cgroup/memory.max
+docker run --rm                     docker.io/library/alpine:3 cat /sys/fs/cgroup/memory.max
 ```
 
 `536870912`, then `99999744`, then `max`.
@@ -227,7 +227,7 @@ being the minimum over every limit that binds.
 **Re-verify.**
 
 ```sh
-docker run --rm --memory 512m --cgroup-conf memory.high=268435456 alpine:3 \
+docker run --rm --memory 512m --cgroup-conf memory.high=268435456 docker.io/library/alpine:3 \
   sh -c 'echo max=$(cat /sys/fs/cgroup/memory.max) high=$(cat /sys/fs/cgroup/memory.high)'
 ```
 
@@ -274,10 +274,10 @@ entry claims, driven through `discover_memory_limit`'s filesystem-root seam
 **Re-verify.** On a host booted with `systemd.unified_cgroup_hierarchy=0`:
 
 ```sh
-docker run --rm --memory 512m alpine:3 sh -c \
+docker run --rm --memory 512m docker.io/library/alpine:3 sh -c \
   'cat /proc/self/cgroup;
    cat /sys/fs/cgroup/memory/memory.limit_in_bytes'
-docker run --rm alpine:3 cat /sys/fs/cgroup/memory/memory.limit_in_bytes
+docker run --rm docker.io/library/alpine:3 cat /sys/fs/cgroup/memory/memory.limit_in_bytes
 ```
 
 `/proc/self/cgroup` carries a line whose controller list contains `memory`; the
@@ -339,7 +339,7 @@ read rather than the nearest.
 shows that an ancestor's limit is invisible at the leaf.
 
 ```sh
-docker run --rm --cgroupns=host --memory 512m alpine:3 sh -c \
+docker run --rm --cgroupns=host --memory 512m docker.io/library/alpine:3 sh -c \
   'p=$(sed -n "s/^0:://p" /proc/self/cgroup)
    while [ -n "$p" ]; do echo "$p: $(cat /sys/fs/cgroup$p/memory.max 2>/dev/null)"; p=${p%/*}; done
    cat /sys/fs/cgroup/memory.max 2>&1'
@@ -489,7 +489,7 @@ fn main() { println!("{:?}", std::thread::available_parallelism()); }
 EOF
 rustc -O /tmp/ap.rs -o /tmp/ap
 for c in --cpus=2 --cpus=3.5; do
-  docker run --rm $c -v /tmp/ap:/ap:ro debian:stable-slim \
+  docker run --rm $c -v /tmp/ap:/ap:ro docker.io/library/debian:stable-slim \
     sh -c 'cat /sys/fs/cgroup/cpu.max; nproc; /ap'
 done
 ```
@@ -553,7 +553,7 @@ D329, which hold the round's checks and a release build to it (`scripts/memory_l
 
 ```sh
 grep -E '^Mem(Total|Free|Available)' /proc/meminfo
-sudo nerdctl run --rm -m 512m postgres:16 sh -c \
+sudo nerdctl run --rm -m 512m docker.io/library/postgres:16 sh -c \
   'grep -E "^Mem(Total|Free|Available)" /proc/meminfo; cat /sys/fs/cgroup/memory.max'
 ```
 
@@ -617,11 +617,11 @@ constraint it proves and takes its wording from the fourth scope limit above.
 **Re-verify:**
 
 ```sh
-docker run --rm -m 64m --memory-swap 64m alpine:3 sh -c \
+docker run --rm -m 64m --memory-swap 64m docker.io/library/alpine:3 sh -c \
   'tail /dev/zero >/dev/null 2>&1; cat /sys/fs/cgroup/memory.events'
-docker run --rm -m 64m --memory-swap 64m alpine:3 sh -c \
+docker run --rm -m 64m --memory-swap 64m docker.io/library/alpine:3 sh -c \
   'false; cat /sys/fs/cgroup/memory.events'
-docker run --rm alpine:3 cat /sys/fs/cgroup/memory.events
+docker run --rm docker.io/library/alpine:3 cat /sys/fs/cgroup/memory.events
 ```
 
 `oom_kill 1`, then `oom_kill 0`, then `oom_kill 0`.
@@ -630,7 +630,7 @@ For the fourth scope limit — clean page cache is reclaimed rather than killed
 for, and `memory.peak` saturates either way:
 
 ```sh
-docker run --rm -m 64m --memory-swap 64m alpine:3 sh -c \
+docker run --rm -m 64m --memory-swap 64m docker.io/library/alpine:3 sh -c \
   'dd if=/dev/zero of=/big bs=1M count=1024 2>/dev/null; sync; cat /big >/dev/null
    grep -E "^(max|oom|oom_kill) " /sys/fs/cgroup/memory.events
    cat /sys/fs/cgroup/memory.peak'
@@ -1032,8 +1032,8 @@ exits under `unshare`, `sql` among the commands.
 **Re-verify:**
 
 ```sh
-docker run --rm debian:stable-slim sh -c 'exec perl -e "kill INT => \$\$; sleep 1; exit 7"'; echo $?
-docker run --rm debian:stable-slim sh -c 'perl -e "kill INT => \$\$; sleep 1; exit 7"; echo $?'
+docker run --rm docker.io/library/debian:stable-slim sh -c 'exec perl -e "kill INT => \$\$; sleep 1; exit 7"'; echo $?
+docker run --rm docker.io/library/debian:stable-slim sh -c 'perl -e "kill INT => \$\$; sleep 1; exit 7"; echo $?'
 unshare -Urpf perl -e 'sleep 2; exit 7' & u=$!; sleep 0.5; kill -TERM $(cat /proc/$u/task/*/children); wait $u; echo $?
 ```
 
@@ -1400,7 +1400,7 @@ physical cores within the affinity (`crates/pgdt-io/src/cores.rs`).
 
 ```sh
 for c in 0,5,12 0-11 0-23; do
-  docker run --rm --memory 256m --cpuset-cpus=$c debian:stable-slim sh -c '
+  docker run --rm --memory 256m --cpuset-cpus=$c docker.io/library/debian:stable-slim sh -c '
     grep Cpus_allowed_list /proc/self/status; nproc
     grep Cpus_allowed_list /proc/self/status | cut -f2 | tr , "\n" |
       awk -F- "{ for (n = \$1; n <= (NF > 1 ? \$2 : \$1); n++) print n }" |
@@ -1858,7 +1858,7 @@ and takes `EACCES` for another's lock, for what SMB and NFS ask.
 **Re-verify:**
 
 ```sh
-docker run --rm debian:stable-slim perl -e 'use Fcntl ":flock"; open A,"+>","/tmp/c"; open B,"<","/tmp/c"; for (1,2) { print flock(A,LOCK_EX|LOCK_NB)?"held ":"refused " if $_==1; print flock(B,LOCK_EX|LOCK_NB)?"held\n":"refused: $!\n"; close A }'
+docker run --rm docker.io/library/debian:stable-slim perl -e 'use Fcntl ":flock"; open A,"+>","/tmp/c"; open B,"<","/tmp/c"; for (1,2) { print flock(A,LOCK_EX|LOCK_NB)?"held ":"refused " if $_==1; print flock(B,LOCK_EX|LOCK_NB)?"held\n":"refused: $!\n"; close A }'
 cargo nextest run -p pgdt-dump cache::writer && cargo nextest run -p pgdt --test cache_writer
 grep -n "LOCK_EX | libc::LOCK_NB" "$(rustc --print sysroot)/lib/rustlib/src/rust/library/std/src/sys/fs/unix.rs"
 ```
@@ -1904,9 +1904,9 @@ figure's own, which `measure.py` starts.
 
 ```sh
 systemctl show containerd -p OOMScoreAdjust
-docker run --rm debian:stable-slim cat /proc/self/oom_score_adj
-docker run --rm --oom-score-adj 500 debian:stable-slim cat /proc/self/oom_score_adj
-docker run --rm -m 128m --memory-swap 128m --oom-score-adj 0 debian:stable-slim bash -c '
+docker run --rm docker.io/library/debian:stable-slim cat /proc/self/oom_score_adj
+docker run --rm --oom-score-adj 500 docker.io/library/debian:stable-slim cat /proc/self/oom_score_adj
+docker run --rm -m 128m --memory-swap 128m --oom-score-adj 0 docker.io/library/debian:stable-slim bash -c '
   hold() { echo $1 > /proc/$BASHPID/oom_score_adj; (head -c $2 /dev/zero; sleep 4) | tail -c $2 > /dev/null; echo "adj $1, $2: exit $?"; }
   hold 500 40M & sleep 1; hold 0 100M & wait'
 ```

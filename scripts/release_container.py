@@ -84,7 +84,7 @@ IMAGE_BINARY = "/usr/local/bin/pgdt"
 #: image without the containerd store, which the runner's daemon does not use.
 #: Its BuildKit pinned as an action is, by digest, and bumped as the bases are.
 BUILDER = "pgdt-container"
-BUILDKIT = "moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
+BUILDKIT = "docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
 
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 CODENAME_RE = re.compile(r"^debian:([a-z]+)(?:-slim)?@sha256:[0-9a-f]{64}$")

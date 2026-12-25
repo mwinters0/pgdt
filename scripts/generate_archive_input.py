@@ -56,7 +56,7 @@ import generate_perf_data as perf
 #: began as it: moving this one is a decision about which archive the figure is
 #: taken on, and this file is what `measurement.inputs.input_stamp` hashes, so
 #: moving it here regenerates the input.
-IMAGE = "postgres:18.7-trixie"
+IMAGE = "docker.io/library/postgres:18.7-trixie"
 
 #: Each method and the byte an archive's header names it by
 #: (`compression.h`'s `pg_compress_algorithm`), at `pg_dump`'s default level.

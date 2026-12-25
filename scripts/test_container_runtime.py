@@ -1,6 +1,7 @@
 """Tests for container_runtime.py: what a runtime's `--version` says it is,
-which runtimes are rootless, and what a run, a user and an `exec` are given on
-each. No test asks a real runtime: each answers through a fake `subprocess.run`
+which runtimes are rootless, what a run, a user and an `exec` are given on
+each, and that every image the scripts and the Dockerfiles name is named in
+full. No test asks a real runtime: each answers through a fake `subprocess.run`
 or by its own name (`by_name`).
 
 A test module that builds a container run imports `setUpModule` and
@@ -12,9 +13,11 @@ suite reads the same on a host whose `docker` is podman's shim, or whose
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,6 +28,23 @@ from pathlib import Path
 import container_runtime as cr
 
 SCRIPTS = Path(__file__).resolve().parent
+
+#: A string literal that is a pulled image's reference: an image name of
+#: ours, then a tag with a digit in it, a digest, or both. A bare name or a
+#: tag without a digit is not read, so neither the `postgres` user nor
+#: `postgres:postgres`, an owner, is taken for one.
+IMAGE_LITERAL = re.compile(
+    r"^(?:[a-z0-9.:-]+/)*(?:postgres|debian|fedora|ubuntu|alpine|busybox|timescaledb[a-z-]*|buildkit)"
+    r"(?::[A-Za-z0-9._-]*[0-9][A-Za-z0-9._-]*(?:@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$"
+)
+
+#: Exempt until P53's sitting, with `config.register_image()`, which reads
+#: `release/Dockerfile`'s base: each sitting before it builds its baseline from
+#: 4a9aa2d5, and `checkout.image_refusal` refuses a baseline whose
+#: `release/Dockerfile` differs from the tree's by a byte. The container's base
+#: is read by the same pattern (`release_container.check_codenames`), so the two
+#: FROM lines move together, then.
+EXEMPT_UNTIL_P53 = frozenset({"release/Dockerfile", "release/container/Dockerfile"})
 
 #: The probe itself, held before `setUpModule` stands in for it.
 PROBE = cr.probe
@@ -193,6 +213,58 @@ class Arguments(unittest.TestCase):
                 self.assertEqual(argv[:4], ["podman", "run", "--security-opt", "label=disable"])
                 if "--user" in argv:
                     self.assertIn("--userns=keep-id", argv)
+
+
+class Images(unittest.TestCase):
+    """Every image a run pulls is named in full (the module docstring)."""
+
+    def test_a_name_is_qualified_where_its_first_component_is_a_host(self):
+        for image, full in (
+            ("docker.io/library/postgres:18.7-trixie", True),
+            ("docker.io/timescale/timescaledb-ha:pg18.6-ts2.31.0", True),
+            ("ghcr.io/owner/pgdt@sha256:" + "0" * 64, True),
+            ("localhost:5000/pgdt", True),
+            ("localhost/pgdt-release:abc", True),
+            ("postgres:18.7-trixie", False),
+            ("library/postgres:18.7-trixie", False),
+            ("timescale/timescaledb-ha:pg18.6-ts2.31.0", False),
+            ("debian:trixie@sha256:" + "0" * 64, False),
+        ):
+            with self.subTest(image=image):
+                self.assertEqual(cr.qualified(image), full)
+
+    def test_every_image_the_scripts_and_dockerfiles_name_is_named_in_full(self):
+        import generate_archive_input
+        import generate_fixtures
+        import generate_gzip_input
+        import release
+        import release_container
+        from measurement import config
+
+        tree = SCRIPTS.parent
+        named = {
+            "generate_archive_input.IMAGE": generate_archive_input.IMAGE,
+            "generate_gzip_input.FEDORA_IMAGE": generate_gzip_input.FEDORA_IMAGE,
+            "release_container.BUILDKIT": release_container.BUILDKIT,
+            **{f"generate_fixtures.ROUTINE_VERSIONS[{m}]": i for m, i in generate_fixtures.ROUTINE_VERSIONS.items()},
+            **{f"generate_fixtures.TIMESCALEDB_PINS[{m}]": p.image for m, p in generate_fixtures.TIMESCALEDB_PINS.items()},
+        }
+        if "release/Dockerfile" not in EXEMPT_UNTIL_P53:
+            named["config.register_image()"] = config.register_image()
+        for dockerfile in (tree / "release").rglob("Dockerfile*"):
+            if dockerfile.relative_to(tree).as_posix() in EXEMPT_UNTIL_P53:
+                continue
+            for i, ref in enumerate(re.findall(r"(?m)^FROM\s+(\S+)", dockerfile.read_text())):
+                named[f"{dockerfile.relative_to(tree)} FROM {i}"] = ref
+        for path in SCRIPTS.rglob("*.py"):
+            if ".venv" in path.parts or path.name.startswith("test_"):
+                continue
+            for node in ast.walk(ast.parse(path.read_text(), str(path))):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and IMAGE_LITERAL.match(node.value):
+                    named[f"{path.relative_to(tree)}:{node.lineno}"] = node.value
+        self.assertGreater(len(named), 15)
+        short = {where: image for where, image in named.items() if not cr.qualified(image)}
+        self.assertEqual(short, {})
 
 
 class Variable(unittest.TestCase):
