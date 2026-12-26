@@ -78,10 +78,10 @@ class Setting:
     **A named part is the whole of its value**, which `test_register.SettingFigures` holds: a
     dependency entry inheriting from the workspace (`workspace = true`) beside the root
     manifest's `workspace.dependencies.<n>`, a requirement short of an exact `=` pin beside the
-    lock file's package, and a `const` whose
-    initializer is literals and operators, under no attribute but its doc, since
-    `setting_parts.value` reads neither another item nor a `cfg`. An engine pulled in
-    transitively is named by hand, which no test holds. *Rejected:* `value` resolving
+    lock file's package, a dependency beside every package the lock file resolves beneath it
+    that can be an engine, since no manifest names one pulled in transitively, and a `const`
+    whose initializer is literals and operators, under no attribute but its doc, since
+    `setting_parts.value` reads neither another item nor a `cfg`. *Rejected:* `value` resolving
     `workspace = true` itself, which a range changing the root's entry alone would never ask.
 
     **Every path the figure declares is one of four things**, which

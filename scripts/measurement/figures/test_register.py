@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import tomllib
 import unittest
 import unittest.mock
 
@@ -227,6 +228,39 @@ class SettingFigures(unittest.TestCase):
                     if entry is None or re.match(r"=\s*\d+\.\d+\.\d+", entry):
                         continue
                     self.assertIn(declaration.Part("Cargo.lock", name), parts)
+
+    #: Packages a named dependency resolves to that are no engine: what builds or
+    #: finds a C library, and the C types and functions a binding declares.
+    NO_ENGINE = frozenset({"cc", "cmake", "cty", "libc", "pkg-config", "vcpkg"})
+
+    def test_a_named_dependency_is_named_with_the_engine_beneath_it(self):
+        # No manifest of ours states a package pulled in transitively, and its
+        # parent's requirement need be no exact pin (`libz-rs-sys`'s of
+        # `zlib-rs`), so the lock's package is the engine. A package new
+        # beneath one fails here until it is named or listed in `NO_ENGINE`.
+        beneath: dict[str, set[str]] = {}
+        for package in tomllib.loads((config.REPO / "Cargo.lock").read_text())["package"]:
+            # "name", or "name version" where the lock holds several.
+            names = {d.split()[0] for d in package.get("dependencies", ())}
+            beneath.setdefault(package["name"], set()).update(names)
+        for fig in register.EVERY_FIGURE:
+            if fig.setting is None:
+                continue
+            for part in fig.setting.parts:
+                keys = part.name.split(".")
+                if not part.path.endswith("Cargo.toml") or keys[-2:-1] != ["dependencies"]:
+                    continue
+                entry = setting_parts.value(part, (config.REPO / part.path).read_text())
+                name = entry.get("package", keys[-1]) if isinstance(entry, dict) else keys[-1]
+                self.assertIn(name, beneath)
+                reached, frontier = set(), [name]
+                while frontier:
+                    new = beneath[frontier.pop()] - self.NO_ENGINE - reached
+                    reached |= new
+                    frontier.extend(new)
+                for engine in sorted(reached):
+                    with self.subTest(figure=fig.id, dependency=name, engine=engine):
+                        self.assertIn(declaration.Part("Cargo.lock", engine), fig.setting.parts)
 
     def test_a_named_const_is_literals_under_no_attribute_but_its_doc(self):
         # `setting_parts.value` reads the item's text alone: an identifier in

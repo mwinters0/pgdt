@@ -74,6 +74,7 @@ class Gate(unittest.TestCase):
             ("allocator", "crates/pgdt/Cargo.toml", "features.default"),
             ("purge-delay", "Cargo.lock", "mimalloc"),
             ("xzseek-backend", "Cargo.lock", "liblzma"),
+            ("gzseek-backend", "Cargo.lock", "zlib-rs"),
         ):
             with self.subTest(figure=figure, path=path, part=name):
                 fig = register.ALL_BY_ID[figure]

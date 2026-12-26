@@ -50,8 +50,9 @@ class GzseekBackend(unittest.TestCase):
         for path in (
             "crates/pgdt-gzip-seek/src/",
             "crates/pgdt-gzip-seek/examples/gz_read.rs",
-            # Where the engines' versions are pinned.
+            # Where the engines' versions are pinned, `zlib-rs`'s in the lock file.
             "crates/pgdt-gzip-seek/Cargo.toml",
+            "Cargo.lock",
             # The reference rows' instrument.
             "crates/gzip-inflate/src/",
             "crates/gzip-inflate/Cargo.toml",

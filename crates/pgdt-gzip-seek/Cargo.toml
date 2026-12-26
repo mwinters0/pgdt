@@ -35,7 +35,8 @@ zlib = ["dep:libz-sys", "libz-sys/stock-zlib", "libz-sys/static", "dep:libc"]
 # `calloc` and `free`, the allocator a `libz-sys` leg hands its stream, whose
 # `z_stream` takes no null allocator.
 libc = { workspace = true, optional = true }
-# Each pinned exactly, so a build is the engine a figure read.
+# Each pinned exactly, so a build is the engine a figure read; `libz-rs-sys`
+# requires zlib-rs, the engine itself, by no exact pin, so the lock file's is it.
 # upstream: UF4
 libz-rs-sys = { version = "=0.6.8", optional = true }
 # No default features: its default is stock zlib, which a zlib-ng build must

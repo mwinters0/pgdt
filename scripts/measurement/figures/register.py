@@ -656,7 +656,7 @@ FIGURES: list[declaration.Figure] = [
                     )
                 ),
                 declaration.Part("Cargo.toml", "workspace.dependencies.mimalloc"),
-                # `tikv-jemalloc-sys` by hand: the engine, which no manifest names.
+                # `tikv-jemalloc-sys` is the engine, which no manifest names.
                 *(
                     declaration.Part("Cargo.lock", name)
                     for name in ("mimalloc", "libmimalloc-sys", "tikv-jemallocator", "tikv-jemalloc-sys")
@@ -767,8 +767,8 @@ FIGURES: list[declaration.Figure] = [
     ),
     # `pgdt-gzip-seek`'s first pass and resumed pallet decodes on each engine it builds
     # over. What can move it is the crate and its example, the engines its
-    # manifest pins, the inflate instrument behind the reference rows, and the
-    # generators behind the file.
+    # manifest and the lock file pin, the inflate instrument behind the
+    # reference rows, and the generators behind the file.
     declaration.Figure(
         id="gzseek-backend",
         section="Which engine `pgdt-gzip-seek` reads gzip through",
@@ -780,17 +780,20 @@ FIGURES: list[declaration.Figure] = [
             "crates/gzip-inflate/src/",
             "crates/gzip-inflate/Cargo.toml",
             "scripts/generate_gzip_input.py",
+            "Cargo.lock",
             *declaration.GEN_PERF,
         ),
         warm_inputs=("control_gz",),
-        # The manifest names the engines and the default; `zlib.rs` is what
-        # each is driven through.
+        # The manifest names the engines and the default, the lock file the
+        # version of `zlib-rs`, the engine under `libz-rs-sys`; `zlib.rs` is
+        # what each is driven through.
         setting=declaration.Setting(
             parts=(
                 *(
                     declaration.Part("crates/pgdt-gzip-seek/Cargo.toml", key)
                     for key in ("features", "dependencies.libz-rs-sys", "dependencies.libz-sys")
                 ),
+                declaration.Part("Cargo.lock", "zlib-rs"),
                 declaration.Part("crates/pgdt-gzip-seek/src/zlib.rs"),
             ),
             shipped_by=("gzip-first-pass",),
