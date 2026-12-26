@@ -164,8 +164,7 @@ impl PgDumpCatalog {
                 }
                 // deficiency: KD240 — a finding a table, so a shell over an
                 // archive a cold query alone has read prints an error for nearly
-                // every table before its prompt. **(c) unowned**; promoted by a
-                // user's report, or by the pass that shapes these findings.
+                // every table before its prompt.
                 for (subject, refused) in refused {
                     report_located(sink.as_ref(), &subject, refused);
                 }

@@ -309,9 +309,8 @@ impl BlockDecode {
     /// answers zero, and [`BlockRead::complete`](crate::BlockRead::complete)
     /// succeeds over bytes nothing verified. A caller has had the error by
     /// then, and a tail read's is one it may retry. [`crate::Reader`] begins a
-    /// finished block anew, and `pgdt-io` drops a handle that fails. **(c)
-    /// unowned**; promoted by a caller reading on past an error. The fix is the
-    /// failure kept and answered again.
+    /// finished block anew, and `pgdt-io` drops a handle that fails. The
+    /// fix is the failure kept and answered again.
     ///
     /// `out` must not be empty: a zero-length buffer cannot be told from the end
     /// of the block, and offering the decoder no room forever is the one way

@@ -111,3 +111,23 @@ moves every compressed `parse`, `.xz`'s default count among them ("D2" resting o
 waiting fill the parcel they are billed.
 
 **Origin.** The review of a binding share's resident, 2026-12-19. *Contingent on* `run_region`'s windows.
+
+---
+
+## Blocks smaller than a window are read orders of magnitude over
+
+**Fact.** The leader cuts a window of up to `workers` partitions from a block's start, drains every piece, and `merge`
+drops all past the first terminator, which the serial scan then reads again (`KD22`; `crates/pgdt-mapping/src/interior.rs`,
+`scan_region`). Over a 57.6 MiB plain dump of 2,000 `COPY` blocks of some 29 KB, a probe and no figure, four workers read
+149 times the file and took 19 times one worker's wall time, eight 268 times and 34
+([`../status/history/2026-09-12.md`](../status/history/2026-09-12.md)); the probe predates today's window and is to be
+taken again. No flag is needed to meet it on a compressed file, whose default is a worker a core, and no fixture shows
+it, each being smaller than one partition. Neither the cut's width nor the floor is the fix: the leader learns a block's
+extent before it commits a window.
+
+**Why P51 cares.** `KD22` is promoted by a phase taking up leader scheduling, and P51 rebuilds this loop as the one
+scheduler of both folds. Its grilling decides whether it owns the entry. Three more sit where it works: `KD177` and
+`KD191`, a refusal the split words or orders otherwise than the serial scan does, and `KD235`, a zstd or lz4 first pass
+billing every worker a whole pass, promoted by a phase reworking how a serial pass is charged.
+
+**Origin.** The hygiene pass before P51, 2026-12-26, the maintainer agreeing it is no out-of-band item.

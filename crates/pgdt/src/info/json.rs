@@ -58,8 +58,7 @@ struct IndexJson<'a> {
     /// (`ArchiveEntry::places`) whatever was asked, about one a checkpoint's
     /// spacing of data, where what grows so is `--detail`'s. Leaving them out
     /// wants the archive written through a type of this module's own, as the
-    /// spans are. **(c) unowned**; promoted by a reader of the document over a
-    /// large archive, or the next change to what it holds.
+    /// spans are.
     archive: Option<&'a Archive>,
     standard_strings: &'a StandardStrings,
     line: FileLine,

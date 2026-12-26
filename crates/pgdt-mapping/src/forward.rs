@@ -946,12 +946,11 @@ async fn close_block(
     // that state, its text attached and its watch not finished, where its own `watch.finish`
     // fetches on a fetched first pass (`complete_reads`) and an
     // interrupt lands there: `scanned_through` is set, and `map_file`'s
-    // unwinding arm saves it. **(c) unowned**; promoted
-    // by such a map reaching a user — a dump ending on a `COPY` block's `\.`
-    // or an `INSERT` run's last statement, which `pg_dump`'s trailer never
-    // does, or that interrupt. The fix is that
-    // close leaving the save to the end-of-file path, and that path finishing
-    // before it marks the map complete.
+    // unwinding arm saves it. What reaches it is a
+    // dump ending on a `COPY` block's `\.` or an `INSERT` run's last
+    // statement, which `pg_dump`'s trailer never does, or that interrupt. The
+    // fix is that close leaving the save to the end-of-file path, and that path
+    // finishing before it marks the map complete.
     if settled || cancelled || due {
         throttle.save(ctx, index).await?;
     }

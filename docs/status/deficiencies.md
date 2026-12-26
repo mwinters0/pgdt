@@ -530,13 +530,12 @@ than reading as a phase nobody has sliced.
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD178** — a complete map is saved before its watch is finished: from the
-  close of a block or run ending the file, by a settled query, an interrupt or
-  a due save the end-of-file path's then fails to overwrite, before the text
-  of its spans past the preamble is attached, or, text attached, by an
-  interrupt in the end-of-file finish's fetch on a fetched first pass; its last
-  pallet is compared only by a later run that reads it, and none attaches the
-  text. **(c) unowned**; promoted by such a map
-  reaching a user. Detail: `crates/pgdt-mapping/src/forward.rs`.
+  close of a block or run ending the file, by a settled query, an interrupt or a
+  due save the end-of-file path's then fails to overwrite, before the text of
+  its spans past the preamble is attached, or, text attached, by an interrupt in
+  the end-of-file finish's fetch on a fetched first pass; its last pallet is
+  compared only by a later run that reads it, and none attaches the text. **(b)
+  owned by `M448`**. Detail: `crates/pgdt-mapping/src/forward.rs`.
 
 - **KD180** — under `standard_conforming_strings = off` an enum label holding
   a backslash is read with the backslash `pg_dump` doubled, the enum still
@@ -713,10 +712,9 @@ than reading as a phase nobody has sliced.
   **(b) owned by `M428`**. Detail: `crates/pgdt-io/src/parallelism.rs`.
 
 - **KD221** — a range read's pool can hang where it should end: one whose
-  decoders all failed to start joins a fetcher blocked on the full work
-  queue, and one panicked decoder leaves the delivery head waiting on
-  survivors parked for a slot it took with it. **(c) unowned**; promoted by
-  a thread-spawn failure or a decoder panic met in use. Detail:
+  decoders all failed to start joins a fetcher blocked on the full work queue,
+  and one panicked decoder leaves the delivery head waiting on survivors parked
+  for a slot it took with it. **(b) owned by `M449`**. Detail:
   `crates/pgdt-xz-seek/src/pool.rs`.
 
 - **KD223** — a dump from a server or by a `pg_dump` newer than the newest
@@ -732,11 +730,10 @@ than reading as a phase nobody has sliced.
   is misread, refused, or read where that major refuses it. **(b) owned by
   P46**. Detail: `crates/pgdt-query/src/options.rs`.
 
-- **KD229** — a saved zstd index whose last window's entropy will not load,
-  its CRC-32 intact, is answered by `open` as an error, not as a cache that
-  does not describe the file. **(c) unowned**; promoted by such a cache met
-  in use.
-  Detail: `crates/pgdt-io/src/source/compressed/zstd.rs`.
+- **KD229** — a saved zstd index whose last window's entropy will not load, its
+  CRC-32 intact, is answered by `open` as an error, not as a cache that does not
+  describe the file. **(b) owned by `M450`**. Detail:
+  `crates/pgdt-io/src/source/compressed/zstd.rs`.
 
 - **KD230** — after a local first pass hands over, its next `complete_reads`
   starts a kept thread, which idles until the pass drops. **(c) unowned**;
@@ -771,13 +768,12 @@ than reading as a phase nobody has sliced.
   by a phase reworking how a serial pass is charged. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
-- **KD236** — a `pgdt-xz-seek` `BlockRead` that fails as its block ends — a
-  size the index contradicts, a tail read's I/O error, a check that does not
-  match — reads as finished after: the next `read` answers zero and `complete`
-  succeeds, so a caller reading on past the error takes unverified bytes as
-  checked. `pgdt` drops a handle that fails. **(c) unowned**; promoted by a
-  caller reading on past an error.
-  Detail: `crates/pgdt-xz-seek/src/decode.rs`.
+- **KD236** — a `pgdt-xz-seek` `BlockRead` that fails as its block ends — a size
+  the index contradicts, a tail read's I/O error, a check that does not match —
+  reads as finished after: the next `read` answers zero and `complete` succeeds,
+  so a caller reading on past the error takes unverified bytes as checked.
+  `pgdt` drops a handle that fails. **(b) owned by `M449`**. Detail:
+  `crates/pgdt-xz-seek/src/decode.rs`.
 
 - **KD237** — dropping a `pgdt-xz-seek` range read waits out the block each
   worker is in, its whole decode being one decoder call and the cancel flag
@@ -793,8 +789,8 @@ than reading as a phase nobody has sliced.
 
 - **KD240** — `pgdt sql` over an archive a cold `query` alone has read prints an
   `error:` line for each table still unread, nearly every one, before its
-  prompt. **(c) unowned**; promoted by a user's report, or by a pass shaping
-  what a registration finds. Detail: `crates/datafusion-pgdump/src/catalog.rs`.
+  prompt. **(b) owned by `M451`**. Detail:
+  `crates/datafusion-pgdump/src/catalog.rs`.
 
 - **KD241** — A directory archive somebody packed, `tar czf mydb.tar.gz
   mydb.dir/`, is not read: `pg_restore` reads none either, its files lying under
@@ -838,8 +834,8 @@ than reading as a phase nobody has sliced.
 - **KD249** — a kill in the instant a run begins over, or removes, a cache no
   save had finished into leaves the cache's file without its journal, which the
   next command refuses, naming the file to remove, where it was read as no
-  cache. Nothing scanned is lost. **(c) unowned**; promoted by the next change
-  to either step. Detail: `crates/pgdt-dump/src/cache/file/write.rs`.
+  cache. Nothing scanned is lost. **(b) owned by `M450`**. Detail:
+  `crates/pgdt-dump/src/cache/file/write.rs`.
 
 - **KD252** — a `COPY` block or `INSERT` run split among readers over a
   compressed file leaves all but one idle at each window's end, the last piece
@@ -865,15 +861,13 @@ than reading as a phase nobody has sliced.
 - **KD255** — a `real` or `double precision` exactly halfway between its two
   shortest spellings is rendered with its last digit rounded up where the server
   rounds it to even, so typed text output differs from the dump's in that digit;
-  the value read is the same. **(c) unowned**; promoted by a byte comparison of
-  typed output with a dump's text, or the next change to the float renderers.
-  Detail: `crates/pgdt-codec/src/value/float.rs`.
+  the value read is the same. **(b) owned by `M454`**. Detail:
+  `crates/pgdt-codec/src/value/float.rs`.
 
 - **KD256** — `pgdt query` writes each row to standard output with a `write`
   call of its own, whatever it goes to, on the one thread that also reads
   (`KD57`), so over a table of short rows printing takes longer than reading
-  them. **(c) unowned**; promoted with `KD57`, whose fix alone leaves it, or by
-  the next change to how a row is printed. Detail: `crates/pgdt/src/query.rs`.
+  them. **(b) owned by `M453`**. Detail: `crates/pgdt/src/query.rs`.
 
 - **KD257** — a statistics observer that declines frees all it holds and is
   charged for it until it has, so an update another worker makes meanwhile
@@ -892,5 +886,4 @@ than reading as a phase nobody has sliced.
 
 - **KD259** — `pgdt info --json` without `--detail` prints the places a custom
   archive's entries are entered at, which grow with its data: 1.3 MB of koji's.
-  **(c) unowned**; promoted by a reader of that document over a large archive, or
-  the next change to what it holds. Detail: `crates/pgdt/src/info/json.rs`.
+  **(b) owned by `M452`**. Detail: `crates/pgdt/src/info/json.rs`.

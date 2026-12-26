@@ -202,11 +202,10 @@ impl Pool {
             // into the full queue never sees the cancel; and one panicked
             // decoder leaves the head waiting in `take` on survivors parked
             // in `recv(free)` for a slot the dead one took with it, its
-            // results sender never dropping. **(c) unowned**: the fix drops
-            // the queue's receiver before the pool, and has a decoder's panic
-            // hang up the free list. Promoted by a thread-spawn failure or a
-            // decoder panic met in use. `pgdt-io` decodes its `BlockTask`s on
-            // its own workers (D247), never through this pool.
+            // results sender never dropping. The
+            // fix drops the queue's receiver before the pool, and has a
+            // decoder's panic hang up the free list. `pgdt-io` decodes its
+            // `BlockTask`s on its own workers (D247), never through this pool.
             return None;
         }
         for _ in 0..started {

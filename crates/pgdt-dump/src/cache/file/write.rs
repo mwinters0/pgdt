@@ -118,7 +118,7 @@ impl CacheStore {
     /// finished into, leaves a header with no journal, refused as missing its
     /// map where it was read as no cache; and `Hold`'s drop removes the two in
     /// that order too. Emptying or removing the file first closes both.
-    /// **(c) unowned**; promoted by the next change to either.
+    ///
     /// **The header is on the disk before the first save**, so no power cut
     /// leaves a journal without its cache; one in the first moments may leave the
     /// file without its journal, a pair refused, which a sync of that too would

@@ -108,7 +108,7 @@ pub(super) fn ends_inside(error: &Error) -> bool {
 /// that cache with the error rather than `Recognized::Mismatch`. A cache
 /// damaged since its save never reaches here, its window's CRC-32 refusing
 /// it first (`docs/design/decisions.md`, "D114"), so only a window saved so
-/// does. **(c) unowned**; promoted by such a cache met in use.
+/// does.
 pub(super) fn refuses_index(error: &Error) -> bool {
     matches!(error.codec_cause(), Some(pgdt_zstd_seek::Error::InvalidIndex { .. }))
 }
