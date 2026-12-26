@@ -452,7 +452,8 @@ pub const WHOLE_FILE_SUFFIXES: [&str; 4] = [".gz", ".xz", ".zst", ".lz4"];
 /// writes but for the lz4 and zstd content checksum, which theirs state and
 /// these do not; and `.xz` in blocks of 4 KiB, so that a file of a
 /// few of them is read a block at a time. `.xz` is `xz`'s own, which must be
-/// on the path.
+/// on the path. `.lz4` and `.zst` state no content checksum, where the tools
+/// write one, so nothing read through this meets it.
 pub fn compressed_as(plain: &[u8], suffix: &str) -> Vec<u8> {
     use std::io::Write;
     match suffix {

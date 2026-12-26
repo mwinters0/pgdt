@@ -1287,8 +1287,8 @@ held by `test_register.SettingFigures`), so the change is timed on the shipped
 leg either way. `--stale` prints what a gate
 over its range takes, as `--figure` takes it, and each setting it leaves out
 (`stale.gated`). Inside the archive arc a phase sits part of it and the
-arc's last phase the whole ([`roadmap.md`](roadmap.md), "P50"). A figure joins it where none does, and a figure new
-to two builds has an A/A of its own first, the reading that can say its reps
+arc's last phase the whole ([`roadmap.md`](roadmap.md), "The archive arc"). A figure joins it where none does, and a
+figure new to two builds has an A/A of its own first, the reading that can say its reps
 are not exchangeable and so never its own evidence. A cell separating slower
 stops the change, never a price recorded, and no probed cell is excused by
 its settled width, which would excuse a regression in the probe's own choice.
@@ -1482,6 +1482,15 @@ migration here; `/proc/<pid>/task/<tid>/sched` holds both. IBS's
 `instructions:u` count have differed by billions of cycles, and two whose
 `L1-dcache-load-misses` were six times apart have read alike. A miss excess is
 attributed by a build removing it and the cycles following.
+
+**Callgrind counts a `rep stosb` once a byte**, so a change moving a zeroed
+buffer reads there with the wrong sign: account by caller, never by the total,
+or count `instructions:u`.
+
+**CPU time over a query wider than the machine's cores is not its work**: one of
+many entries runs the same instructions at any width, for more CPU the wider
+(`runs/p50.14-causes-20261225/`). Two builds are told apart on few CPUs as well
+as on all before a rise is called the change's.
 
 **What this does not license.** An instrument reading taken outside a
 registered figure's sitting — an ad-hoc probe, a `runs/` artifact — is not a

@@ -60,3 +60,18 @@ attributed was read by hand, no figure (`runs/p50.14-causes-20261225/README.md`)
 many tables. The probe's scripts are beside its README, and a run on four CPUs against one on all is what shows it.
 
 **Origin.** 50.14, 2026-12-25. *Contingent on* P53's sitting, which reads every one of these cells again.
+
+---
+
+## The `INSERT` parse is one to two percent slower than it was before the parcels
+
+**Fact.** `insert_run`'s warm `parse` took 1.3% more user CPU at `9d7e8dcf` than at `807b824b`, before P55, 32 of 40
+pairs slower, and as much read again, a new copy of the binary a run and the A/A level
+(`runs/p55.6.1-fresh-copies-20261220-0123/`, `README.txt`). The maintainer accepted it, unattributed, features still to
+come being able to move it further. It is no added work, the two running one count of instructions in 0.8% to 0.9% more
+cycles (`runs/p55.6.1-insert-aligned-20261219-2025/2-count.log`), nor where functions start, both builds being aligned.
+
+**Why P58 cares.** It is a cost in the code before P56, which no sitting of the arc can show. A bisect of `807b824b` to
+`9d7e8dcf` under the same reading would name the commit; a step of 1% wants about 80 pairs.
+
+**Origin.** The compressed blocks' parcels, reviewed 2026-12-20. *Contingent on* the `INSERT` scan standing as it did.

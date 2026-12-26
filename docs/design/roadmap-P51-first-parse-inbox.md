@@ -22,7 +22,9 @@ zlib trailer holds 32, so a speculation reaching a stream's end is refused; a de
 trailer event, and what compares it, hold a CRC-32 and a length (`chunk.rs`, `parallel.rs`).
 The serial pass meets none of these: its walk of a static block needs no bits past a
 symbol, and an entry's first pass steps that one at its frontier. The pass around the frontier is a gzip file's too
-("D326"), so an entry inflated ahead needs another frontier and no other pass.
+("D326"), so an entry inflated ahead needs another frontier and no other pass. Its read awaits a task for the frontier
+alone: a decode behind it that waits is a panic (`first_pass/pass.rs`, `serve_behind`), so one inflating ahead there
+needs that await too.
 
 **Why P51 cares.** A custom archive's gzip entry inflating ahead needs each of these taught
 zlib's framing.
@@ -77,7 +79,7 @@ where today the frontier copies it out.
 ## A read stopped inside an entry begins it again on one reader
 
 **Fact.** An entry's index is saved only when a read of the entry finishes
-([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"), so a parse stopped inside one reads
+([`decisions.md`](decisions.md), "D333"), so a parse stopped inside one reads
 it again from its first byte, by one reader. A plain compressed file's stopped first pass does keep its index as far as
 it got, its scan resuming at a later block's start and its frontier at the last checkpoint
 (`crates/pgdt-mapping/src/forward.rs`, `first_pass.rs`), but reads what lies behind the frontier by one reader too

@@ -10,7 +10,10 @@ use pgdt_core::{ChunkPlace, EntryName};
 
 use crate::source::compressed::{Codec, CompressionIndex, StreamCost};
 
-/// What answers a stream's index as it stands.
+/// What answers a stream's index as it stands. **It must reach no source holding
+/// the dump**, or neither is freed: a source files its codec and a pass its
+/// decodes, never themselves, and the transport a fetched pass's decodes hold
+/// is built over no owner.
 #[derive(Clone)]
 pub(super) enum Row {
     /// A first pass over the dump's own file, as far as it has got.

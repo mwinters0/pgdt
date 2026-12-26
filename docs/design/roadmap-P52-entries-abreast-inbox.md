@@ -134,6 +134,6 @@ and `cut_blocks` both split work. Two of three cold readers could not tell the m
 ([`arc-shape-forecast.md`](arc-shape-forecast.md), "What a cold reader said").
 
 **Why P52 cares.** It reworks how readers are spread across entries, in those files, and a name meaning two things is
-renamed in the phase that touches its file ([`roadmap.md`](roadmap.md), "P50").
+renamed in the phase that touches its file ([`roadmap.md`](roadmap.md), "The archive arc").
 
 **Origin.** P50's grilling, 2026-12-24. *Contingent on* the three files keeping their names.

@@ -380,7 +380,8 @@ pub enum ComparisonDivergence {
     /// non-deterministic, as the dump declares, or leaves open by not defining
     /// it (I42). **(c) unowned**; closing it means a comparison per named
     /// collation, up to a provider version. [`Self::UnknownCollation`] is *not*
-    /// this: it names a fact the dump does not hold. And a stated collation
+    /// this: it names a fact the dump does not hold, though its message calls
+    /// `C` and `POSIX` alone the server's match. And a stated collation
     /// that is bytewise in fact but not named `C`/`POSIX` lands here with
     /// correct rows and a spurious note, every locale of the built-in provider
     /// among them (I43).

@@ -533,7 +533,9 @@ impl BatchSpan {
         // this test always passes and a serial replay keeps the ceiling
         // however far one reader at it passes the budget, where it should be
         // narrowed. The fix asks whether `charge.at(1)` plus the ceiling fits
-        // rather than how many readers do.
+        // rather than how many readers do. What that takes off is a replay's
+        // reading by chunks: one on the parcel path holds its parcels whatever
+        // its batches (`runs/p50.13-sitting-20261225-1412/READING.md`).
         if charge.plus_per_worker(self.ceiling).affords(budget, jobs) >= jobs {
             return self.ceiling;
         }

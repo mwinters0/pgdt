@@ -31,7 +31,8 @@ one; until then nothing reaches it.
 **Fact.** A fetched read landing inside a pallet of several parcels fetches each parcel before it, one request each,
 from where its decoder stands (`FetchedCompressedSource::by_standing`, "D323"), and a read behind on the fetched
 piecewise arm begins its pallet again. Every sitting of the parcel path was local: no figure prices a request, nor what
-a binding share's wider pallets cost a fetched read.
+a binding share's wider pallets cost a fetched read. A custom archive's compressed entry keeps a place at each parcel's
+start and not each pallet's alone ("D334"), so the extent of one parcel is known there too.
 
 **Why P53 cares.** It reads an archive over HTTP, through the same arms, and a share leaving places out turns one
 fetch into several; whether a fetched read should take a pallet's extent in one request when it lands inside one is
@@ -79,9 +80,9 @@ then.
 
 **Fact.** P50 has a decode pull its stream's bytes through one positioned read, a file's or a de-framed entry's, and
 rejected for itself the tidier form: every decode fed windows of bytes read through the read contract, on either
-driver, a file's own positioned read going, so the local and fetched arms differ only in how a window arrives
-([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). Its slice 50.12 probed that on a local
-zstd file's indexed decode, on a throwaway build
+driver, a file's own positioned read going, so the local and fetched arms differ only in how a window arrives. It moves
+the gated local path through pooled chunks and changes what a decode is charged, so its slice 50.12 probed it first, on
+a local zstd file's indexed decode, on a throwaway build
 (`runs/p50.12-fed-windows-20261225-1210/`, `probe.py`'s docstring saying what would have refused each form):
 
 - **Windows of a chunk cost no instructions**, a few thousandths of a percent fewer than the tree. Their resident set is
@@ -119,7 +120,7 @@ own: under a granted wait, and one slot, that never ends ("D5"). A nested decode
 reader's hand, where the standing decoders are counted one a reader.
 
 **Why P53 cares.** It lifts the refusal of `pg_dump -Fc | gzip`, the source over itself
-([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). The wait wants a pool a level or an
+([`roadmap.md`](roadmap.md), "P53"). The wait wants a pool a level or an
 inner read that never waits, and the second decoder a charge.
 
 **Origin.** P50's one decode budget, 2026-12-24. *Contingent on* `Holdings::decoding`.
@@ -138,3 +139,18 @@ one reader's on every read. Splitting it wants a place a reader: a read handle f
 stretch of a piece fetched as a window.
 
 **Origin.** The uncompressed entries' places, 2026-12-25. *Contingent on* `crates/pgdt-io/src/source/entry.rs`.
+
+---
+
+## Seven gated figures P50's sitting did not take
+
+**Fact.** The sitting of `34730d76` against `4a9aa2d5` (`runs/p50.13-sitting-20261225-1412/READING.md`) left out
+`backfill-reread`, `parallel-peak-rss`, `parallel-scan-throughput` and `long-line-resident`, past the arc's cut, and
+`reserve`, `xzseek-checks` and `xzseek-decoder-reuse`, which no two-build sitting has timed, so that each of the three
+owes an A/A first ([`measurements.md`](measurements.md), "The apparatus"). It read `zstd-resident`'s four readers within
+2% on `system` 0.3 MiB inside `MEMORY_UNPOOLED_BOUND`; the figure bands the shipped build alone, so nothing refuses a
+cell past it there.
+
+**Why P53 cares.** Its sitting takes every gated figure, and is the first of the arc to read P50's change in these.
+
+**Origin.** P50's sitting, 2026-12-25.

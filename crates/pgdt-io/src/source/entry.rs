@@ -48,6 +48,9 @@ pub use self::walk::{entry_end, large_objects_end};
 /// (`docs/design/decisions.md`, "D335"). Until then it advises one partition,
 /// one reader's, and its extent is [`Extent::Open`].
 ///
+/// **Its rows are copied out of their chunks**, a scanner reading them
+/// contiguous and a chunk being as short as a value behind its own length.
+///
 /// **What the archive's readers are is the archive's**: what one is recommended
 /// and charged, and what a run tells it.
 pub struct EntrySource {

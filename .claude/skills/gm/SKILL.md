@@ -45,7 +45,7 @@ illustration rather than a closed set. Four things it leaves to you:
   editing its own review.
 - **What a slice marked *The maintainer's:* is to settle escalates**, whatever the
   record says of it: whether a figure's slower cell is accepted, reworked or
-  filed onward above all (`docs/design/roadmap.md`, "P50").
+  filed onward above all (`docs/design/roadmap.md`, "The archive arc").
 - **Granularity matches `roadmap.md`'s**: a new or changed rule escalates, an
   edit only re-describing what the repo has does not. "This is only bookkeeping"
   is the sentence to distrust.

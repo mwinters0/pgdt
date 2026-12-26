@@ -1,7 +1,7 @@
 # The arc's shape, forecast
 
-**A forecast of the tree as the archive arc ends** ([`roadmap.md`](roadmap.md), "P50"), drawn before the work, so each
-phase has something to place against and to correct. It is a prediction and binds nothing:
+**A forecast of the tree as the archive arc ends** ([`roadmap.md`](roadmap.md), "The archive arc"), drawn before the work,
+so each phase has something to place against and to correct. It is a prediction and binds nothing:
 
 - **Nothing is held to it.** No script reads it, and `module_graph.py --design` stays for a phase's own settled moves.
 - **No spec gives it as a reason.** A placement stands on its own reasons in its own spec, and one that departs from
@@ -43,8 +43,8 @@ message and for nothing else, and no cut names either.
 
 - **Every decode is fed windows of bytes read through the read contract**, on either driver, a file's own positioned
   read going, so the two arms differ only in how a window arrives. P53 decides, on P50's probe of it, when a fetched
-  entry wants windows of de-framed bytes ([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md),
-  "Settled").
+  entry wants windows of de-framed bytes ([`roadmap-P53-archive-reach-inbox.md`](roadmap-P53-archive-reach-inbox.md), "A
+  decode fed windows of bytes through the read contract is returned to here").
 - **`source/` says its layers in its tree**: the transports, the framings and the compressed layer as three named
   groups, the owner's modules a fourth beside them.
 - **A reader is told which memory object blocks and which only counts**, in one picture, and why the scan keeps an

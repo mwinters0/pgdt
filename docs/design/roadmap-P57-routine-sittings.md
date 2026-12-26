@@ -14,7 +14,7 @@ flags. It reverses the apparatus's "*Rejected:* the change's sitting held to an 
 holds a cell to complete separation, where this one holds a figure to its regime's drift.
 
 It runs after P53: the archive arc's phases sit their gates by the arc's own rule, two builds against the commit before
-P56, which needs no reading kept between sittings ([`roadmap.md`](roadmap.md), "P50").
+P56, which needs no reading kept between sittings ([`roadmap.md`](roadmap.md), "The archive arc").
 
 ## Settled
 
@@ -94,7 +94,9 @@ Read again with the maintainer when the phase is taken up, before its checklist 
   comparison is proved, and over which figures they are sat.
 - **What the archive arc leaves of it**: a two-build sitting already publishes a figure in no borrow edge
   (`Config.unpublishable_reason`), the seven in a borrow edge waiting on this phase; what a phase sits once the arc's
-  exception ends ([`roadmap.md`](roadmap.md), "P50"); and what P58 needs of a routine sitting ("P58").
+  exception ends ([`roadmap.md`](roadmap.md), "The archive arc"); and what P58 needs of a routine sitting ("P58").
+- **How many pairs settle a flag.** Three do not near 5%: two gzip cells of an arc sitting moved inside it at five and
+  six runs a build (`runs/p50.14-causes-20261225/`).
 - **What of a machine its identity leaves out.** The identity settled above names no storage device, though a cold
   figure's rows are the device's: a disk replaced under the same CPU and RAM keeps the identity and moves every cold
   reading.
@@ -130,7 +132,7 @@ Evidence first; each slice rewrites its own part of "The apparatus" as it lands.
 2. **`session-drift` re-taken**: two sittings of one binary back to back under today's apparatus, each regime's
    threshold read off them.
 3. **The screen**: a sitting read against each figure's reference and anchors, an anchor's medians committed in its
-   marker; seeded from P53's sitting, the arc's whole gate ([`roadmap.md`](roadmap.md), "P50"), its tree's arm
+   marker; seeded from P53's sitting, the arc's whole gate ([`roadmap.md`](roadmap.md), "The archive arc"), its tree's arm
    each figure's anchor. That sitting predates slice 1 and names no machine: the seeding states the machine it was
    taken on, and seeds nothing where the machine has changed since. A figure whose cell it separated slower seeds no
    anchor, and a figure it did not take none.

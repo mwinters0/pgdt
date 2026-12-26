@@ -44,8 +44,8 @@ RESIDENT = runspec.RunSpec(
 
 #: Reps a leg, archive and twin alternated within each and paired by rep. **Not
 #: `gzip-first-pass`'s seven**: every phase of the archive arc takes this figure
-#: on two builds within its sitting's cut (`docs/design/roadmap-P50-indexed-entries.md`,
-#: "What is checked and timed").
+#: on two builds within its sitting's cut (`docs/design/roadmap.md`, "The archive
+#: arc").
 REPS = 5
 
 
@@ -121,8 +121,7 @@ def run_archive_entries(session: Session) -> str:
     of the same rows, at four workers on tmpfs; and the peak resident set of
     one query reading every entry of an archive of many.
 
-    **What would falsify each claim it is read for**
-    (`docs/design/roadmap-P50-indexed-entries.md`, "What it must pass"), written before any reading:
+    **What would falsify each claim it is read for**, written before any reading:
 
     - a repeat query row reading `slower`: an indexed entry costs more than the
       plain dump of its rows;
@@ -134,7 +133,13 @@ def run_archive_entries(session: Session) -> str:
       archive's until `split` plain and gzipped are read beside it**: a scan
       planned once the others drew the allowance holds its batch unbilled
       (`KD38`, `KD220`), any source's, so a smaller allowance is passed by
-      the plain compressed file alone (`runs/p50.1-allowance/`).
+      the plain compressed file alone (`runs/p50.1-allowance/`). *Rejected:*
+      smaller allowances held to, for that reason; a second leg over the
+      gzipped dump, whose reps range too widely to show a small excess.
+
+    **What it does not read**: a directory archive, whose compressed files are
+    read by what a `.gz` file's figures time; an uncompressed archive read
+    again; and a run stating no `--jobs`.
 
     **Every query leg must return one answer** and every parse resolve the
     count it states (`leg_problems`)."""

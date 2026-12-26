@@ -87,9 +87,7 @@ commits the same way, as the account their pairs must sum to.
 
 ## Not started
 
-- **No phase is current**: P50 is complete
-  ([`roadmap-P50-indexed-entries-notes.md`](roadmap-P50-indexed-entries-notes.md)).
-  P51 is next, to be grilled; P57, specified, follows P53, its checklist written
+- **No phase is current.** P51 is next, to be grilled; P57, specified, follows P53, its checklist written
   here when it is taken up.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as

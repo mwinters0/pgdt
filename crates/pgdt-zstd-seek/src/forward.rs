@@ -280,7 +280,9 @@ impl Forward {
 
     /// Place a checkpoint at `event` where the checkpoint spacing owes one
     /// and its resume is accepted, or a parcel start alone where only the
-    /// parcel spacing does.
+    /// parcel spacing does. Where the tables hold an RLE one
+    /// ([`holds_rle`]) neither falls until a block settles its resume, so a
+    /// parcel can run past its spacing.
     fn consider(&mut self, event: Event) -> Result<Option<Checkpoint>> {
         let (at, walked, last) = match event {
             Event::Frame { since } => return Ok(self.frame_start(since)),
