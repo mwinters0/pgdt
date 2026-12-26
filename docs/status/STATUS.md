@@ -90,6 +90,9 @@ commits the same way, as the account their pairs must sum to.
 - **No phase is current.** The out-of-band ledger is drained first ([2026-12-26](history/2026-12-26.md), "The hygiene
   pass before P51: `M447` to `M454` admitted"); P51 is next, to be grilled; P57, specified, follows P53, its checklist written
   here when it is taken up.
+- **arm64's archive built, attested and drafted by CI** — the maintainer's answer, a runner shown to hold the build
+  ("D109"); to be grilled before it is a row or a slice, on what [2026-12-26](history/2026-12-26.md), "Who builds
+  arm64's archive reviewed: `M455` admitted" leaves to settle. A release is cut as before until it lands.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.
