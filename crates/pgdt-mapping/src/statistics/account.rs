@@ -138,17 +138,15 @@ impl StatisticsAccount {
         let total = state.terms.iter().sum::<u64>();
         state.peak = state.peak.max(total);
         let tolerance = open * STATISTICS_ACCOUNT_CHARGE_STEP;
-        // deficiency: KD257 — `total` and the instrument's live bytes disagree
-        // past the tolerance, and `crates/pgdt/tests/statistics_account.rs`
-        // fails. Its `reasonable serial` leg returns with 293 bytes more live
-        // than charged, since `c1d08341`: the heap of `pgdt-codec`'s
-        // `declared::INFORMATION_SCHEMA`, by its strings' sizes, a static kept
-        // for the program's life and billed to statistics where a scope is
-        // the first to look a type up. That is the instrument's, no memory
-        // unaccounted. Its `reasonable split` leg, which it now stops short
-        // of, had the account over the live bytes by far more than its
-        // allowance at an update, which is unattributed. No check runs that
-        // test.
+        // deficiency: KD257 — an observer that declines frees all it holds
+        // and is charged for it until it has, so an update another thread
+        // makes meanwhile reads the account over the live bytes by as much
+        // as a whole piece, past the tolerance, and the account's peak can
+        // stand over the live one's. Only what declines does so, and the
+        // total errs high while it does: no memory is unaccounted. No leg of
+        // `crates/pgdt/tests/statistics_account.rs` declines, so none reads
+        // it; whether what is being freed is in flight, as a growth charged
+        // ahead is, is "D81"'s to say.
         instrument::statistics_account_updated(total, state.announced, tolerance);
         self.ledger.draw_statistics(total);
         self.allowance.is_some_and(|allowance| total > allowance)

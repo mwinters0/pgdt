@@ -9,7 +9,7 @@
 
 use std::sync::LazyLock;
 
-use pgdt_core::internal::canonical_type_name;
+use pgdt_core::internal::{StatisticsScope, canonical_type_name};
 use pgdt_model::{TypeDef, TypeKind};
 
 /// **A position a container holds a value at, which a NULL may sit at** — an
@@ -271,6 +271,8 @@ fn catalog_name(name: &str) -> Option<&'static str> {
 /// Each is as the preamble would read its `CREATE DOMAIN`, its `COLLATE "C"`
 /// spelled as `pg_dump` writes the built-in's.
 static INFORMATION_SCHEMA: LazyLock<[TypeDef; 5]> = LazyLock::new(|| {
+    // Built at the first lookup, which a gatherer makes inside its scope.
+    let _unattributed = StatisticsScope::leave();
     let domain = |name: &str, base: &str, collation: Option<&str>, check: bool| TypeDef {
         name: format!("information_schema.{name}"),
         kind: TypeKind::Domain {

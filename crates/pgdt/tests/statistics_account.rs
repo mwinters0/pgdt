@@ -12,9 +12,9 @@
 //!
 //! Three generated shapes. A table of reasonable width and one of wide text
 //! each go through four `parse` legs: serial at a stated group size small
-//! enough to gather thousands of groups, split across four workers, a re-parse
+//! enough to gather thousands of groups; split across four workers; a re-parse
 //! at half that size that loads the first leg's cache and back-fills every
-//! block, and flagless. Half rather than twice: a group twice as wide holds
+//! block; and flagless. Half rather than twice: a group twice as wide holds
 //! more distinct texts than a dictionary keeps, and a leg gathering almost
 //! nothing judges nothing. The third, sixty-four text columns of distinct
 //! values at least `DICTIONARY_ENTRY_MAX_BYTES` long, goes through a flagless leg alone:
@@ -38,7 +38,9 @@
 //! the account is judged short and as not yet made when it is judged over
 //! (`pgdt_core::instrument`).
 //!
-//! The per-leg readings are printed, for a sitting's `runs/` artifact.
+//! The per-leg readings are printed, for a sitting's `runs/` artifact, and
+//! **every leg is read before any fails the test**, so that one past its
+//! tolerance hides no other.
 #![cfg(feature = "introspect")]
 
 use std::collections::HashMap;
@@ -230,8 +232,13 @@ fn parse(dump: &Path, report: &Path, extra: &[&str]) -> HashMap<String, u64> {
 }
 
 /// Hold one leg's report to the registered tolerance, `longest` being the
-/// input's longest row, and say what it read.
-fn reconcile(label: &str, report: &HashMap<String, u64>, stated: bool, longest: u64) -> String {
+/// input's longest row: print what it read, and answer what it broke.
+fn reconcile(
+    label: &str,
+    report: &HashMap<String, u64>,
+    stated: bool,
+    longest: u64,
+) -> Vec<String> {
     let get = |key: &str| *report.get(key).unwrap_or_else(|| panic!("{label}: no {key}"));
     let (account, live) = (get("statistics_account_bytes"), get("statistics_live_bytes"));
     let (account_peak, live_peak) =
@@ -253,21 +260,17 @@ fn reconcile(label: &str, report: &HashMap<String, u64>, stated: bool, longest: 
         get("statistics_account_pieces_peak_bytes"),
         get("statistics_account_interned_peak_bytes"),
     );
-    assert!(!stated || live >= MEANINGFUL, "{line}\n{label}: too little gathered to judge");
-    assert!(get("statistics_checks") > 0, "{line}");
-    assert!(
-        get("statistics_worst_short_past_allowance_bytes") <= longest,
-        "{line}\n{label}: short at an update"
-    );
-    assert!(
-        get("statistics_worst_over_past_allowance_bytes") <= longest,
-        "{line}\n{label}: over at an update"
-    );
-    let at_peak = allowance + longest;
-    assert!(account_peak.abs_diff(live_peak) <= at_peak, "{line}\n{label}: disagree at peak");
-    assert!(account.abs_diff(live) <= longest, "{line}\n{label}: disagree at return");
     eprintln!("{line}");
-    line
+    let at_peak = allowance + longest;
+    let held = [
+        (!stated || live >= MEANINGFUL, "too little gathered to judge"),
+        (get("statistics_checks") > 0, "never compared"),
+        (get("statistics_worst_short_past_allowance_bytes") <= longest, "short at an update"),
+        (get("statistics_worst_over_past_allowance_bytes") <= longest, "over at an update"),
+        (account_peak.abs_diff(live_peak) <= at_peak, "disagree at peak"),
+        (account.abs_diff(live) <= longest, "disagree at return"),
+    ];
+    held.iter().filter(|(held, _)| !held).map(|(_, broken)| format!("{label}: {broken}")).collect()
 }
 
 /// A generated shape: its name, its generator, the group size its first legs
@@ -288,7 +291,7 @@ fn copy(dir: &Path, source: &Path, name: &str) -> PathBuf {
 fn the_account_reconciles_with_the_live_statistics_heap() {
     let dir = tempfile::tempdir().unwrap();
     let report = dir.path().join("report.txt");
-    let mut lines = Vec::new();
+    let mut broken = Vec::new();
     let shapes: [Shape; 2] =
         [("reasonable", reasonable, "4096", "2048"), ("wide-text", wide_text, "16384", "8192")];
     for (shape, generate, size, refill_size) in shapes {
@@ -297,8 +300,10 @@ fn the_account_reconciles_with_the_live_statistics_heap() {
 
         let serial = copy(dir.path(), &input, &format!("{shape}-serial.sql"));
         let read = parse(&serial, &report, &["--row-group-size", size, "--jobs", "1"]);
-        lines.push(reconcile(&format!("{shape} serial"), &read, true, longest));
+        broken.extend(reconcile(&format!("{shape} serial"), &read, true, longest));
 
+        // Memory enough that no block declines, which would leave nothing held
+        // at return to judge.
         let split = copy(dir.path(), &input, &format!("{shape}-split.sql"));
         let workers = [
             "--row-group-size",
@@ -306,22 +311,22 @@ fn the_account_reconciles_with_the_live_statistics_heap() {
             "--jobs",
             "4",
             "--memory",
-            "1073741824",
+            "2147483648",
             "--chunk-size",
             "1048576",
         ];
         let read = parse(&split, &report, &workers);
         assert!(read["statistics_account_pieces_peak_bytes"] > 0, "{shape}: nothing split");
-        lines.push(reconcile(&format!("{shape} split"), &read, true, longest));
+        broken.extend(reconcile(&format!("{shape} split"), &read, true, longest));
 
         let refill = ["--row-group-size", refill_size, "--jobs", "1"];
         let read = parse(&serial, &report, &refill);
         assert!(read["statistics_account_loaded_peak_bytes"] > 0, "{shape}: nothing loaded");
-        lines.push(reconcile(&format!("{shape} back-fill"), &read, true, longest));
+        broken.extend(reconcile(&format!("{shape} back-fill"), &read, true, longest));
 
         let flagless = copy(dir.path(), &input, &format!("{shape}-flagless.sql"));
         let read = parse(&flagless, &report, &[]);
-        lines.push(reconcile(&format!("{shape} flagless"), &read, false, longest));
+        broken.extend(reconcile(&format!("{shape} flagless"), &read, false, longest));
 
         for name in ["", "-serial", "-split", "-flagless"] {
             let _ = std::fs::remove_file(dir.path().join(format!("{shape}{name}.sql")));
@@ -330,6 +335,6 @@ fn the_account_reconciles_with_the_live_statistics_heap() {
     let input = dir.path().join("long-text.sql");
     let longest = long_text(&input);
     let read = parse(&input, &report, &[]);
-    lines.push(reconcile("long-text flagless", &read, false, longest));
-    assert_eq!(lines.len(), 9);
+    broken.extend(reconcile("long-text flagless", &read, false, longest));
+    assert!(broken.is_empty(), "{broken:#?}");
 }

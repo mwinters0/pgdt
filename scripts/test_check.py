@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -1221,14 +1222,17 @@ class Affected(unittest.TestCase):
         sets = (
             check.FeatureBuild("app", ("x",), default_features=False, tested=True),
             check.FeatureBuild("base", ("y",)),
-            check.FeatureBuild("base", ("z",), workspace=True, tested=True),
+            check.FeatureBuild("base", ("z",), workspace=True, tests=("t", "u")),
         )
         with unittest.mock.patch.object(check, "FEATURE_BUILDS", sets):
             self.assertEqual(
                 check.tested_builds(self.packages),
                 [
                     ("app/x", (*check.TESTED_RUN, "-p", "app", "--no-default-features", "--features", "x")),
-                    ("base/z", (*check.TESTED_RUN, "--workspace", "--features", "base/z")),
+                    (
+                        "base/z",
+                        (*check.TESTED_RUN, "--workspace", "--features", "base/z", "--test", "t", "--test", "u"),
+                    ),
                 ],
             )
             self.assertEqual([n for n, _ in check.tested_builds(self.packages, ["base/z"])], ["base/z"])
@@ -1794,12 +1798,40 @@ class RealWorkspace(unittest.TestCase):
         )
         self.assertLessEqual({"pgdt-io/http", "pgdt-io/test-support", "pgdt-gzip-seek/zlib-rs"}, without)
 
-    def test_the_configuration_offered_to_an_embedder_is_the_one_tested_set(self):
+    def test_the_configuration_offered_to_an_embedder_is_the_one_whose_suite_runs(self):
         # The unsafe-free build (`docs/design/decisions.md`, "D268"); the
-        # allocator, engine and profile legs and the instrument are timed.
+        # allocator, engine and profile legs are timed, and the instrument
+        # runs the targets only it compiles.
         self.assertEqual(
-            [n for n, _ in check.tested_builds(self.packages)], ["pgdt-xz-seek/xz4rust"]
+            [s.name for s in check.FEATURE_BUILDS if s.tested], ["pgdt-xz-seek/xz4rust"]
         )
+        self.assertEqual(
+            [n for n, _ in check.tested_builds(self.packages)],
+            ["pgdt/introspect", "pgdt-xz-seek/xz4rust"],
+        )
+
+    def test_a_test_target_only_a_feature_compiles_is_run_by_a_set(self):
+        # The suite builds such a file empty and passes over it. Its features
+        # are the workspace's clippy's, whose targets are the same.
+        meta = json.loads(
+            subprocess.run(
+                ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+                cwd=check.REPO, check=True, capture_output=True, text=True,
+            ).stdout
+        )
+        clippy = next(c for c in check.CHECKS if c.name == "clippy")
+        in_suite = features_on(meta, *build_of(clippy.argv, [p.name for p in self.packages]))
+        gate = re.compile(r'^#!\[cfg\(feature = "([\w-]+)"\)\]', re.M)
+        gated = {
+            (feature, path.stem)
+            for p in self.packages
+            for path in (check.REPO / p.dir / "tests").glob("*.rs")
+            for feature in gate.findall(path.read_text())
+            if f"{p.name}/{feature}" not in in_suite
+        }
+        self.assertIn(("introspect", "statistics_account"), gated)
+        run = {(f, t) for s in check.FEATURE_BUILDS for f in s.features for t in s.tests}
+        self.assertEqual(run, gated)
 
     def test_the_lockfile_resolves_and_a_dev_dependency_reaches_its_member_alone(self):
         names = {p.name for p in self.packages}
