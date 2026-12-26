@@ -42,12 +42,13 @@
 //! * **`statistics_*`** — where a `parse` ran: the library's statistics
 //!   account as the pass returned it, beside the live bytes the counter
 //!   attributed to statistics (`pgdt_core::instrument`) at the same moment,
-//!   their peaks — the account's a second time less what it held in flight
-//!   (`settled`) — and the worst difference either way any update of the
-//!   account read (`docs/design/decisions.md`, "D81"). Where no pass returned
-//!   an account — a `query`, which loads a cache's statistics and bills them
-//!   only as held when its workers are carved, or a `parse --preamble-only`,
-//!   which runs no mapping pass — the lines are `statistics_account=none`,
+//!   their peaks — the account's a second time less what was being freed
+//!   (`unfreed`) — what the account still carried in flight, and the worst
+//!   difference either way any update of the account read
+//!   (`docs/design/decisions.md`, "D81"). Where no pass returned an account —
+//!   a `query`, which loads a cache's statistics and bills them only as held
+//!   when its workers are carved, or a `parse --preamble-only`, which runs no
+//!   mapping pass — the lines are `statistics_account=none`,
 //!   `statistics_loaded_bytes`, the heap the cache handed the pass, which is
 //!   the only statistics term a query has, and the counter's live bytes and
 //!   their peak.
@@ -271,7 +272,8 @@ mod enabled {
         out.push_str("statistics_scope=library-statistics-scope\n");
         out.push_str(&format!("statistics_account_bytes={}\n", held.now.total()));
         out.push_str(&format!("statistics_account_peak_bytes={}\n", held.peak));
-        out.push_str(&format!("statistics_account_settled_peak_bytes={}\n", reading.settled_peak));
+        out.push_str(&format!("statistics_account_unfreed_peak_bytes={}\n", reading.unfreed_peak));
+        out.push_str(&format!("statistics_account_in_flight_bytes={}\n", reading.in_flight));
         out.push_str(&format!("statistics_loaded_bytes={}\n", reading.loaded));
         for (term, now, peak) in terms {
             out.push_str(&format!("statistics_account_{term}_bytes={now}\n"));

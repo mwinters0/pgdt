@@ -34,13 +34,17 @@
 //!   `S` for each observer;
 //! - **at the peak**, live's passes the account's by no more than the largest
 //!   allowance any update was given, plus `R`, and the most the account held
-//!   less what it carried in flight passes live's by no more than that;
-//! - **at return**, with no observer open, by no more than `R`.
+//!   less what was being freed passes live's by no more than that;
+//! - **at return**, with no observer open, by no more than `R`, and nothing is
+//!   left in flight.
 //!
-//! An allocation the account charges ahead of making it counts as made when
-//! the account is judged short and as not yet made when it is judged over, and
-//! what an observer is freeing as held and as freed (`pgdt_core::instrument`):
-//! at an update and at the peak alike.
+//! What the account carries in flight, an allocation charged ahead of making
+//! it or what an observer is freeing, counts at an update as held where the
+//! account is judged short and as gone where it is judged over
+//! (`pgdt_core::instrument`). At the peak only what is being freed counts as
+//! gone, growth charged ahead being allocated next: live's peak misses it only
+//! where another thread frees as much between the charge and the allocation,
+//! which nothing here rules out.
 //!
 //! The per-leg readings are printed, for a sitting's `runs/` artifact, and
 //! **every leg is read before any fails the test**, so that one past its
@@ -247,12 +251,13 @@ fn reconcile(
     let (account, live) = (get("statistics_account_bytes"), get("statistics_live_bytes"));
     let (account_peak, live_peak) =
         (get("statistics_account_peak_bytes"), get("statistics_live_peak_bytes"));
-    let settled_peak = get("statistics_account_settled_peak_bytes");
+    let unfreed_peak = get("statistics_account_unfreed_peak_bytes");
+    let in_flight = get("statistics_account_in_flight_bytes");
     let allowance = get("statistics_allowance_peak_bytes");
     let line = format!(
-        "{label}: at return account={account} live={live}; peak account={account_peak} \
-         settled={settled_peak} live={live_peak}; checks={}; allowance peak={allowance}; \
-         longest row={longest}; worst short={} past allowance={}; worst over={} \
+        "{label}: at return account={account} live={live} in flight={in_flight}; \
+         peak account={account_peak} unfreed={unfreed_peak} live={live_peak}; checks={}; \
+         allowance peak={allowance}; longest row={longest}; worst short={} past allowance={}; worst over={} \
          past allowance={}; term peaks retained={} loaded={} gathering={} pieces={} interned={}",
         get("statistics_checks"),
         get("statistics_worst_short_bytes"),
@@ -273,8 +278,9 @@ fn reconcile(
         (get("statistics_worst_short_past_allowance_bytes") <= longest, "short at an update"),
         (get("statistics_worst_over_past_allowance_bytes") <= longest, "over at an update"),
         (live_peak <= account_peak + at_peak, "short at peak"),
-        (settled_peak <= live_peak + at_peak, "over at peak"),
+        (unfreed_peak <= live_peak + at_peak, "over at peak"),
         (account.abs_diff(live) <= longest, "disagree at return"),
+        (in_flight == 0, "in flight at return"),
     ];
     held.iter().filter(|(held, _)| !held).map(|(_, broken)| format!("{label}: {broken}")).collect()
 }

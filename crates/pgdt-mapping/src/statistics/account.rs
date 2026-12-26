@@ -70,11 +70,23 @@ struct AccountState {
     term_peaks: [u64; TERMS],
     peak: u64,
     /// What the terms carry for allocations charged ahead and not yet made
-    /// ([`Charge::ahead`]), and for what is being freed ([`Charge::release`]).
-    announced: u64,
+    /// ([`Charge::ahead`]).
+    ahead: u64,
+    /// What the terms carry for what is being freed ([`Charge::release`]).
+    freeing: u64,
     /// Every [`Charge`] alive: the observers whose uncharged growth the
     /// account may be short of.
     observers: u64,
+}
+
+/// What an update of the account changes of what its terms carry in flight.
+#[derive(Debug, Clone, Copy)]
+enum InFlight {
+    Unchanged,
+    /// [`AccountState::ahead`] moves by this.
+    Ahead(i64),
+    /// [`AccountState::freeing`] moves by this.
+    Freeing(i64),
 }
 
 const TERMS: usize = 5;
@@ -117,20 +129,23 @@ impl StatisticsAccount {
     /// Answers whether the terms now stand **over** [`Self::allowance`], read
     /// inside the same lock as the update that moved them.
     pub(crate) fn apply(&self, changes: &[(Term, i64)]) -> bool {
-        self.update(changes, 0, 0)
+        self.update(changes, InFlight::Unchanged, 0)
     }
 
-    /// [`Self::apply`], with `announced` moving what the terms carry for
-    /// allocations not yet made and for what is being freed, and `observers`
-    /// the count of charges alive, in the same update.
-    fn update(&self, changes: &[(Term, i64)], announced: i64, observers: i64) -> bool {
+    /// [`Self::apply`], with `in_flight` moving what the terms carry in flight
+    /// and `observers` the count of charges alive, in the same update.
+    fn update(&self, changes: &[(Term, i64)], in_flight: InFlight, observers: i64) -> bool {
         let mut state = self.lock();
         for &(term, delta) in changes {
             let term = term as usize;
             state.terms[term] = state.terms[term].wrapping_add(delta as u64);
             state.term_peaks[term] = state.term_peaks[term].max(state.terms[term]);
         }
-        state.announced = state.announced.wrapping_add(announced as u64);
+        match in_flight {
+            InFlight::Unchanged => {}
+            InFlight::Ahead(by) => state.ahead = state.ahead.wrapping_add(by as u64),
+            InFlight::Freeing(by) => state.freeing = state.freeing.wrapping_add(by as u64),
+        }
         // An observer closing is still open for its own update: what it has
         // not freed yet is freed after.
         let open = state.observers.max(state.observers.wrapping_add(observers as u64));
@@ -138,7 +153,7 @@ impl StatisticsAccount {
         let total = state.terms.iter().sum::<u64>();
         state.peak = state.peak.max(total);
         let tolerance = open * STATISTICS_ACCOUNT_CHARGE_STEP;
-        instrument::statistics_account_updated(total, state.announced, tolerance);
+        instrument::statistics_account_updated(total, state.ahead, state.freeing, tolerance);
         self.ledger.draw_statistics(total);
         self.allowance.is_some_and(|allowance| total > allowance)
     }
@@ -177,7 +192,7 @@ pub(crate) struct Charge {
 
 impl Charge {
     pub(crate) fn new(account: Arc<StatisticsAccount>, term: Term) -> Self {
-        account.update(&[], 0, 1);
+        account.update(&[], InFlight::Unchanged, 1);
         Self { account, term, structure: 0, interned: 0 }
     }
 
@@ -235,16 +250,16 @@ impl Charge {
         grows: (u64, u64),
         allocate: impl FnOnce() -> (R, (u64, u64)),
     ) -> R {
-        let announced = (grows.0 + grows.1) as i64;
+        let ahead = (grows.0 + grows.1) as i64;
         self.structure += grows.0;
         self.interned += grows.1;
         let changes = [(self.term, grows.0 as i64), (Term::Interned, grows.1 as i64)];
-        self.account.update(&changes, announced, 0);
+        self.account.update(&changes, InFlight::Ahead(ahead), 0);
         let (made, frees) = allocate();
         self.structure -= frees.0;
         self.interned -= frees.1;
         let changes = [(self.term, -(frees.0 as i64)), (Term::Interned, -(frees.1 as i64))];
-        self.account.update(&changes, -announced, 0);
+        self.account.update(&changes, InFlight::Ahead(-ahead), 0);
         made
     }
 
@@ -280,11 +295,12 @@ impl Charge {
     /// check judges the account short and as freed where it judges it over.
     pub(crate) fn release(&mut self, free: impl FnOnce()) {
         let (structure, interned) = (self.structure as i64, self.interned as i64);
-        self.account.update(&[], structure + interned, 0);
+        let freeing = structure + interned;
+        self.account.update(&[], InFlight::Freeing(freeing), 0);
         free();
         (self.structure, self.interned) = (0, 0);
         let changes = [(self.term, -structure), (Term::Interned, -interned)];
-        self.account.update(&changes, -(structure + interned), 0);
+        self.account.update(&changes, InFlight::Freeing(-freeing), 0);
     }
 
     /// Release this charge and credit `retained` bytes to [`Term::Retained`]
@@ -304,7 +320,7 @@ impl Drop for Charge {
     fn drop(&mut self) {
         let changes =
             [(self.term, -(self.structure as i64)), (Term::Interned, -(self.interned as i64))];
-        self.account.update(&changes, 0, -1);
+        self.account.update(&changes, InFlight::Unchanged, -1);
     }
 }
 

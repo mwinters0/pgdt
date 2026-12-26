@@ -16,9 +16,11 @@
 //! charged ahead and for what is being freed — made or not yet, freed or not
 //! yet, on any thread — and the worst shortfall of the first and excess of the
 //! second are kept, raw and past the allowance the account gives its open
-//! observers' uncharged growth then. The most that total less what is in flight
-//! reached is kept too, which is what the live bytes' peak judges the account
-//! over by, as the account's own peak judges it short.
+//! observers' uncharged growth then. The most that total less only what is being
+//! freed reached is kept too, which the live bytes' peak judges the account over
+//! by, as the account's own peak judges it short. What the account carried in
+//! flight at its last update is kept as well, which is nothing once every
+//! announcement is taken back.
 
 #[cfg(feature = "introspect")]
 pub use enabled::{StatisticsReading, allocated, freed, statistics_reading};
@@ -78,17 +80,17 @@ pub fn statistics_loaded(bytes: u64) {
     enabled::statistics_loaded(bytes);
 }
 
-/// Compare the account's new `total`, `announced` of it charged ahead of
-/// allocations or for what is being freed, with the live statistics bytes,
-/// keeping the worst difference either way past `allowance`, the uncharged
-/// growth its open observers may hold, and the most `total` less `announced`
-/// has been. Nothing without the instrument.
+/// Compare the account's new `total`, `ahead` of it charged ahead of
+/// allocations and `freeing` of it for what is being freed, with the live
+/// statistics bytes, keeping the worst difference either way past `allowance`,
+/// the uncharged growth its open observers may hold, and the most `total` less
+/// `freeing` has been. Nothing without the instrument.
 #[inline]
-pub fn statistics_account_updated(total: u64, announced: u64, allowance: u64) {
+pub fn statistics_account_updated(total: u64, ahead: u64, freeing: u64, allowance: u64) {
     #[cfg(feature = "introspect")]
-    enabled::account_updated(total, announced, allowance);
+    enabled::account_updated(total, ahead, freeing, allowance);
     #[cfg(not(feature = "introspect"))]
-    let _ = (total, announced, allowance);
+    let _ = (total, ahead, freeing, allowance);
 }
 
 #[cfg(feature = "introspect")]
@@ -111,9 +113,11 @@ mod enabled {
     static CHECKS: AtomicU64 = AtomicU64::new(0);
     /// The largest allowance any update was given.
     static ALLOWANCE_PEAK: AtomicU64 = AtomicU64::new(0);
-    /// The largest `total − announced` any update read.
-    static SETTLED_PEAK: AtomicU64 = AtomicU64::new(0);
-    /// The largest `live − total` and `total − announced − live` any update
+    /// The largest `total − freeing` any update read.
+    static UNFREED_PEAK: AtomicU64 = AtomicU64::new(0);
+    /// `ahead + freeing` at the last update.
+    static IN_FLIGHT: AtomicU64 = AtomicU64::new(0);
+    /// The largest `live − total` and `total − in flight − live` any update
     /// read, and each past the allowance then — the second being the total
     /// less what it carries for allocations charged ahead and what is being
     /// freed.
@@ -141,7 +145,7 @@ mod enabled {
         }
     }
 
-    pub(super) fn account_updated(total: u64, announced: u64, allowance: u64) {
+    pub(super) fn account_updated(total: u64, ahead: u64, freeing: u64, allowance: u64) {
         CHECKS.fetch_add(1, Ordering::Relaxed);
         ALLOWANCE_PEAK.fetch_max(allowance, Ordering::Relaxed);
         let live = LIVE.load(Ordering::Relaxed);
@@ -151,9 +155,10 @@ mod enabled {
         let short = live.saturating_sub(total);
         SHORT.fetch_max(short, Ordering::Relaxed);
         SHORT_PAST_ALLOWANCE.fetch_max(short.saturating_sub(allowance), Ordering::Relaxed);
-        let settled = total.saturating_sub(announced);
-        SETTLED_PEAK.fetch_max(settled, Ordering::Relaxed);
-        let over = settled.saturating_sub(live);
+        UNFREED_PEAK.fetch_max(total.saturating_sub(freeing), Ordering::Relaxed);
+        let in_flight = ahead.saturating_add(freeing);
+        IN_FLIGHT.store(in_flight, Ordering::Relaxed);
+        let over = total.saturating_sub(in_flight).saturating_sub(live);
         OVER.fetch_max(over, Ordering::Relaxed);
         OVER_PAST_ALLOWANCE.fetch_max(over.saturating_sub(allowance), Ordering::Relaxed);
     }
@@ -177,15 +182,18 @@ mod enabled {
         pub checks: u64,
         /// The largest allowance any update was given.
         pub allowance_peak: u64,
-        /// The most the account held at any update, less what it carried then
-        /// for allocations charged ahead and what was being freed.
-        pub settled_peak: u64,
+        /// The most the account held at any update, less what was being freed
+        /// then.
+        pub unfreed_peak: u64,
+        /// What the account carried at its last update for allocations charged
+        /// ahead and what was being freed.
+        pub in_flight: u64,
         /// The largest amount any update found the account short of live.
         pub short: u64,
         /// The largest amount any update found it short past its allowance.
         pub short_past_allowance: u64,
         /// The largest amount any update found the account, less what it
-        /// announced, over live.
+        /// carried in flight, over live.
         pub over: u64,
         /// The largest amount any update found it over past its allowance.
         pub over_past_allowance: u64,
@@ -200,7 +208,8 @@ mod enabled {
             live_peak: LIVE_PEAK.load(Ordering::Relaxed),
             checks: CHECKS.load(Ordering::Relaxed),
             allowance_peak: ALLOWANCE_PEAK.load(Ordering::Relaxed),
-            settled_peak: SETTLED_PEAK.load(Ordering::Relaxed),
+            unfreed_peak: UNFREED_PEAK.load(Ordering::Relaxed),
+            in_flight: IN_FLIGHT.load(Ordering::Relaxed),
             short: SHORT.load(Ordering::Relaxed),
             short_past_allowance: SHORT_PAST_ALLOWANCE.load(Ordering::Relaxed),
             over: OVER.load(Ordering::Relaxed),

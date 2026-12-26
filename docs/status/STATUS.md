@@ -121,4 +121,13 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **The statistics account's test can fail with the account correct, and `M459` landed so.** `M459`'s answer judges the
+  account's peak over the live peak less only what is being freed, because growth charged ahead is allocated a moment
+  later and the live peak reaches it. It does not where another observer frees as much in between: 20 ms put between the
+  charge and the allocation fails the declining leg in 3 of 6 runs, though none of 72 runs without it failed, 48 of them
+  on a loaded host ([2026-12-26](history/2026-12-26.md), "`M459` landed: the peak less only what is being freed").
+  *The call*: landed as answered, the hole said in the test's doc, since the legs that catch an over-charged growth
+  include it and no failure has been met. *Reconsidering*: the test runs in `mise run check`'s `tested`, so a failure
+  would cost a round a false diagnosis. The declining leg's peak alone could go back to setting growth aside too, the
+  serial, split and back-fill legs still catching the over-charge exactly; the review rejected telling legs apart, on
+  the premise this falsifies. **Recommended: leave it, and do that at the first failure met.**
