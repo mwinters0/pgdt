@@ -307,9 +307,9 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
                 );
                 eprintln!("re-run `pgdt parse --source {origin}` with the same flags to continue");
             }
-            // The mapping's last save holds the whole map (`KD178`): what
-            // is left is the watch's finish and the mode's back-fill, both
-            // the re-run's.
+            // Every block is read, and what was stopped is the walk of an
+            // archive to its end: what is left is that, the watch's finish
+            // and the mode's back-fill, all the re-run's.
             StoppedIn::Mapping if complete => {
                 eprintln!(
                     "interrupted as the map reached the end of the file — the cache at {} holds \

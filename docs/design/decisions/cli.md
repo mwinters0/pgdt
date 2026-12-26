@@ -15,10 +15,12 @@ never a `pgdt_query::Dump`, which holds no partial map, container or envelope. R
 A save is skipped unless `K` times the last save's duration has elapsed since it: a ratio bounds overhead in every
 regime, with no interval to tune. The map is no part of that: each `COPY` block's or `INSERT` run's close appends the
 spans it completed (`forward::splice`), so mapping goes as the block count, cached or not, and an interrupt banks every
-block that closed. Rejected: a save every N seconds or bytes; the map rebuilt whole from the builder's spans where the
-gate opens, a gate a cheap save, or none under `--cache none`, leaves open at nearly every block, so quadratic; rebuilds
-on a throttle of their own, the quadratic kept and a second gate beside it. Evidence: `per-block-quadratic`, `map-only`,
-`an_interrupt_banks_every_block_that_closed`, `the_map_tiles_after_every_close`.
+block that closed. A close at the file's end appends and saves nothing: a map reaching it is complete, and the
+end-of-file path alone makes one, its text attached and the watch finished. Rejected: a save every N seconds or
+bytes; the map rebuilt whole from the builder's spans where the gate opens, a gate a cheap save, or none under `--cache
+none`, leaves open at nearly every block, so quadratic; rebuilds on a throttle of their own, the quadratic kept and a
+second gate. Evidence: `per-block-quadratic`, `map-only`, `an_interrupt_banks_every_block_that_closed`,
+`the_map_tiles_after_every_close`, `a_read_dropped_past_a_close_ending_the_file_leaves_the_map_short_of_it`.
 
 ### D63 The interrupt flag is read at both extremes; resume is the default
 Per chunk and at every completed block, since neither alone bounds the response. A resumed scan is span-identical to a

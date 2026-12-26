@@ -192,6 +192,11 @@ impl ColdPass<'_> {
                         index.line = preamble.line;
                     }
                     attach_text(source.as_ref(), &mut index.spans).await?;
+                    // A file holding no block is mapped whole here, and a map
+                    // is saved as complete only once its reads are checked.
+                    if end == Some(preamble.end) {
+                        watch.finish(source).await?;
+                    }
                 }
                 // The archive the scan met, whole as one an open reads is, the
                 // pass building forward from it as from `contents`

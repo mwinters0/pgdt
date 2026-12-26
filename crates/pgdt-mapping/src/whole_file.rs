@@ -50,10 +50,9 @@ pub struct MapRun {
     pub watch: SourceWatch,
     /// The map as it stands after the run: whole-file when `interrupted` is
     /// `None` or [`StoppedIn::Backfill`], and otherwise everything up to the
-    /// last block or run to have closed, which an interrupt saves
-    /// (`SaveThrottle`) — the whole file where that one ends it
-    /// (`KD178`), or where what was stopped is the read of the blocks it lists
-    /// unread.
+    /// last block or run to have closed short of the file's end, which an
+    /// interrupt saves (`SaveThrottle`) — or the whole file, where what was
+    /// stopped is the read of the blocks it lists unread.
     pub index: DumpIndex,
     /// The frontier this run started from.
     pub resumed_from: u64,
@@ -104,11 +103,8 @@ pub enum StoppedIn {
     /// prepass, a strict run's check of the blocks a map short of EOF holds,
     /// the forward pass, or the read of the blocks the map lists unread
     /// ([`DumpIndex::unread`]), some of them then still so. The map is the
-    /// file's up to the last save, and is whole where it stopped in that last read, and where the forward
-    /// pass reached the file's end before the interrupt landed — at the close of a block or
-    /// run ending the file, or in a fetched first pass's end-of-file
-    /// finish (`KD178`) — when a re-run finishes the watch and the back-fill.
-    /// No back-fill ran, so its counts are zero.
+    /// file's up to the last save, and is whole where it stopped in that last
+    /// read. No back-fill ran, so its counts are zero.
     Mapping,
     /// The back-fill over a map that reached EOF: the map is whole, and
     /// [`MapRun::lacking_statistics`], [`MapRun::backfilled`] and
@@ -376,6 +372,11 @@ async fn map_file_watched(
             let end = source.extent().await?.exact();
             splice(&mut preamble.spans, [], preamble.end, end);
             attach_text(source.as_ref(), &mut preamble.spans).await?;
+            // A file holding no block is mapped whole here, and a map is saved
+            // as complete only once its reads are checked.
+            if end == Some(preamble.end) {
+                ctx.watch.finish(source).await?;
+            }
             Ok::<_, Error>(Prepass::Preamble(preamble))
         }
         .await;
@@ -439,8 +440,7 @@ async fn map_file_watched(
         // pass's own check points save before they return and an unwinding
         // read has not, so the bank happens here, at the watermark the map
         // was already consistent at, and the exit's check follows it. Only a
-        // read the leader dispatched unwinds this far, and the end-of-file
-        // finish's on a fetched first pass (`KD178`); every other one the
+        // read the leader dispatched unwinds this far; every other one the
         // pass makes is caught at a check point of its own.
         Err(e) if cancelled_read(&e, ctx.cancel()) => {
             ctx.save(&index).await?;
@@ -491,8 +491,7 @@ async fn map_file_watched(
         // Before the save, so this save of a complete map is never written
         // from bytes that fail their own check ([`SourceWatch::finish`]): the
         // forward pass's end-of-file save finishes it too, and the back-fill
-        // re-reads only pallets a forward pass checked, but a map `KD178`
-        // saved. An interrupted run
+        // re-reads only pallets a forward pass checked. An interrupted run
         // leaves the block it stopped inside for the resume to re-read.
         watch.finish(source).await?;
         ctx.finish(&index).await?;

@@ -29,11 +29,11 @@ use pgdt_io::{BuiltOver, ByteRangeSource, Identity, LocalFileSource, Partitionin
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::DiagnosticKind;
-use pgdt_query::QueryOptions;
+use pgdt_query::{QueryOptions, ScanExtent};
 
 mod common;
 use common::{Cold, edge_cases, sandboxed_edge_cases as sandboxed};
-use pgdt_fixtures::arranged;
+use pgdt_fixtures::{arranged, remove_cache};
 use pgdt_model::PostgresInvalidValues;
 use tokio_util::sync::CancellationToken;
 
@@ -285,32 +285,67 @@ async fn an_aborted_run_leaves_its_own_earlier_save() {
     assert!(left.index.scanned_through > 0 && !left.is_complete(), "the prefix that save banked");
 }
 
-/// **The save at a plain file's end waits for the reads that built its map to
-/// be completed** ([`SourceWatch::finish`]): a cold parse whose source refuses
-/// to complete its reads fails with that refusal, and the cache it leaves
-/// holds no complete map — the forward pass's end-of-file save finishing the
-/// watch before it writes one, not only `map_file`'s last.
+/// **A map reaching a plain file's end is saved once the reads that built it
+/// are completed** ([`SourceWatch::finish`]): a cold parse, and a cold query,
+/// whose source refuses to complete its reads fails with that refusal, and
+/// the cache it leaves holds no complete map — of a dump with a trailer past
+/// its last block, saved at the end the pass reaches; of one its last block
+/// ends, which settles the query; and of one holding no block, which the
+/// preamble's scan maps whole.
 #[tokio::test]
 async fn a_complete_map_is_saved_only_once_its_reads_are_completed() {
-    let (_dir, dump) = sandboxed();
-    let path = cache::colocated_path(&dump);
-    let refusing = Shifting::refusing(dump.clone());
-    let err = map_file(
-        CacheMode::enabled(&path).open_source(Arc::new(refusing).owned()).await.unwrap(),
-        ReadOptions::default(),
-        &arranged(1),
-        PostgresInvalidValues::Default,
-        &StatisticsRequest::METADATA,
-        &CancellationToken::new(),
-    )
-    .await
-    .expect_err("a run whose reads fail their check does not finish");
-    assert!(matches!(&err, Error::Io(e) if e.kind() == std::io::ErrorKind::InvalidData), "{err:?}");
-    let left = cache::OfflineCache::new(&path).load().await.unwrap();
-    assert!(
-        !matches!(&left, CacheStatus::Loaded(loaded) if loaded.is_complete()),
-        "no complete map is left on disk"
-    );
+    let dir = tempfile::tempdir().unwrap();
+    let ddl = "CREATE TABLE public.widgets (id integer);\n\n";
+    let block = "COPY public.widgets (id) FROM stdin;\n1\n\\.\n";
+    let trailed = format!("{ddl}{block}\nSELECT 1;\n");
+    for (which, text) in [
+        ("a trailer", trailed.as_str()),
+        ("a block at the end", &format!("{ddl}{block}")),
+        ("no block", ddl),
+    ] {
+        let dump = dir.path().join("dump.sql");
+        std::fs::write(&dump, text).unwrap();
+        let path = cache::colocated_path(&dump);
+        for (reader, extent) in [
+            ("a parse", None),
+            ("a query", Some(ScanExtent::Full)),
+            ("a query stopping early", Some(ScanExtent::UntilTargetSettled)),
+        ] {
+            // One settled ahead of the end reaches no complete map.
+            if which == "a trailer" && extent == Some(ScanExtent::UntilTargetSettled) {
+                continue;
+            }
+            remove_cache(&path);
+            let refusing = Arc::new(Shifting::refusing(dump.clone())).owned();
+            let mode = CacheMode::enabled(&path);
+            let err = match extent {
+                None => map_file(
+                    mode.open_source(refusing).await.unwrap(),
+                    ReadOptions::default(),
+                    &arranged(1),
+                    PostgresInvalidValues::Default,
+                    &StatisticsRequest::METADATA,
+                    &CancellationToken::new(),
+                )
+                .await
+                .err(),
+                Some(extent) => {
+                    let cold = Cold { cache: mode, extent, ..Cold::default() };
+                    cold.stream(refusing, "public.widgets", QueryOptions::default()).await.err()
+                }
+            };
+            let err = err.unwrap_or_else(|| panic!("{reader} of {which} fails its check"));
+            assert!(
+                matches!(&err, Error::Io(e) if e.kind() == std::io::ErrorKind::InvalidData),
+                "{reader} of {which}: {err:?}"
+            );
+            let left = cache::OfflineCache::new(&path).load().await.unwrap();
+            assert!(
+                !matches!(&left, CacheStatus::Loaded(loaded) if loaded.is_complete()),
+                "{reader} of {which}: no complete map is left on disk"
+            );
+        }
+    }
 }
 
 /// **A run that never saves is still checked, once, when it finishes.** A

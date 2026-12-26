@@ -147,8 +147,7 @@ pub(crate) async fn backfill_statistics(
     // **This pass's saves check the watch and do not finish it**, though a
     // map at EOF is complete: every pallet it re-reads was compared against its
     // own check by the pass that first read it, under the
-    // identity the watch still holds ([`SourceWatch::finish`]) — but a map
-    // `KD178` saves, whose last pallet nothing compared — and finishing
+    // identity the watch still holds ([`SourceWatch::finish`]), and finishing
     // before each save would decode a pallet again per save and slow an
     // interrupt. `map_file`'s last save finishes it.
     let mut throttle = SaveThrottle::new();

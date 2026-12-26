@@ -309,14 +309,19 @@ pub(crate) async fn forward(
     // Whether `scan arrangement` has been said for this scan — see
     // [`report_arrangement`], its only reader and writer.
     let mut arrangement_reported = false;
+    // A close at the last chunk's end, where the file may end too: owed what
+    // `close_block` does once the next read shows that it does not.
+    let mut held: Option<(Option<Target<'_>>, Frontier)> = None;
 
     'chunks: loop {
         // Once per chunk, the close of a block carrying the other check
         // (`docs/design/decisions.md`, "D63").
         // `index`'s spans end at the last block or run to have closed
         // whatever the buffer holds, so the save needs no snapshot logic of
-        // its own.
-        if ctx.cancel().is_cancelled() {
+        // its own. Not at the file's end, where a leader's block or run
+        // closed there leaves this loop: nothing is left to stop but the
+        // end-of-file path, which keeps that block.
+        if ctx.cancel().is_cancelled() && !serial.chunked.at_end() {
             return interrupted(ctx, index).await;
         }
         // The read, held to the bound and measured for the draw on the
@@ -343,6 +348,22 @@ pub(crate) async fn forward(
         }
         if file_end.is_none() {
             file_end = source.extent().await?.exact();
+        }
+        // The file goes on past the close held, or ended there, its spans then
+        // the end-of-file path's to take.
+        if let Some((settles, closed)) = held.take()
+            && !bytes.is_empty()
+        {
+            let watermark = closed.0;
+            let (builder, throttle) = (&mut serial.builder, &mut throttle);
+            match close_block(ctx, index, builder, throttle, file_end, settles, closed).await? {
+                BlockClose::Continue => {}
+                BlockClose::Settled => {
+                    scan_complete(ctx.read.width, watermark, false);
+                    return Ok(MapStop::Reached);
+                }
+                BlockClose::Interrupted => return Ok(MapStop::Interrupted),
+            }
         }
 
         let mut fed = Some(bytes);
@@ -572,6 +593,13 @@ pub(crate) async fn forward(
                 Stop::Closed(watermark, strings, line) => {
                     let settles = target.filter(|_| open_block_targets);
                     open_block_targets = false;
+                    // At the end of all that is read of a file whose end is
+                    // not known: whether it ends here is the next read's to
+                    // say.
+                    if file_end.is_none() && serial.chunked.read_pos().offset() == watermark {
+                        held = Some((settles, (watermark, strings, line)));
+                        continue;
+                    }
                     match close_block(
                         ctx,
                         index,
@@ -607,13 +635,20 @@ pub(crate) async fn forward(
     let tail = builder.finish(size);
     invocations.observe_all(&tail)?;
     splice(&mut index.spans, tail, size, Some(size));
-    // **The map advances only with its text attached**: a read failing here,
-    // one dropped ([`cancelled_read`]) among them, puts it back where the last
-    // block or run closed, rather than leave it whole with spans holding no
-    // text and nothing that would ever attach it — a resumed run past
-    // `scanned_through` re-reads nothing. The text the spans kept have by then
-    // is attached again by the run that resumes them.
-    if let Err(e) = attach_text(source.as_ref(), &mut index.spans).await {
+    // **The map reaches the end only with its text attached and the watch
+    // finished**, a map that does being complete to every later run: one past
+    // `scanned_through` re-reads nothing, so would never attach the text, and
+    // would trust bytes that fail their own check ([`SourceWatch::finish`]) —
+    // the file's last pallet, which the scan's last read stopped inside, above
+    // all. A read failing in either, one dropped ([`cancelled_read`]) among
+    // them, puts the map back where the last block or run it holds closed,
+    // short of the end always ([`close_block`]). The text the spans kept have
+    // by then is attached again by the run that resumes them.
+    let ended = match attach_text(source.as_ref(), &mut index.spans).await {
+        Ok(()) => ctx.watch.finish(source).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = ended {
         index.spans.truncate(closed);
         splice(&mut index.spans, [], index.scanned_through, file_end);
         return match cancelled_read(&e, ctx.cancel()) {
@@ -628,11 +663,6 @@ pub(crate) async fn forward(
     index.line = chunked.scanner().line();
     index.diagnostics =
         derived_diagnostics(index, size, source.dump().compression_index().as_ref());
-    // **The watch is finished before the save**, which records the map as
-    // complete, so a later run never trusts bytes that fail their own check
-    // ([`SourceWatch::finish`]) — the file's last pallet, which the scan's last
-    // read stopped inside, above all.
-    ctx.watch.finish(source).await?;
     // A parse has the whole file's finishing still to do and saves again; a
     // query's cold pass ends here.
     match mapping {
@@ -854,6 +884,10 @@ fn restate_metadata(index: &mut DumpIndex, covers: &mut Option<Option<String>>, 
     }
 }
 
+/// Where a block or run closed: its watermark, the
+/// `standard_conforming_strings` the file had stated there, and the line.
+type Frontier = (u64, StandardStrings, FileLine);
+
 /// What closing one `COPY` block or `INSERT` run asks of the loop that
 /// closed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -894,13 +928,19 @@ fn close_open(
 /// Do everything [`map_forward`] owes once a block has closed at
 /// `watermark` — a `COPY` block ([`close_open`]) or an `INSERT` run — the
 /// file having stated `strings` there, on `line`: the splice, the throttled
-/// save, and the early-stop check. **One body, three call sites** — a
+/// save, and the early-stop check. **One body, four call sites** — a
 /// block or run the serial scanner closed, its `CopyEnd` and `RunEnd`
-/// alike, a region [`scan_region`] closed and a run `scan_run` closed (`docs/design/decisions.md`, "D52") — and the
-/// ordering it holds is
+/// alike, at once or once the next read shows the file to go on past it, a
+/// region [`scan_region`] closed and a run `scan_run` closed
+/// (`docs/design/decisions.md`, "D52") — and the ordering it holds is
 /// splice before the settled test, save before the return. `settles` is the
 /// target, where this block's header could be the one that settles it, read
 /// at `CopyStart` or `RunStart`, and `None` otherwise.
+///
+/// **A block or run closing at the file's end is left to the end-of-file
+/// path**, whatever is due, settled or asked to stop: a map reaching the end
+/// is complete, which only that path makes one, so this one's spans stay the
+/// builder's until it takes them.
 async fn close_block(
     ctx: &PassContext<'_>,
     index: &mut DumpIndex,
@@ -908,8 +948,11 @@ async fn close_block(
     throttle: &mut SaveThrottle,
     file_end: Option<u64>,
     settles: Option<Target<'_>>,
-    (watermark, strings, line): (u64, StandardStrings, FileLine),
+    (watermark, strings, line): Frontier,
 ) -> Result<BlockClose> {
+    if file_end == Some(watermark) {
+        return Ok(BlockClose::Continue);
+    }
     // The second of the guard's two check points (`docs/design/decisions.md`,
     // "D63"): the two together bound the response by the shorter of a chunk
     // and a block, or by a leader window while a region is cut.
@@ -931,26 +974,6 @@ async fn close_block(
     // The save at the *last* watermark before an early stop is what persists
     // the map for the next query, so a settled target and an interrupt save
     // whether or not the throttle would have.
-    //
-    // deficiency: KD178 — a block ending at the file's end completes the map
-    // here, `watermark` being the file's size, and a settled target's save,
-    // or an interrupt's here or at any read after, writes it before
-    // `map_forward`'s end-of-file path attaches the text of the spans past
-    // the preamble and finishes the watch — as does a due save, which that
-    // path's own save overwrites unless attaching the text or finishing the
-    // watch fails first: the cache holds a complete map those spans carry no
-    // text in, and whose last pallet was never compared against its own check.
-    // A later query's `map_forward` stops at once over it; a query of its rows
-    // or a parse's back-fill may read that pallet before it finishes its
-    // watch, which compares it, and no run attaches the text. The end-of-file path reaches half
-    // that state, its text attached and its watch not finished, where its own `watch.finish`
-    // fetches on a fetched first pass (`complete_reads`) and an
-    // interrupt lands there: `scanned_through` is set, and `map_file`'s
-    // unwinding arm saves it. What reaches it is a
-    // dump ending on a `COPY` block's `\.` or an `INSERT` run's last
-    // statement, which `pg_dump`'s trailer never does, or that interrupt. The
-    // fix is that close leaving the save to the end-of-file path, and that path
-    // finishing before it marks the map complete.
     if settled || cancelled || due {
         throttle.save(ctx, index).await?;
     }

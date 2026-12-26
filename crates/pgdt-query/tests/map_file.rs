@@ -27,7 +27,7 @@ use pgdt_codec::{ColumnResolution, SchemaMode, resolve_columns};
 use pgdt_dump::cache::{CacheMode, CacheStatus, LoadedCache};
 use pgdt_dump::{ReadOptions, ScanOptions, cache, check_tiling, preamble_only};
 use pgdt_fixtures::build_index;
-use pgdt_fixtures::{INSERT_FLAG_SETS, arranged};
+use pgdt_fixtures::{INSERT_FLAG_SETS, OpenUntilEnd, arranged, remove_cache};
 use pgdt_io::OwnedSource;
 use pgdt_io::{ByteRangeSource, LocalFileSource};
 use pgdt_mapping::statistics::StatisticsRequest;
@@ -411,6 +411,7 @@ async fn a_read_dropped_attaching_the_text_leaves_the_map_at_its_last_block() {
             use std::sync::atomic::Ordering::Relaxed;
             at_end.fetch_or(offset + len as u64 >= size, Relaxed) && offset == 0
         }),
+        completing: false,
         cancel: cancel.clone(),
     };
     let mut opened = mode.open_source(source.clone()).await.unwrap();
@@ -772,6 +773,20 @@ impl ByteRangeSource for CancelsPast {
         self.inner.read_range(offset, len)
     }
 
+    /// The same, of a source whose end a read meets.
+    fn read_at_most(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = pgdt_core::Result<bytes::Bytes>> + Send + '_>,
+    > {
+        if offset >= self.trip {
+            self.cancel.cancel();
+        }
+        self.inner.read_at_most(offset, len)
+    }
+
     fn extent(
         &self,
     ) -> std::pin::Pin<
@@ -802,6 +817,9 @@ impl ByteRangeSource for CancelsPast {
 struct Drops {
     inner: Arc<dyn ByteRangeSource>,
     when: Box<dyn Fn(u64, usize) -> bool + Send + Sync>,
+    /// Whether the read completing the run's reads is dropped too, as a
+    /// fetched source's may be ([`ByteRangeSource::complete_reads`]).
+    completing: bool,
     cancel: CancellationToken,
 }
 
@@ -809,7 +827,8 @@ impl Drops {
     /// Every read at or past `trip`.
     fn past(trip: u64, inner: &OwnedSource, cancel: &CancellationToken) -> Self {
         let when = Box::new(move |offset, _| offset >= trip);
-        Self { inner: Arc::clone(inner.source()), when, cancel: cancel.clone() }
+        let inner = Arc::clone(inner.source());
+        Self { inner, when, completing: false, cancel: cancel.clone() }
     }
 }
 
@@ -830,12 +849,41 @@ impl ByteRangeSource for Drops {
         self.inner.read_range(offset, len)
     }
 
+    /// The same, of a source whose end a read meets.
+    fn read_at_most(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = pgdt_core::Result<bytes::Bytes>> + Send + '_>,
+    > {
+        if (self.when)(offset, len) {
+            self.cancel.cancel();
+            return Box::pin(std::future::ready(Err(pgdt_core::Error::ScanCancelled {
+                scanned_through: offset,
+            })));
+        }
+        self.inner.read_at_most(offset, len)
+    }
+
     fn extent(
         &self,
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
     > {
         self.inner.extent()
+    }
+
+    fn complete_reads(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = pgdt_core::Result<()>> + Send + '_>>
+    {
+        if self.completing {
+            self.cancel.cancel();
+            let dropped = pgdt_core::Error::ScanCancelled { scanned_through: 0 };
+            return Box::pin(std::future::ready(Err(dropped)));
+        }
+        self.inner.complete_reads()
     }
 
     /// Forwarded for the reason [`CancelsPast`] forwards it.
@@ -909,6 +957,46 @@ async fn a_cancelled_parallel_region_banks_nothing_and_stays_resumable() {
     .unwrap();
     assert!(resumed.interrupted.is_none());
     assert_matches_eager(&resumed.index, &eager, "resumed from a cancelled parallel region");
+}
+
+/// **An interrupt landing as the leader closes a block ending the file stops
+/// nothing**, as at the serial scanner's close
+/// (`an_interrupt_at_a_close_ending_the_file_leaves_the_map_whole`): the flag
+/// trips on the region's last reads, past its leader's last look at it.
+#[tokio::test]
+async fn an_interrupt_as_a_region_ends_the_file_leaves_the_map_whole() {
+    let mut file = b"COPY public.t (a) FROM stdin;\n".to_vec();
+    for i in 0..2000 {
+        file.extend_from_slice(format!("{i}\n").as_bytes());
+    }
+    file.extend_from_slice(b"\\.\n");
+    let size = file.len() as u64;
+    let dir = tempfile::tempdir().unwrap();
+    let dump = dir.path().join("dump.sql");
+    std::fs::write(&dump, &file).unwrap();
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+    let mode = CacheMode::enabled(cache::colocated_path(&dump));
+    let cancel = CancellationToken::new();
+    let mut opened = mode.open_source(source.clone()).await.unwrap();
+    opened.source = opened
+        .source
+        .wrap(|inner| Arc::new(CancelsPast { inner, trip: size - 64, cancel: cancel.clone() }));
+    let run = map_file(
+        opened,
+        ReadOptions::default().with_chunk_size(64),
+        &arranged(4),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::DATA,
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert!(cancel.is_cancelled(), "sanity");
+    assert_eq!(run.interrupted, None);
+    let eager = build_index(&source, &ScanOptions::default()).await.unwrap();
+    assert_matches_eager(&run.index, &eager, "the run's map");
+    let saved = saved(&mode, &source).await.expect("the run saved its map");
+    assert_eq!(saved.scanned_through, size);
 }
 
 /// A [`ByteRangeSource`] whose reads fail **out of file order**: everything at
@@ -1240,58 +1328,213 @@ async fn a_dropped_read_inside_the_backfill_reports_the_backfills_counts() {
     assert_eq!((run.lacking_statistics, run.backfilled), (blocks, 1));
 }
 
-/// **An interrupt at the close of a block ending the file stops the mapping
-/// with the map whole** (`KD178`), and the run names the mapping, not the
-/// back-fill, as the pass it stopped: the back-fill never ran, so its counts are
-/// zero and describe nothing, whatever the mode — which is what keeps `pgdt
-/// parse` from reporting a strict check of no blocks. The flag trips on the
-/// read delivering the block's terminating LF, so the block's own close hears
-/// it (`assert_an_interrupt_inside`). A re-run finishes the run.
-#[tokio::test]
-async fn an_interrupt_as_the_map_reaches_the_end_names_the_mapping() {
-    let file = b"COPY public.t (a) FROM stdin;\n1\n2\n\\.\n".to_vec();
-    let dir = tempfile::tempdir().unwrap();
-    let dump = dir.path().join("dump.sql");
-    std::fs::write(&dump, &file).unwrap();
-    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
-    let size = file.len() as u64;
-    for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
-        let mode = CacheMode::enabled(cache::colocated_path(&dump));
-        let _ = std::fs::remove_file(mode.path().unwrap());
-        let cancel = CancellationToken::new();
-        let tripping = CancelsPast {
-            inner: Arc::clone(source.source()),
-            trip: size - 1,
-            cancel: cancel.clone(),
-        };
-        let run = map_file(
-            mode.open_source(source.wrap(|_| Arc::new(tripping))).await.unwrap(),
-            ReadOptions::default().with_chunk_size(1),
-            &arranged(1),
-            invalid,
-            &StatisticsRequest::DATA,
-            &cancel,
-        )
-        .await
-        .unwrap();
-        assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "{invalid}");
-        assert!(run.index.is_complete(size), "{invalid}: the map reached the end");
-        assert_eq!((run.lacking_statistics, run.backfilled, run.checked), (0, 0, 0), "{invalid}");
-        let saved = saved(&mode, &source).await.expect("the close banked the map");
-        assert!(saved.is_complete(size), "{invalid}: the cache holds the whole map");
+/// A dump of two tables, each one's DDL ahead of its rows, the second's
+/// ending the file: a `COPY` block's `\.` or an `INSERT` run's last statement,
+/// as `rows` writes them, which no `pg_dump` trailer follows.
+fn ending_in_data(rows: fn(&str) -> String) -> Vec<u8> {
+    let table = |name| format!("CREATE TABLE public.{name} (a integer);\n\n{}", rows(name));
+    format!("{}\n{}", table("t"), table("u")).into_bytes()
+}
 
-        let resumed = map_file(
-            mode.open_source(source.clone()).await.unwrap(),
-            ReadOptions::default(),
-            &arranged(1),
-            invalid,
-            &StatisticsRequest::DATA,
-            &CancellationToken::new(),
-        )
-        .await
-        .unwrap();
-        assert!(resumed.interrupted.is_none(), "{invalid}");
-        assert!(resumed.index.is_complete(size), "{invalid}");
+/// `name`'s rows as a `COPY` block.
+fn copied(name: &str) -> String {
+    format!("COPY public.{name} (a) FROM stdin;\n1\n2\n\\.\n")
+}
+
+/// `name`'s rows as an `INSERT` run.
+fn inserted(name: &str) -> String {
+    (1..=2).map(|row| format!("INSERT INTO public.{name} VALUES ({row});\n")).collect()
+}
+
+/// One way of reading a dump [`ending_in_data`].
+struct EndsInData {
+    label: String,
+    dump: PathBuf,
+    open: fn(&Path) -> OwnedSource,
+    read: ReadOptions,
+}
+
+/// Each dump [`ending_in_data`], by what ends it, as a file whose length its
+/// source states and as one whose end a read meets, in chunks ending at the
+/// file's end, one past every byte and one of an eighth of it, and elsewhere.
+fn dumps_ending_in_data(dir: &Path) -> Vec<EndsInData> {
+    let told = |path: &Path| OwnedSource::from(LocalFileSource::open(path).unwrap());
+    let met = |path: &Path| OpenUntilEnd::over(path);
+    let mut out = Vec::new();
+    for (ending, rows) in [("block", copied as fn(&str) -> String), ("run", inserted)] {
+        let mut file = ending_in_data(rows);
+        // Spaces inside its first statement, so an eighth of it is whole.
+        let short = file.len().next_multiple_of(8) - file.len();
+        file.splice(6..6, std::iter::repeat_n(b' ', short));
+        let dump = dir.join(format!("{ending}.sql"));
+        std::fs::write(&dump, &file).unwrap();
+        for (end, open) in [("told", told as fn(&Path) -> OwnedSource), ("met", met)] {
+            for chunk in [1, 7, file.len() / 8] {
+                let label = format!("a {ending}, the end {end}, chunk {chunk}");
+                let read = ReadOptions::default().with_chunk_size(chunk);
+                out.push(EndsInData { label, dump: dump.clone(), open, read });
+            }
+        }
+    }
+    out
+}
+
+/// **An interrupt as a block or run ending the file closes stops nothing**:
+/// what is left is the end-of-file path, which attaches the text of the spans
+/// past the preamble and finishes the watch, so the run ends with the map
+/// whole, in hand and in the cache, whatever the mode. The flag trips on the
+/// read delivering the file's last byte, of a file whose length is known: of
+/// one whose is not, nothing says the close ends it, and the run stops at the
+/// close before.
+#[tokio::test]
+async fn an_interrupt_at_a_close_ending_the_file_leaves_the_map_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    for EndsInData { label, dump, open, read } in dumps_ending_in_data(dir.path()) {
+        let plain = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+        if open(&dump).extent().await.unwrap().exact().is_none() {
+            continue;
+        }
+        let eager = build_index(&plain, &ScanOptions::default()).await.unwrap();
+        let size = eager.scanned_through;
+        for invalid in [PostgresInvalidValues::Default, PostgresInvalidValues::Strict] {
+            let label = format!("{label}, {invalid}");
+            let mode = CacheMode::enabled(cache::colocated_path(&dump));
+            remove_cache(mode.path().unwrap());
+            let cancel = CancellationToken::new();
+            let mut opened = mode.open_source(open(&dump)).await.unwrap();
+            let trip = size - read.chunk() as u64;
+            opened.source = opened
+                .source
+                .wrap(|inner| Arc::new(CancelsPast { inner, trip, cancel: cancel.clone() }));
+            let run =
+                map_file(opened, read, &arranged(1), invalid, &StatisticsRequest::DATA, &cancel)
+                    .await
+                    .unwrap();
+            assert!(cancel.is_cancelled(), "{label}: sanity");
+            assert_eq!(run.interrupted, None, "{label}");
+            let saved = saved(&mode, &plain).await.expect("the run saved its map");
+            for index in [&run.index, &saved] {
+                assert_eq!(index.spans.len(), eager.spans.len(), "{label}");
+                assert_eq!(index.scanned_through, size, "{label}");
+                for (span, eager) in index.spans.iter().zip(&eager.spans) {
+                    assert_eq!(span.text, eager.text, "{label}");
+                }
+                assert!(index.blocks().all(|block| {
+                    invalid != PostgresInvalidValues::Strict || block.record.checked_in_full
+                }));
+            }
+        }
+    }
+}
+
+/// **A query settled by the block or run ending the file saves the map that
+/// a pass reaching the end saves**, the text of every span in it.
+#[tokio::test]
+async fn a_query_settled_at_the_file_s_end_saves_every_span_s_text() {
+    let dir = tempfile::tempdir().unwrap();
+    for EndsInData { label, dump, open, read } in dumps_ending_in_data(dir.path()) {
+        let plain = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+        let eager = build_index(&plain, &ScanOptions::default()).await.unwrap();
+        let mode = CacheMode::enabled(cache::colocated_path(&dump));
+        remove_cache(mode.path().unwrap());
+        let scan = ScanOptions { read, ..ScanOptions::default() };
+        let cold = Cold { cache: mode.clone(), scan, ..Cold::default() };
+        let stream = cold.stream(open(&dump), "public.u", QueryOptions::default()).await;
+        let mut stream = stream.unwrap().unwrap();
+        let mut rows = 0;
+        while let Some(batch) = stream.next().await {
+            rows += batch.unwrap().num_rows();
+        }
+        assert_eq!(rows, 2, "{label}");
+        let saved = saved(&mode, &plain).await.expect("the query saved its map");
+        assert_eq!(saved.scanned_through, eager.scanned_through, "{label}");
+        assert_eq!(saved.spans, eager.spans, "{label}");
+    }
+}
+
+/// **A query settled where a chunk ends short of the file's end stops
+/// there**, a source not saying where it ends included, whose next read is
+/// what shows that the file goes on.
+#[tokio::test]
+async fn a_query_settled_at_a_chunk_s_end_stops_there() {
+    let dir = tempfile::tempdir().unwrap();
+    for EndsInData { label, dump, open, read } in dumps_ending_in_data(dir.path()) {
+        let plain = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+        let eager = build_index(&plain, &ScanOptions::default()).await.unwrap();
+        let end = eager.blocks().next().unwrap().address.end_offset;
+        let mode = CacheMode::enabled(cache::colocated_path(&dump));
+        // The chunk of its own that ends where the first block does.
+        for read in [read, read.with_chunk_size(end as usize)] {
+            remove_cache(mode.path().unwrap());
+            let scan = ScanOptions { read, ..ScanOptions::default() };
+            let cold = Cold { cache: mode.clone(), scan, ..Cold::default() };
+            let stream = cold.stream(open(&dump), "public.t", QueryOptions::default()).await;
+            assert!(stream.unwrap().is_some(), "{label}");
+            let saved = saved(&mode, &plain).await.expect("the query saved its map");
+            assert_eq!(saved.scanned_through, end, "{label}, {read:?}");
+        }
+    }
+}
+
+/// **A read dropped past a close ending the file leaves the map at the close
+/// before it**, whether attaching the spans' text or completing the run's
+/// reads: a map reaching the end is complete to every later run, which would
+/// attach no text and compare no check. The resumed run finishes it.
+#[tokio::test]
+async fn a_read_dropped_past_a_close_ending_the_file_leaves_the_map_short_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    for EndsInData { label, dump, open, read } in dumps_ending_in_data(dir.path()) {
+        let plain = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+        let eager = build_index(&plain, &ScanOptions::default()).await.unwrap();
+        let size = eager.scanned_through;
+        let first = eager.blocks().next().unwrap().address.end_offset;
+        for completing in [false, true] {
+            let label = format!("{label}, completing {completing}");
+            let mode = CacheMode::enabled(cache::colocated_path(&dump));
+            remove_cache(mode.path().unwrap());
+            let cancel = CancellationToken::new();
+            let at_end = std::sync::atomic::AtomicBool::new(false);
+            // The text's reads go back to the file's start, as in
+            // `a_read_dropped_attaching_the_text_leaves_the_map_at_its_last_block`.
+            let when = Box::new(move |offset, len| {
+                use std::sync::atomic::Ordering::Relaxed;
+                at_end.fetch_or(offset + len as u64 >= size, Relaxed) && offset == 0 && !completing
+            });
+            let mut opened = mode.open_source(open(&dump)).await.unwrap();
+            opened.source = opened
+                .source
+                .wrap(|inner| Arc::new(Drops { inner, when, completing, cancel: cancel.clone() }));
+            let run = map_file(
+                opened,
+                read,
+                &arranged(1),
+                PostgresInvalidValues::Default,
+                &StatisticsRequest::DATA,
+                &cancel,
+            )
+            .await
+            .expect("a dropped read is an interrupted run, not an error");
+            assert_eq!(run.interrupted, Some(StoppedIn::Mapping), "{label}");
+            let saved = saved(&mode, &plain).await.expect("the interrupt banked the map");
+            for index in [&run.index, &saved] {
+                assert_eq!(index.scanned_through, first, "{label}");
+                assert_eq!(index.blocks().count(), 1, "{label}");
+                assert_eq!(check_tiling(&index.spans, size), vec![], "{label}");
+            }
+
+            let resumed = map_file(
+                mode.open_source(open(&dump)).await.unwrap(),
+                read,
+                &arranged(1),
+                PostgresInvalidValues::Default,
+                &StatisticsRequest::DATA,
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(resumed.resumed_from, first, "{label}");
+            assert_matches_eager(&resumed.index, &eager, &label);
+        }
     }
 }
 
