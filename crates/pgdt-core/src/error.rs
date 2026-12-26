@@ -282,19 +282,20 @@ pub enum Error {
         path.display()
     )]
     StrictIdentityUnmet { path: PathBuf, term: &'static str, unmet: String },
-    /// A block re-read — for the statistics it lacks, or for a typed query's
-    /// array census — did not end where the map records it ending, so the source was rewritten at the same stored
+    /// A block re-read — for the statistics it lacks, a strict parse's check or a
+    /// typed query's array census — or an `INSERT` run replayed did not read as
+    /// the map records it, so the source was rewritten at the same stored
     /// size — which the cache's identity check cannot see
     /// (`docs/design/decisions.md`, "D21") — or is cut short of that end, and
-    /// what was read would describe other bytes than the map does. Raised
-    /// before it is used (`pgdt_mapping`'s `reread_rows`), never worked around
+    /// what was read would describe other bytes than the map does. A re-read raises
+    /// it before what it gathered is used (`pgdt_mapping`'s `reread_rows`), never worked around
     /// (`docs/design/decisions.md`, "D20").
     ///
     /// `path` is the cache the map was loaded from, named as
     /// [`Error::CacheUnusable`] names it, so a caller whose cache is not
     /// beside the dump knows which file to remove. `pgdt_mapping::map_file`'s
     /// back-fill has one under an enabled cache; the per-block entry point is handed a map
-    /// with no cache attached, and leaves it `None`.
+    /// with no cache attached, and leaves it `None`, as a replay does.
     #[error("{}", cached_block_changed(.path.as_deref(), .header_offset))]
     CachedBlockChanged { path: Option<PathBuf>, header_offset: Position },
     #[error("predicate column `{column}` not found in COPY block at offset {header_offset}")]
@@ -343,10 +344,11 @@ pub enum Error {
         /// about this build's grammar rather than about the type: a `boolean`
         /// is refused `true` because it is written `t` or `f`, not because
         /// `boolean` has no such value. Supplied by
-        /// `pgdt_codec::internal::accepted_form`, which sits in the codec's
-        /// `key` beside the literal reader whose grammar it describes. A `String` because two arms answer with the column's
-        /// own comparison payload — an enum's declared labels, a
-        /// `numeric(p,s)`'s scale.
+        /// `pgdt_codec::internal::accepted_form`, or for a nested column its
+        /// `nested_accepted_form`, beside the literal reader whose grammar it
+        /// describes. A `String` because an arm may answer with the column's own
+        /// comparison payload — an enum's declared labels, a `numeric(p,s)`'s
+        /// scale, an integer's width.
         accepted: String,
         /// How many of an enum's declared labels `accepted` leaves unlisted,
         /// zero where it lists the whole form: the rest are in the type's

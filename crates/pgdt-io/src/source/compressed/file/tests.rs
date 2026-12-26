@@ -195,8 +195,8 @@ async fn retention_is_bounded_by_the_pools_slot_count() {
 /// **The parcel arm takes none of the piecewise arm's locks**: with the live
 /// piecewise handle's mutex held by another thread outright, a parcel-path
 /// read — a cache miss as well as a hit — still answers. Naming a pallet is
-/// arithmetic over the codec's index, so what this arm locks is its own
-/// retention list and never the live handle.
+/// arithmetic over the codec's index, so what this arm locks is the
+/// budget's retention list and standing decoders and never the live handle.
 #[tokio::test]
 async fn a_parcel_path_read_is_served_while_the_live_handle_is_held() {
     let payload = xz_test_payload();
@@ -301,7 +301,7 @@ async fn a_stated_budget_is_divided_between_the_two_pools() {
 
 /// **A retained block is storage, not a waiting holder, so no read loop's
 /// permission reaches the parcel pool** (`docs/design/decisions.md`,
-/// "D5"). Every retained block is also one some reader is holding a view
+/// "D5"). A retained block is normally one some reader is holding a view
 /// into, so `ParcelCache::slot`'s drain can free nothing the waiting reader
 /// is not itself holding.
 ///
@@ -342,7 +342,7 @@ fn a_permitted_wait_never_reaches_the_parcel_pool() {
     drop(held);
 }
 
-/// Two read pallets, one permission, and it reaches one of them: the chunk
+/// Two pools, one permission, and it reaches one of them: the chunk
 /// pool takes what the loop granted and the parcel pool stays at
 /// `NeverWait`, its holder being the retention list rather than the loop.
 #[tokio::test]
@@ -611,7 +611,8 @@ async fn an_xz_source_advises_its_block_boundaries() {
 
 /// **The synchronous read answers what the async read answers, on either
 /// arm, on the thread that calls it** (`docs/design/decisions.md`, "D280"),
-/// over `.xz` and BGZF: inside one pallet, straddling several, and empty, made
+/// over `.xz` and BGZF: inside one parcel, straddling several of the `.xz`
+/// file's pallets, and empty, made
 /// on a thread no runtime owns and then by the async read, and a range past
 /// the end refused alike, and the open-end read short at the end and empty
 /// past it, as the async one is. The piecewise arm's two reads share one live

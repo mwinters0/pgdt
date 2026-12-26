@@ -267,7 +267,8 @@ pub(crate) async fn run(args: QueryArgs) -> Result<()> {
     // As `info` and `parse`: the dump is opened through its cache once,
     // the cache decoded once and handed to the pass, and one that does
     // not describe this file is refused having read no more than the
-    // file's leading bytes (`docs/design/decisions.md`, "D20").
+    // file's leading bytes, or a directory's table of contents
+    // (`docs/design/decisions.md`, "D20").
     // Announced in two lines, the first ahead of the open, as `parse`
     // does, and the second once the replay is carved.
     let stated = parallel.discover();
@@ -582,8 +583,9 @@ fn announce_early_stops(stream: &pgdt_query::TableStream<'_>) {
 /// Print one batch's rows tab-separated, `\N` for NULL — mirroring COPY
 /// TEXT's own NULL marker. Each field is rendered back to PostgreSQL text via
 /// [`render_field_into`], so output is byte-identical whether `--schema-mode`
-/// is `typed` or `strings`, but for a value its type cannot hold and an
-/// `escape` `bytea` (`docs/design/decisions.md`, "D66").
+/// is `typed` or `strings`, but for a value its type cannot hold, an
+/// `escape` `bytea` (`docs/design/decisions.md`, "D66") and a float halfway
+/// between its two shortest spellings (`KD255`).
 ///
 /// **One buffer for the whole batch.** The line is assembled in a `String`
 /// that is cleared per row and keeps its capacity across the batch, so a

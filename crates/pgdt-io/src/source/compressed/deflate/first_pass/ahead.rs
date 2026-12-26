@@ -18,7 +18,7 @@
 //! speculations are handed out no further ahead than the download holds.
 //!
 //! **A wait never rests on a thread the runtime has yet to give.** A pulled
-//! frontier, stepping on a blocking thread, waits there, running itself a task
+//! frontier, stepping on a thread that may block, waits there, running itself a task
 //! no blocking thread has started; a fetched one hands the wait back to its
 //! read, which awaits the task's landing on the runtime, where a fetch it
 //! needs can run.

@@ -42,8 +42,8 @@ impl Archive {
 }
 
 impl fmt::Display for ArchiveVersion {
-    /// As `pg_restore` and its majors' release notes spell it, the revision
-    /// always 0 and left out where it is.
+    /// As `pg_restore`'s refusal of one spells it, the revision always 0 and
+    /// left out where it is.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { major, minor, revision } = self;
         match revision {

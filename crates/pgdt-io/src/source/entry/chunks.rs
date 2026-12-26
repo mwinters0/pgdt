@@ -109,8 +109,8 @@ impl ChunkedStream {
         }
     }
 
-    /// Hear that a first pass over it is about to begin, forgetting whatever an
-    /// earlier one found.
+    /// Hear that a first pass over it is about to begin, forgetting the chunks
+    /// and parcels an earlier one met.
     pub(super) fn pass_begins(&self) {
         *self.passing() = Passing::default();
     }

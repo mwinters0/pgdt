@@ -1,7 +1,8 @@
 //! One writer to a cache at a time ([`CacheWriter`]): the kernel's lock on the
 //! cache's file, asked for before the cache is read by a run that exists to
-//! write it and at its first write by any other, held to the run's end, and
-//! what a run does where another's holds it (`docs/design/decisions.md`,
+//! write it, before the dump is by a scan of its preamble alone, and at its
+//! first write by any other, held to the run's end, and what a run does where
+//! another's holds it (`docs/design/decisions.md`,
 //! "D317").
 
 use std::fs::{File, OpenOptions, TryLockError};

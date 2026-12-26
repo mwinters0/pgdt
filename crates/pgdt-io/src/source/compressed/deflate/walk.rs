@@ -5,7 +5,7 @@
 //!
 //! **The walk is how a BGZF file's index is found, nothing else**: what it
 //! builds is the checkpoint list a first pass over the file builds, a pallet of
-//! whole members at least [`CHECKPOINT_SPACING`] long, every one a member start
+//! whole members at least [`CHECKPOINT_SPACING`] long but the last, every one a member start
 //! (`docs/design/decisions.md`, "D116"). It reads every part of the file, a
 //! member being at most 64 KiB, which locally buys a parallel first scan; a
 //! fetched file is read by a first pass instead, downloaded once. A file whose

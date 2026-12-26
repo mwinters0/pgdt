@@ -391,7 +391,8 @@ enum State {
 /// one can begin only once the frontier anchors the chain before it, and a
 /// run longer than the tasks decodes no faster than they do, which
 /// `pgdt-io`'s room and lead (D120) narrow and do not remove: the workers'
-/// time, not their scheduling, holds it. At the physical core count the pass
+/// time, not their scheduling, holds it. Neither share is a reading on file; a
+/// four-job profile of a level-6 file takes both. At the physical core count the pass
 /// is bound by its workers, short of its scan's floor. **(a) deliberate
 /// tradeoff** — removing the engine's decode means handing out this
 /// decoder's plaintext, which D117 refuses.

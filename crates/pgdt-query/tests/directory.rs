@@ -4,7 +4,7 @@
 //! over a complete map, read by one reader and by as many as its blocks are cut
 //! for; and over one
 //! whose file is missing or short, every other table answering and that one
-//! refused by its own file, with a cache and with none; and a wide compressed
+//! refused by its own file, a short one's with a cache and with none; and a wide compressed
 //! entry is read by index once a read has finished it.
 
 mod common;
@@ -112,7 +112,7 @@ async fn every_table_of_a_directory_reads_as_its_plain_twin_s() {
 
 /// **Over a directory one of whose files is missing or short, a query of
 /// another table answers, and one of its own table is refused by its file**,
-/// with a cache and with none.
+/// a short one's with a cache and with none.
 #[tokio::test]
 async fn a_query_of_a_directory_not_whole_answers_what_is_whole() {
     let (mut answered, mut refused) = (0, 0);

@@ -119,7 +119,7 @@ impl Forward {
     /// uninterrupted pass builds.
     ///
     /// A pass resumed inside a frame cannot compare that frame's content
-    /// checksum, which covers plaintext an earlier pass decoded; each pallet's
+    /// checksum, which covers plaintext an earlier pass decoded; each parcel's
     /// CRC-32 is recorded as before.
     ///
     /// # Errors

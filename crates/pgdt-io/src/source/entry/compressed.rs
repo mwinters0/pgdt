@@ -56,13 +56,13 @@ const TAIL: usize = 64;
 /// cache's, through the compressed source a compressed dump is read by. So a
 /// read of one indexed enters at its rows and is split among readers.
 ///
-/// **What its stream is stored in shows only where it is opened**: past that
-/// every read of it is a positioned one, the bytes in a custom archive's chunks
-/// found by the places a pass kept (`ChunkedStream`).
+/// **Every read of its stream is a positioned one, whatever it is stored in**,
+/// the bytes in a custom archive's chunks found by the places a pass kept
+/// (`ChunkedStream`).
 ///
 /// **A pass's index is the dump's only once it is whole**: one left short of
 /// the entry's end, its last reader's reading over or parked, is dropped with
-/// all it learned, and the next read begins another.
+/// the index it was building, and the next read begins another.
 ///
 /// **What the archive's readers are is the archive's**: what one is
 /// recommended and charged, and what a run tells it. A test holds it to
@@ -188,8 +188,9 @@ impl CompressedEntry {
         tokio::task::spawn_blocking(charge).await.map_err(Error::join)
     }
 
-    /// The least [`Self::charge`] of any entry under `codec`: of an archive
-    /// whose first is nowhere yet, or does not open.
+    /// The least [`Self::charge`] of any entry of a custom archive under
+    /// `codec`: what an archive whose first is nowhere yet, or does not open, is
+    /// charged, a directory's a framed read past what its readers hold.
     pub fn least_charge(codec: EntryCodec) -> EntryCharge {
         HeldIn::Chunks.charge(codec, None, 0)
     }

@@ -2,7 +2,7 @@
 //! "D303"): over every generated archive, a directory ("D309") and a tar
 //! ("D314") among them, its entries those `pg_restore -l`
 //! lists and its schema, its tables and its objects those of the plain dump of
-//! the same load, read off its table of contents alone; and every entry's rows
+//! the same load, read off its table of contents alone; and every custom archive's entry's rows
 //! read as that dump's block is ("D304"), wherever the archive says it is or
 //! does not, or refused by entry ("D307").
 
@@ -303,8 +303,8 @@ async fn places(path: &Path) -> Vec<u64> {
     archive.entries.iter().filter_map(place).collect()
 }
 
-/// **Every table of an archive reads as its plain twin's**, over
-/// every generated archive but the cut one, as `pg_dump` wrote it, as a pipe
+/// **Every table of a custom archive reads as its plain twin's**, over
+/// every generated one but the cut one, as `pg_dump` wrote it, as a pipe
 /// takes it, its entries uncompressed, cut a row a chunk and a few bytes a
 /// chunk, under gzip, and under lz4 and zstd where its version names them: each
 /// block's rows counted, censused, gathered and checked alike, its record the

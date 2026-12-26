@@ -51,8 +51,8 @@ impl Head {
 impl EntryCodec {
     /// **A first pass over the entry whose `stream` is held in `held`**, which
     /// says how a gzip one is framed ([`HeldIn`]), called `named` and built over
-    /// `owner`, its windows kept where the dump says, charged a decode of
-    /// `decoder` bytes.
+    /// `owner`, its windows kept where the dump says, a zstd one's frames
+    /// charged a decode of `decoder` bytes, any other's its codec's constant.
     ///
     /// **It is told no length**, meeting the stream's end, but for a gzip
     /// file's, which is cut into the chunks its tasks decode ahead

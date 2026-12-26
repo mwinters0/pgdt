@@ -124,7 +124,8 @@ pub fn dump_metadata_from_spans<'a>(spans: impl IntoIterator<Item = &'a Span>) -
 /// pair (I9) still waiting for its `\connect` when data arrives, or a
 /// `\connect` past the first invocation's data or another's pair with none
 /// ahead of it. One after the first holding no data passes, its pair never
-/// taken and its statements past the cut-off of the segment it lies in.
+/// taken, and its statements unread past the first data of the segment it lies
+/// in, or folded into that segment's schema where it has none.
 ///
 /// deficiency: KD253 — such a file is refused, not read. Reading it wants the
 /// metadata keyed by segment rather than by name (`KD133`) and a way to select

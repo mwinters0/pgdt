@@ -1,5 +1,5 @@
 //! End-to-end tests for the row/batch layer over the hand-written
-//! edge-case dump (see `pgdt-mapping`'s `tests/scan.rs` for the same fixture used at the
+//! edge-case dump, generated fixtures and dumps a test writes itself (see `pgdt-mapping`'s `tests/scan.rs` for the same fixture used at the
 //! event-stream level).
 
 use std::path::Path;

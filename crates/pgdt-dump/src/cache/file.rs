@@ -211,11 +211,11 @@ impl CompressionShape {
     }
 }
 
-/// Everything a cache file persists beside its index, its compression index
+/// Everything a cache file persists beside its index, its compression indexes
 /// and `extent`, as it was read or, for an archive with no cache, as one would
 /// hold it, handed out on
-/// [`LoadedCache`] so a reporting caller can export the whole file, which
-/// `pgdt info --json --detail` does (`docs/design/decisions.md`, "D67").
+/// [`LoadedCache`] so a reporting caller can export the file but an archive's
+/// entries' indexes, which no caller is handed and `pgdt info --json --detail` leaves out (`docs/design/decisions.md`, "D67").
 ///
 /// **Opaque to Rust, whole to serde**: the fields stay private, so no caller
 /// matches on `SourceIdentity` or reads the index through this, and its
@@ -282,7 +282,7 @@ pub struct LoadedCache {
     /// windows are not here, being its provider's to read. Apart from the envelope because
     /// it grows with the dump, so an export can leave it out.
     pub compression_index: Option<CompressionIndex>,
-    /// The rest of what the file persists, for a caller exporting it
+    /// The rest of what the file persists but an archive's entries' indexes, for a caller exporting it
     /// ([`CacheEnvelope`]).
     pub envelope: CacheEnvelope,
 }

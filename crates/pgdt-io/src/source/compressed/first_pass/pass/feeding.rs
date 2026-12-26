@@ -85,7 +85,8 @@ impl<D: Decode> Feeding<D> {
     /// compared. `end` is where the stream ends, `None` while that is unmet:
     /// the decode then ends only once a read has met it.
     ///
-    /// **A decode is fed nothing only where its bytes are all taken**: a
+    /// **A decode is fed nothing only where its bytes are all taken, or where
+    /// it says a step needs none**: a
     /// codec's decode gathers a piece arriving short across calls, so a step given
     /// some input always moves, and one given none is asked only for
     /// plaintext a block or a task ahead decoded earlier, or to say the input

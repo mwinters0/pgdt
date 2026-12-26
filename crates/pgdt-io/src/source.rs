@@ -234,8 +234,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// One reader's charge *plus the retention list it leaves behind*, which
     /// is the line `StreamCharge::affordable` draws: a pool serving one reader
     /// still holds `POOL_DEPTH` slots. `None` for a source with no such path
-    /// to take: every source but a compressed one, and a compressed one with
-    /// no parcel slot, a gzip first pass's before its hand-over included.
+    /// to take: one whose file is not compressed, and a compressed one with
+    /// no parcel slot, a first pass's before its hand-over included.
     ///
     /// Whether the path was declined is read off
     /// [`ByteRangeSource::partitions`]; this is only the number the message
@@ -328,8 +328,8 @@ pub trait ByteRangeSource: Send + Sync {
     /// read returned out of a parcel it stopped inside are compared only when
     /// the parcel is finished; a run whose last read stopped inside one would
     /// otherwise succeed on bytes that fail their own check. Finishing it
-    /// decodes the rest of that pallet, CPU and no further read of the file
-    /// beyond the pallet's own extent.
+    /// decodes the rest of that parcel, or of the pallet behind a first pass's
+    /// frontier, and reads no more of the file than that.
     ///
     /// **The default does nothing**, right for a source whose bytes carry no
     /// check of their own or whose every read compares before it returns. An
@@ -501,8 +501,8 @@ impl ReadingRun {
 /// Public and named because it is what `pgdt_dump::ReadOptions::chunk_size_bytes`
 /// defaults to and what callers scale from.
 ///
-/// **Raising it costs memory, not pooling.** Every read loop announces the
-/// size it is about to repeat ([`crate::Holdings::set_read_size`]), so
+/// **Raising it costs memory, not pooling.** A scan's and a replay's read
+/// loop announces the size it is about to repeat ([`crate::Holdings::set_read_size`]), so
 /// a chunk of any size is kept and reused by the local source's buffer pool.
 /// What a larger chunk costs is the pool holding four buffers of it, or one a
 /// reader on a plain file read by more ([`crate::LocalFileSource`]), or the

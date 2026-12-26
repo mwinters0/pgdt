@@ -573,8 +573,8 @@ async fn a_dump_replaced_by_rename_under_an_open_source_is_not_a_change() {
 }
 
 /// Seconds and nanoseconds since the Unix epoch, as
-/// `Error::StrictIdentityUnmet` spells a modification time — the one
-/// rendering the library can give, nothing it links carrying a calendar.
+/// `Error::StrictIdentityUnmet` spells a modification time, which is
+/// what `date -d @<n>` takes.
 fn epoch_stamp(t: SystemTime) -> String {
     let since = t.duration_since(std::time::UNIX_EPOCH).unwrap();
     format!("{}.{:09}", since.as_secs(), since.subsec_nanos())
@@ -913,7 +913,7 @@ async fn a_local_cache_read_over_a_fetched_source_differs_in_origin() {
 /// changed while the modification time says it did not
 /// (`docs/design/decisions.md`, "D21").
 #[tokio::test]
-async fn an_entity_tag_outranks_a_modification_time_that_agrees_with_nothing() {
+async fn an_entity_tag_that_differs_outranks_a_modification_time_that_agrees() {
     let (_dir, dump) = sandboxed();
     let path = cache::colocated_path(&dump);
     let first = Fetched::new(&dump, "https://one.example/koji.dump", Some("\"abc\""));

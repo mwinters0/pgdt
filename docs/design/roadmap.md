@@ -195,8 +195,8 @@ Four bounds, and they are what keep this from being "take everything":
   allocate workers there is no memory for. The pair has to settle consistently
   on machines of *different shape* — a wide host with little memory per core
   and a narrow one with a great deal — so neither number may be chosen without
-  the other. `pgdt_io`'s `worker_count` and `BufferPool::slots`' clamp are the
-  second half in code: resident saturates at `WorkerMemory::at` of the
+  the other. `pgdt_io`'s `BufferPool::slots`' clamp and `worker_count` are the
+  two halves in code: resident saturates at `WorkerMemory::at` of the
   announced count — its readers' own terms plus the parcel pool's retention
   list — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
   free list, `KD111`'s parcel), so budget above that is taken by nothing.
@@ -977,8 +977,8 @@ What it inherits:
 
 - **The two bands** (`crates/pgdt-io/src/memory.rs`, `margin_room`), for a
   source recommending a per-worker cost (a local one, plain or compressed): below
-  `5 × (MEMORY_RESERVE − MEMORY_UNPOOLED_BOUND)` the cap binds and statistics
-  have a floor; at and above it the ceiling binds and statistics get only the
+  `5 × (MEMORY_RESERVE − MEMORY_UNPOOLED_BOUND)`, and above the allowance whose
+  ceiling is nothing, the cap binds and statistics have a floor; at and above it the ceiling binds and statistics get only the
   slack one worker's step leaves, so a **wide** host at a high `--jobs` is the
   starving case. **That band is priced** — the reading, and what it says about
   shrinking this phase, is
@@ -1152,7 +1152,7 @@ the open it moves covers their sources. What is written twice today:
   again. P39 reads a complete cache as the provider does (D90), so it would
   copy this.
 - **The session budget.** `ScanBudget`'s hold, draw and account name only
-  `pgdt_io`; only `of`, `pool_limit` and `session_budget` read DataFusion
+  `pgdt_io` and `pgdt_core`'s error; only `of`, `pool_limit` and `session_budget` read DataFusion
   (`crates/datafusion-pgdump/src/budget.rs`). Any embedder that runs two
   scans in one process needs the rest of it.
 - **A knob has a value type but no name.** Each mode enum owns `ALL`,
@@ -1178,9 +1178,9 @@ What it must also decide:
   inbox holds cancellation and lifetimes, but not this.
 - **What the embedder test pins.** It defines the 1.0 surface ("Pre-1.0: no
   compatibility obligations"), yet it touches no `Table::settle`,
-  `TablePartitions::under`, note channel, `divergences` or non-default mode.
+  `TablePartitions::under`, plan's or column's notes, `divergences` or non-default mode.
   Setting a mode names `pgdt_codec` and `pgdt_model` types that `pgdt_query`
-  does not re-export, so an embedder doing so names six crates.
+  does not re-export, so an embedder doing so names seven crates.
 
 ## P24 — Python bindings
 

@@ -821,7 +821,7 @@ here rather than merely getting slower.
 
 ## RT14 — a server that ignores `Range` is refused on the status line, before its body is read
 
-**Claim.** Where a range was asked for and the response is not `206`,
+**Claim.** Where a range was asked for and the response succeeds but is not `206`,
 `object_store` 0.14.2's HTTP backend raises `Error::NotSupported` carrying
 `RangeNotSupported` **from the response's status line**, with the body left
 undrained. There is no fallback to fetching the whole object and slicing it.
@@ -852,11 +852,14 @@ python3 scripts/release.py run -- cargo test -p pgdt --test remote a_range_ignor
 **Claim.** `object_store` 0.14.2's HTTP backend compares the `Content-Range`
 it received against the range it asked for — clamped to the object's size, so
 a request running past the end yields the remainder rather than an error — and
-raises `UnexpectedRange` on any other difference. `Content-Length` is required
-unconditionally, and a body that ends before that length raises a transport
-error rather than returning short. So a `get_opts` that returns `Ok` returns
-every byte of the span, and a caller comparing the length it got against the
-length it asked for is checking the *end of the object*, not the transport.
+raises `UnexpectedRange` on any other difference, or `InvalidRangeRequest`
+where the object ends at or before the first byte asked for. `Content-Length` is
+required unconditionally, and a body that ends before that length is asked for
+again from where it stopped, where the response stated an entity tag, and else
+raises a transport error rather than returning short. **`Content-Length` is
+compared with nothing**, so a server stating one shorter than its
+`Content-Range` is heard as a short body, and the caller compares the length it
+got against the length it asked for.
 
 **Proof.** `object_store` 0.14.2, `src/client/get.rs`: `get_range_meta` calls
 `GetRange::as_range(meta.size)` — `src/util.rs`, whose `Bounded` arm returns
@@ -895,7 +898,7 @@ other cannot.
 
 **Proof.** `object_store` 0.14.2, `src/client/header.rs`: `header_meta` takes
 `last_modified` from the header where `HeaderConfig::last_modified_required` is
-false and falls back to `DateTime::default()`, which is the epoch; the HTTP
+false and falls back to `Utc.timestamp_nanos(0)`, the epoch; the HTTP
 store sets that flag false in `src/http/client.rs`'s `HEADER_CONFIG`.
 
 **Scope limit.** The substitution is claimed, not that no real server sends a
@@ -921,15 +924,16 @@ python3 scripts/release.py run -- cargo test -p pgdt --test remote a_server_send
 ## RT17 — the HTTP backend runs on a `current_thread` runtime
 
 **Claim.** Nothing in `object_store` 0.14.2's HTTP path, or in the `reqwest`
-and `hyper` tree beneath it, enables `tokio/rt-multi-thread` or calls
-`tokio::spawn` on the request path: a ranged GET completes on a
-`current_thread` runtime. It does need tokio's IO and time drivers, which a
+and `hyper` tree beneath it, enables `tokio/rt-multi-thread` or needs it: a
+ranged GET completes on a `current_thread` runtime, where `hyper-util` spawns a
+task for each connection it opens. It does need tokio's IO and time drivers, which a
 binary using it declares for itself.
 
 **Proof.** `object_store` 0.14.2's `Cargo.toml` names `tokio` with no
 `rt-multi-thread`, and its `tokio` feature adds only `dep:tokio` and
 `dep:tracing`; `src/client/retry.rs` and `src/client/get.rs` await
-`tokio::time::sleep` and the response body directly, with no spawn. Observed:
+`tokio::time::sleep` and the response body directly, the one spawn being the
+connection's (`reqwest`'s `TokioExecutor`). Observed:
 every async assertion in `crates/pgdt/tests/remote.rs` runs under `#[tokio::test]`, whose
 flavour is `current_thread`.
 
@@ -961,20 +965,20 @@ second exercises the path on a `current_thread` runtime.
 `If-Match` and `GetOptions::if_unmodified_since` as `If-Unmodified-Since` on
 the ranged GET it makes, and a `412 Precondition Failed` arrives as
 `Error::Precondition` — **not retried**, so it costs one round trip rather than
-the retry schedule. `if_match` takes precedence over `if_unmodified_since`
-where both are set.
+the retry schedule. Where both are set both are sent, and `if_match`'s
+precedence is the server's to apply.
 
-**Proof.** `object_store` 0.14.2, `src/client/mod.rs`'s `GetBuilder::send`
+**Proof.** `object_store` 0.14.2, `src/client/mod.rs`'s `with_get_options`
 writes both headers from the options; `src/client/retry.rs` maps
 `StatusCode::PRECONDITION_FAILED` to `crate::Error::Precondition` in the
 terminal-error conversion rather than in the retry arm. `check_preconditions`
-in `src/lib.rs` documents the same precedence for the stores that evaluate it
+in `src/lib.rs` documents that precedence for the stores that evaluate it
 client-side.
 
 **Scope limit.** The *sending* is claimed, and the mapping of the status the
 server returns. Whether a given server honours a conditional header is the
-server's business — a store that ignores `If-Match` answers 200 and this
-project cannot tell.
+server's business — a store that ignores `If-Match` answers 206 as ever
+and this project cannot tell.
 
 **Verified against:** `object_store` 0.14.2 (source read; observed against the
 oracle's `etag_changing_after` and `without_etag` knobs).
@@ -1617,7 +1621,8 @@ from the end of `ext_dict`.
 
 **Proof.** Upstream source, `lz4_flex` 0.14.0: `src/block/decompress.rs`,
 `decompress_internal`, whose bounds checks on every literal, match and integer
-read are each marked "could be skipped with unchecked-decode", no feature
+read, all but the fast loop's match offset marked "could be skipped with
+unchecked-decode", stand under no `cfg`, no feature
 skipping them since 0.11, whose migration note in the crate's README retires
 `checked-decode`, and
 `decompress_into_with_dict`, which passes `ext_dict` as the history behind

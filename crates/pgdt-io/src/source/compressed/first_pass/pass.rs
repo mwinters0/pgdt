@@ -13,9 +13,9 @@
 //! **A read behind the frontier is checked as the indexed source's piecewise
 //! arm checks a pallet.** Inside a closed pallet, one whose end the frontier has
 //! placed, it decodes that pallet alone from its checkpoint, so its bytes are
-//! compared against the CRC-32 the pallet recorded, or its members' trailers
-//! where it is whole BGZF members, when the decode leaves it —
-//! reaching its end, giving way to a decode elsewhere, or as the run's reads
+//! compared against each parcel's recorded CRC-32 as the decode passes its end, or
+//! its members' trailers where it is whole BGZF members, the parcel it is in
+//! finished when the decode leaves the pallet — reaching its end, giving way to a decode elsewhere, or as the run's reads
 //! complete — whichever provider its window was read through. Inside the open
 //! pallet it is a forward decode resumed at the pallet's checkpoint, whose bytes
 //! are the frontier's own, from the window the frontier began from, and
@@ -100,7 +100,7 @@ pub(crate) struct Pass<C: PassCodec> {
 /// A decode behind the frontier.
 enum Behind<C: PassCodec> {
     /// Inside a closed pallet: that pallet alone, decoded from its checkpoint and
-    /// compared against the CRC-32 it recorded as it ends.
+    /// compared against each parcel's recorded CRC-32 as it passes its end.
     Closed(C::Read),
     /// Inside the open pallet: a forward decode resumed at its checkpoint.
     Open(C::Forward),
@@ -324,8 +324,8 @@ impl<C: PassCodec> Pass<C> {
     /// it can continue there, or one begun at the last checkpoint at or
     /// before `offset` once the kept one has been left. A kept forward decode
     /// is left once the frontier has closed the pallet it stands in, so every
-    /// byte a closed pallet hands out is compared against the CRC-32 it
-    /// recorded.
+    /// byte a closed pallet hands out is compared against its parcel's
+    /// recorded CRC-32.
     ///
     /// A read continuing the kept decode clears any mark to leave it: one
     /// left by a read, or by the run's reads completing, that was dropped or

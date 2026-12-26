@@ -316,7 +316,7 @@ the index is built the file recommends its CPUs, as an `.xz` file does.
 writer ended a deflate block every so often — `pg_dump -Z` over zlib or
 zlib-ng at its default level, and `gzip` — gives each worker a place to start,
 and its first pass runs several times faster than one worker reads it. A file
-whose writer ended no block before its last, as zlib-rs's level 1 does and
+whose writer ended no block before its last bytes, as zlib-rs's level 1 does and
 zlib-ng's in its default build, gives the workers nowhere to start: they
 stop looking once one has found nothing, and the file is read at its serial
 pace at any `--jobs`. That pace is itself slower than a level-6 file's of the
@@ -744,8 +744,8 @@ is a cache read, an identity check and one block's bytes. **Without one, the
 first run walks the file's stream footers, and that is several round trips per
 stream** — a footer, an index, a header and a padding probe each: a dump
 compressed as thousands of small streams costs tens of thousands of requests
-before any row is read. pgdt says so on stderr before it starts. It is
-paid once — keep the cache the run writes — and if you would rather not pay it
+before any row is read. pgdt says so on stderr before it starts. A run
+that writes a cache pays it once — keep that — and if you would rather not pay it
 at all, fetch the file once and parse the local copy.
 
 **A gzip dump over HTTP is read by its first pass**, as a local one is,
@@ -2246,7 +2246,7 @@ carries these, which the text views state differently or leave out:
 - **`archive`**, for an archive alone: its `format`, `version`, `method` and
   `created`, and its `entries`, one per object `pg_restore --list` names and the few
   it leaves out, each with its ID, kind and, under `method`, how its data is compressed,
-  `null` where it has none, and under `data`, where that data begins. Of a directory,
+  `null` where it has none or its file is missing, and under `data`, where that data begins. Of a directory,
   an entry's `file` gives the name looked for and the one found, and each span under
   `spans` a `file` of its own: its name, and the bytes of that file the span covers, of
 `toc.dat` as decompressed.

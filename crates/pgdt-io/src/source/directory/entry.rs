@@ -28,8 +28,9 @@ use super::super::{BlockingRead, ByteRangeSource, Extent, Recommendation};
 /// **How it is read is the file's**: its reads, its extent and how it would be
 /// cut among readers, as many as a plain dump's block where the archive is
 /// read by as many. **What the archive's readers are, the archive's**: what
-/// one is recommended and charged — one reader, and a decode, where any of its
-/// files of rows is compressed — and what a run tells it.
+/// one is recommended and charged — a decode, and as many readers as its
+/// compressed files allow, where any of its files of rows is compressed
+/// (`docs/design/decisions.md`, "D336") — and what a run tells it.
 /// A test holds it to answering every method of the trait itself.
 pub struct EntryFileSource {
     file: LocalFileSource,

@@ -290,7 +290,7 @@ impl Partitioning {
 
     /// What a batch this caller holds across reads pins on this source, which
     /// is what a sub-stream's span allowance is charged against — see
-    /// [`RetainedUnit`], and `pgdt_query`'s `plan_partitions`, which is the
+    /// [`RetainedUnit`], and `pgdt_query`'s `charged_span`, which is the
     /// one caller that reads it.
     pub fn retained_unit(&self) -> RetainedUnit {
         self.retained

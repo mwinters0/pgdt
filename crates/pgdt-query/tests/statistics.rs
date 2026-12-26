@@ -603,9 +603,7 @@ async fn statistics_round_trip_through_the_cache() {
 }
 
 /// **A gathered block the leader splits holds the serial scan's statistics.**
-/// The block is one the leader splits at this chunk and count
-/// (`tests/map_file.rs`, `a_cancelled_parallel_region_banks_nothing_and_stays_resumable`;
-/// `tests/wait_policy.rs` shows a gathering scan reaching the scheduler), and
+/// `tests/wait_policy.rs` shows a gathering scan reaching the scheduler, and
 /// at 256 bytes a group nearly every cut falls inside a group: the joined
 /// bounds, dictionaries and row order — an ascending column and a descending
 /// one — are the serial pass's. Every fixture is swept the same way by

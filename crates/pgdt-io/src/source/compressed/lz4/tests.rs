@@ -12,7 +12,7 @@ use crate::{
 
 use super::*;
 
-/// The spacing the tests index at: dozens of pallets over the payload, each a
+/// The spacing the tests index at: a dozen pallets over the payload, each a
 /// few of its 64 KiB blocks.
 const SPACING: u64 = 200 * 1024;
 

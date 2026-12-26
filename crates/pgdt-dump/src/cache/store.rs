@@ -225,7 +225,7 @@ pub(super) async fn as_loaded(source: &OwnedSource, index: DumpIndex) -> Result<
 /// size and modification signal, its addressable length and its compression
 /// index for the next open to check.
 ///
-/// **This is the writing, not the run's save**: the in-flight identity check a
+/// **It writes nothing, and is not the run's save**: the in-flight identity check a
 /// scan makes, and the cache's lock, ride
 /// [`CacheWriter::save`](super::CacheWriter::save), which is
 /// what every scan entry point calls ([`SourceWatch`](super::SourceWatch)).

@@ -53,7 +53,7 @@ pub(in crate::source) struct StreamCost {
     ///
     /// **It is the one term the transport moves**, so it is stated by whoever
     /// builds this policy rather than derived here —
-    /// [`CompressedFileSource::over`](crate::CompressedFileSource::over) pays
+    /// `StreamCost::pulled` pays
     /// for a compressed input chunk its source does not lend,
     /// [`FetchedCompressedSource::assembled`](crate::FetchedCompressedSource::assembled)
     /// for the window its source lends out of.
@@ -297,8 +297,8 @@ struct Starts {
     parcels: Vec<u64>,
 }
 
-/// A compressed source's partitioning advice, read off the **read path it
-/// took** rather than off its index.
+/// A compressed source's partitioning advice, read off the **read path a run
+/// would take** rather than off its index alone.
 ///
 /// Two answers, and which one applies is `parcel`, the slot a reader decodes
 /// into:

@@ -92,7 +92,7 @@ pub(crate) fn print_metadata(metadata: &DumpMetadata, detail: bool) {
 /// The container line `info --detail` prints above the listing, and
 /// nothing at all for a plain file, which has no container to describe.
 ///
-/// **Three numbers a user is otherwise sent to `xz --list` for**, which on a
+/// **What a user is otherwise sent to `xz --list` for**, which on a
 /// many-stream file walks every footer. `largest block` is the largest term of
 /// what `--memory`'s read-buffer budget has to clear for a query to read this
 /// file a pallet at a time — **four times over**, one reader's pallet beside the further

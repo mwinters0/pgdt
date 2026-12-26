@@ -59,7 +59,8 @@ pub(crate) const POOL_DEPTH: usize = 4;
 /// [`Holdings::set_read_size`](crate::Holdings::set_read_size) names the length a read loop is about
 /// to repeat, and *becomes* the pool's slot size
 /// ([`BufferPool::slot_bytes`]), so a buffer of that length is kept however
-/// large it is and this constant governs only a pool nobody has announced to.
+/// large it is and, of pools, this constant governs only one nobody has
+/// announced to. It caps a plain file's partition too (`source/local.rs`).
 pub(crate) const POOL_MAX_BYTES: usize = 8 << 20;
 
 /// Read buffers, reused rather than allocated per chunk.
@@ -134,8 +135,8 @@ pub(crate) struct BufferPool {
     /// buffer of exactly this length is kept past [`POOL_MAX_BYTES`].
     ///
     /// It is an atomic rather than part of the `Mutex` because
-    /// `set_read_size` takes `&self`: an owner is shared, and the
-    /// announcement must not have to wait behind a `take` on another task.
+    /// `set_read_size` takes `&self`: an owner is shared, and
+    /// `hint` waits behind no `take` on another task.
     /// `Relaxed` is enough — nothing is published through it, and a hint that
     /// arrives a buffer late costs one allocation.
     ///
@@ -479,9 +480,10 @@ impl BufferPool {
     /// **What it costs is a second *pooled* read unit**, which the plain path
     /// does not have: it reads [`PartitionRead::Chunked`](crate::PartitionRead::Chunked), so every buffer its
     /// read loop takes is the announced length but the one reading to the
-    /// source's end, shorter. It does take one other length
-    /// — `pgdt_dump::attach_text`'s run read, which is bounded by the spans
-    /// it is filling rather than by the hint — and this rule drops that buffer
+    /// source's end, shorter. Reads beside the loops take lengths of their own,
+    /// each bounded by what it reads rather than by the hint:
+    /// `pgdt_dump::attach_text`'s run of spans, a comment read again, a run's
+    /// statement head. This rule drops such a buffer
     /// instead of pooling it wherever it is longer than a slot; an archive's
     /// framed reads are shorter, and kept. The compressed sources read in two
     /// units, and the `DecodeBudget` they draw from takes a second pool rather
@@ -542,8 +544,8 @@ impl BufferPool {
     }
 }
 
-/// Each pool [`BufferPool::chunks`] and [`BufferPool::parcels`] made since
-/// the process began, and whether it pools parcels: what a test's census reads
+/// Each pool [`BufferPool::chunks`] and [`BufferPool::parcels`] made and no
+/// census has found dropped, and whether it pools parcels: what a test's census reads
 /// ([`census::pool_census`]).
 #[cfg(any(test, feature = "test-support"))]
 static MADE: Mutex<Vec<(std::sync::Weak<BufferPool>, bool)>> = Mutex::new(Vec::new());

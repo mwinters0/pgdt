@@ -21,7 +21,7 @@ pub use self::stored::PlacedWindow;
 /// its file; a first pass, which appends those it places to its store's
 /// ([`WindowStore`]); a seek table read at open; or a test's memory.
 ///
-/// **What each answers is the stored form**, a pass's compressed once, as it
+/// **What each answers is the stored form**, a pass's compressed as it
 /// places the window (`docs/design/decisions.md`, "D114").
 pub trait WindowProvider: Send + Sync {
     /// The stored form of checkpoint `checkpoint`'s window — the one pallet

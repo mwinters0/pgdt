@@ -1,4 +1,4 @@
-//! The compression index: what a compressed source answers
+//! The compression index: what a compressed source files with its dump
 //! ([`OpenedDump::compression_index`]), what a caller hands back to skip
 //! rebuilding it ([`KnownCompression::Compressed`]), and what a cache persists
 //! between the two (`docs/design/decisions.md`, "D18"), whole or a tail at a

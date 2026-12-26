@@ -225,7 +225,7 @@ impl Origin {
         let refuse = |why: String| Error::SourceNotReadable { origin: typed.clone(), why };
         match url.scheme() {
             "http" | "https" => Self::remote(&url),
-            // `to_file_path` refuses a host naming another machine, and on
+            // `to_file_path` refuses any host but `localhost`, and on
             // Unix nothing else, the parser making every `file:` path
             // absolute; the second message is for a platform where it can.
             "file" => url.to_file_path().map(Self::local).map_err(|()| {

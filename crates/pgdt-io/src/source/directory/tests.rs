@@ -92,8 +92,8 @@ async fn the_files_watched_are_found_again_at_each_ask() {
 }
 
 /// **An entry's file is read from its own first byte**, advised as a plain
-/// file is, its readers recommended what the archive's are: one, where the
-/// archive decodes an entry. Every method of the
+/// file is, its readers recommended what the archive's are: one here, where the
+/// archive decodes an entry and has indexed none. Every method of the
 /// trait is its own.
 #[tokio::test]
 async fn an_entry_s_file_reads_its_own_bytes_and_is_charged_as_the_archive() {

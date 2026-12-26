@@ -1,7 +1,7 @@
 //! The forward pass: a whole gzip file, or a zlib stream, decoded in order, its index built as a
 //! by-product, its checkpoints where the placement rule puts them
-//! (`placement.rs`) — at a block boundary, or before a static block's symbol,
-//! the engine walking the block to stop there.
+//! (`placement.rs`) — at a member's start, a block boundary, or before a static
+//! block's symbol, the engine walking the block to stop there.
 //!
 //! # What a step hands out
 //!
@@ -9,8 +9,8 @@
 //! placed, with its window readable from [`Forward::window`] until the next
 //! step. A step that places a checkpoint returns at it. Every member's CRC-32
 //! and `ISIZE`, and a zlib stream's Adler-32, are compared as its trailer is
-//! read, a member's check being the combination of its pallets' (`check.rs`), so
-//! each pallet's is recorded at no second pass over its bytes, and a pass
+//! read, a member's check being the combination of its parcels' (`check.rs`), so
+//! each parcel's is recorded at no second pass over its bytes, and a pass
 //! resumed inside a member compares its trailer too.
 
 use std::num::NonZeroU64;

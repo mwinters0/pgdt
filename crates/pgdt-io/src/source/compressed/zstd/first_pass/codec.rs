@@ -20,7 +20,8 @@ use crate::ledger::RunFloor;
 /// as a decode behind the frontier begins, and the compressed input chunk,
 /// a decode resumed inside a frame holding libzstd's copy of its window in
 /// place of that window (`pgdt_zstd_seek::decoder_bytes`). **Charged the widest window the pass knows at open** — its first frame's,
-/// or a resumed index's widest (`docs/design/decisions.md`, "D287") — a later
+/// or a resumed index's widest (`docs/design/decisions.md`, "D287"), an archive entry's what its
+/// archive's readers are charged — a later
 /// frame declaring a wider one refused where its decode passes what the
 /// run's floor leaves ("D289").
 pub(super) fn decode_bytes(window: u64) -> u64 {

@@ -266,7 +266,7 @@ async fn a_read_inside_a_pallet_and_a_read_behind_each_answer() {
         assert_eq!(
             source.charge.budget.standing.len(),
             1,
-            "{codec}: the decoder stands at the fourth"
+            "{codec}: the decoder stands past the fourth"
         );
         for parcel in 4..parcels.count() {
             let at = inside(parcel);
@@ -282,7 +282,7 @@ async fn a_read_inside_a_pallet_and_a_read_behind_each_answer() {
         assert_eq!(
             source.charge.budget.standing.len(),
             1,
-            "{codec}: begun again, standing at the third"
+            "{codec}: begun again, standing past the second"
         );
         assert_eq!(source.charge.budget.standing.begun(), 2, "{codec}");
         source.complete_reads().await.unwrap();

@@ -475,8 +475,8 @@ fn a_line_bounds_the_count_and_never_the_budget() {
     assert_eq!(held, Parallelism::Serial { memory_bytes: Some(0) });
 }
 
-/// [`Parallelism::within_shared`] carving no batch span: every test above
-/// but the span's own.
+/// [`Parallelism::within_shared`] carving no batch span, as every test above
+/// asks it.
 fn shared(
     jobs: usize,
     memory: Option<WorkerMemory>,

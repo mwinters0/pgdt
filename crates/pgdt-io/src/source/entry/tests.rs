@@ -58,7 +58,8 @@ struct Heard {
 }
 
 /// A file counting the reads made of it, giving a synchronous one only where
-/// `blocks`, and noting each other method it hears.
+/// `blocks`, and noting each other method it hears but the two it hands the
+/// file's answer of.
 struct Watched {
     file: crate::LocalFileSource,
     blocks: bool,

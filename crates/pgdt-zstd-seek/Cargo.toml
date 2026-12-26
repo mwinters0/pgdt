@@ -12,7 +12,7 @@ publish.workspace = true
 # (`docs/design/decisions.md`, "D127").
 
 [dependencies]
-# Every pallet's CRC-32, recorded by a first pass and compared by a pallet decode:
+# Every parcel's CRC-32, recorded by a first pass and compared by a pallet decode:
 # the one `flate2` already links.
 crc32fast = "1.5.1"
 # The decoder: libzstd 1.5.7, through the safe wrapper the workspace's

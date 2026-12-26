@@ -3030,9 +3030,9 @@ Apparatus over every run in this table: CPU stall ≤0.39%, I/O stall ≤1.05%, 
 
 **Neither unstated cell is slower than its `--jobs 1` range**, so neither
 reads against the default. The `COPY` block's every unstated rep lies below
-every serial one: stating no count, its check is the interior split's
-windowed pieces ([`decisions.md`](decisions.md), "D281"), not a back-fill's
-serial re-read. The `INSERT` run's two legs overlap rep for rep, which is what
+every serial one: stating no count, its back-fill's re-read is the interior
+split's windowed pieces ([`decisions.md`](decisions.md), "D281"), not a serial
+one. The `INSERT` run's two legs overlap rep for rep, which is what
 its path predicts: `reread_run` reads the run serially whatever the count.
 
 **The run's check costs about ten times the block's at one worker, over inputs
@@ -3618,7 +3618,7 @@ which is also the one engine of the three needing no C build.
 inflate of the same member ([`decisions.md`](decisions.md), "D127"), while
 zlib-ng's own first pass does not. Against
 its own engine's serial inflate row, each first pass takes about 7% longer —
-the stops at every block's end, the windows copied out and each pallet's CRC-32,
+the stops at every block's end, the windows copied out and each parcel's CRC-32,
 and the difference between two instruments' builds, the zlib-ng row's being
 `libz-ng-sys`'s native build where the leg's is `libz-sys`'s compatible one.
 Nothing here divides that remainder among them.
@@ -5298,8 +5298,8 @@ less its three 2 MiB windows: 48.30 MiB on the shipped build and 25.38 MiB on
 that base.
 
 - **The fresh `long` first pass holds its frontier's three windows**: 3.06 `W`
-  shipped, 3.00 `W` on `system`. A `parse` reads behind its frontier only in
-  its prepass over the preamble, and its peak holds no decode beside the
+  shipped, 3.00 `W` on `system`. A `parse` reads behind its frontier only over
+  the chunks its prepass read, and its peak holds no decode beside the
   frontier's. A frontier opening at the frame's start reads no window. So the
   second decode and that window, five of the eight billed windows, are
   unheld, which is the over-bill.

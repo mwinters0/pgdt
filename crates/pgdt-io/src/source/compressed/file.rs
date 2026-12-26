@@ -33,7 +33,8 @@ use super::{
 use crate::source::local::DumpFile;
 use crate::source::positioned::Positioned;
 
-/// A `ByteRangeSource` decoding a compressed local file on the fly, whatever
+/// A `ByteRangeSource` decoding a compressed local stream on the fly, a file or
+/// an archive's entry, whatever
 /// its codec (`docs/design/decisions.md`, "D14", "D15").
 ///
 /// **One stream, positioned reads only.** Nothing here holds a cursor: every
@@ -242,8 +243,9 @@ impl CompressedFileSource {
         Ok(Self::decoding_by(stream, codec, holdings))
     }
 
-    /// What every constructor comes to through [`Self::decoding_by`], the one
-    /// place they agree: a reader is charged the codec's largest parcel
+    /// A file read as a dump of its own by `codec`, through
+    /// [`Self::decoding_by`], which every constructor comes to: a reader is
+    /// charged the codec's largest parcel
     /// ([`StreamCharge`]), the slot it decodes into, whatever its pallets'
     /// width (`docs/design/decisions.md`, "D322").
     ///
@@ -263,8 +265,8 @@ impl CompressedFileSource {
     // Deficiency register: `deficiency: KD26` — this index and the parcel
     // table read off it (`Parcels`) are the only terms in the memory account
     // that grow with the *file* rather than with the worker count, but a
-    // directory archive's compressed `toc.dat` held decoded, one index a
-    // compressed entry of its own among them (D333), and a source whose index is not small beside
+    // directory archive's compressed `toc.dat` held decoded, one index an
+    // archive's compressed entry among them (D333), and a source whose index is not small beside
     // [`MEMORY_UNPOOLED_BOUND`] therefore holds bytes no charge names.
     // **(c) unowned**; closing it means a per-source term, which
     // [`WorkerMemory`] does not have. Billing an index built before the run

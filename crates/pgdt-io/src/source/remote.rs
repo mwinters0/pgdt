@@ -312,8 +312,7 @@ fn remote_failure(url: &url::Url, error: &object_store::Error) -> Error {
 /// **Almost every advisory trait member is left at its default, and that is
 /// the decision rather than an omission**
 /// (`docs/design/decisions.md`, "D2"): one worker, no
-/// partitioning advice, no memory recommendation, no read-size hint — this
-/// source recycles no buffer, so there is nothing for one to size — and an
+/// partitioning advice, no memory recommendation, and an
 /// exact size, which is also the stored size ([`Identity::stored_size`]). Each is the conservative answer,
 /// and the phase that tunes the network is where a reading would replace one.
 ///
@@ -401,8 +400,8 @@ impl RemoteSource {
         // `Content-Range` it got against the one it asked for and refuses
         // before the body is read. What can reach here short is the end of the
         // object, or a body shorter than the range its headers state, which
-        // nothing checks; either is heard in the words a local
-        // `read_exact_at` would use.
+        // nothing checks; either is heard as the kind a local
+        // `read_exact_at` would answer.
         if bytes.len() != len {
             return Err(Error::Io(std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,
@@ -510,11 +509,11 @@ impl Identity for RemoteSource {
 ///
 /// Deficiency register: `deficiency: KD51` — a run that
 /// `pgdt_dump::cache::SourceWatch::require_checkable` will refuse for a server
-/// nothing can pin ([`Identity::in_flight_unchecked`]) pays that walk
-/// first, the refusal coming only where a read of the source this returns
+/// nothing can pin ([`Identity::in_flight_unchecked`]) pays that walk, or
+/// the fetch of a zstd file's seek table, first, the refusal coming only where a read of the source this returns
 /// begins, or where the DataFusion provider registers it. Refusing here would need the
-/// strictness passed to every open for the sake of one pairing — an uncached
-/// `.xz` from a server stating no usable validator. **(c) unowned**; promoted
+/// strictness passed to every open for the sake of a `.xz` uncached, or a zstd file
+/// its index incomplete, from a server stating no usable validator. **(c) unowned**; promoted
 /// by a user who meets it on a dump of many streams.
 pub(crate) async fn open_remote(
     origin: &Origin,

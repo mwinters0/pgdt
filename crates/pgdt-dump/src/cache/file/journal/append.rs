@@ -12,7 +12,7 @@ use super::{FRAME_HEAD, Kind, frame_crc};
 use crate::cache::file::layout::{PREFIX_LEN, Version, prefix};
 
 /// How much of a save is held before it is written: most saves whole, and a
-/// block's record no more than this of it at a time
+/// block's record no more than twice this at a time
 /// (`docs/design/decisions.md`, "D78").
 const BUFFER: usize = 64 * 1024;
 

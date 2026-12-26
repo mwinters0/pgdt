@@ -206,14 +206,15 @@ impl WorkerMemory {
 /// an `Option`, and `None` is the distinct fact that nobody stated a budget at
 /// all ([`Parallelism::default`], answered by [`DEFAULT_MEMORY_BUDGET`]).
 ///
-/// **Three mechanisms read it, and only the third spawns.** `memory_bytes`
+/// **Three mechanisms read it.** `memory_bytes`
 /// sizes both pools in a source and decides whether a compressed source can
 /// afford to decode a whole parcel (`docs/design/decisions.md`, "D15"); `jobs`
 /// sets the parcel pool's depth and a plain file's chunk pool's, `POOL_DEPTH`
 /// or the readers still reading if more, and — capped by what the bytes afford — how many
 /// sub-streams a partitioned replay is cut into
 /// (`pgdt_query::Table::plan`), a ceiling rather than a request. The
-/// third is `pgdt_mapping::interior::scan_region`
+/// third is `pgdt_mapping::interior`, which cuts a `COPY` block's interior and
+/// an `INSERT` run into as many pieces at a time
 /// (`docs/design/decisions.md`, "D48").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Parallelism {

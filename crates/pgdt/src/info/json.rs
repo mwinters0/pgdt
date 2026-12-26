@@ -40,7 +40,7 @@ mod spans;
 /// block's per-group statistics as the cache holds them, with no per-table
 /// rollup, each `INSERT` run's checkpoints ([`SpansJson`]) and the compression
 /// index. Without it their keys are absent, `null` saying that the cache
-/// holds none. The document is written compact and straight to stdout, never
+/// holds none. An archive's `places` alone are there without it too (`KD259`). The document is written compact and straight to stdout, never
 /// held whole (`docs/design/decisions.md`, "D67").
 #[derive(serde::Serialize)]
 struct IndexJson<'a> {
@@ -53,6 +53,13 @@ struct IndexJson<'a> {
     spans: SpansJson<'a>,
     scanned_through: u64,
     /// `null` for a plain dump.
+    ///
+    /// deficiency: KD259 — a custom archive's entries carry their places
+    /// (`ArchiveEntry::places`) whatever was asked, about one a checkpoint's
+    /// spacing of data, where what grows so is `--detail`'s. Leaving them out
+    /// wants the archive written through a type of this module's own, as the
+    /// spans are. **(c) unowned**; promoted by a reader of the document over a
+    /// large archive, or the next change to what it holds.
     archive: Option<&'a Archive>,
     standard_strings: &'a StandardStrings,
     line: FileLine,
@@ -60,7 +67,7 @@ struct IndexJson<'a> {
     roles: &'a BTreeSet<String>,
     tablespaces: &'a BTreeSet<String>,
     total_size: Option<u64>,
-    /// The container's shape, `null` for a plain file — the same three
+    /// The container's shape, `null` for a plain file — the same
     /// numbers `text::compression_line` prints, in either document: it is what
     /// one without `--detail` says of the index it leaves out.
     compression: Option<CompressionShape>,

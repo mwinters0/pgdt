@@ -29,7 +29,8 @@
 //! says (`docs/design/decisions.md`, "D115") — where the pass's budget affords
 //! it, and else the checkpoint is withdrawn, whatever the codec ("D319").
 //!
-//! **Announced where its first read begins and where it completes**, on the
+//! **Announced where its first read begins, an entry's once read past a
+//! spacing, and where it completes**, on the
 //! status channel as the `.xz` walk is: the source says why its scan is one
 //! reader and whether its decode runs ahead of it, the arrangement reading
 //! only its advice (`docs/design/decisions.md`, "D64").
@@ -87,7 +88,7 @@ pub(crate) use self::windows::PassWindows;
 /// **One forward pass at the frontier**, behind a lock and taken one read
 /// at a time, so the checkpoints are placed in file order whoever reads,
 /// whichever of the caller's threads decoded the chunks it takes; a read
-/// behind it is the codec's to serve ([`Pass::route`]) as far as the
+/// behind it is the pass's to serve ([`Pass::route`]) as far as the
 /// frontier stands, and the frontier's past it ([`Leg`]).
 ///
 /// **A local file's reads have one body**, run on the calling thread by the
@@ -98,9 +99,9 @@ pub(crate) use self::windows::PassWindows;
 /// **Built over its dump's owner** ([`Feed::owner`]), whose decode budget it
 /// answers its reads out of, as the indexed source it hands over to does: a run
 /// registers with the owner once, and nothing is replayed on that source
-/// (`docs/design/decisions.md`, "D327", "D332"). The
+/// (`docs/design/decisions.md`, "D327", "D332"). A file's
 /// index as far as the pass has got is filed with the dump, and the indexed
-/// source's in its place at the hand-over ("D330").
+/// source's in its place at the hand-over ("D330"), an entry's then alone.
 pub(crate) struct FirstPass<C: PassCodec> {
     shared: Arc<Shared<C>>,
 }
@@ -132,8 +133,8 @@ pub(crate) struct Shared<C: PassCodec> {
     done: OnceLock<Arc<dyn ByteRangeSource>>,
     /// What the pass holds and how far it runs ahead.
     sizing: Sizing,
-    /// The started line, said by the first read, once the run making it is
-    /// registered.
+    /// The started line, said by the first read [`Named::says`] allows, once
+    /// the run making it is registered.
     started: Mutex<Option<Started>>,
     /// The one download a fetched feed's frontier and tasks read.
     #[cfg(any(feature = "http", test))]
@@ -426,8 +427,8 @@ impl<C: PassCodec> Shared<C> {
         (self.sizing.pass_bytes + download, self.sizing.task_bytes + download)
     }
 
-    /// Say the pass has started, once, at its first read, `to` where that ends
-    /// ([`Named::says`]): the codec, where it resumes from if it does, and
+    /// Say the pass has started, once, at the first read, `to` where that ends,
+    /// that is to say it ([`Named::says`]): the codec, where it resumes from if it does, and
     /// whether its decode runs ahead on `tasks` more workers than the frontier
     /// or serially (`docs/design/decisions.md`, "D64").
     fn announce(&self, tasks: usize, to: u64) {

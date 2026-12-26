@@ -112,8 +112,9 @@ impl FetchedCompressedSource {
     /// (`docs/design/decisions.md`, "D18").
     ///
     /// `stored_size` is the compressed object's own length, which the caller
-    /// has from its [`Origin`](crate::Origin) probe; the codec validates the
-    /// index against it and for internal consistency, reading **no bytes**.
+    /// has from its [`Origin`](crate::Origin) probe; the codec checks the
+    /// index against it, and a seek table for internal consistency, reading
+    /// **no bytes**.
     /// An index that does not describe this object is the error
     /// [`open`](crate::open) turns into
     /// [`Recognized::Mismatch`](crate::Recognized::Mismatch) rather than a
@@ -709,14 +710,14 @@ impl ByteRangeSource for FetchedCompressedSource {
 
     /// Announced to the transport rather than kept here: what a cancellation
     /// interrupts is the fetch, and a decode between two fetches is bounded by
-    /// one pallet.
+    /// one parcel.
     fn hint_cancellation(&self, cancel: CancellationToken) {
         self.source.hint_cancellation(cancel);
     }
 
     /// `partition_advice`, as the local
     /// source's is: the cut points are a property of the file rather than of
-    /// the transport, and reading them off the arm actually taken is what
+    /// the transport, and reading them off the arm a run would take is what
     /// keeps `pgdt_query`'s `compressed_parcel_path_declined` honest here.
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.charge.partitions(&*self.codec, range, chunk, budget)

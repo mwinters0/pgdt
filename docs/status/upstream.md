@@ -140,7 +140,7 @@ back. **`UF1`–`UF9` are allocated, and none is reused.**
   `inflateInit2_`, `inflate(Z_BLOCK)`, `inflatePrime`, `inflateSetDictionary`,
   `inflateGetDictionary`, `inflateReset` and `inflateEnd`, and reads
   `zlibVersion`, behind a type whose methods are safe, and its
-  `crc32_z` and `crc32_combine` beside them, the crate denying `unsafe`
+  `crc32_z`, `crc32_combine`, `adler32` and `adler32_combine` beside them, the crate denying `unsafe`
   everywhere else. Which engine is behind that API is
   [`../design/decisions.md`](../design/decisions.md), "D112". Rejected:
   `__internal-api`, an unstable surface still needing `unsafe` for the decode;

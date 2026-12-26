@@ -126,7 +126,7 @@ fn a_source_that_declines_to_be_split_is_not() {
 /// memory charge and `run_region`'s cut size
 /// (`docs/design/decisions.md`, "D8").
 ///
-/// It walks the window loop rather than one window, a *mid-pallet* start
+/// It takes a window from each of several starts, a *mid-pallet* one
 /// being the case a single aligned window would never show. The advice is a
 /// parcel-path `.xz` source's: a boundary at every 4 KiB block start
 /// inside the range, and a charge of a block, a chunk and the decoder;

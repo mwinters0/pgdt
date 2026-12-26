@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD258 -->
+rather than being deleted. <!-- deficiency-watermark: KD259 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -160,7 +160,7 @@ than reading as a phase nobody has sliced.
   `crates/pgdt-io/src/source/compressed/charge.rs`.
 
 - **KD26** — no charge bills a compressed source's index (`.xz`'s seek table, a
-  gzip, lz4 or zstd index; a directory archive has one per indexed entry), nor
+  gzip, lz4 or zstd index; an archive has one per indexed entry), nor
   the parcel table read off it: with a directory's `toc.dat`, held decoded, the
   unbilled terms that grow with the file, 3.33 MiB on koji's download against
   4.11 KiB on the fixtures the bound was read off. **(c) unowned**; promoted by
@@ -194,7 +194,8 @@ than reading as a phase nobody has sliced.
   request at a time, so a cold remote open costs four round trips per stream
   holding a block — a footer, an index, a header and a padding probe — before a row is
   read. The remedy is a straddling window, below which one fetch a stream is a
-  floor rather than a remaining cost. **(c) unowned**; promoted by a phase that
+  floor rather than a remaining cost. Its warning says to keep the cache the run
+  writes, to an `info` that writes none too. **(c) unowned**; promoted by a phase that
   tunes the network, which is where the deferred fetch policy belongs.
   Detail: `crates/pgdt-io/src/source/compressed/xz.rs`.
 
@@ -245,7 +246,7 @@ than reading as a phase nobody has sliced.
 
 - **KD51** — a remote `.xz` with no cached seek table, from a server stating
   no usable validator, is walked before its run is refused as one nothing can
-  check. **(c) unowned**; promoted by a user who meets it on a dump of many
+  check, and a zstd file with no complete index has its seek table fetched. **(c) unowned**; promoted by a user who meets it on a dump of many
   streams. Detail: `crates/pgdt-io/src/source/remote.rs`.
 
 - **KD82** — `=`, `!=` and `IN` on a canonicalized kind compare a field's
@@ -410,7 +411,9 @@ than reading as a phase nobody has sliced.
 - **KD143** — a parallel first pass speculates nearly every chunk and the
   engine decodes each taken one again, so at four workers they are nearly
   always busy and the frontier waits a large share of its time on taken
-  decodes, and at the physical core count it is short of its scan's floor.
+  decodes (neither share a reading on file: a four-job profile of a level-6
+  file takes them), and at the physical core count it is short of its scan's
+  floor.
   **(a) deliberate tradeoff** — the second decode is D117's, the engine's
   plaintext alone handed out. Detail: `crates/pgdt-gzip-seek/src/speculate.rs`.
 
@@ -530,9 +533,9 @@ than reading as a phase nobody has sliced.
   close of a block or run ending the file, by a settled query, an interrupt or
   a due save the end-of-file path's then fails to overwrite, before the text
   of its spans past the preamble is attached, or, text attached, by an
-  interrupt in the end-of-file finish's fetch on a fetched gzip first pass;
-  its last pallet is compared only when a later parse finishes the watch, and no
-  later run attaches the text. **(c) unowned**; promoted by such a map
+  interrupt in the end-of-file finish's fetch on a fetched first pass; its last
+  pallet is compared only by a later run that reads it, and none attaches the
+  text. **(c) unowned**; promoted by such a map
   reaching a user. Detail: `crates/pgdt-mapping/src/forward.rs`.
 
 - **KD180** — under `standard_conforming_strings = off` an enum label holding
@@ -847,8 +850,9 @@ than reading as a phase nobody has sliced.
 
 - **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`
   beside another is refused by the mapping pass, not read, but for one after
-  the first holding no data, whose schema is left unread. **(c) unowned**;
-  promoted by a user with such a file. Detail:
+  the first holding no data, whose schema is left unread, or folded into the
+  first's where that holds none either. **(c) unowned**; promoted by a user with
+  such a file. Detail:
   `crates/pgdt-dump/src/ddl/metadata.rs`.
 
 - **KD254** — a fetched read cancelled while its parcel's decode runs leaves
@@ -884,3 +888,8 @@ than reading as a phase nobody has sliced.
   and no row. **(c) unowned**; promoted by a change to how one allowance is
   drawn by many scans (`KD38`, `KD220`), or by P58 attributing the query of 32
   entries. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
+
+- **KD259** — `pgdt info --json` without `--detail` prints the places a custom
+  archive's entries are entered at, which grow with its data: 1.3 MB of koji's.
+  **(c) unowned**; promoted by a reader of that document over a large archive, or
+  the next change to what it holds. Detail: `crates/pgdt/src/info/json.rs`.

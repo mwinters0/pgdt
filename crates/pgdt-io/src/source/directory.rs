@@ -1,7 +1,7 @@
 //! **A directory archive as a source**: `toc.dat` read, decoded whole where it
 //! is compressed ([`small_file`]), and its files ([`DirectoryFiles`]) laid end to
 //! end spanned as one file's bytes are, each entry's read through a source of
-//! its own ([`EntryFileSource`]) (`docs/design/decisions.md`, "D309", "D313").
+//! its own ([`EntryFileSource`], or `CompressedEntry` where it is compressed) (`docs/design/decisions.md`, "D309", "D313").
 
 use std::future::Future;
 use std::io::{Error as IoError, ErrorKind, Read};

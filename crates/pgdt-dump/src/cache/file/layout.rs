@@ -182,8 +182,8 @@ pub(super) fn prefix(version: Version) -> [u8; PREFIX_LEN as usize] {
 }
 
 /// The version the journal `file`'s frames go over: `Ok(None)` where it
-/// names no cache of this build's, being another build's or cut short, and
-/// [`Unusable::NotAHead`] where pgdt did not write it.
+/// names no cache of this build's, being another build's or cut short past
+/// its magic, and [`Unusable::NotAHead`] where it does not open with that.
 pub(super) fn read_prefix(file: &File) -> std::io::Result<Result<Option<Version>, Unusable>> {
     let mut bytes = [0; PREFIX_LEN as usize];
     let read = read_up_to(file, &mut bytes, 0)?;

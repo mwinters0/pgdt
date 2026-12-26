@@ -12,7 +12,7 @@ have the figure time our guess at it.
 data is compared with the source's own `COPY` blocks, each statement and row in
 order (`ROWS`), and an archive whose rows differ is refused. So an archive and a
 compression of the same source hold one plaintext, which is what lets the figure
-set the two side by side. **A float is held by its length alone**: where two
+set the two side by side. **Of the floats only the text's whole length is held**: where two
 shortest spellings of one lie equally near it, the server writes the even one
 and `generate_perf_data.float_text` the other (`docs/status/deficiencies.md`'s
 KD255), one value in as many bytes.
@@ -125,7 +125,7 @@ def pin_created(path: Path, method: str) -> None:
 
 class Server:
     """A PostgreSQL server in a container of its own, removed on the way out,
-    seeing the source's directory read-only and the output's writable."""
+    seeing the source read-only and the output's directory writable."""
 
     def __init__(self, source: Path, out: Path) -> None:
         self.runtime = container_runtime.container()

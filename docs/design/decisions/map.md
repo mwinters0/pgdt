@@ -212,13 +212,13 @@ each time. Code: `archive/frontier.rs`, `backfill/places.rs`, `entry_end`. Evide
 
 ### D308 How an entry is compressed is the entry's to state, the header's method decoding nothing
 `ArchiveEntry::method` says it beside where the data is, `None` where none is or its file is missing; `Archive::method`
-is the header's, which `pgdt info` prints. A read takes both facts from the entry (`entry_source`). What a decode takes
-is one charge of the file's, carved before any entry is read, so it is the most any codec among the entries holding rows
-takes, and an archive holding none is charged nothing. Why: `pg_restore` decodes a directory's file by the name it finds
-it under, never by the header (I118), so one archive's entries can be under several methods, or one its header does not
-name. Rejected: the header's method with exceptions beside it, every reader asking two places; a charge an entry, the
-arrangement being carved once; the header's charge where no entry holds rows, refusing a `--schema-only` under a
-`--memory` its plain twin parses in. Code: `persisted/archive.rs`, `block_source.rs`. Evidence:
+is the header's, which `pgdt info` prints but of a directory, whose files' it prints. A read takes both facts from the
+entry (`entry_source`). What a decode takes is one charge, carved before any entry is read: the most any codec among
+the entries holding rows takes, nothing where none does. Why: `pg_restore` decodes a directory's file by the name it
+finds it under, never by the header (I118), so one archive's entries can be under several methods, or one its header
+does not name. Rejected: the header's method with exceptions beside it, every reader asking two places; a charge an
+entry, the arrangement being carved once; the header's charge where no entry holds rows, refusing a `--schema-only`
+under a `--memory` its plain twin parses in. Code: `persisted/archive.rs`, `block_source.rs`. Evidence:
 `an_entry_is_decoded_by_its_own_method`, `the_decode_announced_is_the_widest_of_the_entries`.
 
 ### D309 A directory archive's files are laid end to end in its map and found as `pg_restore` finds them, and no read goes through the offsets
@@ -255,24 +255,24 @@ for bytes nothing reads. Code: `backfill/places.rs`, `backfill/unread.rs`, `Dire
 
 ### D313 A directory's compressed file is read as a compressed dump is, its stream the whole file, and ending inside it is a cut
 `CompressedEntry` reads an entry's file, by its suffix's codec, through the first pass and the compressed source a
-compressed dump is read by (D333), a gzip one a gzip file (I116); the file ending inside the stream, if only in its
-trailer, is `EntryCut`, a short file (D312), and bytes past it are damage. `toc.dat` and a listing found compressed are
-decoded whole, in order, nothing of them indexed, `toc.dat`'s plaintext being what the map tiles. Why: `pg_restore`
-reads a file by the name found, and `gzip mydb.dir/*` compresses all three (I118); a cut lz4 or zstd file loses rows
-silently (I121). Rejected: the small files indexed too; a cut stream as damage, as `pg_restore` stops under gzip, a
-`pg_dump` stopped mid-file then refusing the parse; a file whose `\.` decoded taken as whole, its codec's checks unmet.
-Code: `source/entry/compressed.rs`, `source/directory/small_file.rs`, `entry_source`. Evidence:
+compressed dump is read by (D333), a gzip one a gzip file (I116); ending inside the stream, even in its trailer, is
+`EntryCut`, a short file (D312), and bytes past it are damage, a cut if too few for a magic. `toc.dat` and a listing
+found compressed are decoded whole, nothing of them indexed, `toc.dat`'s plaintext being what the map tiles. Why:
+`pg_restore` reads a file by the name found, and `gzip mydb.dir/*` compresses all three (I118); a cut lz4 or zstd file
+loses rows silently before v19 (I121). Rejected: the small files indexed too; a cut stream as damage, as `pg_restore`
+stops under gzip, a `pg_dump` stopped mid-file then refusing the parse; a file whose `\.` decoded taken as whole, its
+codec's checks unmet. Code: `source/entry/compressed.rs`, `source/directory/small_file.rs`, `entry_source`. Evidence:
 `a_damaged_file_is_refused_as_the_entry_s`, `a_directory_compressed_by_hand_reads_as_pg_dump_s`.
 
 ### D333 An entry's index is the dump's once a read has finished the entry, and what a reader is charged covers either read
 `CompressedEntry` begins a first pass at its first read and, once the dump's table holds the entry's index, reads by
 that: the pass's, filed as it meets the end, or a cache's, loaded all or none. A pass short of the end is dropped with
-its last reader's reads and files nothing. One charge covers an archive's readers (D308): a first pass, a task's with it
-where a gzip file is over one chunk, and the widest indexed entry's reader. Passes over one owner divide the tasks its
-runs afford. A pass says it started once read past a spacing. Its last bytes are kept for the read past the rows (D306).
-Why: one machinery decodes every stream of rows; what a partial index saves is P51's to weigh; an archive is thousands
-of small entries, each a status line. Rejected: a partial row, a resume over it telling a stream's end unmet (D331); a
-charge an entry, the arrangement carved once. Code: `source/entry/compressed.rs`, `EntryCharge`. Evidence:
+its last reader's reads and files nothing. One charge covers an archive's readers (D308): a first pass, or a task's
+where larger, a gzip file over one chunk, and the widest indexed entry's reader. Passes over one owner divide the tasks
+its runs afford. A pass says it started once read past a spacing. Its last bytes are kept for the read past the rows
+(D306). Why: one machinery decodes every stream of rows; what a partial index saves is P51's to weigh; an archive is
+thousands of small entries, each a status line. Rejected: a partial row, a resume over it telling a stream's end unmet
+(D331); a charge an entry, the arrangement carved once. Code: `source/entry/compressed.rs`, `EntryCharge`. Evidence:
 `a_read_stopped_short_leaves_no_index`, `an_entry_read_once_is_read_by_index_after`.
 
 ### D334 A custom archive's compressed entry is read by position through its chunks, entered where its first pass found its parcels
@@ -327,7 +327,7 @@ length open until a first pass ends (D315). One whose entry is compressed too is
 (`ArchiveRefusal::Compressed`), a reader holding two decoders. Why: the scan reads once the run's floor is checked
 (D288) and its readers hinted, so its decode is sized and announced as a plain dump's, and an open still decodes nothing
 (D303). Rejected: the open looking inside, so `info` answers unparsed, its decoder sized before any floor exists and
-every compressed plain dump paying for a look. Reopens: P50, for a compressed entry inside. Code: `archive.rs` (`met`),
+every compressed plain dump paying for a look. Reopens: P53, for a compressed entry inside. Code: `archive.rs` (`met`),
 `preamble.rs` (`Prepass`). Evidence: `tests/wrapped.rs` of `pgdt-mapping` and `pgdt-query`.
 
 ### D168 A block is its header, its address and its record, the record shared and copied on write

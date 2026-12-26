@@ -235,8 +235,8 @@ impl CacheStore {
     }
 
     /// Read the save just appended back, where a test asks it of every one
-    /// ([`check_saves`]): **a run's last save writes its map whole**, so nothing
-    /// a run leaves behind it shows a change a save between missed.
+    /// ([`check_saves`]): **a finished map's last save writes it whole**, so
+    /// nothing a finished run leaves behind it shows a change a save between missed.
     #[cfg(any(test, feature = "test-support"))]
     fn checked(&self, cache: &CacheFileRef<'_>) {
         use std::sync::atomic::Ordering::Relaxed;

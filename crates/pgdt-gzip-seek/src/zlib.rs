@@ -14,8 +14,9 @@
 //! **The engine behind the API is a feature's** (`Cargo.toml`): zlib-rs
 //! through `libz-rs-sys`, or zlib-ng's compatible build or stock zlib through
 //! `libz-sys`. Every one is the same API, so this module is written once over
-//! [`sys`]; what differs between them is in it — the two calls `libz-sys`
-//! does not declare, and the allocator its stream cannot leave null.
+//! [`sys`]; what differs between them is the two calls `libz-sys` does not
+//! declare, in it, and the allocator its stream cannot leave null, set as a
+//! stream is made.
 // upstream: UF4
 #![allow(unsafe_code)]
 

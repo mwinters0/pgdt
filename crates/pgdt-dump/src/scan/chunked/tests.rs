@@ -93,7 +93,7 @@ fn control() -> Vec<u8> {
 }
 
 /// The claim the whole mechanism rests on: what a chunk leaves unconsumed
-/// is one unterminated line, so the bytes a read loop copies are bounded
+/// is one unterminated line, but for an `INSERT`'s tuple held across lines, so the bytes a read loop copies are bounded
 /// by the longest line and not by the chunk size.
 #[test]
 fn the_carry_is_bounded_by_the_longest_line_not_by_the_chunk() {
@@ -301,7 +301,7 @@ fn an_empty_carry_copies_nothing() {
     assert_eq!(passes.span(ChunkPass::InPlace).0, b"one\ntwo\n");
 }
 
-/// The carry takes the chunk's first line-terminated prefix and no more —
+/// A carried line's carry takes the chunk's first line-terminated prefix and no more —
 /// one line's worth of copying, whatever the chunk's length.
 #[test]
 fn a_carry_takes_only_the_prefix_that_completes_its_line() {
@@ -587,7 +587,8 @@ async fn the_preamble_scan_reads_and_scans_every_chunk_on_one_thread() {
 
 /// **The line a carry pass scans is handed out at its start**, as the bytes
 /// the pass scans, so a replay can keep it as a block its views point into;
-/// a chunk with nothing carried, or whose carried line waits, hands out none.
+/// a chunk with nothing carried, whose carried line waits, or that a held tuple
+/// is carried into, hands out none.
 #[test]
 fn a_held_line_is_handed_out_at_its_start() {
     let file = long_lines(100);
@@ -815,7 +816,7 @@ fn streamable(len: usize, block_ending: &str, long_ending: &str) -> Vec<u8> {
 /// row's as its fold was handed them, a held field whole and its ending
 /// stripped as a held row's is — and the refusals of one holding them, a
 /// terminator split across chunks included, and streams each row a whole
-/// chunk passes inside.
+/// chunk passes inside once it is too long to be the terminator.
 #[test]
 fn a_streamed_row_reads_as_the_row_it_stands_for() {
     for (block, long) in

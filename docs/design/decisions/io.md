@@ -26,18 +26,18 @@ cores, its tasks fetching no more; a first pass's logical count or one less, nei
 Each compressed stream of an archive allows what a dump compressed so does (D2): one indexed its pallets, a gzip file
 unread its chunks and the physical cores, any other unread one. The archive's source recommends the most of them, asked
 again at each run, so a first parse's one becomes a count once an entry is indexed. The dump is told each gzip file's
-chunks as it opens, which leave the count as its index is filed. An uncompressed file beside compressed ones adds
-nothing and is read at their count; an archive of none compressed keeps its file's ceiling. Why: one arrangement serves
-every entry (D299), and a block whose stream allows fewer is cut by its own advice. Rejected: a count an entry, the
-arrangement carved once; the CPUs uncapped, each reader billed and none seated; a ceiling, as D2 refuses a compressed
-dump one. Reopens: P52's readers across entries. Code: `OpenedDump::entry_workers`, `Streams::widest`. Evidence:
-`an_archive_is_recommended_what_its_widest_stream_allows`.
+chunks as it opens, where the first does, which leave the count as its index is filed. An uncompressed file beside
+compressed ones adds nothing and is read at their count; an archive of none compressed keeps its file's ceiling. Why:
+one arrangement serves every entry (D299), and a block whose stream allows fewer is cut by its own advice. Rejected: a
+count an entry, the arrangement carved once; the CPUs uncapped, each reader billed and none seated; a ceiling, as D2
+refuses a compressed dump one. Reopens: P52's readers across entries. Code: `OpenedDump::entry_workers`,
+`Streams::widest`. Evidence: `an_archive_is_recommended_what_its_widest_stream_allows`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
 Under `Jobs::Ceiling` the split's climb sets each window's width (`Climb`): a step wider kept past `PROBE_MARGIN` over
 the width kept, one short of it and no loss passed through once; with none kept, the rung under the width entered at
 kept at no loss; each width kept a rung on the one it beat, a shape's ladder carried across the pass (`Ladder`), a block
-entered at its widest rung under the ceiling; the readers above the width parked with the owner alone (D162). Why: a
+entered at its widest rung under the ceiling; the readers above the width parked (D162). Why: a
 width is what it delivers on one shape's cost curve, never a device's name (D10); each rung beats its step down past the
 margin. Rejected: stopping at the first step under the margin; a step down of half, or the width a kept one beat, lost
 once a step down is kept; a popped-to width given no step down; one carry for both shapes; a lower ceiling entered

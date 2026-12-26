@@ -7,7 +7,8 @@
 //! build's, or damaged is almost always a user's accident — the wrong path, or
 //! a file that changed — so an open ([`CacheMode::open`]) answers
 //! [`Error::CacheUnusable`](pgdt_core::Error::CacheUnusable) before the dump
-//! is read past its magic, or a directory's table of contents, naming which of those it is ([`Unusable`]). [`CacheMode::with_overwrite_unusable`] opts into
+//! is read past its magic, or a directory's table of contents, where its origin
+//! answers a probe, and before it is scanned where not, naming which of those it is ([`Unusable`]). [`CacheMode::with_overwrite_unusable`] opts into
 //! starting cold and replacing it instead, for a source whose file is replaced
 //! under a stable name; a file pgdt did not write, at either of a cache's two
 //! paths, is refused whatever is asked. Only a missing cache starts cold unasked. Writing is not

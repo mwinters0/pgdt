@@ -9,8 +9,9 @@
 //! **These compare answers and count no wait or give-up**: at a four-byte
 //! chunk the `types` fixture both waits and gives up, at sixteen nothing gives
 //! up, so a changed chunk or fixture can stop exercising give-up unseen. A test
-//! wanting a ledger with no room states its floor (`pgdt_fixtures::floored`),
-//! never a small allowance, under which the floor is zero.
+//! wanting a ledger with no room states its floor (`pgdt_fixtures::floored`) or
+//! draws a large one's whole room, never a small allowance, under which the floor
+//! is zero.
 
 use std::future::Future;
 use std::num::NonZeroU64;

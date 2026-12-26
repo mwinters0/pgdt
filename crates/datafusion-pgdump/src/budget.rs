@@ -373,7 +373,7 @@ mod tests {
 
     impl ScanBudget {
         /// [`ScanBudget::draw`] for a scan whose batches pin no span beside
-        /// its readers: every test here but the span's own.
+        /// its readers, as every test here draws.
         fn unspanned(
             self: &Arc<Self>,
             jobs: usize,

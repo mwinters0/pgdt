@@ -18,8 +18,8 @@
 //! calls into the library behind `mapping`: a fixture copied out of the tree and mapped
 //! beside its cache, which every test reading a map starts from and which
 //! differs per test only in the request it states, that cache with its
-//! statistics stripped, the arrangement a mapping pass stating a worker
-//! count and no allowance reads under, and the eager pass the mapping pass
+//! statistics stripped, its blocks marked unread or itself removed, the arrangements a pass
+//! stating a worker count, or a ledger's floor, reads under, and the eager pass the mapping pass
 //! is held to — a whole file mapped serially, and one block back-filled
 //! outside any pass. Anything else that drives
 //! the library — a `collect`, a `drain`, a `census_of` — stays in the file

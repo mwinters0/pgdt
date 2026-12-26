@@ -239,8 +239,7 @@ async fn a_read_stopped_short_leaves_no_index() {
     }
 }
 
-/// **A file ending inside its stream is cut short**, the rows before the cut
-/// read; one that is not its codec's, or that goes on past its stream, is
+/// **A file ending inside its stream is cut short**; one that is not its codec's, or that goes on past its stream, is
 /// damaged, each named the entry's (`docs/design/decisions.md`, "D313"); and
 /// none leaves an index.
 #[tokio::test]

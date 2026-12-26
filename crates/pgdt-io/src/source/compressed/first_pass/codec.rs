@@ -44,8 +44,8 @@ pub(crate) trait PassCodec: Send + 'static {
     /// A forward decode behind the frontier, resumed in the open pallet.
     type Forward: ForwardDecode<Index = Self::Index>;
 
-    /// A closed pallet's decode from its checkpoint, compared against the
-    /// CRC-32 the pallet recorded as it ends.
+    /// A closed pallet's decode from its checkpoint, compared against each
+    /// parcel's recorded CRC-32 as it passes its end.
     type Read: PalletDecode;
 
     /// A forward decode resumed at `index`'s last checkpoint from `window`.

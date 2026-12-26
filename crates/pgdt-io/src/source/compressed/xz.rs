@@ -313,7 +313,9 @@ impl PalletRead for XzRead {
 /// boundary is knowable only from the index just read, and this file family has
 /// no stream stride to predict it from. What would beat the floor is not a
 /// better driver but a forward table build, which stops paying separately for
-/// the walk at all. **(c) unowned**; promoted by a phase that tunes the network,
+/// the walk at all. The warning says to keep the cache the run writes, and
+/// `pgdt info`, or a run asking for no cache, walks and writes none.
+/// **(c) unowned**; promoted by a phase that tunes the network,
 /// which is where the fetch policy this source defers belongs, and which is also
 /// what would take the figure. Two copies say "several round trips per
 /// stream" because of this and are rewritten by its closure: the warning

@@ -252,8 +252,9 @@ impl CacheMode {
     /// against the source — its stored size and compression layer, which
     /// refuse, then the weak signals — each refusal word for word
     /// [`CacheMode::open`]'s. **Nothing the cache records reaches `source`**,
-    /// which was built before it was read, but a directory archive's files, which
-    /// its map names, and their indexes: a caller holding an `.xz` file
+    /// which was built before it was read, but an archive's: its entries' indexes and
+    /// places, what a reader of them is charged, and the files a directory's map
+    /// names. A caller holding an `.xz` file
     /// whose seek table a cache holds opens it from its [`Origin`] instead,
     /// so the stream footers are not walked again
     /// (`docs/design/decisions.md`, "D18"). **`source` comes paired with the

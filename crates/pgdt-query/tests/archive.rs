@@ -494,7 +494,7 @@ const SPACING: std::num::NonZeroU64 = std::num::NonZeroU64::new(256 << 10).unwra
 /// The table whose entry holds rows of a test's own.
 const WIDE: &str = "public.escapes";
 
-/// [`WIDE`]'s rows, twelve [`SPACING`]s of them as `COPY` text, no two alike, or
+/// [`WIDE`]'s rows, twelve [`SPACING`]s and more of them as `COPY` text, no two alike, or
 /// a codec makes one block of them all.
 fn wide_rows() -> impl Iterator<Item = (u64, String)> {
     let row = |n: u64| (n, format!("{:016x}", n.wrapping_mul(0x9e37_79b9_7f4a_7c15)));

@@ -81,8 +81,8 @@ fn object_missing(
     }
 }
 
-/// The file a listing's `line` names, `<oid> <name>` and its newline, or
-/// `None` where it is not one.
+/// The file a listing's `line` names, `<oid> <name>` with its newline or, the
+/// last, without, or `None` where it is not one.
 fn object_file(line: &[u8]) -> Option<&str> {
     let line = std::str::from_utf8(line).ok()?;
     let (oid, name) = line.strip_suffix('\n').unwrap_or(line).split_once(' ')?;

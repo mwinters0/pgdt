@@ -17,7 +17,7 @@ use pgdt_model::internal::DiagnosticExt;
 /// which identity signals bind while it does. [`CacheMode::resolve`],
 /// [`CacheMode::enabled`] and [`CacheMode::DISABLED`] each leave
 /// [`StrictIdentity::ADVISORY`], an enabled one refusing an unusable cache and
-/// asking for the cache's lock when it first writes, and a first pass placing
+/// asking for the cache's lock no later than its first write, and a first pass placing
 /// its checkpoints within the default budget;
 /// [`CacheMode::with_strict_identity`],
 /// [`CacheMode::with_overwrite_unusable`],

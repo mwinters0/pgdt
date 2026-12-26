@@ -16,9 +16,9 @@ and `LibzDeflater` is that `deflate` called with them through `ctypes`. Which
 zlib it is decides the bytes — a zlib-ng build in compatibility mode, or
 another zlib release, would deflate the same plaintext into a different stream
 of blocks — so the library is not whichever zlib this Python links: it is the
-`libz.so.1` of `ZLIB_IMAGE`, pinned by digest, copied out once its package is
-checked to be `ZLIB_PACKAGE` and loaded once its `zlibVersion()` is checked to
-be `ZLIB_VERSION` (`load_zlib`). The pin is this script's own, not the release
+`libz.so.1` of `ZLIB_IMAGE`, pinned by digest, copied out, loaded once its
+package is checked to be `ZLIB_PACKAGE`, and called once its `zlibVersion()` is
+checked to be `ZLIB_VERSION` (`load_zlib`). The pin is this script's own, not the release
 image's base: that moves with every Debian upgrade, and which zlib an input is
 written with should not. The constants are in this file, which
 `measurement.inputs.input_stamp` hashes, so moving one regenerates the input
@@ -44,7 +44,7 @@ bundles its own; GNU gzip is the one on `PATH`.
 source**: zlib-ng 2.2.5, as the `zlib-ng` package bundles it, writes another
 stream at level 6 than Fedora 44's build does, so a leg labelled `pg_dump -Z`
 on Fedora is written by the `libz.so.1` Fedora ships. It is copied out of
-`FEDORA_IMAGE`, pinned by digest, once its package is checked to be
+`FEDORA_IMAGE`, pinned by digest, and loaded once its package is checked to be
 `ZLIBNG_COMPAT_VERSION`, and `deflate` is called through `LibzDeflater`, as
 stock zlib's is. Either library needs only glibc, so the host loads it.
 `PGDT_CONTAINER` names the container runtime (`container_runtime.py`), as it
@@ -206,8 +206,8 @@ def check_zlib_ng_compat(version: str) -> None:
 def _copy_libz(
     image: str, package: str, query: str, path: str, check: Callable[[str], None], api: str
 ) -> ctypes.CDLL:
-    """`image`'s `libz.so.1` at `path`, copied out once `query` names
-    `package`'s version and `check` accepts it, loaded, and its copy removed:
+    """`image`'s `libz.so.1` at `path`, copied out, loaded once `check` accepts
+    the version `query` names of `package`, and its copy removed:
     the mapping outlives the file. Refused unless its `zlibVersion()` answers
     `api`, so the library loaded is the one copied."""
     container = container_runtime.container()

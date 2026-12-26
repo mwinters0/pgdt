@@ -241,7 +241,7 @@ async fn serial_parallelism_is_exactly_one_sub_stream() {
 /// A stated `--jobs` the memory budget cannot afford in full says so,
 /// naming the numbers that would raise it — **and it says it only after the
 /// batch span has been spent** (`docs/design/decisions.md`, "D84"). The
-/// shipped CLI defaults reach this case: `QueryOptions::max_source_span`'s
+/// library's defaults reach this case: `QueryOptions::max_source_span`'s
 /// 64 MiB alone meets `DEFAULT_MEMORY_BUDGET`'s 64 MiB, so forty-eight
 /// workers asked for are unaffordable at the stated span, the span narrows to
 /// the announced read chunk, and what that buys — thirty-two of the
@@ -653,7 +653,7 @@ async fn a_sub_streams_resume_token_is_refused_by_the_whole_stream() {
     );
 }
 
-/// Compress `path` into `dir` with `args`, the way `tests/cache.rs` does —
+/// `path` compressed with `args` into a file of its own, the way `tests/cache.rs` does —
 /// `xz` is `mise`-pinned nowhere, so a missing binary fails loudly rather
 /// than the test skipping (`docs/design/roadmap.md`, "A test may assume the
 /// tools `mise` pins").

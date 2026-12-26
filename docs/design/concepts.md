@@ -31,12 +31,12 @@ the compressed file pulled or fetched, the remote object
 
 **The read vocabulary**, each term meaning this and nothing else. A **pallet** is
 where a decode may begin: a checkpoint and the run of parcels to the next,
-decoded whole from its start; "unit" is never this. A
+decoded from its start, a parcel at a time; "unit" is never this. A
 **checkpoint** is a pallet's start and its window. A **parcel** is the run from
-one place the spacing owes to the next, which its own CRC-32 covers; a pallet has
+one place the spacing owes to the next, which its own CRC-32 covers where the pass recorded one; a pallet has
 one or more, an `.xz` file's being its writer's block, one parcel. A **parcel
-start** (each leaf crate's `ParcelStart`) is a parcel's plaintext and
-compressed offsets and its CRC-32, for every parcel, a pallet's first beside its
+start** (`ParcelStart`, in each leaf crate but `pgdt-xz-seek`) is a parcel's plaintext and
+compressed offsets and any CRC-32, for every parcel, a pallet's first beside its
 checkpoint, which holds no check. The parcel cache, its path and its charge are named for
 what a reader holds: each slot one parcel on either arm, decoded by a decoder kept
 standing between a pallet's parcels, the fetched one's handed a parcel's window at a
@@ -46,9 +46,9 @@ deflate, lz4, zstd or `.xz` block.
 
 - **pgdt-io** — `source/`: the whole concept, below the parsers that read
   through it — the read contract with its arms nested under it, the positioned
-  read of a stream's stored bytes beside it, which every decode pulls through and
-  a file or a fetched window answers, stating its length or none (D331), the buffer
-  pool every arm but the remote one reads into, the runs registered with an
+  read of a stream's stored bytes beside it, which every decode by an index pulls through and
+  a file, a custom entry's chunks or a fetched window answers, stating its length or none (D331), the buffer
+  pool a local file is read into and a decode fills, the runs registered with an
   owner or an archive's compressed entry, whose readers and bytes size its pools
   and decoders (D324), the owner of what an opened dump's readers hold, which
   runs register with and whose chunk pools, one a read unit, its plain and
@@ -62,7 +62,7 @@ deflate, lz4, zstd or `.xz` block.
   arms are written once over, the arms, the decode budget's chunk pool, parcel
   cache and standing decoders, what a stream's reader is charged against it and
   which arm that picks, the compression index, and each
-  codec's adapter, the only modules naming its codec's crate — gzip's with
+  codec's adapter, the only production modules naming its codec's crate — gzip's with
   the BGZF walk that reads a local BGZF file's index at open, what a first
   pass over any other gzip file or a zlib stream reads of its leaf crate, and
   the file's frontier, which runs tasks ahead of itself on the caller's threads;
@@ -108,7 +108,7 @@ deflate, lz4, zstd or `.xz` block.
   where a checkpoint inside it goes, a chunk decoded by the engine from
   its window, a pallet decoded from
   its checkpoint, the BGZF walk, the decode under them, gzip's framing and
-  zlib's, the checks a pallet carries and how two pallets' combine, and
+  zlib's, the checks a parcel carries and how two parcels' combine, and
   the inflater over the zlib API, whichever engine a feature names — a leaf beneath io, its API naming no `pg_dump`, as
   `pgdt-xz-seek` is the `.xz` one's, so the source over it is io's and the
   container's addressing its own (D68).
@@ -292,8 +292,8 @@ reads it; a type name canonicalized.
 
 **Not in one place.** A schema-qualified name is read four ways: pgdt-core's
 `COPY` header splits and unquotes it, its type-name canonical form re-quotes
-it, pgdt-dump's DDL grammar joins it raw, and pgdt-codec's collation lookup
-splits it without skipping the spaces around the dot the others skip.
+it, alone skipping spaces around the dot, pgdt-dump's DDL grammar joins it raw,
+and pgdt-codec's collation lookup splits it.
 
 ## The scanner
 

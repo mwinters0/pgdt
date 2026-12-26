@@ -250,9 +250,9 @@ impl ByteRangeSource for EntrySource {
     /// compressed file's pallets', which are then cut no finer than its decodes.
     /// A piece is read a chunk at a time, each a copy of its own.
     ///
-    /// **One, and one reader's, before that**, each more walking from the start;
-    /// where the file's own advice is one; and over a file that gives no
-    /// synchronous read, whose readers have one place between them.
+    /// **One, and one reader's, before that**, each more walking from the start,
+    /// and over a file that gives no synchronous read, whose readers have one
+    /// place between them. One where the file's own advice is.
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         let within = self.chunks.within(&range).filter(|_| self.file.blocking_read().is_some());
         let Some((places, held)) = within else {

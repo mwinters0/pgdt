@@ -57,11 +57,11 @@ const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 /// read**: a block's checksum before the block, a frame's content checksum
 /// and stated size at its end mark, where the frame carries them, but the
 /// content checksum of a frame a resumed pass began inside; each
-/// pallet's CRC-32 is recorded from the plaintext this pass decodes. A frame
+/// parcel's CRC-32 is recorded from the plaintext this pass decodes. A frame
 /// carrying no check — every one `pg_dump` writes — has its first pass
 /// trusted. **A read behind the frontier inside a closed pallet is compared
-/// against that pallet's recorded CRC-32** as the decode leaves the pallet, or as
-/// the run's reads complete; one inside the open pallet decodes the frontier's
+/// against each parcel's recorded CRC-32** as the decode passes its end, the last
+/// as it leaves the pallet or the run's reads complete; one inside the open pallet decodes the frontier's
 /// own bytes and is the frontier's to check ([`Pass`]).
 pub(crate) type Lz4FirstPass = FirstPass<Lz4>;
 

@@ -316,8 +316,8 @@ impl ZstdRead {
     /// One decoder call into `out`, fed the pallet's bytes from where the decode
     /// has got to, answering how much plaintext it produced — possibly none,
     /// where the call read a header or gathered a block arriving in pieces.
-    /// Fed nothing only once the pallet's bytes are all taken, where what is
-    /// left is plaintext a block decoded earlier.
+    /// Fed nothing only once the pallet's bytes, or those the source holds,
+    /// are all taken, where what is left is plaintext a block decoded earlier.
     fn step(&mut self, source: &dyn Positioned, out: &mut [u8]) -> Result<usize> {
         let at = self.read.compressed_position();
         // No further than the source holds: a parcel's window ends at its

@@ -86,8 +86,9 @@ pub struct ArchiveEntry {
     /// there ([`EntryFile::found`]) (`docs/design/decisions.md`, "D308").
     pub method: Option<ArchiveMethod>,
     pub data: EntryData,
-    /// **Where a read enters its data, a custom archive's**: the chunk its
-    /// compressed stream's every parcel past the first begins in, or of data not
+    /// **Where a read enters its data, a custom archive's**: a chunk at
+    /// or a little ahead of where each parcel past its compressed stream's first
+    /// begins, one where several share it, or of data not
     /// compressed one every checkpoint's spacing, in order, and
     /// last the length of 0 ending them, whose offset is their data's length.
     /// Empty until a read has met its end, and in an archive of another format
@@ -127,7 +128,8 @@ pub enum EntryData {
     /// It has none.
     None,
     /// It has some, and the archive does not say where: a tar, or a custom one
-    /// written to a pipe or whose dump did not finish. It lies past every entry that is
+    /// written to a pipe, whose dump did not finish, or that v19 dumped with
+    /// `--binary-upgrade --no-data` (I110). It lies past every entry that is
     /// placed, where no pass has walked to it
     /// (`docs/design/decisions.md`, "D307").
     Unplaced,

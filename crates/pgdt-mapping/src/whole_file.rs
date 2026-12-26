@@ -106,7 +106,7 @@ pub enum StoppedIn {
     /// ([`DumpIndex::unread`]), some of them then still so. The map is the
     /// file's up to the last save, and is whole where it stopped in that last read, and where the forward
     /// pass reached the file's end before the interrupt landed — at the close of a block or
-    /// run ending the file, or in a fetched gzip first pass's end-of-file
+    /// run ending the file, or in a fetched first pass's end-of-file
     /// finish (`KD178`) — when a re-run finishes the watch and the back-fill.
     /// No back-fill ran, so its counts are zero.
     Mapping,
@@ -440,7 +440,7 @@ async fn map_file_watched(
         // read has not, so the bank happens here, at the watermark the map
         // was already consistent at, and the exit's check follows it. Only a
         // read the leader dispatched unwinds this far, and the end-of-file
-        // finish's on a fetched gzip first pass (`KD178`); every other one the
+        // finish's on a fetched first pass (`KD178`); every other one the
         // pass makes is caught at a check point of its own.
         Err(e) if cancelled_read(&e, ctx.cancel()) => {
             ctx.save(&index).await?;
