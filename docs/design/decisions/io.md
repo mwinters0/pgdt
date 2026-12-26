@@ -66,6 +66,17 @@ floor of one; the count as a ceiling a probe climbs (D201), changing what a stat
 whether `target_partitions` was set. Code: `datafusion-pgdump`'s `table.rs`, `scan`. Evidence:
 `parallel-scan-throughput`; `KD112`.
 
+### D337 The pgdump scans of one DataFusion session draw from one budget, each at planning and until its plan drops
+`ScanBudget` is one object a session, or the process's where a session carries none; a scan draws what the live ones
+leave. What the session holds beside them (the pool's grant, resident statistics, live lines, the allocator's retention)
+comes off the margin's ceiling, not the cap. Why: a join is bounded by one number, and DataFusion offers none to divide
+(RT39); a plan's partition count is what its draw pays for. Rejected: a budget per registered table, which multiplies by
+the tables a join names; none, each scan sized by its count, unbounded on a compressed source; drawing at `execute`,
+after the replay is cut from the budget and count (D84), a unit refused and never shrunk (D4); the holdings off the
+allowance itself, the margin then a fraction of less than the container's limit; off the cap too, its reserve for the
+scans' own excess, none of them any of it. Price: `KD38`. Reopens: DataFusion's pool covering data sources. Code:
+`budget.rs`. Evidence: its tests, `scans_draw_on_the_session_budget_and_return_it`.
+
 ### D3 The memory constants, and what each one is
 `MEMORY_RESERVE` is a subtraction, not a fraction, which under-reserves the small allowances where being wrong kills the
 process. `MEMORY_MARGIN_PERCENT` is a judgement about the worst rep, enforced on the count. `MEMORY_UNPOOLED_BOUND` is

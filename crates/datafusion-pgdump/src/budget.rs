@@ -8,56 +8,47 @@ use datafusion::execution::memory_pool::MemoryLimit;
 use datafusion::prelude::SessionContext;
 use pgdt_io::{Allowance, Arrangement, ArrangementRequest, BatchSpan, Jobs, WorkerMemory};
 
-/// What the pgdump scans of one DataFusion session may hold resident between
-/// them, and how much of it the scans running now have drawn.
+/// The memory budget of one DataFusion session: how much its pgdump scans may
+/// hold resident between them, and how much the live ones have drawn.
 ///
-/// **One object per session**, set on its [`datafusion::prelude::SessionConfig`]
-/// as an extension — a provider registered by hand into a session without one
-/// sharing the process's (`ScanBudget::of`) — the way DataFusion holds its own bounded shared objects:
-/// a scan planned while others are live draws what they leave rather than the
-/// whole, so a join of two dumps' tables is bounded by one number.
-/// *Rejected: a budget per registered table*, which no DataFusion source has
-/// and which multiplies by the tables a join names; *and no budget*, sizing
-/// each scan by its worker count, which gives up bounded memory on a
-/// compressed source. DataFusion has nothing to divide instead: its memory
-/// pool does not cover data sources, and nothing in it reads a cgroup — as
-/// of DataFusion 55.1.0, which no test here checks. The
-/// allowance means what `pgdt --memory` means — resident, the number a
-/// container is given — and each scan carves its read-buffer budget from it
-/// through [`Arrangement::resolve`], as `pgdt` does, the reserve once for the
-/// process.
+/// **One object per session** (`docs/design/decisions.md`, "D337"), set on its
+/// [`datafusion::prelude::SessionConfig`] as an extension — a provider
+/// registered by hand into a session without one sharing the process's
+/// (`ScanBudget::of`). A scan planned while others are live draws what they
+/// leave rather than the whole, so a join of two dumps' tables is bounded by
+/// one number. The budget is ours because DataFusion has none to divide: its
+/// memory pool covers no data source, and it looks for no memory limit of its
+/// own (`docs/design/runtime-invariants.md`, "RT39"). The allowance means what
+/// `pgdt --memory` means — resident, the number a container is given — and
+/// each scan carves its read-buffer budget from it through
+/// [`Arrangement::resolve`], as `pgdt` does, the reserve once for the process.
 ///
 /// **What the session holds besides its scans is billed too**, before any scan
-/// draws: a memory pool stating a `Finite` limit — what `datafusion-cli
-/// --memory-limit` grants DataFusion's own operators, in the same container —
-/// and the statistics each dump registered against this budget holds in its
-/// resident map, billed as `pgdt` bills the statistics a cache hands a mapping
-/// pass ([`pgdt_model::DumpIndex::statistics_heap_bytes`]), and each live
-/// scan's longest line, which its own ledger keeps room for
-/// (`docs/design/decisions.md`, "D160"), so no later scan's ledger lends it
-/// again, and what the process's allocator keeps of what it frees, where the
-/// binary choosing it states that ([`ScanBudget::retaining`],
-/// `docs/design/decisions.md`, "D165"). Where an allowance was found, all
-/// four come off the margin's ceiling alone, as [`ArrangementRequest::held`] and its `retained` do; with none found there is no
-/// margin and they come off nothing:
-/// the cap is the reserve's, standing for the scans' own excess over their
-/// budgets, and none of them is any of it. So they lower a scan's count
-/// first, and whatever of them the ceiling's room cannot absorb at that count
-/// comes off its budget — a plain dump's scan, or one reader, whose count
-/// cannot fall, still leaves the margin, or where one reader alone overruns it,
-/// overruns it no further. The statistics, the line charges and the
-/// allocator's retention come off what a scan's ledger leaves one reader
-/// too, the pool's grant never
-/// (`docs/design/decisions.md`, "D161"). A plain dump's scan states what a
-/// reader costs as a compressed one's does, so the count and the budget of
-/// either are carved alike, its batches' span with them ("D84").
-/// *Rejected: taking them off the
-/// allowance the margin is a fraction of*: the container's limit is still the
-/// whole allowance, and a margin taken of less would let the predicted
-/// resident leave less than `pgdt_io`'s margin percentage of the
-/// container unused, short by that fraction of what the session holds.
-/// *Rejected: taking them off the cap as well*, as another scan's draw comes
-/// off, which bills them against the reserve's excess a second time.
+/// draws:
+///
+/// - the session memory pool's `Finite` limit, what `datafusion-cli
+///   --memory-limit` grants DataFusion's own operators in the same container;
+/// - the statistics each dump registered against this budget holds in its
+///   resident map, billed as `pgdt` bills the statistics a cache hands a
+///   mapping pass ([`pgdt_model::DumpIndex::statistics_heap_bytes`]);
+/// - each live scan's longest line, which its own ledger keeps room for
+///   (`docs/design/decisions.md`, "D160"), so no later scan's ledger lends it
+///   again;
+/// - what the process's allocator keeps of what it frees, where the binary
+///   choosing it states that ([`ScanBudget::retaining`],
+///   `docs/design/decisions.md`, "D165").
+///
+/// Where an allowance was found, all four come off the margin's ceiling
+/// alone, as [`ArrangementRequest::held`] and its `retained` do; with none
+/// found there is no margin and they come off nothing. So they lower a scan's
+/// count first, and whatever of them the ceiling's room cannot absorb at that
+/// count comes off its budget — a plain dump's scan, or one reader, whose
+/// count cannot fall, still leaves the margin, or where one reader alone
+/// overruns it, overruns it no further. All but the pool's grant come off what
+/// a scan's ledger leaves one reader too (`docs/design/decisions.md`, "D161").
+/// A plain dump's scan states what a reader costs as a compressed one's does,
+/// so the count and the budget of either are carved alike, its batches' span
+/// with them ("D84").
 ///
 /// **An allowance the session states overrides the one the budget holds**,
 /// read at each draw (`pgdump.memory`, [`crate::PgDumpSettings`]): one `SET`
@@ -66,10 +57,7 @@ use pgdt_io::{Allowance, Arrangement, ArrangementRequest, BatchSpan, Jobs, Worke
 ///
 /// What a scan draws it holds until its plan and every stream it started are
 /// dropped, not only while rows flow: a plan is a promise to run, and its
-/// partition count is what the draw buys. *Rejected: drawing at `execute`*,
-/// which would leave that count unpaid for — the library cuts a table from the
-/// budget and the count at plan time (`docs/design/decisions.md`, "D84") and
-/// refuses a unit rather than shrinking it ("D4").
+/// partition count is what the draw buys.
 #[derive(Debug)]
 pub struct ScanBudget {
     allowance: Allowance,

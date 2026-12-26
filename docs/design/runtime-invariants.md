@@ -15,7 +15,7 @@ given. The trigger to walk this file is therefore an upgrade of any of these, ea
 with its own entries: a **kernel major**, a **container-runtime upgrade**, a **Rust
 toolchain bump** (`RT7`, `RT11`, `RT12`, `RT24`'s `temp_dir` and `RT37`'s `try_lock`, whose behaviour is `std`'s), a **glibc
 release** — the host's or the figures' image's (`RT10` only) — a **bash
-release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`), a
+release** (`RT20`), an **arrow or DataFusion upgrade** (`RT21`, `RT22`, `RT25`, `RT39`), a
 **zlib-rs upgrade** (`RT23`, `RT26`), a **`libz-sys` upgrade** (`RT26`), a **`zstd-sys` upgrade** (`RT31`, `RT33`, `RT34`, `RT36`), a **`zeekstd` upgrade** or a new seekable-format version (`RT35`), an **`lz4_flex` upgrade** (`RT32`), a **tempfile upgrade** (`RT24`), a **tokio upgrade** (`RT28`), and an
 **`object_store` upgrade** (`RT13`–`RT18`, whose behaviour is that crate's and
 whose re-verification is a test run against the oracle rather than a container;
@@ -37,7 +37,7 @@ citation that renumbers is a citation that lies. Two letters rather than one is
 merely advice — `R<n>` is already spoken for in this tree by `pgdt-xz-seek`'s
 requirements ([`historical/xz-seek-initial.md`](historical/xz-seek-initial.md)).
 
-**`RT1`–`RT38` are allocated**, and nothing at or below `RT38` is reused.
+**`RT1`–`RT39` are allocated**, and nothing at or below `RT39` is reused.
 
 **The `Re-verify` field is a container invocation, not a citation.** Reading the
 kernel source proves what the kernel *does*; what a decision here rests on is
@@ -1917,3 +1917,47 @@ docker run --rm -m 128m --memory-swap 128m --oom-score-adj 0 docker.io/library/d
 ```
 
 `-999`, `-998`, `500`, then `adj 500, 40M: exit 137` and `adj 0, 100M: exit 0`.
+
+## RT39 — DataFusion's memory pool counts no data source, and DataFusion looks for no memory limit
+
+**Claim.** A session's `MemoryPool` counts only what an operator or a sink
+reserves from it: no data source DataFusion ships reserves what its scan reads,
+decodes or holds, and nothing reserves it on a source's behalf. And DataFusion
+asks neither the machine nor a cgroup how much memory it may use: a session
+nobody states a limit for has an unbounded pool.
+
+**Proof.** DataFusion 55.1.0: `datafusion/execution/src/memory_pool/mod.rs`,
+`MemoryPool`'s "Memory Management Design", which limits operators whose memory
+grows with their input and "does NOT track and limit memory used internally by
+other operators such as `DataSourceExec`"; of the `datafusion-datasource*` and
+`datafusion-catalog*` crates only `datasource-parquet/src/sink.rs`, a writer,
+makes a `MemoryConsumer`; `datafusion/execution/src/runtime_env.rs`,
+`RuntimeEnvBuilder::build`, an `UnboundedMemoryPool` where none is given; and no
+crate's source names a cgroup, `/proc/meminfo` or a call for the machine's
+memory. Source alone; no run observes it.
+
+**Scope limit.** The sources DataFusion ships. An operator above a scan that
+holds its batches reserves for them, `BufferExec` and a sort among them, and a
+third party's source may reserve for itself. The memory limit alone:
+`target_partitions` defaults to `available_parallelism`, which reads the
+cgroup's CPU quota (`RT7`).
+
+**Verified against:** DataFusion 55.1.0.
+
+**Relied on by:** [`decisions.md`](decisions.md), "D337" — the provider's scans
+draw from a budget of its own, discovered as `pgdt` discovers it, and the pool's
+limit is billed against that budget as a grant to something else.
+
+**Re-verify:**
+
+```sh
+src() { cargo metadata --format-version 1 | jq -r --arg n "$1" '.packages[] | select(.source and (.name | test($n))) | .manifest_path' | xargs dirname; }
+grep -n -A1 'does NOT track' "$(src '^datafusion-execution$')/src/memory_pool/mod.rs"
+grep -n 'memory_pool.unwrap_or_else' "$(src '^datafusion-execution$')/src/runtime_env.rs"
+rg -l 'MemoryConsumer::new' $(src '^datafusion-(datasource|catalog)')
+rg -n -i 'cgroup|meminfo|sysinfo|(total|available)_memory' $(src '^datafusion(-|$)' | sed 's|$|/src|')
+```
+
+It holds while the pool's doc still names `DataSourceExec` as untracked, the
+default is an `UnboundedMemoryPool`, the third command lists the Parquet sink
+alone, and the last finds nothing.
