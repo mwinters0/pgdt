@@ -108,20 +108,21 @@ impl Groups {
         groups
     }
 
-    /// Free everything these hold, the charge going to nothing in the same
-    /// update: what a decline and a refusal share.
+    /// Free everything these hold and then its charge ([`Charge::release`]):
+    /// what a decline and a refusal share.
     fn release(&mut self) {
         debug_assert_eq!(self.carried, (0, 0), "a fold is not a place to stop");
-        drop(mem::take(&mut self.columns));
-        drop(mem::take(&mut self.groups));
+        self.charge.release(|| {
+            drop(mem::take(&mut self.columns));
+            drop(mem::take(&mut self.groups));
+        });
         self.open = None;
         self.uncharged = 0;
-        self.charge.set(0, 0);
     }
 
     /// **Drop everything these hold and gather no more**, the account
     /// having passed its allowance: the groups and columns are freed, the
-    /// charge goes to nothing in the same update, and the allowance declined
+    /// charge goes to nothing once they are, and the allowance declined
     /// under is what the map records
     /// (`pgdt_model::BlockRecord::statistics_declined`). Called with the
     /// caller's [`StatisticsScope`] open, so what it frees is attributed as
@@ -363,13 +364,15 @@ impl Groups {
     }
 
     /// Under the instrument, what these allocated in a statistics scope is
-    /// freed in one, as it was allocated (`pgdt_core::instrument`); the
-    /// charge, declared last, is released after.
+    /// freed in one, as it was allocated (`pgdt_core::instrument`), and the
+    /// charge released after ([`Charge::release`]).
     #[cfg(feature = "introspect")]
     pub(super) fn free_attributed(&mut self) {
         let _attributed = StatisticsScope::enter();
-        drop(mem::take(&mut self.columns));
-        drop(mem::take(&mut self.groups));
+        self.charge.release(|| {
+            drop(mem::take(&mut self.columns));
+            drop(mem::take(&mut self.groups));
+        });
         self.open = None;
     }
 }

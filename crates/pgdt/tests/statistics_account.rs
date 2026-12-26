@@ -16,7 +16,9 @@
 //! at half that size that loads the first leg's cache and back-fills every
 //! block; and flagless. Half rather than twice: a group twice as wide holds
 //! more distinct texts than a dictionary keeps, and a leg gathering almost
-//! nothing judges nothing. The third, sixty-four text columns of distinct
+//! nothing judges nothing. The first is split once more under an allowance its
+//! statistics pass, so that a worker's piece declines, freeing all it holds
+//! while the others gather. The third, sixty-four text columns of distinct
 //! values at least `DICTIONARY_ENTRY_MAX_BYTES` long, goes through a flagless leg alone:
 //! a group of about sixty rows grows each column's open group by a stored
 //! value a row, towards the most a column holds open, so an observer passes a
@@ -30,13 +32,15 @@
 //!   bytes by no more than `S` for each observer open then, plus `R` — the
 //!   report's `statistics_worst_*_past_allowance_bytes`, the allowance being
 //!   `S` for each observer;
-//! - **at the peak**, the account's differs from live's by no more than the
-//!   largest allowance any update was given, plus `R`;
+//! - **at the peak**, live's passes the account's by no more than the largest
+//!   allowance any update was given, plus `R`, and the most the account held
+//!   less what it carried in flight passes live's by no more than that;
 //! - **at return**, with no observer open, by no more than `R`.
 //!
 //! An allocation the account charges ahead of making it counts as made when
-//! the account is judged short and as not yet made when it is judged over
-//! (`pgdt_core::instrument`).
+//! the account is judged short and as not yet made when it is judged over, and
+//! what an observer is freeing as held and as freed (`pgdt_core::instrument`):
+//! at an update and at the peak alike.
 //!
 //! The per-leg readings are printed, for a sitting's `runs/` artifact, and
 //! **every leg is read before any fails the test**, so that one past its
@@ -243,12 +247,13 @@ fn reconcile(
     let (account, live) = (get("statistics_account_bytes"), get("statistics_live_bytes"));
     let (account_peak, live_peak) =
         (get("statistics_account_peak_bytes"), get("statistics_live_peak_bytes"));
+    let settled_peak = get("statistics_account_settled_peak_bytes");
     let allowance = get("statistics_allowance_peak_bytes");
     let line = format!(
         "{label}: at return account={account} live={live}; peak account={account_peak} \
-         live={live_peak}; checks={}; allowance peak={allowance}; longest row={longest}; \
-         worst short={} past allowance={}; worst over={} past allowance={}; term peaks retained={} \
-         loaded={} gathering={} pieces={} interned={}",
+         settled={settled_peak} live={live_peak}; checks={}; allowance peak={allowance}; \
+         longest row={longest}; worst short={} past allowance={}; worst over={} \
+         past allowance={}; term peaks retained={} loaded={} gathering={} pieces={} interned={}",
         get("statistics_checks"),
         get("statistics_worst_short_bytes"),
         get("statistics_worst_short_past_allowance_bytes"),
@@ -267,7 +272,8 @@ fn reconcile(
         (get("statistics_checks") > 0, "never compared"),
         (get("statistics_worst_short_past_allowance_bytes") <= longest, "short at an update"),
         (get("statistics_worst_over_past_allowance_bytes") <= longest, "over at an update"),
-        (account_peak.abs_diff(live_peak) <= at_peak, "disagree at peak"),
+        (live_peak <= account_peak + at_peak, "short at peak"),
+        (settled_peak <= live_peak + at_peak, "over at peak"),
         (account.abs_diff(live) <= longest, "disagree at return"),
     ];
     held.iter().filter(|(held, _)| !held).map(|(_, broken)| format!("{label}: {broken}")).collect()
@@ -302,22 +308,22 @@ fn the_account_reconciles_with_the_live_statistics_heap() {
         let read = parse(&serial, &report, &["--row-group-size", size, "--jobs", "1"]);
         broken.extend(reconcile(&format!("{shape} serial"), &read, true, longest));
 
-        // Memory enough that no block declines, which would leave nothing held
-        // at return to judge.
-        let split = copy(dir.path(), &input, &format!("{shape}-split.sql"));
-        let workers = [
-            "--row-group-size",
-            size,
-            "--jobs",
-            "4",
-            "--memory",
-            "2147483648",
-            "--chunk-size",
-            "1048576",
-        ];
-        let read = parse(&split, &report, &workers);
-        assert!(read["statistics_account_pieces_peak_bytes"] > 0, "{shape}: nothing split");
+        let split = |leg: &str, memory: &str| {
+            let input = copy(dir.path(), &input, &format!("{shape}-{leg}.sql"));
+            let workers = ["--jobs", "4", "--memory", memory, "--chunk-size", "1048576"];
+            let read =
+                parse(&input, &report, &[&["--row-group-size", size], &workers[..]].concat());
+            assert!(read["statistics_account_pieces_peak_bytes"] > 0, "{shape} {leg}: none split");
+            read
+        };
+        let read = split("split", "2147483648");
         broken.extend(reconcile(&format!("{shape} split"), &read, true, longest));
+        // Wide text gathers too little to pass any allowance four workers get.
+        if shape == "reasonable" {
+            let read = split("declining", "1073741824");
+            assert_eq!(read["statistics_account_bytes"], 0, "{shape}: nothing declined");
+            broken.extend(reconcile(&format!("{shape} declining"), &read, false, longest));
+        }
 
         let refill = ["--row-group-size", refill_size, "--jobs", "1"];
         let read = parse(&serial, &report, &refill);
@@ -328,7 +334,7 @@ fn the_account_reconciles_with_the_live_statistics_heap() {
         let read = parse(&flagless, &report, &[]);
         broken.extend(reconcile(&format!("{shape} flagless"), &read, false, longest));
 
-        for name in ["", "-serial", "-split", "-flagless"] {
+        for name in ["", "-serial", "-split", "-declining", "-flagless"] {
             let _ = std::fs::remove_file(dir.path().join(format!("{shape}{name}.sql")));
         }
     }

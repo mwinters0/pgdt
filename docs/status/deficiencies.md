@@ -832,14 +832,6 @@ than reading as a phase nobody has sliced.
   (`KD57`), so over a table of short rows printing takes longer than reading
   them. **(b) owned by `M453`**. Detail: `crates/pgdt/src/query.rs`.
 
-- **KD257** — a statistics observer that declines frees all it holds and is
-  charged for it until it has, so an update another worker makes meanwhile
-  reads the account over the live heap by up to a whole piece, past the
-  registered tolerance, and the account's peak can stand over the live one's;
-  it errs high, no memory going unaccounted, and no leg of the account's test
-  declines. **(b) owned by `M458`**. Detail:
-  `crates/pgdt-mapping/src/statistics/account.rs`.
-
 - **KD258** — a query of many compressed blocks at once decodes some parcels
   twice or more: its scans' readers outnumber the parcels their budgets
   together retain, so one a sibling reads next is dropped first. It costs CPU

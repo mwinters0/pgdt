@@ -13,9 +13,12 @@
 //! account against the heap (`docs/design/decisions.md`, "D81"): at every
 //! update the live statistics bytes this module counts are compared with the
 //! account's total, and with that total less what it carries for allocations
-//! charged ahead — made or not yet, on any thread — and the worst shortfall of
-//! the first and excess of the second are kept, raw and past the allowance the
-//! account gives its open observers' uncharged growth then.
+//! charged ahead and for what is being freed — made or not yet, freed or not
+//! yet, on any thread — and the worst shortfall of the first and excess of the
+//! second are kept, raw and past the allowance the account gives its open
+//! observers' uncharged growth then. The most that total less what is in flight
+//! reached is kept too, which is what the live bytes' peak judges the account
+//! over by, as the account's own peak judges it short.
 
 #[cfg(feature = "introspect")]
 pub use enabled::{StatisticsReading, allocated, freed, statistics_reading};
@@ -76,9 +79,10 @@ pub fn statistics_loaded(bytes: u64) {
 }
 
 /// Compare the account's new `total`, `announced` of it charged ahead of
-/// allocations, with the live statistics bytes, keeping the worst difference
-/// either way past `allowance`, the uncharged growth its open observers may
-/// hold. Nothing without the instrument.
+/// allocations or for what is being freed, with the live statistics bytes,
+/// keeping the worst difference either way past `allowance`, the uncharged
+/// growth its open observers may hold, and the most `total` less `announced`
+/// has been. Nothing without the instrument.
 #[inline]
 pub fn statistics_account_updated(total: u64, announced: u64, allowance: u64) {
     #[cfg(feature = "introspect")]
@@ -107,9 +111,12 @@ mod enabled {
     static CHECKS: AtomicU64 = AtomicU64::new(0);
     /// The largest allowance any update was given.
     static ALLOWANCE_PEAK: AtomicU64 = AtomicU64::new(0);
+    /// The largest `total − announced` any update read.
+    static SETTLED_PEAK: AtomicU64 = AtomicU64::new(0);
     /// The largest `live − total` and `total − announced − live` any update
     /// read, and each past the allowance then — the second being the total
-    /// less what it carries for allocations charged ahead.
+    /// less what it carries for allocations charged ahead and what is being
+    /// freed.
     static SHORT: AtomicU64 = AtomicU64::new(0);
     static SHORT_PAST_ALLOWANCE: AtomicU64 = AtomicU64::new(0);
     static OVER: AtomicU64 = AtomicU64::new(0);
@@ -138,12 +145,15 @@ mod enabled {
         CHECKS.fetch_add(1, Ordering::Relaxed);
         ALLOWANCE_PEAK.fetch_max(allowance, Ordering::Relaxed);
         let live = LIVE.load(Ordering::Relaxed);
-        // An allocation charged ahead may or may not have been made yet, on
-        // this thread or another: short of the total, over what it leaves.
+        // An allocation charged ahead may or may not have been made yet, and
+        // what is being freed may or may not be gone, on this thread or
+        // another: short of the total, over what it leaves.
         let short = live.saturating_sub(total);
         SHORT.fetch_max(short, Ordering::Relaxed);
         SHORT_PAST_ALLOWANCE.fetch_max(short.saturating_sub(allowance), Ordering::Relaxed);
-        let over = total.saturating_sub(announced).saturating_sub(live);
+        let settled = total.saturating_sub(announced);
+        SETTLED_PEAK.fetch_max(settled, Ordering::Relaxed);
+        let over = settled.saturating_sub(live);
         OVER.fetch_max(over, Ordering::Relaxed);
         OVER_PAST_ALLOWANCE.fetch_max(over.saturating_sub(allowance), Ordering::Relaxed);
     }
@@ -167,6 +177,9 @@ mod enabled {
         pub checks: u64,
         /// The largest allowance any update was given.
         pub allowance_peak: u64,
+        /// The most the account held at any update, less what it carried then
+        /// for allocations charged ahead and what was being freed.
+        pub settled_peak: u64,
         /// The largest amount any update found the account short of live.
         pub short: u64,
         /// The largest amount any update found it short past its allowance.
@@ -187,6 +200,7 @@ mod enabled {
             live_peak: LIVE_PEAK.load(Ordering::Relaxed),
             checks: CHECKS.load(Ordering::Relaxed),
             allowance_peak: ALLOWANCE_PEAK.load(Ordering::Relaxed),
+            settled_peak: SETTLED_PEAK.load(Ordering::Relaxed),
             short: SHORT.load(Ordering::Relaxed),
             short_past_allowance: SHORT_PAST_ALLOWANCE.load(Ordering::Relaxed),
             over: OVER.load(Ordering::Relaxed),

@@ -70,7 +70,7 @@ struct AccountState {
     term_peaks: [u64; TERMS],
     peak: u64,
     /// What the terms carry for allocations charged ahead and not yet made
-    /// ([`Charge::ahead`]).
+    /// ([`Charge::ahead`]), and for what is being freed ([`Charge::release`]).
     announced: u64,
     /// Every [`Charge`] alive: the observers whose uncharged growth the
     /// account may be short of.
@@ -121,8 +121,8 @@ impl StatisticsAccount {
     }
 
     /// [`Self::apply`], with `announced` moving what the terms carry for
-    /// allocations not yet made and `observers` the count of charges alive,
-    /// in the same update.
+    /// allocations not yet made and for what is being freed, and `observers`
+    /// the count of charges alive, in the same update.
     fn update(&self, changes: &[(Term, i64)], announced: i64, observers: i64) -> bool {
         let mut state = self.lock();
         for &(term, delta) in changes {
@@ -138,15 +138,6 @@ impl StatisticsAccount {
         let total = state.terms.iter().sum::<u64>();
         state.peak = state.peak.max(total);
         let tolerance = open * STATISTICS_ACCOUNT_CHARGE_STEP;
-        // deficiency: KD257 — an observer that declines frees all it holds
-        // and is charged for it until it has, so an update another thread
-        // makes meanwhile reads the account over the live bytes by as much
-        // as a whole piece, past the tolerance, and the account's peak can
-        // stand over the live one's. Only what declines does so, and the
-        // total errs high while it does: no memory is unaccounted. No leg of
-        // `crates/pgdt/tests/statistics_account.rs` declines, so none reads
-        // it. The fix is what is being freed counting as in flight, as a
-        // growth charged ahead does ("D81").
         instrument::statistics_account_updated(total, state.announced, tolerance);
         self.ledger.draw_statistics(total);
         self.allowance.is_some_and(|allowance| total > allowance)
@@ -279,6 +270,21 @@ impl Charge {
         other.structure += held.0;
         other.interned += held.1;
         self.account.apply(&changes);
+    }
+
+    /// **Run `free`, which frees everything this charges, and release it
+    /// after**: the total carries it until it is freed, so what a decline
+    /// reads and the ledger draws never runs ahead of the heap. The freeing is
+    /// announced as a growth is ([`Self::ahead`]): another observer's update
+    /// meanwhile reads what is being freed as held where the instrument's
+    /// check judges the account short and as freed where it judges it over.
+    pub(crate) fn release(&mut self, free: impl FnOnce()) {
+        let (structure, interned) = (self.structure as i64, self.interned as i64);
+        self.account.update(&[], structure + interned, 0);
+        free();
+        (self.structure, self.interned) = (0, 0);
+        let changes = [(self.term, -structure), (Term::Interned, -interned)];
+        self.account.update(&changes, -(structure + interned), 0);
     }
 
     /// Release this charge and credit `retained` bytes to [`Term::Retained`]
