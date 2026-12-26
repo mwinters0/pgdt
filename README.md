@@ -169,7 +169,8 @@ formats until we reach v1.0.**
             - [ ] A directory dump packed with `tar`, e.g. `tar czf mydb.tar.gz mydb.dir/`.  (See: KD241)
         - [x] custom, as a local file (see:
         [archives](docs/manual/dump-inspection.md#archives---formatcustom-directory-and-tar))
-            - [ ] Parallel reads within an archive, and repeat queries that skip to their rows
+            - [x] Repeat queries that skip to their rows and read them in parallel
+            - [ ] Parallel first reads
     - `psql` COPY formats
         - [ ] CSV
         - [ ] text

@@ -1,7 +1,7 @@
 # P50 — An archive's large entries read again by index
 
-**Specified**, grilled with the maintainer; its slices are [`../status/STATUS.md`](../status/STATUS.md)'s, "P50
-progress".
+**Specified**, grilled with the maintainer, and complete; its notes are
+[`../status/roadmap-P50-indexed-entries-notes.md`](../status/roadmap-P50-indexed-entries-notes.md).
 
 ## What it does, and why first
 

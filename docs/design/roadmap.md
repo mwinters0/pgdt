@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P54, P55, P56 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P50 — an archive's large entries read again by index | Current | [roadmap-P50-indexed-entries.md](roadmap-P50-indexed-entries.md) |
+| P50 — an archive's large entries read again by index | Complete | [spec](roadmap-P50-indexed-entries.md), [notes](../status/roadmap-P50-indexed-entries-notes.md) |
 | P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
 | P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
@@ -755,7 +755,8 @@ item; see below.
 
 ## P50 — An archive's large entries read again by index
 
-Specified in [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), and current.
+Specified in [`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), and complete, its notes
+[`../status/roadmap-P50-indexed-entries-notes.md`](../status/roadmap-P50-indexed-entries-notes.md).
 
 An archive is read correctly by one model ([`decisions.md`](decisions.md), "D298" to "D316"), and made fast in four
 phases, each shipping alone, on a cache written once ("D114", "D318") and one owner of what a run's readers hold

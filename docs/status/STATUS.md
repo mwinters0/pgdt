@@ -85,47 +85,12 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
-## P50 progress
-
-Spec: [`../design/roadmap-P50-indexed-entries.md`](../design/roadmap-P50-indexed-entries.md). After 50.5 the tree
-ships a directory archive's entries indexed and split, and the phase may wrap there (its spec, "Its slices").
-
-- [x] **50.1** The archive figure: the harness starting a server, `control` dumped `-Fc` with gzip and with zstd and
-  `split`'s archive, a first parse and a repeat typed query beside each plain twin, one resident leg, its A/A:
-  `archive-entries` ([notes](roadmap-P50.1-archive-figure-notes.md)).
-- [x] **50.2** The read contract narrowed, behaviour kept: identity's methods and what the dump is asked of the opened
-  dump, the table of indexes by stream with them ([notes](roadmap-P50.2-read-contract-notes.md)).
-- [x] **50.3** A stream's stored bytes: the positioned read beside the contract, its end possibly unmet, a first pass
-  fed through it ([notes](roadmap-P50.3-stored-bytes-notes.md)).
-- [x] **50.4** One decode budget, parcel cache and set of standing decoders, the owner's, a parcel keyed by its
-  stream's index and number ([notes](roadmap-P50.4-one-decode-budget-notes.md)).
-- [x] **50.5** A directory's compressed files through the compressed source and first pass, their indexes in the
-  cache's table; the path a small file is decoded whole by renamed
-  ([notes](roadmap-P50.5-directory-entries-notes.md)).
-- [x] **50.6** gzip's serial adapter over a zlib stream; the index stating its framing and Adler-32; the cache's
-  format bumped; the fixtures' re-framing writing zlib ([notes](roadmap-P50.6-zlib-pass-notes.md)).
-- [x] **50.7** A custom archive's compressed entries: places at each parcel start, saved; the entry's decode of its
-  rows gone; `EntryRead` and `Decoding` told apart; `source/`'s doc saying how its sources stack
-  ([notes](roadmap-P50.7-custom-entries-notes.md)).
-- [x] **50.8** An uncompressed custom entry cut at its places and split as a tar's member is
-  ([notes](roadmap-P50.8-uncompressed-entries-notes.md)).
-- [x] **50.9** The archive's recommendation, capped by its widest stream
-  ([notes](roadmap-P50.9-archive-recommendation-notes.md)).
-- [x] **50.10** A gzip file's pass as the serial pass with its tasks ahead, if it fits; what blocks it filed for P51
-  ([notes](roadmap-P50.10-one-first-pass-notes.md)).
-- [x] **50.11** Both koji archives read by hand, each held to the plain dump's counts, their caches made again
-  ([notes](roadmap-P50.11-koji-archives-notes.md)).
-- [x] **50.12** The probe of the tidier feed, nothing landed, its reading filed in P53's inbox
-  ([notes](roadmap-P50.12-fed-windows-notes.md)).
-- [x] **50.13** The phase's sitting, two builds, the tree's and `4a9aa2d5`'s, and its reading beside P56's: every cell
-  the arc's rule names, none settled and none filed ([notes](roadmap-P50.13-sitting-notes.md)).
-- [x] **50.14** *The maintainer's:* what the figures say: every cell the reading names accepted, none reworked, and filed
-  for P58 ([notes](roadmap-P50.14-figures-settled-notes.md)).
-
 ## Not started
 
-- **P50 is current**, its checklist above; P57, specified, follows P53, its
-  checklist written here when it is taken up.
+- **No phase is current**: P50 is complete
+  ([`roadmap-P50-indexed-entries-notes.md`](roadmap-P50-indexed-entries-notes.md)).
+  P51 is next, to be grilled; P57, specified, follows P53, its checklist written
+  here when it is taken up.
 - **A CLI-feedback pass** — the `pgdt info` / `--map` output shape is accepted
   as provisional pending real user trials; resulting changes land as
   out-of-band items. Nothing is pooled here at present.

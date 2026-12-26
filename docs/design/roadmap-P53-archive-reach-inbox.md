@@ -49,6 +49,7 @@ query down the layers, plain, compressed and archive; a glossary with the field'
 opening with what the item does; and a picture of what wraps what, the byte sources and the memory objects, which of
 those blocks and which only counts. The one given [`concepts.md`](concepts.md) wanted a row a concept with a plain
 sentence, and the scripts' concepts elsewhere. Each stopped at memory: no `MemoryReservation`, an account of our own.
+Three more at P50's wrap asked for the same, and all three for `replay` to be called a scan.
 
 **Why P53 cares.** Its last slice before its sitting writes that page and replaces the forecast with it; holds the reviewers' path, the
 provider down to the line the byte sources are read through, to the comment rule
@@ -81,7 +82,7 @@ rejected for itself the tidier form: every decode fed windows of bytes read thro
 driver, a file's own positioned read going, so the local and fetched arms differ only in how a window arrives
 ([`roadmap-P50-indexed-entries.md`](roadmap-P50-indexed-entries.md), "Settled"). Its slice 50.12 probed that on a local
 zstd file's indexed decode, on a throwaway build
-([`roadmap-P50.12-fed-windows-notes.md`](../status/roadmap-P50.12-fed-windows-notes.md)):
+(`runs/p50.12-fed-windows-20261225-1210/`, `probe.py`'s docstring saying what would have refused each form):
 
 - **Windows of a chunk cost no instructions**, a few thousandths of a percent fewer than the tree. Their resident set is
   not settled: a sitting of three reps put it past the criterion, one of ten did not, and the ten could hardly have.

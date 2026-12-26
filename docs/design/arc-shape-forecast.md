@@ -55,8 +55,9 @@ message and for nothing else, and no cut names either.
 ## What a cold reader said
 
 Three readers, each told it was a query engine engineer reading the tree cold, traced one query from its SQL to the
-`pread` and placed three features, over the tree at `75e93269`. Their briefs and reports are
-`runs/blind-read-20261224/`, on the machine that sat them.
+`pread` and placed three features, over the tree at `75e93269`, and three more over P50's at its wrap. Their briefs and
+reports are `runs/blind-read-20261224/` and `runs/blind-read-20261226/`, on the machine that sat them. **The two agree
+but where a line says otherwise.**
 
 - **The structure holds.** Each found the whole path, an archive's fork with it, and placed all three features where
   [`concepts.md`](concepts.md) would, two of them without the map.
@@ -65,9 +66,13 @@ Three readers, each told it was a query engine engineer reading the tree cold, t
   the byte sources for two of them and the memory objects for the third.
 - **The prose cost more than the code**: comments arguing decisions and rejected alternatives, sentences built as the
   record's are, and ids that mean nothing without the record.
-- **Names that misled two or more**: two `EntryRead`s; `partition.rs` in `pgdt-io`, `stream/partitions.rs` and
+- **Names that misled two or more**: `partition.rs` in `pgdt-io`, `stream/partitions.rs` and
   `stream/replay/partition.rs`; gzip under `deflate`; which of `ScanBudget`, `Arrangement`, `Ledger`, `DecodeBudget`
   and `CheckpointBudget` enforces the limit; the four middle crates by name.
+- **At P50's wrap**: the archive's fork is one step, a source an entry decoded as a file is, and no reader takes two
+  `EntryRead`s for one, there being one. All three want `replay` called a scan, where one did. New to it are
+  `source/compressed/entry.rs` beside `source/entry/compressed.rs`, which one could not tell apart, and what
+  `CompressedEntry`, `CompressedFileSource` and a first pass each own of an entry's first read, which another could not.
 - **Memory is where each stopped**: no `MemoryReservation`, an account of our own beside the pool's limit.
 - **The map helped and did not read**: the one reader given it placed faster, could not parse its longest lines, and
   wanted a row a concept with a plain sentence.
