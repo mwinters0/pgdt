@@ -64,15 +64,16 @@ impossible on CI); a push after the publication (a release out with no image); p
 arm64's binary as CI's); a fixed unprivileged user (no write into a mounted directory it does not own); BuildKit's own
 provenance (an `unknown/unknown` manifest per platform). Reopens: D109 reopening. Code: `release_container.py`.
 
-### D294 The round's suite is built and run in two containers, and the checks beside it fit what the host has available
-`check.py` builds the suite under the image's limit and runs it in a second container under `SUITE_MEMORY`, the checks
-beside it starting as the build exits, and only where their limits and the run's fit `MemAvailable` at the check's
-start less `HOST_MARGIN`. Why: linking takes far more than the run, so a container at the build's limit leaves nothing
-beside it; the host's own load (its tmpfs, other containers) is readable at the start. Rejected: lowering a live
-container's limit as its build ends (one runtime's feature); a reserve off `MemTotal` (blind to that load); `check.py`
-stating the build's limit (a copy of `memory_limits.MEMORY`, which `release.py suite` runs the suite under). Reopens:
-what a run cannot give back nearing `SUITE_MEMORY` (its `anon`, not its `memory.peak`: RT9). Code: `suite_check`,
-`beside_of`, `host_room`. Evidence: `test_check`'s `RunAndAnswer`, its beside tests.
+### D294 The round's suite is built and run in two containers, and each check beside it starts once it fits what the host has available
+`check.py` builds the suite under the image's limit and runs it in a second container under `SUITE_MEMORY`. From the
+build's exit each check in `BESIDE` starts, in order, once its limit fits with the run's and those still running, inside
+`MemAvailable` at the round's start less `HOST_MARGIN`; one that never does runs after the suite. Why: linking takes far
+more than the run, so a container at the build's limit leaves nothing beside it. Rejected: all beside or none (one too
+large keeps every other after it); a lower limit to fit the sum (each is a measured peak); reading `MemAvailable` again
+mid-run (it counts the running containers twice); lowering a live container's limit as its build ends (one runtime's
+feature); a reserve off `MemTotal` (blind to the host's load); `check.py` stating the build's limit (a copy of
+`MEMORY`). Reopens: what a run cannot give back nearing `SUITE_MEMORY` (its `anon`, not its `memory.peak`: RT9). Code:
+`suite_check`, `Beside`, `host_room`. Evidence: `test_check`'s beside tests.
 
 ### D338 The `tested` check builds into a target directory of its own, inside the suite's
 Neither build can reach the other's binary, in whatever order and beside whatever they run. Why: a binary's path names

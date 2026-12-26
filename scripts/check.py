@@ -124,18 +124,22 @@ leaves (`release.py`), by a cpuset a rootless runtime honours only where
 **The suite is built in one container and run in a second**
 (`Check.build`, `suite_check`): `cargo nextest run --no-run` under the image's
 limit, then the run under its own, `SUITE_MEMORY`, far below what linking
-takes, so the checks beside it fit. One log holds both.
+takes, so checks fit beside it. One log holds both.
 
 **`tested`, `graph` and `unittest` run beside the suite once its build exits**
-(`BESIDE`, `run`). The suite's tail is a few long tests holding a few cores,
-and each of these holds a few at most, so run after it they add their whole
-length to the round. Each image check runs in a container of its own, whose
+(`BESIDE`, `run`), among its opening tests, which hold most of the host's
+cores. Each takes longer there than alone, and together they lengthen the suite
+by far less than they add to the round run after it, which is their whole
+length. Each image check runs in a container of its own, whose
 limit is its own, so `tested` and `graph` state theirs (`BESIDE_MEMORY`), and
-they run beside only where those and the suite run's together fit what the
-host has available as the check starts, less `memory_limits.HOST_MARGIN` for its own load's
-growth (`beside_of`); elsewhere they run after it, as the summary's opening
-says (`docs/design/decisions.md`, "D294"). The summary and the record keep the
-listed order, whatever order the checks end in.
+each starts, in the order listed, once its own fits with the suite run's and
+those of the ones still running (`Beside`), inside what the host has available
+as the round starts, less `memory_limits.HOST_MARGIN` for its own load's
+growth (`docs/design/decisions.md`, "D294"). One that does not fit with the suite
+alone runs after it, as the summary's opening says (`beside_of`), and so does
+one whose turn has not come as the suite ends. The summary and the record's
+checks keep the listed order, whatever order they end in; the record's `beside`
+names those that ran beside the suite, in the order they started.
 
 **The doctests run only for a library holding one** (`has_doctest`, by
 rustdoc's own reading of a code block), because `cargo test --doc` compiles
@@ -566,11 +570,11 @@ SUITE = "nextest"
 #: (`.config/nextest.toml`) and how long they overlap
 #: (`runs/m424-suite-memory/`).
 SUITE_MEMORY = "13g"
-#: The checks run beside the suite, past its build, while its tail leaves
-#: most cores idle; each a few cores at most.
+#: The checks run beside the suite from its build's exit on, each a few cores
+#: at most.
 BESIDE = ("tested", "graph", "unittest")
-#: The limit of each image check in `BESIDE`, so that theirs and the suite's
-#: together fit the host (`beside_of`). Each is its container's
+#: The limit of each image check in `BESIDE`, which it must fit the host with
+#: to run beside the suite (`Beside`). Each is its container's
 #: `memory.peak` with room: the tested sets' builds cold, the instrument's the
 #: larger, which links DataFusion and finishes under 6g by giving cache back
 #: (`runs/portability/stats-account/m442/`, on `he`), and the module graph's
@@ -1514,21 +1518,70 @@ def render_footer(record: dict) -> str:
 
 
 def beside_of(checks: Sequence[Check], room: int) -> tuple[list[int], str | None]:
-    """The positions in `checks` of those run beside the suite (`BESIDE`, listed
-    after it), and a line saying why none is where they would be: their
-    containers' limits and the suite run's past `room` bytes."""
+    """The positions in `checks` of those that may run beside the suite
+    (`BESIDE`, listed after it), each one's limit fitting `room` bytes with the
+    suite run's, and a line naming those that never can."""
     at = next((i for i, c in enumerate(checks) if c.name == SUITE), None)
     if at is None:
         return [], None
-    beside = [i for i in range(at + 1, len(checks)) if checks[i].name in BESIDE]
-    total = sum(checks[i].limit() for i in (at, *beside))
-    if not beside or total <= room:
-        return beside, None
-    names = ", ".join(checks[i].name for i in beside)
-    return [], (
-        f"check: {names} run after the suite: its limit and theirs, {total / 1024**3:.1f} GiB, "
-        f"are past the {room / 1024**3:.1f} GiB this host has available less {memory_limits.HOST_MARGIN}"
+    group = {
+        i: checks[at].limit() + checks[i].limit()
+        for i in range(at + 1, len(checks))
+        if checks[i].name in BESIDE
+    }
+    never = [f"{checks[i].name} ({n / 1024**3:.1f} GiB)" for i, n in group.items() if n > room]
+    why = (
+        f"check: run after the suite, the limit of each and the suite's passing the "
+        f"{room / 1024**3:.1f} GiB this host has available less {memory_limits.HOST_MARGIN}: "
+        f"{', '.join(never)}"
     )
+    return [i for i, n in group.items() if n <= room], why if never else None
+
+
+class Beside:
+    """The checks run beside the suite, each on a thread of its own, started in
+    the order listed once its limit fits what the suite and those still running
+    leave; one that fits passes over one that does not yet."""
+
+    def __init__(self, limits: dict[int, int], room: int, execute: Callable[[int], None]) -> None:
+        """`limits` holds the bytes each check may hold by its position, `room`
+        what the suite's run leaves them all, and `execute` runs one to its end."""
+        self._limits = limits
+        self._left = room
+        self._execute = execute
+        self._pending = list(limits)
+        self._threads: list[threading.Thread] = []
+        self._lock = threading.Lock()
+        #: The positions started, in the order they were.
+        self.started: list[int] = []
+
+    def admit(self) -> None:
+        """Start every check that fits now."""
+        with self._lock:
+            for i in tuple(self._pending):
+                if self._limits[i] > self._left:
+                    continue
+                self._pending.remove(i)
+                self._left -= self._limits[i]
+                self.started.append(i)
+                self._threads.append(threading.Thread(target=self._run, args=(i,)))
+                self._threads[-1].start()
+
+    def _run(self, i: int) -> None:
+        self._execute(i)
+        with self._lock:
+            self._left += self._limits[i]
+        self.admit()
+
+    def close(self) -> None:
+        """Start no more: the suite has ended, and those left run in turn."""
+        with self._lock:
+            self._pending.clear()
+
+    def join(self) -> None:
+        """Wait for those started; none starts once `close` is called."""
+        for thread in self._threads:
+            thread.join()
 
 
 def _execute(
@@ -1587,10 +1640,10 @@ def run(
 ) -> int:
     """Run `checks`, stamped with `tree` (by default the tree as it is now), and
     print `note` beneath the header. Each runs in turn, a check with a build
-    run only once its build passes, but those `beside_of` names, started
-    together once the suite's build exits; `room` is what they and the suite
-    may hold (`memory_limits.host_room`). Each check is recorded and printed in the order
-    listed."""
+    run only once its build passes, but those `beside_of` names, started from
+    the suite's build's exit on as they fit (`Beside`); `room` is what they and
+    the suite may hold (`memory_limits.host_room`). Each check is recorded and
+    printed in the order listed."""
     started = time.time()
     tree = tree or tree_stamp(repo)
     head, htree = head_tree(repo)
@@ -1604,7 +1657,8 @@ def run(
         except FileExistsError:
             rel = RUNS / f"{stem}-{n}"
     run_dir = repo / rel
-    beside, why = beside_of(checks, memory_limits.host_room() if room is None else room)
+    room = memory_limits.host_room() if room is None else room
+    fits, why = beside_of(checks, room)
     record: dict = {
         "dir": str(rel),
         "tree": tree,
@@ -1613,14 +1667,13 @@ def run(
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
         "epoch": started,
         "note": note,
-        "beside": [checks[i].name for i in beside],
+        "beside": [],
         "checks": [],
     }
     preface = [render_header(record), *([note] if note else []), *([why] if why else [])]
     print("\n".join(preface), file=out, flush=True)
     env = dict(os.environ, CARGO_TERM_COLOR="never", NO_COLOR="1")
     entries: dict[int, dict] = {}
-    waiting: list[threading.Thread] = []
     shown = 0
 
     def execute(i: int, built: Callable[[], None] = lambda: None) -> None:
@@ -1651,25 +1704,26 @@ def run(
             shutil.move(repo / SUITE_JUNIT, run_dir / "junit.xml")
         entries[i] = _entry(checks[i], log, code, time.monotonic() - t0, "".join(said), killed)
 
-    def start_beside() -> None:
-        for j in beside:
-            waiting.append(threading.Thread(target=execute, args=(j,)))
-            waiting[-1].start()
-
     def show() -> None:
         nonlocal shown
         while shown in entries:
             print(render_check(entries[shown]), file=out, flush=True)
             shown += 1
 
+    held = sum(c.limit() for c in checks if c.name == SUITE)
+    beside = Beside({i: checks[i].limit() for i in fits}, room - held, execute)
     for i, check in enumerate(checks):
-        if i in beside:
+        if i in beside.started:
             continue
-        execute(i, start_beside if check.name == SUITE else lambda: None)
+        if check.name == SUITE:
+            execute(i, beside.admit)
+            beside.close()
+        else:
+            execute(i)
         show()
-    for t in waiting:
-        t.join()
+    beside.join()
     show()
+    record["beside"] = [checks[i].name for i in beside.started]
     record["checks"] = [entries[i] for i in range(len(checks))]
     record["tree_after"] = tree_stamp(repo)
     record["seconds"] = time.time() - started

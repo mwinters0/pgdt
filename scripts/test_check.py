@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -825,7 +826,7 @@ class RunAndAnswer(unittest.TestCase):
             record = json.loads((run_dir / "record.json").read_text())
             self.assertEqual([(c["exit"], c["status"]) for c in record["checks"]], [(101, "FAILED"), (0, "ok")])
 
-    def test_checks_whose_limits_overrun_the_room_run_after_the_suite(self):
+    def test_a_check_whose_limit_and_the_suite_s_overrun_the_room_runs_after_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
             flag = repo / "runs" / "beside"
@@ -855,18 +856,47 @@ class RunAndAnswer(unittest.TestCase):
             with unittest.mock.patch.object(check, "IMAGE_RUN", exec_rest):
                 self.assertEqual(check.run(repo, (suite, beside), out, room=room), 0)
             why = out.getvalue().splitlines()[1]
-            self.assertTrue(why.startswith(f"check: {check.BESIDE[0]} run after the suite"), why)
-            self.assertIn(f"available less {memory_limits.HOST_MARGIN}", why)
+            self.assertTrue(why.startswith("check: run after the suite"), why)
+            self.assertTrue(why.endswith(f"available less {memory_limits.HOST_MARGIN}: {check.BESIDE[0]} (2.0 GiB)"), why)
             self.assertTrue(flag.exists())
+            (run_dir,) = (repo / check.RUNS).iterdir()
+            self.assertEqual(json.loads((run_dir / "record.json").read_text())["beside"], [])
 
-    def test_the_beside_checks_and_the_suite_s_run_fit_the_room_or_none_runs_beside(self):
+    def test_a_beside_check_starts_once_it_fits_and_none_does_past_the_suite_s_end(self):
+        def started(*ends: int | None) -> list[int]:
+            """What has started once each check in `ends` has ended, `None`
+            being the suite, over room for 8 or for 7 and 0 at once."""
+            running: dict[int, threading.Event] = {i: threading.Event() for i in (4, 7, 8)}
+            beside = check.Beside({4: 8, 7: 7, 8: 0}, 9, lambda i: running[i].wait(30))
+            beside.admit()
+            for i in ends:
+                if i is None:
+                    beside.close()
+                    continue
+                running[i].set()
+                beside._threads[beside.started.index(i)].join(30)
+            now = list(beside.started)
+            beside.close()
+            for event in running.values():
+                event.set()
+            beside.join()
+            return now
+
+        # The second waits for the first, and the third, holding none, does not.
+        self.assertEqual(started(), [4, 8])
+        self.assertEqual(started(8), [4, 8])
+        self.assertEqual(started(4), [4, 8, 7])
+        self.assertEqual(started(None, 4), [4, 8])
+
+    def test_each_beside_check_may_run_beside_the_suite_where_its_limit_and_the_suite_s_fit(self):
         names = [c.name for c in check.CHECKS]
         group = [names.index(n) for n in (check.SUITE, *check.BESIDE)]
-        total = sum(check.CHECKS[i].limit() for i in group)
-        self.assertEqual(check.beside_of(check.CHECKS, total), (group[1:], None))
-        beside, why = check.beside_of(check.CHECKS, total - 1)
-        self.assertEqual(beside, [])
-        self.assertTrue(why.startswith("check: tested, graph, unittest run after the suite"), why)
+        total = {n: check.CHECKS[i].limit() + check.CHECKS[group[0]].limit() for n, i in zip(check.BESIDE, group[1:])}
+        self.assertEqual(check.beside_of(check.CHECKS, max(total.values())), (group[1:], None))
+        fits, why = check.beside_of(check.CHECKS, total["tested"] - 1)
+        self.assertEqual([names[i] for i in fits], ["graph", "unittest"])
+        self.assertTrue(why.endswith(f": tested ({total['tested'] / 1024**3:.1f} GiB)"), why)
+        self.assertEqual(check.beside_of(check.CHECKS, total["unittest"] - 1)[0], [])
         self.assertEqual(check.beside_of(PASSING, 0), ([], None))
         self.assertEqual(
             {c.name: c.memory for c in check.CHECKS if c.memory and c.name != check.SUITE},
