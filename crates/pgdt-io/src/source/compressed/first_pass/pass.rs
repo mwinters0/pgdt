@@ -1,5 +1,14 @@
-//! The pass's decodes — the frontier placing checkpoints, one behind it
-//! reading what the frontier has passed — and which of them serves a read.
+//! Every codec's first pass, written once: one forward decode at the frontier
+//! placing checkpoints, one behind it reading what the frontier has passed, and
+//! which of them serves a read — generic over [`PassCodec`], what each
+//! codec's adapter reads of its leaf crate (`docs/design/decisions.md`,
+//! "D326").
+//!
+//! **The frontier is serial**: one decode stepped under the pass's lock, a
+//! read at a time, inside its reader's read (`docs/design/decisions.md`,
+//! "D295"). A gzip file's alone has tasks run ahead of it, which it hands out
+//! and takes back within its own steps ([`ForwardDecode::lift`]): the pass
+//! knows of them only that a step may need no input, or stand waiting for one.
 //!
 //! **A read behind the frontier is checked as the indexed source's piecewise
 //! arm checks a pallet.** Inside a closed pallet, one whose end the frontier has
@@ -18,21 +27,48 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::{CodecPass, Lift, PassWindows, Route, Served};
-use super::feeding::{Feeding, Filled};
-use super::{Decode, SerialCodec, SerialForward, SerialIndex, SerialRead, Step};
+use super::PassWindows;
+use super::codec::{Decode, ForwardDecode, Lift, PalletDecode, PassCodec, PassIndex, Step};
 use crate::ledger::RunFloor;
 use crate::source::Extent;
 use crate::source::compressed::{CompressionIndex, WindowProvider};
 use crate::source::positioned::Positioned;
+
+mod feeding;
+
+use self::feeding::{Feeding, Filled};
 
 /// How many plaintext bytes a read skipping forward to its first wanted byte
 /// throws away per decoder call: the pass's one scratch buffer, which its
 /// charge names.
 pub(crate) const SKIP_SCRATCH: usize = 64 * 1024;
 
-/// The decodes and what the pass has learnt.
-pub(crate) struct Pass<C: SerialCodec> {
+/// Which decode a read is served by.
+#[derive(Clone, Copy)]
+pub(crate) enum Route {
+    Frontier,
+    Behind,
+}
+
+/// What a decode step left a read at.
+pub(crate) enum Served {
+    /// The read's buffer is full.
+    Full,
+    /// The decode needs the compressed bytes from this offset on.
+    Needs(u64),
+    /// The decode reached the file's end, the read holding what there was.
+    Ended,
+    /// The frontier stands waiting for a task ahead, whose landing the read
+    /// awaits before serving on: a fetched feed's.
+    Waits,
+}
+
+/// The decodes, what the pass has learnt, and the index they build, its windows
+/// stored through the `PassWindows` it holds.
+///
+/// **Every call is made under the pass's lock**, one read's at a time, so it
+/// places its checkpoints in file order whichever thread reads.
+pub(crate) struct Pass<C: PassCodec> {
     /// Where the stream ends: told at the open, or `None` until a read of
     /// either decode's input meets it (`docs/design/decisions.md`, "D331").
     end: Option<u64>,
@@ -62,7 +98,7 @@ pub(crate) struct Pass<C: SerialCodec> {
 }
 
 /// A decode behind the frontier.
-enum Behind<C: SerialCodec> {
+enum Behind<C: PassCodec> {
     /// Inside a closed pallet: that pallet alone, decoded from its checkpoint and
     /// compared against the CRC-32 it recorded as it ends.
     Closed(C::Read),
@@ -79,7 +115,7 @@ enum Leaving {
     Done,
 }
 
-impl<C: SerialCodec> Pass<C> {
+impl<C: PassCodec> Pass<C> {
     /// The pass of `codec` over a stream ending at `end`, `None` where nothing
     /// states it, with `frontier` its decode, `placed` checkpoints held, and
     /// its windows kept by `windows`.
@@ -281,12 +317,8 @@ impl<C: SerialCodec> Pass<C> {
     }
 }
 
-impl<C: SerialCodec> CodecPass for Pass<C> {
-    const CODEC: &'static str = C::CODEC;
-    const KEPT: &'static str = C::KEPT;
-    #[cfg(any(feature = "http", test))]
-    const INPUT_CHUNK: u64 = crate::source::compressed::INPUT_CHUNK;
-
+/// What the shell asks of the pass.
+impl<C: PassCodec> Pass<C> {
     /// Which decode serves a read from `offset`: the frontier at or past it,
     /// a decode behind it otherwise — the one kept from an earlier read where
     /// it can continue there, or one begun at the last checkpoint at or
@@ -300,7 +332,7 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
     /// failed while it fetched for the drain is owed nothing now. The kept
     /// decode's check is still compared when it is next left or reaches its
     /// pallet's end.
-    fn route(&mut self, offset: u64) -> Result<Route> {
+    pub(super) fn route(&mut self, offset: u64) -> Result<Route> {
         if offset >= self.frontier_position()? {
             return Ok(Route::Frontier);
         }
@@ -322,8 +354,9 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         Ok(Route::Behind)
     }
 
-    /// The frontier's plaintext offset.
-    fn frontier_position(&self) -> Result<u64> {
+    /// The frontier's plaintext offset, where a read the decode behind it
+    /// serves gives way to it; refused once the frontier has failed.
+    pub(super) fn frontier_position(&self) -> Result<u64> {
         match &self.frontier {
             Some(frontier) => Ok(frontier.decode.position()),
             None => Err(Error::Io(std::io::Error::other(format!(
@@ -337,13 +370,16 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
     /// Whether the decode behind sits inside a closed pallet it has not been
     /// decoded to the end of — the one thing the run's reads completing owes
     /// a check — marking it to be left, to no decode after it, if so.
-    fn leave(&mut self) -> bool {
+    pub(super) fn leave(&mut self) -> bool {
         let owes = self.behind.as_ref().is_some_and(|decode| decode.decode.owes_check());
         self.leaving = owes.then_some(Leaving::Done);
         owes
     }
 
-    fn serve(
+    /// Decode on along `route` into `out` for a read from `offset`, `filled`
+    /// bytes of it already there, `parcel` told where in the stream a decode
+    /// of each parcel the frontier begins may read from.
+    pub(super) fn serve(
         &mut self,
         route: Route,
         offset: u64,
@@ -364,7 +400,10 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         }
     }
 
-    fn refill(&mut self, route: Route, stream: &dyn Positioned, at: u64) -> Result<()> {
+    /// The routed decode's input, pulled from `stream` at `at`: short only
+    /// where the stream ends, which is refused where its length was told and
+    /// where its end is met otherwise (`docs/design/decisions.md`, "D331").
+    pub(super) fn refill(&mut self, route: Route, stream: &dyn Positioned, at: u64) -> Result<()> {
         let mut end = self.end;
         let refilled = match route {
             Route::Frontier => self.frontier_input().refill::<C>(stream, at, &mut end),
@@ -374,18 +413,20 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         refilled
     }
 
+    /// The routed decode's input, `bytes` fetched from `at`.
     #[cfg(any(feature = "http", test))]
-    fn supply(&mut self, route: Route, at: u64, bytes: &[u8]) {
+    pub(super) fn supply(&mut self, route: Route, at: u64, bytes: &[u8]) {
         match route {
             Route::Frontier => self.frontier_input().supply(at, bytes),
             Route::Behind => self.behind_input().supply(at, bytes),
         }
     }
 
-    /// The codec hears the floor, and the forward decodes are held to what
-    /// it admits: the frontier, and a decode behind it resumed in the open
-    /// pallet ([`SerialCodec::window_ceiling`]).
-    fn bound(&mut self, floor: Option<RunFloor>) {
+    /// Hear the floor of the run about to read
+    /// ([`ByteRangeSource::hint_floor`](crate::ByteRangeSource::hint_floor)):
+    /// the codec hears it, and the forward decodes are held to what it admits: the frontier, and a decode behind it resumed in the open
+    /// pallet ([`PassCodec::window_ceiling`]).
+    pub(super) fn bound(&mut self, floor: Option<RunFloor>) {
         self.codec.bound(floor);
         let widest = self.codec.window_ceiling();
         if let Some(frontier) = &mut self.frontier {
@@ -396,13 +437,17 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         }
     }
 
-    fn lift(&mut self, lift: &Lift) {
+    /// Let the frontier run tasks ahead of it as `lift` says, where it still
+    /// decodes, and size a fetched download's room to them.
+    pub(super) fn lift(&mut self, lift: &Lift) {
         if let Some(frontier) = &mut self.frontier {
             frontier.decode.lift(lift);
         }
     }
 
-    fn extent(&self) -> Extent {
+    /// Open at the frontier until it reaches the end, exact from then on, and
+    /// open at nothing once the pass has failed.
+    pub(super) fn extent(&self) -> Extent {
         match (&self.ended, &self.frontier) {
             (Some(index), _) => Extent::Exact(index.plaintext_end().expect("complete")),
             (None, Some(frontier)) => Extent::Open { at_least: frontier.decode.position() },
@@ -410,21 +455,30 @@ impl<C: SerialCodec> CodecPass for Pass<C> {
         }
     }
 
-    fn compression_index(&self) -> CompressionIndex {
+    /// The index as far as the pass has got — its last pallet open until the
+    /// end — its windows read through the pass's own provider: what a save
+    /// persists and a later pass resumes from
+    /// ([`OpenedDump::compression_index`](crate::OpenedDump::compression_index)).
+    /// Every window it names is kept, a pass its window store stopped included.
+    pub(super) fn compression_index(&self) -> CompressionIndex {
         self.wrapped(self.index())
     }
 
-    fn complete(&self) -> Option<(CompressionIndex, u64)> {
+    /// The complete index and where the stream ended, once the frontier has
+    /// reached the end.
+    pub(super) fn complete(&self) -> Option<(CompressionIndex, u64)> {
         self.ended.clone().zip(self.end).map(|(index, end)| (self.wrapped(index), end))
     }
 
-    fn say_complete(&self, named: &str) {
+    /// Say the pass has completed, naming the file `named`, and what its
+    /// complete index holds.
+    pub(super) fn say_complete(&self, named: &str) {
         let index = self.ended.as_ref().expect("the frontier reached the end");
         C::say_complete(index, named);
     }
 }
 
-impl<C: SerialCodec> Behind<C> {
+impl<C: PassCodec> Behind<C> {
     /// Whether this may go on serving inside a pallet `closed` says the
     /// frontier has or has not closed: a closed pallet's decode always, a
     /// forward decode only inside the open pallet.
@@ -439,7 +493,7 @@ impl<C: SerialCodec> Behind<C> {
     }
 }
 
-impl<C: SerialCodec> Decode for Behind<C> {
+impl<C: PassCodec> Decode for Behind<C> {
     fn position(&self) -> u64 {
         match self {
             Behind::Closed(read) => read.position(),

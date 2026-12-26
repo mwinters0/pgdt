@@ -37,7 +37,7 @@ ZSTD_WILDCOPY_OVERLENGTH = 32
 #: pass's spacing is at least (`docs/design/decisions.md`, "D286").
 ZSTD_WINDOWS_A_PALLET = 12
 
-#: The first pass's `SKIP_SCRATCH` (`first_pass/serial/pass.rs`),
+#: The first pass's `SKIP_SCRATCH` (`first_pass/pass.rs`),
 #: mirrored: gzip's (`gzip_charge.GZIP_SKIP_SCRATCH`), held equal by a test.
 FRAME_SKIP_SCRATCH = 64 * 1024
 
@@ -77,7 +77,7 @@ def zstd_pass_bytes(window: int) -> int:
     the compressed input chunk, and the skip scratch.
 
     `sizing`'s `pass_bytes` over `decode_bytes` (`zstd/first_pass.rs`,
-    `zstd/first_pass/serial.rs`), mirrored."""
+    `zstd/first_pass/codec.rs`), mirrored."""
     decode = zstd_pallet_decode_bytes(window) + gzip_charge.GZIP_INPUT_CHUNK
     return 2 * decode + FRAME_SKIP_SCRATCH
 

@@ -1,28 +1,18 @@
-//! Every codec's first pass, written once: one forward decode at the frontier
-//! placing checkpoints, one behind it reading what the frontier has passed, and
-//! which of them serves a read — generic over [`SerialCodec`], what each
-//! codec's adapter reads of its leaf crate (`docs/design/decisions.md`,
-//! "D326").
-//!
-//! **The frontier is serial**: one decode stepped under the pass's lock, a
-//! read at a time, inside its reader's read (`docs/design/decisions.md`,
-//! "D295"). A gzip file's alone has tasks run ahead of it, which it hands out
-//! and takes back within its own steps ([`SerialForward::lift`]): the pass
-//! knows of them only that a step may need no input, or stand waiting for one.
+//! What the first pass asks of a codec: its index, its decodes and the step each
+//! takes, and the hooks bounding them, answered by each codec's adapter over
+//! its leaf crate (`docs/design/decisions.md`, "D326").
 
 use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
+use tokio::sync::Notify;
 
 use crate::ledger::RunFloor;
 use crate::source::compressed::{CompressionIndex, WindowProvider, WindowSpend};
+use crate::source::positioned::Positioned;
 
-use super::Lift;
-
-mod feeding;
-mod pass;
-
-pub(crate) use self::pass::{Pass, SKIP_SCRATCH};
+#[cfg(any(feature = "http", test))]
+use super::Download;
 
 /// A codec, as the first pass reads it: what the pass asks of its
 /// leaf crate — its index, its errors and its decode step, each adapter
@@ -32,7 +22,7 @@ pub(crate) use self::pass::{Pass, SKIP_SCRATCH};
 ///
 /// **A value the pass holds**, beside its decodes: what the hooks keep
 /// between calls, nothing where they keep nothing.
-pub(crate) trait SerialCodec: Send + 'static {
+pub(crate) trait PassCodec: Send + 'static {
     /// The codec's name, as the pass's status lines and errors carry it.
     const CODEC: &'static str;
 
@@ -45,18 +35,18 @@ pub(crate) trait SerialCodec: Send + 'static {
     const KEPT: &'static str;
 
     /// The checkpoint index the pass builds.
-    type Index: SerialIndex;
+    type Index: PassIndex;
 
     /// The decode at the frontier, placing checkpoints: a [`Self::Forward`],
     /// or one that runs tasks ahead of itself.
-    type Frontier: SerialForward<Index = Self::Index>;
+    type Frontier: ForwardDecode<Index = Self::Index>;
 
     /// A forward decode behind the frontier, resumed in the open pallet.
-    type Forward: SerialForward<Index = Self::Index>;
+    type Forward: ForwardDecode<Index = Self::Index>;
 
     /// A closed pallet's decode from its checkpoint, compared against the
     /// CRC-32 the pallet recorded as it ends.
-    type Read: SerialRead;
+    type Read: PalletDecode;
 
     /// A forward decode resumed at `index`'s last checkpoint from `window`.
     fn resume(index: &Self::Index, window: &[u8]) -> Result<Self::Forward>;
@@ -78,11 +68,12 @@ pub(crate) trait SerialCodec: Send + 'static {
     fn heard(&mut self, _frontier: &Self::Frontier) {}
 
     /// Hear the floor of the run about to read
-    /// ([`CodecPass::bound`](super::CodecPass::bound)).
+    /// ([`ByteRangeSource::hint_floor`](crate::ByteRangeSource::hint_floor)): a
+    /// codec whose decodes can outgrow their charge checks them against it.
     fn bound(&mut self, _floor: Option<RunFloor>) {}
 
     /// The widest window a forward decode may be asked for under the floor last
-    /// heard ([`SerialForward::limit_window`]), `None` where nothing bounds it.
+    /// heard ([`ForwardDecode::limit_window`]), `None` where nothing bounds it.
     fn window_ceiling(&self) -> Option<u64> {
         None
     }
@@ -105,6 +96,24 @@ pub(crate) trait SerialCodec: Send + 'static {
             "first pass complete, the index built",
         );
     }
+}
+
+/// What a task ahead of the frontier reads its chunk from: the stream a pulled
+/// feed reads, or the download a fetched one reads.
+#[derive(Clone)]
+pub(crate) enum Reads {
+    Pulled(Arc<dyn Positioned>),
+    #[cfg(any(feature = "http", test))]
+    Fetched(Arc<Download>),
+}
+
+/// What a read lets run ahead of the frontier ([`ForwardDecode::lift`]).
+pub(crate) struct Lift {
+    pub(crate) reads: Reads,
+    pub(crate) runtime: tokio::runtime::Handle,
+    pub(crate) tasks: usize,
+    /// Told each time a task lands, for a read awaiting one.
+    pub(crate) landed: Arc<Notify>,
 }
 
 /// One step of a decode, as the pass drives either kind.
@@ -160,7 +169,7 @@ pub(crate) struct Mark {
 }
 
 /// A codec's checkpoint index, as the pass reads it.
-pub(crate) trait SerialIndex: Clone + Send {
+pub(crate) trait PassIndex: Clone + Send {
     /// How many checkpoints it holds, the file's start the first.
     fn checkpoint_count(&self) -> usize;
     /// Checkpoint `at`.
@@ -178,7 +187,7 @@ pub(crate) trait SerialIndex: Clone + Send {
 }
 
 /// A codec's forward decode, placing checkpoints as it reaches each.
-pub(crate) trait SerialForward: Decode + Send {
+pub(crate) trait ForwardDecode: Decode + Send {
     /// The index it builds.
     type Index;
     /// The window a checkpoint it has just placed is read from.
@@ -199,7 +208,7 @@ pub(crate) trait SerialForward: Decode + Send {
 }
 
 /// A codec's closed pallet's decode.
-pub(crate) trait SerialRead: Decode + Send {
+pub(crate) trait PalletDecode: Decode + Send {
     /// Which pallet it decodes.
     fn pallet(&self) -> usize;
 }

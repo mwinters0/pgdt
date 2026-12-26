@@ -1,6 +1,6 @@
 //! gzip's first passes, a gzip file's and a zlib stream's: the pass every
 //! codec shares ([`Pass`]) over what it reads of `pgdt_gzip_seek`
-//! (`serial.rs`), the file's with tasks run ahead of its frontier (`ahead.rs`),
+//! (`codec.rs`), the file's with tasks run ahead of its frontier (`ahead.rs`),
 //! the stream's with none (`zlib.rs`).
 //!
 //! **The index is the first full pass's by-product**
@@ -22,17 +22,17 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
+use super::super::first_pass::pass::{Pass, SKIP_SCRATCH};
 use super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
 use super::{GzipIndex, INPUT_CHUNK, gzip_error};
 
 mod ahead;
-mod serial;
+mod codec;
 mod zlib;
 
 use self::ahead::{Chunking, Frontier};
-use self::serial::Deflate;
+use self::codec::Deflate;
 pub(crate) use self::zlib::ZlibFirstPass;
 pub(in crate::source::compressed) use self::zlib::serial_sizing;
 
@@ -77,14 +77,14 @@ const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;
 /// complete; one inside the open pallet decodes the frontier's own bytes and is
 /// the frontier's to check, and is left once the frontier closes that pallet,
 /// the next read there decoding the closed pallet ([`Pass`]).
-pub(crate) type GzipFirstPass = FirstPass<Pass<Deflate<Frontier>>>;
+pub(crate) type GzipFirstPass = FirstPass<Deflate<Frontier>>;
 
 /// What a pass over a file `stored_size` bytes long holds, cut as it ships.
 pub(in crate::source::compressed) fn shipped_sizing(stored_size: u64) -> Sizing {
     sizing(Chunking::SHIPPED, stored_size)
 }
 
-impl FirstPass<Pass<Deflate<Frontier>>> {
+impl FirstPass<Deflate<Frontier>> {
     /// A pass from the file's first byte, placing checkpoints at
     /// `store`'s spacing and keeping their windows in it, its
     /// status lines naming the file `named`.

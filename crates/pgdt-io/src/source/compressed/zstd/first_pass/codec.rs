@@ -1,4 +1,4 @@
-//! What the serial first pass reads of `pgdt_zstd_seek`: its index, its
+//! What the first pass reads of `pgdt_zstd_seek`: its index, its
 //! errors and its decode step; and zstd's hooks, a frame wider than the pass
 //! was charged held to the run's floor (`docs/design/decisions.md`, "D289")
 //! and a seek table the pass sets aside said once.
@@ -8,8 +8,8 @@ use std::sync::Arc;
 use pgdt_core::{Error, Result};
 
 use super::super::super::first_pass::Named;
-use super::super::super::first_pass::serial::{
-    Decode, Mark, SerialCodec, SerialForward, SerialIndex, SerialRead, Step,
+use super::super::super::first_pass::codec::{
+    Decode, ForwardDecode, Mark, PalletDecode, PassCodec, PassIndex, Step,
 };
 use super::super::super::{CompressionIndex, INPUT_CHUNK, WindowProvider, WindowSpend};
 use super::super::{ZSTD, ZstdIndex, widest_window, zstd_error};
@@ -27,7 +27,7 @@ pub(super) fn decode_bytes(window: u64) -> u64 {
     pgdt_zstd_seek::decoder_bytes(window) + pgdt_zstd_seek::window_bytes(window) + INPUT_CHUNK
 }
 
-/// zstd, as the serial pass reads it, and what its hooks keep.
+/// zstd, as the first pass reads it, and what its hooks keep.
 pub(crate) struct Zstd {
     /// The window the pass was charged at open ([`super::sizing`]).
     charged: u64,
@@ -53,8 +53,7 @@ impl Zstd {
     ///
     /// Deficiency register: `deficiency: KD233` — the ceiling counts one
     /// decode's growth, the frontier's, while a read behind the frontier
-    /// inside the wider frame decodes it too (the serial pass's
-    /// `begin_behind`), at the wider window, against the pass's charge of a
+    /// inside the wider frame decodes it too (`Pass::begin_behind`), at the wider window, against the pass's charge of a
     /// second decode at the first frame's (`super::sizing`). So the band of
     /// allowances a lone wide frame is refused in at open is wider than the
     /// band the same frame is refused in after a narrower one, the difference
@@ -67,7 +66,7 @@ impl Zstd {
     }
 }
 
-impl SerialCodec for Zstd {
+impl PassCodec for Zstd {
     const CODEC: &'static str = ZSTD;
     const A_CODEC: &'static str = "a zstd";
     const KEPT: &'static str = "a zstd first pass's frontier";
@@ -137,7 +136,7 @@ impl SerialCodec for Zstd {
     }
 }
 
-impl SerialIndex for pgdt_zstd_seek::Index {
+impl PassIndex for pgdt_zstd_seek::Index {
     fn checkpoint_count(&self) -> usize {
         self.checkpoints().len()
     }
@@ -185,7 +184,7 @@ impl Decode for pgdt_zstd_seek::Forward {
     }
 }
 
-impl SerialForward for pgdt_zstd_seek::Forward {
+impl ForwardDecode for pgdt_zstd_seek::Forward {
     type Index = pgdt_zstd_seek::Index;
 
     fn window(&self) -> &[u8] {
@@ -242,7 +241,7 @@ impl Decode for pgdt_zstd_seek::PalletRead {
     }
 }
 
-impl SerialRead for pgdt_zstd_seek::PalletRead {
+impl PalletDecode for pgdt_zstd_seek::PalletRead {
     fn pallet(&self) -> usize {
         self.task().pallet()
     }

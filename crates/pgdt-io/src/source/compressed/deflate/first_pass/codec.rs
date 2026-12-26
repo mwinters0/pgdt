@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use pgdt_core::Result;
 
-use super::super::super::first_pass::serial::{
-    Decode, Mark, SerialCodec, SerialForward, SerialIndex, SerialRead, Step,
+use super::super::super::first_pass::codec::{
+    Decode, ForwardDecode, Mark, PalletDecode, PassCodec, PassIndex, Step,
 };
 use super::super::super::{CompressionIndex, WindowProvider, WindowSpend};
 use super::super::{GZIP, GzipIndex, gzip_error, parcel_opens};
@@ -25,9 +25,9 @@ impl<F> Deflate<F> {
     }
 }
 
-impl<F> SerialCodec for Deflate<F>
+impl<F> PassCodec for Deflate<F>
 where
-    F: SerialForward<Index = pgdt_gzip_seek::Index> + 'static,
+    F: ForwardDecode<Index = pgdt_gzip_seek::Index> + 'static,
 {
     const CODEC: &'static str = GZIP;
     const A_CODEC: &'static str = "a gzip";
@@ -67,7 +67,7 @@ where
     }
 }
 
-impl SerialIndex for pgdt_gzip_seek::Index {
+impl PassIndex for pgdt_gzip_seek::Index {
     fn checkpoint_count(&self) -> usize {
         self.checkpoints().len()
     }
@@ -117,7 +117,7 @@ impl Decode for pgdt_gzip_seek::Forward {
     }
 }
 
-impl SerialForward for pgdt_gzip_seek::Forward {
+impl ForwardDecode for pgdt_gzip_seek::Forward {
     type Index = pgdt_gzip_seek::Index;
 
     fn window(&self) -> &[u8] {
@@ -170,7 +170,7 @@ impl Decode for pgdt_gzip_seek::PalletRead {
     }
 }
 
-impl SerialRead for pgdt_gzip_seek::PalletRead {
+impl PalletDecode for pgdt_gzip_seek::PalletRead {
     fn pallet(&self) -> usize {
         self.task().pallet()
     }

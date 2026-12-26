@@ -1,4 +1,4 @@
-//! What the serial first pass reads of `pgdt_lz4_seek`: its index, its errors
+//! What the first pass reads of `pgdt_lz4_seek`: its index, its errors
 //! and its decode step. lz4's pass answers every hook with nothing, its
 //! decodes charged the legacy frame's bound at open
 //! (`docs/design/decisions.md`, "D285").
@@ -7,16 +7,16 @@ use std::sync::Arc;
 
 use pgdt_core::Result;
 
-use super::super::super::first_pass::serial::{
-    Decode, Mark, SerialCodec, SerialForward, SerialIndex, SerialRead, Step,
+use super::super::super::first_pass::codec::{
+    Decode, ForwardDecode, Mark, PalletDecode, PassCodec, PassIndex, Step,
 };
 use super::super::super::{CompressionIndex, WindowProvider, WindowSpend};
 use super::super::{LZ4, Lz4Index, lz4_error};
 
-/// lz4, as the serial pass reads it.
+/// lz4, as the first pass reads it.
 pub(crate) struct Lz4;
 
-impl SerialCodec for Lz4 {
+impl PassCodec for Lz4 {
     const CODEC: &'static str = LZ4;
     const A_CODEC: &'static str = "an lz4";
     const KEPT: &'static str = "an lz4 first pass's frontier";
@@ -43,7 +43,7 @@ impl SerialCodec for Lz4 {
     }
 }
 
-impl SerialIndex for pgdt_lz4_seek::Index {
+impl PassIndex for pgdt_lz4_seek::Index {
     fn checkpoint_count(&self) -> usize {
         self.checkpoints().len()
     }
@@ -97,7 +97,7 @@ impl Decode for pgdt_lz4_seek::Forward {
     }
 }
 
-impl SerialForward for pgdt_lz4_seek::Forward {
+impl ForwardDecode for pgdt_lz4_seek::Forward {
     type Index = pgdt_lz4_seek::Index;
 
     fn window(&self) -> &[u8] {
@@ -150,7 +150,7 @@ impl Decode for pgdt_lz4_seek::PalletRead {
     }
 }
 
-impl SerialRead for pgdt_lz4_seek::PalletRead {
+impl PalletDecode for pgdt_lz4_seek::PalletRead {
     fn pallet(&self) -> usize {
         self.task().pallet()
     }

@@ -79,8 +79,8 @@ deflate, lz4, zstd or `.xz` block.
   cache's windows are read back from too — the budget each checkpoint's window
   is judged against, one rule for every codec (D319), and the first pass's codec-neutral shell, the source a
   file no cache has indexed is read through until it hands over to the arms,
-  over a trait the pass implements, with that pass, one for every codec, gzip's, lz4's
-  and zstd's adapters each answering a narrower trait for it (D326), the one download a fetched
+  with the one pass it runs for every codec, over a trait gzip's, lz4's and zstd's
+  adapters each answer (D326), the one download a fetched
   file's frontier and tasks read, and where it keeps its windows, the file
   `open`'s caller offers or one of its own, read back beside a resumed index's.
   Recognition reads past a file's leading skippable frames to the magic

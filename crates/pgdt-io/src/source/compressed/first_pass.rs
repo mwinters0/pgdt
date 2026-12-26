@@ -4,15 +4,15 @@
 //! handing over to the indexed source once it reaches the end.
 //!
 //! **The shell is codec-neutral; the decodes are the codec's**
-//! ([`CodecPass`]). What every codec's pass shares is here: the read handed
-//! to the indexed source once there is one and to the pass until then, the
-//! owner both are built over, the one download a
+//! ([`PassCodec`]), driven for every codec by one pass ([`Pass`]). What is
+//! here: the read handed to the indexed source once there is one and to the
+//! pass until then, the owner both are built over, the one download a
 //! fetched file's frontier and tasks read (`download.rs`), the provider
 //! (`windows.rs`) serving both the windows it placed, from the store's file
 //! (`window/store.rs`), and a resumed index's, and the kept thread a local
 //! file's async reads run on. Which decode serves a read is the pass's
-//! (`serial.rs`), one for every codec; where a checkpoint lies, what it carries
-//! and what runs ahead of the frontier are the codec's adapter's.
+//! (`pass.rs`); where a checkpoint lies, what it carries and what runs ahead
+//! of the frontier are the codec's adapter's (`codec.rs`).
 //!
 //! **One partition until the end, then the indexed source.** The extent is
 //! open until a read meets the file's end, so nothing cuts the file and one
@@ -57,24 +57,27 @@ use crate::source::holdings::{Holdings, OpenedDump, PassUnderway, Sealed};
 use crate::source::pool::{BufferPool, PooledBuffer};
 use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, Recommendation};
 
-#[cfg(any(feature = "http", test))]
-use super::FetchedCompressedSource;
 use super::parcels::DecodeBudget;
 use super::{CompressedFileSource, short_read};
+#[cfg(any(feature = "http", test))]
+use super::{FetchedCompressedSource, INPUT_CHUNK};
 use crate::source::local::DumpFile;
 use crate::source::positioned::Positioned;
 
-mod codec_pass;
+pub(super) mod codec;
 #[cfg(any(feature = "http", test))]
 mod download;
 mod named;
-pub(super) mod serial;
+pub(super) mod pass;
+mod sizing;
 mod windows;
 
-pub(crate) use self::codec_pass::{CodecPass, Lift, Reads, Route, Served, Sizing};
+use self::codec::{Lift, PassCodec, Reads};
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::download::Download;
 pub(crate) use self::named::Named;
+use self::pass::{Pass, Route, Served};
+pub(crate) use self::sizing::Sizing;
 pub(crate) use self::windows::PassWindows;
 
 /// A compressed file read by its first pass ([`open`](crate::open)'s source
@@ -84,7 +87,7 @@ pub(crate) use self::windows::PassWindows;
 /// **One forward pass at the frontier**, behind a lock and taken one read
 /// at a time, so the checkpoints are placed in file order whoever reads,
 /// whichever of the caller's threads decoded the chunks it takes; a read
-/// behind it is the codec's to serve ([`CodecPass::route`]) as far as the
+/// behind it is the codec's to serve ([`Pass::route`]) as far as the
 /// frontier stands, and the frontier's past it ([`Leg`]).
 ///
 /// **A local file's reads have one body**, run on the calling thread by the
@@ -98,13 +101,13 @@ pub(crate) use self::windows::PassWindows;
 /// (`docs/design/decisions.md`, "D327", "D332"). The
 /// index as far as the pass has got is filed with the dump, and the indexed
 /// source's in its place at the hand-over ("D330").
-pub(crate) struct FirstPass<P: CodecPass> {
-    shared: Arc<Shared<P>>,
+pub(crate) struct FirstPass<C: PassCodec> {
+    shared: Arc<Shared<C>>,
 }
 
 /// What a [`FirstPass`] holds, shared with the synchronous read it hands out
 /// and reached through it, its fields private to the pass.
-pub(crate) struct Shared<P: CodecPass> {
+pub(crate) struct Shared<C: PassCodec> {
     feed: Feed,
     /// What the pass calls what it reads.
     named: Named,
@@ -112,7 +115,7 @@ pub(crate) struct Shared<P: CodecPass> {
     /// a pulled read whole, its hand-over included, a fetched read's decode
     /// steps and hand-over, a floor heard, the decode behind left as a run's reads
     /// complete, or a snapshot, never across an `await`.
-    inner: Arc<Mutex<P>>,
+    inner: Arc<Mutex<Pass<C>>>,
     /// Serialises a fetched feed's reads: the frontier goes forward only, and
     /// the feed releases `inner` while it waits for bytes.
     #[cfg(any(feature = "http", test))]
@@ -144,10 +147,10 @@ pub(crate) struct Shared<P: CodecPass> {
     served_on: Mutex<std::collections::HashSet<std::thread::ThreadId>>,
 }
 
-impl<P: CodecPass> std::ops::Deref for FirstPass<P> {
-    type Target = Shared<P>;
+impl<C: PassCodec> std::ops::Deref for FirstPass<C> {
+    type Target = Shared<C>;
 
-    fn deref(&self) -> &Shared<P> {
+    fn deref(&self) -> &Shared<C> {
         &self.shared
     }
 }
@@ -194,7 +197,7 @@ impl Feed {
     }
 }
 
-impl<P: CodecPass> FirstPass<P> {
+impl<C: PassCodec> FirstPass<C> {
     /// The pass over `pass`, a codec's decodes `placed` from where `started`
     /// says, what it reads called `named`. `end` is where the stream ends,
     /// which `pass` was told too: `None` where nothing states it, as only a
@@ -207,10 +210,10 @@ impl<P: CodecPass> FirstPass<P> {
         named: Named,
         feed: Feed,
         end: Option<u64>,
-        pass: P,
+        pass: Pass<C>,
         sizing: Sizing,
         started: Started,
-    ) -> FirstPass<P> {
+    ) -> FirstPass<C> {
         #[cfg(any(feature = "http", test))]
         let download = match &feed {
             Feed::Pulled { .. } => None,
@@ -242,7 +245,7 @@ impl<P: CodecPass> FirstPass<P> {
             #[cfg(any(feature = "http", test))]
             download,
             landed: Arc::new(Notify::new()),
-            kept: Kept::new(P::KEPT),
+            kept: Kept::new(C::KEPT),
             #[cfg(test)]
             served_on: Mutex::default(),
         };
@@ -303,7 +306,7 @@ impl<P: CodecPass> FirstPass<P> {
     }
 }
 
-impl<P: CodecPass> Shared<P> {
+impl<C: PassCodec> Shared<C> {
     /// Up to `len` bytes at `offset` of a pulled stream, all of them where
     /// `strict`, on the calling thread: the indexed source's once the pass has
     /// handed over, the pass's until then, handing over where the frontier
@@ -357,7 +360,7 @@ impl<P: CodecPass> Shared<P> {
     /// returns only once served.
     fn pull(
         &self,
-        pass: &mut P,
+        pass: &mut Pass<C>,
         stream: &Arc<dyn Positioned>,
         job: Job,
         mut out: Option<PooledBuffer>,
@@ -434,7 +437,7 @@ impl<P: CodecPass> Shared<P> {
         let Some(started) = self.started.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
-        let (source, codec, workers) = (self.named.source(), P::CODEC, tasks + 1);
+        let (source, codec, workers) = (self.named.source(), C::CODEC, tasks + 1);
         match (started, tasks) {
             (Started::Fresh, 0) => tracing::info!(
                 %source,
@@ -469,7 +472,7 @@ impl<P: CodecPass> Shared<P> {
     }
 
     /// The codec's pass, locked.
-    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, P> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Pass<C>> {
         locked(&self.inner)
     }
 
@@ -565,7 +568,7 @@ impl<P: CodecPass> Shared<P> {
                         Route::Frontier => download.read_frontier(at).await?,
                         Route::Behind => {
                             let left = download.stored_size().saturating_sub(at);
-                            let want = P::INPUT_CHUNK.min(left) as usize;
+                            let want = INPUT_CHUNK.min(left) as usize;
                             raw.read_range(at, want).await?
                         }
                     };
@@ -594,7 +597,7 @@ impl<P: CodecPass> Shared<P> {
     /// local file's descriptor and never its path again, so a file replaced by
     /// rename during the pass is read as the file the pass opened, and the dump's identity, which a run's watch
     /// asks (`pgdt_dump::cache::SourceWatch`), is that of the bytes read.
-    fn hand_over(&self, pass: &P) -> Result<()> {
+    fn hand_over(&self, pass: &Pass<C>) -> Result<()> {
         self.kept.retire();
         #[cfg(any(feature = "http", test))]
         if let Some(download) = &self.download {
@@ -643,8 +646,8 @@ impl<P: CodecPass> Shared<P> {
     }
 }
 
-/// `pass`, a codec's, locked.
-fn locked<P>(pass: &Mutex<P>) -> std::sync::MutexGuard<'_, P> {
+/// `pass`, locked.
+fn locked<C: PassCodec>(pass: &Mutex<Pass<C>>) -> std::sync::MutexGuard<'_, Pass<C>> {
     pass.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -679,7 +682,7 @@ impl Job {
 
     /// The decode the job is routed to first, and how much of it that decode
     /// serves, or none where there is nothing to do.
-    fn route(self, pass: &mut impl CodecPass) -> Result<Option<Leg>> {
+    fn route<C: PassCodec>(self, pass: &mut Pass<C>) -> Result<Option<Leg>> {
         Ok(match self {
             Job::Read { offset, len } => {
                 let route = pass.route(offset)?;
@@ -772,8 +775,8 @@ fn delegated_here(
 
 /// A pulled stream's first pass, read on the calling thread
 /// ([`ByteRangeSource::blocking_read`]).
-struct PassRead<P: CodecPass> {
-    shared: Arc<Shared<P>>,
+struct PassRead<C: PassCodec> {
+    shared: Arc<Shared<C>>,
     stream: Arc<dyn Positioned>,
     /// The runtime a lift of a gzip pass's tasks is handed: the one the read
     /// was asked for on, if any. The tasks run on the first lift's with any
@@ -781,7 +784,7 @@ struct PassRead<P: CodecPass> {
     runtime: Option<tokio::runtime::Handle>,
 }
 
-impl<P: CodecPass> BlockingRead for PassRead<P> {
+impl<C: PassCodec> BlockingRead for PassRead<C> {
     fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
         self.shared.read_pulled(&self.stream, offset, len, true, self.runtime.as_ref())
     }
@@ -791,16 +794,16 @@ impl<P: CodecPass> BlockingRead for PassRead<P> {
     }
 }
 
-impl<P: CodecPass> Sealed for FirstPass<P> {}
+impl<C: PassCodec> Sealed for FirstPass<C> {}
 
 /// The budget it draws from is held by the owner it was built over.
-impl<P: CodecPass + 'static> BuiltOver for FirstPass<P> {
+impl<C: PassCodec> BuiltOver for FirstPass<C> {
     fn owner(&self) -> &Holdings {
         &self.holdings
     }
 }
 
-impl<P: CodecPass> ByteRangeSource for FirstPass<P> {
+impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
     fn read_range(
         &self,
         offset: u64,

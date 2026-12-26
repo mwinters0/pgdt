@@ -8,11 +8,11 @@ use std::sync::Arc;
 use pgdt_core::Result;
 use pgdt_gzip_seek::Framing;
 
-use super::super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
+use super::super::super::first_pass::pass::{Pass, SKIP_SCRATCH};
 use super::super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::super::window::WindowStore;
 use super::super::gzip_error;
-use super::serial::Deflate;
+use super::codec::Deflate;
 use super::{DECODE_BYTES, SPILLING};
 
 /// A zlib stream read by its first pass, building its index as a forward
@@ -22,9 +22,9 @@ use super::{DECODE_BYTES, SPILLING};
 /// Adler-32 its trailer holds; each parcel's CRC-32 is recorded from the
 /// plaintext this pass decodes, and a read behind the frontier inside a closed
 /// pallet is compared against it, as [`Pass`] leaves the pallet.
-pub(crate) type ZlibFirstPass = FirstPass<Pass<Deflate<pgdt_gzip_seek::Forward>>>;
+pub(crate) type ZlibFirstPass = FirstPass<Deflate<pgdt_gzip_seek::Forward>>;
 
-impl FirstPass<Pass<Deflate<pgdt_gzip_seek::Forward>>> {
+impl FirstPass<Deflate<pgdt_gzip_seek::Forward>> {
     /// A pass from the stream's first byte, placing checkpoints at `store`'s
     /// spacing and keeping their windows in it, its status lines naming the
     /// stream `named`. `end` is where the stream ends, `None` where nothing

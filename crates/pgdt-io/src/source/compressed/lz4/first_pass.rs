@@ -1,6 +1,6 @@
-//! lz4's first pass, the serial pass ([`Pass`]) run by the codec-neutral
+//! lz4's first pass, the one every codec shares ([`Pass`]) run by the codec-neutral
 //! shell ([`FirstPass`]): what it costs, what its own window file's failures
-//! say, and what it reads of `pgdt_lz4_seek` (`serial.rs`).
+//! say, and what it reads of `pgdt_lz4_seek` (`codec.rs`).
 //!
 //! **The index is the first full pass's by-product**, as a gzip member's is
 //! (`docs/design/decisions.md`, "D128", "D284"): a frame states nothing about
@@ -15,14 +15,14 @@ use std::sync::Arc;
 use pgdt_core::{Error, Result};
 
 use super::super::INPUT_CHUNK;
-use super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
+use super::super::first_pass::pass::{Pass, SKIP_SCRATCH};
 use super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
 use super::{Lz4Index, lz4_error};
 
-mod serial;
+mod codec;
 
-use self::serial::Lz4;
+use self::codec::Lz4;
 
 /// What a failure of an lz4 pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {
@@ -63,9 +63,9 @@ const PIECE: NonZeroU64 = NonZeroU64::new(INPUT_CHUNK).unwrap();
 /// against that pallet's recorded CRC-32** as the decode leaves the pallet, or as
 /// the run's reads complete; one inside the open pallet decodes the frontier's
 /// own bytes and is the frontier's to check ([`Pass`]).
-pub(crate) type Lz4FirstPass = FirstPass<Pass<Lz4>>;
+pub(crate) type Lz4FirstPass = FirstPass<Lz4>;
 
-impl FirstPass<Pass<Lz4>> {
+impl FirstPass<Lz4> {
     /// A pass from the file's first byte, placing checkpoints at
     /// `store`'s spacing and keeping their windows in it, its
     /// status lines naming the file `named`. `end` is where its stream ends,

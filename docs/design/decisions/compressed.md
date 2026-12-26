@@ -392,11 +392,11 @@ predecessor's tables. Reopens: a pass whose scan is no longer a small share of i
 each with its own index, walk and oracle, and each decoding the bytes it is fed and reading no file, so an archive
 entry's de-framed bytes feed it as a file's do. What the codecs share is a shape, a checkpoint being two offsets and a
 state, and the state is the part each owns. The first pass's codec-neutral shell is `pgdt-io`'s, over a trait each
-codec's pass implements, and the openers dispatch on the recognised format, never on a codec's name. Rejected: one crate
+codec's adapter implements, and the openers dispatch on the recognised format, never on a codec's name. Rejected: one crate
 for zstd and lz4, an extraction nobody would want; gzip's checkpoint list drawn into a crate every codec builds on,
 generic over the one part each owns; a module of `pgdt-io` (D127); the shell left in `deflate/`, a new codec's pass
 reaching into gzip's. Reopens: two codecs whose checkpoint state is one. Code: `crates/pgdt-zstd-seek/`,
-`crates/pgdt-lz4-seek/`, `pgdt_io`'s `CodecPass`. Evidence: `scripts/layering.py`.
+`crates/pgdt-lz4-seek/`, `pgdt_io`'s `PassCodec`. Evidence: `scripts/layering.py`.
 
 ### D326 Every codec's first pass is one pass, generic over what each adapter reads of its leaf crate
 The frontier, the decode behind it, which of them serves a read and the feed each steps over are written once, over a
@@ -405,8 +405,8 @@ the others answer with nothing. A gzip file's frontier hands its tasks out and t
 (D125), so the pass knows only that a step may need no input, or wait. Why: the codecs' names put aside, the passes were
 one. Rejected: a gzip file's pass apart, a second copy of the decode behind; an entry's pass (D331) as the parallel one
 with no task, one more framing where members are searched for; a trait in a crate beneath the leaf crates, each licensed
-apart (D296). Reopens: tasks that place or serve what the frontier's step does not see. Code: `pgdt_io`'s `SerialCodec`,
-`SerialForward::lift`. Evidence: each adapter's tests; `a_lifted_frontier_takes_the_chunks_its_tasks_decoded`.
+apart (D296). Reopens: tasks that place or serve what the frontier's step does not see. Code: `pgdt_io`'s `PassCodec`,
+`ForwardDecode::lift`. Evidence: each adapter's tests; `a_lifted_frontier_takes_the_chunks_its_tasks_decoded`.
 
 ### D331 A stream's end is told or met, and the pass over it keeps which
 A decode pulls its stream's bytes through a positioned read stating a length or none. A serial first pass keeps where

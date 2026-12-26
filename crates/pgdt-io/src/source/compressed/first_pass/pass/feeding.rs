@@ -4,7 +4,7 @@
 
 use pgdt_core::{Error, Result};
 
-use super::{Decode, SerialCodec, Step};
+use super::super::codec::{Decode, PassCodec, Step};
 use crate::source::compressed::{INPUT_CHUNK, short_read};
 use crate::source::positioned::Positioned;
 
@@ -56,7 +56,7 @@ impl<D: Decode> Feeding<D> {
     /// [`INPUT_CHUNK`] of them and no further than the decode may be fed, `end`
     /// being where the stream ends. A read falling short is where a stream
     /// whose end was unmet ends, which `end` is told, and refused otherwise.
-    pub(super) fn refill<C: SerialCodec>(
+    pub(super) fn refill<C: PassCodec>(
         &mut self,
         stream: &dyn Positioned,
         at: u64,
@@ -90,7 +90,7 @@ impl<D: Decode> Feeding<D> {
     /// some input always moves, and one given none is asked only for
     /// plaintext a block or a task ahead decoded earlier, or to say the input
     /// has ended.
-    pub(super) fn fill<C: SerialCodec>(
+    pub(super) fn fill<C: PassCodec>(
         &mut self,
         offset: u64,
         out: &mut [u8],

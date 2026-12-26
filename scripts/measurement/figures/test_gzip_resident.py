@@ -244,7 +244,7 @@ class GzipResident(unittest.TestCase):
                       speculate)
         self.assertEqual(gzip_charge.GZIP_SPECULATION_LIMIT, 2 * ((1 << (9 + 6)) - 1) * 258)
         first_pass = repo / "crates/pgdt-io/src/source/compressed/deflate/first_pass"
-        pass_rs = (first_pass.parent.parent / "first_pass/serial/pass.rs").read_text()
+        pass_rs = (first_pass.parent.parent / "first_pass/pass.rs").read_text()
         self.assertIn(
             f"const SKIP_SCRATCH: usize = {gzip_charge.GZIP_SKIP_SCRATCH >> 10} * 1024;", pass_rs
         )

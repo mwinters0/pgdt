@@ -33,8 +33,7 @@ use pgdt_core::{Error, Result};
 
 #[cfg(any(feature = "http", test))]
 use super::super::super::first_pass::Download;
-use super::super::super::first_pass::serial::{Decode, SerialForward, Step};
-use super::super::super::first_pass::{Lift, Reads};
+use super::super::super::first_pass::codec::{Decode, ForwardDecode, Lift, Reads, Step};
 use super::super::{INPUT_CHUNK, gzip_error, parcel_opens};
 use crate::source::positioned::Positioned;
 
@@ -289,7 +288,7 @@ impl Decode for Frontier {
     }
 }
 
-impl SerialForward for Frontier {
+impl ForwardDecode for Frontier {
     type Index = pgdt_gzip_seek::Index;
 
     fn window(&self) -> &[u8] {

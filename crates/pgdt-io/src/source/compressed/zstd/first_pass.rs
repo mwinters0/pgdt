@@ -1,6 +1,6 @@
-//! zstd's first pass, the serial pass ([`Pass`]) run by the codec-neutral
+//! zstd's first pass, the one every codec shares ([`Pass`]) run by the codec-neutral
 //! shell ([`FirstPass`]): what it costs, what its own window file's failures
-//! say, and what it reads of `pgdt_zstd_seek` and its hooks (`serial.rs`).
+//! say, and what it reads of `pgdt_zstd_seek` and its hooks (`codec.rs`).
 //!
 //! **The index is the first full pass's by-product**, as a gzip member's is
 //! (`docs/design/decisions.md`, "D128", "D286"): a frame states nothing about
@@ -22,14 +22,14 @@ use pgdt_zstd_seek::SeekTable;
 
 #[cfg(any(feature = "http", test))]
 use super::super::INPUT_CHUNK;
-use super::super::first_pass::serial::{Pass, SKIP_SCRATCH};
+use super::super::first_pass::pass::{Pass, SKIP_SCRATCH};
 use super::super::first_pass::{Feed, FirstPass, Named, PassWindows, Sizing, Started};
 use super::super::window::{Spilling, WindowStore};
 use super::{FrameHead, ZstdIndex, widest_window, zstd_error};
 
-mod serial;
+mod codec;
 
-use self::serial::{Zstd, decode_bytes};
+use self::codec::{Zstd, decode_bytes};
 
 /// What a failure of a zstd pass's own window file says it was doing.
 const SPILLING: Spilling = Spilling {
@@ -59,9 +59,9 @@ const PIECE: std::num::NonZeroU64 = std::num::NonZeroU64::new(INPUT_CHUNK).unwra
 /// against that pallet's recorded CRC-32** as the decode leaves the pallet, or as
 /// the run's reads complete; one inside the open pallet decodes the frontier's
 /// own bytes and is the frontier's to check ([`Pass`]).
-pub(crate) type ZstdFirstPass = FirstPass<Pass<Zstd>>;
+pub(crate) type ZstdFirstPass = FirstPass<Zstd>;
 
-impl FirstPass<Pass<Zstd>> {
+impl FirstPass<Zstd> {
     /// A pass from the file's first byte, whose first frame's header `head`
     /// holds, placing parcel starts at `store`'s spacing and checkpoints
     /// there or at twelve of that frame's windows, the larger
