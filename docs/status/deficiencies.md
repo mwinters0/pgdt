@@ -875,12 +875,13 @@ than reading as a phase nobody has sliced.
   them. **(c) unowned**; promoted with `KD57`, whose fix alone leaves it, or by
   the next change to how a row is printed. Detail: `crates/pgdt/src/query.rs`.
 
-- **KD257** — the statistics account and the live statistics heap disagree past
-  the registered tolerance: at an update of the split leg the account is far
-  over, unattributed, so nothing confirms the sum a split parse's allowance is
-  held by; and the serial leg reads 293 bytes more live, a static the instrument
-  bills to statistics. No check runs the test that says so. **(b) owned by
-  `M442`**. Detail: `crates/pgdt-mapping/src/statistics/account.rs`.
+- **KD257** — a statistics observer that declines frees all it holds and is
+  charged for it until it has, so an update another worker makes meanwhile
+  reads the account over the live heap by up to a whole piece, past the
+  registered tolerance, and the account's peak can stand over the live one's;
+  it errs high, no memory going unaccounted, and no leg of the account's test
+  declines. **(c) unowned**; promoted by "D81" taken up, or a peak read off a
+  parse that declined. Detail: `crates/pgdt-mapping/src/statistics/account.rs`.
 
 - **KD258** — a query of many compressed blocks at once decodes some parcels
   twice or more: its scans' readers outnumber the parcels their budgets

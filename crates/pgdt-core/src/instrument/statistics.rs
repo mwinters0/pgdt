@@ -30,12 +30,26 @@ pub struct StatisticsScope {
 impl StatisticsScope {
     #[inline]
     pub fn enter() -> Self {
+        Self::attributing(true)
+    }
+
+    /// Attributes nothing to statistics while it is alive, whatever scope it
+    /// is inside: for a static built at its first use, which lives as long as
+    /// the program and is no statistic, wherever that use falls.
+    #[inline]
+    pub fn leave() -> Self {
+        Self::attributing(false)
+    }
+
+    #[inline]
+    fn attributing(to_statistics: bool) -> Self {
         #[cfg(feature = "introspect")]
         {
-            Self { outer: enabled::IN_STATISTICS.replace(true) }
+            Self { outer: enabled::IN_STATISTICS.replace(to_statistics) }
         }
         #[cfg(not(feature = "introspect"))]
         {
+            let _ = to_statistics;
             Self {}
         }
     }

@@ -85,9 +85,12 @@ and then lints combinations nobody builds.
 **A set offered to an embedder runs its suite too** (`FeatureBuild.tested`,
 the `tested` check, `run_tested`): a configuration the crate offers routes
 code no other build reaches, so its tests are run under it, not only
-linted -- today `pgdt-xz-seek`'s unsafe-free build. The allocator, chunk and
-engine legs and the instrument stay lint-only: they exist to be timed, and
-their code is the default build's. The check is not named `nextest`, which
+linted -- today `pgdt-xz-seek`'s unsafe-free build. **So do the test targets
+only one set compiles** (`FeatureBuild.tests`), and those alone: the
+instrument's, `#![cfg(feature = "introspect")]` whole, which the suite builds
+empty, so one that failed would fail unseen. `test_check` holds every such file
+to a set naming it. The allocator, chunk and engine legs stay lint-only: they
+exist to be timed, and their code is the default build's. The check is not named `nextest`, which
 `release.py suite` selects by name: a released binary never builds such a
 set.
 
@@ -157,7 +160,7 @@ before the member's:
   of a workspace-wide build being every package's -- and doc-tested where
   they have a library, as
   is a library whose own tests read a changed path; each tested set
-  (`FeatureBuild.tested`) of a package run whole, or one of whose targets
+  (`FeatureBuild.runs`) of a package run whole, or one of whose targets
   reads the path, runs its suite whole; and the module graph runs, whole,
   since its index is.
 - **A comment, inside a workspace member** -- a `.rs` file in both trees
@@ -563,10 +566,11 @@ SUITE_MEMORY = "13g"
 BESIDE = ("tested", "graph", "unittest")
 #: The limit of each image check in `BESIDE`, so that theirs and the suite's
 #: together fit the host (`beside_of`). Each is its container's
-#: `memory.peak` with room: the tested set's suite built cold
-#: (`runs/m375-side-memory/`), and the module graph's rust-analyzer
-#: (`runs/check-trace-20261209/`).
-BESIDE_MEMORY = {"tested": "3g", "graph": "7g"}
+#: `memory.peak` with room: the tested sets' builds cold, the instrument's the
+#: larger, which links DataFusion and finishes under 6g by giving cache back
+#: (`runs/portability/stats-account/m442/`, on `he`), and the module graph's
+#: rust-analyzer (`runs/check-trace-20261209/`).
+BESIDE_MEMORY = {"tested": "8g", "graph": "7g"}
 
 
 #: The nextest profile the suite runs under, which writes its JUnit report,
@@ -1137,13 +1141,27 @@ class FeatureBuild:
     build is: `package` under `features`, alone, or over the whole workspace
     where `workspace` -- as the instrument is built, every member's
     `introspect` turned on through `pgdt`'s. Every one is linted; one
-    `tested` -- a configuration offered to an embedder -- runs its suite too."""
+    `tested` -- a configuration offered to an embedder -- runs its suite too,
+    and one naming `tests`, the test targets no other build compiles, runs
+    those."""
 
     package: str
     features: tuple[str, ...]
     default_features: bool = True
     workspace: bool = False
     tested: bool = False
+    tests: tuple[str, ...] = ()
+
+    @property
+    def runs(self) -> bool:
+        """Whether the `tested` check runs anything under this set."""
+        return self.tested or bool(self.tests)
+
+    @property
+    def test_args(self) -> tuple[str, ...]:
+        """What selects the tests run under it: its suite, or `tests` alone."""
+        only = () if self.tested else tuple(a for t in self.tests for a in ("--test", t))
+        return (*self.args, *only)
 
     @property
     def name(self) -> str:
@@ -1166,7 +1184,12 @@ class FeatureBuild:
 #: `ALONE_BUILDS`. An exclusive choice is built with `--no-default-features`,
 #: as `measure.py` builds its legs.
 FEATURE_BUILDS: tuple[FeatureBuild, ...] = (
-    FeatureBuild("pgdt", ("introspect",), workspace=True),
+    FeatureBuild(
+        "pgdt",
+        ("introspect",),
+        workspace=True,
+        tests=("evaluation_instrument", "placement", "statistics_account"),
+    ),
     FeatureBuild("pgdt", ("jemalloc",), default_features=False),
     FeatureBuild("pgdt", ("system",), default_features=False),
     FeatureBuild("pgdt", ("gzip-1mib-chunks",)),
@@ -1249,12 +1272,12 @@ def tested_builds(
     packages: Sequence[Package], names: Collection[str] = ()
 ) -> list[tuple[str, tuple[str, ...]]]:
     """Each suite `run_tested` runs, with the set it runs under: of `names`,
-    or of every tested set (`FeatureBuild.tested`). A name that is no tested
+    or of every tested set (`FeatureBuild.runs`). A name that is no tested
     set of this workspace is refused."""
-    sets = {s.name: s for s in feature_sets(packages) if s.tested}
+    sets = {s.name: s for s in feature_sets(packages) if s.runs}
     if unknown := sorted(set(names) - set(sets)):
         raise ValueError(f"not a tested feature set: {', '.join(unknown)}")
-    return [(n, (*TESTED_RUN, *s.args)) for n, s in sets.items() if not names or n in names]
+    return [(n, (*TESTED_RUN, *s.test_args)) for n, s in sets.items() if not names or n in names]
 
 
 def run_tested(
@@ -1417,7 +1440,7 @@ def plan_changes(
             terms = [f"package(={n})" for n in whole_pkgs] + [f"binary_id(={b})" for _, b in binaries]
             argv += ["-E", " | ".join(terms)]
         checks.append(suite_check(tuple(argv)))
-        run_sets = [s.name for s in feature_sets(packages) if s.tested and s.reached(run_pkgs)]
+        run_sets = [s.name for s in feature_sets(packages) if s.runs and s.reached(run_pkgs)]
         if run_sets:
             checks.append(tested_check(run_sets))
     if doc_pkgs:
