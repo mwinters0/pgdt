@@ -197,7 +197,7 @@ behind it; the framing is the format's. A chunk is at most 2 MiB uncompressed, w
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D245" — BlockDataError means the block did not decode, not that the coder
-derailed; `BlockDecode::read`, which concludes from progress against a payload of known length, never from the
+derailed; `BlockDecode::produce`, which concludes from progress against a payload of known length, never from the
 return code; `Liblzma::decode`, which passes the binding's success value through as progress.
 **Re-verify:** `grep -n 'LZMA_BUF_ERROR' ~/.cargo/registry/src/*/liblzma-0.4.8/src/stream.rs`.
 
@@ -412,7 +412,7 @@ writes one.
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D233"; `Xz4rust::decode`, passing an empty output through unchanged; `push_trailer`;
-`BlockDecode::read`, which treats a call moving nothing as fatal.
+`BlockDecode::produce`, which treats a call moving nothing as fatal.
 **Re-verify:** `python3 scripts/release.py run -- cargo test -q -p pgdt-xz-seek --lib
 backend::seam::tests::xz4rust_refuses_an_empty_input_slice_and_tolerates_an_empty_output_one; python3 scripts/release.py
 run -- cargo test -q -p pgdt-xz-seek --lib decode::tests::every_block_in_the_corpus_decodes_to_the_bytes_xz_produces`.
@@ -434,7 +434,7 @@ private field's length, so a release widening it moves the bound, not the shape.
 
 **Verified against:** the header's versions.
 **Relied on by:** `decisions/xz.md`, "D233" — with XZ16 refusing an input-free call, the block's last bytes come out
-only through the trailer push; `push_trailer`, resumable through its offset into the trailer; `BlockDecode::read`,
+only through the trailer push; `push_trailer`, resumable through its offset into the trailer; `BlockDecode::produce`,
 which re-enters it with an empty input.
 **Re-verify:** `grep -n "filtered = self.size\|fn flush\|buf: \[u8; 16\]" R/bcj.rs; python3 scripts/release.py run --
 cargo test -q -p pgdt-xz-seek --lib a_chain_that_holds_bytes_back_drains_through_a_buffer_narrower_than_the_tail`.

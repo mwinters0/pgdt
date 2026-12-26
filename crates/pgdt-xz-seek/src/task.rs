@@ -440,7 +440,8 @@ impl BlockRead {
     /// Whether the block has been decoded to its end and its check compared.
     ///
     /// A [`BlockRead::read`] that returns zero is what gets it here; after that
-    /// [`BlockRead::complete`] has nothing left to do and succeeds.
+    /// [`BlockRead::complete`] has nothing left to do and succeeds. A handle a
+    /// call has failed on never gets here.
     pub fn is_finished(&self) -> bool {
         self.decode.is_finished()
     }
@@ -458,6 +459,13 @@ impl BlockRead {
     /// compared on the call that produces the block's **last byte**, so
     /// [`Error::BlockCheckFailed`] arrives from that call — or from
     /// [`BlockRead::complete`] for a block the caller did not read to the end.
+    ///
+    /// **An error the decode raises ends the handle**, and this,
+    /// [`BlockRead::advance_to`] and [`BlockRead::complete`] answer it again
+    /// from then on, never the block's end: a source's failure keeps its kind
+    /// and message, and is retried by a second handle from the same
+    /// [`BlockTask`]. [`BlockRead::position`] may by then be past bytes the
+    /// failing call produced and did not report.
     ///
     /// An empty `out` is [`Error::BufferTooSmall`] asking for one byte, because
     /// a zero-length read cannot be told from the end of the block.
@@ -482,8 +490,8 @@ impl BlockRead {
     ///
     /// # Panics
     ///
-    /// If `offset` is behind [`BlockRead::position`]
-    /// (`docs/design/decisions.md`, "D248"). A caller that wants a byte behind
+    /// If `offset` is behind [`BlockRead::position`] on a handle that has not
+    /// failed (`docs/design/decisions.md`, "D248"). A caller that wants a byte behind
     /// the position begins a second handle from the same [`BlockTask`].
     ///
     /// # Errors
@@ -503,6 +511,9 @@ impl BlockRead {
         offset: u64,
         scratch: &mut [u8],
     ) -> Result<()> {
+        // Before the position is read: a failed call may have moved it past
+        // what the caller was told of.
+        self.decode.standing()?;
         let here = self.decode.position();
         let block = self.task.uncompressed_range();
         assert!(

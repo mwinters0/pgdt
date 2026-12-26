@@ -292,10 +292,11 @@ handed out apart pair silently wrong. Rejected: a public `BlockDecode`, pairing 
 ### D248 A block handle is rooted on its task, completed by an explicit call, and forward-only
 `BlockTask::begin` opens the incremental decode for a caller whose buffer budget is smaller than a block, while
 `BlockDecode` stays private (D247). `complete` consumes the handle, so an unverified block reads as a value dropped;
-over a window holding the block whole it verifies what a small budget could not. Rejected: `Drop` doing it, the drain
-needing the source and able to fail; a `debug_assert` or `#[must_use]`, neither reaching the site; a `route()` on the
-handle; a variant for going backward, `position()` being free, so that is a panic (D246). Code: `task.rs`. Evidence:
-`tests/pieces.rs`'s handle tests.
+over a window holding the block whole it verifies what a small budget could not. A failed handle answers its failure
+again, since zero says *exhausted and checked*. Rejected: `Drop` completing it, the drain needing the source and able to
+fail; a `debug_assert` or `#[must_use]`, neither reaching the site; a `route()` on the handle; a variant for going
+backward, `position()` being free, so that is a panic (D246); a failed source read tried again in place, what its call
+had decoded being lost. Code: `task.rs`. Evidence: `tests/pieces.rs`'s handle tests.
 
 ### D249 Advancing a handle past its own block is a refusal placed in the uncompressed space
 The bound crossed is an **index claim** — the block's end comes from the table — so a target past it may be right and
@@ -355,9 +356,11 @@ is not. Rejected: charging N + 1 for the head's slot; a window free list. Code: 
 
 ### D257 `Drop` is the only cancellation, and a pool that will not spawn is a serial read
 Workers poll the flag before each decoder call and the fetcher between blocks, so a join waits at most one block's
-decode (KD237) or fetch (KD221), and nothing here may panic — a handle is dropped on a blocking thread inside an async
+decode (KD237) or fetch, and nothing here may panic — a handle is dropped on a blocking thread inside an async
 runtime. A machine that will not start a thread falls back to the one-worker path: less memory than the plan reported,
-and no failure a caller could act on. Rejected: a `cancel()`, when a repeated fill already stops. Code: `pool.rs`.
+and no failure a caller could act on. A decoder's panic is caught and sent as its block's fault, so the blocks before it
+still deliver. Rejected: a `cancel()`, when a repeated fill already stops; a panic hanging up the free list, whose
+sender is the head's, itself waiting. Code: `pool.rs`. Evidence: its tests.
 
 ### D258 The slot and the copy are the price of ordered, verified delivery
 A block's check is compared as its last byte decodes, so bytes cannot both be handed over as produced and be verified

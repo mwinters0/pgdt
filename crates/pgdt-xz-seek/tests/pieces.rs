@@ -33,10 +33,11 @@
 
 mod common;
 
+use std::cell::Cell;
 use std::fs::File;
 use std::sync::Arc;
 
-use pgdt_xz_seek::{BlockTask, Builder, Error, Reader, Verify, Window};
+use pgdt_xz_seek::{BlockRead, BlockTask, Builder, Error, Reader, Verify, Window};
 
 use common::{compiled_backends, fixture, reader_on};
 
@@ -639,6 +640,129 @@ fn a_damaged_block_is_refused_through_a_handle_as_decode_into_refuses_it() {
             std::mem::discriminant(&want),
             "{backend}: begin says {begun}, decode_into says {want}"
         );
+    }
+}
+
+/// A file whose reads fail once a count of them has been answered, and are
+/// answered again after `failures` more.
+struct Failing {
+    bytes: Vec<u8>,
+    answered: Cell<usize>,
+    failures: Cell<usize>,
+}
+
+impl Failing {
+    fn after(bytes: &[u8], answered: usize, failures: usize) -> Failing {
+        Failing {
+            bytes: bytes.to_vec(),
+            answered: Cell::new(answered),
+            failures: Cell::new(failures),
+        }
+    }
+}
+
+impl pgdt_xz_seek::CompressedSource for Failing {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.answered.get() > 0 {
+            self.answered.set(self.answered.get() - 1);
+        } else if self.failures.get() > 0 {
+            self.failures.set(self.failures.get() - 1);
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the store timed out"));
+        }
+        self.bytes.as_slice().read_at(offset, buf)
+    }
+
+    fn size(&self) -> std::io::Result<u64> {
+        Ok(self.bytes.len() as u64)
+    }
+}
+
+/// Drive `handle` to its failure, and hold every call after it to that failure:
+/// none answers the block's end, and none reads the source again.
+fn fails_for_good<S: pgdt_xz_seek::CompressedSource>(
+    mut handle: BlockRead,
+    source: &S,
+    what: &str,
+) -> Error {
+    let mut buf = vec![0u8; 4096];
+    let first = loop {
+        match handle.read(source, &mut buf) {
+            Ok(0) => panic!("{what}: the block read clean"),
+            Ok(_) => {}
+            Err(e) => break e,
+        }
+    };
+    assert!(!handle.is_finished(), "{what}: a failed block reads as finished");
+
+    // Whatever it is asked of, the block's own start included: the position is
+    // past it, which on a handle that had not failed is a panic.
+    let block = handle.task().uncompressed_range();
+    let again = [
+        handle.read(source, &mut buf).expect_err("a failed handle read on"),
+        handle.advance_to(source, block.start, &mut buf).expect_err("a failed handle advanced"),
+        handle.advance_to(source, block.end, &mut buf).expect_err("a failed handle advanced"),
+        handle.complete(source).expect_err("a failed handle completed"),
+    ];
+    for e in again {
+        assert_eq!(e.to_string(), first.to_string(), "{what}");
+        assert_eq!(std::mem::discriminant(&e), std::mem::discriminant(&first), "{what}");
+    }
+    first
+}
+
+/// A handle that has failed answers its failure again, and never the block's
+/// end.
+///
+/// Zero is how a handle says *exhausted, and checked*, so one said after a
+/// failure hands a caller reading on unverified bytes as verified. Three
+/// failures, for the three places one is found: the check compared at the
+/// block's end, the index's size contradicted there, and a source that fails
+/// once under a read and would have answered the next.
+#[test]
+fn a_handle_that_failed_answers_its_failure_again() {
+    let bytes = std::fs::read(fixture("corrupt-payload-check.xz")).expect("the fixture reads");
+    let good = std::fs::read(fixture("many-blocks.xz")).expect("the fixture reads");
+    for backend in compiled_backends() {
+        let reader = reader_on(&fixture("corrupt-payload-check.xz"), backend);
+        let task = reader.block_task(0).expect("the damaged block");
+        let window = window_for(&bytes, &task);
+        let handle = task.begin(&window).expect("the header parses");
+        let e = fails_for_good(handle, &window, &format!("{backend}: a check"));
+        assert!(matches!(e, Error::BlockCheckFailed { .. }), "{backend}: {e}");
+
+        // The one stream of the file, its second block recorded a byte longer
+        // than it is: which of the two verdicts that is, is the backend's.
+        let mut table = reader_on(&fixture("many-blocks.xz"), backend).index().clone();
+        table.streams[0].uncompressed_size += 1;
+        table.blocks[1].uncompressed_size += 1;
+        for block in &mut table.blocks[2..] {
+            block.uncompressed_offset += 1;
+        }
+        let reader = Builder::new()
+            .backend(backend)
+            .open_with_table(good.as_slice(), table)
+            .expect("a table that is consistent with itself is accepted");
+        let task = reader.block_task(1).expect("the mis-sized block");
+        let window = window_for(&good, &task);
+        let handle = task.begin(&window).expect("the header parses");
+        fails_for_good(handle, &window, &format!("{backend}: a size"));
+
+        // Refused under its header's one read, and again under its payload's.
+        let source = Failing::after(&good, 0, 1);
+        let task = reader.block_task(0).expect("the first block");
+        assert!(matches!(task.begin(&source), Err(Error::Io { .. })), "{backend}");
+        let source = Failing::after(&good, 1, 1);
+        let handle = task.begin(&source).expect("the header parses");
+        let e = fails_for_good(handle, &source, &format!("{backend}: a source"));
+        assert!(
+            matches!(&e, Error::Io { source, .. } if source.kind() == std::io::ErrorKind::TimedOut),
+            "{backend}: {e}"
+        );
+        // The source answers now, and a second handle reads the block.
+        task.begin(&source)
+            .expect("the header parses")
+            .complete(&source)
+            .unwrap_or_else(|e| panic!("{backend}: a second handle: {e}"));
     }
 }
 

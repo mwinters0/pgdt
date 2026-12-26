@@ -703,12 +703,6 @@ than reading as a phase nobody has sliced.
   such a replay, so a query of many tables holds a batch each past it.
   **(b) owned by `M428`**. Detail: `crates/pgdt-io/src/parallelism.rs`.
 
-- **KD221** — a range read's pool can hang where it should end: one whose
-  decoders all failed to start joins a fetcher blocked on the full work queue,
-  and one panicked decoder leaves the delivery head waiting on survivors parked
-  for a slot it took with it. **(b) owned by `M449`**. Detail:
-  `crates/pgdt-xz-seek/src/pool.rs`.
-
 - **KD223** — a dump from a server or by a `pg_dump` newer than the newest
   supported major is read knowing nothing of that major, so a spelling it
   reads otherwise is read, or refused, as the supported majors read it, and no
@@ -759,13 +753,6 @@ than reading as a phase nobody has sliced.
   admits fewer readers than an allowance affords. **(c) unowned**; promoted
   by a phase reworking how a serial pass is charged. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
-
-- **KD236** — a `pgdt-xz-seek` `BlockRead` that fails as its block ends — a size
-  the index contradicts, a tail read's I/O error, a check that does not match —
-  reads as finished after: the next `read` answers zero and `complete` succeeds,
-  so a caller reading on past the error takes unverified bytes as checked.
-  `pgdt` drops a handle that fails. **(b) owned by `M449`**. Detail:
-  `crates/pgdt-xz-seek/src/decode.rs`.
 
 - **KD237** — dropping a `pgdt-xz-seek` range read waits out the block each
   worker is in, its whole decode being one decoder call and the cancel flag

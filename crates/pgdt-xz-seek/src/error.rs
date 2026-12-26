@@ -349,6 +349,54 @@ impl Error {
         }
     }
 
+    /// The same failure, to be answered a second time.
+    ///
+    /// Every field is copied but an [`Error::Io`]'s source, which cannot be:
+    /// that one keeps its OS error code, or else its kind and its message.
+    pub(crate) fn again(&self) -> Error {
+        match *self {
+            Error::NotXz { compressed_offset } => Error::NotXz { compressed_offset },
+            Error::Truncated { compressed_offset } => Error::Truncated { compressed_offset },
+            Error::IndexInconsistent { compressed_offset } => {
+                Error::IndexInconsistent { compressed_offset }
+            }
+            Error::BlockCheckFailed { compressed_offset, ref uncompressed_range } => {
+                Error::BlockCheckFailed {
+                    compressed_offset,
+                    uncompressed_range: uncompressed_range.clone(),
+                }
+            }
+            Error::UnsupportedFilter { compressed_offset, filter_id } => {
+                Error::UnsupportedFilter { compressed_offset, filter_id }
+            }
+            Error::MemoryLimitExceeded { compressed_offset, required, limit } => {
+                Error::MemoryLimitExceeded { compressed_offset, required, limit }
+            }
+            Error::Io { compressed_offset, ref source } => Error::Io {
+                compressed_offset,
+                source: match source.raw_os_error() {
+                    Some(code) => std::io::Error::from_raw_os_error(code),
+                    None => std::io::Error::new(source.kind(), source.to_string()),
+                },
+            },
+            Error::InvalidTable { compressed_offset } => Error::InvalidTable { compressed_offset },
+            Error::UnsupportedCheck { compressed_offset, check_id } => {
+                Error::UnsupportedCheck { compressed_offset, check_id }
+            }
+            Error::BlockDataError { compressed_offset, ref uncompressed_range } => {
+                Error::BlockDataError {
+                    compressed_offset,
+                    uncompressed_range: uncompressed_range.clone(),
+                }
+            }
+            Error::BufferTooSmall { required, given } => Error::BufferTooSmall { required, given },
+            Error::BackendUnavailable { backend } => Error::BackendUnavailable { backend },
+            Error::OffsetPastBlockEnd { uncompressed_offset, ref block } => {
+                Error::OffsetPastBlockEnd { uncompressed_offset, block: block.clone() }
+            }
+        }
+    }
+
     /// Wrap a source failure at a known offset.
     pub fn io(compressed_offset: u64, source: std::io::Error) -> Error {
         Error::Io { compressed_offset, source }
@@ -467,6 +515,30 @@ mod tests {
             assert_eq!(e.compressed_offset(), Some(i as u64));
             let text = e.to_string();
             assert!(text.contains(&i.to_string()), "{text:?} does not name its offset");
+        }
+    }
+
+    /// A failure answered again is the one answered first, an I/O error's kind
+    /// and OS code with it.
+    #[test]
+    fn a_failure_answered_again_is_the_same_failure() {
+        let mut all = every_variant();
+        all.push(Error::BufferTooSmall { required: 65_536, given: 4_096 });
+        all.push(Error::BackendUnavailable { backend: Backend::Xz4rust });
+        all.push(Error::OffsetPastBlockEnd { uncompressed_offset: 256, block: 128..192 });
+        all.push(Error::io(8, std::io::ErrorKind::TimedOut.into()));
+        all.push(Error::io(9, std::io::Error::from_raw_os_error(5)));
+        for e in all {
+            let again = e.again();
+            assert_eq!(again.to_string(), e.to_string());
+            assert_eq!(again.compressed_offset(), e.compressed_offset());
+            assert_eq!(again.uncompressed_range(), e.uncompressed_range());
+            assert_eq!(std::mem::discriminant(&again), std::mem::discriminant(&e));
+            if let (Error::Io { source: again, .. }, Error::Io { source: first, .. }) = (&again, &e)
+            {
+                assert_eq!(again.kind(), first.kind());
+                assert_eq!(again.raw_os_error(), first.raw_os_error());
+            }
         }
     }
 

@@ -38,9 +38,9 @@
 //!   spent slot back before asking for the next block, so all N circulate for
 //!   the length of every wait. `Pool::slots_while_waiting` is that property as
 //!   ordinary state.
-//! * **Drop cancels, and once a decoder has started the join is bounded by
-//!   one block's decode or one block's fetch.** Workers poll the cancel flag
-//!   before each decoder call, the fetcher between blocks.
+//! * **Drop cancels, and the join is bounded by one block's decode or one
+//!   block's fetch.** Workers poll the cancel flag before each decoder call,
+//!   the fetcher between blocks.
 //!
 //!   Deficiency register: `deficiency: KD237` — a worker decodes out of a
 //!   window that lends the block's whole compressed tail, into room for its
@@ -51,6 +51,7 @@
 //!   block. The fix is a bound on the room offered a call.
 
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -66,6 +67,9 @@ type Fetched = (usize, BlockTask, Window<Vec<u8>>);
 
 /// One block's plaintext, or the fault that stopped it, on its way to the head.
 type Decoded = (usize, Result<Vec<u8>>);
+
+/// What one of the pool's threads runs.
+type Job = Box<dyn FnOnce() + Send>;
 
 /// How deep the work queue is, beyond what the workers and the fetcher hold.
 ///
@@ -141,6 +145,21 @@ impl Pool {
     where
         S: CompressedSource + Send + 'static,
     {
+        Self::spawn_on(start_thread, source, tasks, workers, slot_len)
+    }
+
+    /// [`Pool::spawn`] over a chosen way to start a thread, so that a machine
+    /// that will not start one is reachable from a test.
+    fn spawn_on<S>(
+        start: impl Fn(String, Job) -> std::io::Result<JoinHandle<()>>,
+        source: S,
+        tasks: Arc<[BlockTask]>,
+        workers: usize,
+        slot_len: usize,
+    ) -> Option<Pool>
+    where
+        S: CompressedSource + Send + 'static,
+    {
         let cancel = Arc::new(AtomicBool::new(false));
         let faulted = Arc::new(AtomicBool::new(false));
         let (work_tx, work_rx) = sync_channel::<Fetched>(QUEUE_DEPTH);
@@ -152,10 +171,8 @@ impl Pool {
             let cancel = Arc::clone(&cancel);
             let faulted = Arc::clone(&faulted);
             let results = results_tx.clone();
-            std::thread::Builder::new()
-                .name("xz-seek-fetch".to_owned())
-                .spawn(move || fetch(&source, &tasks, &work_tx, &results, &cancel, &faulted))
-                .ok()?
+            let job = move || fetch(&source, &tasks, &work_tx, &results, &cancel, &faulted);
+            start("xz-seek-fetch".to_owned(), Box::new(job)).ok()?
         };
 
         let work_rx = Arc::new(Mutex::new(work_rx));
@@ -167,10 +184,8 @@ impl Pool {
             let results = results_tx.clone();
             let cancel = Arc::clone(&cancel);
             let faulted = Arc::clone(&faulted);
-            let started = std::thread::Builder::new()
-                .name(format!("xz-seek-decode-{i}"))
-                .spawn(move || decode(&work_rx, &free_rx, &results, &cancel, &faulted, slot_len));
-            match started {
+            let job = move || decode(&work_rx, &free_rx, &results, &cancel, &faulted, slot_len);
+            match start(format!("xz-seek-decode-{i}"), Box::new(job)) {
                 Ok(handle) => threads.push(handle),
                 // Whatever the machine would give is what runs. One decoder is
                 // still a pool — a fetch stage overlapping a decode — and it is
@@ -181,6 +196,10 @@ impl Pool {
         // The last sender in this scope: without dropping it, the head's
         // `recv` in `Pool::take` could never see every worker gone.
         drop(results_tx);
+        // And the queue's receiver, which the decoders alone hold from here:
+        // with none of them left, a fetcher's send into a full queue fails
+        // rather than waiting, and the join that follows returns.
+        drop(work_rx);
 
         let started = threads.len() - 1;
         let mut pool = Pool {
@@ -195,17 +214,6 @@ impl Pool {
         };
         if started == 0 {
             // The fetcher alone delivers nothing. Dropping the pool joins it.
-            //
-            // deficiency: KD221 — that join can hang, and so can `take`: the
-            // pool drops here while this function's `work_rx` still holds the
-            // queue open, so a fetcher already blocked sending a second block
-            // into the full queue never sees the cancel; and one panicked
-            // decoder leaves the head waiting in `take` on survivors parked
-            // in `recv(free)` for a slot the dead one took with it, its
-            // results sender never dropping. The
-            // fix drops the queue's receiver before the pool, and has a
-            // decoder's panic hang up the free list. `pgdt-io` decodes its
-            // `BlockTask`s on its own workers (D247), never through this pool.
             return None;
         }
         for _ in 0..started {
@@ -255,7 +263,7 @@ impl Pool {
             // the stash below is a plain `&mut self` again.
             let received = match self.results.as_ref() {
                 Some(results) => results.recv(),
-                None => return Err(self.lost(task)),
+                None => return Err(lost(task)),
             };
             match received {
                 Ok((got, done)) if got == seq => return self.hand_to_head(done),
@@ -263,14 +271,13 @@ impl Pool {
                     self.ahead.insert(got, done);
                 }
                 // Every sender is gone — the fetcher and every decoder have
-                // exited — and the block never came. Nothing in a correct pool
-                // reaches this: the fetcher issues work ascending, so every
-                // sequence at or below a fault has been dispatched and every
-                // dispatched block sends a result. Only panicked workers, with
-                // no thread left holding a sender, reach it, and it is
-                // reported as the caller's source failing rather than as the
-                // file being damaged, because the file is not what went wrong.
-                Err(_) => return Err(self.lost(task)),
+                // exited — and the block never came. The fetcher issues work
+                // ascending, so every sequence at or below a fault has been
+                // dispatched, and every dispatched block sends a result, a
+                // panicked decoder's included. Only a fetcher that panicked, in
+                // the caller's own source, leaves a block undispatched and
+                // unsaid.
+                Err(_) => return Err(lost(task)),
             }
         }
     }
@@ -302,23 +309,30 @@ impl Pool {
             let _ = free.send(slot);
         }
     }
+}
 
-    /// The error a pool that stopped delivering is reported as.
-    fn lost(&self, task: &BlockTask) -> Error {
-        Error::Io {
-            compressed_offset: task.compressed_range().start,
-            source: std::io::Error::other(
-                "xz-seek: the bulk read's decoders stopped before delivering this block",
-            ),
-        }
+/// Start one of the pool's threads.
+fn start_thread(name: String, job: Job) -> std::io::Result<JoinHandle<()>> {
+    std::thread::Builder::new().name(name).spawn(job)
+}
+
+/// The error a block a thread of the pool panicked over is reported as: the
+/// caller's source failing rather than the file being damaged, because the file
+/// is not what went wrong.
+fn lost(task: &BlockTask) -> Error {
+    Error::Io {
+        compressed_offset: task.compressed_range().start,
+        source: std::io::Error::other(
+            "xz-seek: the bulk read's threads stopped before delivering this block",
+        ),
     }
 }
 
 /// Cancellation is `Drop`, and `Drop` is the only cancellation.
 ///
-/// **It must not panic** (`docs/design/decisions.md`, "D257"). So a worker
-/// that panicked is joined and its panic discarded: it is a bug in this crate,
-/// and unwinding into the dropper turns one bug into two.
+/// **It must not panic** (`docs/design/decisions.md`, "D257"). So a fetcher
+/// that panicked is joined and its panic discarded, the delivery head having
+/// had it as an error: unwinding into the dropper turns one bug into two.
 ///
 /// The order matters. Setting the flag alone wakes nobody — a thread parked in
 /// `recv` is not polling anything — so both channel ends the handle owns are
@@ -404,6 +418,11 @@ fn fetch<S: CompressedSource>(
 /// on someone else's fault is the same deadlock by another route. What the
 /// fault does is stop the *fetcher*, which is what "fetching and decoding past
 /// the fault stop as soon as it is found" costs to do safely.
+///
+/// **A panic over a block is that block's fault**, sent like any other
+/// ("D257"). Unsent, it would leave the head waiting for good: the survivors
+/// park for a slot the dead decoder took with it, and theirs are the senders
+/// whose hanging up would have told the head.
 fn decode(
     work: &Mutex<Receiver<Fetched>>,
     free: &Mutex<Receiver<Vec<u8>>>,
@@ -422,12 +441,18 @@ fn decode(
         let Ok((seq, task, window)) = recv(work) else {
             return;
         };
-        if slot.len() < slot_len {
-            // `vec![0u8; n]` reaches `alloc_zeroed`, where growing an empty
-            // `Vec` writes the zeros a byte at a time in an unoptimized build.
-            slot = vec![0u8; slot_len];
-        }
-        match task.decode_into_until(&window, &mut slot, Some(cancel)) {
+        // Nothing the closure borrows is read after a panic: the slot and the
+        // window go with the thread.
+        let decoded = catch_unwind(AssertUnwindSafe(|| {
+            if slot.len() < slot_len {
+                // `vec![0u8; n]` reaches `alloc_zeroed`, where growing an empty
+                // `Vec` writes the zeros a byte at a time in an unoptimized
+                // build.
+                slot = vec![0u8; slot_len];
+            }
+            task.decode_into_until(&window, &mut slot, Some(cancel))
+        }));
+        match decoded.unwrap_or_else(|_| Err(lost(&task))) {
             Ok(true) => {
                 if results.send((seq, Ok(slot))).is_err() {
                     return;
@@ -456,4 +481,135 @@ fn recv<T>(queue: &Mutex<Receiver<T>>) -> std::result::Result<T, ()> {
         Err(poisoned) => poisoned.into_inner(),
     };
     guard.recv().map_err(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Backend;
+    use crate::backend::COMPILED;
+    use crate::check::{Check, Verify};
+    use crate::decode::DEFAULT_MEMLIMIT;
+    use crate::table::BlockEntry;
+    use std::sync::mpsc::RecvTimeoutError;
+    use std::time::Duration;
+
+    /// How long a pool that should have ended is given before it is called
+    /// hung.
+    const HUNG: Duration = Duration::from_secs(60);
+
+    /// What `body` answers, or a failure where it never does: the faults under
+    /// test are hangs, which would otherwise hold the suite.
+    fn unless_hung<T: Send + 'static>(what: &str, body: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let run = std::thread::spawn(move || tx.send(body()));
+        match rx.recv_timeout(HUNG) {
+            Ok(answer) => answer,
+            Err(RecvTimeoutError::Timeout) => panic!("{what}: hung"),
+            Err(RecvTimeoutError::Disconnected) => {
+                std::panic::resume_unwind(run.join().expect_err("the body said nothing"))
+            }
+        }
+    }
+
+    /// `many-blocks.xz`, its blocks, and the check its one stream declares.
+    fn many_blocks() -> (Vec<u8>, Vec<BlockEntry>, Check) {
+        let dir = pgdt_xz_seek_fixtures::ensure_corpus().expect("the corpus builds");
+        let bytes = std::fs::read(dir.join("many-blocks.xz")).expect("the fixture reads");
+        let table = crate::walk(&bytes.as_slice()).expect("the fixture walks");
+        (bytes, table.blocks, table.streams[0].check)
+    }
+
+    fn tasks(blocks: &[BlockEntry], check: Check, backend: Backend) -> Arc<[BlockTask]> {
+        blocks
+            .iter()
+            .map(|block| BlockTask::new(*block, check, Verify::Full, DEFAULT_MEMLIMIT, backend))
+            .collect()
+    }
+
+    fn slot_len(blocks: &[BlockEntry]) -> usize {
+        blocks.iter().map(|block| block.uncompressed_size).max().expect("a block") as usize
+    }
+
+    /// The fixture's bytes, saying as each read of them begins.
+    struct Announced {
+        bytes: Vec<u8>,
+        began: Sender<()>,
+    }
+
+    impl CompressedSource for Announced {
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+            let _ = self.began.send(());
+            self.bytes.as_slice().read_at(offset, buf)
+        }
+
+        fn size(&self) -> std::io::Result<u64> {
+            Ok(self.bytes.len() as u64)
+        }
+    }
+
+    /// A pool no decoder of which would start is no pool, and its fetcher is
+    /// joined.
+    ///
+    /// The decoders are refused only once the fetcher is reading its second
+    /// block, past its last look at the cancel flag: the first block fills the
+    /// queue, so the second's send has nothing but the receiver's hanging up to
+    /// end it.
+    #[test]
+    fn a_pool_whose_decoders_would_not_start_ends_its_fetcher() {
+        let pooled = unless_hung("a pool with no decoder", || {
+            let (bytes, blocks, check) = many_blocks();
+            let (began, reads) = std::sync::mpsc::channel();
+            Pool::spawn_on(
+                |name, job| {
+                    if name == "xz-seek-fetch" {
+                        return start_thread(name, job);
+                    }
+                    for _ in 0..2 {
+                        reads.recv().expect("the fetcher reads two blocks");
+                    }
+                    Err(std::io::ErrorKind::WouldBlock.into())
+                },
+                Announced { bytes, began },
+                tasks(&blocks, check, COMPILED[0]),
+                4,
+                slot_len(&blocks),
+            )
+            .is_some()
+        });
+        assert!(!pooled, "a pool with no decoder was handed out");
+    }
+
+    /// A decoder that panics over a block fails that block, in its turn, and
+    /// the survivors neither hang nor are hung.
+    ///
+    /// The panic is an overflow: the block's check is wrong and its entry
+    /// claims plaintext past the last offset there is, so naming the range the
+    /// damage ruins overflows. A build without overflow checks names a wrapped
+    /// one instead, and the block fails all the same.
+    #[test]
+    fn a_decoder_that_panics_fails_its_block_and_nothing_hangs() {
+        const DAMAGED: usize = 1;
+        for &backend in COMPILED {
+            let e = unless_hung("a pool with a panicked decoder", move || {
+                let (mut bytes, mut blocks, check) = many_blocks();
+                let block = &mut blocks[DAMAGED];
+                bytes[(block.compressed_offset + block.total_size() - 1) as usize] ^= 1;
+                block.uncompressed_offset = u64::MAX;
+
+                let tasks = tasks(&blocks, check, backend);
+                let source = Window::new(0, bytes.len() as u64, bytes);
+                let mut pool = Pool::spawn(source, Arc::clone(&tasks), 2, slot_len(&blocks))
+                    .expect("this machine starts a thread");
+                for (seq, task) in tasks.iter().enumerate().take(DAMAGED) {
+                    let slot = pool.take(seq, task).expect("the block before it delivers");
+                    pool.recycle(slot);
+                }
+                pool.take(DAMAGED, &tasks[DAMAGED]).expect_err("the block has no plaintext")
+            });
+            if cfg!(debug_assertions) {
+                assert!(matches!(e, Error::Io { .. }), "{backend}: {e}");
+            }
+        }
+    }
 }

@@ -193,6 +193,9 @@ pub(crate) struct BlockDecode {
     /// Uncompressed bytes produced.
     out_written: u64,
     finished: bool,
+    /// What ended the decode short of the block's end, answered to every later
+    /// [`BlockDecode::read`].
+    failure: Option<Error>,
 }
 
 impl BlockDecode {
@@ -285,6 +288,7 @@ impl BlockDecode {
             in_used: 0,
             out_written: 0,
             finished: false,
+            failure: None,
         })
     }
 
@@ -303,33 +307,45 @@ impl BlockDecode {
     /// from it — which is verification defeated by the commonest access pattern
     /// there is.
     ///
-    /// Deficiency register: `deficiency: KD236` — [`BlockDecode::complete`]
-    /// marks the block finished before it reconciles the sizes, reads the tail
-    /// and compares the check, so after any of those fails the next call here
-    /// answers zero, and [`BlockRead::complete`](crate::BlockRead::complete)
-    /// succeeds over bytes nothing verified. A caller has had the error by
-    /// then, and a tail read's is one it may retry. [`crate::Reader`] begins a
-    /// finished block anew, and `pgdt-io` drops a handle that fails. The
-    /// fix is the failure kept and answered again.
+    /// **A failure is the decode's last word**: every later call answers it
+    /// again and touches nothing, a source's own failure included, since what
+    /// the failing call had read and produced went with it
+    /// (`docs/design/decisions.md`, "D248").
     ///
     /// `out` must not be empty: a zero-length buffer cannot be told from the end
     /// of the block, and offering the decoder no room forever is the one way
-    /// this loop could fail to terminate.
-    // xz: XZ8 — a corrupt payload need not surface as an error, so the verdict
-    // is drawn from progress against the payload's known length
-    // xz: XZ17 — an empty output slice is no error and makes no progress
-    // mid-block, so a call moving nothing is fatal
-    // xz: XZ18 — a BCJ tail is released only by a later call carrying room, so
-    // the trailer push is re-entered with an empty input
+    /// the decoding loop could fail to terminate.
     pub(crate) fn read<S: CompressedSource>(
         &mut self,
         source: &S,
         out: &mut [u8],
     ) -> Result<usize> {
         debug_assert!(!out.is_empty(), "read needs somewhere to put the bytes");
+        self.standing()?;
         if self.finished {
             return Ok(0);
         }
+        let read = self.produce(source, out);
+        if let Err(e) = &read {
+            self.failure = Some(e.again());
+        }
+        read
+    }
+
+    /// The failure this decode ended on, or nothing where it has not failed.
+    pub(crate) fn standing(&self) -> Result<()> {
+        self.failure.as_ref().map_or(Ok(()), |e| Err(e.again()))
+    }
+
+    /// [`BlockDecode::read`] over a decode that has neither ended nor failed,
+    /// before an error is kept.
+    // xz: XZ8 — a corrupt payload need not surface as an error, so the verdict
+    // is drawn from progress against the payload's known length
+    // xz: XZ17 — an empty output slice is no error and makes no progress
+    // mid-block, so a call moving nothing is fatal
+    // xz: XZ18 — a BCJ tail is released only by a later call carrying room, so
+    // the trailer push is re-entered with an empty input
+    fn produce<S: CompressedSource>(&mut self, source: &S, out: &mut [u8]) -> Result<usize> {
         let mut produced = 0usize;
         loop {
             self.fill(source)?;
@@ -545,23 +561,23 @@ impl BlockDecode {
         Ok(())
     }
 
-    /// The payload ended. Reconcile it with the index, then compare the check.
+    /// The payload ended. Reconcile it with the index, then compare the check,
+    /// and only then is the block finished.
     fn complete<S: CompressedSource>(&mut self, source: &S) -> Result<()> {
-        self.finished = true;
         let at = self.block.compressed_offset;
         if self.in_used != self.payload_size || self.out_written != self.block.uncompressed_size {
             return inconsistent(at);
         }
-        let Some(hasher) = self.hasher.take() else {
-            return Ok(());
-        };
-        self.finish_tail(source)?;
-        if hasher.finish().as_slice() != self.stored_check {
-            return Err(Error::BlockCheckFailed {
-                compressed_offset: at,
-                uncompressed_range: self.block.uncompressed_range(),
-            });
+        if let Some(hasher) = self.hasher.take() {
+            self.finish_tail(source)?;
+            if hasher.finish().as_slice() != self.stored_check {
+                return Err(Error::BlockCheckFailed {
+                    compressed_offset: at,
+                    uncompressed_range: self.block.uncompressed_range(),
+                });
+            }
         }
+        self.finished = true;
         Ok(())
     }
 
