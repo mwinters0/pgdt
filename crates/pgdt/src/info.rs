@@ -71,7 +71,8 @@ pub(crate) struct InfoArgs {
     /// `--detail` adds what grows with the dump's data, making it the
     /// whole cache file: every block's per-group statistics, not rolled
     /// up per table as the listing rolls them, each `INSERT` run's
-    /// checkpoints, and a compressed dump's seek table or checkpoints.
+    /// checkpoints, the places a read enters each entry of a custom
+    /// archive at, and a compressed dump's seek table or checkpoints.
     /// Without it those keys are absent, not `null`.
     /// No schema stability is promised — this is a raw dump of our
     /// internal representation, not a supported interchange format.

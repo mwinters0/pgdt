@@ -681,8 +681,8 @@ The subcommands, their flags and what each prints, `sql` being
 ([`decisions.md`](decisions.md), "The CLI").
 
 - **pgdt** — `main.rs`, `version.rs`, `args.rs`, `parse.rs`,
-  `info.rs`, `info/text.rs`, `info/json.rs`, `info/json/spans.rs`, `info/files.rs`, `info/labels.rs`,
-  `info/logical.rs`, `query.rs`: a
+  `info.rs`, `info/text.rs`, `info/json.rs`, `info/json/spans.rs`, `info/json/archive.rs`, `info/files.rs`,
+  `info/labels.rs`, `info/logical.rs`, `query.rs`: a
   module a subcommand, each owning its flags; the root dispatches, holding
   only the signal handlers `parse` takes over, and what more than one reads — the shared flag
   groups, the source opened against its cache — sits beside them. `info`'s

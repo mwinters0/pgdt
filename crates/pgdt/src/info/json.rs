@@ -10,15 +10,17 @@ use pgdt_dump::cache::{CacheEnvelope, CompressionShape, LoadedCache};
 use pgdt_io::CompressionIndex;
 use pgdt_mapping::StrictUnchecked;
 use pgdt_model::timescaledb::TimescaleDb;
-use pgdt_model::{Archive, Diagnostic, DumpIndex, DumpMetadata, FileLine, StandardStrings};
+use pgdt_model::{Diagnostic, DumpIndex, DumpMetadata, FileLine, StandardStrings};
 
 use super::files::Files;
 use super::labels::{
     UnreadAt, arrow_type_label, block_resolutions, block_unchecked, resolution_token,
     unread_statements,
 };
+use archive::ArchiveJson;
 use spans::SpansJson;
 
+mod archive;
 mod spans;
 
 /// `--json`'s shape: the cache file — the [`DumpIndex`] and the
@@ -38,9 +40,10 @@ mod spans;
 ///
 /// **What grows with the dump's data is there under `--detail` alone**: every
 /// block's per-group statistics as the cache holds them, with no per-table
-/// rollup, each `INSERT` run's checkpoints ([`SpansJson`]) and the compression
+/// rollup, each `INSERT` run's checkpoints ([`SpansJson`]), the places an
+/// archive's entries are entered at ([`ArchiveJson`]) and the compression
 /// index. Without it their keys are absent, `null` saying that the cache
-/// holds none. An archive's `places` alone are there without it too (`KD259`). The document is written compact and straight to stdout, never
+/// holds none. The document is written compact and straight to stdout, never
 /// held whole (`docs/design/decisions.md`, "D67").
 #[derive(serde::Serialize)]
 struct IndexJson<'a> {
@@ -53,13 +56,7 @@ struct IndexJson<'a> {
     spans: SpansJson<'a>,
     scanned_through: u64,
     /// `null` for a plain dump.
-    ///
-    /// deficiency: KD259 — a custom archive's entries carry their places
-    /// (`ArchiveEntry::places`) whatever was asked, about one a checkpoint's
-    /// spacing of data, where what grows so is `--detail`'s. Leaving them out
-    /// wants the archive written through a type of this module's own, as the
-    /// spans are.
-    archive: Option<&'a Archive>,
+    archive: Option<ArchiveJson<'a>>,
     standard_strings: &'a StandardStrings,
     line: FileLine,
     metadata: Option<&'a DumpMetadata>,
@@ -170,7 +167,7 @@ pub(super) fn print_index_json(loaded: &LoadedCache, detail: bool) -> Result<()>
         compression_index: detail.then_some(compression_index),
         spans: SpansJson { spans, detail, files: Files::of(index) },
         scanned_through: *scanned_through,
-        archive: archive.as_deref(),
+        archive: archive.as_deref().map(|archive| ArchiveJson { archive, detail }),
         standard_strings,
         line: *line,
         metadata: metadata.as_deref(),

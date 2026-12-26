@@ -2184,7 +2184,7 @@ line — on stdout instead of formatted text:
 pgdt info --source mydump.sql --json | jq '.spans | length'
 ```
 
-**Add `--detail` for the whole cache file.** Without it, three things that grow
+**Add `--detail` for the whole cache file.** Without it, four things that grow
 with the dump's data are left out, their keys absent rather than `null`:
 
 - `compression_index`, holding under `Xz` an `.xz` dump's every stream and block
@@ -2195,7 +2195,11 @@ with the dump's data are left out, their keys absent rather than `null`:
   `passed_over` for it, or `null` where no first pass placed them;
 - each block's `statistics`, every row group's (below);
 - each block's `checkpoints`, the places in an `INSERT` run a read can start at,
-  empty for a `COPY` block.
+  empty for a `COPY` block;
+- each archive entry's `places`, where in a custom archive a read can enter that
+  entry's data, each its `offset` in the data and `at`, its byte of the file, the
+  last being the data's end; empty for an entry with no data or not read to its
+  end, and in a directory or a tar.
 
 Everything else is in both. Beside the file map is what the cache records about
 itself and the dump it was written from: `format_version`, the cache's on-disk

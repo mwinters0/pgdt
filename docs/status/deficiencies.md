@@ -847,10 +847,6 @@ than reading as a phase nobody has sliced.
   drawn by many scans (`KD38`, `KD220`), or by P58 attributing the query of 32
   entries. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
-- **KD259** — `pgdt info --json` without `--detail` prints the places a custom
-  archive's entries are entered at, which grow with its data: 1.3 MB of koji's.
-  **(b) owned by `M452`**. Detail: `crates/pgdt/src/info/json.rs`.
-
 - **KD260** — a local gzip, zstd or lz4 dump whose text ends with no newline,
   a whole number of read chunks past where a scan of it began, is mapped
   without its last line and no error: a final statement missing from the DDL,
