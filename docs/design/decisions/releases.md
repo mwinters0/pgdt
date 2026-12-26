@@ -73,6 +73,16 @@ stating the build's limit (a copy of `memory_limits.MEMORY`, which `release.py s
 what a run cannot give back nearing `SUITE_MEMORY` (its `anon`, not its `memory.peak`: RT9). Code: `suite_check`,
 `beside_of`, `host_room`. Evidence: `test_check`'s `RunAndAnswer`, its beside tests.
 
+### D338 The `tested` check builds into a target directory of its own, inside the suite's
+Neither build can reach the other's binary, in whatever order and beside whatever they run. Why: a binary's path names
+no feature, so in one directory the instrument's `pgdt` and the suite's replace each other while the other's tests run
+it, and a suite left testing the instrument fails nothing. The harness keeps each feature leg apart for the same reason
+(`builds/leg_binaries.py`). Rejected: one directory with `tested` always after the suite (right only while nothing runs
+beside it, and the overlap given up on every host); sharing the compiled objects alone, `build.build-dir` (a test's
+`CARGO_BIN_EXE_` path is compiled in and cargo rebuilds none whose path moved, so one hand run of the set in the suite's
+directory brings the fault back unseen). Reopens: cargo naming a binary by its features. Code: `tested_target`.
+Evidence: `test_check`'s test of it.
+
 ### D329 A host short of memory loses a container of ours, never the session, and refuses a build it has no room for
 Every container `release.py` and `contained.py` start states an `oom_score_adj` above any a login session's processes
 carry (RT38). The score is what protects: a check at the start sees nothing launched after it. A `build` is refused as

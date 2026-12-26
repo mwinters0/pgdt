@@ -118,11 +118,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **The `tested` check builds into a target directory of its own** (`check.py`, `tested_target`), landed with `M423`,
-  whose check failed on the want of it. In the suite's directory, which `tested` runs beside, the instrument's `pgdt`
-  and the suite's replace each other at one path while the other's tests run it: `statistics_account` failed so once,
-  and the suite can as silently test the instrument
-  ([2026-12-26](history/2026-12-26.md), "`tested` and the suite ran each other's `pgdt`"). It was fixed in the round
-  because a rerun would have passed by luck. The cost is 6 GiB and a build of about five minutes whenever it starts
-  empty. Reconsidering means running the instrument's tests after the suite and its run's own `cargo`, in one directory,
-  which adds their length to every check.
+*(None open.)*

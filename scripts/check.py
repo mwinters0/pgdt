@@ -1287,11 +1287,8 @@ def tested_builds(
 
 def tested_target(repo: Path) -> Path:
     """The cargo target directory the tested sets build into, inside the one
-    the suite does. A binary's path names no feature, so in one directory the
-    set's `pgdt` and the suite's replace each other while the other's tests run
-    it. Sharing the compiled objects alone (`build.build-dir`) does not do: a
-    test's `CARGO_BIN_EXE_` path is compiled in, and cargo does not rebuild one
-    whose path moved."""
+    the suite does, so that neither's `pgdt` replaces the other's
+    (`docs/design/decisions.md`, "D338")."""
     return Path(os.environ.get("CARGO_TARGET_DIR") or repo / "target") / "tested"
 
 
