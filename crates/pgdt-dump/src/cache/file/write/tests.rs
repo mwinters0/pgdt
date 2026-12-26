@@ -14,19 +14,19 @@ use crate::cache::{CacheMode, Unpaired, Unusable};
 
 /// A cache's two files, as a kill at a step would leave them.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Left {
+pub(in crate::cache) struct Left {
     file: Option<Vec<u8>>,
     /// The journal.
     head: Option<Vec<u8>>,
 }
 
 impl Left {
-    fn at(path: &Path) -> Left {
+    pub(in crate::cache) fn at(path: &Path) -> Left {
         Left { file: std::fs::read(path).ok(), head: std::fs::read(head_path(path)).ok() }
     }
 
     /// Put these at `path`.
-    fn lay(&self, path: &Path) {
+    pub(in crate::cache) fn lay(&self, path: &Path) {
         for (at, bytes) in [(path.to_path_buf(), &self.file), (head_path(path), &self.head)] {
             match bytes {
                 Some(bytes) => std::fs::write(at, bytes).unwrap(),
@@ -41,7 +41,7 @@ thread_local! {
     static STEPS: RefCell<Option<Vec<Left>>> = const { RefCell::new(None) };
 }
 
-pub(super) fn step(cache: &Path) {
+pub(in crate::cache) fn step(cache: &Path) {
     STEPS.with_borrow_mut(|steps| {
         if let Some(steps) = steps {
             steps.push(Left::at(cache));
@@ -52,7 +52,7 @@ pub(super) fn step(cache: &Path) {
 /// What each step of `run` left, and between two where one of the files only
 /// grew, that file cut halfway through what was written: a kill inside a write,
 /// but the header's or a journal's prefix, one call of a few bytes.
-fn steps_of(path: &Path, run: impl FnOnce()) -> Vec<Left> {
+pub(in crate::cache) fn steps_of(path: &Path, run: impl FnOnce()) -> Vec<Left> {
     STEPS.set(Some(vec![Left::at(path)]));
     run();
     let steps = STEPS.take().unwrap();
@@ -160,7 +160,7 @@ fn listing(dir: &Path) -> Vec<String> {
 /// **A kill at any step leaves a cache that loads, as one save or the next left
 /// it**: no test races a signal (`docs/design/decisions.md`, "D73"), so what the
 /// files hold is read at each step between two writes, and halfway through each
-/// write to either — over a cache begun, saved twice, saved again by a later
+/// write to either — over a cache begun, begun again over that, saved twice, saved again by a later
 /// run, finished, saved again by one more, given a window, finished again and
 /// finished once more by a run that saved nothing before. Before the first
 /// save there is none yet, and not one a run would refuse, whatever windows it
@@ -201,6 +201,14 @@ async fn a_kill_at_any_step_leaves_a_cache_that_loads() {
             Box::new(|store| {
                 *store = Some(CacheStore::begin(&made(&path), &path).unwrap());
                 store.as_mut().unwrap().keep(&b"a window nothing names"[..].into()).unwrap();
+            }),
+        ),
+        (
+            "begun again over one no save finished into",
+            [None, None],
+            Box::new(|store| {
+                let file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+                *store = Some(CacheStore::begin(&file, &path).unwrap());
             }),
         ),
         ("saved", [None, Some(1)], Box::new(|store| save(store, 1))),

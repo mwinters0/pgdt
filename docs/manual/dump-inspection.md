@@ -122,8 +122,9 @@ the last, and it spaces them by what one costs rather than by a fixed interval.
 On a large dump, where blocks are minutes apart, every block is banked as it
 finishes. Nothing is ever left *corrupt*, wherever a kill lands: every banking
 before it stands. One before the first banking can leave the cache's files
-behind, which every command reads as no cache at all, unless it fell as they were
-being replaced or removed, when the next names the file to remove. `pgdt info` states how
+behind, which every command reads as no cache at all. One in the instant
+`--overwrite-unusable-cache` replaces an unfinished cache can leave half of the
+old one, when the next command names the file to remove. `pgdt info` states how
 far the cache goes.
 
 **Until a `parse` finishes, a cache is two files**: `mydump.sql.pgdt` and

@@ -927,7 +927,8 @@ pub enum Unusable {
     /// `found` is the evidence, naming the file.
     DirectoryChanged { found: String },
     /// A cache whose compression layer is not the live source's — one says
-    /// compressed and the other not, or the two indexes differ — at the same
+    /// compressed and the other not, the two indexes differ, or no first pass
+    /// can resume where the cache's index ends — at the same
     /// stored size, so it was written for another file
     /// (`docs/design/decisions.md`, "D18"). Recognition reaches it first
     /// (`pgdt_io::Recognized::Mismatch`) wherever the cache's claim was handed

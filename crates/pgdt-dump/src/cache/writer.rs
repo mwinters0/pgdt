@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::file::{
     CacheFile, CacheStatus, CacheStore, Kept, OPEN_CACHE, ReadCache, Sight, WRITE_CACHE, Written,
-    names, read_cache, read_cache_at, sight,
+    names, read_cache, read_cache_at, sight, step,
 };
 use super::identity::SourceWatch;
 use super::mode::CacheMode;
@@ -125,15 +125,32 @@ impl Drop for Hold {
         }
         if self.made && self.is_named().unwrap_or(false) {
             // Under the lock still, so no other writer has put a cache here.
-            // Best-effort: files no save finished into are read as no cache,
-            // both of them or the journal alone (`KD249`).
-            let _ = self.store.as_ref().map(|store| store.remove_own_head());
-            let _ = std::fs::remove_file(&self.path);
+            // The file goes first, and is not emptied, a source still reading
+            // windows out of it. Best-effort: files no save finished into are
+            // read as no cache, both of them or the journal alone.
+            let removed = std::fs::remove_file(&self.path).is_ok();
+            step(&self.path);
+            if let Some(store) = self.store.as_ref().filter(|_| removed) {
+                remove_journal_left(store, &self.path);
+            }
         }
         // Stated rather than left to the file's closing: a source reading the
         // cache's windows holds it open as long as it lives. Where this fails,
         // the last close releases it.
         let _ = self.file.unlock();
+    }
+}
+
+/// Remove `store`'s journal, its file just removed from `path`: **under the
+/// lock on whatever file is there by now**, one made for it where there is none,
+/// so no other run's journal is put in its place between its being told for
+/// `store`'s and its removal. Where another run has that lock the journal is
+/// left, to be begun over or read as no cache.
+fn remove_journal_left(store: &CacheStore, path: &Path) {
+    if let Ok(Asked::Held(_hold, _)) = ask(path, None, File::try_lock) {
+        step(path);
+        let _ = store.remove_own_head();
+        step(path);
     }
 }
 

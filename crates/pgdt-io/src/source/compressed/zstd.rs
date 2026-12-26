@@ -99,18 +99,18 @@ pub(super) fn ends_inside(error: &Error) -> bool {
 
 /// Whether `error` is `pgdt_zstd_seek`, or this adapter on its behalf,
 /// refusing an index handed in as not describing the file
-/// ([`super::index_refused`]).
-///
-/// Deficiency register: `deficiency: KD229` — `Forward::resume` also refuses
-/// a saved window whose entropy will not load, as `Error::RepeatOffset`,
-/// `Error::Table` or `Error::Zstd` (a block checkpoint's window with its
-/// first repeat offset zeroed), which this does not match, so `open` answers
-/// that cache with the error rather than `Recognized::Mismatch`. A cache
-/// damaged since its save never reaches here, its window's CRC-32 refusing
-/// it first (`docs/design/decisions.md`, "D114"), so only a window saved so
-/// does.
+/// ([`super::index_refused`]): one whose parts or window are no checkpoint's,
+/// or whose window's entropy no decode loads, the last three, which only a
+/// resume answers with. libzstd says of every dictionary it refuses that
+/// memory ran out, so one refused for that is read so too. A window damaged
+/// since its save is told before either, by its CRC-32
+/// (`docs/design/decisions.md`, "D114").
 pub(super) fn refuses_index(error: &Error) -> bool {
-    matches!(error.codec_cause(), Some(pgdt_zstd_seek::Error::InvalidIndex { .. }))
+    use pgdt_zstd_seek::Error::{InvalidIndex, RepeatOffset, Table, Zstd};
+    matches!(
+        error.codec_cause(),
+        Some(InvalidIndex { .. } | RepeatOffset { .. } | Table { .. } | Zstd { .. })
+    )
 }
 
 /// A zstd file's pallets as the compressed arms read them, each the span from

@@ -29,7 +29,9 @@ pub(super) use self::journal::Written;
 pub use self::layout::CACHE_MAGIC;
 pub use self::read::read_cache_file;
 pub(super) use self::read::{Kept, ReadCache, Sight, read_cache, read_cache_at, sight};
-pub(super) use self::write::{CacheStore, names};
+pub(super) use self::write::{CacheStore, names, step};
+#[cfg(test)]
+pub(super) use self::write::{Left, steps_of};
 #[cfg(any(test, feature = "test-support"))]
 pub use self::write::{check_saves, write_cache_file};
 

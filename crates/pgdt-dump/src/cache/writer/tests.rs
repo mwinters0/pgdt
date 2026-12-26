@@ -1,7 +1,7 @@
 use std::io::Error as IoError;
 
 use super::*;
-use crate::cache::file::read_cache_file;
+use crate::cache::file::{Left, read_cache_file, steps_of};
 use crate::cache::{CacheStatus, Held, Opened, StrictIdentity, Unpaired, Unusable};
 
 /// A one-comment dump in its own directory, and the path of the cache beside
@@ -114,6 +114,49 @@ async fn a_run_that_saves_nothing_leaves_nothing() {
     save_through(&opened, &scanned_through(1)).await;
     drop(opened);
     assert_eq!(saved(&path), 1);
+}
+
+/// **A cache no save finished into is removed so that a kill at any step leaves
+/// none**, never a file whose map is missing, what still reads its windows
+/// reading them after; and a journal another run has put there meanwhile, its
+/// lock held or not, is left.
+#[test]
+fn a_kill_as_a_cache_is_removed_leaves_no_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dump.sql.pgdt");
+    let begun = |path: &Path| {
+        let Ok(Asked::Held(mut hold, None)) = ask(path, None, File::try_lock) else {
+            panic!("nothing holds it")
+        };
+        assert!(hold.made);
+        hold.store = Some(Box::new(CacheStore::begin(&hold.file, path).unwrap()));
+        hold
+    };
+    let mut hold = begun(&path);
+    let window = b"a window nothing names";
+    let kept = hold.store.as_mut().unwrap().keep(&window[..].into()).unwrap();
+    let stored = kept.file.read(kept.place).unwrap();
+    let left = steps_of(&path, || drop(hold));
+    assert!(left.len() > 4, "{} steps", left.len());
+    let copy = dir.path().join("killed.pgdt");
+    for (at, left) in left.iter().enumerate() {
+        left.lay(&copy);
+        let found = read_cache_file(&copy).unwrap();
+        assert!(matches!(found, Err(CacheStatus::Missing)), "step {at}: {found:?}");
+    }
+    assert_eq!(*left.last().unwrap(), Left::at(&dir.path().join("nothing here")));
+    assert_eq!(kept.file.read(kept.place).unwrap(), stored);
+
+    let ours = begun(&path);
+    let store = ours.store.as_ref().unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let theirs = begun(&path);
+    let theirs_left = Left::at(&path);
+    remove_journal_left(store, &path);
+    assert_eq!(Left::at(&path), theirs_left, "their lock held");
+    let _ = theirs.file.unlock();
+    remove_journal_left(store, &path);
+    assert_eq!(Left::at(&path), theirs_left, "their lock released");
 }
 
 /// **Nothing but a regular file is an empty cache**: a device reads as empty

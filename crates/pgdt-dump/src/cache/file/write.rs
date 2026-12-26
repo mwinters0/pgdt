@@ -108,27 +108,20 @@ impl CacheStore {
     }
 
     /// A cache begun in `file`, at `path`, over whatever is there: an id of its
-    /// own, no window, and a journal holding no save. **The journal is made ahead
-    /// of the header**, so no kill after leaves this header without it: an empty
-    /// file, and one beside a journal no save finished into, are each read as no
+    /// own, no window, and a journal holding no save. **The file is emptied before
+    /// a journal already there is removed, and the new one made ahead of the
+    /// header**, so no kill leaves a header without its journal: an empty file,
+    /// and one beside a journal no save finished into, are each read as no
     /// cache yet.
-    ///
-    /// deficiency: KD249 — a journal already there is removed before the file
-    /// under it is emptied, so a kill between the two, over a cache no save had
-    /// finished into, leaves a header with no journal, refused as missing its
-    /// map where it was read as no cache; and `Hold`'s drop removes the two in
-    /// that order too. Emptying or removing the file first closes both.
     ///
     /// **The header is on the disk before the first save**, so no power cut
     /// leaves a journal without its cache; one in the first moments may leave the
     /// file without its journal, a pair refused, which a sync of that too would
     /// have every cold run pay for.
     pub(in crate::cache) fn begin(file: &File, path: &Path) -> Result<CacheStore> {
-        remove_head(path)?;
         let write = |cause| Error::file(WRITE_CACHE, path, cause);
         // An id tells one cache's two files from another's, and no more.
         let id = RandomState::new().hash_one((std::process::id(), std::time::SystemTime::now()));
-        step(path);
         file.set_len(0).map_err(write)?;
         step(path);
         let kept = file.try_clone().map_err(|e| Error::file(OPEN_CACHE, path, e))?;
@@ -150,7 +143,8 @@ impl CacheStore {
     }
 
     /// Remove the journal where it is this cache's, whose file is no longer at
-    /// its path: one put there with another's file is that one's.
+    /// its path: one put there with another's file is that one's. **The caller
+    /// holds the lock at that path** where one put there meanwhile must stay.
     pub(in crate::cache) fn remove_own_head(&self) -> Result<()> {
         let at = head_path(&self.path);
         let read = |cause| Error::file(READ_CACHE, &at, cause);
@@ -268,6 +262,7 @@ impl CacheStore {
                     self.written = Written::default();
                 }
                 remove_head(&self.path)?;
+                step(&self.path);
                 let journal = Journal::made(&at, self.version.id, base).map_err(write)?;
                 step(&self.path);
                 journal
@@ -461,9 +456,9 @@ fn synced(file: &File) -> std::io::Result<()> {
 /// owes one on each side**, `a_kill_at_any_step_leaves_a_cache_that_loads`
 /// reading the files at every step.
 #[cfg(not(test))]
-fn step(_cache: &Path) {}
+pub(in crate::cache) fn step(_cache: &Path) {}
 #[cfg(test)]
-use self::tests::step;
+pub(in crate::cache) use self::tests::{Left, step, steps_of};
 
 /// `failed` as the failure of what was being `doing` to the file at `path`.
 fn named(failed: Encoding, doing: &'static str, path: &Path) -> Error {

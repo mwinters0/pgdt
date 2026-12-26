@@ -716,11 +716,6 @@ than reading as a phase nobody has sliced.
   is misread, refused, or read where that major refuses it. **(b) owned by
   P46**. Detail: `crates/pgdt-query/src/options.rs`.
 
-- **KD229** — a saved zstd index whose last window's entropy will not load, its
-  CRC-32 intact, is answered by `open` as an error, not as a cache that does not
-  describe the file. **(b) owned by `M450`**. Detail:
-  `crates/pgdt-io/src/source/compressed/zstd.rs`.
-
 - **KD230** — after a local first pass hands over, its next `complete_reads`
   starts a kept thread, which idles until the pass drops. **(c) unowned**;
   promoted by a blocking pool short of threads after a first pass's end.
@@ -809,12 +804,6 @@ than reading as a phase nobody has sliced.
   and `query` read it: by the kernel's source, unobserved. **(c) unowned**;
   promoted by a user keeping caches on such a share.
   Detail: `crates/pgdt-dump/src/cache/writer.rs`.
-
-- **KD249** — a kill in the instant a run begins over, or removes, a cache no
-  save had finished into leaves the cache's file without its journal, which the
-  next command refuses, naming the file to remove, where it was read as no
-  cache. Nothing scanned is lost. **(b) owned by `M450`**. Detail:
-  `crates/pgdt-dump/src/cache/file/write.rs`.
 
 - **KD252** — a `COPY` block or `INSERT` run split among readers over a
   compressed file leaves all but one idle at each window's end, the last piece

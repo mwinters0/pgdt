@@ -1,4 +1,5 @@
 use crate::source::compressed::index_refused;
+use crate::source::compressed::window::HeldWindows;
 use crate::source::compressed::zstd::held::indexed_in_memory;
 use crate::test_support::*;
 use crate::{
@@ -265,6 +266,55 @@ async fn a_resumed_pass_builds_the_index_an_uninterrupted_one_builds() {
     assert!(index_refused(&error), "{error}");
     let known = KnownCompression::Compressed(CompressionIndex::Zstd(saved));
     let origin = Origin::local(shorter.path());
+    let opened = crate::open(&origin, known, &WindowStore::default().unbudgeted()).await.unwrap();
+    assert!(matches!(opened, Recognized::Mismatch));
+}
+
+/// **An index whose last window no decode loads is refused as not describing
+/// the file**, which `open` turns into a mismatch, whichever byte of the entropy
+/// it carries is wrong and whatever then refuses it: the encoding, a table's
+/// description, a repeat offset, or libzstd.
+#[tokio::test]
+async fn a_window_no_decode_loads_is_refused_as_not_the_file_s() {
+    use pgdt_zstd_seek::Error as Refused;
+    let payload = zstd_test_payload();
+    let (compressed, _) = zstd_indexed(&payload, SPACING.get());
+    let interrupted = spaced("pulled", compressed.path());
+    interrupted.read_range(0, payload.len() / 2).await.unwrap();
+    let saved = zstd_index_of(interrupted.dump());
+    let windows = windows_of(&saved);
+    let window = windows.last().unwrap();
+    let pgdt_zstd_seek::Start::Block { entropy, .. } =
+        saved.index.checkpoints().last().unwrap().start
+    else {
+        panic!("the pass stopped inside its frame")
+    };
+    let resumed = |window: &[u8]| pgdt_zstd_seek::Forward::resume(&saved.index, window).err();
+    assert_eq!(resumed(window), None, "as saved");
+
+    let mut seen = [false; 4];
+    for at in 0..usize::from(entropy) {
+        for byte in [0, window[at] ^ 1, window[at] ^ 0x80, 0xFF] {
+            let mut window = window.clone();
+            window[at] = byte;
+            let Some(refused) = resumed(&window) else { continue };
+            seen[match refused {
+                Refused::InvalidIndex { .. } => 0,
+                Refused::Table { .. } => 1,
+                Refused::RepeatOffset { .. } => 2,
+                Refused::Zstd { .. } => 3,
+                other => panic!("byte {at} as {byte}: {other}"),
+            }] = true;
+            assert!(index_refused(&zstd_error(refused)), "byte {at} as {byte}");
+        }
+    }
+    assert_eq!(seen, [true; 4], "each refusal met");
+
+    let mut windows = windows.clone();
+    windows.last_mut().unwrap()[..4].fill(0);
+    let unloadable = saved.with_windows(std::sync::Arc::new(HeldWindows(windows)));
+    let known = KnownCompression::Compressed(CompressionIndex::Zstd(unloadable));
+    let origin = Origin::local(compressed.path());
     let opened = crate::open(&origin, known, &WindowStore::default().unbudgeted()).await.unwrap();
     assert!(matches!(opened, Recognized::Mismatch));
 }
