@@ -145,9 +145,8 @@ impl StatisticsAccount {
         // stand over the live one's. Only what declines does so, and the
         // total errs high while it does: no memory is unaccounted. No leg of
         // `crates/pgdt/tests/statistics_account.rs` declines, so none reads
-        // it; whether what is being freed is in flight, as a growth charged
-        // ahead is, is "D81"'s to say. **(c) unowned**; promoted by "D81"
-        // taken up, or a peak read off a parse that declined.
+        // it. The fix is what is being freed counting as in flight, as a
+        // growth charged ahead does ("D81").
         instrument::statistics_account_updated(total, state.announced, tolerance);
         self.ledger.draw_statistics(total);
         self.allowance.is_some_and(|allowance| total > allowance)

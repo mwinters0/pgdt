@@ -853,8 +853,8 @@ than reading as a phase nobody has sliced.
   reads the account over the live heap by up to a whole piece, past the
   registered tolerance, and the account's peak can stand over the live one's;
   it errs high, no memory going unaccounted, and no leg of the account's test
-  declines. **(c) unowned**; promoted by "D81" taken up, or a peak read off a
-  parse that declined. Detail: `crates/pgdt-mapping/src/statistics/account.rs`.
+  declines. **(b) owned by `M458`**. Detail:
+  `crates/pgdt-mapping/src/statistics/account.rs`.
 
 - **KD258** — a query of many compressed blocks at once decodes some parcels
   twice or more: its scans' readers outnumber the parcels their budgets
@@ -871,6 +871,5 @@ than reading as a phase nobody has sliced.
   a whole number of read chunks past where a scan of it began, is mapped
   without its last line and no error: a final statement missing from the DDL,
   or a cut-off final `COPY` block missing whole where any other length has it
-  refused. `pg_dump` ends every file on a newline. **(c) unowned**; promoted
-  by the next change to a read loop's end, or by a compressed dump cut short
-  that parses. Detail: `crates/pgdt-dump/src/scan/chunked.rs`.
+  refused. `pg_dump` ends every file on a newline. **(b) owned by `M457`**.
+  Detail: `crates/pgdt-dump/src/scan/chunked.rs`.
