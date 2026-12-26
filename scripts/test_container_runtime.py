@@ -1,7 +1,7 @@
 """Tests for container_runtime.py: what a runtime's `--version` says it is,
 which runtimes are rootless, what a run, a user and an `exec` are given on
 each, and that every image the scripts and the Dockerfiles name is named in
-full. No test asks a real runtime: each answers through a fake `subprocess.run`
+full, and that no script starts a container another way. No test asks a real runtime: each answers through a fake `subprocess.run`
 or by its own name (`by_name`).
 
 Nor does any read the host's cgroup tree: `honours_cpuset` reads a fake one,
@@ -63,6 +63,9 @@ def by_name(command: tuple[str, ...]) -> cr.Runtime:
     other than root: `docker` Docker's, `podman` podman's."""
     return cr.identify(command, f"{os.path.basename(command[-1])} version 0", 1000)
 
+
+#: What `run_argv` gives every run, on any runtime.
+SCORE = ["--oom-score-adj", str(memory_limits.OOM_SCORE_ADJ)]
 
 #: systemd's own default delegation, which holds no `cpuset`.
 SYSTEMD_DEFAULT = "cpu io memory pids"
@@ -215,12 +218,11 @@ class Arguments(unittest.TestCase):
     """Each runtime by its name (`setUpModule`), unless a test says otherwise."""
 
     def test_a_run_on_podman_is_unlabelled_and_on_nothing_else(self):
-        self.assertEqual(cr.run_argv(["podman"]), ["podman", "run", "--security-opt", "label=disable"])
-        self.assertEqual(
-            cr.run_argv(["sudo", "podman"]), ["sudo", "podman", "run", "--security-opt", "label=disable"]
-        )
-        self.assertEqual(cr.run_argv(["docker"]), ["docker", "run"])
-        self.assertEqual(cr.run_argv(["nerdctl"]), ["nerdctl", "run"])
+        unlabelled = ["--security-opt", "label=disable"]
+        self.assertEqual(cr.run_argv(["podman"]), ["podman", "run", *unlabelled, *SCORE])
+        self.assertEqual(cr.run_argv(["sudo", "podman"]), ["sudo", "podman", "run", *unlabelled, *SCORE])
+        self.assertEqual(cr.run_argv(["docker"]), ["docker", "run", *SCORE])
+        self.assertEqual(cr.run_argv(["nerdctl"]), ["nerdctl", "run", *SCORE])
 
     def test_a_rootless_podman_keeps_the_user_s_id_and_no_other_runtime_is_told_to(self):
         self.assertEqual(cr.user_args(["podman"], 1000, 100), ["--user", "1000:100", "--userns=keep-id"])
@@ -241,7 +243,7 @@ class Arguments(unittest.TestCase):
 
     def test_sudo_nerdctl_is_given_what_it_was_before_the_probe(self):
         with answering("nerdctl version 2.0.0\n"), unittest.mock.patch.object(cr, "probe", PROBE):
-            self.assertEqual(cr.run_argv(["sudo", "nerdctl"]), ["sudo", "nerdctl", "run"])
+            self.assertEqual(cr.run_argv(["sudo", "nerdctl"]), ["sudo", "nerdctl", "run", *SCORE])
             self.assertEqual(cr.user_args(["sudo", "nerdctl"], 1000, 100), ["--user", "1000:100"])
             self.assertEqual(cr.exec_user(["sudo", "nerdctl"], 1000, 100), "1000:100")
 
@@ -266,9 +268,85 @@ class Arguments(unittest.TestCase):
             }
         for name, argv in runs.items():
             with self.subTest(name):
-                self.assertEqual(argv[:4], ["podman", "run", "--security-opt", "label=disable"])
+                self.assertEqual(argv[:6], cr.run_argv(["podman"]))
+                self.assertEqual(argv.count("--oom-score-adj"), 1)
                 if "--user" in argv:
                     self.assertIn("--userns=keep-id", argv)
+
+
+def bare_starts(source: str) -> list[int]:
+    """The lines of `source` starting a container without `run_argv`: an argv
+    whose `run` or `create` follows a runtime unpacked or joined ahead of it,
+    and a string, no docstring, in which a runtime's own name is followed by
+    either, or one formatted in by either and an option or a value."""
+    tree = ast.parse(source)
+    documents = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    starts = ("run", "create")
+
+    def is_start(node: ast.expr) -> bool:
+        return isinstance(node, ast.Constant) and node.value in starts
+
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.List, ast.Tuple)):
+            for before, word in zip(node.elts, node.elts[1:]):
+                named = isinstance(before, ast.Constant) and before.value in cr.ENGINES
+                if is_start(word) and (named or isinstance(before, ast.Starred)):
+                    found.add(word.lineno)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            if isinstance(node.right, (ast.List, ast.Tuple)) and node.right.elts and is_start(node.right.elts[0]):
+                found.add(node.right.lineno)
+        elif isinstance(node, ast.JoinedStr):
+            for before, word in zip(node.values, node.values[1:]):
+                if isinstance(before, ast.FormattedValue) and isinstance(word, ast.Constant) \
+                        and re.match(r" (?:run|create) (?:-|$)", word.value):
+                    found.add(word.lineno)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in documents:
+            if re.search(rf"\b(?:{'|'.join(sorted(cr.ENGINES))}) (?:run|create) ", node.value):
+                found.add(node.lineno)
+    return sorted(found)
+
+
+class Score(unittest.TestCase):
+    """Every container the scripts start states the score that has it killed
+    before the session (`docs/design/decisions.md`, "D329"): `run_argv` gives
+    it, and nothing starts one without `run_argv`. No script is exempt."""
+
+    def test_a_start_without_run_argv_is_found_however_it_is_spelled(self):
+        for line in (
+            '[*container, "run", "--rm"]',
+            '[*self.cfg.container_argv(), "create", "img"]',
+            'RUNTIME + ["run", "-d"]',
+            '["sudo", "nerdctl", "run", "img"]',
+            'f"{runtime} run --rm {image}"',
+            'f"{runtime} run {image}"',
+            'x = "sudo nerdctl run --rm img"',
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(bare_starts(line), [1])
+
+    def test_what_starts_no_container_of_ours_is_passed(self):
+        for line in (
+            '[*container_runtime.run_argv(container), "--rm"]',
+            '["uv", "run", "x.py"]',
+            '[*container, "exec", name]',
+            '[*container, "buildx", "create", "--name", "b"]',
+            'run_in_image(container, tag, ["run", "--cwd=."])',
+            'f"{runtime} inspect {name}"',
+            'f"{names} run after the suite"',
+            '"""`docker run --rm` is how."""',
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(bare_starts(line), [])
+
+    def test_no_script_starts_a_container_without_it(self):
+        found = {}
+        for path in SCRIPTS.rglob("*.py"):
+            if ".venv" in path.parts or path.name.startswith("test_"):
+                continue
+            if lines := bare_starts(path.read_text()):
+                found[path.relative_to(SCRIPTS).as_posix()] = len(lines)
+        self.assertEqual(found, {"container_runtime.py": 1}, "`run_argv` alone starts one")
 
 
 class Images(unittest.TestCase):
@@ -401,7 +479,7 @@ class Main(unittest.TestCase):
             self.assertEqual(cr.main([]), 0)
         text = out.getvalue()
         self.assertIn("engine podman, rootless\n", text)
-        self.assertIn("run podman run --security-opt label=disable\n", text)
+        self.assertIn(f"run podman run --security-opt label=disable {' '.join(SCORE)}\n", text)
         self.assertIn("exec --user 0:0\n", text)
         self.assertIn("cpuset honoured\n", text)
 

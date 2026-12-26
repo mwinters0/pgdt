@@ -423,7 +423,6 @@ def run_in_image(
     argv = [
         *container_runtime.run_argv(container), "--rm",
         "-m", memory, "--memory-swap", memory,
-        "--oom-score-adj", str(memory_limits.OOM_SCORE_ADJ),
         "--security-opt", "seccomp=unconfined",
         *container_runtime.user_args(container, uid, gid),
         "-e", "HOME=/tmp",

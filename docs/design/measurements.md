@@ -643,7 +643,10 @@ in two halves:
   the sitting continues, and the cell prints the fact rather than a number —
   a killed run's peak is a bound on one the process never reached, so it enters
   neither a fit nor a headroom column, and a leg *partly* killed leaves the fit
-  too.
+  too. **The licence is for a leg's own ceiling**: a kill in a container that
+  never ran out at its limit was for want of the host's memory
+  (`runtime-invariants.md`, "RT9"), and ends the figure in this family too,
+  whatever the run's exit and with no gate twin run.
 - **A killed leg bars the figure from publication**, in the run's header and in
   a note above the table itself, since a section is what gets pasted. The
   sitting exits non-zero: "the sitting finished" and "the figure may be

@@ -9,6 +9,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+import memory_limits
+
 from measurement import parsing
 from measurement import shapes
 
@@ -273,17 +275,18 @@ class OomKillOracle(unittest.TestCase):
 
     EVENTS = "low 0\nhigh 0\nmax 41\noom 2\noom_kill 1\noom_group_kill 0\n"
 
-    def test_the_counter_is_read_off_memory_events(self):
-        self.assertEqual(parsing.parse_oom_kills(self.EVENTS), 1)
+    SAID = "maxrss_kib=68228\n\nreal\t0m1.000s\nuser\t0m0.008s\nsys\t0m0.004s\n"
 
-    def test_a_container_that_killed_nothing_answers_zero(self):
-        self.assertEqual(parsing.parse_oom_kills(self.EVENTS.replace("oom_kill 1", "oom_kill 0")), 0)
+    def test_the_counters_are_read_from_among_the_run_s_own_lines(self):
+        self.assertEqual(
+            memory_limits.parse_events(self.SAID + self.EVENTS), memory_limits.Events(oom=2, oom_kill=1)
+        )
 
     def test_an_unreadable_counter_is_not_zero(self):
         # The distinction the whole oracle exists for: "nothing was killed" and
         # "the harness cannot tell" are different answers, and reading the
         # second as the first is how a kill becomes a silent apparatus failure.
-        self.assertIsNone(parsing.parse_oom_kills("real\t0m1.000s\n"))
+        self.assertIsNone(memory_limits.parse_events(self.SAID))
 
     def test_the_oracle_runs_after_the_timed_command_and_preserves_its_status(self):
         # Inside the timer it would be part of the reading; without the saved

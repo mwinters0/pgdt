@@ -69,7 +69,7 @@ class EveryRunHasACopyOfItsOwn(unittest.TestCase):
     (`Session.run_copies`, `Session.stage_binary`): a copy two runs shared
     would put its own speed in both."""
 
-    TIMED = "\nreal\t0m0.012s\nuser\t0m0.008s\nsys\t0m0.004s\noom_kill 0\n"
+    TIMED = "\nreal\t0m0.012s\nuser\t0m0.008s\nsys\t0m0.004s\noom 0\noom_kill 0\n"
     SPEC = runspec.RunSpec("pgdt", "control", "parse", "cold", "")
 
     def setUp(self):
@@ -182,6 +182,30 @@ class TimeRunHandlesAKill(unittest.TestCase):
         # The bound the run still reported, under a name no fit reads.
         self.assertEqual(record["maxrss_bound_kib"], 68228)
         self.assertAlmostEqual(record["seconds_to_kill"], 0.012)
+
+    #: A kill by the host's want of memory: the container never at its limit.
+    HOST_EVENTS = EVENTS.replace("oom 1", "oom 0")
+
+    def test_a_kill_by_the_host_ends_every_figure_the_tolerant_family_s_included(self):
+        # `reserve`'s licence is a leg meeting its own ceiling. A run whose
+        # command outlived the kill was still taken on a host out of memory.
+        for spec in (self._flagless(), parallel._parallel_rss_specs()[0]):
+            for returncode in (137, 1, 0):
+                with self.subTest(leg=spec.label, returncode=returncode):
+                    session, ran = self._session(), []
+                    proc = subprocess.CompletedProcess(
+                        [], returncode, stdout="", stderr=self.TIMED + self.HOST_EVENTS
+                    )
+                    with unittest.mock.patch.object(
+                        subprocess, "run", lambda argv, **_k: ran.append(argv) or proc
+                    ), self.assertRaises(RuntimeError) as caught:
+                        session.time_run(spec)
+                    self.assertIn("the apparatus failing", str(caught.exception))
+                    self.assertIn("for want of the host's memory", str(caught.exception))
+                    self.assertFalse(session._last_killed)
+                    self.assertEqual(session.records, [])
+                    # No gate twin: the kill says nothing of either build.
+                    self.assertEqual(len(ran), 1)
 
     def test_a_non_oom_failure_of_the_same_leg_still_raises_and_says_so(self):
         with self.assertRaises(RuntimeError) as caught:
@@ -315,6 +339,12 @@ class TimeRunHandlesAKill(unittest.TestCase):
         text, _ = self._kill_then(parallel._parallel_rss_specs()[0], self.TIMED + self.EVENTS, 137)
         self.assertIn("was OOM-killed too", text)
         self.assertIn("KD34", text)
+
+    def test_a_twin_the_host_killed_classifies_nothing(self):
+        text, _ = self._kill_then(parallel._parallel_rss_specs()[0], self.TIMED + self.HOST_EVENTS, 137)
+        self.assertIn("the kill is not classified", text)
+        self.assertIn("for want of the host's memory", text)
+        self.assertNotIn("was OOM-killed too", text)
 
     def test_a_twin_failing_another_way_classifies_nothing(self):
         text, _ = self._kill_then(

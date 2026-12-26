@@ -123,7 +123,7 @@ class InstructionCounter(unittest.TestCase):
         session.figure_id = self.FIGURE
         for spec in specs:
             session.time_run(spec)
-        return session, [line for line in logged if " run --rm " in line]
+        return session, [line for line in logged if " --rm " in line]
 
     def test_a_counted_leg_carries_the_counter_and_its_capability_and_the_floor_neither(self):
         specs = release_profile._release_profile_specs()
@@ -147,7 +147,7 @@ class InstructionCounter(unittest.TestCase):
         session.binary_path = lambda which: Path("/dev/null")
         session.figure_id = "allocator"
         session.time_run(runspec.RunSpec("pgdt", "control", "parse", "warm", ""))
-        (run,) = [line for line in logged if " run --rm " in line]
+        (run,) = [line for line in logged if " --rm " in line]
         self.assertNotIn("--cap-add", run)
         self.assertNotIn(parsing.COUNT_INSTRUCTIONS, run)
 
@@ -162,7 +162,7 @@ class InstructionCounter(unittest.TestCase):
                 image, "ensure_count_instructions_binary", return_value=Path("/dev/null")
             )
         )
-        stderr = "instructions_u=4200000000\n\nreal\t0m0.012s\nuser\t0m0.008s\nsys\t0m0.004s\noom_kill 0\n"
+        stderr = "instructions_u=4200000000\n\nreal\t0m0.012s\nuser\t0m0.008s\nsys\t0m0.004s\noom 0\noom_kill 0\n"
         proc = subprocess.CompletedProcess([], 0, stdout="", stderr=stderr)
         with unittest.mock.patch.object(subprocess, "run", lambda *a, **k: proc):
             session.time_run(release_profile._release_profile_specs()[0])

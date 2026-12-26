@@ -81,24 +81,11 @@ def parse_maxrss_kib(text: str) -> int:
 #: why it is appended here rather than written into thirty branches — and why a
 #: figure's recorded shape is unchanged by it. Nothing it does is timed: the
 #: `time` builtin and `peak-rss` both closed before `$__st` is read.
+#:
+#: What it prints is read by `memory_limits.parse_events`, whose `None` is a
+#: counter that was not readable: the harness **cannot tell** what killed the
+#: run, and never reads that as "not killed".
 OOM_ORACLE = "; __st=$?; cat /sys/fs/cgroup/memory.events >&2 || true; exit $__st"
-
-#: The `oom_kill` line of a cgroup v2 `memory.events`.
-OOM_KILL_RE = re.compile(r"^oom_kill (\d+)$", re.MULTILINE)
-
-
-def parse_oom_kills(text: str) -> int | None:
-    """How many processes the kernel OOM-killed in this run's cgroup, or `None`
-    where the counter was not readable.
-
-    `None` and `0` are different answers and the caller must keep them apart: a
-    missing counter means the harness **cannot tell** what killed the run, which
-    is the state the whole oracle exists to leave behind, so it can never be
-    read as "not killed"."""
-    matches = OOM_KILL_RE.findall(text)
-    if not matches:
-        return None
-    return max(int(m) for m in matches)
 
 #: The line an untimed builder ahead of a timed run writes to stderr once it
 #: has succeeded (`shapes.builder`), the boundary `timed_stderr` cuts at.

@@ -32,6 +32,14 @@ nothing; nor is nerdctl, whose documentation puts SELinux behind its own
 `label=disable`, and whether a nerdctl so started labels a run is unknown and
 untested.
 
+**Every run is killed before the session** (`run_argv`) where the host runs
+out of memory: it states `memory_limits.OOM_SCORE_ADJ`
+(`docs/design/decisions.md`, "D329"). A run started any other way than through
+`run_argv` would carry its runtime's score, so none is
+(`test_container_runtime.Score`). CI's runs carry it too, though a runner has
+no session to protect: one rule with no exemption. An image build is no run
+and states none.
+
 **A cpuset is honoured** (`honours_cpuset`) by a rootful runtime, and by a
 rootless one only where systemd delegates the cgroup v2 `cpuset` controller to
 the user's manager: its cgroup's `cgroup.controllers`, under `CGROUP_ROOT`,
@@ -55,8 +63,8 @@ prompt without a TTY"); nerdctl and Docker take the full name as they take the
 short one, so nothing depends on a machine's `registries.conf`. An image we
 build is local, and named by its tag alone.
 
-A leaf: it imports nothing of ours, so `release.py`, `contained.py`, the
-harness and every generator read it.
+It imports `memory_limits.py`, a leaf, and nothing else of ours, so
+`release.py`, `contained.py`, the harness and every generator read it.
 
 Run, it prints what this host's runtime is and what a run on it is given.
 
@@ -77,6 +85,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
+
+import memory_limits
 
 #: The variable naming the runtime, and what it names unset.
 VARIABLE = "PGDT_CONTAINER"
@@ -190,9 +200,10 @@ def cpuset_refusal(command: Sequence[str], uid: int | None = None, root: Path | 
 
 
 def run_argv(command: Sequence[str]) -> list[str]:
-    """`command`'s `run`, with what every run on it takes."""
+    """`command`'s `run`, with what every run on it takes: what the runtime
+    needs, then the score that has it killed before the session."""
     extra = ["--security-opt", "label=disable"] if runtime(command).engine == "podman" else []
-    return [*command, "run", *extra]
+    return [*command, "run", *extra, "--oom-score-adj", str(memory_limits.OOM_SCORE_ADJ)]
 
 
 def user_args(command: Sequence[str], uid: int, gid: int) -> list[str]:

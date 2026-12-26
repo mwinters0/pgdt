@@ -262,7 +262,8 @@ class Smoke(unittest.TestCase):
             ["docker"], "debian:trixie@sha256:x", 1000, 100, Path("/t/stem"), Path("/t/data"), ["parse"]
         )
         joined = " ".join(argv)
-        self.assertEqual(argv[:3], ["docker", "run", "--rm"])
+        self.assertEqual(argv[:2], ["docker", "run"])
+        self.assertIn("--rm", argv)
         self.assertIn("--user 1000:100", joined)
         self.assertIn("-v /t/stem:/pgdt:ro", joined)
         self.assertIn("-v /t/data:/data", joined)

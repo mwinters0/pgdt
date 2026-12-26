@@ -84,12 +84,12 @@ directory brings the fault back unseen). Reopens: cargo naming a binary by its f
 Evidence: `test_check`'s test of it.
 
 ### D329 A host short of memory loses a container of ours, never the session, and refuses a build it has no room for
-Every container `release.py` and `contained.py` start states an `oom_score_adj` above any a login session's processes
-carry (RT38). The score is what protects: a check at the start sees nothing launched after it. A `build` is refused as
-well where its limit is past `host_room`, so that limit is what a fat link needs; a profile with line tables keeps
-`MEMORY`. Rejected: refusing a check or the suite so (the suite's build fills whatever limit it has with cache the
-kernel takes back, so its limit says nothing of its need, and a round would stop where it now passes), or having it wait
-(on load nobody unattended ends); `MEMORY` for every build (refusing one for want of room it never takes); a refusal on
-a host reserving no core (a CI runner, the build's alone). Reopens: a build's `memory.peak` nearing its limit; a reading
-of what the suite's build cannot give back. Code: `OOM_SCORE_ADJ`, `Build.memory`, `refuse_short`. Evidence:
-`test_release`'s refusal test.
+Every container a script starts states an `oom_score_adj` above any a login session's processes carry (RT38), CI's too.
+The score is what protects: a check at the start sees nothing launched after it. A `build` is refused as well where its
+limit is past `host_room`, so that limit is what a fat link needs; a profile with line tables keeps `MEMORY`. Rejected:
+a figure's leg spared, the harness reading it dying first; refusing a check or the suite so (the suite's build fills
+whatever limit it has with cache the kernel takes back, so its limit says nothing of its need, and a round would stop
+where it now passes), or having it wait (on load nobody unattended ends); `MEMORY` for every build (refusing one for
+want of room it never takes); a refusal on a host reserving no core (a CI runner, the build's alone). Reopens: a build's
+`memory.peak` nearing its limit; a reading of what the suite's build cannot give back. Code: `run_argv`, `Build.memory`,
+`refuse_short`. Evidence: `test_release`'s refusal test.

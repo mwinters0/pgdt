@@ -18,6 +18,7 @@ from typing import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
 import container_runtime
+import memory_limits
 import release
 
 from measurement import config
@@ -91,12 +92,16 @@ PREBUILT_MOUNT = "/out"
 #: the renderer states the kill instead. What it is *evidence of* is the thing
 #: the constant is being chosen against, which is why it is recorded rather than
 #: discarded.
+#:
+#: **The licence is a leg's own ceiling's.** A kill for want of the host's
+#: memory (`memory_limits.Events.host_kill`) says nothing of the rule, and ends
+#: this family's figure as it ends any other's (`Session._time_run`).
 KILL_TOLERANT: tuple[str, ...] = (shapes.RESERVE_FLAGLESS,)
 
 
 def kill_tolerant(command: str) -> bool:
-    """Whether an OOM kill of this command shape is a reading rather than an
-    apparatus failure (`KILL_TOLERANT`)."""
+    """Whether an OOM kill of this command shape at its container's limit is a
+    reading rather than an apparatus failure (`KILL_TOLERANT`)."""
     return command.startswith(KILL_TOLERANT)
 
 
@@ -196,11 +201,11 @@ class Session:
         #: tolerates it. Read by `sweep`, which files the rep as censored
         #: instead of as a reading.
         self._last_killed = False
-        #: The run just taken's OOM-kill count, as `parse_oom_kills` read it:
-        #: `None` where `memory.events` was unreadable. Read by
-        #: `_gate_twin_of_kill`, which must say whether its twin was killed
-        #: or failed some other way.
-        self._last_oom: int | None = 0
+        #: The run just taken's out-of-memory counters: `None` where
+        #: `memory.events` was unreadable. Read by `_gate_twin_of_kill`, which
+        #: must say whether its twin was killed at its limit or failed some
+        #: other way.
+        self._last_events: memory_limits.Events | None = None
         self.sampler = contention.Sampler()
         #: Every reading's telemetry, in the order taken, so a sweep can be
         #: audited after the fact even where the gate let a reading through.
@@ -571,11 +576,12 @@ class Session:
         head = f"\n\nIts gate twin, `{twin.label}`, run once now on the `{gating.GATE_LEG}` build,"
         # Cleared first, so a twin that fails before its container starts —
         # its build, say — is not read as killed off the shipped leg's count.
-        self._last_oom = 0
+        self._last_events = None
         try:
             self.time_run(twin)
         except Exception as err:  # the kill being raised is the error that matters
-            if self._last_oom:
+            events = self._last_events
+            if events is not None and events.oom_kill and not events.host_kill:
                 return (
                     f"{head} was OOM-killed too: a kill on both legs is not the allocator's, "
                     "and is filed against the reserve (`KD34`) or as a deficiency of its own."
@@ -771,8 +777,17 @@ class Session:
         mono_end, after = time.monotonic(), contention.Counters.read()
         # The container's count, a builder's kill included: the oracle reads
         # the whole cgroup. Every other reading is the timed run's alone.
-        oom = parsing.parse_oom_kills(proc.stderr)
-        self._last_oom = oom
+        events = memory_limits.parse_events(proc.stderr)
+        self._last_events = events
+        oom = None if events is None else events.oom_kill
+        # Ahead of the licence, the gate's twin and the exit status: the host
+        # ran out, so nothing here is a reading of the leg, killed or not.
+        if events is not None and events.host_kill:
+            raise RuntimeError(
+                f"{spec.label} exited {proc.returncode} — the apparatus failing, not a reading: "
+                f"{memory_limits.kills(events, memory, 'its container')}"
+                f"\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
+            )
         timed = parsing.timed_stderr(script, proc.stderr)
         if proc.returncode != 0:
             # What killed it, said in those words: an exit status of 137 is a
@@ -895,7 +910,7 @@ class Session:
                 "probe_status": self._last_status if probed else None,
                 # Zero where the container answered and nothing was killed;
                 # `None` where `memory.events` could not be read, which is a
-                # different answer and stays one (`parse_oom_kills`).
+                # different answer and stays one (`parsing.OOM_ORACLE`).
                 "oom_kill": oom,
                 # The CPU the timed command spent, beside its wall clock.
                 "cpu_seconds": parsing.parse_bash_cpu(timed),

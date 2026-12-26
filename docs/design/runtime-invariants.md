@@ -625,7 +625,8 @@ raises `MEMCG_OOM_KILL` for the victim's cgroup whichever kill chose it.
 
 **Relied on by:** [`measurements.md`](measurements.md), "The apparatus" — the
 harness's kill oracle, which decides whether a killed leg is a censored reading
-or an apparatus failure, and bars a figure from publication either way; and
+or an apparatus failure, `oom 0` beside a kill being the second in every
+family, and bars a figure from publication either way; and
 `scripts/measurement/figures/reserve.py`, `_censored_constraint`, which states a killed leg as the
 constraint it proves and takes its wording from the fourth scope limit above;
 and `scripts/memory_limits.py`, `kills`, which says in a check's summary what the
@@ -1925,14 +1926,15 @@ both at 0 the larger is.
 of a container carries one score, so there the largest goes. A session's
 processes are at 0 here, `systemd`'s user services at 100 and 200, and a browser
 may state 300 for its renderers; one stating more than ours would be killed
-first. Another service's containers keep their runtime's score, as do a
-figure's own, which `measure.py` starts.
+first. Another service's containers keep their runtime's score, and an image
+build, which no `docker run` starts, is given none.
 
 **Verified against:** Linux 7.3.10-arch1-1 (observed), v7.1 (source read); nerdctl
 2.4.4 / containerd v2.4.3; `debian:stable-slim`.
 
-**Relied on by:** [`decisions.md`](decisions.md), "D329" — every container
-`release.py` and `contained.py` start is killed before the session.
+**Relied on by:** [`decisions.md`](decisions.md), "D329" — every container a
+script starts (`scripts/container_runtime.py`, `run_argv`) is killed before the
+session.
 
 **Re-verify:**
 

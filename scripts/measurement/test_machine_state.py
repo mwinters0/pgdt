@@ -682,7 +682,7 @@ class Arms(unittest.TestCase):
         for t in ("0-2,12-14", "3-5,15-17", "6-8,18-20", "9-11,21-23")
     ]
     TIMED = "\nreal\t0m0.012345s\nuser\t0m0.008000s\nsys\t0m0.004000s\n"
-    EVENTS = "oom_kill 0\n"
+    EVENTS = "oom 0\noom_kill 0\n"
 
     def test_l3_groups_are_read_off_sysfs_by_lowest_cpu(self):
         with tempfile.TemporaryDirectory() as tmp:

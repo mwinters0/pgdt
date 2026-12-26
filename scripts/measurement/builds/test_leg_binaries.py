@@ -630,7 +630,7 @@ class PurgeDelay(unittest.TestCase):
         session.binary_path = lambda which: Path("/dev/null")
         session.figure_id = "purge-delay"
         session.time_run(spec)
-        (run,) = [line for line in logged if " run --rm " in line]
+        (run,) = [line for line in logged if " --rm " in line]
         return run
 
     def test_a_leg_s_container_is_given_its_variable_outside_the_shape(self):

@@ -4,10 +4,11 @@ host's memory, the limit a build or a suite runs under, which processes the
 kernel kills where the host runs out, and what a container's own counters say
 it killed.
 
-A leaf, imported by `release.py`, `check.py` and `contained.py`, each of which
-reads these and none of which can import another for them: `release.py`
-imports `check.py`, and `contained.py` imports `release.py`. Each name is
-stated here once, and the three import it.
+A leaf, imported by `release.py`, `check.py`, `contained.py`,
+`container_runtime.py` and the harness, each of which reads these and none of
+which can import another for them: `release.py` imports `check.py`, and
+`contained.py` imports `release.py`. Each name is stated here once, and they
+import it.
 
 Run, it prints each fact as this host reads it.
 
@@ -45,8 +46,8 @@ BUILD_MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "14g")
 #: the host's own load to grow by while they run (`host_room`).
 HOST_MARGIN = "2g"
 
-#: The `oom_score_adj` each container `release.py` and `contained.py` start
-#: states, which every process in it inherits. The kernel kills the highest
+#: The `oom_score_adj` each container the scripts start states
+#: (`container_runtime.run_argv`), which every process in it inherits. The kernel kills the highest
 #: score first, and this one is above any a login session's processes carry,
 #: where a container stating none takes its runtime's, below them all
 #: (`docs/design/runtime-invariants.md`, "RT38").
@@ -115,6 +116,12 @@ class Events:
     #: The processes killed in it by any out-of-memory kill, the host's included.
     oom_kill: int
 
+    @property
+    def host_kill(self) -> bool:
+        """Whether a process was killed with the container never at its own
+        limit: for want of the host's memory."""
+        return self.oom_kill > 0 and self.oom == 0
+
 
 _EVENT_RE = re.compile(r"^(oom|oom_kill) (\d+)$", re.MULTILINE)
 
@@ -160,7 +167,7 @@ def kills(events: Events | None, limit: str, where: str) -> str | None:
     if events.oom_kill == 0:
         return None
     killed = "1 process" if events.oom_kill == 1 else f"{events.oom_kill} processes"
-    if events.oom == 0:
+    if events.host_kill:
         return (
             f"the kernel killed {killed} in {where} for want of the host's memory: "
             f"it never ran out at its own limit of {limit}"

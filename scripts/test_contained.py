@@ -19,7 +19,6 @@ import unittest.mock
 from pathlib import Path
 
 import contained
-import memory_limits
 from test_container_runtime import setUpModule, tearDownModule  # noqa: F401 -- runtimes by name, never asked
 
 REFUSED = [
@@ -402,10 +401,6 @@ class Argv(unittest.TestCase):
         self.assertEqual(line[line.index("--memory-swap") + 1], "2g")
         self.assertEqual(line[line.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
         self.assertEqual(line[-2:], ["img", "true"])
-
-    def test_it_is_killed_before_the_session(self):
-        line = self.line(["true"])
-        self.assertEqual(line[line.index("--oom-score-adj") + 1], str(memory_limits.OOM_SCORE_ADJ))
 
     def test_every_path_named_is_mounted_by_its_directory_at_its_own_path(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -836,8 +836,8 @@ window its Debian pin must sit in ([`decisions.md`](decisions.md), "D104",
   a container is killed before (D329) and what its counters say was killed in
   it (RT9); and the runtime every container is
   started with, what it is, what a run on it is given and whether it honours
-  a cpuset; the last two leaves
-  the check, the apparatus and the generators read too.
+  a cpuset; the last two sit
+  beneath the check, the apparatus and the generators, which read them too.
 
 ## The apparatus
 

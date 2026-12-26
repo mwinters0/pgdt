@@ -120,6 +120,10 @@ class Killed(unittest.TestCase):
         )
         self.assertIn("at its limit of 13g 4 times", said(4, 1))
         self.assertNotIn("host", said(4, 1))
+        self.assertEqual(
+            [memory_limits.Events(oom, killed).host_kill for oom, killed in ((0, 0), (3, 0), (0, 1), (1, 1))],
+            [False, False, True, False],
+        )
         self.assertIn("is unknown", memory_limits.kills(None, "13g", "its container"))
 
 

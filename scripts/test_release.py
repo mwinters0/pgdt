@@ -195,7 +195,8 @@ class Image(unittest.TestCase):
                 ["docker"], "pgdt-release:x", ["suite"], state=Path(tmp), memory="8g", uid=1000, gid=100
             )
         joined = " ".join(argv)
-        self.assertEqual(argv[:3], ["docker", "run", "--rm"])
+        self.assertEqual(argv[:2], ["docker", "run"])
+        self.assertIn("--rm", argv)
         self.assertIn("-m 8g --memory-swap 8g", joined)
         self.assertIn("--user 1000:100", joined)
         self.assertIn(f"-v {release.REPO}:/work", joined)
@@ -203,11 +204,6 @@ class Image(unittest.TestCase):
         self.assertIn("-e CARGO_TARGET_DIR=/state/target", joined)
         self.assertIn("-e UV_PROJECT_ENVIRONMENT=/state/uv/venv", joined)
         self.assertEqual(argv[-5:], ["pgdt-release:x", "python3", "scripts/release.py", "suite", "--inside"])
-
-    def test_a_step_is_killed_before_the_session(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            argv = release.run_in_image(["docker"], "t", ["suite"], state=Path(tmp))
-        self.assertEqual(argv[argv.index("--oom-score-adj") + 1], str(memory_limits.OOM_SCORE_ADJ))
 
     def test_the_host_names_nothing_to_a_step_but_what_it_is_asked_to(self):
         with tempfile.TemporaryDirectory() as tmp:

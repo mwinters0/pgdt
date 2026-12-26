@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import container_runtime
-from memory_limits import OOM_SCORE_ADJ, machine_bytes, size_bytes
+from memory_limits import machine_bytes, size_bytes
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -198,7 +198,6 @@ def argv(
     out = [
         *container_runtime.run_argv(container), "--rm",
         "-m", memory, "--memory-swap", memory,
-        "--oom-score-adj", str(OOM_SCORE_ADJ),
         "--security-opt", "seccomp=unconfined",
         *container_runtime.user_args(container, os.getuid(), os.getgid()),
         "-e", "HOME=/tmp",

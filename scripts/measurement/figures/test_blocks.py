@@ -134,7 +134,7 @@ class PeakRss(unittest.TestCase):
         session.figure_id = "peak-rss"
         session.time_run(runspec.RunSpec("pgdt", "control", "parse-rss", "warm", ""))
         session.time_run(runspec.RunSpec("pgdt", "control", "parse", "warm", ""))
-        runs = [line for line in logged if " run --rm " in line]
+        runs = [line for line in logged if " --rm " in line]
         self.assertEqual(len(runs), 2)
         mount = f"{parsing.PEAK_RSS}:ro"
         self.assertIn(mount, runs[0])
