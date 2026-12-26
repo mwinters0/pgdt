@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD260 -->
+rather than being deleted. <!-- deficiency-watermark: KD261 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -847,9 +847,9 @@ than reading as a phase nobody has sliced.
   drawn by many scans (`KD38`, `KD220`), or by P58 attributing the query of 32
   entries. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
-- **KD260** — a local gzip, zstd or lz4 dump whose text ends with no newline,
-  a whole number of read chunks past where a scan of it began, is mapped
-  without its last line and no error: a final statement missing from the DDL,
-  or a cut-off final `COPY` block missing whole where any other length has it
-  refused. `pg_dump` ends every file on a newline. **(b) owned by `M457`**.
-  Detail: `crates/pgdt-dump/src/scan/chunked.rs`.
+- **KD261** — an interrupt landing as a compressed dump's read meets its end
+  saves a cache stating the file's length over a map with no span for the rest
+  of it, so `pgdt info` over that cache reports the map's tiling broken, an
+  error, where it is only short. The next parse resumes it and mends it. **(c)
+  unowned**; promoted by a report of it, or a change to what an interrupted
+  pass saves. Detail: `crates/pgdt-mapping/src/forward.rs`.

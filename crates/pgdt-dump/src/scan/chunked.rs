@@ -1584,21 +1584,11 @@ impl ChunkedScanner {
         self.scanner.at(self.read_pos)
     }
 
-    /// Whether the chunk last handed out ran to the end.
-    //
-    // deficiency: KD260 — it says so too where the read made past that chunk
-    // ([`read_here`](Self::read_here)) met the end with no bytes, `end` then
-    // standing at `read_pos`, so a loop asking it leaves before that empty
-    // chunk is fed as the last: a line carried with no LF is never scanned,
-    // and a block or run still open is never refused as unterminated nor
-    // closed. It takes a source whose end is not known at its open, giving a
-    // blocking read — a local gzip, zstd or lz4 file on its first pass —
-    // whose plaintext ends a whole number of chunks past where the scan
-    // began, with no LF at its end. The preamble's scan then misses a last
-    // statement and the mapping pass a last block, and each says it reached
-    // the end. The fix is this answering `false` while `next` holds a read.
+    /// Whether the chunk last handed out ran to the end: not where
+    /// [`read_here`](Self::read_here) holds the next, one of no bytes where
+    /// that read met the end, whose feed scans a last line with no LF.
     pub fn at_end(&self) -> bool {
-        self.end.is_some_and(|end| self.read_pos >= end)
+        self.next.is_none() && self.end.is_some_and(|end| self.read_pos >= end)
     }
 
     /// Where the scan ends: the end it was given, or the one a short read

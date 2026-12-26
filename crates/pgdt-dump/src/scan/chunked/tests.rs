@@ -476,6 +476,69 @@ async fn a_scan_finds_an_open_end_where_a_read_answers_short() {
     }
 }
 
+/// **A scan reading ahead of itself scans the last line though the end is met
+/// by an empty read**: over a file ending in no newline a whole number of
+/// chunks long, its end not told and its synchronous read given, as a local
+/// compressed file's first pass gives one, the job a full chunk's events run
+/// out in reads the empty chunk after it, and the scan ends only once that is
+/// fed ([`ChunkedScanner::at_end`]) — the events a scan told the end hands
+/// out, the unterminated statement among them.
+#[tokio::test]
+async fn a_scan_reading_ahead_meets_an_open_end_after_its_last_line() {
+    let file = b"SET x = 1;\nSELECT 1;";
+    let chunks = (1..=file.len()).filter(|chunk| file.len().is_multiple_of(*chunk));
+    for chunk_size in chunks {
+        let mut answers = Vec::new();
+        for open in [false, true] {
+            let source = InMemory { open, ..InMemory::of(file) };
+            let read = Arc::new(MemRead(Bytes::from_static(file)));
+            let source = OwnedSource::ownerless(Arc::new(source))
+                .wrap(|inner| Arc::new(ReadsHere { inner, read }));
+            let options = ScanOptions { read: options(chunk_size), ..ScanOptions::default() };
+            let (end, events) = scan(&source, &options, Vec::new(), |events, event| {
+                events.push(format!("{event:?}"));
+                ControlFlow::Continue(())
+            })
+            .await
+            .unwrap();
+            answers.push((events, end));
+        }
+        assert_eq!(answers[0].1.reached, Some(file.len() as u64), "chunk {chunk_size}");
+        assert_eq!(answers[0], answers[1], "chunk {chunk_size}");
+    }
+}
+
+/// `inner`, `read` its synchronous read.
+struct ReadsHere {
+    inner: Arc<dyn ByteRangeSource>,
+    read: Arc<dyn BlockingRead>,
+}
+
+impl ByteRangeSource for ReadsHere {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Bytes>> + Send + '_>> {
+        self.inner.read_range(offset, len)
+    }
+    fn read_at_most(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Bytes>> + Send + '_>> {
+        self.inner.read_at_most(offset, len)
+    }
+    fn extent(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Extent>> + Send + '_>> {
+        self.inner.extent()
+    }
+    fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
+        Some(Arc::clone(&self.read))
+    }
+}
+
 /// A local file, its synchronous read recording the thread each read ran on
 /// — or declined, as a fetched source declines it.
 struct Recording {

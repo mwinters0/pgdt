@@ -12,17 +12,18 @@
 //! whether its end is known or not** (`docs/design/decisions.md`, "D315"): a
 //! parse over one writes the plain file's map, or refuses as it does, and a
 //! cold query reads its table and saves a map a dump reads through, its end
-//! still open.
+//! still open. **Nor does it lose a last line no newline ends**, wherever the
+//! chunks fall.
 
 use std::path::{Path, PathBuf};
 
 use pgdt_codec::SchemaMode;
 use pgdt_core::{Error, Result};
-use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache};
+use pgdt_dump::cache::{self, CacheMode, CacheStatus, LoadedCache, Opened};
 use pgdt_dump::{ReadOptions, ScanOptions, preamble_only};
 use pgdt_fixtures::{
-    EntryMethod, OpenUntilEnd, archive_fixture, arranged, recompressed_archive, remove_cache,
-    tar_fixture, unplaced_archive,
+    EntryMethod, OpenUntilEnd, archive_fixture, arranged, compressed_as, recompressed_archive,
+    remove_cache, tar_fixture, unplaced_archive,
 };
 use pgdt_io::OwnedSource;
 use pgdt_io::{BuiltOver, Extent, LocalFileSource, Origin};
@@ -95,6 +96,63 @@ async fn a_pass_over_an_open_extent_maps_what_the_plain_file_maps() {
             assert_eq!(saved.index, expected, "{label}");
         }
     }
+}
+
+/// **A last line no newline ends is read whatever the chunk**, one the text is
+/// a whole number of among them, where the empty read meeting the end comes
+/// after the last full chunk: a last statement mapped, and a last `COPY`
+/// block cut off refused, as the plain file has them, over a gzip, a zstd and
+/// an lz4 file. Real ones: a plain file this short has its end met by its
+/// open's first read.
+#[tokio::test]
+async fn a_last_line_with_no_newline_is_read_over_an_open_extent() {
+    let rows = "SET x = 1;\nCOPY public.t (a) FROM stdin;\n1\n2";
+    let run = "SET x = 1;\nINSERT INTO public.t VALUES (1);\nINSERT INTO public.t VALUES (2);";
+    let whole = format!("{rows}\n\\.\nSELECT 1;");
+    let mut refused = 0;
+    for text in [rows, run, &whole] {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("dump.sql");
+        std::fs::write(&plain, text).unwrap();
+        let opened = CacheMode::DISABLED.open(&Origin::local(&plain)).await.unwrap();
+        let expected = unsaved(opened, ReadOptions::default()).await;
+        refused += usize::from(matches!(expected, Err(Error::UnterminatedCopyBlock { .. })));
+        let wrapped = [".gz", ".zst", ".lz4"].map(|suffix| {
+            let path = dir.path().join(format!("dump.sql{suffix}"));
+            std::fs::write(&path, compressed_as(text.as_bytes(), suffix)).unwrap();
+            path
+        });
+        for chunk in 1..=text.len() {
+            let read = ReadOptions::default().with_chunk_size(chunk);
+            for path in &wrapped {
+                let opened = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
+                assert_eq!(opened.source.extent().await.unwrap().exact(), None);
+                let name = path.extension().unwrap().display();
+                let label = format!("{text:?} as {name} in chunks of {chunk}");
+                let mapped = unsaved(opened, read).await;
+                assert_eq!(refusal(&mapped), refusal(&expected), "{label}");
+                if let (Ok(mapped), Ok(expected)) = (&mapped, &expected) {
+                    assert_eq!(mapped.spans, expected.spans, "{label}");
+                }
+            }
+        }
+    }
+    assert_eq!(refused, 1, "the cut block alone is refused");
+}
+
+/// `opened` mapped whole at the data level by one reader under `read`, no
+/// cache kept, or its refusal.
+async fn unsaved(opened: Opened, read: ReadOptions) -> Result<DumpIndex> {
+    let run = map_file(
+        opened,
+        read,
+        &arranged(1),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::DATA,
+        &CancellationToken::new(),
+    )
+    .await?;
+    Ok(run.index)
 }
 
 /// **A first pass stopped short saves what it knows and no more**: its map

@@ -165,6 +165,14 @@ pub(crate) fn cancelled_read(error: &Error, cancel: &CancellationToken) -> bool 
 /// bank `index`, its map ending at the last block or run to have closed
 /// whatever the scanner's buffer holds, and stop ([`MapStop::Interrupted`]).
 async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop> {
+    // deficiency: KD261 — where the source's end was not known at the pass's
+    // start and the job just ended met it ([`ChunkedScanner::read_here`]), the
+    // save states that end, asked of the source, over a map whose last
+    // `splice` knew none, so with no `SpanBody::Unscanned` tail: a load holds
+    // its tiling to that end and reports it broken. The loop asks for the end
+    // only past its next read. **(c) unowned**; promoted by a report of it, or
+    // a change to what an interrupted pass saves. The fix is this asking for
+    // the end and splicing the tail before it saves.
     ctx.save(index).await?;
     Ok(MapStop::Interrupted)
 }
