@@ -121,12 +121,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **The statistics account's peak is judged over the live heap less all it holds in flight, in every leg** ("D81"), as
-  `M458` was admitted. That comparison now fails only where one at an update does. Before, the whole peak was compared,
-  which only the leg whose pieces decline can break rightly. With a table's growth charged at twice its size and
-  corrected once made, the account reads up to 34 MB over the heap at its peak, and so does what a decline reads: the
-  test passes, where the comparison before fails four legs of every run (`runs/m458-review/`, `mutant-growth-over-announced.log`).
-  Picked as it is because the wording admitted says so and no such fault is known, the sizes charged ahead having unit
-  tests of their own. **To decide: whether the legs that decline nothing are held to the whole peak again**, one line in
-  `statistics_account.rs`, which all 21 runs of the review pass, the nearest 67 kB inside; recommended. "D81" would then
-  say the peak is judged less what is being freed only where something declines.
+*(None open.)*
