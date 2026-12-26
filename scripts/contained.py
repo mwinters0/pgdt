@@ -269,8 +269,9 @@ SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
 INSTRUMENTS = frozenset({"heaptrack", "valgrind", "strace", "ltrace", "hyperfine", "samply"})
 PERF_RUNNING = frozenset({"record", "stat", "trace", "top", "mem", "sched", "c2c", "kmem", "lock"})
 
-#: A program this project builds, by its file name.
-BUILT_RE = re.compile(r"^(pgdt(-.+)?|gzip-inflate|peak-rss|count-instructions|gz_read|xz_decode)$")
+#: A program this project builds, by its file name. `pgdt-elevate` is none: it
+#: is a script, `pgdt_elevate.py`'s installed copy (`machine_setup.py`).
+BUILT_RE = re.compile(r"^(pgdt(-(?!elevate$).+)?|gzip-inflate|peak-rss|count-instructions|gz_read|xz_decode)$")
 
 #: Where a binary this project builds lives, as a path component.
 BUILT_DIRS = ("target", "runs", "alloc-builds", "release-image")

@@ -6,6 +6,7 @@ import inspect
 import unittest
 import unittest.mock
 
+import machine_setup
 from measurement import config
 from measurement import staging
 from measurement import test_support
@@ -38,6 +39,13 @@ class ReadingsContained(unittest.TestCase):
         for name, recipe in recipes.items():
             with self.subTest(recipe=name):
                 self.assertEqual(test_support.recipe_uncontained(recipe), [])
+
+    def test_a_recipe_elevating_by_the_installed_helper_is_let_through(self):
+        # As a machine whose sudo asks for a password sets it, whatever this one does.
+        cfg = config.Config(sudo="sudo -n", elevate=machine_setup.ELEVATE_INSTALLED)
+        recipe = placement.placement_recipe(cfg, "0" * 40, placement.ControlArms((("one", frozenset({0})),)))
+        self.assertIn(f"{machine_setup.ELEVATE_INSTALLED} drop-caches", recipe)
+        self.assertEqual(test_support.recipe_uncontained(recipe), [])
 
     def test_the_untimed_runs_go_through_contained(self):
         for function in (staging.Stager.profile, leg_binaries.count_saves):

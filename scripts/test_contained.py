@@ -29,6 +29,8 @@ REFUSED = [
     "env A=1 B=2 runs/pgdt-alloc-system parse --source a",
     "cd .. && timeout 60 ./target/debug/deps/pgdt_gzip_seek-0123abcd",
     "pgdt parse --source dump.sql",
+    "/x/pgdt-elevated parse --source dump.sql",
+    "target/release/pgdt-elevate parse",
     "perf record -F 4999 -- target/profiling/pgdt parse",
     "perf stat -e instructions:u -- ls",
     "heaptrack --record-only -o x pgdt",
@@ -90,6 +92,8 @@ ALLOWED = [
     "objdump -T target/profiling/pgdt | head",
     "target/release/pgdt --version",
     "runs/pgdt-release-thin --help",
+    # The elevation helper's installed copy, a script and no build.
+    "sudo -n /usr/local/libexec/pgdt-elevate drop-caches",
     "perf report -i runs/profile.data --stdio",
     "perf diff a.data b.data",
     "heaptrack_print --merge-backtraces=0 x.zst | c++filt",

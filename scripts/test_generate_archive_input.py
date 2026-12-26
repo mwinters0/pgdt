@@ -5,6 +5,8 @@ source's."""
 from __future__ import annotations
 
 import io
+import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -59,9 +61,22 @@ class Rows(unittest.TestCase):
     ROW = "\t".join(f"{n}.5" for n in range(1, len(perf.COLUMNS) + 1))
     DUMP = f"-- a comment\nCOPY public.perf (id) FROM stdin;\n{ROW}\n\\.\n\nSELECT 1;\n"
 
-    def _rows(self, dump: str) -> list[str]:
-        ran = subprocess.run(["bash", "-c", gen.ROWS], input=dump, capture_output=True, text=True, check=True)
+    def _rows(self, dump: str, env: dict[str, str] | None = None) -> list[str]:
+        ran = subprocess.run(["bash", "-c", gen.ROWS], input=dump, capture_output=True, text=True, check=True, env=env)
         return ran.stdout.split()
+
+    def test_the_length_is_read_however_late_it_is_counted(self):
+        copied = self.DUMP[self.DUMP.index("COPY") : self.DUMP.index("\nSELECT")]
+        with tempfile.TemporaryDirectory() as tmp:
+            for slow in ("wc", "sha256sum"):
+                with self.subTest(slow=slow):
+                    stub = Path(tmp) / slow / slow
+                    stub.parent.mkdir()
+                    stub.write_text(f'#!/bin/sh\nsleep 0.2\nexec {shutil.which(slow)} "$@"\n')
+                    stub.chmod(0o755)
+                    got = self._rows(self.DUMP, {**os.environ, "PATH": f"{stub.parent}:{os.environ['PATH']}"})
+                    self.assertEqual(got, self._rows(self.DUMP))
+                    self.assertEqual(got[1:], ["-", str(len(copied))])
 
     def _with(self, field: int, value: str) -> str:
         fields = self.ROW.split("\t")

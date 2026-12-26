@@ -99,10 +99,13 @@ FLOAT_FIELDS = tuple(n for n, (_, kind) in enumerate(perf.COLUMNS, 1) if kind in
 
 #: What a dump on standard input holds between each `COPY` and its end, in
 #: order: a hash of it without the floats, then its length in bytes with them.
+#: **Each command is a member of a pipeline**, so the shell waits for each and
+#: `pipefail` sees it fail: a `>(…)` of `tee`'s is no child of the shell's, and
+#: its `wait` returns before one has written. The hash comes first, `sha256sum`
+#: holding the pipe `wc` reads open until it ends.
 ROWS = (
-    r"LC_ALL=C sed -n '/^COPY .* FROM stdin;$/,/^\\\.$/p' "
-    f"| tee >(wc -c >/tmp/bytes.$$) | cut --complement -f{','.join(map(str, FLOAT_FIELDS))} | sha256sum; "
-    "wait; cat /tmp/bytes.$$"
+    r"{ { LC_ALL=C sed -n '/^COPY .* FROM stdin;$/,/^\\\.$/p' | tee /dev/fd/3 "
+    f"| cut --complement -f{','.join(map(str, FLOAT_FIELDS))} | sha256sum >&4; }} 3>&1 | wc -c; }} 4>&1"
 )
 
 
