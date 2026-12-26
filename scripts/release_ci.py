@@ -110,8 +110,8 @@ DRAFT_BODY = "Draft. The release text is the tag's annotation, set when the tag 
 
 #: The targets CI builds, attests and drafts.
 CI_TARGETS = (release.NATIVE_TARGET,)
-#: The targets built on the maintainer's machine and attached to CI's draft,
-#: whose fat link CI's runner cannot hold (D109).
+#: The targets built on the maintainer's machine and attached to CI's draft
+#: (D109).
 ATTACHED_TARGETS = (release.CROSS_TARGET,)
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")

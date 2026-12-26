@@ -26,14 +26,14 @@ layout-exposed). Reopens: thin's or the default's count at or below fat's on `pg
 successive trees; DataFusion moving its profile. Code: `test_the_shipped_profile_is_the_fat_leg_restated`.
 
 ### D109 arm64's archive is built on the maintainer's machine and attested by its release alone; x86-64's is CI's, with build provenance
-CI's runner cannot hold arm64's fat link (D105), so the arm64 archive is built in the pinned image on the maintainer's
-machine and attached to CI's draft. Its one attestation is the immutable release's, which `verify-asset` and mise's
-`github:` backend accept alone (RL1, RL2). Every in-image build shares one constant `SOURCE_DATE_EPOCH`, keyed too, so
-a rehearsal makes CI's x86-64 archive and `attach` refuses another. Rejected: the commit's time (a C object keeps its
-first); swap on the runner (a fat link paging); `ubuntu-24.04-arm`, or a paid or self-hosted runner; an arm64-only
-profile (reopens D105); a keyless signature as the maintainer (mise's backend fails it); `actions/attest` over the local
-build (provenance verifying and false). Reopens: a hosted runner holding the link; RL1 or RL2 failing. Code:
-`step_attach`, `CLOCK`.
+The arm64 archive is built in the pinned image on the maintainer's machine and attached to CI's draft: its fat link
+(D105) passed what CI's runner holds until `TARGET_RUSTFLAGS`, and no runner has tried it since. Its one attestation is
+the immutable release's, which `verify-asset` and mise's `github:` backend accept alone (RL1, RL2). Every in-image build
+shares one constant `SOURCE_DATE_EPOCH`, keyed too, so a rehearsal makes CI's x86-64 archive and `attach` refuses
+another. Rejected: the commit's time (a C object keeps its first); swap on the runner (a fat link paging);
+`ubuntu-24.04-arm`, or a paid or self-hosted runner; an arm64-only profile (reopens D105); a keyless signature as the
+maintainer (mise's backend fails it); `actions/attest` over the local build (provenance verifying and false). Reopens: a
+hosted runner holding the link; RL1 or RL2 failing. Code: `step_attach`, `CLOCK`.
 
 ### D110 The release suite is the round's, less the never-shipped measurement apparatus
 `release.py suite` leaves out each member whose manifest sets `[package.metadata.pgdt] apparatus`; `mise run check`
@@ -76,10 +76,10 @@ what a run cannot give back nearing `SUITE_MEMORY` (its `anon`, not its `memory.
 ### D329 A host short of memory loses a container of ours, never the session, and refuses a build it has no room for
 Every container `release.py` and `contained.py` start states an `oom_score_adj` above any a login session's processes
 carry (RT38). The score is what protects: a check at the start sees nothing launched after it. A `build` is refused as
-well where its limit is past `host_room`, so that limit is its own target's; a profile with line tables keeps `MEMORY`.
-Rejected: refusing a check or the suite so (the suite's build fills whatever limit it has with cache the kernel takes
-back, so its limit says nothing of its need, and a round would stop where it now passes), or having it wait (on load
-nobody unattended ends); one limit for every build (refusing x86-64's for want of arm64's room); a refusal on a host
-reserving no core (a CI runner, the build's alone). Reopens: an x86-64 build's `memory.peak` nearing its limit; a
-reading of what the suite's build cannot give back. Code: `OOM_SCORE_ADJ`, `Build.memory`, `refuse_short`. Evidence:
+well where its limit is past `host_room`, so that limit is what a fat link needs; a profile with line tables keeps
+`MEMORY`. Rejected: refusing a check or the suite so (the suite's build fills whatever limit it has with cache the
+kernel takes back, so its limit says nothing of its need, and a round would stop where it now passes), or having it wait
+(on load nobody unattended ends); `MEMORY` for every build (refusing one for want of room it never takes); a refusal on
+a host reserving no core (a CI runner, the build's alone). Reopens: a build's `memory.peak` nearing its limit; a reading
+of what the suite's build cannot give back. Code: `OOM_SCORE_ADJ`, `Build.memory`, `refuse_short`. Evidence:
 `test_release`'s refusal test.

@@ -1030,10 +1030,10 @@ class ThisRepo(unittest.TestCase):
         # directory they would rebuild the shipped binary under other flags.
         build = release.Build(profile="profiling", rustflags="-C force-frame-pointers=yes")
         self.assertEqual(build.cargo_argv(), release.Build(profile="profiling").cargo_argv())
-        seen = {}
+        seen = []
 
         def fake(argv, **kw):
-            seen.update(kw.get("env") or {})
+            seen.append((kw.get("env") or {}).get("RUSTFLAGS"))
             return subprocess.CompletedProcess(argv, 0, stdout=PGDT_BUILT)
 
         with unittest.mock.patch.object(release.subprocess, "run", fake), \
@@ -1042,8 +1042,11 @@ class ThisRepo(unittest.TestCase):
                 unittest.mock.patch.object(release, "image_floor", lambda t: (2, 41)), \
                 unittest.mock.patch.object(release, "check_floor", lambda *a: (True, [])), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(release.step_build([build]), 0)
-        self.assertEqual(seen.get("RUSTFLAGS"), "-C force-frame-pointers=yes")
+            for each in (build, release.Build(release.CROSS_TARGET), release.Build()):
+                self.assertEqual(release.step_build([each]), 0)
+        self.assertEqual(
+            seen, ["-C force-frame-pointers=yes", release.TARGET_RUSTFLAGS[release.CROSS_TARGET], None]
+        )
         with contextlib.redirect_stderr(io.StringIO()) as err:
             code = release.main(["build", "--profile=profiling", "--rustflags=-C force-frame-pointers=yes"])
         self.assertEqual(code, 2)
@@ -1056,8 +1059,8 @@ class ThisRepo(unittest.TestCase):
             release.build_step([release.Build(), release.Build(features=("system",))])
 
     def test_a_build_naming_no_target_builds_the_native_one_alone(self):
-        """An arm64 fat link has taken this machine's memory in a round that
-        had no use for it, so it is only ever built by name."""
+        """arm64's fat link takes as long as the native one, and a round has
+        no use for it, so it is only ever built by name."""
         seen = []
         with unittest.mock.patch.object(release, "ready_inside"), \
                 unittest.mock.patch.object(
@@ -1077,13 +1080,19 @@ class ThisRepo(unittest.TestCase):
             argv = release.build_run(["docker"], "t", builds, target=Path(tmp))
         return argv[argv.index("-m") + 1]
 
-    def test_a_build_runs_under_the_limit_its_own_target_needs(self):
+    def test_a_build_for_either_target_runs_under_the_limit_a_fat_link_needs(self):
         native, cross = release.Build(), release.Build(release.CROSS_TARGET)
-        self.assertEqual(self.limit([native]), memory_limits.X86_64_BUILD_MEMORY)
-        self.assertEqual(self.limit([release.Build(package="gzip-inflate")]), memory_limits.X86_64_BUILD_MEMORY)
-        self.assertEqual(self.limit([cross]), release.MEMORY)
-        self.assertEqual(self.limit([native, cross]), release.MEMORY, "the largest any of them needs")
-        self.assertEqual(set(release.BUILD_MEMORY), set(release.TARGETS))
+        for builds in ([native], [cross], [native, cross], [release.Build(package="gzip-inflate")]):
+            with self.subTest(builds=builds):
+                self.assertEqual(self.limit(builds), memory_limits.BUILD_MEMORY)
+
+    def test_arm64_s_link_leaves_out_the_pass_that_holds_every_function(self):
+        # The limit above is a reading of an arm64 link without the outliner.
+        never = "-C llvm-args=-enable-machine-outliner=never"
+        self.assertEqual(release.Build().rustc_flags(), "")
+        self.assertEqual(release.Build(rustflags="--cfg x").rustc_flags(), "--cfg x")
+        self.assertEqual(release.Build(release.CROSS_TARGET).rustc_flags(), never)
+        self.assertEqual(release.Build(release.CROSS_TARGET, rustflags="--cfg x").rustc_flags(), f"{never} --cfg x")
 
     def test_a_profile_with_debug_information_keeps_the_larger_limit(self):
         # Its x86-64 link has peaked past what the shipped profile's is given.
@@ -1092,7 +1101,7 @@ class ThisRepo(unittest.TestCase):
         self.assertGreater(len(released), 1)
         self.assertEqual([name for name, p in released.items() if p.get("debug")], [release.DEBUG_PROFILE])
         self.assertEqual(self.limit([release.Build(profile=release.DEBUG_PROFILE)]), release.MEMORY)
-        self.assertEqual(self.limit([release.Build(profile="release-fat")]), memory_limits.X86_64_BUILD_MEMORY)
+        self.assertEqual(self.limit([release.Build(profile="release-fat")]), memory_limits.BUILD_MEMORY)
 
     def test_a_build_the_host_has_no_room_for_is_refused_before_it_starts(self):
         needs = memory_limits.size_bytes(release.Build().memory())

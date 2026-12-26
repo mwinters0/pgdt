@@ -74,7 +74,7 @@ class Host(unittest.TestCase):
             self.assertEqual(memory_limits.main([]), 0)
         self.assertEqual(
             [line.split()[0] for line in out.getvalue().splitlines()],
-            ["MEMORY", "X86_64_BUILD_MEMORY", "HOST_MARGIN", "OOM_SCORE_ADJ", "MemTotal", "MemAvailable"],
+            ["MEMORY", "BUILD_MEMORY", "HOST_MARGIN", "OOM_SCORE_ADJ", "MemTotal", "MemAvailable"],
         )
 
 

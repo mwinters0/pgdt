@@ -118,4 +118,10 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **Whether CI builds the arm64 archive.** "D109" has the maintainer build and attach it because its fat link passed
+  what CI's x86-64 runner holds. `M421` left out the LLVM pass that took it there (`upstream.md`, "UF10"), and the link
+  now fits the limit x86-64's builds under, which that runner builds at every release. That is "D109"'s own condition for
+  reopening. The archive stays the maintainer's meanwhile, no runner having tried the link and what a release attests
+  being no out-of-band row's to change. Reconsidered, CI would build, attest and draft both archives: the arm64 one
+  gains build provenance, and `attach`, the rehearsal's part in a release's bytes and the manual's account of an archive
+  "built outside GitHub's runners" go. It starts with one dispatched build on a runner, and is a phase or a slice.

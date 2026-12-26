@@ -33,10 +33,11 @@ from typing import Sequence
 #: and a runner that cannot hold the build wants a job cap or a lighter test
 #: profile, measured first.
 MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "20g")
-#: The limit of a release build for x86-64, one fat link at a time and no debug
-#: information: the most such a build's container has peaked at, with room
-#: (`runs/m422-build-peaks/`).
-X86_64_BUILD_MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "14g")
+#: The limit of a release build for either target, one fat link at a time and
+#: no debug information: the most such a build's container has peaked at, with
+#: room (`runs/m422-build-peaks/`, `runs/m421-arm64-link/`). arm64's fits
+#: only as `release.TARGET_RUSTFLAGS` has it built.
+BUILD_MEMORY = os.environ.get("PGDT_RELEASE_MEMORY", "14g")
 
 #: What is left of the memory the host has available as containers start, for
 #: the host's own load to grow by while they run (`host_room`).
@@ -107,7 +108,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.parse_args(argv)
     gib = 1024**3
     print(f"MEMORY {MEMORY} ({size_bytes(MEMORY) / gib:.2f} GiB)")
-    print(f"X86_64_BUILD_MEMORY {X86_64_BUILD_MEMORY} ({size_bytes(X86_64_BUILD_MEMORY) / gib:.2f} GiB)")
+    print(f"BUILD_MEMORY {BUILD_MEMORY} ({size_bytes(BUILD_MEMORY) / gib:.2f} GiB)")
     print(f"HOST_MARGIN {HOST_MARGIN}")
     print(f"OOM_SCORE_ADJ {OOM_SCORE_ADJ}")
     print(f"MemTotal {machine_bytes() / gib:.2f} GiB")

@@ -11,8 +11,8 @@ which keeps the mechanism's detail; this file keeps the upstream side.
 
 Each site to revisit carries an `upstream: UF<k>` comment, and
 `cd scripts && uv run upstream.py` resolves every entry to its markers and
-back. **`UF1`–`UF9` are allocated, and none is reused.**
-<!-- upstream-watermark: UF9 -->
+back. **`UF1`–`UF10` are allocated, and none is reused.**
+<!-- upstream-watermark: UF10 -->
 
 ## UF1 — DataFusion's ungrouped-aggregate dynamic filter loses a column's bounds
 
@@ -315,3 +315,44 @@ back. **`UF1`–`UF9` are allocated, and none is reused.**
   leaves it out.
 - **When it lands.** Drop that assertion. The replacement in `remote_failure`
   stays only for a server's page echoing its request.
+
+## UF10 — LLVM's machine outliner holds an arm64 module's machine code whole, to outline almost nothing
+
+- **The issue.** LLVM schedules `MachineOutliner` at every optimized level for a
+  target setting `SupportsDefaultOutlining`, which AArch64 does and x86-64 does
+  not (`TargetPassConfig::addMachinePasses`). A module pass, it keeps every
+  function's machine code live until the module's last is compiled, and by
+  default outlines only from functions marked `minsize`. Under fat LTO in one
+  codegen unit (`../design/decisions.md`, "D105") the module is the whole
+  program, so arm64's link held about twice what x86-64's does and passed the
+  release build's container (`runs/m421-arm64-link/`). A user meets nothing;
+  whoever builds `pgdt` for arm64 under the shipped profile needs the memory.
+- **Upstream.** Issue
+  [llvm/llvm-project#247938](https://github.com/llvm/llvm-project/issues/247938),
+  "MachineOutliner holds every MachineFunction in memory even when it has
+  nothing to outline", open, filed 2026-12-02 over Zig's arm64 build, no
+  comment and no PR linked. Unchanged in LLVM 22, which Rust 1.98.0 carries, and
+  on `main` at `9b8fbbe2`. Read 2026-12-26.
+- **Fixed when.** The pinned Rust's LLVM frees each function's machine code as
+  it is emitted where the outliner has none to outline from, or holds only what
+  it may outline.
+- **Workaround.** `scripts/release.py` builds the arm64 target with `-C
+  llvm-args=-enable-machine-outliner=never` (`TARGET_RUSTFLAGS`), and holds it
+  to x86-64's limit (`memory_limits.BUILD_MEMORY`). What ships differs in about
+  a hundred cold functions, a few kilobytes in all: std's panic, failed-assert,
+  allocation-error and backtrace paths and `OnceLock`'s first initialization
+  keep their code in place of calls to outlined pieces; every other function's
+  instructions are the same but where the linker's Cortex-A53 workaround
+  follows an address. Rejected: a larger limit, which this machine has room for
+  only when nothing else runs and which every phase's code outgrows; the flag in
+  a `.cargo/config.toml`, which a `RUSTFLAGS` of anyone's replaces unsaid and
+  which reaches builds that need no such limit; thin LTO for arm64 alone, which
+  reopens "D105".
+- **Watch.** No test can: the fix is memory given back. `upgrade-deps` reads the
+  issue at each move of the Rust pin; an LLVM dropping the option fails the
+  arm64 build, naming it.
+- **When it lands.** Drop `TARGET_RUSTFLAGS` with `Build.rustc_flags`' use of it
+  and its test, once an arm64 build without it is read under `BUILD_MEMORY`; and
+  the flag's mention in
+  [`../design/roadmap-P59-fedora-copr-inbox.md`](../design/roadmap-P59-fedora-copr-inbox.md),
+  while that file stands.

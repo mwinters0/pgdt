@@ -11,8 +11,10 @@ again rather than trusting an entry that has aged.
 
 ## The shipped profile does not fit a standard COPR builder, and an RPM build makes it larger
 
-**Fact.** A standard COPR builder has 8 GB and 4 vCPUs. The shipped fat link peaks past that on x86-64 and at its
-20 GiB container's limit on arm64 (`runs/m422-build-peaks/peaks.txt`; `M421`). Fedora's `%cargo_prep` writes a profile
+**Fact.** A standard COPR builder has 8 GB and 4 vCPUs. The shipped fat link peaks past that on both architectures
+(`runs/m422-build-peaks/peaks.txt`, `runs/m421-arm64-link/README.txt`), and on arm64 at twice x86-64's unless rustc is
+told `-C llvm-args=-enable-machine-outliner=never`, which `scripts/release.py` says and a spec file would have to
+([`../status/upstream.md`](../status/upstream.md), "UF10"). Fedora's `%cargo_prep` writes a profile
 `rpm` that inherits `release`, so its fat LTO, and adds full debuginfo and one codegen unit
 (`runs/fedora-packaging-20261224/macros.cargo`); on x86-64 line tables alone took the same link to 16.4–17 GB. The
 x86-64 `release-thin` and `release-default` builds peaked at 5.3 and 6.5 GB, without debuginfo, and perhaps with
@@ -27,8 +29,8 @@ link-time optimization buys the shipped build"; Fedora's frame pointers are a co
 
 **Origin.** The maintainer's question on a COPR, 2026-12-24. COPR's sizes:
 <https://fedora-copr.github.io//posts/throwing-224-cores-to-rpmbuild>, and its documentation's "Builders in Fedora Copr
-are too slow!"; a like case, <https://github.com/fedora-copr/copr/issues/4550>. *Contingent on* `M421`, which may move
-the link's need, and on COPR's builders.
+are too slow!"; a like case, <https://github.com/fedora-copr/copr/issues/4550>. *Contingent on* COPR's
+builders.
 
 ---
 

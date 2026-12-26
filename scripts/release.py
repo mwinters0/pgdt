@@ -48,7 +48,7 @@ another compiler's C and another glibc fill.
 **A host short of memory loses the run, never the session**
 (`docs/design/decisions.md`, "D329"): each container is killed before the
 host's own processes (`memory_limits.OOM_SCORE_ADJ`), and a `build`, under the
-limit its target needs (`Build.memory`), is refused before it starts where the
+limit it needs (`Build.memory`), is refused before it starts where the
 host has less than that to give (`refuse_short`), as is a script's own
 build in the image under the limit it states (`command_run`). A `run` is
 not: its limit, `--memory`, is a ceiling a cargo build fills with cache.
@@ -132,7 +132,7 @@ from typing import Callable, Iterable, Mapping, Sequence
 import check
 import container_runtime
 import memory_limits
-from memory_limits import MEMORY
+from memory_limits import BUILD_MEMORY, MEMORY
 
 REPO = Path(__file__).resolve().parent.parent
 DOCKERFILE = REPO / "release" / "Dockerfile"
@@ -155,13 +155,16 @@ TARGETS: dict[str, str] = {
 NATIVE_TARGET = "x86_64-unknown-linux-gnu"
 #: The target the x86-64 image cross-builds, and the one an arm64 host is.
 CROSS_TARGET = "aarch64-unknown-linux-gnu"
-#: The memory limit a build for each target runs under (`Build.memory`).
-#: arm64's link reaches `MEMORY`, so its limit is that.
-BUILD_MEMORY: dict[str, str] = {
-    NATIVE_TARGET: memory_limits.X86_64_BUILD_MEMORY,
-    CROSS_TARGET: MEMORY,
+#: What rustc is told in every build for a target, ahead of the build's own
+#: `rustflags` (`Build.rustc_flags`). LLVM runs its machine outliner for arm64
+#: and not for x86-64, and the pass holds every function's machine code until
+#: the module's last is compiled, the whole program's under fat LTO, to outline
+#: from the few cold ones optimized for size. Without it the link fits
+#: `BUILD_MEMORY`. upstream: UF10
+TARGET_RUSTFLAGS: dict[str, str] = {
+    CROSS_TARGET: "-C llvm-args=-enable-machine-outliner=never",
 }
-#: The profile whose build is under `MEMORY` whatever its target: it carries
+#: The profile whose build is under `MEMORY` and not `BUILD_MEMORY`: it carries
 #: line tables, which its fat link holds beside everything else.
 DEBUG_PROFILE = "profiling"
 #: The variable `pgdt` reads to know it is a release's build, which must name
@@ -743,7 +746,12 @@ class Build:
 
     def memory(self) -> str:
         """The memory limit its container runs under."""
-        return MEMORY if self.profile == DEBUG_PROFILE else BUILD_MEMORY[self.target]
+        return MEMORY if self.profile == DEBUG_PROFILE else BUILD_MEMORY
+
+    def rustc_flags(self) -> str:
+        """The `RUSTFLAGS` its cargo runs under, its target's own first
+        (`TARGET_RUSTFLAGS`), or an empty string where neither states any."""
+        return " ".join(filter(None, (TARGET_RUSTFLAGS.get(self.target), self.rustflags)))
 
     def cargo_argv(self) -> list[str]:
         profile = ["--release"] if self.profile == "release" else ["--profile", self.profile]
@@ -966,8 +974,9 @@ def step_build(builds: Sequence[Build]) -> int:
     failed = 0
     for build in builds:
         argv = [*build.cargo_argv(), "--message-format=json-render-diagnostics"]
-        env = {**os.environ, "RUSTFLAGS": build.rustflags} if build.rustflags else None
-        shown = f"RUSTFLAGS={shlex.quote(build.rustflags)} " if build.rustflags else ""
+        flags = build.rustc_flags()
+        env = {**os.environ, "RUSTFLAGS": flags} if flags else None
+        shown = f"RUSTFLAGS={shlex.quote(flags)} " if flags else ""
         print(f"$ {shown}{shlex.join(argv)}", file=sys.stderr, flush=True)
         messages = subprocess.run(
             argv, cwd=REPO, check=True, stdout=subprocess.PIPE, text=True, env=env
@@ -1398,8 +1407,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("image", help="build the release image, unless one of these inputs is built")
     b = sub.add_parser("build", help="release-build pgdt in the image, each binary held to the floor")
-    # Not every target: a cross-built fat link takes most of the build's memory
-    # limit and only a release ships what it makes, so it is asked for by name.
+    # Not every target: a cross-built fat link takes as long as the native one
+    # and only a release ships what it makes, so it is asked for by name.
     b.add_argument(
         "--target", action="append", choices=sorted(TARGETS),
         help=f"one target (repeatable; default: {NATIVE_TARGET})",
