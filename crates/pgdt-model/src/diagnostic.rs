@@ -52,7 +52,7 @@ use serde::Serialize;
 /// column's type), `pgdt_query::ComparisonNote` (query, about one term of
 /// a query, or one column in a query's semantics) and `pgdt_query::PlanNote`
 /// (query, about one query's plan), and by what `datafusion-pgdump` reports
-/// over them — `Located`, `RefusedTable`, `UncollatedColumns` and
+/// over them — `Located`, `RefusedTables`, `UncollatedColumns` and
 /// `BudgetedPlanNote`.
 ///
 /// A sink wanting the structured record rather than the sentence recovers it

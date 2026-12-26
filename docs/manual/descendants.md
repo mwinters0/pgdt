@@ -78,7 +78,8 @@ route them, so:
 
 `pgdt info` says so under `diagnostics`, one line per root, naming the first
 partition its blocks hold and how many more, `--json` each. In `pgdt sql` a refused table is not listed, and
-attaching the dump names it on stderr.
+attaching the dump prints one line per root on stderr, counting the tables
+refused and naming the first.
 
 ## TimescaleDB
 

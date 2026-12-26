@@ -329,6 +329,13 @@ fn an_archive_answers_as_its_plain_twin() {
         let unread = sql(archive, events);
         let said = stdout_of(&unread) + &stderr_of(&unread);
         assert!(said.contains("needs 1 block(s) the map lists and no pass has read"), "{said}");
+        let refused: Vec<_> = said.lines().filter(|line| line.starts_with("error: ")).collect();
+        let counted = format!("error: {archive}: 3 tables are not listed, ");
+        assert!(
+            matches!(refused[..], [line] if line.starts_with(&counted)
+                && line.ends_with(" (`pgdt parse`)")),
+            "{said}"
+        );
         for source in [archive, plain] {
             run_ok(&["parse", "--source", source]);
         }

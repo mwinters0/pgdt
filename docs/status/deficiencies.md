@@ -761,11 +761,6 @@ than reading as a phase nobody has sliced.
   tradeoff** — warning there would leave no `C` column of an ordinary plain
   dump exact, nor with bounds. Detail: `crates/pgdt-codec/src/compare.rs`.
 
-- **KD240** — `pgdt sql` over an archive a cold `query` alone has read prints an
-  `error:` line for each table still unread, nearly every one, before its
-  prompt. **(b) owned by `M451`**. Detail:
-  `crates/datafusion-pgdump/src/catalog.rs`.
-
 - **KD241** — A directory archive somebody packed, `tar czf mydb.tar.gz
   mydb.dir/`, is not read: `pg_restore` reads none either, its files lying under
   the directory's name in whatever order the filesystem listed them, `toc.dat`

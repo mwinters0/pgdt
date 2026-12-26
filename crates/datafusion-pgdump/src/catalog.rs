@@ -15,7 +15,7 @@ use pgdt_query::TableSelector;
 
 use crate::dump::PgDump;
 use crate::error::{Error, Refusal};
-use crate::report::{RefusedTable, Reporting, Uncollated, report_located};
+use crate::report::{RefusedTable, Reporting, Uncollated, Unlisted};
 use crate::session::install;
 use crate::table::PgDumpTable;
 
@@ -39,11 +39,12 @@ pub const UNQUALIFIED_SCHEMA: &str = "public";
 /// carries one, and `dump`'s statistics are billed to that budget.
 /// `sink` hears the dump's findings and then every table's, each table named
 /// `catalog.schema.table`, and is kept to hear each scan's plan notes under
-/// that name; a table whose plan refuses is not listed, and is one
-/// [`RefusedTable`] finding instead. Every table's columns on their database's
-/// collation are one finding for each such collation not bytewise, and those on
-/// `C` one for each encoding not ordering as UTF-8, last, naming the dump by its
-/// origin ([`UncollatedColumns`](crate::UncollatedColumns)).
+/// that name; a table whose plan refuses is not listed, and is in one
+/// [`RefusedTables`](crate::RefusedTables) finding with those refused on the
+/// same ground, after every listed table's. Every table's columns on their
+/// database's collation are one finding for each such collation not bytewise,
+/// and those on `C` one for each encoding not ordering as UTF-8, last. Both
+/// name the dump by its origin ([`UncollatedColumns`](crate::UncollatedColumns)).
 pub fn register_dump(
     ctx: &SessionContext,
     name: Option<&str>,
@@ -81,16 +82,19 @@ pub fn register_dump(
     };
     dump.bill(&install(ctx));
     dump.report(sink.as_ref());
+    let mut unlisted = Unlisted::default();
     let mut uncollated = Uncollated::of(dump.origin());
     let names = named
         .into_iter()
         .map(|(database, name)| {
+            let database = database.as_deref();
             let catalog =
-                PgDumpCatalog::new(dump, database.as_deref(), &name, &sink, &mut uncollated);
+                PgDumpCatalog::new(dump, database, &name, &sink, &mut unlisted, &mut uncollated);
             ctx.register_catalog(&name, Arc::new(catalog));
             name
         })
         .collect();
+    unlisted.report(dump, sink.as_ref());
     uncollated.report(sink.as_ref());
     Ok(names)
 }
@@ -101,11 +105,12 @@ pub fn register_dump(
 /// alone, so `SHOW TABLES` and `information_schema`, which ask for every
 /// table, find each one built and none is built twice. Of two a hand-written file
 /// gives one name, `t` and `public.t`, the first alone is. **A table whose plan
-/// refuses is not listed**: its refusal is a [`RefusedTable`] finding the
-/// sink hears instead, so a listing names what can be queried. *Rejected:
-/// listing it and raising its refusal where it is asked for*, which fails every
-/// listing of the session over one table; *building each table on its first
-/// lookup*, which two statements planned at once build twice.
+/// refuses is not listed**: its refusal is in a
+/// [`RefusedTables`](crate::RefusedTables) finding the sink hears instead, so
+/// a listing names what can be queried. *Rejected: listing it and raising its
+/// refusal where it is asked for*, which fails every listing of the session
+/// over one table; *building each table on its first lookup*, which two
+/// statements planned at once build twice.
 pub(crate) struct PgDumpCatalog {
     schemas: BTreeMap<String, Arc<PgDumpSchema>>,
 }
@@ -121,13 +126,14 @@ impl PgDumpCatalog {
     /// `\connect` names — with every table's provider built, each table's
     /// findings handed to `sink` about the name SQL reaches it by under
     /// `catalog` and its scans reporting there, the uncollated columns counted
-    /// into `uncollated`. A table left unlisted is one [`RefusedTable`]
-    /// finding, after the schema's listed tables'.
+    /// into `uncollated` and the tables left unlisted into `unlisted`, for the
+    /// registration to report together.
     fn new(
         dump: &Arc<PgDump>,
         database: Option<&str>,
         catalog: &str,
         sink: &Arc<dyn DiagnosticSink>,
+        unlisted: &mut Unlisted,
         uncollated: &mut Uncollated,
     ) -> Self {
         let mut named: BTreeMap<String, BTreeMap<String, TableName>> = BTreeMap::new();
@@ -143,7 +149,6 @@ impl PgDumpCatalog {
             .into_iter()
             .map(|(schema_name, tables)| {
                 let mut schema = PgDumpSchema::default();
-                let mut refused = Vec::new();
                 for (table, qualified) in tables {
                     let subject = format!("{catalog}.{schema_name}.{table}");
                     let resolved = dump
@@ -158,15 +163,9 @@ impl PgDumpCatalog {
                         }
                         Err(error) => {
                             let error = dump.speller().error(error);
-                            refused.push((subject, RefusedTable { table: qualified, error }))
+                            unlisted.add(RefusedTable { name: subject, table: qualified, error });
                         }
                     }
-                }
-                // deficiency: KD240 — a finding a table, so a shell over an
-                // archive a cold query alone has read prints an error for nearly
-                // every table before its prompt.
-                for (subject, refused) in refused {
-                    report_located(sink.as_ref(), &subject, refused);
                 }
                 (schema_name, Arc::new(schema))
             })

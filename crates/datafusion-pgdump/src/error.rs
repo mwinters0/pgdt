@@ -61,9 +61,11 @@ pub enum Refusal {
     CacheNotComplete { pass: MappingPass, why: String },
     /// A table the cache holds at the metadata level, opened typed: the
     /// library's refusal ([`pgdt_core::Error::TableAtMetadataLevel`]), the
-    /// [`Error`]'s source, beside `pass`, which maps `table` again at the data
-    /// level (`docs/design/decisions.md`, "D35").
-    MetadataLevel { refused: Box<pgdt_core::Error>, pass: MappingPass, table: Box<TableName> },
+    /// [`Error`]'s source, beside `pass`, which maps `tables` again at the
+    /// data level (`docs/design/decisions.md`, "D35"): the table refused, or,
+    /// where a registration has several spelled at once, every table the dump
+    /// refuses so ([`RefusedTables`](crate::RefusedTables)).
+    MetadataLevel { refused: Box<pgdt_core::Error>, pass: MappingPass, tables: Vec<TableName> },
     /// A file naming no database registered with no catalog name, where
     /// nothing else supplies one.
     CatalogNameNeeded { origin: String },
@@ -152,11 +154,15 @@ impl fmt::Display for Refusal {
 /// parentheses where it has one.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.refusal)?;
-        match &self.spelling {
-            Some(spelling) => write!(f, " ({spelling})"),
-            None => Ok(()),
-        }
+        f.write_str(&spelled(&self.refusal, self.spelling()))
+    }
+}
+
+/// `refusal`'s sentence, closed by `spelling` in parentheses where there is one.
+pub(crate) fn spelled(refusal: &Refusal, spelling: Option<&str>) -> String {
+    match spelling {
+        Some(spelling) => format!("{refusal} ({spelling})"),
+        None => refusal.to_string(),
     }
 }
 

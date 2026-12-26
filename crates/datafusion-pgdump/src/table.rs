@@ -77,7 +77,7 @@ impl PgDumpTable {
             refused @ pgdt_core::Error::TableAtMetadataLevel { .. } => Refusal::MetadataLevel {
                 refused: Box::new(refused),
                 pass: dump.pass().clone(),
-                table: Box::new(table.name().clone()),
+                tables: vec![table.name().clone()],
             }
             .into(),
             other => Error::from(other),

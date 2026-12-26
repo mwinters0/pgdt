@@ -4,11 +4,12 @@
 //! to the sink it is built with: the file-level channel once per
 //! registration of the dump ([`PgDump::report`] for a table had alone), and each table's per-column findings and its columns'
 //! divergence from PostgreSQL in the semantics every scan asks for — or, for
-//! a table the catalog does not list, its [`RefusedTable`] — save the columns
+//! the tables a catalog does not list, one [`RefusedTables`] per ground they
+//! share and registration, after the catalogs' tables — save the columns
 //! on their database's collation, or on `C` in its encoding, which are one
 //! [`UncollatedColumns`] finding per collation or encoding and registration,
 //! after the rest. **What a scan's plan settled is reported when it is planned**, from `scan()`, to
-//! that sink. Each but the uncollated columns is [`Located`]. A query raises nothing
+//! that sink. Each but those two is [`Located`]. A query raises nothing
 //! on the comparison channel here — a pushed filter is one the library answers
 //! as DataFusion does, so that channel is empty
 //! (`pgdt_query::Table::divergences` said it already, per column) — and what
@@ -35,7 +36,7 @@ use pgdt_query::{ComparisonNote, PlanLever, PlanNote};
 
 use crate::budget::BudgetAccount;
 use crate::dump::PgDump;
-use crate::error::Error;
+use crate::error::{Error, Refusal, spelled};
 
 /// **A finding with what it is about**: the dump, or a table as SQL names it,
 /// beside the library's own finding, which names a column at most
@@ -46,8 +47,8 @@ use crate::error::Error;
 /// [`Finding::as_any`] is this, so a structured sink downcasts to it, reads
 /// [`Located::subject`], and downcasts [`Located::finding`] to the library's
 /// record — a plan note quoting a budget to its [`BudgetedPlanNote`]. Every
-/// finding the adapter reports is one, but a registration's
-/// [`UncollatedColumns`], which names its own subject.
+/// finding the adapter reports is one, but a registration's [`RefusedTables`]
+/// and [`UncollatedColumns`], each naming its own subject.
 #[derive(Debug)]
 pub struct Located {
     /// What the finding is about: the dump's origin, or the table as SQL
@@ -112,29 +113,138 @@ impl Reporting {
 
 /// A table of the dump its catalog does not list, because the library's plan
 /// of it refuses — its `COPY` blocks naming different columns, say — with
-/// that refusal. It is what [`crate::catalog::register_dump`] hands the sink in place
-/// of the table's findings, and the only place its refusal is said: a query
-/// naming the table finds no such table (`crate::catalog::PgDumpCatalog`).
+/// that refusal: one of a [`RefusedTables`].
 #[derive(Debug)]
 pub struct RefusedTable {
+    /// The table as SQL would reach it, were it listed.
+    pub name: String,
     /// The table, as the dump names it.
     pub table: TableName,
     /// What planning it raised.
     pub error: Error,
 }
 
-impl Finding for RefusedTable {
+/// **The tables one registration leaves unlisted on one ground**, as one
+/// finding: every table with blocks no pass has read, say. A table refused for
+/// what is its own alone is a finding of one
+/// (`docs/design/decisions.md`, "D339"). It is what [`crate::register_dump`]
+/// hands the sink in place of the tables' findings, every catalog's tables in
+/// it, and the only place their refusals are said: a query naming one finds no
+/// such table (`crate::catalog::PgDumpCatalog`).
+///
+/// Its message counts the tables and says the first one's refusal; a caller
+/// wanting each table's reads the fields by downcasting ([`Finding::as_any`]).
+#[derive(Debug)]
+pub struct RefusedTables {
+    /// What the registration is named by: the dump's origin.
+    pub subject: String,
+    /// Each table, by catalog, schema and name; never none.
+    pub tables: Vec<RefusedTable>,
+    /// The front end's words for the remedy of them all, where it has any:
+    /// its spelling of the first's refusal, or of one naming every table
+    /// where the remedy does ([`Refusal::MetadataLevel`]).
+    pub spelling: Option<String>,
+}
+
+impl Finding for RefusedTables {
     /// An error: the dump holds rows no query of this session can reach.
     fn severity(&self) -> Severity {
         Severity::Error
     }
 
     fn message(&self) -> String {
-        format!("not listed, since no query of it can be planned: {}", self.error)
+        let RefusedTable { name, error, .. } = &self.tables[0];
+        let refusal = spelled(error.refusal(), self.spelling.as_deref());
+        match self.tables.len() {
+            1 => format!("{name}: not listed, since no query of it can be planned: {refusal}"),
+            count => format!(
+                "{}: {count} tables are not listed, since no query of them can be planned, all \
+                 for the same reason; the first, {name}: {refusal}",
+                self.subject
+            ),
+        }
     }
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+}
+
+/// What a refusal turns on, and its remedy with it, where a dump's other
+/// tables can share it: what is left of the refusal once the table and the
+/// places it names are taken out.
+#[derive(Debug, PartialEq, Eq)]
+enum Ground {
+    MetadataLevel,
+    BlocksNotRead,
+    CompressedChunks,
+    ThroughRoot { database: Option<String>, root: String },
+    CatalogUnreadable { missing: Vec<String>, malformed: Vec<String> },
+    StatementUnread { construct: String },
+}
+
+impl Ground {
+    /// The ground `refused` refuses `table` on, `None` where it is the
+    /// table's own, which any refusal not named here is taken to be: said
+    /// apart, none is lost.
+    fn of(table: &TableName, refused: &Refusal) -> Option<Self> {
+        use pgdt_core::Error as Lib;
+        Some(match refused {
+            Refusal::MetadataLevel { .. } => Self::MetadataLevel,
+            Refusal::Library(Lib::BlocksNotRead { .. }) => Self::BlocksNotRead,
+            Refusal::Library(Lib::CompressedChunks { .. }) => Self::CompressedChunks,
+            Refusal::Library(Lib::PartitionThroughRoot { root, .. }) => {
+                Self::ThroughRoot { database: table.database.clone(), root: root.clone() }
+            }
+            Refusal::Library(Lib::TimescaleCatalogUnreadable { missing, malformed, .. }) => {
+                Self::CatalogUnreadable { missing: missing.clone(), malformed: malformed.clone() }
+            }
+            Refusal::Library(Lib::InsertStatementUnread { construct, .. }) => {
+                Self::StatementUnread { construct: construct.clone() }
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// A registration's [`RefusedTables`], gathered as its catalogs are built and
+/// reported after them.
+#[derive(Default)]
+pub(crate) struct Unlisted {
+    /// The tables of each ground met, in the order first met.
+    grounds: Vec<(Option<Ground>, Vec<RefusedTable>)>,
+}
+
+impl Unlisted {
+    /// Count `refused` among the tables sharing its ground.
+    pub(crate) fn add(&mut self, refused: RefusedTable) {
+        let ground = Ground::of(&refused.table, refused.error.refusal());
+        let held = self.grounds.iter_mut().find(|(held, _)| ground.is_some() && *held == ground);
+        match held {
+            Some((_, tables)) => tables.push(refused),
+            None => self.grounds.push((ground, vec![refused])),
+        }
+    }
+
+    /// Hand `sink` each ground's finding, about `dump` and spelled as it spells.
+    pub(crate) fn report(self, dump: &PgDump, sink: &dyn DiagnosticSink) {
+        for (_, tables) in self.grounds {
+            let first = &tables[0];
+            let spelling = match first.error.refusal() {
+                Refusal::MetadataLevel { pass, .. } if tables.len() > 1 => {
+                    let table = first.table.qualified_name();
+                    let all = Refusal::MetadataLevel {
+                        refused: Box::new(pgdt_core::Error::TableAtMetadataLevel { table }),
+                        pass: pass.clone(),
+                        tables: tables.iter().map(|refused| refused.table.clone()).collect(),
+                    };
+                    dump.speller().error(all).spelling().map(str::to_owned)
+                }
+                _ => first.error.spelling().map(str::to_owned),
+            };
+            let subject = dump.origin().to_string();
+            sink.report(&RefusedTables { subject, tables, spelling });
+        }
     }
 }
 
@@ -374,6 +484,67 @@ mod tests {
     fn keys(message: &str) -> Vec<&'static str> {
         let listed = message.split_once("the settings that move it: ").map_or("", |(_, list)| list);
         [ALLOWANCE, POOL, CHUNK, COUNT].into_iter().filter(|key| listed.contains(key)).collect()
+    }
+
+    /// **Tables share a ground where what refuses them, and its remedy, is
+    /// one**, the table and the places it names aside: one root of one
+    /// database, one catalog's fault, one construct. A refusal that is the
+    /// table's own is never shared, two alike among them.
+    #[test]
+    fn tables_share_a_ground_by_what_refuses_them() {
+        use pgdt_core::{Error as Lib, Position};
+        let table = || "public.t".to_string();
+        let through = |root: &str| Lib::PartitionThroughRoot {
+            table: table(),
+            root: root.to_string(),
+            header_offsets: Vec::new(),
+            inheritance_only: false,
+        };
+        let catalog = |missing: &str| Lib::TimescaleCatalogUnreadable {
+            table: table(),
+            missing: vec![missing.to_string()],
+            malformed: Vec::new(),
+        };
+        let statement = |line, construct: &str| Lib::InsertStatementUnread {
+            table: table(),
+            line,
+            offset: Position::in_file(line),
+            construct: construct.to_string(),
+            floor: None,
+        };
+        let disagree = || Lib::TableColumnsDisagree {
+            table: table(),
+            header_offset: Position::in_file(0),
+            other_offset: Position::in_file(9),
+        };
+        let mut unlisted = Unlisted::default();
+        for (database, refused) in [
+            ("a", Lib::BlocksNotRead { table: table(), blocks: 1 }),
+            ("a", through("public.r")),
+            ("b", Lib::BlocksNotRead { table: table(), blocks: 2 }),
+            ("b", through("public.r")),
+            ("a", through("public.s")),
+            ("a", through("public.r")),
+            ("a", Lib::CompressedChunks { table: table(), chunks: vec!["c".into()] }),
+            ("a", Lib::CompressedChunks { table: table(), chunks: vec!["d".into()] }),
+            ("a", catalog("chunk.id")),
+            ("a", catalog("chunk.status")),
+            ("a", catalog("chunk.id")),
+            ("a", statement(1, "a cast")),
+            ("a", statement(2, "a vertical tab")),
+            ("a", statement(3, "a cast")),
+            ("a", disagree()),
+            ("a", disagree()),
+        ] {
+            let table = TableName {
+                database: Some(database.to_string()),
+                schema: Some("public".to_string()),
+                table: "t".to_string(),
+            };
+            unlisted.add(RefusedTable { name: String::new(), table, error: refused.into() });
+        }
+        let counts: Vec<_> = unlisted.grounds.iter().map(|(_, tables)| tables.len()).collect();
+        assert_eq!(counts, [2, 2, 1, 1, 2, 2, 1, 2, 1, 1, 1]);
     }
 
     /// **The note's sentence, then one clause**: the allowance and where it

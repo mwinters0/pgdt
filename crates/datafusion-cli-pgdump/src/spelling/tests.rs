@@ -9,15 +9,18 @@ fn pass(postgres_invalid_values: PostgresInvalidValues) -> MappingPass {
     MappingPass { location: "/d/koji.dump".to_string(), cache_path: None, postgres_invalid_values }
 }
 
-fn metadata_level(postgres_invalid_values: PostgresInvalidValues) -> Refusal {
+fn metadata_level(postgres_invalid_values: PostgresInvalidValues, tables: &[&str]) -> Refusal {
     Refusal::MetadataLevel {
         refused: Box::new(pgdt_core::Error::TableAtMetadataLevel { table: "public.meta".into() }),
         pass: pass(postgres_invalid_values),
-        table: Box::new(TableName {
-            database: None,
-            schema: Some("public".to_string()),
-            table: "meta".to_string(),
-        }),
+        tables: tables
+            .iter()
+            .map(|table| TableName {
+                database: None,
+                schema: Some("public".to_string()),
+                table: table.to_string(),
+            })
+            .collect(),
     }
 }
 
@@ -60,7 +63,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             ),
         ),
         (
-            metadata_level(PostgresInvalidValues::Default),
+            metadata_level(PostgresInvalidValues::Default, &["meta"]),
             Some(
                 "`pgdt parse --source /d/koji.dump --statistics-level metadata,public.meta=data`; \
                  `:strings`",
@@ -71,7 +74,7 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             ),
         ),
         (
-            metadata_level(PostgresInvalidValues::Ignore),
+            metadata_level(PostgresInvalidValues::Ignore, &["meta"]),
             Some(
                 "`pgdt parse --source /d/koji.dump --postgres-invalid-values ignore \
                  --statistics-level metadata,public.meta=data`; `:strings`",
@@ -79,6 +82,15 @@ fn each_refusal_is_spelled_in_its_registration_s_grammar() {
             Some(
                 "`pgdt parse --source /d/koji.dump --postgres-invalid-values ignore \
                  --statistics-level metadata,public.meta=data`; \
+                 `'pgdump.schema_mode' 'strings'`",
+            ),
+        ),
+        // Several are every table at the metadata level, so none is named.
+        (
+            metadata_level(PostgresInvalidValues::Default, &["meta", "more"]),
+            Some("`pgdt parse --source /d/koji.dump --statistics-level data`; `:strings`"),
+            Some(
+                "`pgdt parse --source /d/koji.dump --statistics-level data`; \
                  `'pgdump.schema_mode' 'strings'`",
             ),
         ),

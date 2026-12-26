@@ -36,12 +36,12 @@ pub(crate) fn spelling(grammar: Grammar, refused: &Refusal) -> Option<String> {
     let option = |key: &str, value: &str| format!("`'pgdump.{key}' '{value}'`");
     let spelled = match (refused, grammar) {
         (Refusal::Library(refused), _) => return library(grammar, refused),
-        (Refusal::CacheNotComplete { pass, .. }, _) => format!("`{}`", parse(pass, None)),
-        (Refusal::MetadataLevel { pass, table, .. }, Grammar::Source) => {
-            format!("`{}`; `:strings`", parse(pass, Some(table)))
+        (Refusal::CacheNotComplete { pass, .. }, _) => format!("`{}`", parse(pass, &[])),
+        (Refusal::MetadataLevel { pass, tables, .. }, Grammar::Source) => {
+            format!("`{}`; `:strings`", parse(pass, tables))
         }
-        (Refusal::MetadataLevel { pass, table, .. }, Grammar::Statement) => {
-            format!("`{}`; {}", parse(pass, Some(table)), option("schema_mode", "strings"))
+        (Refusal::MetadataLevel { pass, tables, .. }, Grammar::Statement) => {
+            format!("`{}`; {}", parse(pass, tables), option("schema_mode", "strings"))
         }
         (Refusal::CatalogNameNeeded { .. }, Grammar::Source) => "`--source NAME=SOURCE`".to_string(),
         (Refusal::CatalogNameRefused { .. }, Grammar::Source) => {
@@ -183,7 +183,9 @@ fn library(grammar: Grammar, refused: &pgdt_core::Error) -> Option<String> {
 /// The `pgdt parse` that runs `pass`, putting `data_level` at the data level
 /// and keeping every other table's level but a table of its schema and name
 /// in another database's, a parse never recording less than a cache holds.
-fn parse(pass: &MappingPass, data_level: Option<&TableName>) -> String {
+/// Several are every table the dump refuses at the metadata level
+/// ([`Refusal::MetadataLevel`]), so the level is stated of all and none named.
+fn parse(pass: &MappingPass, data_level: &[TableName]) -> String {
     let mut parse = format!("pgdt parse --source {}", pass.location);
     if let Some(path) = &pass.cache_path {
         parse.push_str(&format!(" --cache {}", path.display()));
@@ -191,8 +193,13 @@ fn parse(pass: &MappingPass, data_level: Option<&TableName>) -> String {
     if pass.goes_past_refused_values() {
         parse.push_str(" --postgres-invalid-values ignore");
     }
-    if let Some(table) = data_level {
-        parse.push_str(&format!(" --statistics-level metadata,{}=data", table.qualified_name()));
+    match data_level {
+        [] => {}
+        [table] => {
+            let table = table.qualified_name();
+            parse.push_str(&format!(" --statistics-level metadata,{table}=data"));
+        }
+        _ => parse.push_str(" --statistics-level data"),
     }
     parse
 }

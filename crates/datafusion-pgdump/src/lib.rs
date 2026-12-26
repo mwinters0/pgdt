@@ -26,7 +26,9 @@
 //! table's column findings and divergence from PostgreSQL, the columns on their
 //! database's collation one finding a registration for each such collation not
 //! bytewise, and those on `C` one for each encoding not ordering as UTF-8
-//! ([`UncollatedColumns`]); and what a scan's plan settles is handed to it when the scan is planned (`crate::report`).
+//! ([`UncollatedColumns`]), and the tables left unlisted one for each ground
+//! they are refused on ([`RefusedTables`]); and what a scan's plan settles is
+//! handed to it when the scan is planned (`crate::report`).
 //! What a scan finds while reading is a plan metric under `EXPLAIN ANALYZE`.
 //! `CREATE EXTERNAL TABLE … STORED AS PGDUMP` is [`register_table_factory`]'s.
 //! Two values keyed in DataFusion's semantics under two orders are ordered
@@ -80,7 +82,7 @@ pub use dump::{PgDump, PgDumpOptions};
 pub use error::{Error, MappingPass, Refusal, Spelling};
 pub use factory::{PGDUMP_FILE_TYPE, register_table_factory};
 pub use key::compare_value_keys;
-pub use report::{BudgetedPlanNote, Located, RefusedTable, UncollatedColumns};
+pub use report::{BudgetedPlanNote, Located, RefusedTable, RefusedTables, UncollatedColumns};
 pub use session::ready_session;
 pub use settings::PgDumpSettings;
 pub use table::PgDumpTable;

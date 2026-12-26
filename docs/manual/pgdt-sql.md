@@ -161,9 +161,16 @@ months, then days, then time, a bare `numeric`, `jsonb` or `inet` as the text
 it is emitted as. `pgdt query` compares as PostgreSQL does where it can
 ([type handling](type-handling.md)); here SQL is DataFusion's.
 
-**A table no query can read is an `error:` line, and is not listed** — one
-whose `COPY` blocks name different columns, say, which no one schema holds.
-Every other table attaches.
+**A table no query can read is not listed, and an `error:` line says why** —
+one whose `COPY` blocks name different columns, say, which no one schema holds.
+Every other table attaches. Tables refused for the same reason share a line,
+which counts them and quotes the first one's refusal; `SHOW TABLES` lists those
+that did attach. An archive only a `pgdt query` has read has one line for all
+the tables not read yet, which a `pgdt parse` reads:
+
+```
+error: mydb.dump: 71 tables are not listed, since no query of them can be planned, all for the same reason; the first, mydb.logs.events: table `logs.events` needs 1 block(s) the map lists and no pass has read — map the dump again, which reads them (`pgdt parse`)
+```
 
 **Text columns with no `COLLATE` clause are counted, not listed**: on a real
 dump that is nearly every text column, so the dump gets one line saying how

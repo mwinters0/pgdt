@@ -3,7 +3,7 @@
 //! **A registration's findings are the library's own, named.** Each finding a
 //! sink hears is one the library produced — a `Diagnostic`, a `ResolvedColumn`
 //! or a `ComparisonNote`, recovered through `as_any` — or the provider's
-//! `RefusedTable` for a table whose plan refuses, or its `UncollatedColumns`,
+//! `RefusedTables` for those whose plans refuse, or its `UncollatedColumns`,
 //! with the dump or the table it is about in front of its sentence. What a
 //! refusal is across DataFusion's boundary is held here too.
 
@@ -15,7 +15,7 @@ use arrow::array::RecordBatch;
 use datafusion::error::DataFusionError;
 use datafusion::prelude::{SessionConfig, SessionContext};
 use datafusion_pgdump::{
-    Error, Located, PgDump, PgDumpOptions, Refusal, RefusedTable, Spelling, UncollatedColumns,
+    Error, Located, PgDump, PgDumpOptions, Refusal, RefusedTables, Spelling, UncollatedColumns,
     register_dump, register_table_factory,
 };
 use pgdt_codec::compare::{ComparisonDivergence, ComparisonSemantics};
@@ -23,7 +23,7 @@ use pgdt_codec::{ResolvedColumn, SchemaMode};
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{self, CacheMode, StrictIdentity};
 use pgdt_fixtures::arranged;
-use pgdt_fixtures::{parsed_copy, ungathered};
+use pgdt_fixtures::{inheritance_fixture, parsed_copy, ungathered, unread};
 use pgdt_io::LocalFileSource;
 use pgdt_io::OwnedSource;
 use pgdt_mapping::map_file;
@@ -62,7 +62,7 @@ impl DiagnosticSink for Heard {
             "column"
         } else if any.is::<ComparisonNote>() {
             "comparison"
-        } else if any.is::<RefusedTable>() {
+        } else if any.is::<RefusedTables>() {
             "refused"
         } else if any.is::<UncollatedColumns>() {
             "uncollated"
@@ -268,8 +268,9 @@ async fn a_metadata_level_table_is_refused_naming_its_mapping_pass() {
     assert_eq!(ok.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
 
     let spelling: Arc<dyn Spelling> = Arc::new(|refused: &Refusal| match refused {
-        Refusal::MetadataLevel { pass, table, .. } => {
-            Some(format!("map {} with {} at data", pass.location, table.qualified_name()))
+        Refusal::MetadataLevel { pass, tables, .. } => {
+            let tables: Vec<_> = tables.iter().map(|table| table.qualified_name()).collect();
+            Some(format!("map {} with {} at data", pass.location, tables.join(" and ")))
         }
         _ => None,
     });
@@ -293,6 +294,108 @@ async fn a_metadata_level_table_is_refused_naming_its_mapping_pass() {
     assert_eq!(schema.table_names(), ["meta", "ok"]);
     let meta = rows(&ctx, "SELECT * FROM shop.public.meta").await.unwrap();
     assert_eq!(meta.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
+}
+
+/// Each [`RefusedTables`] registering `dump` as `shop` reports: its tables by
+/// name, and its sentence.
+fn refusals(dump: &Arc<PgDump>) -> Vec<(Vec<String>, String)> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let sink = {
+        let (heard, origin) = (Arc::clone(&heard), dump.origin().to_string());
+        move |finding: &dyn Finding| {
+            if let Some(refused) = finding.as_any().downcast_ref::<RefusedTables>() {
+                assert_eq!((finding.severity(), &refused.subject), (Severity::Error, &origin));
+                let tables = refused.tables.iter().map(|refused| {
+                    let table = refused.table.qualified_name();
+                    assert_eq!(refused.name, format!("shop.{table}"));
+                    assert!(refused.error.to_string().contains(&format!("`{table}`")));
+                    table
+                });
+                heard.lock().unwrap().push((tables.collect(), finding.message()));
+            }
+        }
+    };
+    register_dump(&SessionContext::new(), Some("shop"), dump, Arc::new(sink)).unwrap();
+    std::mem::take(&mut heard.lock().unwrap())
+}
+
+/// **Tables left unlisted on one ground are one finding**, naming the dump,
+/// counting them and saying the first one's refusal, whatever schemas they are
+/// in; each table's refusal is on the finding
+/// (`docs/design/decisions.md`, "D339"). Partitions written through one root
+/// are one, beside the tables no pass has read, another; two tables whose
+/// blocks disagree, each with its own, are two of one.
+#[tokio::test(flavor = "multi_thread")]
+async fn tables_left_unlisted_on_one_ground_are_one_finding() {
+    let dir = tempfile::tempdir().unwrap();
+    let opened = |path: PathBuf| async move {
+        PgDump::open(path.to_str().unwrap(), PgDumpOptions::default()).await.unwrap()
+    };
+
+    let fixture = inheritance_fixture(18, "load-via-partition-root");
+    let copy = parsed_copy(&fixture, dir.path(), &StatisticsRequest::DATA).await;
+    let partitions = ["reading_2020", "reading_2020_north", "reading_2020_south", "reading_2021"]
+        .map(|table| format!("public.{table}"));
+    let through = |origin: &str| {
+        format!(
+            "{origin}: 4 tables are not listed, since no query of them can be planned, all for \
+             the same reason; the first, shop.public.reading_2020: table `public.reading_2020` \
+             has rows written through its partition root `public.reading`"
+        )
+    };
+    let dump = opened(copy.clone()).await;
+    let [(tables, message)] = refusals(&dump).try_into().unwrap();
+    assert_eq!(tables, partitions);
+    assert!(message.starts_with(&through(dump.origin())), "{message}");
+
+    unread(&copy, |block| Some(block.unread())).await;
+    let dump = opened(copy).await;
+    let found = refusals(&dump);
+    let [(others, message), (tables, sentence)] = found.as_slice() else { panic!("{found:#?}") };
+    assert_eq!(*tables, partitions);
+    assert!(sentence.starts_with(&through(dump.origin())), "{sentence}");
+    assert_eq!(others.len() + tables.len(), dump.tables().len(), "every table: {found:#?}");
+    assert_eq!(others[0], "kennel.puppy");
+    let counted = format!("{}: {} tables are not listed, ", dump.origin(), others.len());
+    assert!(message.starts_with(&counted), "{message}");
+    assert!(message.contains("; the first, shop.kennel.puppy: table `kennel.puppy` needs"));
+
+    let disagreeing = dir.path().join("disagreeing.sql");
+    let block = |table, column| format!("COPY public.{table} (a, {column}) FROM stdin;\n\\.\n\n");
+    let text = [("t", "b"), ("t", "c"), ("u", "b"), ("u", "c")].map(|(t, c)| block(t, c)).concat();
+    std::fs::write(&disagreeing, text).unwrap();
+    let copy = parsed_copy(&disagreeing, dir.path(), &StatisticsRequest::DATA).await;
+    let [(t, first), (u, second)] = refusals(&opened(copy).await).try_into().unwrap();
+    assert_eq!([t, u], [["public.t"], ["public.u"]]);
+    for (message, table) in [(first, "t"), (second, "u")] {
+        let own = format!("shop.public.{table}: not listed, since no query of it can be planned: ");
+        assert!(message.starts_with(&own), "{message}");
+    }
+}
+
+/// **Several tables at the metadata level are spelled at once**: the front end
+/// is asked for one remedy naming every one, in every schema, where the first
+/// one's own would leave the rest unlisted.
+#[tokio::test(flavor = "multi_thread")]
+async fn metadata_level_tables_are_spelled_as_one_remedy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("levels.sql");
+    let block = |table: &str| format!("COPY {table} (a) FROM stdin;\n1\n\\.\n\n");
+    std::fs::write(&path, ["public.a", "public.b", "other.a"].map(block).concat()).unwrap();
+    let copy = parsed_copy(&path, dir.path(), &StatisticsRequest::METADATA).await;
+    let spelling: Arc<dyn Spelling> = Arc::new(|refused: &Refusal| match refused {
+        Refusal::MetadataLevel { tables, .. } => {
+            let tables: Vec<_> = tables.iter().map(|table| table.qualified_name()).collect();
+            Some(format!("map {}", tables.join(", ")))
+        }
+        _ => None,
+    });
+    let options = PgDumpOptions { spelling: Some(spelling), ..PgDumpOptions::default() };
+    let dump = PgDump::open(copy.to_str().unwrap(), options).await.unwrap();
+    let [(tables, message)] = refusals(&dump).try_into().unwrap();
+    assert_eq!(tables, ["other.a", "public.a", "public.b"]);
+    assert!(message.contains(": 3 tables are not listed, "), "{message}");
+    assert!(message.ends_with(" (map other.a, public.a, public.b)"), "{message}");
 }
 
 /// **`STORED AS PGDUMP` registers the table its options name**, answering

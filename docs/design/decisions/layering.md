@@ -41,6 +41,16 @@ in the library's order on every refusal leaving a command; `datafusion-pgdump`'s
 `Remedy` (a second taxonomy); a sentence per variant per front end (wording that drifted); spelling in `pgdt sql`'s
 `run()` alone; DataFusion's `Context`; a variant wrapping any refusal.
 
+### D339 A registration's unlisted tables are one finding for each ground they share, said by the first one's refusal
+A ground is what refuses a table and its remedy, the table and the places it names aside: a partition root, a catalog's
+fault, a construct, or blocks unread, compressed or at the metadata level. The message counts the tables and quotes the
+first's refusal, so the library's sentence is the only one (D107); the finding holds each table's own error. A front end
+spells one remedy for them all: at the metadata level, where a parse names its tables, it is handed every one. A refusal
+no other table can share is a finding of one. Why: a dump partly read refuses nearly every table alike. Rejected: a
+sentence per ground without its table, drifting from the refusal's; one finding a variant, hiding a second root's
+remedy; the first's own spelling at the metadata level, whose parse leaves the rest unlisted; the front end folding them
+(D59). Code: `RefusedTables`, `Ground`. Evidence: `tables_left_unlisted_on_one_ground_are_one_finding`.
+
 ### D129 A core error displays its cause and never chains it
 A `pgdt_core::Error` variant carrying a cause, an `io::Error` or a dependency's `Cause`, writes it into its `Display`
 and has no `source`: a reporter walking the chain (anyhow's `Caused by:`) prints each message once, and one printing
