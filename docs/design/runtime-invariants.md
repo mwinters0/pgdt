@@ -568,6 +568,12 @@ reaped in that cgroup. It is readable **from inside** the container by the
 container's own processes, so it can be read after a command and before the
 container is torn down.
 
+**A second line, `oom <n>`, says whose memory ran out**: it is raised where the
+cgroup, or one beneath it, is out of memory at its own `memory.max`, before
+anything is killed, and by nothing else; a kill for want of the host's memory
+raises `oom_kill` alone. So a kill beside `oom 0` was never the container's own
+limit's.
+
 A process reaped by the OOM killer dies by
 `SIGKILL` and is indistinguishable, from its own exit status, from any other
 signal death; where the harness runs the command under a wrapper that reports
@@ -580,9 +586,13 @@ of OOM killer."* Observed on this host, under `-m 64m --memory-swap 64m`: a
 container whose command allocates past the limit reads `oom 1` / `oom_kill 1`,
 one whose command merely exits non-zero reads `oom 0` / `oom_kill 0`, and both
 containers exit **1** through the resident-set wrapper. An unlimited container
-has the file and reads all zeros.
+has the file and reads all zeros. For `oom`, Linux v7.3's source, no kill by the
+host having been observed: `mm/memcontrol.c` raises `MEMCG_OOM` in
+`mem_cgroup_oom` and `memory_max_write` alone, each for the cgroup at its limit
+and ahead of `mem_cgroup_out_of_memory`; `mm/oom_kill.c`, `__oom_kill_process`,
+raises `MEMCG_OOM_KILL` for the victim's cgroup whichever kill chose it.
 
-**Scope limit.** Four:
+**Scope limit.** Five:
 
 - **A missing file is not "nothing was killed".** On a v1 hierarchy, or where
   `/sys/fs/cgroup` is not the container's own, there is no counter and the
@@ -590,7 +600,9 @@ has the file and reads all zeros.
   unreadable oracle silently becomes a clean bill of health.
 - **`oom_kill` counts processes, `oom` counts events.** A cgroup that went OOM
   without reaping anything increments the second and not the first; what a
-  caller asking "did my command die to the kernel" wants is the first.
+  caller asking "did my command die to the kernel" wants is the first. So an
+  `oom` above zero beside a kill does not prove that kill the limit's: the host
+  may have run out as well.
 - **It is hierarchical**, so a cgroup with descendants counts their kills too.
   Nothing here has descendants — a container's command tree is one cgroup — but
   a caller that acquired them would need `memory.events.local`.
@@ -604,15 +616,20 @@ has the file and reads all zeros.
   still not the same quantity. `memory.peak` is no escape: it reads exactly the
   limit in both cases, killed and survived, because any cgroup that touches its
   ceiling once reads `peak == limit` from then on.
+- **`oom 0` beside a kill is a limit above the container's**: the host's memory,
+  or the `memory.max` of a cgroup enclosing it, which raises `oom` on itself and
+  not below. The two read alike from inside.
 
 **Verified against:** Linux 7.1.4-arch1-1; nerdctl 2.3.5 / containerd v2.3.3;
-`alpine:3` and `postgres:16`.
+`alpine:3` and `postgres:16`. `oom`'s source at v7.3.
 
 **Relied on by:** [`measurements.md`](measurements.md), "The apparatus" — the
 harness's kill oracle, which decides whether a killed leg is a censored reading
 or an apparatus failure, and bars a figure from publication either way; and
 `scripts/measurement/figures/reserve.py`, `_censored_constraint`, which states a killed leg as the
-constraint it proves and takes its wording from the fourth scope limit above.
+constraint it proves and takes its wording from the fourth scope limit above;
+and `scripts/memory_limits.py`, `kills`, which says in a check's summary what the
+kernel killed in its container and which limit ran out.
 
 **Re-verify:**
 
@@ -625,6 +642,18 @@ docker run --rm docker.io/library/alpine:3 cat /sys/fs/cgroup/memory.events
 ```
 
 `oom_kill 1`, then `oom_kill 0`, then `oom_kill 0`.
+
+For `oom`:
+
+```sh
+for f in memcontrol oom_kill; do
+  curl -s https://raw.githubusercontent.com/torvalds/linux/master/mm/$f.c \
+    | grep -E -A6 'memcg_memory_event(_mm)?\(\w+, MEMCG_OOM(_KILL)?\)'
+done
+```
+
+Two raises of `MEMCG_OOM`, a `mem_cgroup_out_of_memory` after each, and one of
+`MEMCG_OOM_KILL`.
 
 For the fourth scope limit — clean page cache is reclaimed rather than killed
 for, and `memory.peak` saturates either way:

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The memory facts every container run of ours reads: a limit as bytes, the
-host's memory, the limit a build or a suite runs under, and which processes
-the kernel kills where the host runs out.
+host's memory, the limit a build or a suite runs under, which processes the
+kernel kills where the host runs out, and what a container's own counters say
+it killed.
 
 A leaf, imported by `release.py`, `check.py` and `contained.py`, each of which
 reads these and none of which can import another for them: `release.py`
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
@@ -51,6 +53,8 @@ HOST_MARGIN = "2g"
 OOM_SCORE_ADJ = 500
 
 MEMINFO = Path("/proc/meminfo")
+#: A container's own cgroup v2 counters, as a process inside it reads them.
+MEMORY_EVENTS = Path("/sys/fs/cgroup/memory.events")
 
 _SIZE_RE = re.compile(r"^(\d+)([kmgt]?)b?$", re.IGNORECASE)
 
@@ -99,6 +103,70 @@ def shortfall(limit: str, room: int) -> str | None:
         f"its limit of {limit} is {short / gib:.1f} GiB past the {max(room, 0) / gib:.1f} GiB "
         f"this host has available less {HOST_MARGIN}"
     )
+
+
+@dataclass(frozen=True)
+class Events:
+    """A container's two out-of-memory counters
+    (`docs/design/runtime-invariants.md`, "RT9")."""
+
+    #: The times it ran out of memory at its own limit, a process killed or not.
+    oom: int
+    #: The processes killed in it by any out-of-memory kill, the host's included.
+    oom_kill: int
+
+
+_EVENT_RE = re.compile(r"^(oom|oom_kill) (\d+)$", re.MULTILINE)
+
+
+def parse_events(text: str) -> Events | None:
+    """The counters a `memory.events` holds, or `None` where `text` lacks
+    either: unknown, which is not zero."""
+    counts = {name: int(n) for name, n in _EVENT_RE.findall(text)}
+    return Events(**counts) if len(counts) == 2 else None
+
+
+#: What opens the line `events_line` makes, and the line, wherever it falls in
+#: a log: what a command printed last may not have ended its own.
+_EVENTS_PREFIX = "the container's memory.events: "
+_EVENTS_LINE_RE = re.compile(re.escape(_EVENTS_PREFIX) + r"(.*)\n?")
+
+
+def events_line(path: Path = MEMORY_EVENTS) -> str:
+    """This container's counters as one line of a log, read inside it once its
+    command has ended; `take_events` reads the line back."""
+    try:
+        held = ", ".join(path.read_text().splitlines())
+    except OSError as exc:
+        held = f"unreadable ({exc.strerror or exc})"
+    return _EVENTS_PREFIX + held
+
+
+def take_events(log: str) -> tuple[str, Events | None]:
+    """A container's output without its `events_line`, and the counters that
+    line holds; `None` where it left none, killed whole or never started."""
+    lines = _EVENTS_LINE_RE.findall(log)
+    events = parse_events(lines[-1].replace(", ", "\n")) if lines else None
+    return _EVENTS_LINE_RE.sub("", log), events
+
+
+def kills(events: Events | None, limit: str, where: str) -> str | None:
+    """What a container's counters say the kernel killed in it, as a line
+    naming the container `where` and its `limit`, or `None` where it killed
+    nothing. It claims no more than the two bear: a container that ran out at
+    its limit may have lost a process to the host's want of memory as well."""
+    if events is None:
+        return f"whether the kernel killed a process in {where} is unknown: it left no count"
+    if events.oom_kill == 0:
+        return None
+    killed = "1 process" if events.oom_kill == 1 else f"{events.oom_kill} processes"
+    if events.oom == 0:
+        return (
+            f"the kernel killed {killed} in {where} for want of the host's memory: "
+            f"it never ran out at its own limit of {limit}"
+        )
+    times = "once" if events.oom == 1 else f"{events.oom} times"
+    return f"the kernel killed {killed} in {where}, which ran out of memory at its limit of {limit} {times}"
 
 
 def main(argv: Sequence[str] | None = None) -> int:

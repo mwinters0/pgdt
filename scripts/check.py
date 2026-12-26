@@ -89,7 +89,8 @@ linted -- today `pgdt-xz-seek`'s unsafe-free build. **So do the test targets
 only one set compiles** (`FeatureBuild.tests`), and those alone: the
 instrument's, `#![cfg(feature = "introspect")]` whole, which the suite builds
 empty, so one that failed would fail unseen. `test_check` holds every such file
-to a set naming it. The allocator, chunk and engine legs stay lint-only: they
+to a set naming it. They build into a target directory of their own
+(`tested_target`), the suite running beside them. The allocator, chunk and engine legs stay lint-only: they
 exist to be timed, and their code is the default build's. The check is not named `nextest`, which
 `release.py suite` selects by name: a released binary never builds such a
 set.
@@ -103,8 +104,12 @@ once, and on a host without swap one outgrowing memory stalls the whole machine
 rather than failing; under the limit the kernel kills a compiler or a linker
 inside the container, and the check fails, as it does where the host itself runs
 out, the container killed before the session (`memory_limits.OOM_SCORE_ADJ`).
-**The check's log says a compiler or a linker was killed; its summary does not**,
-keeping cargo's `error` lines alone, which read as a build's own failure.
+**A check in whose container the kernel killed a process says so first** beneath
+its line (`memory_limits.kills`), passing or not: cargo's own `error` lines read
+as the build's failure. It is said off the container's own counters, which
+`release.py run` ends on, with the limit that ran out as far as they tell, the
+container's or the host's, and *unknown* where a container left none; it says
+nothing of the tree, whose doing a kill at the container's limit may be.
 **No check is refused for want of room**, as a build is
 (`docs/design/decisions.md`, "D329"). The image is where CI's
 suite runs too (`docs/design/decisions.md`, "D104"), so the round builds what
@@ -1280,6 +1285,16 @@ def tested_builds(
     return [(n, (*TESTED_RUN, *s.test_args)) for n, s in sets.items() if not names or n in names]
 
 
+def tested_target(repo: Path) -> Path:
+    """The cargo target directory the tested sets build into, inside the one
+    the suite does. A binary's path names no feature, so in one directory the
+    set's `pgdt` and the suite's replace each other while the other's tests run
+    it. Sharing the compiled objects alone (`build.build-dir`) does not do: a
+    test's `CARGO_BIN_EXE_` path is compiled in, and cargo does not rebuild one
+    whose path moved."""
+    return Path(os.environ.get("CARGO_TARGET_DIR") or repo / "target") / "tested"
+
+
 def run_tested(
     repo: Path, names: Collection[str] = (), load: Callable[[Path], list[Package]] = workspace
 ) -> int:
@@ -1287,11 +1302,12 @@ def run_tested(
     though one fails. The output is the cargo runs', each opened by a line
     naming its set, then a count: `summarize_tested` reads it."""
     builds = tested_builds(load(repo), names)
+    env = dict(os.environ, CARGO_TARGET_DIR=str(tested_target(repo)))
     failed: list[str] = []
     for name, argv in builds:
         print(f"tested: {name}: {shlex.join(argv)}", flush=True)
         code = subprocess.run(
-            argv, cwd=repo, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT
+            argv, cwd=repo, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT
         ).returncode
         sys.stdout.flush()
         if code != 0:
@@ -1518,10 +1534,14 @@ def beside_of(checks: Sequence[Check], room: int) -> tuple[list[int], str | None
     )
 
 
-def _execute(repo: Path, command: tuple[tuple[str, ...], str], log: Path, env: dict[str, str]) -> int:
-    """`command` run to its end, its output appended to `log`; 127 where its
-    program is missing."""
+def _execute(
+    repo: Path, command: tuple[tuple[str, ...], str], log: Path, env: dict[str, str]
+) -> tuple[int, str]:
+    """`command` run to its end, its output appended to `log`: its exit code,
+    127 where its program is missing, and that output."""
     argv, cwd = command
+    at = (repo / log).stat().st_size
+    code = 127
     with open(repo / log, "a", encoding="utf-8") as sink:
         try:
             proc = subprocess.Popen(
@@ -1532,16 +1552,19 @@ def _execute(repo: Path, command: tuple[tuple[str, ...], str], log: Path, env: d
                 stdout=sink,
                 stderr=subprocess.STDOUT,
             )
+            code = proc.wait()
         except FileNotFoundError as exc:
             print(exc, file=sink)
-            return 127
-    return proc.wait()
+    return code, (repo / log).read_bytes()[at:].decode("utf-8", errors="replace")
 
 
-def _entry(repo: Path, check: Check, log: Path, code: int, seconds: float) -> dict:
+def _entry(
+    check: Check, log: Path, code: int, seconds: float, text: str, killed: Sequence[str]
+) -> dict:
+    """What a run keeps of a check that printed `text`, `killed` being what its
+    containers say the kernel killed in them."""
     argv, cwd = check.command()
     built = check.build_command()
-    text = (repo / log).read_text(encoding="utf-8", errors="replace")
     outcome = check.summarize(text, code)
     return {
         "name": check.name,
@@ -1552,7 +1575,7 @@ def _entry(repo: Path, check: Check, log: Path, code: int, seconds: float) -> di
         "seconds": seconds,
         "status": outcome.status,
         "headline": outcome.headline,
-        "details": list(outcome.details),
+        "details": [*killed, *outcome.details],
         "log": str(log),
     }
 
@@ -1610,14 +1633,26 @@ def run(
         suite = checks[i].name == SUITE
         if suite:
             (repo / SUITE_JUNIT).unlink(missing_ok=True)
+        said: list[str] = []
+        killed: list[str] = []
+
+        def step(command: tuple[tuple[str, ...], str], limit: str, where: str) -> int:
+            code, text = _execute(repo, command, log, env)
+            if checks[i].image:
+                text, events = memory_limits.take_events(text)
+                if line := memory_limits.kills(events, limit, where):
+                    killed.append(line)
+            said.append(text)
+            return code
+
         build = checks[i].build_command()
-        code = 0 if build is None else _execute(repo, build, log, env)
+        code = 0 if build is None else step(build, memory_limits.MEMORY, "its build's container")
         built()
         if code == 0:
-            code = _execute(repo, checks[i].command(), log, env)
+            code = step(checks[i].command(), checks[i].memory or memory_limits.MEMORY, "its container")
         if suite and (repo / SUITE_JUNIT).is_file():
             shutil.move(repo / SUITE_JUNIT, run_dir / "junit.xml")
-        entries[i] = _entry(repo, checks[i], log, code, time.monotonic() - t0)
+        entries[i] = _entry(checks[i], log, code, time.monotonic() - t0, "".join(said), killed)
 
     def start_beside() -> None:
         for j in beside:

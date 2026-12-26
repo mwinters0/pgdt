@@ -704,6 +704,58 @@ class RunAndAnswer(unittest.TestCase):
             self.assertEqual(record["checks"][0]["argv"], ran)
             self.assertEqual(ran[:3], list(stub))
 
+    def test_an_image_check_s_summary_says_what_the_kernel_killed_in_each_container(self):
+        def line(oom: int, oom_kill: int) -> str:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "memory.events"
+                path.write_text(f"max 0\noom {oom}\noom_kill {oom_kill}\n")
+                return memory_limits.events_line(path)
+
+        def details(check_: check.Check) -> tuple[str, list[str], str]:
+            """Its status, what is beneath its line, and its log."""
+            with tempfile.TemporaryDirectory() as tmp:
+                repo = repo_with_runs_ignored(tmp)
+                out = io.StringIO()
+                # `release.py run` stood in for: the check's own argv runs here.
+                stub = (sys.executable, "-c", "import os,sys; a = sys.argv[sys.argv.index('--') + 1:]; os.execvp(a[0], a)")
+                with unittest.mock.patch.object(check, "IMAGE_RUN", stub):
+                    check.run(repo, (check_,), out)
+                (run_dir,) = (repo / check.RUNS).iterdir()
+                entry = json.loads((run_dir / "record.json").read_text())["checks"][0]
+                for detail in entry["details"]:
+                    self.assertIn(f"    {detail}\n", out.getvalue())
+                return entry["status"], entry["details"], (run_dir / f"{check_.name}.log").read_text()
+
+        def suite(said: str, code: int, build: str | None = None) -> check.Check:
+            def argv(text: str, code: int) -> tuple[str, ...]:
+                return (sys.executable, "-c", f"import sys; print({text!r}); sys.exit({code})")
+
+            return check.Check(
+                "tests", argv(said, code), ".", check.summarize_nextest, image=True, memory="13g",
+                build=None if build is None else argv(build, 0),
+            )  # fmt: skip
+
+        killed_at_limit = "the kernel killed 1 process in its container, which ran out of memory at its limit of 13g once"
+        fails, passes = NEXTEST_FAIL.rstrip("\n"), NEXTEST_PASS.rstrip("\n")
+        listed = list(check.summarize_nextest(fails, 100).details)
+        # It comes first, before what failed, and the counters' line is no detail.
+        status, got, log = details(suite(f"{fails}\n{line(1, 1)}", 100))
+        self.assertEqual((status, got), ("FAILED", [killed_at_limit, *listed]))
+        self.assertIn(line(1, 1), log)
+        self.assertEqual(details(suite(f"{fails}\n{line(0, 0)}", 100))[:2], ("FAILED", listed))
+        # A passing check says so too, and a clean one adds nothing.
+        self.assertEqual(details(suite(f"{passes}\n{line(1, 1)}", 0))[:2], ("ok", [killed_at_limit]))
+        self.assertEqual(details(suite(f"{passes}\n{line(5, 0)}", 0))[:2], ("ok", []))
+        # A container that left no count is unknown, never clean.
+        self.assertIn("is unknown", details(suite(fails, 137))[1][0])
+        # The build's container is its own, under the image's limit.
+        _, got, _ = details(suite(f"{passes}\n{line(0, 0)}", 0, build=f"built\n{line(0, 2)}"))
+        (said,) = got
+        self.assertTrue(said.startswith("the kernel killed 2 processes in its build's container for want of the host's"))
+        self.assertTrue(said.endswith(f"its own limit of {memory_limits.MEMORY}"), said)
+        # A check on the host has no container to ask.
+        self.assertEqual(details(replace(suite(fails, 100), image=False))[1], listed)
+
     def test_the_beside_checks_start_once_the_suite_s_build_exits_and_keep_their_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = repo_with_runs_ignored(tmp)
@@ -1248,6 +1300,21 @@ class Affected(unittest.TestCase):
             self.assertEqual([line.split(": ")[1] for line in lines[:2]], ["app/x", "base/z"])
             self.assertEqual(lines[-1], "tested: 2 feature sets; 1 failed: app/x exited 1")
             self.assertEqual(check.summarize_tested(out.getvalue(), code).status, "FAILED")
+
+    def test_a_tested_set_builds_where_the_suite_beside_it_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            said = Path(tmp) / "said"
+            says = (sys.executable, "-c", f"import os; open({str(said)!r}, 'a').write(os.environ['CARGO_TARGET_DIR'])")
+            sets = (check.FeatureBuild("app", ("x",), tested=True),)
+            with unittest.mock.patch.object(check, "FEATURE_BUILDS", sets), \
+                    unittest.mock.patch.object(check, "TESTED_RUN", says), \
+                    unittest.mock.patch.object(check.sys, "stdout", io.StringIO()), \
+                    unittest.mock.patch.dict(check.os.environ, {"CARGO_TARGET_DIR": "/state/target"}):
+                self.assertEqual(check.run_tested(self.repo, (), lambda _: self.packages), 0)
+            self.assertEqual(said.read_text(), "/state/target/tested")
+        with unittest.mock.patch.dict(check.os.environ):
+            check.os.environ.pop("CARGO_TARGET_DIR", None)
+            self.assertEqual(check.tested_target(self.repo), self.repo / "target" / "tested")
 
     def test_a_tested_set_runs_where_the_change_runs_its_package_s_tests(self):
         sets = (

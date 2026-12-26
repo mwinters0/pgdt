@@ -1390,8 +1390,11 @@ def command_run(container: Sequence[str], tag: str, command: Sequence[str], *, m
 
 def step_run(command: Sequence[str], cwd: str) -> int:
     """One command, from `cwd` under the tree: a check `check.py` runs in the
-    image (`check.Check.image`)."""
-    return subprocess.run(command, cwd=REPO / cwd).returncode
+    image (`check.Check.image`). It ends on what the kernel killed in the
+    container, which only a process still in it can read, on stderr."""
+    status = subprocess.run(command, cwd=REPO / cwd).returncode
+    print(memory_limits.events_line(), file=sys.stderr, flush=True)
+    return status
 
 
 # --- the command line ------------------------------------------------------

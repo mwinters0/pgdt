@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -1316,6 +1317,13 @@ class ThisRepo(unittest.TestCase):
             self.assertEqual(release.main(argv[argv.index("scripts/release.py") + 1 :]), 0)
         self.assertEqual(seen, [(["uv", "run", "x.py", "--inside"], "scripts")])
         self.assertEqual(release.main(["run", "--"]), 2)
+
+    def test_a_run_step_ends_on_its_container_s_counters_and_keeps_its_command_s_status(self):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), \
+                unittest.mock.patch.object(memory_limits, "events_line", return_value="the counters"):
+            self.assertEqual(release.step_run([sys.executable, "-c", "raise SystemExit(7)"], "scripts"), 7)
+        self.assertEqual(said.getvalue(), "the counters\n")
 
     def test_a_test_run_is_handed_insta_s_and_the_conformance_variables_and_the_host_s_network(self):
         url = "http://127.0.0.1:8091/fixtures/16/edge_cases/default.sql"

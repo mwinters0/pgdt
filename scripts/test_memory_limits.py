@@ -1,5 +1,5 @@
-"""Tests for memory_limits.py: a limit read as bytes, the host's memory, and the
-one place each is stated."""
+"""Tests for memory_limits.py: a limit read as bytes, the host's memory, what a
+container's counters say was killed in it, and the one place each is stated."""
 
 from __future__ import annotations
 
@@ -76,6 +76,51 @@ class Host(unittest.TestCase):
             [line.split()[0] for line in out.getvalue().splitlines()],
             ["MEMORY", "BUILD_MEMORY", "HOST_MARGIN", "OOM_SCORE_ADJ", "MemTotal", "MemAvailable"],
         )
+
+
+class Killed(unittest.TestCase):
+    EVENTS = "low 0\nhigh 0\nmax 41\noom 2\noom_kill 1\noom_group_kill 0\n"
+
+    def test_the_two_counters_are_read_and_one_missing_is_unknown(self):
+        self.assertEqual(memory_limits.parse_events(self.EVENTS), memory_limits.Events(oom=2, oom_kill=1))
+        # A v1 hierarchy's file, and a file short of a counter, are not zeros.
+        self.assertIsNone(memory_limits.parse_events("under_oom 0\noom_kill 0\n"))
+        self.assertIsNone(memory_limits.parse_events(""))
+
+    def test_a_container_s_line_is_read_back_and_taken_out_of_its_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "memory.events"
+            path.write_text(self.EVENTS)
+            line = memory_limits.events_line(path)
+            self.assertNotIn("\n", line)
+            events = memory_limits.Events(oom=2, oom_kill=1)
+            self.assertEqual(memory_limits.take_events(f"a\n{line}\nb\n"), ("a\nb\n", events))
+            # What came before it did not end its own line.
+            self.assertEqual(memory_limits.take_events(f"a{line}\n"), ("a", events))
+            absent = memory_limits.events_line(Path(tmp) / "absent")
+            self.assertIn("unreadable", absent)
+            self.assertEqual(memory_limits.take_events(f"a\n{absent}\n"), ("a\n", None))
+        self.assertEqual(memory_limits.take_events("a\n"), ("a\n", None))
+
+    def test_a_kill_names_the_limit_the_counters_bear_out_and_no_count_is_unknown(self):
+        def said(oom: int, oom_kill: int) -> str | None:
+            return memory_limits.kills(memory_limits.Events(oom, oom_kill), "13g", "its container")
+
+        self.assertIsNone(said(0, 0))
+        # Out of memory with nothing killed is no kill.
+        self.assertIsNone(said(3, 0))
+        self.assertEqual(
+            said(0, 2),
+            "the kernel killed 2 processes in its container for want of the host's memory: "
+            "it never ran out at its own limit of 13g",
+        )
+        self.assertEqual(
+            said(1, 1),
+            "the kernel killed 1 process in its container, which ran out of memory at its limit of 13g once",
+        )
+        self.assertIn("at its limit of 13g 4 times", said(4, 1))
+        self.assertNotIn("host", said(4, 1))
+        self.assertIn("is unknown", memory_limits.kills(None, "13g", "its container"))
 
 
 class OnePlace(unittest.TestCase):
