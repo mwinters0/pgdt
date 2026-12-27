@@ -570,11 +570,10 @@ fn query_skips_the_groups_its_statistics_rule_out_unless_told_none() {
                 "id >= 990 or id < 3",
                 "--jobs",
                 jobs,
-                // An allowance whose margin cannot hold whole batches for
-                // the readers asked, so the plan narrows each batch's span
-                // to seat them (`docs/design/decisions.md`, "D84") — three
-                // sub-streams at `--jobs 3`, asserted below off the note
-                // that says so.
+                // An allowance whose margin cannot hold a whole batch for
+                // even one reader, so the plan narrows each batch's span
+                // (`docs/design/decisions.md`, "D84") and its note says how
+                // many sub-streams it planned, asserted below.
                 "--memory",
                 "805306368",
             ];
@@ -585,7 +584,7 @@ fn query_skips_the_groups_its_statistics_rule_out_unless_told_none() {
         };
         let (pruned, said) = query(&[]);
         let (unpruned, unsaid) = query(&["--statistics", "none"]);
-        assert_eq!(said.contains(&format!("{jobs} sub-stream(s) were planned")), jobs != "1");
+        assert!(said.contains(&format!("{jobs} sub-stream(s) were planned")), "{said}");
         assert_eq!(pruned, unpruned, "--jobs {jobs}");
         assert_eq!(pruned.lines().count(), 1 + 13, "--jobs {jobs}: {pruned}");
         let note = said.lines().find(|l| l.starts_with("note: row-group statistics rule out"));
@@ -626,11 +625,10 @@ fn query_notes_what_an_early_stop_left_unread_only_where_one_fired() {
                 filter,
                 "--jobs",
                 jobs,
-                // An allowance whose margin cannot hold whole batches for
-                // the readers asked, so the plan narrows each batch's span
-                // to seat them (`docs/design/decisions.md`, "D84") — three
-                // sub-streams at `--jobs 3`, asserted below off the note
-                // that says so.
+                // An allowance whose margin cannot hold a whole batch for
+                // even one reader, so the plan narrows each batch's span
+                // (`docs/design/decisions.md`, "D84") and its note says how
+                // many sub-streams it planned, asserted below.
                 "--memory",
                 "805306368",
             ];
@@ -647,7 +645,7 @@ fn query_notes_what_an_early_stop_left_unread_only_where_one_fired() {
         };
         let (stopped, said) = query("id < 20", &[]);
         let (unstopped, unsaid) = query("id < 20", &["--statistics", "none"]);
-        assert_eq!(said.contains(&format!("{jobs} sub-stream(s) were planned")), jobs != "1");
+        assert!(said.contains(&format!("{jobs} sub-stream(s) were planned")), "{said}");
         assert_eq!(stopped, unstopped, "--jobs {jobs}");
         let notes = stop_note(&said);
         assert_eq!(notes.len(), 1, "--jobs {jobs}: {said}");

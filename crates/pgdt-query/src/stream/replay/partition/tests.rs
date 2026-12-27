@@ -51,11 +51,22 @@ fn a_stated_span_is_spent_down_to_seat_the_readers_and_no_further() {
     // Nothing stated: nothing to solve against.
     assert_eq!(derived(Parallelism::default(), stated), stated);
 
-    // One worker is what the floors deliver whatever the charge, so the
-    // stated span is already affordable and is left alone — which is what
-    // keeps a serial replay's batches the size the caller asked for.
-    let serial = Parallelism::workers(1, 64 << 20);
-    assert_eq!(derived(serial, stated), stated);
+    // One reader is narrowed as several are where its span says so, though
+    // `worker_count` seats one whatever the charge: whole where the budget
+    // holds it beside its span, a byte less where the budget is a byte short,
+    // and on the floor where the budget leaves it nothing. Elsewhere it keeps
+    // what was stated, whatever the budget (`KD220`).
+    let whole = footprint + stated as u64;
+    let span = BatchSpan::new(chunk as u64, stated as u64);
+    let lone = |narrows, budget| {
+        span.narrowing_one(narrows).derived(charge, Parallelism::workers(1, budget)) as usize
+    };
+    assert_eq!(lone(true, whole), stated);
+    assert_eq!(lone(true, whole - 1), stated - 1);
+    assert_eq!(lone(true, 0), chunk);
+    for budget in [whole, whole - 1, 0] {
+        assert_eq!(lone(false, budget), stated);
+    }
 
     // A budget with room to spare leaves the ceiling in place.
     let roomy = Parallelism::workers(2, 1 << 30);
@@ -230,6 +241,15 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     assert!(note.message().contains("a smaller read chunk"), "{}", note.message());
     let (_, widened) = planned(256 << 10, Parallelism::workers(4, cap), Some(64 << 20));
     assert!(widened > narrowed, "{widened:?} against {narrowed:?}");
+
+    // One reader the budget cannot seat beside a whole span says so too, and
+    // offers no fewer.
+    let notes = plan(1 << 20, Parallelism::workers(1, cap), Some(64 << 20));
+    let [note] = notes.as_slice() else { panic!("{notes:?}") };
+    assert!(matches!(note.kind, PlanNoteKind::BatchSpanNarrowed { .. }), "{note:?}");
+    assert_eq!(note.levers, [LargerAllowance, SmallerReadChunk]);
+    assert!(!note.message().contains("fewer"), "{}", note.message());
+    assert!(note.message().contains("leaves it a larger batch"), "{}", note.message());
 }
 
 /// **The count note offers the chunk for the span only where the span

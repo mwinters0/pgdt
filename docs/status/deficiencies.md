@@ -695,12 +695,13 @@ than reading as a phase nobody has sliced.
   table KD208 prices. **(c) unowned**; promoted by a walk of such a file
   under a memory limit. Detail: `crates/pgdt-xz-seek/src/walk.rs`.
 
-- **KD220** — a serial replay's batch span is the ceiling whatever its
-  budget: one reader is always afforded, so a single reader at the ceiling
-  passing its budget is never narrowed, against what the span's derivation
-  states. A scan planned once others drew its session's allowance (`KD38`) is
-  such a replay, so a query of many tables holds a batch each past it.
-  **(b) owned by `M428`**. Detail: `crates/pgdt-io/src/parallelism.rs`.
+- **KD220** — a lone reader of anything but a plain dump keeps its batch span
+  whole whatever its budget, where it reads by chunks: a compressed dump whose
+  budget declines its parcels, or an archive's uncompressed entry. A scan
+  planned once others drew its session's allowance (`KD38`) is such a reader,
+  so a query of many tables holds a batch each past it. **(c) unowned**;
+  promoted by P58 finding why a gzip dump of many tables reads slower
+  narrowed. Detail: `crates/pgdt-io/src/parallelism.rs`.
 
 - **KD223** — a dump from a server or by a `pg_dump` newer than the newest
   supported major is read knowing nothing of that major, so a spelling it

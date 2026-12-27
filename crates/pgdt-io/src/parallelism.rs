@@ -504,14 +504,26 @@ pub struct BatchSpan {
     pub floor: u64,
     /// The span stated, which a budget affording it charges whole.
     pub ceiling: u64,
+    /// Whether one reader is narrowed as several are
+    /// ([`BatchSpan::narrowing_one`]).
+    pub narrows_one: bool,
 }
 
 impl BatchSpan {
     /// A span stated at `stated` bytes, read in chunks of `chunk`: floored
-    /// at the chunk, or at the span where it is stated below it.
+    /// at the chunk, or at the span where it is stated below it. One reader
+    /// keeps it whole ([`BatchSpan::narrowing_one`]).
     pub const fn new(chunk: u64, stated: u64) -> Self {
         let floor = if chunk < stated { chunk } else { stated };
-        Self { floor, ceiling: stated }
+        Self { floor, ceiling: stated, narrows_one: false }
+    }
+
+    /// State whether one reader's span is narrowed to what its budget leaves,
+    /// as several readers' always are: a plain dump's is, and any other
+    /// source's is kept whole (`docs/design/decisions.md`, "D84").
+    pub const fn narrowing_one(mut self, narrows: bool) -> Self {
+        self.narrows_one = narrows;
+        self
     }
 
     /// **The span `parallelism`'s budget pays each of its readers beside
@@ -521,22 +533,25 @@ impl BatchSpan {
     /// `charge.plus_per_worker(s).at(jobs)` inside the budget,
     /// `(budget − charge.at(jobs)) / jobs`, an inversion of
     /// [`WorkerMemory::at`] rather than a second copy of its arithmetic
-    /// (`docs/design/decisions.md`, "D84"). One reader keeps the ceiling
-    /// whatever it passes the budget by (`KD220`), and several a budget
-    /// affords no span at all are narrowed to the floor, leaving the shortfall
-    /// to [`worker_count`]. The ceiling where no budget was stated, there being
-    /// nothing to solve against.
+    /// (`docs/design/decisions.md`, "D84"). Readers a budget affords no span at
+    /// all are narrowed to the floor, leaving the shortfall to
+    /// [`worker_count`]. The ceiling where no budget was stated, there being
+    /// nothing to solve against, and for one reader not
+    /// [narrowed](BatchSpan::narrowing_one), whatever it passes the budget by
+    /// (`KD220`).
     pub fn derived(self, charge: WorkerMemory, parallelism: Parallelism) -> u64 {
         let Some(budget) = parallelism.memory_bytes() else { return self.ceiling };
         let jobs = parallelism.jobs();
-        // deficiency: KD220 — `affords` never answers zero, so at one reader
-        // this test always passes and a serial replay keeps the ceiling
-        // however far one reader at it passes the budget, where it should be
-        // narrowed. The fix asks whether `charge.at(1)` plus the ceiling fits
-        // rather than how many readers do. What that takes off is a replay's
-        // reading by chunks: one on the parcel path holds its parcels whatever
-        // its batches (`runs/p50.13-sitting-20261225-1412/READING.md`).
-        if charge.plus_per_worker(self.ceiling).affords(budget, jobs) >= jobs {
+        // deficiency: KD220 — one reader of anything but a plain dump that
+        // reads by chunks, a compressed dump whose budget declines its parcels
+        // or an archive's uncompressed entry, keeps the ceiling however far it
+        // passes the budget. Narrowed, a query of many tables of a gzip dump
+        // read slower by a cause nobody has found; found, the condition goes
+        // and every lone reader is narrowed (`docs/design/decisions.md`, "D84").
+        let kept_whole = jobs == 1 && !self.narrows_one;
+        // Asked of what the readers cost and not of `affords`, which answers
+        // one reader whatever the budget.
+        if kept_whole || charge.plus_per_worker(self.ceiling).at(jobs) <= budget {
             return self.ceiling;
         }
         let room = budget.saturating_sub(charge.at(jobs)) / jobs.max(1) as u64;

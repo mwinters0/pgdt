@@ -64,7 +64,7 @@ fn a_note_quoting_a_budget_is_the_one_that_reports_it() {
         PlanNote::compressed_parcel_path_declined("gzip", 9, 1 << 20, 2 << 20, memory_bytes, true),
         PlanNote::compressed_first_pass("gzip"),
         PlanNote::allocation_below_floor(8 << 20, memory_bytes, false, true),
-        PlanNote::batch_span_narrowed(64 << 20, 1 << 20, 7, memory_bytes, false, true),
+        PlanNote::batch_span_narrowed(64 << 20, 1 << 20, 7, memory_bytes, false, true, true),
         PlanNote::parallelism_budget_limited(
             8,
             7,
@@ -109,7 +109,7 @@ fn a_plan_note_warns_where_the_budget_declined_what_was_asked() {
             Severity::Warning,
         ),
         (
-            PlanNote::batch_span_narrowed(64 << 20, 1 << 20, 7, memory_bytes, false, true),
+            PlanNote::batch_span_narrowed(64 << 20, 1 << 20, 7, memory_bytes, false, true, true),
             Severity::Info,
         ),
         (

@@ -311,7 +311,7 @@ async fn a_budget_bound_worker_count_announces_why() {
 /// reserve, and a serial count means `ParallelismBudgetLimited` cannot fire —
 /// `requested` is one and one is what runs — so without
 /// [`PlanNoteKind::AllocationBelowFloor`] a user in a tight allocation is told
-/// nothing at all (`docs/design/decisions.md`, "D3").
+/// only that its batches are smaller (`docs/design/decisions.md`, "D3").
 ///
 /// **The rows are the assertion beside it.** Three floors turn a budget of
 /// zero into one reader on the streaming path, and a later change to any of
@@ -333,7 +333,12 @@ async fn a_budget_below_one_readers_worth_says_the_allocation_bound_it() {
     .await;
     assert_eq!(plan.len(), 1, "a budget of zero is one reader, not none");
     let notes = plan.plan_notes();
-    assert_eq!(notes.len(), 1, "the count note cannot fire at a serial request: {notes:?}");
+    assert_eq!(notes.len(), 2, "the count note cannot fire at a serial request: {notes:?}");
+    let PlanNoteKind::BatchSpanNarrowed { planned_bytes, .. } = &notes[1].kind else {
+        panic!("{notes:?}")
+    };
+    let chunk = ScanOptions::default().read.chunk_size_bytes as u64;
+    assert_eq!(*planned_bytes, chunk, "its batches on the floor as well");
     let PlanNoteKind::AllocationBelowFloor { unit_bytes, memory_bytes } = &notes[0].kind else {
         panic!("{notes:?}")
     };
@@ -377,7 +382,9 @@ async fn a_budget_that_affords_one_reader_says_nothing_about_a_floor() {
         replay,
     )
     .await;
-    assert!(plan.plan_notes().is_empty(), "{:?}", plan.plan_notes());
+    // Its batches are narrowed, what the budget holds being its chunk alone.
+    let [note] = plan.plan_notes() else { panic!("{:?}", plan.plan_notes()) };
+    assert!(matches!(note.kind, PlanNoteKind::BatchSpanNarrowed { .. }), "{note:?}");
 }
 
 /// A budget that affords every requested worker says nothing: the diagnostic

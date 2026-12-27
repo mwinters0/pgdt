@@ -91,11 +91,11 @@ parcel path. One such scan alone is no slower, and the unchanged build at small 
 is level, and of a zstd dump unread, both builds ranging from 12 to 46 s.
 
 **Why P58 cares.** It attributes this query's CPU already (above, `KD258`), and this reading is what holds a lone
-reader's narrowing to a plain dump (`KD220`, `M428`). An `introspect` build's `slots_parcel_*`, both arms, says whether
+reader's narrowing to a plain dump (`KD220`, "D84"). An `introspect` build's `slots_parcel_*`, both arms, says whether
 the narrowed scans' parcels are decoded again. The cause found and removed, the condition goes.
 
-**Origin.** `M428`'s review, 2026-12-27. *Contingent on* `M428` landing as its row states, and on `change.patch`, which
-applies to `f868edb3`.
+**Origin.** `M428`'s review, 2026-12-27. *Contingent on* a lone reader keeping its span whole over a gzip dump
+(`BlockSources::batch_span`); the arm that narrows it is that method answering `true` for every source.
 
 ---
 

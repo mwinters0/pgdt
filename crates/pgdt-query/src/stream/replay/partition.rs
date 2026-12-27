@@ -25,6 +25,9 @@ use crate::stream::note::PlanNote;
 pub(in crate::stream) struct BlockSources {
     file: OwnedSource,
     pub(super) blocks: BTreeMap<BlockId, OwnedSource>,
+    /// Whether the dump is a plain one: no archive, and its file not
+    /// compressed.
+    plain: bool,
 }
 
 impl BlockSources {
@@ -40,7 +43,8 @@ impl BlockSources {
             Ok((start.id(), block_source(file, archive, &start)?))
         };
         let blocks = matches.iter().map(own).collect::<pgdt_core::Result<_>>()?;
-        Ok(Self { file: file.clone(), blocks })
+        let plain = archive.is_none() && !file.dump().is_compressed();
+        Ok(Self { file: file.clone(), blocks, plain })
     }
 
     /// The file's.
@@ -64,6 +68,15 @@ impl BlockSources {
             self.of(&address.id()).partitions(data, chunk, budget)
         };
         matches.iter().map(of).collect()
+    }
+
+    /// **The span a replay of these blocks reading `chunk` bytes at a time
+    /// holds through each batch, stated at `stated`**: the one the arrangement
+    /// is carved holding ([`span_term`]) and the plan derives its own from
+    /// ([`plan_partitions`]), so both narrow a lone reader over a plain dump
+    /// and over nothing else (`docs/design/decisions.md`, "D84").
+    fn batch_span(&self, chunk: usize, stated: usize) -> BatchSpan {
+        BatchSpan::new(chunk as u64, stated as u64).narrowing_one(self.plain)
     }
 }
 
@@ -150,7 +163,8 @@ fn compressed_first_pass(dump: &OpenedDump) -> Option<PlanNote> {
 /// `docs/design/decisions.md`, "D84"): the stated span is a ceiling, and a
 /// budget that cannot seat `jobs` readers beside it narrows the span before it
 /// cuts the count, stopping at `chunk_size` — the length this caller's replay
-/// will announce to the source, and so the unit a batch actually pins. The
+/// will announce to the source, and so the unit a batch actually pins. One
+/// reader is narrowed so over a plain dump alone. The
 /// arrangement handed in was carved holding that span already
 /// ([`span_term`]), so the span narrows only where the allowance itself is
 /// short of the readers at whole spans. The
@@ -237,7 +251,7 @@ pub(super) fn plan_partitions(
     // for are paid for, so `jobs` readers cost batch size rather than being
     // declined (`docs/design/decisions.md`, "D84").
     let charged_span = stated_span.map(|span| {
-        let span = BatchSpan::new(chunk_size as u64, span as u64).derived(charge, parallelism);
+        let span = sources.batch_span(chunk_size, span).derived(charge, parallelism);
         usize::try_from(span).unwrap_or(usize::MAX)
     });
     // A span is on the chunk floor where it equals the chunk: the derived span
@@ -297,6 +311,7 @@ pub(super) fn plan_partitions(
             memory_bytes,
             raises(memory_bytes),
             chunk_sized,
+            requested > 1,
         ));
     }
     if let Some(memory_bytes) = parallelism.memory_bytes()
@@ -406,7 +421,8 @@ fn charged_span(advice: &[Partitioning], max_source_span: Option<usize>) -> Opti
 /// the replay will read by, or the span where that is stated below it, and its
 /// ceiling `max_source_span` — by [`charged_span`]'s rule, so nothing where
 /// every block's advice retains by the partition, and nothing where the
-/// caller left the span unbounded (`docs/design/decisions.md`, "D84").
+/// caller left the span unbounded (`docs/design/decisions.md`, "D84"). One
+/// reader's is narrowed over a plain dump alone.
 ///
 /// **The advice is asked under the source's one-reader recommendation**:
 /// whether a compressed source decodes whole blocks is read off the budget
@@ -425,7 +441,7 @@ pub(in crate::stream) fn span_term(
     let one = file.default_worker_memory(chunk).filter(|memory| !memory.is_zero());
     let budget = one.map_or(DEFAULT_MEMORY_BUDGET, |memory| memory.at(1));
     Ok(charged_span(&sources.advice(matches, chunk, budget), max_source_span)
-        .map_or_else(BatchSpan::default, |span| BatchSpan::new(chunk as u64, span as u64)))
+        .map_or_else(BatchSpan::default, |span| sources.batch_span(chunk, span)))
 }
 
 /// Group `shares`, each one sub-stream's whole, into at most `streams`

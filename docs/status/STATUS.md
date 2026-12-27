@@ -87,8 +87,7 @@ commits the same way, as the account their pairs must sum to.
 
 ## P51 progress
 
-Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse.md). `M428` blocks it and is taken
-first ([`out-of-band.md`](out-of-band.md)).
+Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse.md).
 
 - [ ] **51.1** The before, no product code: the figure `first-parse-readers` and the data-level first-pass legs of
   `gzip-resident` and `zstd-resident`, taken on today's tree; the probe of blocks smaller than a piece re-taken by hand.

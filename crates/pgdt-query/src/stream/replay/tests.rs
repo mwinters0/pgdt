@@ -359,7 +359,7 @@ async fn a_replay_reads_each_block_through_its_own_source() {
     assert!(!groups.is_empty());
     let span =
         super::partition::span_term(&file, index.archive.as_deref(), &blocks, Some(64), CHUNK);
-    assert_eq!(span.unwrap(), pgdt_io::BatchSpan::new(CHUNK as u64, 64));
+    assert_eq!(span.unwrap(), pgdt_io::BatchSpan::new(CHUNK as u64, 64).narrowing_one(true));
     for source in [&shared, &own[0], &own[1]] {
         assert!(source.chunks.lock().unwrap().is_empty(), "a plan announces no chunk");
         assert!(source.runs.lock().unwrap().is_empty(), "nor registers a run");

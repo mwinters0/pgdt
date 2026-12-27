@@ -5474,7 +5474,8 @@ count ("D326"), and the two are level, on CPU and on the clock.
 
 **The resident leg says the query fits this allowance, and not that every scan
 was charged**: a scan planned once the others drew the allowance holds what
-nothing bills (`KD38`, `KD220`), whichever file it reads, as 24 of its 32 do.
+nothing bills (`KD38`, `KD220`), the archive's as the compressed dump's, as 24
+of its 32 do.
 
 **What the leg holds is parcels.** Read by hand on the introspection build, no
 figure, three runs a cell (`runs/p50.13-sitting-20261225-1412/resident/`), the

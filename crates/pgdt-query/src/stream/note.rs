@@ -46,7 +46,8 @@ pub enum PlanLever {
     /// never for a span stated below the chunk, which is charged as stated.
     SmallerReadChunk,
     /// Fewer sub-streams asked for (`Parallelism::jobs`), which leaves each a
-    /// larger batch ([`PlanNoteKind::BatchSpanNarrowed`]).
+    /// larger batch ([`PlanNoteKind::BatchSpanNarrowed`]) — listed only where
+    /// more than one was.
     FewerSubStreams,
 }
 
@@ -185,7 +186,8 @@ pub enum PlanNoteKind {
     /// ([`pgdt_io::Partitioning::sized_by_read_chunk`]) lowers with the
     /// chunk.
     ///
-    /// **The sub-streams and the budget are always named**, the budget saying
+    /// **The budget is always named, and fewer sub-streams where more than one
+    /// was asked for** ([`PlanLever::FewerSubStreams`]), the budget saying
     /// whether a larger allowance raises it, which it does not on a source
     /// recommending no per-reader cost (`docs/design/decisions.md`, "D83");
     /// which end this run's `memory_bytes` came from is a caller's own fact to
@@ -346,6 +348,7 @@ impl PlanNote {
         memory_bytes: u64,
         allowance_raises: bool,
         chunk_sized: bool,
+        several_asked: bool,
     ) -> Self {
         Self {
             kind: PlanNoteKind::BatchSpanNarrowed {
@@ -354,7 +357,7 @@ impl PlanNote {
                 workers,
                 memory_bytes,
             },
-            levers: levers(allowance_raises, chunk_sized, true),
+            levers: levers(allowance_raises, chunk_sized, several_asked),
         }
     }
 
@@ -541,12 +544,16 @@ impl Finding for PlanNote {
                 memory_bytes,
             } => {
                 let (budget, chunk) = (self.budget_clause(), self.chunk_clause());
+                let fewer = if self.levers.contains(&PlanLever::FewerSubStreams) {
+                    "asking for fewer sub-streams leaves each a larger batch; so does"
+                } else {
+                    "what leaves it a larger batch is"
+                };
                 format!(
                     "a memory budget of {memory_bytes} byte(s) cannot seat the sub-streams asked \
                      for beside batches spanning {stated_bytes} byte(s) of the source each, so \
                      each batch spans at most {planned_bytes} byte(s) instead and {workers} \
-                     sub-stream(s) were planned — asking for fewer sub-streams leaves each a \
-                     larger batch; so does {budget}{chunk}"
+                     sub-stream(s) were planned — {fewer} {budget}{chunk}"
                 )
             }
             PlanNoteKind::StatisticsPruned { skipped_groups, groups, skipped_bytes, bytes } => {

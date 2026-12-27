@@ -28,8 +28,8 @@ use pgdt_mapping::statistics::{
 };
 use pgdt_model::{Archive, ArchiveEntry, ArchiveMethod, DumpIndex, EntryData, TableName};
 use pgdt_query::{
-    Dump, DynamicFilter, Expr, Inheritance, Predicate, PredicateOp, QueryOptions, RowEvaluation,
-    Table, TableSelector, TableStream,
+    Dump, DynamicFilter, Expr, Inheritance, PlanNoteKind, Predicate, PredicateOp, QueryOptions,
+    RowEvaluation, Table, TableSelector, TableStream,
 };
 
 use common::{
@@ -649,6 +649,45 @@ async fn widened_inserts(dir: &Path) -> PathBuf {
     let bytes = with_stream(&bytes, &places(&archive), at, wide.as_bytes(), 37);
     std::fs::write(&path, bytes).unwrap();
     path
+}
+
+/// **One reader's batches are narrowed to its budget over a plain dump alone**
+/// (`docs/design/decisions.md`, "D84"): over an archive's uncompressed entry,
+/// and over a dump compressed whole whose budget declines its parcels, they
+/// keep the span stated (`KD220`). The arrangement is carved crediting the same
+/// span, and none over a source recommended the budget its parcels take.
+#[tokio::test]
+async fn one_reader_s_batches_are_narrowed_over_a_plain_dump_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (archive, _) = archive_fixture(16, "edge_cases", "custom");
+    let framed = uncompressed(&archive, dir.path()).await.expect("a gzip archive with places");
+    let plain = pgdt_fixtures::fixtures_root().join("16/edge_cases/default.sql");
+    let whole = common::compressed_as(&std::fs::read(&plain).unwrap(), ".gz");
+    let compressed = dir.path().join("default.sql.gz");
+    std::fs::write(&compressed, whole).unwrap();
+
+    let (read, options) = (ReadOptions::default(), QueryOptions::default());
+    let chunk = read.chunk() as u64;
+    let span = pgdt_io::BatchSpan::new(chunk, options.max_source_span.unwrap() as u64);
+    // A budget no reader fits, so a narrowed span is on its floor.
+    let one = common::arranged_as(pgdt_io::Parallelism::workers(1, 0));
+    for (path, carved, narrowed) in [
+        (plain, span.narrowing_one(true), vec![chunk]),
+        (framed, span, vec![]),
+        (compressed, pgdt_io::BatchSpan::default(), vec![]),
+    ] {
+        let at = path.display();
+        let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
+        let dump = mapped(opened.source, &StatisticsRequest::DATA).await;
+        let table = dump.table(&common::selector("public.widgets")).unwrap().unwrap();
+        assert_eq!(table.span_charge(read, &options).unwrap(), carved, "{at}");
+        let plan = table.plan(read, options.clone(), &one).unwrap();
+        let spans = plan.plan_notes().iter().filter_map(|note| match note.kind {
+            PlanNoteKind::BatchSpanNarrowed { planned_bytes, .. } => Some(planned_bytes),
+            _ => None,
+        });
+        assert_eq!(spans.collect::<Vec<_>>(), narrowed, "{at}: {:?}", plan.plan_notes());
+    }
 }
 
 /// **An uncompressed entry read once is cut among readers after**
