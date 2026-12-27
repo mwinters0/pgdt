@@ -54,6 +54,10 @@ class GzipResident(unittest.TestCase):
         ("control_bgzf", 4): 185_168_384,
         ("control_bgzf", 24): 1_237_000_704,
     }
+    #: The counts a first pass gathering statistics was run at by hand
+    #: (`runs/51.1-instrument/trial.log`), each billing what `STATED_BILLS`
+    #: has of the same file's pass gathering none.
+    GATHERING_STATED = (4, 24)
     #: `control_gz`'s stored size on those runs, which decides it has chunks
     #: past its first.
     GZ_SIZE = 791_308_108
@@ -114,7 +118,9 @@ class GzipResident(unittest.TestCase):
         self.assertEqual(spec.generator, "generate_repeated_rows.py")
         self.assertEqual(spec.args, ("--from-dump", "@SOURCE@"))
         self.assertEqual(inputs.input_file("repeated_gz"), "repeated_gz.gz")
-        self.assertEqual([kind for leg, _, kind in shapes.GZIP_RSS_LEGS if leg == "repeated_gz"], ["pass"])
+        self.assertEqual(
+            [kind for leg, _, kind in shapes.GZIP_RSS_LEGS if leg == "repeated_gz"], ["pass", "gathering"]
+        )
 
     def test_the_limit_leg_must_pack_past_the_limits_ratio_with_room(self):
         # The ratio a chunk inflates to the limit at, and the room past it.
@@ -173,7 +179,7 @@ class GzipResident(unittest.TestCase):
         self.assertEqual({s.binary for s in specs}, {"pgdt"})
         self.assertEqual(set(shapes.GZIP_RSS_FAMILIES), {kind for _, _, kind in shapes.GZIP_RSS_LEGS})
         for spec in specs:
-            if spec.command.startswith(shapes.GZRSS_PARCEL):
+            if not spec.command.startswith(shapes.GZRSS_FAMILY):
                 continue
             with self.subTest(spec=spec.label):
                 script = shapes._script(spec.command)
@@ -208,6 +214,7 @@ class GzipResident(unittest.TestCase):
         for jobs in shapes.GZIP_RSS_JOBS:
             with self.subTest(jobs=jobs):
                 self.assertIn(f"{shapes.GZRSS_FAMILY}{jobs}", shapes.command_shapes())
+                self.assertIn(f"{shapes.GZRSS_DATA}{jobs}", shapes.command_shapes())
                 self.assertIn(f"{shapes.GZRSS_PARCEL}{jobs}", shapes.command_shapes())
         for command in (
             "parse-gzrss-jobs-2", "parse-gzrss-jobs-", "parse-gzrss-jobs-all",
@@ -322,7 +329,7 @@ class GzipResident(unittest.TestCase):
 
     def test_the_charges_are_the_bills_a_run_stated(self):
         sizes = self.SIZES
-        kinds = {leg: kind for leg, _, kind in shapes.GZIP_RSS_LEGS if kind != "indexed"}
+        kinds = {leg: kind for leg, _, kind in shapes.GZIP_RSS_LEGS if kind in ("pass", "walked")}
         for (leg, jobs), stated in self.STATED_BILLS.items():
             with self.subTest(leg=leg, jobs=jobs):
                 billed, pool = gzip_charge.gzip_leg_charge(kinds[leg], jobs, sizes[leg])
@@ -333,6 +340,17 @@ class GzipResident(unittest.TestCase):
                     self.assertEqual(pool, 0)
                 else:
                     self.assertEqual(pool, memory_model.pool_bytes(gzip_charge.bgzf_pallet(), jobs))
+
+    def test_a_pass_gathering_statistics_is_billed_as_the_pass_is(self):
+        gathered = [leg for leg, _, kind in shapes.GZIP_RSS_LEGS if kind == "gathering"]
+        self.assertEqual(gathered, [leg for leg, _, kind in shapes.GZIP_RSS_LEGS if kind == "pass"])
+        for leg in gathered:
+            for jobs in self.GATHERING_STATED:
+                with self.subTest(leg=leg, jobs=jobs):
+                    self.assertEqual(
+                        gzip_charge.gzip_leg_charge("gathering", jobs, self.SIZES[leg]),
+                        (self.STATED_BILLS[(leg, jobs)], 0),
+                    )
 
     def test_an_indexed_members_bills_solve_to_one_parcel(self):
         # No constant states where a deflate block ended past the spacing, so
@@ -382,13 +400,15 @@ class GzipResident(unittest.TestCase):
 
     def _raw(self, extra=None, reported=None, input_sizes=None):
         """A sitting whose every cell holds its bill plus `extra` MiB (100 by
-        default), each run reporting the bill and count it ran under. The
-        indexed leg's cells are named `("indexed", jobs)`."""
+        default), each run reporting the bill and count it ran under. A cell is
+        its input's and count's, but a leg read again over one of the first
+        three's files is named by its kind: `("indexed", jobs)`, and
+        `("gathering", jobs)` for both."""
         sizes = self.SIZES
         rss, reports = {}, {}
         for leg, label, kind in shapes.GZIP_RSS_LEGS:
             for jobs, spec in gzip_resident.leg_specs(leg, label, kind).items():
-                cell = (leg if kind != "indexed" else kind, jobs)
+                cell = (leg if kind in ("pass", "walked") else kind, jobs)
                 key = spec.key(self.FIGURE)
                 # The bills `test_the_charges_are_the_bills_a_run_stated` and the
                 # indexed leg's hold to what runs stated.
@@ -398,7 +418,7 @@ class GzipResident(unittest.TestCase):
                 else:
                     bill, _ = gzip_charge.gzip_leg_charge(kind, jobs, sizes[leg])
                     report = {"resolved_jobs": str(jobs), "resolved_budget": str(bill)}
-                if kind == "pass":
+                if kind in shapes.GZIP_PASS_KINDS:
                     report["first_pass_workers"] = str(jobs)
                 held = bill + (extra or {}).get(cell, 100 * config.MIB)
                 rss[key] = [held / 1024 - 20, held / 1024 - 10, held / 1024]
@@ -515,9 +535,10 @@ class GzipResident(unittest.TestCase):
             self._render(raw)
 
     def test_a_single_member_that_opened_no_first_pass_refuses_the_figure(self):
-        raw = self._raw(reported={("control_gz", 4): {"first_pass_workers": None}})
-        with self.assertRaisesRegex(RuntimeError, "opened no first pass"):
-            self._render(raw)
+        for leg in ("control_gz", "gathering"):
+            raw = self._raw(reported={(leg, 4): {"first_pass_workers": None}})
+            with self.subTest(leg=leg), self.assertRaisesRegex(RuntimeError, "opened no first pass"):
+                self._render(raw)
 
     def test_a_bgzf_file_read_by_a_first_pass_refuses_the_figure(self):
         raw = self._raw(reported={("control_bgzf", 1): {"first_pass_workers": "1"}})

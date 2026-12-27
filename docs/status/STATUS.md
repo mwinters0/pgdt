@@ -91,6 +91,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 
 - [ ] **51.1** The before, no product code: the figure `first-parse-readers` and the data-level first-pass legs of
   `gzip-resident` and `zstd-resident`, taken on today's tree; the probe of blocks smaller than a piece re-taken by hand.
+  The instrument has landed, untaken, and the probe is taken. Only the readings remain: the three figures' sitting and
+  its tables ([notes](roadmap-P51.1-before-notes.md), "What remains").
 - [ ] **51.2** A piece's row groups merged up as it is absorbed, a block merging whenever it passes its cap.
 - [ ] **51.3** The rolling fold over a block, pieces folded as they finish and nothing drained, the probe timing laps
   (`KD252`).

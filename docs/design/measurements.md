@@ -568,8 +568,9 @@ and it is declared rather than inferred.** Such a figure's rows are the counts,
 so it cannot state one for all of them; its command shapes are named in
 `measurement.shapes.JOBS_AXIS` and take theirs from `measurement.shapes.PARALLEL_JOBS`, and the decode
 instrument's take their `--workers` from `measurement.shapes.DECODE_WORKERS` and the gzip
-first pass's their `--jobs` from `measurement.shapes.GZPASS_JOBS`, the resident-set ladders theirs from `measurement.shapes.GZIP_RSS_JOBS`,
-`measurement.shapes.ZRSS_PARCEL_JOBS`, `measurement.shapes.ZRSS_LONG_JOBS` and `measurement.shapes.LONG_LINE_JOBS` and the
+first pass's their `--jobs` from `measurement.shapes.GZPASS_JOBS`, the first parse's theirs from
+`measurement.shapes.FIRST_PARSE_JOBS`, the resident-set ladders theirs from `measurement.shapes.GZIP_RSS_JOBS`,
+`measurement.shapes.ZRSS_PARCEL_JOBS`, `measurement.shapes.ZRSS_DATA_JOBS`, `measurement.shapes.ZRSS_LONG_JOBS` and `measurement.shapes.LONG_LINE_JOBS` and the
 reserve's from `measurement.shapes.RESERVE_JOBS`, each family exempted by
 its own prefix; each such figure's own table states what it varied. That is an exemption from the *constant*, never from stating a count:
 `worker_count_problems` still refuses a shape that pins nothing, and

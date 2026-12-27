@@ -209,6 +209,23 @@ def backfill(spec: RunSpec, digest: bytes) -> StandIn:
     return StandIn({"checked_blocks": "1"})
 
 
+def first_parse_readers(spec: RunSpec, digest: bytes) -> StandIn:
+    """What a trial of each file's parse reported (`runs/51.1-instrument/trial.log`),
+    its budgets left out: the count on the CLI's line, on the scan's too for
+    all but an archive, which starts none; and for a compressed file the first
+    pass it opened, a gzip dump's alone inflating on its count, and the one
+    reader its leader ran of those asked for."""
+    if not spec.command.startswith(shapes.FIRST_PARSE_FAMILY):
+        return NOTHING
+    jobs = spec.command.removeprefix(shapes.FIRST_PARSE_FAMILY)
+    archive = spec.input in {name for _, name, _ in inputs.ARCHIVE_TWINS}
+    said = {"cli_resolved_jobs": jobs, **({} if archive else {"resolved_jobs": jobs})}
+    if spec.input == "control":
+        return StandIn(said)
+    said["first_pass_workers"] = jobs if spec.input == "control_gz" else "1"
+    return StandIn(said | ({} if jobs == "1" else {"arranged_jobs": "1", "arranged_asked": jobs}))
+
+
 def gzip_first_pass(spec: RunSpec, digest: bytes) -> StandIn:
     """A resolution: the first-pass table refuses a leg whose run resolved
     another count, or a gzip leg that opened no first pass and a plain one
@@ -263,14 +280,15 @@ def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
     if spec.command.startswith(shapes.GZRSS_PARCEL):
         jobs = spec.command.removeprefix(shapes.GZRSS_PARCEL)
         return strict_cell(jobs, gzip_charge.gzip_parcel_charge(gzip_charge.LIBRARY_GZIP_SPACING, int(jobs)))
-    if not spec.command.startswith(shapes.GZRSS_FAMILY):
+    if not spec.command.startswith((shapes.GZRSS_FAMILY, shapes.GZRSS_DATA)):
         return NOTHING
+    family = next(family for family in (shapes.GZRSS_FAMILY, shapes.GZRSS_DATA) if spec.command.startswith(family))
     kind = next(
         kind
         for leg, _, kind in shapes.GZIP_RSS_LEGS
-        if leg == spec.input and shapes.GZIP_RSS_FAMILIES[kind] == shapes.GZRSS_FAMILY
+        if leg == spec.input and shapes.GZIP_RSS_FAMILIES[kind] == family
     )
-    jobs = spec.command.removeprefix(shapes.GZRSS_FAMILY)
+    jobs = spec.command.removeprefix(family)
     nominal = inputs.INPUTS[spec.input].nominal_bytes
     if nominal is None:
         raise ValueError(f"{spec.input} declares no nominal size to bill a dry run over")
@@ -279,7 +297,7 @@ def gzip_resident(spec: RunSpec, digest: bytes) -> StandIn:
         {
             "resolved_jobs": jobs,
             "resolved_budget": str(billed),
-            **({"first_pass_workers": jobs} if kind == "pass" else {}),
+            **({"first_pass_workers": jobs} if kind in shapes.GZIP_PASS_KINDS else {}),
         }
     )
 
@@ -303,6 +321,7 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
     if not spec.command.startswith(
         (
             shapes.ZRSS_PASS,
+            shapes.ZRSS_DATA,
             shapes.ZRSS_RESUMED,
             shapes.ZRSS_COLD,
             shapes.ZRSS_PARCEL,
@@ -328,13 +347,16 @@ def zstd_resident(spec: RunSpec, digest: bytes) -> StandIn:
                 "first_pass_behind_crossed": "2",
             },
         )
-    if spec.command in (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED):
+    if spec.command in (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED) or spec.command.startswith(shapes.ZRSS_DATA):
+        jobs = (
+            int(spec.command.removeprefix(shapes.ZRSS_DATA))
+            if spec.command.startswith(shapes.ZRSS_DATA)
+            else shapes.SWEEP_JOBS
+        )
         return StandIn(
             {
-                "resolved_jobs": str(shapes.SWEEP_JOBS),
-                "resolved_budget": str(
-                    frame_charge.frame_first_pass_charge(shapes.SWEEP_JOBS, terms.pass_bytes)
-                ),
+                "resolved_jobs": str(jobs),
+                "resolved_budget": str(frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes)),
                 "first_pass_workers": "1",
                 **({"first_pass_checkpoint": str(shapes.ZRSS_STOPPED)} if spec.command == shapes.ZRSS_RESUMED else {}),
             },

@@ -202,7 +202,7 @@ def gzip_leg_charge(kind: str, jobs: int, stored_size: int) -> tuple[int, int]:
     member's is not predicted**: its largest parcel is where a deflate block
     ended past the spacing, which no constant states, so it is read off the
     run's bill (`frame_charge.solved_parcel`)."""
-    if kind == "pass":
+    if kind in ("pass", "gathering"):
         return gzip_first_pass_charge(jobs, stored_size), 0
     if kind == "walked":
         parcel = bgzf_pallet()

@@ -15,6 +15,7 @@ from measurement.figures import backfill
 from measurement.figures import blocks
 from measurement.figures import cache_written
 from measurement.figures import dynfilter
+from measurement.figures import first_parse
 from measurement.figures import frame_first_pass
 from measurement.figures import gathering
 from measurement.figures import gzip_first_pass
@@ -88,4 +89,5 @@ RUNS: dict[str, Callable[[Session], str]] = {
     "xzseek-checks": xzseek.run_xzseek_checks,
     "xzseek-decoder-reuse": xzseek.run_xzseek_decoder_reuse,
     "archive-entries": archive_entries.run_archive_entries,
+    "first-parse-readers": first_parse.run_first_parse,
 }

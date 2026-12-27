@@ -1,6 +1,6 @@
-"""`zstd-resident`: a zstd or lz4 parse's peak resident set, its first pass at one worker and its
-parcel path by reader count, and a cold query reading behind a `long` frame's first pass, each
-against the charge the budget rule billed it."""
+"""`zstd-resident`: a zstd or lz4 parse's peak resident set, its first pass at one worker, that pass
+gathering statistics and its parcel path by worker count, and a cold query reading behind a `long`
+frame's first pass, each against the charge the budget rule billed it."""
 
 from __future__ import annotations
 
@@ -62,6 +62,13 @@ RESUMED_CROSSED = 1
 #: The legs billed a first pass at one worker: a pass from the frame's start,
 #: and one resumed inside it.
 PASS_LEGS = (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED)
+
+
+def is_first_pass(spec: runspec.RunSpec) -> bool:
+    """Whether a leg is a first pass, billed as one: one of `PASS_LEGS`, or
+    the pass gathering statistics at one of its counts."""
+    return spec.command in PASS_LEGS or spec.command.startswith(shapes.ZRSS_DATA)
+
 
 #: The counts `pgdt`'s introspection build reports of decodes a first pass
 #: began behind its frontier, of those begun while still holding the one it
@@ -150,11 +157,19 @@ def resumed_instrument_spec() -> runspec.RunSpec:
 
 
 def zstd_rss_specs() -> list[runspec.RunSpec]:
-    """Every timed leg, file by file: its first pass, the `long` frame's
-    resumed too, then its parcel path at each count; and the cold query."""
+    """Every timed leg, file by file: its first pass, that gathering
+    statistics at each of its counts, the `long` frame's resumed, then its
+    parcel path at each count; and the cold query."""
     specs = []
     for name, label in shapes.ZRSS_FILES:
         specs.append(runspec.RunSpec("pgdt", name, shapes.ZRSS_PASS, REGIME, f"{label}, first pass"))
+        if name in shapes.ZRSS_DATA_FILES:
+            specs.extend(
+                runspec.RunSpec(
+                    "pgdt", name, f"{shapes.ZRSS_DATA}{jobs}", REGIME, f"{label}, first pass gathering, {jobs}j"
+                )
+                for jobs in shapes.ZRSS_DATA_JOBS
+            )
         if name == LONG_INPUT:
             specs.append(resumed_spec())
         for family, counts, path in parcel_cells(name):
@@ -167,8 +182,8 @@ def zstd_rss_specs() -> list[runspec.RunSpec]:
 
 
 def jobs_of(spec: runspec.RunSpec) -> int:
-    """The count a leg states: one for a first pass, resumed or not, and for
-    the cold query; its family's suffix for a parcel cell."""
+    """The count a leg states: one for a first pass gathering nothing, resumed
+    or not, and for the cold query; its family's suffix for every other."""
     if spec.command in (*PASS_LEGS, shapes.ZRSS_COLD):
         return shapes.SWEEP_JOBS
     return int(spec.command.rpartition("-")[2])
@@ -432,8 +447,9 @@ def cell_problems(
     """Why a sitting's legs are not the arrangements the figure names, keyed
     by spec (each leg's `Session.reported`).
 
-    A first pass must resolve one worker and bill the mirror's pass, and say
-    it opened a serial pass; a resumed one must also say it resumed, and
+    A first pass must resolve its count, one but for the one gathering
+    statistics, bill the mirror's pass a worker, and say it opened a serial
+    pass from the frame's start; a resumed one must also say it resumed, and
     at checkpoint `shapes.ZRSS_STOPPED` or later, short of which its scan
     crosses no pallet end behind the frontier (`RESUMED_CROSSED`). A parcel cell must be the read its
     row names (`strict_cell_problems`), and bill a charge whose parcel each count
@@ -453,7 +469,7 @@ def cell_problems(
             continue
         jobs = jobs_of(spec)
         terms = frame_charge.frame_terms(frame_of(spec.input))
-        if spec.command in PASS_LEGS:
+        if is_first_pass(spec):
             billed = frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes)
             if report.get("resolved_jobs") != str(jobs):
                 problems.append(
@@ -469,7 +485,7 @@ def cell_problems(
             if report.get("first_pass_workers") != "1":
                 problems.append(f"{spec.label}: the run opened no serial first pass")
             resumed_at = report.get("first_pass_checkpoint")
-            if spec.command == shapes.ZRSS_PASS and resumed_at is not None:
+            if spec.command != shapes.ZRSS_RESUMED and resumed_at is not None:
                 problems.append(f"{spec.label}: the run resumed a pass at checkpoint {resumed_at}")
             if spec.command == shapes.ZRSS_RESUMED and resumed_at is None:
                 problems.append(f"{spec.label}: the run resumed no first pass")
@@ -507,7 +523,7 @@ def leg_bill(spec: runspec.RunSpec, report: Mapping[str, str]) -> tuple[int, int
     terms = frame_charge.frame_terms(frame_of(spec.input))
     if spec.command == shapes.ZRSS_COLD:
         return frame_charge.frame_cold_query_charge(terms.pass_bytes), 0
-    if spec.command in PASS_LEGS:
+    if is_first_pass(spec):
         return frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), 0
     billed = int(report["cli_resolved_budget"])
     parcel = int(frame_charge.solved_parcel(billed, jobs, terms.pallet_decode))
@@ -524,6 +540,7 @@ def run_zstd_resident(session: Session) -> str:
     """Peak resident set of `pgdt parse` over a zstd or lz4 file, each cell's
     worst rep read against the charge the budget rule billed it: each file's
     first pass at one worker, the `long` frame's resumed inside it besides,
+    the others' gathering statistics at `shapes.ZRSS_DATA_JOBS`,
     and its parcel path, a strict parse over the cache an untimed
     metadata-level parse wrote, at each count its file is read at; the
     default-level zstd frame's again over a cache placed within a share that
@@ -565,6 +582,11 @@ def run_zstd_resident(session: Session) -> str:
     `shapes.ZRSS_STOPPED`, a builder stopped before it placed a window. A `--dry-run` writes no such
     line, so its stand-in reports the mirror's bill over a parcel at the
     parcel spacing (`stand_ins.zstd_resident`).
+
+    **The first pass gathering statistics** is a default parse's, the level
+    at which a second reader has work to share, billed a pass a worker. What
+    the statistics hold is in no worker's bill, as in `gzip-resident`'s
+    gathering legs, so they stand in its remainder.
 
     **The cold query** is the one leg whose read moves between pallets behind
     a fresh first pass's frontier, and **the resumed pass** one whose scan
@@ -698,7 +720,10 @@ def run_zstd_resident(session: Session) -> str:
         "above which the **bound** is wrong for these decoders, and "
         f"**`MEMORY_RESERVE`** ({formatting._fmt_budget_bytes(memory_model.LIBRARY_MEMORY_RESERVE)}), above which "
         "the **rule** is. **A first pass** is a `parse` with no cache before it, at one worker, "
-        "billed the pass with no pool; **a parcel cell** is a strict `parse` over the complete "
+        "billed the pass with no pool, and **gathering** is that pass at the count its row names "
+        f"stating `{shapes.GATHER_STATISTICS}`, as a default `parse` gathers, billed the pass a "
+        "worker, its statistics charged to their own account and so in its `Unnamed`; "
+        "**a parcel cell** is a strict `parse` over the complete "
         "cache an untimed metadata-level `parse` wrote in the same container, every parcel re-read "
         "through the parcel cache, billed a reader its largest parcel, the scan's chunk and its "
         "decode, and the readers together the pool's retention list. **Within "

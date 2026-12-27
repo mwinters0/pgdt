@@ -57,6 +57,7 @@ class StandIns(unittest.TestCase):
             "dynamic_filter",
             "parallel_scan",
             "pruning",
+            "first_parse_readers",
             "gzip_first_pass",
             "gzip_resident",
             "long_line",
@@ -84,7 +85,9 @@ class StandIns(unittest.TestCase):
                     self.assertEqual(got["resolved_jobs"], str(jobs))
                     self.assertEqual(got["resolved_budget"], str(billed))
                     # A first pass ran on a single member; a BGZF file was walked.
-                    self.assertEqual(got.get("first_pass_workers"), str(jobs) if kind == "pass" else None)
+                    self.assertEqual(
+                        got.get("first_pass_workers"), str(jobs) if kind in shapes.GZIP_PASS_KINDS else None
+                    )
 
 
 def _dry_session(root: Path, figures, kind=timing.Session) -> timing.Session:
@@ -196,7 +199,12 @@ class EveryCheckIsReadAtTheFirstRep(unittest.TestCase):
                         refused.add((fig.id, n))
         # Both sweeps of a figure sizing its second from its first are among
         # them, and one whose stand-in reports nothing of its own.
-        for checked in (("archive-entries", 0), ("zstd-resident", 1), ("inflate-throughput", 0)):
+        for checked in (
+            ("archive-entries", 0),
+            ("first-parse-readers", 0),
+            ("zstd-resident", 1),
+            ("inflate-throughput", 0),
+        ):
             self.assertIn(checked, refused)
 
 

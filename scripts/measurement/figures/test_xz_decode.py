@@ -181,6 +181,8 @@ class XzDecodeScaling(unittest.TestCase):
         "held-unit-join",
         # That figure's allowance, on its own rows over archives.
         "archive-entries",
+        # `gzip-first-pass`'s allowance, its rows gathering statistics.
+        "first-parse-readers",
     }
 
     def test_every_other_figure_runs_under_the_recorded_memory(self):

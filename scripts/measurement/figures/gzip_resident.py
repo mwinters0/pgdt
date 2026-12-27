@@ -1,5 +1,6 @@
-"""`gzip-resident`: a gzip parse's peak resident set by worker count, over a first pass, a file
-walked at open and a finished index, each against the charge the budget rule billed it."""
+"""`gzip-resident`: a gzip parse's peak resident set by worker count, over a first pass, gathering
+statistics or not, a file walked at open and a finished index, each against the charge the budget
+rule billed it."""
 
 from __future__ import annotations
 
@@ -83,7 +84,7 @@ def leg_problems(
             f"{spec.label}: the run billed {report.get('resolved_budget', 'nothing')} byte(s) "
             f"where the mirror charges {billed}, so the mirror is not the library's charge"
         )
-    if kind == "pass" and "first_pass_workers" not in report:
+    if kind in shapes.GZIP_PASS_KINDS and "first_pass_workers" not in report:
         problems.append(f"{spec.label}: the run opened no first pass")
     if kind == "walked" and "first_pass_workers" in report:
         problems.append(f"{spec.label}: a BGZF file was read by a first pass, not walked")
@@ -158,6 +159,12 @@ def run_gzip_resident(session: Session) -> str:
     same container, as `zstd-resident`'s parcel cells are. Its largest parcel
     is no constant, so its bill is the run's own, refused unless every count
     solves to one parcel near the spacing (`indexed_parcel`).
+    **The gathering legs** are the two members' first passes at a default
+    parse's statistics level, the level at which a second reader has work to
+    share. What the statistics hold is in no worker's bill: the run draws them
+    from what its bill leaves of the allowance, so they stand in the remainder,
+    and a remainder past the bound there names them before it names a decoder
+    (`runs/51.1-instrument/trial.log`, `statistics held`).
     A `--dry-run` writes no such line, so its stand-in reports the mirror's own
     bill (`stand_ins.gzip_resident`): it rehearses every division, the check
     against the library's bill excepted.
@@ -236,7 +243,8 @@ def run_gzip_resident(session: Session) -> str:
             model_unnamed.append(held - billed)
             if fault:
                 model_faults.append((fault, f"- **{label}** at `--jobs {jobs}`: {fault.text}"))
-            workers = f"{jobs}" + (f" · {reported[spec]['first_pass_workers']} ran" if kind == "pass" else "")
+            ran = f" · {reported[spec]['first_pass_workers']} ran" if kind in shapes.GZIP_PASS_KINDS else ""
+            workers = f"{jobs}{ran}"
             model_rows.append(
                 [
                     f"{label}, `--jobs {jobs}`",
@@ -310,8 +318,10 @@ def run_gzip_resident(session: Session) -> str:
         "every count is one "
         "the allowance affords, which each run itself states. **A "
         "single member's `parse` is its first pass**: no cache precedes it, so it inflates "
-        "the file while it builds the index, its scan one reader and its inflate run ahead "
-        "on the workers the count affords at a task's charge. **The BGZF file's is a parcel "
+        "the file while it builds the index, its inflate run ahead "
+        "on the workers the count affords at a task's charge. **A gathering leg** is that pass "
+        f"stating `{shapes.GATHER_STATISTICS}`, as a default `parse` gathers, where every other leg "
+        "gathers none. **The BGZF file's is a parcel "
         "path**: walked at open, it is read in whole parcels by every reader, as an `.xz` file "
         "is. **The indexed leg is the first leg's file read again by its finished index**: a strict "
         "`parse` over the complete cache an untimed metadata-level `parse` wrote in the same "
@@ -330,7 +340,9 @@ def run_gzip_resident(session: Session) -> str:
         "per worker with no pool**: each worker the larger of the pass's two decodes and "
         f"skip scratch ({formatting._fmt_budget_bytes(gzip_charge.gzip_pass_bytes())}) and a task's charge "
         f"({formatting._fmt_budget_bytes(gzip_charge.gzip_task_bytes())}, six speculation limits of it), and its "
-        "`Workers` column says how many the pass ran — the frontier and the tasks ahead. "
+        "`Workers` column says how many the pass ran — the frontier and the tasks ahead. **A "
+        "gathering cell is billed the same**, its statistics charged to their own account and not "
+        "to a worker, so what they held is in its `Unnamed`. "
         "**A BGZF cell is billed as an `.xz` one is**, a reader its "
         f"{formatting._fmt_budget_bytes(gzip_charge.bgzf_pallet())} parcel, the scan's chunk and gzip's pulling "
         f"footprint ({formatting._fmt_budget_bytes(gzip_charge.gzip_parcel_reader_bytes(gzip_charge.bgzf_pallet()))} in all), and "

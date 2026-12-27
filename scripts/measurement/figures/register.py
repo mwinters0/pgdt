@@ -253,6 +253,19 @@ FRAME_READ = (
     "crates/pgdt-lz4-seek/Cargo.toml",
 )
 
+#: The read path a `parse` of an archive adds: its contents, the block source
+#: each table's data is reached by, and an entry's stream.
+ARCHIVE_READ = (
+    "crates/pgdt-dump/src/archive.rs",
+    "crates/pgdt-dump/src/archive/",
+    "crates/pgdt-dump/src/block_source.rs",
+    "crates/pgdt-dump/src/block_source/",
+    "crates/pgdt-io/src/source/entry.rs",
+    "crates/pgdt-io/src/source/entry/",
+    "crates/pgdt-io/src/source/compressed/stream.rs",
+    "crates/pgdt-mapping/src/forward.rs",
+)
+
 # -- what a parallel gzip first pass buys -----------------------------------
 
 #: `gzip-first-pass`'s single members, in its table's column order: the
@@ -1580,14 +1593,7 @@ FIGURES: list[declaration.Figure] = [
             *declaration.READ,
             *GZIP_READ,
             *FRAME_READ,
-            "crates/pgdt-dump/src/archive.rs",
-            "crates/pgdt-dump/src/archive/",
-            "crates/pgdt-dump/src/block_source.rs",
-            "crates/pgdt-dump/src/block_source/",
-            "crates/pgdt-io/src/source/entry.rs",
-            "crates/pgdt-io/src/source/entry/",
-            "crates/pgdt-io/src/source/compressed/stream.rs",
-            "crates/pgdt-mapping/src/forward.rs",
+            *ARCHIVE_READ,
             *declaration.CACHE,
             *declaration.STATISTICS,
             "crates/pgdt-query/src/prune.rs",
@@ -1636,7 +1642,45 @@ FIGURES_BY_ID = {f.id: f for f in FIGURES}
 #: two ways over byte-identical rows — `projection-widths` makes the same
 #: isolation a subtraction between two adjacent rows of one table over one
 #: file.
-UNTAKEN: list[declaration.Figure] = []
+UNTAKEN: list[declaration.Figure] = [
+    # A default first parse by worker count, over each compressed stream and
+    # each archive of `control`'s rows. `depends` is a parse's gathering
+    # statistics, over every codec's read path and the archive's own.
+    declaration.Figure(
+        id="first-parse-readers",
+        stand_in=stand_ins.first_parse_readers,
+        section="What a first parse's readers buy over a compressed stream",
+        stage="warm-parallel",
+        depends=declaration._declare(
+            *declaration.SCAN,
+            *declaration.MAP,
+            *declaration.READ,
+            *GZIP_READ,
+            *FRAME_READ,
+            *ARCHIVE_READ,
+            *declaration.CACHE,
+            *declaration.STATISTICS,
+            *declaration.UNREPRESENTABLE,
+            *declaration.INTERIOR,
+            "scripts/generate_archive_input.py",
+            "scripts/generate_gzip_input.py",
+            "scripts/generate_frame_input.py",
+            *declaration.GEN_PERF,
+        ),
+        warm_inputs=("control_gz", "control_fc_gz", "control_zst", "control_fc_zst", "control_lz4", "control"),
+        # The compressed files together, an archive read beside its twin; the
+        # plain dump alone, no pair being read across the two.
+        warm_groups=(
+            ("control_gz", "control_fc_gz", "control_zst", "control_fc_zst", "control_lz4"),
+            ("control",),
+        ),
+        subtracts=tuple(
+            runspec.Subtraction("first-parse-readers", (archive, twin), "each archive over its plain twin")
+            for _, archive, twin in inputs.ARCHIVE_TWINS
+        ),
+        memory=shapes.GZPASS_MEMORY,
+    ),
+]
 
 #: A figure that no sweep produces, because it is computed *across* two of
 #: them. It still gets a section, a marker and both declared edges — it is one

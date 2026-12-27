@@ -146,6 +146,9 @@ class StatisticsFigures(unittest.TestCase):
                 *shapes.DATA_LEVEL_QUERIES,
                 shapes.LONG_RSS_FAMILY,
                 shapes.LONG_FACTOR_FAMILY,
+                shapes.FIRST_PARSE_FAMILY,
+                shapes.GZRSS_DATA,
+                shapes.ZRSS_DATA,
             },
         )
         self.assertEqual(

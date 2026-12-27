@@ -193,6 +193,12 @@ class WarmBound(unittest.TestCase):
                 ),
                 # One input a sweep, no cell read across the two.
                 "backfill-reread": (("control",), ("insert_run",)),
+                # Each archive beside its twin; no pair is read against the
+                # plain dump, which the tmpfs does not hold with them.
+                "first-parse-readers": (
+                    ("control_gz", "control_fc_gz", "control_zst", "control_fc_zst", "control_lz4"),
+                    ("control",),
+                ),
                 # One file a sweep, the `long` frame most of the tmpfs, and
                 # no cell read across files.
                 "zstd-resident": (

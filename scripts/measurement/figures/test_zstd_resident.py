@@ -219,7 +219,17 @@ class ZstdResident(unittest.TestCase):
         specs = zstd_resident.zstd_rss_specs()
         self.assertEqual(
             len(specs),
-            len(shapes.ZRSS_FILES) * 1 + 1 + 3 * len(shapes.ZRSS_PARCEL_JOBS) + len(shapes.ZRSS_LONG_JOBS) + 1,
+            len(shapes.ZRSS_FILES) * 1
+            + len(shapes.ZRSS_DATA_FILES) * len(shapes.ZRSS_DATA_JOBS)
+            + 1
+            + 3 * len(shapes.ZRSS_PARCEL_JOBS)
+            + len(shapes.ZRSS_LONG_JOBS)
+            + 1,
+        )
+        gathering = [s for s in specs if s.command.startswith(shapes.ZRSS_DATA)]
+        self.assertEqual(
+            [(s.input, zstd_resident.jobs_of(s)) for s in gathering],
+            [(name, jobs) for name in shapes.ZRSS_DATA_FILES for jobs in shapes.ZRSS_DATA_JOBS],
         )
         share = [s for s in specs if s.command.startswith(shapes.ZRSS_SHARE)]
         self.assertEqual({s.input for s in share}, {zstd_resident.SHARE_INPUT})
@@ -241,7 +251,7 @@ class ZstdResident(unittest.TestCase):
                 long_cell = spec.command.startswith(shapes.ZRSS_LONG)
                 self.assertEqual(
                     long_cell,
-                    spec.input == zstd_resident.LONG_INPUT and spec.command not in zstd_resident.PASS_LEGS,
+                    spec.input == zstd_resident.LONG_INPUT and not zstd_resident.is_first_pass(spec),
                 )
                 self.assertIsNone(spec.memory)
                 self.assertNotIn("block path", spec.label)
@@ -338,6 +348,32 @@ class ZstdResident(unittest.TestCase):
         self.assertIn(f"/peak-rss /pgdt parse --source /dump.sql --cache /tmp/x.pgdt --jobs {shapes.SWEEP_JOBS} ", script)
         self.assertIn(f"--memory {memory_model.stated_allowance(shapes.GZPASS_BUDGET)} ", script)
         self.assertNotIn(shapes.STRICT_FLAG, script)
+
+    def test_a_pass_gathering_statistics_is_a_default_parse_with_no_cache_before_it(self):
+        self.assertLessEqual(set(shapes.ZRSS_DATA_FILES), {name for name, _ in shapes.ZRSS_FILES})
+        for family, counts in ((shapes.ZRSS_DATA, shapes.ZRSS_DATA_JOBS), (shapes.GZRSS_DATA, shapes.GZIP_RSS_JOBS)):
+            for jobs in counts:
+                with self.subTest(command=f"{family}{jobs}"):
+                    self.assertIn(f"{family}{jobs}", shapes.command_shapes())
+                    self.assertEqual(
+                        shapes._script(f"{family}{jobs}"),
+                        shapes._script(shapes.ZRSS_PASS)
+                        .replace(f"--jobs {shapes.SWEEP_JOBS} ", f"--jobs {jobs} ")
+                        .replace(shapes.NO_STATISTICS, shapes.GATHER_STATISTICS),
+                    )
+            with self.assertRaises(ValueError):
+                shapes._script(f"{family}2")
+
+    def test_a_pass_gathering_statistics_affords_its_widest_count(self):
+        # The `long` frame's is the one left out: four of its passes are past
+        # the budget, so a stated four would resolve lower.
+        def widest(name):
+            terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
+            return frame_charge.frame_first_pass_charge(1, terms.pass_bytes)
+
+        for name in shapes.ZRSS_DATA_FILES:
+            self.assertLess(max(shapes.ZRSS_DATA_JOBS) * widest(name), shapes.GZPASS_BUDGET)
+        self.assertGreater(min(shapes.ZRSS_DATA_JOBS) * widest(zstd_resident.LONG_INPUT), shapes.GZPASS_BUDGET)
 
     def test_a_resumed_pass_is_the_first_pass_over_the_cache_its_stopped_builders_left(self):
         script = shapes._script(shapes.ZRSS_RESUMED)
@@ -611,6 +647,7 @@ class ZstdResident(unittest.TestCase):
         first = next(s for s in specs if s.command == shapes.ZRSS_PASS)
         resumed = next(s for s in specs if s.command == shapes.ZRSS_RESUMED)
         parcel = next(s for s in specs if s.command.startswith(shapes.ZRSS_PARCEL))
+        gathering = next(s for s in specs if s.command.startswith(shapes.ZRSS_DATA))
         cold = zstd_resident.cold_spec()
         share = next(s for s in specs if s.command.startswith(shapes.ZRSS_SHARE))
         long_terms = frame_charge.frame_terms("zstd-long")
@@ -624,6 +661,9 @@ class ZstdResident(unittest.TestCase):
             (first, {"resolved_jobs": "2"}, "resolved 2 worker(s)"),
             (first, {"resolved_budget": "1"}, "the mirror is not the library's charge"),
             (first, {"first_pass_workers": None}, "opened no serial first pass"),
+            (gathering, {"first_pass_checkpoint": "2"}, "resumed a pass at checkpoint 2"),
+            (gathering, {"resolved_jobs": "1"}, "resolved 1 worker(s) where the row states 4"),
+            (gathering, {"resolved_budget": "1"}, "the mirror is not the library's charge"),
             (parcel, {"cli_resolved_jobs": "3"}, "resolved 3 reader(s)"),
             (parcel, {"first_pass_workers": "1"}, "opened a first pass"),
             (parcel, {"checked_blocks": None}, "checked no block"),
@@ -653,7 +693,7 @@ class ZstdResident(unittest.TestCase):
         for spec, report in self._good().items():
             with self.subTest(spec=spec.label):
                 billed, pool = zstd_resident.leg_bill(spec, report)
-                if spec.command in zstd_resident.PASS_LEGS:
+                if zstd_resident.is_first_pass(spec):
                     self.assertEqual(pool, 0)
                     self.assertEqual(billed, int(report["resolved_budget"]))
                 elif spec.command == shapes.ZRSS_COLD:
