@@ -89,6 +89,11 @@ first, and each thing it takes on rests on a named finding, cited where it is se
 - **A compressed dump of blocks a few pallets long is no slower at four readers than at one**, though each piece read
   past a block's end is a decode, of a pallet the next block reads too. It is a slice before the open stream's, which
   files its parcels in the same cache.
+- **No parcel a reader is in the middle of is dropped for the place a fold tells**, so blocks over pallets of several
+  parcels are read no slower than where the parcels are dropped by use alone. It holds for an `INSERT` run's piece, which
+  reads by chunks from its start, before a run's fold tells its place. *Rejected:* the drop by use alone put back, four
+  readers slower than one again over blocks a few pallets long; the cache told which parcels are being read, a second
+  record of what a reader is billed for.
 - **The probe times a lap**, the pieces folded while one width held, where it timed a drained window ("D201", "D202").
   The table its margin was read off is sat again.
 - **A piece's row groups are merged up as it is absorbed.** Groups are cut by offset, so a piece made at a finer size
@@ -164,7 +169,9 @@ No concept is added ([`concepts.md`](concepts.md)).
   of a stream still being indexed, answered as the pass places it, beside the advice a source gives; the
   recommendation asked with whether rows are gathered; an open stream's ceiling; the bill.
 - **How many of a fold's workers are scanning travels through the dump's owner** ("D327"), where a run states its read
-  size and a pass takes its tasks. *Rejected:* a method on the source, widening the read contract for one codec.
+  size and a pass takes its tasks. *Rejected:* a method on the source, widening the read contract for one codec. How far a
+  fold has come is told the source all the same ("D342"): a count is the same to every source of a dump, and a place is an
+  offset each source puts in its own file.
 - **Statistics**, `pgdt-mapping`'s `statistics/gather/`: a piece's groups merged up at its absorb.
 - **Figures** and **The memory model**, under `scripts/measurement/`: the new figure, and the charge model that moves
   with the bill.
@@ -197,6 +204,8 @@ No concept is added ([`concepts.md`](concepts.md)).
   one.
 - **Blocks a few pallets long over `.xz`** are read at four readers no slower than at one, by hand and in no figure, the
   parcels decoded again counted before and after.
+- **Blocks over pallets of several parcels** are back-filled no slower than by the tree before the fold's place was told,
+  by hand and in no figure, and a test counts their decodes.
 - **Each cache a shared parse writes is the serial reader's**, by `pgdt info --json --detail`, over the fixtures, an
   `--inserts` dump's among them: a run owes no figure leg, `first-parse-readers` reading none, and the `INSERT` parse's
   own figures hold the plain path at the sitting.
@@ -231,10 +240,12 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
    reader free to decode** (`KD252`).
 4. **The ramp**, with the counting-source test, and `KD22`'s probe re-taken after it. Then 51.4.1, **one piece wider a
    fold, a block ending in the leader's chunk left to it, and one whose end is stated entered at the width** (`KD22`, a
-   block's part); and 51.4.2, **blocks a few pallets long no slower at four readers than at one**, the parcels decoded
-   again counted first (`KD258`, that part).
+   block's part); 51.4.2, **blocks a few pallets long no slower at four readers than at one**, the parcels decoded
+   again counted first; and 51.4.3, **no parcel a reader is in the middle of dropped for the fold's place** (`KD258`, that
+   part).
 5. **The fold answers as the serial scan does** (`KD177`, `KD191`).
-6. **A run's loop joined to the fold**, and a short run read as a short block is (`KD252`, `KD22`).
+6. **A run's loop joined to the fold**, a short run read as a short block is (`KD252`, `KD22`), its pieces' parcels held
+   to 51.4.3's rule.
 7. **A pass decodes ahead on its kept thread and files its parcels**; "one partition until the end" goes.
 8. **The fold over an open stream**: zstd, lz4, an archive's entry, a tar's member.
 9. **Gzip**: a task's text handed on, workers dividing themselves, the reach.

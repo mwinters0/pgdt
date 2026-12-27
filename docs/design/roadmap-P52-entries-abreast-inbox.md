@@ -155,3 +155,17 @@ archive's count bills each worker a first pass most never run" and "First passes
 split the tasks ahead evenly".
 
 **Origin.** P51's grilling, 2026-12-27. *Contingent on* P51 landing as specified.
+
+---
+
+## A fold's place is one stream's, and another stream's parcels are dropped first
+
+**Fact.** The parcel cache holds one place, the last a fold told it, in one stream (`Retention::folded`), and drops every
+other stream's parcels ahead of any the fold is still to come to (`Retention::first_dropped`; "D342"). Each compressed
+entry is a stream of its own ("D332"); a tar's members inside a whole-file codec are one.
+
+**Why P52 cares.** Pieces of several entries folded in file order fit P51's queue, and there the next entry's parcels,
+which the fold comes to next, are the first dropped. What a source is told, a place within its stream, is unchanged by
+that; how the cache orders streams is not said.
+
+**Origin.** The review of the fold's place, 2026-12-27. *Contingent on* `Retention::first_dropped` holding one stream's place.

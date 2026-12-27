@@ -105,10 +105,13 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   no further than that end ([notes](roadmap-P51.4.1-stated-end-notes.md)).
 - [x] **51.4.2** A compressed dump of blocks a few pallets long is read at four readers no slower than at one, the
   parcels decoded again counted first ([notes](roadmap-P51.4.2-short-blocks-notes.md)).
+- [ ] **51.4.3** A back-fill over pallets of several parcels decodes no parcel again for the fold's place, and is no slower
+  than before 51.4.2 (`KD258`, that part).
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
 - [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone,
-  and a run ending in the chunk the leader holds read about twice at most (`KD22`).
+  and a run ending in the chunk the leader holds read about twice at most (`KD22`). No parcel a run's piece is in the
+  middle of is dropped for the place its fold tells: the piece reads by chunks from its start and views none between two.
 - [ ] **51.7** A first pass decodes ahead of its readers on its kept thread and files its parcels in the parcel cache;
   "one partition until the end" goes.
 - [ ] **51.8** The fold over a stream still being indexed, wherever a block's rows are gathered or checked: zstd, lz4,
@@ -157,11 +160,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **How far a block's fold has come is told on the read contract** (`ByteRangeSource::hint_folded`, "D342"), a method
-  only a compressed source acts on and every entry forwards. P51's spec refused such a method for how many workers are
-  scanning, as widening the contract for one codec, and sent that through the dump's owner. It was added all the same
-  because a place is an offset, which the owner cannot turn into a file's own bytes and an entry or a tar's member can,
-  and because what a query keeps is then unchanged. The other way is an order read off the parcel being decoded, inside
-  the parcel cache: no method, 12.0 s against 9.0 at four jobs over `mid.sql.xz` where one job takes 13.6, and it
-  changes what a query keeps, which nothing has read. Reconsidering takes the method and its forwards out for that
-  order, before 51.6 to 51.8 build on it.
+*(None open.)*

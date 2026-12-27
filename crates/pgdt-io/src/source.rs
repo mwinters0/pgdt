@@ -110,8 +110,10 @@ pub enum Recommendation {
 ///
 /// **What a reader and a planner ask, and nothing else**
 /// (`docs/design/decisions.md`, "D330"): its bytes and how many there are, how
-/// it would be split and what a reader of it holds, and what a run tells a
-/// source's own decode or transport. What identifies the dump, and what it is,
+/// it would be split and what a reader of it holds, what a run tells a
+/// source's own decode or transport, and how far into its bytes a fold has
+/// come, a place only the source can put in its file though it is the owner's
+/// parcels that are kept by it ("D342"). What identifies the dump, and what it is,
 /// are the opened dump's to answer ([`OpenedDump`]), so a source over another
 /// forwards neither; what sizes the pools of its readers — a run's readers,
 /// their parks, a loop's read size and its wait — is told to its owner
