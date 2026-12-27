@@ -75,3 +75,22 @@ cycles (`runs/p55.6.1-insert-aligned-20261219-2025/2-count.log`), nor where func
 `9d7e8dcf` under the same reading would name the commit; a step of 1% wants about 80 pairs.
 
 **Origin.** The compressed blocks' parcels, reviewed 2026-12-20. *Contingent on* the `INSERT` scan standing as it did.
+
+---
+
+## A lone reader narrowed over a gzip dump of many tables reads slower, unattributed
+
+**Fact.** With a lone reader's batch span narrowed to what its budget leaves, a typed query of 32 tables of a gzip dump
+took about twice as long by the medians, slower in nine pairs of eleven, and gave back little memory; the unchanged
+build alone ranged fourfold over the same pairs (`runs/m428-lone-span-20261227/`, `readings.log`, and `README.txt`,
+which expected no movement, those scans holding parcels). The scans narrowed there are those whose budget declines the
+parcel path. One such scan alone is no slower, and the unchanged build at small batches in every scan is not slow
+(`discriminate.log`), so neither the batch's size nor a lone scan is the cause. The same query of a gzip custom archive
+is level, and of a zstd dump unread, both builds ranging from 12 to 46 s.
+
+**Why P58 cares.** It attributes this query's CPU already (above, `KD258`), and this reading is what holds a lone
+reader's narrowing to a plain dump (`KD220`, `M428`). An `introspect` build's `slots_parcel_*`, both arms, says whether
+the narrowed scans' parcels are decoded again. The cause found and removed, the condition goes.
+
+**Origin.** `M428`'s review, 2026-12-27. *Contingent on* `M428` landing as its row states, and on `change.patch`, which
+applies to `f868edb3`.
