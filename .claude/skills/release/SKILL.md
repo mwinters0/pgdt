@@ -165,6 +165,10 @@ version and minor line (`git tag -l 'v*'`), not only the last one's, since a
 site skipped once falls further behind. A hit naming a `pgdt` release a user
 installs (an archive's version, an image's tag, an example of either) moves
 to `V` or its minor line; a dependency's version or a figure's decimal stays.
+`release/rpm/pgdt.spec` moves with them, its source being the tag's: `Version`,
+a `%changelog` entry, and `License` where a crate linked on Linux brings a
+licence it lacks (the RPM's `LICENSE.dependencies` lists every crate's).
+`python3 scripts/rpm.py build`, once the tag is out, shows that it builds.
 `git diff` must touch those files alone; commit as `Docs name v<V>`. Its push
 is the maintainer's, printed as `git push origin main`, unless the maintainer
 has handed the session the release to finish, when it pushes.

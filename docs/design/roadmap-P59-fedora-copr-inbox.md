@@ -4,8 +4,44 @@ Evidence P59 (a Fedora COPR) will need. **This is a queue, not a document**: whe
 grilled, walk every entry, fold it into the spec or discard it as stale, and
 delete this file. See `docs/process.md`, "Inboxes: facts filed by destination".
 
-Everything here is Fedora's state on 2026-12-24, read and not built: no RPM of `pgdt` has been tried. Read each source
-again rather than trusting an entry that has aged.
+The first entry is what was built and run on 2026-12-27; the rest is Fedora's state on 2026-12-24, read and not built
+but where an entry says otherwise. Read each source again rather than trusting an entry that has aged.
+
+---
+
+## A spec file that builds locally stands, and is where the phase starts
+
+**Fact.** `release/rpm/pgdt.spec` builds v0.5.0 for x86-64 on Fedora 45 with its Rust 1.100.1, offline, from the tag's
+source and a `cargo vendor` archive; `scripts/rpm.py` makes the source RPM, the RPM in a memory-limited container, and a
+run of what installs, and `mock` takes the same source RPM. It answers, for a user's own build and not yet for a COPR:
+
+- **The profile is Cargo's `rpm` under thin LTO, with line tables** (`%rustflags_debuginfo` at 1). At six jobs its
+  processes hold 7.1 GiB at the peak, so it fits a standard builder's 8 GB, and the peak goes with the crates compiling
+  at once rather than the link: 9.4 GiB at nine jobs, 10.9 at fourteen. `rpm.py` gives each job a share of the limit for
+  that reason; a builder's own 4 CPUs need none.
+- **"D105"'s fat LTO is `--with fat_lto`**, and its link beside those line tables holds 19.2 GiB. No speed was read: what
+  thin costs is `measurements.md`'s "What link-time optimization buys the shipped build", read on another compiler and
+  without Fedora's flags.
+- **The readings** are `runs/rpm-20261227/README.txt`, on the machine `he` is worked on.
+- **`%check` runs the binary, not the suite**: `--version`, a `parse` and a `query` of a committed fixture.
+- **The licence tag is the crates linked on Linux**, each as it states its own. `%cargo_license_summary` names four
+  more, of crates only another platform links and of `unicode-ident`, which only the compiler runs, so the two are
+  compared by hand when the version moves. The package carries
+  Fedora's list of crates and licences, not the licence texts a release's `THIRD-PARTY-NOTICES` reproduces: whether a
+  binary a COPR distributes owes them is open.
+- **`pgdt --version` says `(unreleased)`**, `PGDT_RELEASE_VERSION` being left to the release's own build
+  (`crates/pgdt/src/version.rs`), and `(profile: unknown)`: Cargo 1.100 builds a script's output into
+  `<profile>/build/<package>/<hash>/out`, a level `crates/pgdt/build.rs` does not look past. `M426` meets the same, its
+  test failing there as meant.
+
+Not done: arm64, where the outliner flag is in the spec and no build has been made; a Fedora other than 45; an update of
+one installed version by another; the C libraries the crates compile in, declared by their crates alone
+(`bundled(crate(zstd-sys))`, no `bundled(zstd)`); a man page.
+
+**Why P59 cares.** What is left of the phase is the COPR itself: its builders' memory, arm64, who makes the source RPM
+there, and what is promised of the binary.
+
+**Origin.** `M463`, the maintainer's request for a spec file anyone can build from, 2026-12-27.
 
 ---
 
@@ -20,9 +56,9 @@ told `-C llvm-args=-enable-machine-outliner=never`, which `scripts/release.py` s
 x86-64 `release-thin` and `release-default` builds peaked at 5.3 and 6.5 GB, without debuginfo, and perhaps with
 dependencies already compiled, so neither shows the RPM build fits.
 
-Three ways out, untried: `CARGO_PROFILE_RPM_LTO` set to `false` or `thin` in the spec file; `%rustflags_debuginfo` at 1,
-which the macros' own comment offers where memory runs out; a high-performance builder, given to a project on request,
-64 GB on x86-64, arm64's size unread. COPR asks that those be left for builds a standard one takes hours over.
+The way out the spec takes is thin LTO with `%rustflags_debuginfo` at 1; untried are LTO off and a high-performance
+builder, given to a project on request, 64 GB on x86-64, arm64's size unread. COPR asks that those be left for builds a
+standard one takes hours over.
 
 **Why P59 cares.** It decides the profile, against "D105". What dropping LTO costs is `measurements.md`'s "What
 link-time optimization buys the shipped build"; Fedora's frame pointers are a cost that figure does not hold.
@@ -37,11 +73,10 @@ builders.
 ## The build is Fedora's compiler, offline, and most of our tooling is not in it
 
 **Fact.** Fedora 44, 45 and Rawhide carry Rust 1.100.1 and no `rustup`, so `rust-toolchain.toml` is ignored. An RPM
-build takes its crates from a `cargo vendor` archive, about 80 MB for the whole lock file, `Cargo.lock` kept under
+build takes its crates from a `cargo vendor` archive, 47 MB for v0.5.0's whole lock file, `Cargo.lock` kept under
 `%cargo_prep -v`. Building `pgdt` needs neither `mise`, `uv`, CMake nor the release image. The suite does not carry over:
 Fedora packages no `cargo-nextest`, some tests run `uv`, others `xz` or gibibyte dumps, and `check.py` runs it under more
-memory than a standard builder has. `pgdt --version` would name the profile `rpm`
-(`crates/pgdt/build.rs`), and the mimalloc shim there compiles with warnings as errors under Fedora's own C flags.
+memory than a standard builder has.
 
 **Why P59 cares.** It decides which tests `%check` runs, and whether a compiler we do not pin is one we test on.
 

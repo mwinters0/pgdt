@@ -104,3 +104,27 @@ gh attestation verify oci://ghcr.io/mwinters0/pgdt@$amd64 -R mwinters0/pgdt --so
 
 Every check your archive or image carries must pass. A failure of any is a
 reason not to run the binary, and to open an issue.
+
+## Building an RPM
+
+No RPM is published, and you can build one of the latest release yourself, on
+any machine with Podman or Docker:
+
+```sh
+git clone https://github.com/mwinters0/pgdt && cd pgdt
+PGDT_CONTAINER=podman python3 scripts/rpm.py build     # or PGDT_CONTAINER=docker
+sudo dnf install ./target/rpm-build/RPMS/x86_64/pgdt-0.5.0-*.rpm
+```
+
+It is built in a Fedora 45 container for the machine it runs on, x86-64 being
+the one it has been tried on; `--fedora <N>` names another Fedora. The container
+is limited to 12 GB of memory, and the build fits in 8 (`--memory 8g`). For that
+reason it links less aggressively than a release does; `--with fat_lto --memory
+24g` links as a release does.
+
+The source RPM is left beside it, under `target/rpm-build/SRPMS/`. It holds
+every crate the build needs, so `mock --rebuild` takes it with no network.
+
+**It is not the release's binary**: Fedora's compilers build it, so none of the
+checks under "Verify" cover it, and its `pgdt --version` says `(unreleased)`, as
+any build from source does.

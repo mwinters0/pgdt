@@ -868,8 +868,8 @@ the repository. The build is Fedora's: its compiler, its glibc, its flags, crate
 network. So it is a second binary beside the one a release ships and the register times
 ([`decisions.md`](decisions.md), "D104"), and the phase decides what is promised of it, the profile it is built under
 ("D105") and the tests it runs. **The spec file is written to Fedora's packaging guidelines**, so that a package in
-Fedora itself stays open; that package is not this phase's. It opens with one build in a Fedora container under a
-standard builder's memory, which settles whether the profile fits. Sketched to corner-avoidance depth.
+Fedora itself stays open; that package is not this phase's. It stands, `release/rpm/pgdt.spec`, and builds a release for
+x86-64 under a standard builder's memory with thin LTO; arm64's build is untried. Sketched to corner-avoidance depth.
 
 ## P49 — PostgreSQL 19
 
