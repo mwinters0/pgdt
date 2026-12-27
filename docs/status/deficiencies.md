@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD263 -->
+rather than being deleted. <!-- deficiency-watermark: KD264 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -136,11 +136,12 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a phase reworking the parcel pool's sizing rule.
   Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
-- **KD22** — the leader offers a `COPY` block to the split however short it is,
-  its end already in the chunk it holds or not, so at any count above one a
-  dump whose blocks are shorter than a read chunk is read two chunks a block,
-  tens of times over, reached with no flag typed. **(b) owned by P51**, slice
-  51.4.1. Detail: `crates/pgdt-mapping/src/interior.rs`.
+- **KD22** — the leader offers a `COPY` block or an `INSERT` run to the split
+  however short it is, its end already in the chunk it holds or not, so at any
+  count above one a dump whose blocks or runs are shorter than a read chunk is
+  read two chunks each, tens of times over, reached with no flag typed. **(b)
+  owned by P51**, slice 51.4.1 for a block and 51.6 for a run. Detail:
+  `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD23** — a `pgdt query` sub-stream can pin several decoded parcels where the
   budget bills one: a query's piece is wider than one parcel, across pallets or
@@ -825,14 +826,14 @@ than reading as a phase nobody has sliced.
   (`KD57`), so over a table of short rows printing takes longer than reading
   them. **(b) owned by `M453`**. Detail: `crates/pgdt/src/query.rs`.
 
-- **KD258** — some parcels are decoded twice or more, those kept being fewer
-  than are still to be read: in a query of many compressed blocks at once, and
-  in a parse at four workers or more of a block whose rows cost more to gather
-  than its parcels to decode, as lz4's do. It costs CPU and no row. **(c)
-  unowned**; promoted by a change to how one allowance is drawn by many scans
-  (`KD38`, `KD220`), by P58 attributing the query of 32 entries, or by a figure
-  pricing the parse's. Detail:
-  `crates/pgdt-io/src/source/compressed/parcels.rs`.
+- **KD258** — some parcels are decoded twice or more, fewer being kept than are
+  still to be read: in a query of many compressed blocks; in a parse at four
+  workers or more of a block dearer to gather than to decode; and past the end
+  of each block a few pallets long, slower at four workers than at one. **(b)
+  owned by P51** for the last, slice 51.4.2; **(c) unowned** for the rest,
+  promoted by a change to how scans share an allowance (`KD38`, `KD220`), by P58
+  attributing the query of 32 entries, or by a figure pricing the parse's.
+  Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
 - **KD261** — an interrupt landing as a compressed dump's read meets its end
   saves a cache stating the file's length over a map with no span for the rest
@@ -851,3 +852,10 @@ than reading as a phase nobody has sliced.
   the width can decode one itself, one decode more than the readers billed, so a
   dump can hold a parcel and a decoder past its bill. **(b) owned by P51**,
   slice 51.10. Detail: `crates/pgdt-mapping/src/interior.rs`.
+
+- **KD264** — a `COPY` block read again is read a whole chunk at a time past the
+  end its map states, so a back-fill of a dump of blocks far shorter than a read
+  chunk reads it tens of times over, at one job as at several; over a fetched
+  dump each is a request that long. **(c) unowned**; promoted by a back-fill of a
+  fetched dump of many small tables, or a change to the lengths that re-read asks
+  for. Detail: `crates/pgdt-mapping/src/backfill.rs`.

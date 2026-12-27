@@ -70,10 +70,25 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   are doing, a worker past the count stated wherever none waits, and two pieces where a block is entered at one; every
   piece whose rows are read, which a slow piece would no longer stop; that line finished by the fold out of what the
   neighbour skips, a second path for a joined line; the source saying which reader waits, a method on it.
-- **A block is entered one piece wide and doubles** each time a piece folds with no terminator, up to the width. It
-  closes `KD22`, bounding what is read past a short block at about twice the block. A block of a few pieces takes
-  about three or four piece-times where a full window took one. *Rejected:* siblings stopped at the terminator, the
-  waste being each sibling's first chunk.
+- **A block whose end neither the map nor its own source states is entered one piece wide, and read one piece wider at
+  each piece folded** with no terminator, up to the width, so the pieces out past its end are no more than it has
+  folded, and one over a source cut at its pallets, where a piece whose own rows are read counts no more. A block of a
+  few pieces takes about three or four piece-times where a full window took one. *Rejected:* the width doubled at each
+  piece folded, twenty-four out by a block's fifth; no ramp, every reader's first chunk read past each block of a few
+  pieces; siblings stopped at the terminator, the waste being each sibling's first chunk.
+- **A block whose end is stated is entered at the width, and no piece of it is cut past that end**: one read again, by
+  its map, and an archive's block whose entry's length is known, by its source. The end says where cutting stops and how
+  wide the block is entered, never whether it is offered, and each refusal stays what it is, a changed file's among
+  them.
+- **A block whose end is in the chunk the leader holds is the leader's**, read on by the serial loop, so a dump of
+  blocks shorter than a chunk is read about twice at most and not two chunks a block; an `INSERT` run is held to the
+  same. A block or run that chunk does not hold whole costs at most about two chunks past itself: a dump of blocks just
+  over one chunk is read about three times, one of several chunks about twice. *Rejected:* the leader's chunk handed to
+  the first piece as well, which brings those three times down to two over an eighth of a piece's width, for a parcel
+  held beside the readers that no charge bills.
+- **A compressed dump of blocks a few pallets long is no slower at four readers than at one**, though each piece read
+  past a block's end is a decode, of a pallet the next block reads too. It is a slice before the open stream's, which
+  files its parcels in the same cache.
 - **The probe times a lap**, the pieces folded while one width held, where it timed a drained window ("D201", "D202").
   The table its margin was read off is sat again.
 - **A piece's row groups are merged up as it is absorbed.** Groups are cut by offset, so a piece made at a finer size
@@ -174,8 +189,14 @@ No concept is added ([`concepts.md`](concepts.md)).
   re-take of the figure once the shared fold has landed. Tripped, a short grilling specifies the entry's inflate
   ahead as slices of this phase; not tripped, P53's inbox keeps it. The 12- and 24-job cells trigger nothing: the
   maintainer accepted them at this grilling, their cause one inflate, and P58's inbox holds them.
-- **`KD22` closes on a test**: a counting source under the fold, over a dump of blocks far smaller than a piece at
-  width four, reads no more than about twice the file.
+- **`KD22` closes on a test**: a counting source under the fold, over dumps of blocks from a sixteenth of a chunk to
+  half a piece, at two, four and twenty-four readers, reads no more than about twice the file, but for blocks from one
+  chunk to two, about three times just past one; and over dumps of `INSERT` runs from a sixteenth of a chunk to two
+  chunks, about twice at most for a run the leader's chunk holds whole.
+- **No piece is cut past a stated end**, read by the same source over a block read again and over an archive's unread
+  one.
+- **Blocks a few pallets long over `.xz`** are read at four readers no slower than at one, by hand and in no figure, the
+  parcels decoded again counted before and after.
 - **Each cache a shared parse writes is the serial reader's**, by `pgdt info --json --detail`, over the fixtures, an
   `--inserts` dump's among them: a run owes no figure leg, `first-parse-readers` reading none, and the `INSERT` parse's
   own figures hold the plain path at the sitting.
@@ -208,9 +229,12 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 2. **A piece's groups merged up at its absorb.**
 3. **The rolling fold over a block**, the probe timing laps. Then 51.3.1, **a piece whose own rows are read leaves its
    reader free to decode** (`KD252`).
-4. **The ramp**, with the counting-source test, and `KD22`'s probe re-taken after it (`KD22`).
+4. **The ramp**, with the counting-source test, and `KD22`'s probe re-taken after it. Then 51.4.1, **one piece wider a
+   fold, a block ending in the leader's chunk left to it, and one whose end is stated entered at the width** (`KD22`, a
+   block's part); and 51.4.2, **blocks a few pallets long no slower at four readers than at one**, the parcels decoded
+   again counted first (`KD258`, that part).
 5. **The fold answers as the serial scan does** (`KD177`, `KD191`).
-6. **A run's loop joined to the fold** (`KD252`).
+6. **A run's loop joined to the fold**, and a short run read as a short block is (`KD252`, `KD22`).
 7. **A pass decodes ahead on its kept thread and files its parcels**; "one partition until the end" goes.
 8. **The fold over an open stream**: zstd, lz4, an archive's entry, a tar's member.
 9. **Gzip**: a task's text handed on, workers dividing themselves, the reach.

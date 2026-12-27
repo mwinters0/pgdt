@@ -100,11 +100,15 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   most, a framed entry's left out ([notes](roadmap-P51.3.1-freed-reader-notes.md)).
 - [x] **51.4** A block entered one piece wide and doubling, with the counting-source test, the probe of 51.1 re-taken
   after it ([notes](roadmap-P51.4-ramp-notes.md)).
-- [ ] **51.4.1** A block whose end is in the chunk the leader holds is left to the serial loop (`KD22`), as "Decisions
-  worth another look" settles it.
+- [ ] **51.4.1** A block whose end is in the chunk the leader holds is left to the serial loop, one offered is read one
+  piece wider at each piece folded, and one whose end its map or its own source states is entered at the width and cut
+  no further than that end (`KD22`, a block's part).
+- [ ] **51.4.2** A compressed dump of blocks a few pallets long is read at four readers no slower than at one, the
+  parcels decoded again counted first (`KD258`, that part).
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
-- [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone.
+- [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone,
+  and a run ending in the chunk the leader holds read about twice at most (`KD22`).
 - [ ] **51.7** A first pass decodes ahead of its readers on its kept thread and files its parcels in the parcel cache;
   "one partition until the end" goes.
 - [ ] **51.8** The fold over a stream still being indexed, wherever a block's rows are gathered or checked: zstd, lz4,
@@ -153,20 +157,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **The ramp does not close `KD22`: a block shorter than a read chunk still costs two.** P51's spec says entering a
-  block one piece wide bounds what is read past it at about twice the block. A piece reads by chunks, and the leader
-  reads one more from the block's end, so that holds down to blocks of about two chunks, which 51.4's test pins, and not
-  below: 51.1's probe, blocks of 29 KB against a chunk of 1 MiB, reads 70 times the file at 4, 8 and 24 jobs, where the
-  tree before read 146 at 4 and 175 at 24 (`runs/51.4-ramp/README.txt`). *The call made*: the ramp landed as specified,
-  and the rest split to 51.4.1. *Recommended for 51.4.1*: before it offers a block, the leader looks for the terminator
-  in the chunk it already holds, and reads the block itself where it is there. A trial read 1.99 times the file at either
-  count, in 0.16 s against the ramp's 0.55 and one job's 0.13. *What reconsidering changes*: refusing it leaves `KD22` as
-  reworded, such a dump slower at any count than at one job, and strikes 51.4.1.
-- **The width doubles at each piece folded, so past four readers a block of several pieces is read more than twice.**
-  P51's spec says both "doubles each time a piece folds" and "about twice the block", which agree up to four readers: five
-  folds reach 24, so a block of six pieces has 24 out as its last folds. *The call made*: the mechanism as the spec words
-  it. *Recommended instead*: one piece wider at each fold, which doubles with each round of pieces and holds the bound at
-  any count. By hand at 24 jobs, over blocks of five and a half pieces it reads 2.1 times the file against 4.9, in 0.35 s
-  against 0.47; over one large `.xz` table it takes 2.13 s against 1.98, where the tree before the ramp took 1.73. At
-  four jobs the two are level in both (`runs/51.4-ramp/`, `mid.log`, `xz.log`). *What reconsidering changes*: one line of
-  `Laps::folded`, "D341" and the spec's sentence.
+*(None open.)*

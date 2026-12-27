@@ -539,6 +539,14 @@ async fn read_copy(
 /// for the next and scanning on where that draw waits on nothing
 /// ([`Rows::scan_on`]), a draw that waits awaited here
 /// (`docs/design/decisions.md`, "D281").
+///
+/// Deficiency register: `deficiency: KD264` — each read asks for a whole chunk,
+/// though the map of a block read again states its end, so one far shorter than
+/// a chunk is read a chunk; a piece of the split asks as much
+/// (`crate::interior`). A local file answers the rest out of the page cache; over
+/// a fetched one it is asked for again with each block, which is read off the code
+/// and measured by nothing. **(c) unowned**; closing it means each read, here and
+/// there, ending at that end.
 async fn record_rows(
     ctx: &ReadContext<'_>,
     block: &UnreadBlock,

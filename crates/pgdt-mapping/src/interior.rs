@@ -265,8 +265,11 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// another from its end, so a dump whose blocks are shorter than a chunk is read
 /// two chunks a block at any count above one, reached with no flag typed (a
 /// local compressed source's default worker count is its cores, up to its
-/// pallets). **(b) owned by P51**: the fix is the leader keeping a block whose
-/// end is in the chunk it holds. Neither the cut width nor this floor is it.
+/// pallets). An `INSERT` run is offered so too, its first piece reading from its
+/// start and the leader from its end (`run::read_run`). **(b) owned by P51**: the
+/// fix is the leader keeping a block whose end is in the chunk it holds, and a
+/// run's its own, only lexing finding where one ends. Neither the cut width nor
+/// this floor is it.
 ///
 /// **That floor is a memory charge and not a span**, which is visible on a
 /// parcel-path source, where the charge covers a parcel slot, a chunk and the

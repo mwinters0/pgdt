@@ -370,11 +370,17 @@ impl ParcelCache {
     // again. **A parse splitting one block does it too**, its readers no more
     // than its slots: where a piece scans for longer than its siblings decode,
     // the parcel its last line ends in is the least recently used by then.
-    // That the parcels are decoded again is counted (`slots_parcel_*` on
-    // an `introspect` build, one partition a scan against several); that this
-    // drain is why is read off the code, and no test holds either. **(c)
-    // unowned**; closing it means an allowance divided among the scans that
-    // share it, or a retention that knows which parcels are still to be read.
+    // **So does a parse of blocks a few pallets long**, and there it costs wall
+    // clock: a block ends with parcels past it decoded, more than are kept beside
+    // the one it ends in, which the leader and the next block then decode again,
+    // four readers slower than one. That the parcels are decoded again is counted
+    // for the query and for the block dear to gather (`slots_parcel_*` on an
+    // `introspect` build, one partition a scan against several), and read off the
+    // compressed bytes for the short blocks; that this drain is why is read off
+    // the code, and no test holds any of it. **(b) owned by P51** for the short
+    // blocks, **(c) unowned** for the rest; closing it means an allowance divided
+    // among the scans that share it, or a retention that knows which parcels are
+    // still to be read.
     pub(super) fn slot(&self, len: usize) -> PooledBuffer {
         self.pool.widen(len);
         self.give_back();
