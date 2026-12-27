@@ -363,11 +363,11 @@ than reading as a phase nobody has sliced.
   `MI_TRACK_VALGRIND` build of mimalloc run under valgrind, promoted by a
   question about the shipped heap neither answers. Detail: `crates/pgdt/src/alloc.rs`.
 
-- **KD111** — at 128 MiB blocks and five parcel-path readers, the program
-  holds one parcel slot more than `WorkerMemory`'s charge bills in two reps of
-  three, on every allocator — half of `MEMORY_UNPOOLED_BOUND`; at four readers,
-  and at every count on 24 MiB blocks, it holds none. Unattributed. **(b) owned
-  by P23**, which re-takes it and bills what stays.
+- **KD111** — a parse splitting a compressed dump's `COPY` block holds one parcel
+  more than `WorkerMemory`'s charge bills, at every count from two readers up:
+  the one the leader's last chunk is a view of, kept while the block's pieces
+  are out and read by nothing. At 128 MiB blocks it is half of
+  `MEMORY_UNPOOLED_BOUND`. **(b) owned by `M462`**, which releases it.
   Detail: `crates/pgdt-io/src/parallelism.rs`.
 
 - **KD112** — the provider splits a plain scan by `target_partitions` on any

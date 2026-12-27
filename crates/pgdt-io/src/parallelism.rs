@@ -26,21 +26,16 @@ use crate::memory::{DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, margin_allowance};
 /// has in flight — unbounded in the pallet size, which is why
 /// [`MEMORY_RESERVE`] cannot absorb it.
 ///
-/// deficiency: KD111 — at 128 MiB blocks and five parcel-path readers, the
-/// process holds one pallet more than this bills in two reps of three: Rust's
-/// live high-water, counted in front of the allocator, sits within a few MiB
-/// of one pallet above the charge's Rust terms there, and in the third rep at
-/// them (`runs/measure-20261021T151351/`, `reserve`'s instrument tables). At
-/// four readers on 128 MiB blocks, and at every count from one reader to
-/// twenty-four on 24 MiB, it holds none. Nothing here names the pallet. The one
-/// read at every count from two readers up at `27593d2c` is gone; its
-/// candidate was a worker still holding its own pallet while its tail read
-/// decoded its successor's into a second slot, which a miss on a pallet in
-/// flight no longer does
-/// (`ParcelCache::claim`). Being the program's, it is on every
-/// allocator, and in that re-take
-/// [`MEMORY_UNPOOLED_BOUND`](crate::internal::MEMORY_UNPOOLED_BOUND) absorbed it. **(b) owned by P23**: closing it
-/// means a re-take, and billing the pallet here if it stays.
+/// deficiency: KD111 — a parse splitting a compressed dump's block holds one
+/// parcel more than this bills, at every count from two readers up. The serial
+/// loop offers the block with the chunk it read the header in still in hand
+/// (`pgdt_dump::ChunkedScanner`), a view of the parcel it was read out of, so
+/// that parcel lives until the block closes, dropped from the retention list
+/// and counted nowhere, though nothing reads the chunk again once the block is
+/// arranged. An `INSERT` run is offered so too, read off the code and not
+/// measured. A lone reader splits nothing and holds none. The fix is the
+/// loop letting that chunk go once the split is arranged, and not before: one
+/// declined is read on from it.
 ///
 /// **A budget is solved against this, never divided by it**
 /// ([`WorkerMemory::affords`]).

@@ -180,14 +180,14 @@ first refusal wins, each true; rejected: ordering them.
 
 ### D340 A piece counts against the width until its own rows are read, over a source cut at its pallets
 Its last line ends in a parcel its neighbour decodes, so with only that line left it frees its reader for another, one
-such at most out past the width. Its reads end at its limit, none waiting there with rows of its own unscanned. Waiting,
-it holds no parcel or decoder, so no reader's charge: its line (`KD262`), and a decode where that outruns the parcel
-(`KD263`). The ledger's terms are carved for the width, so, told, it credits the first park nothing and asks one more,
-or a line alone would be admitted beside a reader (D163). Why: one reader always waited, two decoding as one. Rejected:
-one piece more out whatever the pieces do, a worker past the count; every piece so freed, a slow one stopping no cut;
-that line finished by the fold, a second path; the source saying which reader waits, a method on it. A plain file's
-piece waits for no tail, and a framed entry's has rows of its own there (`KD252`). Code: `run_region`, `scan_partition`,
-`Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
+at most past the width. Its reads end at its limit, none waiting there with rows of its own unscanned. Waiting, it holds
+no parcel or decoder, so no reader's charge: its line (`KD262`), and a decode where that outruns the parcel (`KD263`).
+The ledger, its terms the width's, told, credits the first park nothing and asks one more, or a line alone would be
+admitted beside a reader (D163). Why: one reader always waited, two decoding as one. Rejected: one piece more out
+always, a worker past the count; every piece so freed, a slow one stopping no cut; a reader fewer than stated, for a
+billed parcel; that line finished by the fold, a second path; the source saying which reader waits, a method on it. A
+plain piece waits for no tail, a framed entry's has rows of its own there (`KD252`). Code: `run_region`,
+`scan_partition`, `Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
 
 ### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
 A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, as a block at its `CopyStart`, but a

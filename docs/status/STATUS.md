@@ -151,10 +151,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **51.3.1's resident bar is taken as met by the charge, not by the fold's level.** 51.3's notes held the slice to
-  resident "level with this fold's, short of the trial's decode"; it reads about 34 MiB over at two jobs. *Recommended:*
-  accept it. A probe counts no more decodes in hand than jobs in any leg, and parcels at most at what the charge states
-  for that many readers, the fold having stood one under it by leaving a reader idle: the bar asked that reader to work
-  and to hold nothing. *Otherwise:* the rule stays and the charge is lowered elsewhere, or a compressed dump's readers
-  stay one fewer than stated. Evidence: `runs/51.3.1-freed-reader/README.txt`, `decodes.log`,
-  [notes](roadmap-P51.3.1-freed-reader-notes.md).
+*(None open.)*

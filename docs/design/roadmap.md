@@ -1048,9 +1048,9 @@ What it inherits:
   under mimalloc; the diagnostic sitting attributed it to mimalloc
   and left its mechanism unconfirmed (`roadmap-P23-resident-reserve-inbox.md`,
   "The pallet mimalloc keeps of a 128 MiB block"). Part of that overrun was not
-  the allocator's: the program held a pallet above its charge from two readers
-  up on both builds, and now holds one at five readers on 128 MiB blocks alone
-  (`KD111`), which this phase bills or removes.
+  the allocator's: the program holds a parcel above its charge from two readers
+  up, the one its leader's chunk pins (`KD111`), which `M462` removes and not
+  this phase.
 - **A branch already taken**: a remainder growing with the statistics volume
   is billed to the query rather than reserved — `pgdt query`'s mapping pass
   carves its workers around the statistics a loaded cache holds, and its
