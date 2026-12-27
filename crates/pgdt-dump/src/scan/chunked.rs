@@ -1574,6 +1574,23 @@ impl ChunkedScanner {
         }
     }
 
+    /// **Whether the open `COPY` block's end is in the chunk in hand**, its
+    /// rows beginning at `data_offset`: searched for and never scanned, as a
+    /// line that is `\.` alone, ended by an LF or a CR LF, no row holding
+    /// one (I7). An end written any other way is not found, nor is one the
+    /// chunk cuts, which costs its asker a read and never a row
+    /// (`docs/design/decisions.md`, "D341").
+    pub fn block_ends_in_hand(&self, data_offset: u64) -> bool {
+        // From the LF ending the block's header, so its first line is one too.
+        let rows = data_offset.checked_sub(self.offset + 1);
+        let rows = rows.and_then(|from| self.chunk.get(usize::try_from(from).ok()?..));
+        let Some(rows) = rows else { return false };
+        memchr::memmem::find_iter(rows, b"\n\\.").any(|at| {
+            let after = &rows[at + 3..];
+            after.starts_with(b"\n") || after.starts_with(b"\r\n")
+        })
+    }
+
     /// **Let go of the chunk in hand, its events not run out**: what a loop
     /// handing the rest to workers does once they are to read it, the chunk
     /// being a view of the parcel or buffer it was read out of, which would

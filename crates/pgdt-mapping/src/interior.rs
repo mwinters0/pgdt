@@ -1,7 +1,8 @@
 //! The interior split (`docs/design/decisions.md`, "D52"): an open `COPY`
 //! block's interior cut where its source says it may be, handed out one piece
-//! and then twice as many, up to as many at once as its width, one whose own
-//! rows are read beside them, and folded until one piece holds the terminator.
+//! and then one more at each folded, or at its width at once where its end is
+//! stated, up to as many at once as its width, one whose own rows are read
+//! beside them, and folded until one piece holds the terminator.
 //!
 //! A serial leader that has just read `COPY … FROM stdin;` knows every byte
 //! until `\.` is line-structured rows, so the interior can be handed out in
@@ -53,6 +54,10 @@ pub(crate) struct Region<'a> {
     pub header: Position,
     /// The block's first data byte, after `COPY … FROM stdin;`.
     pub data_offset: u64,
+    /// Where the block ends, where that is stated before it is read: past its
+    /// terminator by the map that holds it, or the end of an archive's entry,
+    /// which holds it and the blank lines after it. No piece is cut past it.
+    pub end: Option<u64>,
     /// The block's recorder, which a closed region has handed every row
     /// ([`scan_region`]).
     pub recorder: &'a mut Recorder,
@@ -67,8 +72,9 @@ pub(crate) enum RegionScan {
     Closed(CopyEnd),
     /// The region was not cut at all, and the serial scanner still owns it:
     /// the caller allows one worker or the budget affords one, the source
-    /// declines to be split here or does not know its end yet, or what is left
-    /// of the file is smaller than one partition.
+    /// declines to be split here or does not know its end yet, what is left
+    /// of the file is smaller than one partition, or the caller holds the
+    /// block's end already.
     Declined,
     /// The pass's cancellation fired and no piece out held the region's end:
     /// nothing about the region is known, and the caller banks what it had
@@ -143,12 +149,13 @@ impl BoundBy {
 /// of the file* — the source's over the whole file too — and the caller's
 /// budget, so one line stands for the whole scan; a file whose extent is not
 /// known reports the source bound, reading no advice. [`scan_region`]'s floor,
-/// and a region the source advises one partition of where the file advises
-/// more, are the other ways to be left serial and are deliberately not
-/// reported: each is an end-of-file condition and would fire on the last block
-/// of every file.
+/// a region the source advises one partition of where the file advises
+/// more, and a block ending in the chunk its caller holds are the other ways
+/// to be left serial and are deliberately not reported: the first two are
+/// end-of-file conditions and would fire on the last block of every file, and
+/// the third is the block's alone.
 ///
-/// **Silence means the announced count was dispatched, or one of those two
+/// **Silence means the announced count was dispatched, or one of those three
 /// refused the block**, never that every
 /// worker read at once or that the arrangement was a good one
 /// (`KD22`, `docs/design/decisions.md`, "D52").
@@ -235,9 +242,11 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// closed here has recorded what the serial scanner would have handed it. A
 /// declined region leaves it untouched.
 ///
-/// **`arranged` is called once the region is to be cut**, before a piece is:
-/// where the caller lets go of the chunk it read the header in, which a
-/// declined region is read on from.
+/// **`keeps` is called once the region is to be cut**, before a piece is: it
+/// answers whether the block's end is in the chunk the caller read its header
+/// in, which is then the caller's to read on from, declined; otherwise the
+/// caller lets go of that chunk there. Asked no earlier, so a pass of one
+/// reader looks for no block's end (`docs/design/decisions.md`, "D341").
 ///
 /// **It reads `partitions()` for the shape of the cut and never for whether
 /// cutting pays**, beyond a source stating one partition at most and a
@@ -249,27 +258,28 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// split probes (`ByteRangeSource::default_workers`), rather than in a branch
 /// (`docs/design/decisions.md`, "D2", "D25", "D201").
 ///
-/// **Past a region of open extent, which it never cuts, the one rule of its
+/// **Past a region of open extent, which it never cuts, and a block whose end
+/// its caller holds, the one rule of its
 /// own it applies is a floor**, and it is derived rather than chosen: cutting
 /// spends a whole reader's worth of the caller's budget on
 /// each piece and charges the scheduling besides, so what is cut must be worth
-/// at least one `partition_bytes()`. The region's extent is not known here —
-/// finding it *is* the work — so the bound available is what is left of the
+/// at least one `partition_bytes()`. A block's extent is mostly not known here —
+/// finding it *is* the work — so the bound taken is what is left of the
 /// file, which the region cannot exceed: the floor leaves a file's tail
 /// shorter than one reader's charge to the serial scanner, and a small region
-/// earlier in the file is cut and over-read.
+/// earlier in the file is cut, its one piece and the leader after it each
+/// reading a chunk past its end at most. A stated end ([`Region::end`]) moves
+/// neither: it says where cutting stops and how wide the block is entered.
 ///
-/// Deficiency register: `deficiency: KD22` — a region is cut however short it
-/// is, its end already in the chunk the leader holds or not. Its first piece
-/// reads a chunk from its first row, and the leader, which let its own go,
-/// another from its end, so a dump whose blocks are shorter than a chunk is read
-/// two chunks a block at any count above one, reached with no flag typed (a
-/// local compressed source's default worker count is its cores, up to its
-/// pallets). An `INSERT` run is offered so too, its first piece reading from its
-/// start and the leader from its end (`run::read_run`). **(b) owned by P51**: the
-/// fix is the leader keeping a block whose end is in the chunk it holds, and a
-/// run's its own, only lexing finding where one ends. Neither the cut width nor
-/// this floor is it.
+/// Deficiency register: `deficiency: KD22` — an `INSERT` run is cut however
+/// short it is, its end already in the chunk the leader holds or not. Its first
+/// piece reads a chunk from its start and the leader, which let its own go,
+/// another from its end (`run::read_run`), so a dump whose runs are shorter than
+/// a chunk is read two chunks a run at any count above one, reached with no
+/// flag typed (a local compressed source's default worker count is its cores,
+/// up to its pallets). **(b) owned by P51**: the fix is a run's own, only lexing
+/// finding where one ends, where a block's end is searched for. Neither the cut
+/// width nor this floor is it.
 ///
 /// **That floor is a memory charge and not a span**, which is visible on a
 /// parcel-path source, where the charge covers a parcel slot, a chunk and the
@@ -285,21 +295,23 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 pub(crate) async fn scan_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
-    arranged: impl FnOnce(),
+    keeps: impl FnOnce() -> bool,
 ) -> Result<RegionOutcome> {
     let (arrangement, report) = arrange(ctx, region.data_offset);
-    let Some(arrangement) = arrangement else {
+    let Some(arrangement) = arrangement.filter(|_| !keeps()) else {
         return Ok(RegionOutcome { scan: RegionScan::Declined, report });
     };
-    arranged();
     let header_offset = region.header.clone();
     let scanned = granting_wait(ctx, run_region(ctx, region, &arrangement)).await;
 
     let scan = match scanned? {
         Some(end) => RegionScan::Closed(end),
         None if ctx.cancel.is_cancelled() => RegionScan::Cancelled,
-        // Every piece was folded to the end of the file and none held the
-        // terminator: `UnterminatedCopyBlock`, reached the parallel way.
+        // Every piece was folded to the end of the file, or to the end the
+        // block's map or entry states, and none held the terminator:
+        // `UnterminatedCopyBlock`, reached the parallel way, which a caller
+        // holding a map to its file says as a changed block
+        // (`crate::backfill::reread_rows`).
         // deficiency: KD177 — a file ending in `\.` or `\.` CR with no LF
         // after it ends here too, a piece never consuming a line the file's
         // end closes, so the refusal denies the marker the serial scanner
@@ -431,8 +443,9 @@ fn shortfall(
 
 /// The rolling fold: pieces tiling the region at its source's cuts, as many
 /// out as its width, each folded in file order and the next cut as it is,
-/// until one holds the terminator. `None` is either cancellation or end of
-/// file with no terminator, which [`scan_region`] tells apart.
+/// until one holds the terminator. `None` is either cancellation or the end of
+/// what it cuts with no terminator, the file's or the one stated
+/// ([`Region::end`]), which [`scan_region`] tells apart.
 ///
 /// **Nothing drains and nothing re-anchors.** A piece owns the lines through
 /// the first that ends past its limit, and the next, entered at that limit,
@@ -484,19 +497,22 @@ fn shortfall(
 /// **How many are out is the region's probe's** ([`Laps`]): `workers` where
 /// the pass's count is fixed, the probe measuring and never steering, and the
 /// width its climb keeps where the count is a ceiling ([`width`];
-/// `docs/design/decisions.md`, "D201"). **The region is entered one piece wide
-/// and doubles to it**, once for each piece folded without the terminator, so
-/// one ending in its first piece is read by one reader whatever the count
-/// (`docs/design/decisions.md`, "D341").
+/// `docs/design/decisions.md`, "D201"). **A region whose end nothing states is
+/// entered one piece wide and widens to it by one**, at each piece folded
+/// without the terminator, so the pieces out past its end are no more than it
+/// has folded; one whose end is stated is entered at it, no piece being cut
+/// past that end (`docs/design/decisions.md`, "D341").
 async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
     arrangement: &Arrangement,
 ) -> Result<Option<CopyEnd>> {
-    let Region { table, header, data_offset, recorder } = region;
+    let Region { table, header, data_offset, end, recorder } = region;
     let Arrangement { advice, workers, size } = arrangement;
     let size = *size;
-    let mut laps = Laps::new(ctx.width.probe(ctx.source, *workers, Shape::Rows), data_offset);
+    let cut_to = end.map_or(size, |end| end.min(size));
+    let probe = ctx.width.probe(ctx.source, *workers, Shape::Rows);
+    let mut laps = Laps::new(probe, data_offset, end.is_some());
     // How many of the pieces out have read their own rows, where one that has
     // counts against the width no more.
     let own_read = AtomicUsize::new(0);
@@ -507,7 +523,7 @@ async fn run_region(
     // and folds what is out, which may close the region.
     let cuts = |at: u64, out: usize, width: usize| {
         let spare = own_read.is_some_and(|read| read.load(Ordering::Relaxed) > 0);
-        at < size && out < width + usize::from(spare) && !ctx.cancel.is_cancelled()
+        at < cut_to && out < width + usize::from(spare) && !ctx.cancel.is_cancelled()
     };
     let mut past = None;
     let mut out = futures::stream::FuturesOrdered::new();
@@ -520,7 +536,7 @@ async fn run_region(
             if out.len() >= laps.seated() {
                 past.get_or_insert_with(|| ctx.ledger.past_the_count());
             }
-            let range = at..advice.window_end(at, 1, size);
+            let range = at..advice.window_end(at, 1, cut_to);
             let first = advice.partition_read().first(&range, ctx.options.chunk() as u64);
             let entry = std::mem::replace(&mut entry, PieceEntry::Resync);
             at = range.end;

@@ -278,10 +278,11 @@ async fn read_block(
         return Ok(read);
     }
     let (ddl, policy) = ((metadata.map(Arc::as_ref), database), Policy::Maps(pass));
-    let Some((end, recorder)) = read_copy(ctx, ddl, block, policy, arrangement_reported).await?
-    else {
-        return Ok(None);
-    };
+    // An entry ends with its block and the blank lines after it, where its
+    // source knows where that is.
+    let stated = block.start.entry.as_ref().and(ctx.extent.exact());
+    let read = read_copy(ctx, ddl, block, stated, policy, arrangement_reported).await?;
+    let Some((end, recorder)) = read else { return Ok(None) };
     read_out(own.as_ref(), &block.start, end.end_offset).await?;
     let record = Arc::new(finish_block(recorder, &block.header, &end)?);
     let UnreadBlock { syntax, header, partition_root, start } = block.clone();

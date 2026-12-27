@@ -334,8 +334,10 @@ own tail can be the two bytes `\.` (a value ending in an escaped backslash, cut
 between them). Also `decisions.md`, "D52": a piece of an open block's interior
 finds its first row at a line start, and the earliest piece reporting a `\.`
 line holds the real terminator, since no line inside the block can be mistaken
-for one. The scanner enumerates lines; the needle search this would make safe
-is deferred (`decisions.md`, "D29").
+for one. And `decisions.md`, "D341": a block whose end is in the chunk its
+header was read in is found so by that search, and read on by one reader. The
+scanner enumerates lines; its own needle search, which this would make safe, is
+deferred (`decisions.md`, "D29").
 **Re-verify:** the `public.escapes` fixture test already asserts the escaping
 rule this rests on; a new major that changed it would fail that test.
 

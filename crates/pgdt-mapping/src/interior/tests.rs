@@ -456,8 +456,10 @@ async fn region_recorded<S: Owned>(
     let ctx = reads(&file, options, &ledger, cancel, size);
     let mut recorder = recorder(columns, data_offset);
     let header = Position::in_file(header_offset);
-    let region = Region { table: "public.t", header, data_offset, recorder: &mut recorder };
-    let outcome = scan_region(&ctx, region, || ()).await?;
+    let recorder_of = &mut recorder;
+    let region =
+        Region { table: "public.t", header, data_offset, end: None, recorder: recorder_of };
+    let outcome = scan_region(&ctx, region, || false).await?;
     Ok((outcome, census_of(recorder)))
 }
 
@@ -2026,16 +2028,21 @@ fn even_rows(dir: &std::path::Path) -> (Vec<u8>, std::path::PathBuf, impl Fn(u64
 }
 
 /// `source`'s one block split among `jobs` readers, closed as `file`'s serial
-/// scan closes it, inside a minute.
+/// scan closes it, inside a minute, its end stated by nothing.
 async fn closed_as_serial(source: &Arc<Holding>, file: &[u8], jobs: usize) {
+    closed_ending(source, file, jobs, None).await;
+}
+
+/// [`closed_as_serial`], the block's end stated as `end`.
+async fn closed_ending(source: &Arc<Holding>, file: &[u8], jobs: usize, end: Option<u64>) {
     let block = &reference(file)[0];
     let options = scheduled(&source.inner, jobs);
     let (cancel, owned) = (CancellationToken::new(), source.owned());
     let ctx = reads(&owned, &options, &source.ledger, &cancel, file.len() as u64);
     let (header, data_offset) = (Position::in_file(block.header_offset), block.data_offset);
     let mut recorder = recorder(block.columns, data_offset);
-    let region = Region { table: "public.t", header, data_offset, recorder: &mut recorder };
-    let split = scan_region(&ctx, region, || ());
+    let region = Region { table: "public.t", header, data_offset, end, recorder: &mut recorder };
+    let split = scan_region(&ctx, region, || false);
     let got = tokio::time::timeout(std::time::Duration::from_secs(60), split).await;
     let got = got.expect("no piece waits for one the leader has yet to cut").unwrap();
     assert_eq!(got.scan, RegionScan::Closed(block.interior.end.clone()));
@@ -2144,6 +2151,68 @@ async fn a_block_is_entered_one_piece_wide() {
     let own = source.begun(|(_, len)| len == 64);
     assert_eq!(own, [(piece(0), 64), (second, 64)], "the first piece's rows and the second's");
     assert_eq!(source.past(), 0, "two pieces are out, of a count of four");
+}
+
+/// **A block whose end is stated is entered at the width, and no piece of it is
+/// cut past that end** (`docs/design/decisions.md`, "D341"): the first piece's
+/// first read is held until the fourth's, which one entered a piece wide never
+/// cuts; and no read begins past the block, where one whose end nothing states
+/// reads on. Over parcels none runs past it either, a piece's reads ending at
+/// its limit.
+#[tokio::test]
+async fn a_block_whose_end_is_stated_is_entered_at_the_width_and_cut_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut file, path, piece) = even_rows(dir.path());
+    let end = file.len() as u64;
+    file.extend_from_slice("SELECT 1;\n".repeat(80).as_bytes());
+    std::fs::write(&path, &file).unwrap();
+    let (first, fourth) = (piece(0), piece(3));
+    for whole in [false, true] {
+        let source = Holding::new(&path, move |(at, _)| at == first, move |(at, _)| at == fourth);
+        let source = match whole {
+            true => source.in_parcels((1..24).map(&piece).collect()),
+            false => source,
+        };
+        let source = Arc::new(source);
+        closed_ending(&source, &file, 4, Some(end)).await;
+        let past = |&(at, len): &Read| at >= end || (whole && at + len as u64 > end);
+        let read = source.reads.borrow().clone();
+        assert!(!read.iter().any(past), "in parcels {whole}: {read:?}, past {end}");
+        // Over parcels one may wait for its neighbour's, its reader freed (D340).
+        assert!(source.past() <= usize::from(whole), "in parcels {whole}");
+    }
+    let unstated = Arc::new(Holding::new(&path, |_| false, |_| true));
+    closed_ending(&unstated, &file, 4, None).await;
+    assert!(unstated.reads.borrow().iter().any(|&(at, _)| at >= end), "a piece cut past it");
+}
+
+/// **A block whose end the caller holds is left to it, no byte read**
+/// (`docs/design/decisions.md`, "D341"), what the arrangement delivers said all
+/// the same; and it is asked only of a block that would be cut, so one reader
+/// looks for no end.
+#[tokio::test]
+async fn a_block_whose_end_is_in_hand_is_left_to_the_serial_scanner() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, path, piece) = even_rows(dir.path());
+    let source = Arc::new(Holding::new(&path, |_| false, |_| true));
+    let (cancel, owned) = (CancellationToken::new(), source.owned());
+    for (jobs, budget, asked, delivered) in [(1, 1 << 20, false, None), (4, 16, true, Some(2))] {
+        let parallelism = Parallelism::workers(jobs, budget);
+        let options = ScanOptions { parallelism, ..scheduled(&source.inner, jobs) };
+        let ctx = reads(&owned, &options, &source.ledger, &cancel, file.len() as u64);
+        let (header, data_offset, mut was_asked) = (Position::in_file(0), piece(0), false);
+        let recorder = &mut recorder(Some(1), data_offset);
+        let region = Region { table: "public.t", header, data_offset, end: None, recorder };
+        let keeps = || {
+            was_asked = true;
+            true
+        };
+        let got = scan_region(&ctx, region, keeps).await.unwrap();
+        assert_eq!(got.scan, RegionScan::Declined, "{jobs} jobs");
+        assert_eq!(got.report.shortfall.map(|short| short.delivered), delivered, "{jobs} jobs");
+        assert_eq!(was_asked, asked, "{jobs} jobs");
+    }
+    assert_eq!(*source.reads.borrow(), []);
 }
 
 /// **A piece whose pallet is of several parcels reads its own rows to its

@@ -1451,16 +1451,17 @@ row counts, the same cache, whatever you set.
 
 **Raise it for a dump of a few large tables; leave it at `--jobs 1` for a dump
 of many small ones.** pgdt cannot know where a block ends until it finds the
-end marker, so it starts each block with one reader and doubles them as each
+end marker, so it starts each block with one reader and adds one more as each
 stretch it hands out turns out to hold no end. A large block is soon shared by
 all of them. A block that ends in its first stretch, a few megabytes of a plain
 file, is read by one reader whatever you set, and a little past its end; that
-little is thrown away. Where most of a dump's tables hold less than the read
-size, 1 MiB, it is more than the table itself: such a dump is **slower** at any
-`--jobs` above 1 than at `--jobs 1`, and reads many times more from the disk,
-though no more at 24 than at 2. The answer is identical either way; only the
-time differs. There is no line warning you about this, so if a scan of a
-small-table dump is slower than you expected, try `--jobs 1`.
+little is thrown away. So a dump of small tables gains nothing from `--jobs`
+above 1 and reads up to about twice as much from the disk, or three times where
+most tables are just over the read size, 1 MiB. **Where the small tables were
+written as `INSERT`s it is slower**, reading a megabyte or two for each table
+however little it holds. The answer is identical either way; only the time
+differs. There is no line warning you about this, so if a scan of a small-table
+dump is slower than you expected, try `--jobs 1`.
 
 It also bounds how many decoded `.xz` blocks are kept at once — four, or one
 per worker you allowed where that is more, if the read-buffer budget leaves
@@ -1718,16 +1719,16 @@ not afford — and
 `would_hold_bytes=` is what the arrangement that was refused would have held,
 which is the read-buffer budget to raise `--memory` past. **No such line means the
 count was started as announced**, or that the block was left to one reader for
-its own sake: a file's tail shorter than one reader's share, or a block the
-source advises reading as one piece.
+its own sake: a file's tail shorter than one reader's share, a block the
+source advises reading as one piece, or one ending in the megabyte pgdt read its
+header in.
 
 **What no line means is that the count was started — not that every worker
 read at once, nor that it was the right count.** A `query` reads its pieces
 one after another once each has handed over its first batch (see `--jobs`
 above). On a dump of many small tables one reader reads each block and the rest
-have nothing to do, and reading past the end of each small block is what most
-of the time goes to, so the scan is slower than `--jobs 1` with nothing printed
-to say so. See `--jobs` above.
+have nothing to do, so the scan is no faster than `--jobs 1`, with nothing
+printed to say so. See `--jobs` above.
 
 **A `parse` of a plain file with no `--jobs` prints this line at the first
 block it splits, whether or not anything was cut**, because its count is not

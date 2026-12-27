@@ -435,8 +435,8 @@ const A_BYTE: Duration = Duration::from_nanos(1);
 
 /// **A block's laps tile it, and none after a step's first holds a piece cut
 /// at another width**: read at one rate whatever its width, a block carried
-/// four is entered at one ("D341"), its first lap holding the two pieces folded
-/// on the way there and the one out then beside four of its own; it steps down
+/// four is entered at one ("D341"), its first lap holding the three pieces
+/// folded on the way there and the two out then beside four of its own; it steps down
 /// to two, the lap across the step holding the three
 /// pieces out as it was taken beside two of its own, and a reader is parked
 /// only once its piece is folded, so no width parks one still reading.
@@ -448,7 +448,7 @@ fn a_lap_across_a_step_holds_the_pieces_out_as_it_was_taken() {
     width.carry(Shape::Rows, &doublings(4));
     let clock: StatedClock = Arc::new(|through| A_BYTE * u32::try_from(through).unwrap());
     let (read, bytes) = STATED.sync_scope(clock, || {
-        let mut laps = Laps::new(width.probe(&source, 4, Shape::Rows), 0);
+        let mut laps = Laps::new(width.probe(&source, 4, Shape::Rows), 0, false);
         let (mut out, mut at) = (laps.width(), 0u64);
         // The width each lap was read at, the pieces it held, and its bytes.
         let (mut read, mut bytes) = (Vec::new(), 0u64);
@@ -470,29 +470,39 @@ fn a_lap_across_a_step_holds_the_pieces_out_as_it_was_taken() {
         laps.closed(at + 10);
         (read, bytes + (at + 10 - from))
     });
-    let mut wanted = vec![(4, 7)];
+    let mut wanted = vec![(4, 9)];
     wanted.extend([(4, 4); PROBE_SPAN]);
     wanted.extend([(2, 5), (2, 2), (2, 2), (2, 2)]);
     assert_eq!(read, wanted);
     assert_eq!(bytes % PIECE, 10, "the last lap runs to the block's end");
 }
 
-/// **A block is entered one piece wide and each piece folded doubles that, up
-/// to the width its probe reads it at** ("D341"): nothing is measured on the
-/// way, and once there it holds.
+/// **A block is entered one piece wide and widens by one at each piece folded,
+/// up to the width its probe reads it at, or is entered at that width where its
+/// end is stated** ("D341"): nothing is measured on the way, and once there it
+/// holds. How many pieces its opening lap holds is asserted beside it.
 #[test]
-fn a_block_is_entered_at_one_and_doubles_to_its_width() {
-    for (ceiling, wanted) in
-        [(1, vec![1; 4]), (3, vec![1, 2, 3, 3]), (24, vec![1, 2, 4, 8, 16, 24, 24])]
-    {
-        let mut laps = Laps::new(Probe::fixed(ceiling, Shape::Rows), 0);
-        let (mut out, mut read) = (0, Vec::new());
+fn a_block_is_entered_at_one_and_widens_by_one_or_at_its_width() {
+    let up: Vec<usize> = (1..=24).chain([24; 48]).collect();
+    for (ceiling, stated, wanted, opening) in [
+        (1, false, vec![1; 4], 1),
+        (3, false, vec![1, 2, 3, 3, 3, 3, 3], 6),
+        (24, false, up, 69),
+        (1, true, vec![1; 4], 1),
+        (24, true, vec![24; 30], 24),
+    ] {
+        let mut laps = Laps::new(Probe::fixed(ceiling, Shape::Rows), 0, stated);
+        let (mut out, mut read, mut opened) = (0, Vec::new(), None);
         for at in 1..=wanted.len() as u64 {
             read.push(laps.width());
             assert_eq!(laps.seated(), ceiling);
             out = laps.width().max(out) - 1;
             laps.folded(at, out);
+            if laps.folded == 0 {
+                opened.get_or_insert(at);
+            }
         }
-        assert_eq!(read, wanted, "{ceiling} readers");
+        assert_eq!(read, wanted, "{ceiling} readers, stated {stated}");
+        assert_eq!(opened, Some(opening), "{ceiling} readers, stated {stated}");
     }
 }

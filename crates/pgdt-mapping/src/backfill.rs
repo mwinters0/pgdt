@@ -277,8 +277,7 @@ pub(crate) fn report_statistics_declines(
 /// which the block's statistics draw on first ("D157"), bounded by
 /// `allowance`, those it already holds included, a read past it declining.
 /// A block that no longer ends where the map says is refused,
-/// [`Error::CachedBlockChanged`] naming no cache, or as a block with no
-/// terminator where none comes before the source's end, rather than given
+/// [`Error::CachedBlockChanged`] naming no cache, rather than given
 /// statistics describing other bytes than its map does; a field its type's
 /// `*_in` refuses fails the read, with [`Error::FieldRefused`], in a column
 /// `request` tracks — in every column under
@@ -424,9 +423,10 @@ impl Rereads<'_> {
 /// `ctx`'s token stopping it first, by its flag or by a read it dropped, whichever
 /// reader made that read, and nothing else answers it, but a read past an
 /// entry's rows dropped so is the error it returns; a block no
-/// longer ending where the map says is [`Error::CachedBlockChanged`], naming
-/// `cache_path`, or one with no terminator where none comes before the
-/// source's end. An entry is read out past its rows, as its first read is
+/// longer ending where the map says, or ending nowhere, is
+/// [`Error::CachedBlockChanged`], naming `cache_path`, at any number of
+/// readers, a split one cutting no piece past that end
+/// (`docs/design/decisions.md`, "D341"). An entry is read out past its rows, as its first read is
 /// ([`read_out`]). Each reader draws what it holds past its chunk from
 /// `ctx`'s ledger (`docs/design/decisions.md`, "D157").
 pub async fn reread_rows(
@@ -456,10 +456,13 @@ pub async fn reread_rows(
         return Ok(read);
     }
     let (ddl, policy) = ((metadata.map(Arc::as_ref), database), Policy::Rereads(reread));
-    let Some((end, recorder)) = read_copy(ctx, ddl, &listed, policy, arrangement_reported).await?
-    else {
-        return Ok(None);
-    };
+    let stated = Some(block.address.end_offset);
+    let read = read_copy(ctx, ddl, &listed, stated, policy, arrangement_reported).await;
+    let read = read.map_err(|e| match e {
+        Error::UnterminatedCopyBlock { .. } => moved(),
+        e => e,
+    });
+    let Some((end, recorder)) = read? else { return Ok(None) };
     let recorded = (
         block.address.terminator_offset,
         block.address.end_offset,
@@ -486,7 +489,8 @@ fn cached_block_changed(cache_path: Option<&Path>, block: &UnreadBlock) -> Error
 /// **Read every row of the `COPY` block `block` from its start**, through
 /// `ctx`'s source, the block's own: opened under `policy` against the DDL
 /// and the database it is in, offered to the leader where the open offers it,
-/// and read serially where it declines. Answers the `CopyEnd` met and the
+/// with the `end` stated of it ([`Region::end`]), and read serially where it
+/// declines. Answers the `CopyEnd` met and the
 /// recorder handed every row, the caller's to hold to a record and finish —
 /// `None` where `ctx`'s token stopped it, by its flag or by a read it
 /// dropped, whichever reader made that read.
@@ -494,6 +498,7 @@ async fn read_copy(
     ctx: &ReadContext<'_>,
     (metadata, database): (Option<&DumpMetadata>, Option<&str>),
     block: &UnreadBlock,
+    end: Option<u64>,
     policy: Policy<'_>,
     arrangement_reported: &mut bool,
 ) -> Result<Option<(CopyEnd, Recorder)>> {
@@ -507,10 +512,11 @@ async fn read_copy(
             table: &header.qualified_name(),
             header: start.header(),
             data_offset: start.data_offset,
+            end,
             recorder: &mut recorder,
         };
         // Nothing of the block is read yet, so no chunk is in hand.
-        let outcome = match scan_region(ctx, region, || ()).await {
+        let outcome = match scan_region(ctx, region, || false).await {
             Ok(outcome) => outcome,
             // A read the leader dispatched, dropped by the interrupt
             // ([`cancelled_read`]): the same `None` the token answers, as
@@ -542,7 +548,7 @@ async fn read_copy(
 ///
 /// Deficiency register: `deficiency: KD264` — each read asks for a whole chunk,
 /// though the map of a block read again states its end, so one far shorter than
-/// a chunk is read a chunk; a piece of the split asks as much
+/// a chunk is read a chunk; a piece of a plain file's split asks as much
 /// (`crate::interior`). A local file answers the rest out of the page cache; over
 /// a fetched one it is asked for again with each block, which is read off the code
 /// and measured by nothing. **(c) unowned**; closing it means each read, here and

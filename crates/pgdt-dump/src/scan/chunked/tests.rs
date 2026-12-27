@@ -324,6 +324,45 @@ fn a_chunk_let_go_is_viewed_by_nothing() {
     }
 }
 
+/// **A block's end is found in the chunk in hand where it is a line of its
+/// own there, and only there**: whichever of its two endings `pg_dump` writes,
+/// from an empty block's to one behind rows holding a marker inside them, and
+/// never one the chunk cuts, whatever the header's own chunk held before it.
+#[test]
+fn a_block_s_end_is_found_in_the_chunk_in_hand() {
+    let header = "COPY public.t (a) FROM stdin;\n";
+    for (rows, found) in [
+        ("\\.\n", true),
+        ("1\n2\n\\.\n\nSELECT 1;\n", true),
+        ("1\r\n\\.\r\n", true),
+        // A value ending in a backslash and a dot, and one that is them alone.
+        ("a\\\\.\n\\\\.\n1\n", false),
+        ("a\\\\.\n\\\\.\n\\.\n", true),
+        ("1\n\\.", false),
+        ("1\n\\.\r", false),
+        ("1\n\\", false),
+        ("1\n\\.x\n", false),
+        ("", false),
+    ] {
+        // The header whole in the chunk, and carried into it but its last byte.
+        for before in [0, header.len() - 1] {
+            let file = format!("{header}{rows}");
+            let end = file.len() as u64 + 100;
+            let mut chunked = ChunkedScanner::new(Scanner::new(), end, options(4096));
+            let (carried, bytes) = file.as_bytes().split_at(before);
+            if before > 0 {
+                let mut chunk = chunked.feed(Bytes::copy_from_slice(carried), None);
+                assert!(chunk.next_event().unwrap().is_none());
+            }
+            let mut chunk = chunked.feed(Bytes::copy_from_slice(bytes), None);
+            let opened = chunk.next_event().unwrap().expect("a block opens");
+            let Event::CopyStart(start) = opened else { panic!("{opened:?}") };
+            let data_offset = start.data_offset;
+            assert_eq!(chunked.block_ends_in_hand(data_offset), found, "{rows:?}, {before}");
+        }
+    }
+}
+
 /// With nothing carried the chunk is scanned whole, where it lies: no
 /// prefix is taken and the in-place span is the chunk itself.
 #[test]

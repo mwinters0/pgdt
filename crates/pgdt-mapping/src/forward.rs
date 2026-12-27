@@ -447,12 +447,21 @@ pub(crate) async fn forward(
                                 table: &header.qualified_name(),
                                 header: Position::in_file(header_offset),
                                 data_offset,
+                                end: None,
                                 recorder,
                             };
-                            // The chunk in hand is a view of a parcel no
-                            // reader's charge bills.
+                            // A block ending in the chunk in hand is this
+                            // loop's to read on; otherwise the chunk goes, a
+                            // view of a parcel no reader's charge bills.
                             let chunked = &mut serial.chunked;
-                            scan_region(&ctx.read, region, || chunked.let_go()).await?
+                            let keeps = || {
+                                let ends = chunked.block_ends_in_hand(data_offset);
+                                if !ends {
+                                    chunked.let_go();
+                                }
+                                ends
+                            };
+                            scan_region(&ctx.read, region, keeps).await?
                         }
                     };
                     report_arrangement(&mut arrangement_reported, outcome.report);

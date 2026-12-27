@@ -401,8 +401,8 @@ pieces and folded back, each block closed, the cache saved on a throttle
   first read of each block it lists unread (D302), walking to it where an
   archive does not say where it is (D307), the back-fill re-reading
   what a mapped block or run lacks, and a block's interior, or
-  a run whole (D199), cut into pieces, a block's folded as they finish, one out at first (D341), and a run's a window
-  at a time (D52), at the width a ceiling's probe keeps (D201). Above the codec, since a block it maps is gathered
+  a run whole (D199), cut into pieces, a block's folded as they finish (D341), and a run's a window at a time (D52),
+  at the width a ceiling's probe keeps (D201). Above the codec, since a block it maps is gathered
   as it is read, and below the query layer, since it builds no array (D68).
 - **pgdt-query** — `dump/settle.rs`: a cold query's pass, yielding the
   table it settled as a complete map's `Table`, which query holds.

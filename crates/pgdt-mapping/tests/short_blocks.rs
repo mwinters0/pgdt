@@ -1,7 +1,8 @@
 //! **What a mapping pass reads of a dump of short `COPY` blocks, split among
-//! several readers**: a block is entered one piece wide and doubles
-//! (`docs/design/decisions.md`, "D341"), so one ending in its first piece is
-//! read once, whatever the count.
+//! several readers**: one whose end is in the chunk the leader holds is read on
+//! by it, and any other is entered one piece wide and widens by one
+//! (`docs/design/decisions.md`, "D341"), so a dump of either is read about
+//! twice at most, whatever the count.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -87,31 +88,61 @@ async fn times_read(file: &str, jobs: usize) -> f64 {
     counting.read.load(Ordering::Relaxed) as f64 / bytes
 }
 
-/// **A dump of blocks far smaller than a piece is read about twice at most, by
-/// four readers**, down to blocks of two chunks: a block's one piece reads it
-/// and up to a chunk past its end, and the leader a chunk from that end.
+/// **A dump of blocks from a sixteenth of a chunk to half a piece is read about
+/// twice at most, at any count**: one whose end is in the chunk the leader holds
+/// is read on by it, and any other by one piece, up to a chunk past its end, and
+/// the leader a chunk from that end. **But for one just over a chunk, read about
+/// three times**, its piece reading two chunks of it.
 #[tokio::test]
 async fn blocks_far_smaller_than_a_piece_are_read_about_twice_at_most() {
-    for chunks in [2, 3, PIECE_CHUNKS / 2] {
-        let times = times_read(&dump(chunks * CHUNK), 4).await;
-        assert!((1.0..=2.1).contains(&times), "blocks of {chunks} chunks: read {times} times");
+    let half_piece = PIECE_CHUNKS / 2 * CHUNK;
+    for (bytes, most) in [
+        (CHUNK / 16, 2.1),
+        (CHUNK / 4, 2.1),
+        (CHUNK / 2, 2.1),
+        (3 * CHUNK / 4, 2.1),
+        (CHUNK - 64, 2.1),
+        (CHUNK + 16, 3.1),
+        (3 * CHUNK / 2, 2.1),
+        (2 * CHUNK, 2.1),
+        (3 * CHUNK, 2.1),
+        (half_piece, 2.1),
+    ] {
+        let file = dump(bytes);
+        for jobs in [2, 4, 24] {
+            let times = times_read(&file, jobs).await;
+            let read = format!("blocks of {bytes} bytes, {jobs} readers: read {times} times");
+            assert!((1.0..=most).contains(&times), "{read}");
+        }
     }
 }
 
 /// **What a block ending in its first piece is read does not grow with the
-/// readers**, one far shorter than a chunk among them, which is read two chunks
-/// at any count (`KD22`).
+/// readers**, whether the leader reads it or that piece does.
 #[tokio::test]
 async fn a_block_of_one_piece_is_read_alike_at_every_count() {
     for bytes in [CHUNK / 16, CHUNK / 2, 3 * CHUNK, (PIECE_CHUNKS - 1) * CHUNK] {
         let file = dump(bytes);
         let two = times_read(&file, 2).await;
         for jobs in [4, 24] {
-            assert_eq!(
-                times_read(&file, jobs).await,
-                two,
-                "blocks of {bytes} bytes, {jobs} readers"
-            );
+            let times = times_read(&file, jobs).await;
+            assert_eq!(times, two, "blocks of {bytes} bytes, {jobs} readers");
+        }
+    }
+}
+
+/// **A block of several pieces is read past its end by no more pieces than it
+/// has folded** (`docs/design/decisions.md`, "D341"), so about twice at most
+/// however many the readers, each of those pieces reading a chunk past its own
+/// end too.
+#[tokio::test]
+async fn a_block_of_several_pieces_is_read_about_twice_at_most() {
+    for pieces in [2, 5] {
+        let file = dump(pieces * PIECE_CHUNKS * CHUNK + PIECE_CHUNKS / 2 * CHUNK);
+        for jobs in [4, 24] {
+            let times = times_read(&file, jobs).await;
+            let read = format!("blocks of {pieces} pieces and a half, {jobs} readers: {times}");
+            assert!((1.0..=2.2).contains(&times), "{read}");
         }
     }
 }

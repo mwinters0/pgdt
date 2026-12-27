@@ -189,16 +189,16 @@ billed parcel; that line finished by the fold, a second path; the source saying 
 plain piece waits for no tail, a framed entry's has rows of its own there (`KD252`). Code: `run_region`,
 `scan_partition`, `Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
 
-### D341 A block is entered one piece wide, and each piece folded without the terminator doubles it
-A `COPY` block's fold cuts one piece, then up to twice as many at each one folded, to the width the pass reads at
-(`Laps::width`). Why: only reading finds where a block ends, so one entered at the whole width was read by every reader
-however short; now a block ending in its first piece costs no more at any count. Its price is a few piece-times a
-block, a piece being a decoded pallet over a compressed source. The way up is the block's first lap, which the climb
-sets aside (D202), and no reader parks for it (D162): the ledger's terms stay the count's, so it hears of the piece
-past the width (D340) only past the count. Rejected: siblings stopped at the terminator, each having read a chunk by
-then; each width a lap, its pieces cut at another. Past four readers a block of several pieces is still read more than
-twice, its last fold doubling past what it holds, and one under a chunk two chunks (`KD22`). Code: `width.rs`,
-`run_region`. Evidence: `tests/short_blocks.rs`, `width/tests.rs`.
+### D341 A block is widened by one piece a fold, entered at the width where its end is stated, or left to its reader
+A `COPY` block whose end nothing states is entered one piece wide, each piece folded letting out one more, to the width
+the pass reads at (`Laps::width`), so the pieces out past its end are no more than it folded. One whose map or entry
+states its end is entered at the width and cut no further (`Region::end`); one ending in the chunk its header was read
+in is that reader's, found by a search (I7), a miss costing a read. Why: only reading finds where a block ends, and each
+reader past it reads a chunk. The way up is the first lap, which the climb sets aside (D202), and no reader parks for it
+(D162), so the ledger hears of the piece past the width (D340) only past the count. Rejected: doubling, 24 out by a
+fifth piece; siblings stopped at the terminator, a chunk each read by then; each width a lap, its pieces cut at another;
+the leader's chunk handed to the first piece, a parcel no charge bills. Code: `width.rs`, `run_region`,
+`block_ends_in_hand`. Evidence: `tests/short_blocks.rs`, `tests/stated_end.rs`.
 
 ### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
 A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, as a block at its `CopyStart`, but a

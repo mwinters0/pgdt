@@ -381,15 +381,17 @@ impl Probe<'_> {
 /// ([`Climb`]): a narrower width's would otherwise read pieces that were read
 /// side by side at the wider.
 ///
-/// **A block is entered one piece wide, whatever the width its probe reads it
-/// at, and each piece folded doubles that** (`docs/design/decisions.md`,
-/// "D341"), up to the probe's width. The pieces folded on the way are the first
-/// lap's, with those out as the probe's width was reached, so no lap a climb
-/// counts holds one.
+/// **A block whose end nothing states is entered one piece wide, whatever the
+/// width its probe reads it at, and each piece folded widens that by one**
+/// (`docs/design/decisions.md`, "D341"), up to the probe's width. The pieces
+/// folded on the way are the first lap's, with those out as the probe's width
+/// was reached, so no lap a climb counts holds one, and a block of fewer pieces
+/// than that is one lap, its closing one. One whose end is stated is entered at
+/// the probe's width, its first lap as many pieces as any.
 pub(crate) struct Laps<'a> {
     probe: Probe<'a>,
-    /// How wide the block may be read by the pieces folded of it: one, doubled
-    /// by each.
+    /// How wide the block may be read by the pieces folded of it: one, and one
+    /// more by each, or no bound where its end is stated.
     entered: usize,
     /// How far the block was folded as the lap began, and when.
     from: u64,
@@ -401,10 +403,12 @@ pub(crate) struct Laps<'a> {
 }
 
 impl<'a> Laps<'a> {
-    /// The laps of a block read under `probe`, its rows beginning at `from`.
-    pub(crate) fn new(probe: Probe<'a>, from: u64) -> Self {
-        let ends_at = (probe.width() == 1).then_some(1);
-        Self { probe, entered: 1, from, began: Moment::at(from), folded: 0, ends_at }
+    /// The laps of a block read under `probe`, its rows beginning at `from` and
+    /// its end `stated` before it is read, or not.
+    pub(crate) fn new(probe: Probe<'a>, from: u64, stated: bool) -> Self {
+        let entered = if stated { usize::MAX } else { 1 };
+        let ends_at = (probe.width() <= entered).then_some(probe.width());
+        Self { probe, entered, from, began: Moment::at(from), folded: 0, ends_at }
     }
 
     /// How many pieces may be out: the readers seated, or fewer where the
@@ -423,7 +427,7 @@ impl<'a> Laps<'a> {
     /// next is read by.
     pub(crate) fn folded(&mut self, through: u64, out: usize) {
         self.folded += 1;
-        self.entered = self.entered.saturating_mul(2);
+        self.entered = self.entered.saturating_add(1);
         if self.ends_at.is_none() && self.entered >= self.seated() {
             self.ends_at = Some(self.folded + out + self.seated());
         }
