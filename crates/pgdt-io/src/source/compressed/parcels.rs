@@ -360,7 +360,7 @@ impl ParcelCache {
     /// **The reservation is lowered before the evicted parcels drop**, and the
     /// order is load-bearing: a release seeing the pre-eviction reservation
     /// would find no room and discard the very buffer this take is about to
-    /// reuse.
+    /// reuse. **They drop before the lock is released** ([`give_back`](Self::give_back)).
     // Deficiency register: `deficiency: KD258` — the slots kept are what the
     // seated runs' budgets afford together, and a scan planned once others drew
     // the session's allowance brings its readers and next to no budget (`KD38`).
@@ -392,15 +392,16 @@ impl ParcelCache {
     /// one each reader still reading holds. A decode in flight lands after
     /// it, so the retained parcels can briefly stand past the drain, until the
     /// next decode drains them.
+    ///
+    /// **The evicted parcels drop under the lock**: out of the list and not yet
+    /// dropped, they are parcels a sibling's drain cannot count, and it takes a
+    /// buffer beside them, past what [`WorkerMemory`](crate::WorkerMemory) bills.
     pub(super) fn give_back(&self) {
         let keep = self.pool.slots().saturating_sub(1);
-        let evicted = {
-            let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
-            let over = retention.parcels.len().saturating_sub(keep);
-            let evicted: Vec<_> = retention.parcels.drain(..over).collect();
-            self.pool.reserve(retention.parcels.len());
-            evicted
-        };
+        let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
+        let over = retention.parcels.len().saturating_sub(keep);
+        let evicted: Vec<_> = retention.parcels.drain(..over).collect();
+        self.pool.reserve(retention.parcels.len());
         drop(evicted);
     }
 }

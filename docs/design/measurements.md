@@ -4686,8 +4686,8 @@ wherever more than one reader runs — here at four and five, and on
 **At 128 MiB blocks the instrument reads the two parcels `KD34` names, and not
 the worst rep's excess**: at four and five readers Rust's live high-water
 exceeds Rust's share of `Billed` — `Billed` less each reader's decoder
-footprint, which is C's — by 132.1 and 132.0 MiB, about one parcel (`KD111`), and
-peak RSS less the live and glibc high-waters is 157.1 and 157.8 MiB, the
+footprint, which is C's — by 132.1 and 132.0 MiB, about one parcel, the one the leader's chunk pinned in
+the build read, and peak RSS less the live and glibc high-waters is 157.1 and 157.8 MiB, the
 process's non-heap baseline plus about one parcel mimalloc keeps
 ([`../status/deficiencies.md`](../status/deficiencies.md), `KD34`). The
 instrument's three reps

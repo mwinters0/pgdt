@@ -363,13 +363,6 @@ than reading as a phase nobody has sliced.
   `MI_TRACK_VALGRIND` build of mimalloc run under valgrind, promoted by a
   question about the shipped heap neither answers. Detail: `crates/pgdt/src/alloc.rs`.
 
-- **KD111** — a parse splitting a compressed dump's `COPY` block holds one parcel
-  more than `WorkerMemory`'s charge bills, at every count from two readers up:
-  the one the leader's last chunk is a view of, kept while the block's pieces
-  are out and read by nothing. At 128 MiB blocks it is half of
-  `MEMORY_UNPOOLED_BOUND`. **(b) owned by `M462`**, which releases it.
-  Detail: `crates/pgdt-io/src/parallelism.rs`.
-
 - **KD112** — the provider splits a plain scan by `target_partitions` on any
   device, the core count where nothing states one, so on the HDD it reads
   slower than two or four sub-streams, which read the device's floor as one

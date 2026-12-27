@@ -26,17 +26,6 @@ use crate::memory::{DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, margin_allowance};
 /// has in flight — unbounded in the pallet size, which is why
 /// [`MEMORY_RESERVE`] cannot absorb it.
 ///
-/// deficiency: KD111 — a parse splitting a compressed dump's block holds one
-/// parcel more than this bills, at every count from two readers up. The serial
-/// loop offers the block with the chunk it read the header in still in hand
-/// (`pgdt_dump::ChunkedScanner`), a view of the parcel it was read out of, so
-/// that parcel lives until the block closes, dropped from the retention list
-/// and counted nowhere, though nothing reads the chunk again once the block is
-/// arranged. An `INSERT` run is offered so too, read off the code and not
-/// measured. A lone reader splits nothing and holds none. The fix is the
-/// loop letting that chunk go once the split is arranged, and not before: one
-/// declined is read on from it.
-///
 /// **A budget is solved against this, never divided by it**
 /// ([`WorkerMemory::affords`]).
 ///

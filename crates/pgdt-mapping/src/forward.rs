@@ -449,7 +449,10 @@ pub(crate) async fn forward(
                                 data_offset,
                                 recorder,
                             };
-                            scan_region(&ctx.read, region).await?
+                            // The chunk in hand is a view of a parcel no
+                            // reader's charge bills.
+                            let chunked = &mut serial.chunked;
+                            scan_region(&ctx.read, region, || chunked.let_go()).await?
                         }
                     };
                     report_arrangement(&mut arrangement_reported, outcome.report);
@@ -555,8 +558,9 @@ pub(crate) async fn forward(
                     report_arrangement(&mut arrangement_reported, report);
                     let Some(arrangement) = arrangement else { continue };
                     // The line this loop drew for lies before the run, as
-                    // before a region.
+                    // before a region, and the chunk in hand is let go.
                     serial.holder.release();
+                    serial.chunked.let_go();
                     let db = serial.builder.database().map(str::to_owned);
                     let opening = serial.opener.within(index.metadata.clone(), db);
                     let run = serial.run.take().expect("a run opened above");

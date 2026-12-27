@@ -145,6 +145,36 @@ fn concurrent_misses_on_one_block_decode_it_once() {
     assert!(blocks.iter().all(|block| Arc::ptr_eq(block, &blocks[0])));
 }
 
+/// **An evicted parcel is dropped under the lock it was evicted under**: out
+/// of the list and alive, it would be one a sibling's drain cannot count, and
+/// that sibling takes a buffer beside it. A drain stopped at the drop, the
+/// pool's own lock held here, leaves no one reading a shortened list.
+#[test]
+fn an_evicted_parcel_is_never_seen_gone_and_alive() {
+    let (cache, stream) = (cache(), index());
+    cache.pool.widen(PARCEL);
+    cache.pool.set_limits(PARCEL * POOL_DEPTH, POOL_DEPTH);
+    for parcel in 0..POOL_DEPTH {
+        decode(&cache, &stream, parcel);
+    }
+    std::thread::scope(|scope| {
+        let stopped = cache.pool.stopped();
+        let drain = scope.spawn(|| cache.give_back());
+        // The drain holds the list from here until it is let through.
+        let mut held = 0;
+        while held < 50 {
+            match cache.retention.try_lock() {
+                Ok(retention) => assert_eq!(retention.parcels.len(), POOL_DEPTH),
+                Err(_) => held += 1,
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        drop(stopped);
+        drain.join().unwrap();
+    });
+    assert_eq!(cache.retention.lock().unwrap().parcels.len(), POOL_DEPTH - 1);
+}
+
 /// [`Flight::landed`] is woken by a landing that happens while it is
 /// parked, which is the fetched source's wait.
 #[tokio::test]

@@ -291,6 +291,39 @@ fn skip_to_reads_on_from_a_line_past_the_carry() {
     assert_eq!(chunked.scanner().line(), FileLine::FIRST.past(&file));
 }
 
+/// **A chunk let go keeps nothing of the read it was cut from alive**, at a
+/// block's header and at a run's first line, where the rest of that read is
+/// kept as the next chunk, and `skip_to` reads on from there.
+#[test]
+fn a_chunk_let_go_is_viewed_by_nothing() {
+    let run = b"SET x = 1;\nINSERT INTO public.t VALUES (1, 'a');\n\nSELECT 1;\n".to_vec();
+    let past_run = run.windows(2).position(|w| w == b"\n\n").unwrap() + 1;
+    let block = control();
+    let past_block = block.windows(3).position(|w| w == b"\\.\n").unwrap() + 3;
+    for (file, past) in [(block, past_block), (run, past_run)] {
+        let live = Arc::new(std::sync::atomic::AtomicIsize::new(1));
+        let held = || live.load(std::sync::atomic::Ordering::SeqCst);
+        let read = Bytes::from_owner(Live(Bytes::copy_from_slice(&file), Arc::clone(&live)));
+        let mut chunked = ChunkedScanner::new(Scanner::new(), file.len() as u64, options(4096));
+        let mut chunk = chunked.feed(read, None);
+        loop {
+            match chunk.next_event().unwrap().expect("a block or a run opens") {
+                Event::CopyStart(_) | Event::RunStart(_) => break,
+                _ => {}
+            }
+        }
+        assert_eq!(held(), 1, "the chunk is in hand");
+        chunked.let_go();
+        assert_eq!(held(), 0);
+
+        chunked.skip_to(past as u64, FileLine::FIRST.past(&file[..past]));
+        let mut chunk = chunked.feed(Bytes::copy_from_slice(&file[past..]), None);
+        while chunk.next_event().unwrap().is_some() {}
+        assert!(chunked.at_end());
+        assert_eq!(chunked.scanner().line(), FileLine::FIRST.past(&file));
+    }
+}
+
 /// With nothing carried the chunk is scanned whole, where it lies: no
 /// prefix is taken and the in-place span is the chunk itself.
 #[test]

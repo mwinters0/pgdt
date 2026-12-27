@@ -41,10 +41,12 @@ Rust's share of `Billed` (a reader's parcel slot and chunk buffer plus the
 pool's list; the decoder footprint is C's) by one pallet from two readers up,
 on both builds, at `27593d2c`; at `5629ecfa` it does so at five readers alone,
 in two reps of three (`runs/measure-20261021T151351/`), and at `eac49121` from
-two readers up, the parcel the leader's chunk pins (`KD111`), which `M462`
-removes. Peak RSS less Rust's live high-water and glibc's is,
-on the shipped build in four reps of six, the process's non-heap baseline
-plus about one pallet, which the `system` twins never show (`KD34`): neither
+two readers up: the parcel the leader's chunk pinned in those builds, which it
+lets go of (`ChunkedScanner::let_go`). With it gone, one rep in six at 1900 and
+at 2700 MiB still peaks about 100 MiB over the other five, inside
+`MEMORY_UNPOOLED_BOUND` and unattributed (`runs/m462-leader-chunk/tight.log`).
+Peak RSS less Rust's live high-water and glibc's is, on the shipped build in
+four reps of six, the process's non-heap baseline plus about one pallet, which the `system` twins never show (`KD34`): neither
 term alone leaves the `-m 1536m` leg short of the margin. glibc's high-water
 is within a few MiB of the decoder footprint, so it is not C. Readings:
 `runs/measure-20261005T193210/` (`--alone`, not publishable; each instrument
@@ -79,9 +81,8 @@ committed high-water is not resident at a moment, and `Billed` whole carries
 C's footprint the counter cannot see.
 
 **Why P23 cares.** It re-fits `MEMORY_RESERVE` and `MEMORY_UNPOOLED_BOUND`
-under mimalloc, `KD111`'s parcel being `M462`'s to remove. A remedy for the retained
-pallet must first be confirmed by switching the candidate off with mimalloc's
-own option, and is chosen in D13's order: a library change suiting both
+under mimalloc. A remedy for the retained pallet must first be confirmed by
+switching the candidate off with mimalloc's own option, and is chosen in D13's order: a library change suiting both
 allocators first, an option as a default the environment overrides second
 ([`decisions.md`](decisions.md), "D13"). `pgdt` sets the purge delay as its
 default (D13), so this phase re-fits the constants under the delay that

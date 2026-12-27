@@ -353,3 +353,21 @@ fn the_census_reads_each_shared_pool_until_it_is_dropped() {
     assert!(ours(PoolKind::Chunk, 4093).is_empty());
     assert!(ours(PoolKind::Parcel, 4091).is_empty());
 }
+
+/// **A test's census keeps the most parcels a pool has had alive at once**,
+/// whatever its slots, and past their return. The pool is told apart from a
+/// sibling test's by a count no other reaches.
+#[test]
+fn the_census_keeps_the_most_parcels_alive() {
+    use census::most_parcels_alive;
+
+    const MOST: usize = 1009;
+    let parcels = BufferPool::parcels();
+    let alive: Vec<_> = (0..MOST).map(|_| parcels.obtain(16)).collect();
+    drop(alive);
+    drop(parcels.obtain(16));
+    assert!(most_parcels_alive().contains(&MOST));
+
+    drop(parcels);
+    assert!(!most_parcels_alive().contains(&MOST));
+}

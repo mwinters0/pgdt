@@ -457,7 +457,7 @@ async fn region_recorded<S: Owned>(
     let mut recorder = recorder(columns, data_offset);
     let header = Position::in_file(header_offset);
     let region = Region { table: "public.t", header, data_offset, recorder: &mut recorder };
-    let outcome = scan_region(&ctx, region).await?;
+    let outcome = scan_region(&ctx, region, || ()).await?;
     Ok((outcome, census_of(recorder)))
 }
 
@@ -2035,7 +2035,7 @@ async fn closed_as_serial(source: &Arc<Holding>, file: &[u8], jobs: usize) {
     let (header, data_offset) = (Position::in_file(block.header_offset), block.data_offset);
     let mut recorder = recorder(block.columns, data_offset);
     let region = Region { table: "public.t", header, data_offset, recorder: &mut recorder };
-    let split = scan_region(&ctx, region);
+    let split = scan_region(&ctx, region, || ());
     let got = tokio::time::timeout(std::time::Duration::from_secs(60), split).await;
     let got = got.expect("no piece waits for one the leader has yet to cut").unwrap();
     assert_eq!(got.scan, RegionScan::Closed(block.interior.end.clone()));

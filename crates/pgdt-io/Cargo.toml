@@ -33,7 +33,8 @@ gzip-1mib-chunks = []
 # where a first pass places checkpoints at the shipped one alone, and one with
 # chosen places withdrawn (`internal::index_withdrawing`); an
 # arrangement of a parallelism the test states (`internal::arrangement_of`);
-# and a census of every buffer pool alive (`internal::pool_census`).
+# and a census of every buffer pool alive (`internal::pool_census`), and the most
+# parcels each has had alive (`internal::most_parcels_alive`).
 test-support = []
 
 [dependencies]

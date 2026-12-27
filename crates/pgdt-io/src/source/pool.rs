@@ -174,6 +174,14 @@ struct PoolState {
     /// caller's and is deliberately not counted here
     /// (`docs/design/decisions.md`, "D5").
     charged: usize,
+    /// Every buffer handed out and not yet returned, whatever it was taken
+    /// under, and the most there have been at once: what a test's census reads
+    /// a parcel pool's parcels alive by
+    /// ([`most_parcels_alive`](census::most_parcels_alive)).
+    #[cfg(any(test, feature = "test-support"))]
+    out: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    most_out: usize,
 }
 
 impl BufferPool {
@@ -310,6 +318,11 @@ impl BufferPool {
             pgdt_core::internal::slot_uncharged(self.role);
         }
         let buf = self.pick(&mut state, len);
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            state.out += 1;
+            state.most_out = state.most_out.max(state.out);
+        }
         drop(state);
         PooledBuffer {
             buf: Some(buf),
@@ -517,6 +530,13 @@ impl BufferPool {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).free.len()
     }
 
+    /// Its lock, held until what this answers drops: every buffer taken or
+    /// returned waits on it.
+    #[cfg(test)]
+    pub(super) fn stopped(&self) -> impl Sized + '_ {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// How many buffers taken under a granted wait are out — the term a
     /// waiting acquisition is bounded by.
     #[cfg(test)]
@@ -535,6 +555,10 @@ impl BufferPool {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if keeps && state.free.len() < slots {
             state.free.push(buf);
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            state.out = state.out.saturating_sub(1);
         }
         if charged {
             state.charged = state.charged.saturating_sub(1);

@@ -509,7 +509,8 @@ async fn read_copy(
             data_offset: start.data_offset,
             recorder: &mut recorder,
         };
-        let outcome = match scan_region(ctx, region).await {
+        // Nothing of the block is read yet, so no chunk is in hand.
+        let outcome = match scan_region(ctx, region, || ()).await {
             Ok(outcome) => outcome,
             // A read the leader dispatched, dropped by the interrupt
             // ([`cancelled_read`]): the same `None` the token answers, as

@@ -14,8 +14,8 @@ this tree, `decodes*.log` a probe counting the parcels decoding at once, `probe.
   fold's took 16.7. No count of any codec reads slower than the fold past both ranges.
 - **No leg keeps more threads busy than the count stated**, the margin stated before the run being 0.15 of one: at two
   and four jobs at most 1.96 and 3.80 over `.xz`, 1.98 and 4.00 over lz4, at the data level.
-- **The pieces hold what they are billed, and the process one parcel more.** Resident is about 34 MiB over the fold's at
-  two jobs, the last seated reader's parcel and decoder, which the fold left idle. The bar for the pieces is the bill
+- **The pieces hold what they are billed, and this slice's process one parcel more.** Resident is about 34 MiB over the
+  fold's at two jobs, the last seated reader's parcel and decoder, which the fold left idle. The bar for the pieces is the bill
   (`WorkerMemory::at`) and not the fold's level, a reader counted being one that works and holds. By the live peak in
   front of the allocator, over 24 MiB parcels:
 
@@ -26,8 +26,9 @@ this tree, `decodes*.log` a probe counting the parcels decoding at once, `probe.
   | 4 | 7 | 7 | 8 | 7 |
   | 8 | 15 | 15 | 16 | 15 |
 
-  The one more is the parcel the leader's chunk pins, `KD111`'s, older than this slice and hidden by the fold's idle
-  reader (`live.log`, `leader.log`, `leader-128.log`, and `count.log` of `runs/51.3-rolling-fold/`). `M462` releases it.
+  The one more is the parcel the leader's chunk pinned, older than this slice and hidden by the fold's idle
+  reader (`live.log`, `leader.log`, `leader-128.log`, and `count.log` of `runs/51.3-rolling-fold/`).
+  The leader lets go of it now (`M462`, `ChunkedScanner::let_go`).
   `decodes*.log` counts the parcels retained and decoding alone, which the cache bounds at the bill, so it cannot say
   what is held past it; that no more decode at once than jobs, it can.
 - **Where the allowance binds, every peak is inside 80% of it**, which is what the memory is accepted on (`tight.log`,

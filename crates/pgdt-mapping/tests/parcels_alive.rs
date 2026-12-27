@@ -1,0 +1,195 @@
+//! **What a mapping pass keeps alive while it reads a block or a run in
+//! pieces**: the parcels its bill counts and none beside them
+//! (`WorkerMemory`), the leader letting go of the chunk it read the header in
+//! once the split is arranged (`ChunkedScanner::let_go`).
+//!
+//! Every line is far shorter than a parcel, so no piece's last one runs past
+//! its neighbour's first, where it would decode one no reader is billed
+//! (`KD263`).
+
+use std::future::Future;
+use std::path::Path;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+
+use bytes::Bytes;
+use pgdt_dump::ReadOptions;
+use pgdt_dump::cache::{CacheMode, Opened};
+use pgdt_io::internal::most_parcels_alive;
+use pgdt_io::{
+    Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Extent, LocalFileSource, Origin,
+    OwnedSource, Partitioning,
+};
+use pgdt_mapping::map_file;
+use pgdt_mapping::statistics::StatisticsRequest;
+use pgdt_model::PostgresInvalidValues;
+use tokio_util::sync::CancellationToken;
+use tracing_subscriber::layer::{Context, SubscriberExt};
+
+/// The rows of each text, enough for a couple of hundred parcels.
+const ROWS: usize = 40_000;
+
+/// What each read asks for: a fraction of a parcel, and past the DDL, so the
+/// first read holds the block's header or the run's opening line.
+const CHUNK: usize = 1 << 10;
+
+/// The plaintext of each block of the `.xz` files, and so of each parcel.
+const PARCEL: u64 = 4 << 10;
+
+/// A dump of one `COPY` block, and one of one `INSERT` run.
+fn texts() -> [(&'static str, String); 2] {
+    let ddl = "SET standard_conforming_strings = on;\n\n\
+               CREATE TABLE public.t (\n    a integer,\n    b text\n);\n\n";
+    let mut block = format!("{ddl}COPY public.t (a, b) FROM stdin;\n");
+    let mut run = ddl.to_owned();
+    for i in 0..ROWS {
+        block.push_str(&format!("{i}\tvalue {}\n", i * 7919 % 10_007));
+        let (opens, ends) = (i % 5 == 0, i % 5 == 4);
+        run.push_str(if opens { "INSERT INTO public.t VALUES\n" } else { "" });
+        run.push_str(&format!("\t({i}, 'value {}')", i * 7919 % 10_007));
+        run.push_str(if ends { ";\n" } else { ",\n" });
+    }
+    block.push_str("\\.\n\n");
+    run.push_str("\n\n");
+    [("block", block), ("run", run)]
+}
+
+/// `text` written to `path` by `xz`, a parcel a block, its dictionary the
+/// smallest there is: a split wants more of the file left than one reader is
+/// billed, its decoder's dictionary with it.
+fn xz(text: &str, path: &Path) {
+    let plain = path.with_extension("");
+    std::fs::write(&plain, text).unwrap();
+    let block = format!("--block-size={PARCEL}");
+    let mut xz = std::process::Command::new("xz");
+    let xz = xz.args([block.as_str(), "--lzma2=preset=0,dict=4KiB"]).arg(plain).status();
+    let written =
+        xz.expect("`xz` is not runnable, so this test cannot build its input; install it.");
+    assert!(written.success(), "xz failed");
+}
+
+/// The laps of two pieces or more a pass's probe timed, each a `debug` event
+/// under `pgdt::probe`: that its split was taken.
+#[derive(Clone, Default)]
+struct Split(Arc<AtomicUsize>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Split {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        self.0
+            .fetch_add(usize::from(event.metadata().target() == "pgdt::probe"), Ordering::Relaxed);
+    }
+}
+
+/// `opened` mapped by `jobs` readers of what its source bills them, under an
+/// allowance affording them all, its one block or run read in pieces and
+/// holding every row.
+async fn mapped(opened: Opened, jobs: usize, what: &str) {
+    let split = Split::default();
+    let subscriber = tracing_subscriber::registry().with(split.clone());
+    let _default = tracing::subscriber::set_default(subscriber);
+    let read = ReadOptions::default().with_chunk_size(CHUNK);
+    let request = ArrangementRequest::of(opened.source.as_ref(), CHUNK, Some(jobs));
+    let arrangement = Arrangement::resolve(&Allowance::Stated(1 << 30), request).unwrap();
+    assert_eq!(arrangement.parallelism().jobs(), jobs, "{what}");
+    let (invalid, token) = (PostgresInvalidValues::Default, CancellationToken::new());
+    let request = StatisticsRequest::METADATA;
+    let run = map_file(opened, read, &arrangement, invalid, &request, &token).await.unwrap();
+    let rows: Vec<_> = run.index.blocks().map(|block| block.record.row_count).collect();
+    assert_eq!(rows, [ROWS as u64], "{what}");
+    assert!(split.0.load(Ordering::Relaxed) > 0, "{what}: read by the serial loop");
+}
+
+/// **The parcels alive at once are those `WorkerMemory` bills**, one a reader
+/// and the pool's retained ones, those dropped from the retained list and
+/// still viewed among them, over a split block and a split run
+/// (`docs/design/decisions.md`, "D4").
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_split_keeps_alive_the_parcels_its_readers_are_billed() {
+    let dir = tempfile::tempdir().unwrap();
+    for (what, text) in texts() {
+        let path = dir.path().join(format!("{what}.sql.xz"));
+        xz(&text, &path);
+        for jobs in [2, 3, 4, 6] {
+            let at = format!("{what}, {jobs} readers");
+            let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
+            // Kept past the pass, whose pool is read once it is over.
+            let source = opened.source.clone();
+            let memory = source.partitions(0..text.len() as u64, CHUNK, u64::MAX).worker_memory();
+            let billed = memory.pool_bytes(jobs) / PARCEL + jobs as u64;
+            mapped(opened, jobs, &at).await;
+            // The plain dump's of the test beside this one never holds any.
+            let alive = most_parcels_alive().into_iter().max().unwrap();
+            assert!(alive as u64 <= billed, "{at}: {alive} parcels alive, {billed} billed");
+        }
+    }
+}
+
+/// A plain file whose first read beginning at one byte is watched: how many
+/// others began while a view of it lived.
+struct Watched {
+    inner: Arc<dyn ByteRangeSource>,
+    byte: u64,
+    /// The watched read, live while a view of it is.
+    first: Mutex<Option<Weak<()>>>,
+    beside: AtomicUsize,
+}
+
+/// A read's bytes, and what lives as long as a view of them.
+struct View(Bytes, #[expect(dead_code, reason = "held for its count")] Arc<()>);
+
+impl AsRef<[u8]> for View {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl ByteRangeSource for Watched {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Bytes>> + Send + '_>> {
+        Box::pin(async move {
+            let alive = Arc::new(());
+            {
+                let mut first = self.first.lock().unwrap();
+                let beside = first.as_ref().is_some_and(|read| read.strong_count() > 0);
+                self.beside.fetch_add(usize::from(beside), Ordering::Relaxed);
+                if offset == self.byte {
+                    first.get_or_insert_with(|| Arc::downgrade(&alive));
+                }
+            }
+            let bytes = self.inner.read_range(offset, len).await?;
+            Ok(Bytes::from_owner(View(bytes, alive)))
+        })
+    }
+    fn extent(&self) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Extent>> + Send + '_>> {
+        self.inner.extent()
+    }
+    fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.inner.partitions(range, chunk, budget)
+    }
+}
+
+/// **The leader holds no view of what it read a block's header or a run's
+/// first line out of while the pieces are out**: no read of theirs begins
+/// beside one.
+#[tokio::test]
+async fn a_leader_lets_its_chunk_go_before_a_piece_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    for (what, text) in texts() {
+        let path = dir.path().join(format!("{what}.sql"));
+        std::fs::write(&path, &text).unwrap();
+        // Where the serial loop's chunk begins, the prologue read apart.
+        let byte = text.find(if what == "block" { "COPY " } else { "INSERT " }).unwrap() as u64;
+        let (first, beside) = (Mutex::default(), AtomicUsize::new(0));
+        let wrap = |inner| Watched { inner, byte, first, beside };
+        let file = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+        let (watched, source) = file.wrapped(wrap);
+        let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+        mapped(opened, 2, what).await;
+        assert!(watched.first.lock().unwrap().is_some(), "{what}: no read watched");
+        assert_eq!(watched.beside.load(Ordering::Relaxed), 0, "{what}: reads beside its chunk");
+    }
+}

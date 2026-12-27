@@ -142,8 +142,9 @@ impl StreamCharge {
     /// [`Decoding::land`](super::parcels::Decoding::land) then pushes onto that
     /// same list, so the pool holds `slots - 1 + workers` parcels while each
     /// worker holds one parcel at a time — a reader waiting on another's decode
-    /// holding none ([`ParcelCache::claim`]). No test asserts that bound past
-    /// one reader. *Rejected:* charging `2 × workers` plus a decaying floor
+    /// holding none ([`ParcelCache::claim`]). `pgdt-mapping`'s
+    /// `parcels_alive` test holds a split block and a split run to it.
+    /// *Rejected:* charging `2 × workers` plus a decaying floor
     /// (`docs/design/decisions.md`, "D4"; `parallel-peak-rss`).
     fn worker_memory(&self, chunk_bytes: u64) -> Option<WorkerMemory> {
         self.cost.worker_memory(chunk_bytes)

@@ -198,7 +198,7 @@ Four bounds, and they are what keep this from being "take everything":
   two halves in code: resident saturates at `WorkerMemory::at` of the
   announced count — its readers' own terms plus the parcel pool's retention
   list — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
-  free list, `KD111`'s parcel), so budget above that is taken by nothing.
+  free list), so budget above that is taken by nothing.
   Below it the bound is not the budget: where a stated `--jobs` outruns what
   the budget affords, the parcel pool's slot ceiling follows the announced count
   and resident passes the stated number (`KD21`). The first half is
@@ -1048,9 +1048,9 @@ What it inherits:
   under mimalloc; the diagnostic sitting attributed it to mimalloc
   and left its mechanism unconfirmed (`roadmap-P23-resident-reserve-inbox.md`,
   "The pallet mimalloc keeps of a 128 MiB block"). Part of that overrun was not
-  the allocator's: the program holds a parcel above its charge from two readers
-  up, the one its leader's chunk pins (`KD111`), which `M462` removes and not
-  this phase.
+  the allocator's: the builds read held a parcel above their charge from two
+  readers up, the leader's chunk a view of it, which a split block's leader
+  lets go of (`ChunkedScanner::let_go`).
 - **A branch already taken**: a remainder growing with the statistics volume
   is billed to the query rather than reserved — `pgdt query`'s mapping pass
   carves its workers around the statistics a loaded cache holds, and its

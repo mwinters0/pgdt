@@ -1218,7 +1218,8 @@ impl<'a> Passes<'a> {
 /// dynamic filter — is its own. Once a chunk's events run out it asks
 /// [`at_end`](Self::at_end) whether that chunk was the last. A chunk left
 /// before its events run out is taken up again where it was left
-/// ([`events`](Self::events)), or put down past ([`skip_to`](Self::skip_to)).
+/// ([`events`](Self::events)), or let go ([`let_go`](Self::let_go)) and put
+/// down past ([`skip_to`](Self::skip_to)).
 #[derive(Debug)]
 pub struct ChunkedScanner {
     scanner: Scanner,
@@ -1571,6 +1572,21 @@ impl ChunkedScanner {
             #[cfg(feature = "introspect")]
             scanning: &mut self.scanning,
         }
+    }
+
+    /// **Let go of the chunk in hand, its events not run out**: what a loop
+    /// handing the rest to workers does once they are to read it, the chunk
+    /// being a view of the parcel or buffer it was read out of, which would
+    /// live until the last of them is done and be read by nothing. Nothing is
+    /// scanned from here but past [`skip_to`](Self::skip_to).
+    pub fn let_go(&mut self) {
+        debug_assert!(self.next.is_none(), "a chunk read ahead of one whose events are left");
+        #[cfg(feature = "introspect")]
+        {
+            self.scanning = None;
+        }
+        self.chunk = Bytes::new();
+        self.kept = Bytes::new();
     }
 
     /// The scanner, standing where the events handed out so far leave it.

@@ -6,6 +6,7 @@
 //! made inside this crate, by an owner or a compressed source, and reached
 //! by no caller: one is read only by being counted where it is made.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::made;
@@ -64,4 +65,17 @@ pub fn pool_census() -> Vec<PoolReading> {
         })
     };
     made.iter().filter_map(read).collect()
+}
+
+/// **The most parcels each parcel pool alive now has had alive at once**, in
+/// the order the pools were made: those retained, those being decoded, and
+/// those dropped from the retained list and still viewed, which no slot count
+/// holds, each keeping its buffer until its last view goes.
+pub fn most_parcels_alive() -> Vec<usize> {
+    let most = |pool: Arc<super::BufferPool>| {
+        pool.state.lock().unwrap_or_else(|e| e.into_inner()).most_out
+    };
+    let made = made();
+    let parcels = made.iter().filter(|(_, parcels)| *parcels);
+    parcels.filter_map(|(pool, _)| pool.upgrade()).map(most).collect()
 }

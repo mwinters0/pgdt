@@ -235,6 +235,10 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// closed here has recorded what the serial scanner would have handed it. A
 /// declined region leaves it untouched.
 ///
+/// **`arranged` is called once the region is to be cut**, before a piece is:
+/// where the caller lets go of the chunk it read the header in, which a
+/// declined region is read on from.
+///
 /// **It reads `partitions()` for the shape of the cut and never for whether
 /// cutting pays**, beyond a source stating one partition at most and a
 /// region too short for one of its partitions. That is the
@@ -278,11 +282,13 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 pub(crate) async fn scan_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
+    arranged: impl FnOnce(),
 ) -> Result<RegionOutcome> {
     let (arrangement, report) = arrange(ctx, region.data_offset);
     let Some(arrangement) = arrangement else {
         return Ok(RegionOutcome { scan: RegionScan::Declined, report });
     };
+    arranged();
     let header_offset = region.header.clone();
     let scanned = granting_wait(ctx, run_region(ctx, region, &arrangement)).await;
 
