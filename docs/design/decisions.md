@@ -316,7 +316,7 @@ are `docs/process.md`, "The decision register".
 - **D78** Statistics share the cache file, its identity and its `CACHE_FORMAT_VERSION`
 - **D79** Bounds go in each order a semantics compares by exactly, a dictionary where it equates exactly
 - **D81** The statistics account sums allocation sizes as they change; an instrument scope checks it
-- **D82** A block merges pairwise, exactly, between its minimum and its maximum, never mid-scan while a piece lives
+- **D82** A block merges pairwise, exactly, between its minimum and its maximum, a piece merged up as it joins
 - **D85** Statistics are billed against the margin, and a block that cannot fit declines
 - **D89** Statistics reach DataFusion on a leaf plan node, and `Exact` means the bound is the value
 - **D91** A sum is kept wrapped and handed over as `SUM` wraps; a byte size is the text's length

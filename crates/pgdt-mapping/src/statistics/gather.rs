@@ -35,10 +35,10 @@
 //! a vector or a map is charged ahead of the allocation growing it.
 //!
 //! **A block past its cap merges its closed groups pairwise into exactly what
-//! gathering at twice the size gathers** (`docs/design/decisions.md`, "D82"),
-//! never mid-scan while a piece it made is alive; at the block's end it merges
-//! whatever is outstanding, a piece alive there joining nothing more
-//! ([`BlockGatherer::fit_cap`](self::block::BlockGatherer::fit_cap)). **A finished
+//! gathering at twice the size gathers** (`docs/design/decisions.md`, "D82";
+//! [`BlockGatherer::fit_cap`](self::block::BlockGatherer::fit_cap)), whatever pieces it has out, each merged up
+//! to the size the block has reached as it joins
+//! ([`Groups::merge_up`](self::gatherer::Groups::merge_up)). **A finished
 //! block short of its density minimum merges the same way**
 //! (`docs/design/decisions.md`, "D82"; [`BlockGatherer::fit_density`](self::block::BlockGatherer::fit_density)).
 //!

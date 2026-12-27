@@ -462,27 +462,70 @@ impl ColumnGatherer {
     /// ([`Groups::reopen_last`](super::gatherer::Groups::reopen_last)), moving `charge` by the difference.
     pub(super) fn reopen_last(&mut self, charge: &mut Charge) {
         let (before, base) = (self.held(), charge.charged());
-        let nulls = self.null_counts.pop().expect("a closed group counts its NULLs");
-        // A column that has lost its sums reopens a group without one, which
-        // loses nothing further.
-        let sum = self.sums.as_mut().map(|sums| sums.pop().expect("a closed group sums"));
-        let value_bytes = self.value_bytes.pop().expect("a closed group counts its text");
-        let unrepresentable =
-            self.unrepresentable.as_mut().map_or_else(Unrepresentable::default, |counts| {
-                counts.pop().expect("a closed group counts what its type cannot hold")
-            });
-        let bounds = self.bounds.each_mut().map(|b| b.as_mut().map(BoundsGatherer::reopen_last));
-        let texts = match &mut self.dictionary {
-            Some(dictionary) => dictionary.reopen_last(),
-            None => Some(Vec::new()),
-        };
-        let text_bytes = texts.iter().flatten().map(text_heap).sum();
-        let mut group =
-            GroupState { nulls, sum, value_bytes, unrepresentable, bounds, texts, text_bytes };
+        let last = self.null_counts.len() - 1;
+        let mut group = self.take_closed(last);
+        self.null_counts.pop();
+        self.value_bytes.pop();
+        self.sums.as_mut().and_then(Vec::pop);
+        self.unrepresentable.as_mut().and_then(Vec::pop);
+        for bounds in self.bounds.iter_mut().flatten() {
+            bounds.pop_taken();
+        }
+        if let Some(dictionary) = &mut self.dictionary {
+            dictionary.groups.pop();
+        }
         group.absorb(mem::replace(&mut self.group, GroupState::fresh(&[None, None])));
         self.group = group;
         let after = self.held();
         charge.set(base.0 + after.0 - before.0, base.1 + after.1 - before.1);
+    }
+
+    /// Closed group `at` as it stood while it was open, its place left in the
+    /// lists.
+    fn take_closed(&mut self, at: usize) -> GroupState {
+        let texts = match &mut self.dictionary {
+            Some(dictionary) => dictionary.take_closed(at),
+            None => Some(Vec::new()),
+        };
+        GroupState {
+            nulls: self.null_counts[at],
+            // A column that has lost its sums reopens a group without one,
+            // which loses nothing further.
+            sum: self.sums.as_ref().map(|sums| sums[at]),
+            value_bytes: self.value_bytes[at],
+            unrepresentable: self
+                .unrepresentable
+                .as_mut()
+                .map_or_else(Unrepresentable::default, |counts| mem::take(&mut counts[at])),
+            bounds: self.bounds.each_mut().map(|b| b.as_mut().map(|b| b.take_reopened(at))),
+            text_bytes: texts.iter().flatten().map(text_heap).sum(),
+            texts,
+        }
+    }
+
+    /// Fold `later`'s closed group `at`, or its open one where `at` is
+    /// `None`, into this column's open group, whose rows precede it
+    /// ([`Groups::merge_up`](super::gatherer::Groups::merge_up)), moving `charge` by the pair's difference.
+    pub(super) fn absorb_group(
+        &mut self,
+        later: &mut ColumnGatherer,
+        at: Option<usize>,
+        charge: &mut Charge,
+    ) {
+        let (before, base) = (self.held_with(later), charge.charged());
+        let group = match at {
+            Some(at) => later.take_closed(at),
+            None => later.take_group(),
+        };
+        self.group.absorb(group);
+        let after = self.held_with(later);
+        charge.set(base.0 + after.0 - before.0, base.1 + after.1 - before.1);
+    }
+
+    /// [`Self::held`], of this column and `later` together.
+    fn held_with(&self, later: &ColumnGatherer) -> (u64, u64) {
+        let ((a, b), (c, d)) = (self.held(), later.held());
+        (a + c, b + d)
     }
 
     /// Append `later`'s closed groups, which follow this column's, and take
@@ -491,11 +534,7 @@ impl ColumnGatherer {
     /// so the account follows the piece's structures across rather than
     /// releasing them all at the end.
     pub(super) fn append(&mut self, later: &mut ColumnGatherer, charge: &mut Charge) {
-        let pair = |mine: &Self, theirs: &Self| {
-            let ((a, b), (c, d)) = (mine.held(), theirs.held());
-            (a + c, b + d)
-        };
-        let before = pair(self, later);
+        let before = self.held_with(later);
         let base = charge.charged();
         let resync = |now: (u64, u64), charge: &mut Charge| {
             charge.set(base.0 + now.0 - before.0, base.1 + now.1 - before.1);
@@ -503,17 +542,17 @@ impl ColumnGatherer {
         reserve_charged(&mut self.null_counts, later.null_counts.len(), charge);
         self.null_counts.extend_from_slice(&later.null_counts);
         later.null_counts = Vec::new();
-        resync(pair(self, later), charge);
+        resync(self.held_with(later), charge);
         reserve_charged(&mut self.value_bytes, later.value_bytes.len(), charge);
         self.value_bytes.extend_from_slice(&later.value_bytes);
         later.value_bytes = Vec::new();
-        resync(pair(self, later), charge);
+        resync(self.held_with(later), charge);
         if let (Some(mine), Some(theirs)) = (&mut self.unrepresentable, &mut later.unrepresentable)
         {
             reserve_charged(mine, theirs.len(), charge);
             mine.append(theirs);
             *theirs = Vec::new();
-            resync(pair(self, later), charge);
+            resync(self.held_with(later), charge);
         }
         match (&mut self.sums, &mut later.sums) {
             (Some(mine), Some(theirs)) => {
@@ -525,20 +564,20 @@ impl ColumnGatherer {
             (sums, None) => *sums = None,
             (None, Some(_)) => {}
         }
-        resync(pair(self, later), charge);
+        resync(self.held_with(later), charge);
         for set in 0..self.bounds.len() {
             let (Some(mine), Some(theirs)) = (&mut self.bounds[set], &mut later.bounds[set]) else {
                 continue;
             };
             mine.append(theirs, charge);
-            resync(pair(self, later), charge);
+            resync(self.held_with(later), charge);
         }
         let fresh = GroupState::fresh(&later.bounds);
         self.group = mem::replace(&mut later.group, fresh);
         if let (Some(mine), Some(theirs)) = (&mut self.dictionary, &mut later.dictionary) {
             mine.append(theirs, charge);
         }
-        resync(pair(self, later), charge);
+        resync(self.held_with(later), charge);
     }
 
     pub(super) fn finish(self) -> ColumnStatistics {
@@ -784,9 +823,9 @@ impl DictionaryGatherer {
         charge.set(base.0 + now.0 - before.0, base.1 + now.1 - before.1);
     }
 
-    /// The last closed group's distinct texts, no longer listed.
-    pub(super) fn reopen_last(&mut self) -> Option<Vec<String>> {
-        let ids = self.groups.pop().expect("a closed group lists its texts")?;
+    /// Closed group `at`'s distinct texts, its place left listing none.
+    fn take_closed(&mut self, at: usize) -> Option<Vec<String>> {
+        let ids = self.groups[at].take()?;
         self.indices -= vec_heap(&ids);
         Some(ids.iter().map(|&id| self.entries[id as usize].clone()).collect())
     }

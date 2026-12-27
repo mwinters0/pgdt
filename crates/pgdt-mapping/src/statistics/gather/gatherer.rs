@@ -8,7 +8,7 @@ use pgdt_core::internal::StatisticsScope;
 use pgdt_model::{GroupSizing, RowGroup, internal::vec_heap};
 
 use super::bounds::{Refused, merge_adjacent};
-use super::charge::push_charged;
+use super::charge::{push_charged, reserve_charged};
 use super::clip::LongRead;
 use super::column::{ColumnGatherer, Observed};
 use super::read::Gather;
@@ -24,7 +24,7 @@ pub(super) struct OpenGroup {
 
 /// How a block observer sizes its groups: a [`StatisticsBackfill`] less its
 /// columns.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Sizing {
     pub(super) group_size: u64,
     pub(super) cap: Option<usize>,
@@ -41,9 +41,8 @@ impl Sizing {
     }
 }
 
-/// How [`Groups::close_through`] closes a group: a block's, merging past the
-/// cap it merges past now ([`BlockGatherer::merging_cap`](super::block::BlockGatherer::merging_cap)),
-/// or a piece's, holding its first group open in its head
+/// How [`Groups::close_through`] closes a group: a block's, merging past its
+/// cap where it has one, or a piece's, holding its first group open in its head
 /// ([`PieceGatherer::head`](super::piece::PieceGatherer::head)) and merging
 /// nothing.
 pub(super) enum Closing<'a> {
@@ -249,9 +248,7 @@ impl Groups {
     /// **A block past its cap merges as the groups close**, wherever their
     /// count is past the cap and even and so every pair is whole, `next`
     /// halving with them — so a long row lists at most one group past the
-    /// cap, except while a piece this block made is alive, when nothing merges
-    /// before [`BlockGatherer::fit_cap`](super::block::BlockGatherer::fit_cap).
-    /// A piece's first group is held open in its head rather than closed,
+    /// cap. A piece's first group is held open in its head rather than closed,
     /// and a piece lists nothing ahead of its first row.
     pub(super) fn close_through(&mut self, end: u64, next: u64, closing: Closing<'_>) {
         self.charge_growth();
@@ -336,7 +333,69 @@ impl Groups {
         self.charge_held();
     }
 
-    pub(super) fn push_closed(&mut self, group: OpenGroup, end: u64) {
+    /// **Close the open group at `end` and move `later`'s closed groups and
+    /// its open one in after it**, draining `later` in place: both gathered at
+    /// one size, and `end` is where `later`'s closed groups begin.
+    pub(super) fn append(&mut self, later: &mut Groups, end: u64) {
+        let open = self.open.take().expect("the joined group is open");
+        self.push_closed(open, end);
+        reserve_charged(&mut self.groups, later.groups.len(), &mut self.charge);
+        self.groups.extend_from_slice(&later.groups);
+        later.groups = Vec::new();
+        self.open = later.open.take();
+        self.carry(later.held());
+        for (mine, theirs) in self.columns.iter_mut().zip(&mut later.columns) {
+            if let (Some(mine), Some(theirs)) = (mine, theirs) {
+                mine.append(theirs, &mut self.charge);
+            }
+        }
+        self.carry(later.held());
+    }
+
+    /// **[`Self::append`] for a `later` gathered at a finer size than these
+    /// have merged to**: each of its groups is folded into the one it nests in
+    /// here, as though its rows had been observed there
+    /// (`docs/design/decisions.md`, "D82"). `following` is its first closed
+    /// group's index at its own size.
+    pub(super) fn merge_up(&mut self, later: &mut Groups, following: u64, mut end: u64) {
+        debug_assert!(self.group_size > later.group_size, "a block only ever coarsens");
+        let nested = self.group_size / later.group_size;
+        for at in 0..later.groups.len() {
+            let RowGroup { rows, bytes } = later.groups[at];
+            self.nest((following + at as u64) / nested, end, rows);
+            self.absorb_group(later, Some(at));
+            end += bytes;
+        }
+        let open = later.open.take().expect("a piece past its first group holds one open");
+        self.nest(open.index / nested, end, open.rows);
+        self.absorb_group(later, None);
+        self.carry(later.held());
+    }
+
+    /// Count `rows` into the group `index`, which is the open one or the next:
+    /// the open one is then closed at `start`, where the rows begin.
+    fn nest(&mut self, index: u64, start: u64, rows: u64) {
+        let open = self.open.as_mut().expect("the joined group is open");
+        if open.index == index {
+            open.rows += rows;
+            return;
+        }
+        debug_assert_eq!(open.index + 1, index, "a piece lists every group it passed");
+        let closed = mem::replace(open, OpenGroup { index, first_start: start, rows });
+        self.push_closed(closed, start);
+    }
+
+    /// Fold each of `later`'s columns over its closed group `at`, or its open
+    /// one, into this one's open group.
+    fn absorb_group(&mut self, later: &mut Groups, at: Option<usize>) {
+        for (mine, theirs) in self.columns.iter_mut().zip(&mut later.columns) {
+            if let (Some(mine), Some(theirs)) = (mine, theirs) {
+                mine.absorb_group(theirs, at, &mut self.charge);
+            }
+        }
+    }
+
+    fn push_closed(&mut self, group: OpenGroup, end: u64) {
         let closed = RowGroup { rows: group.rows, bytes: end - group.first_start };
         push_charged(&mut self.groups, closed, &mut self.charge);
         for column in self.columns.iter_mut().flatten() {

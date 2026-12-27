@@ -3,7 +3,6 @@
 //! (`docs/design/decisions.md`, "D85").
 
 use std::any::Any;
-use std::sync::Arc;
 
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::FieldRefusal;
@@ -16,7 +15,8 @@ use super::read::Reader;
 /// [`BlockGatherer`](super::block::BlockGatherer)'s `piece` and handed back
 /// to its `absorb`, which recovers this type: it lists no group ahead of
 /// its first row's, holds that group open once a row moves past it, merges
-/// nothing, and is joined rather than closed.
+/// nothing, being merged up to its block's size as it is joined, and is
+/// joined rather than closed.
 pub(super) struct PieceGatherer {
     pub(super) reader: Reader,
     /// The piece's first group once a later row has moved past it, with where
@@ -24,18 +24,13 @@ pub(super) struct PieceGatherer {
     /// may have begun it, and only the block's join knows. Each column's
     /// state over it is its own held head.
     pub(super) head: Option<(OpenGroup, u64)>,
-    /// A clone of the block's, so the block merges nothing mid-scan while
-    /// this piece is alive; `None` only as it is dropped. Read by nothing:
-    /// held for the count.
-    #[cfg_attr(not(feature = "introspect"), allow(dead_code))]
-    alive: Option<Arc<()>>,
     /// **Last**, its charge released after everything above is freed.
     pub(super) groups: Groups,
 }
 
 impl PieceGatherer {
-    pub(super) fn new(reader: Reader, groups: Groups, alive: Arc<()>) -> Self {
-        Self { reader, head: None, alive: Some(alive), groups }
+    pub(super) fn new(reader: Reader, groups: Groups) -> Self {
+        Self { reader, head: None, groups }
     }
 
     /// Whether this piece has stopped gathering rows, having declined or
@@ -52,7 +47,6 @@ impl Drop for PieceGatherer {
     fn drop(&mut self) {
         let _attributed = StatisticsScope::enter();
         self.groups.free_attributed();
-        drop(self.alive.take());
         self.reader.free_attributed();
         self.head = None;
     }

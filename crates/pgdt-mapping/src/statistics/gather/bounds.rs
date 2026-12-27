@@ -499,13 +499,19 @@ impl BoundsGatherer {
         (self.groups[index].take(), mem::take(&mut self.flags[index]), tiers)
     }
 
-    /// The last closed group's running bounds, no longer listed.
-    pub(super) fn reopen_last(&mut self) -> GroupBounds {
-        let bounds = self.groups.pop().expect("a closed group lists its bounds");
-        let flags = self.flags.pop().expect("a closed group flags its bounds");
-        let tiers = self.tiers.pop().flatten();
+    /// Closed group `index`'s running bounds again, its place in the lists
+    /// left empty.
+    pub(super) fn take_reopened(&mut self, index: usize) -> GroupBounds {
+        let (bounds, flags, tiers) = self.take_closed(index);
         self.stored -= closed_heap(&bounds) + tiers_heap(&tiers);
         self.reopen(bounds, flags, tiers)
+    }
+
+    /// Unlist the last closed group, which [`Self::take_reopened`] emptied.
+    pub(super) fn pop_taken(&mut self) {
+        self.groups.pop();
+        self.flags.pop();
+        self.tiers.pop();
     }
 
     /// Merge every closed group with the one after it, as one pass over both

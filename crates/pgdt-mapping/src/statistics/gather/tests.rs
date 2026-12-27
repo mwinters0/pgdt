@@ -15,7 +15,7 @@ use pgdt_model::{
     BlockGathered, BlockStatistics, Bounds, ColumnStatistics, FieldRefusal, GroupSizing,
     PostgresInvalidValues, RowGroup, Sortedness,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 /// **A row held whole, fed to an observer as a block's recorder feeds it**:
@@ -222,36 +222,52 @@ fn gathered_serially(block: &RandomBlock, sizing: Sizing) -> BlockStatistics {
     statistics
 }
 
-/// `block` handed to pieces cut at random, sized by `sizing`, folded in file order a window
-/// of pieces at a time — made before any of them is folded, as the leader
-/// makes them — with an empty piece now and then, and now and then one left
-/// unfolded past the block's end. Answers the statistics, and how many cuts fell
-/// inside a group.
-fn gathered_in_pieces(
-    rng: &mut Rng,
-    block: &RandomBlock,
-    sizing: Sizing,
-) -> (BlockStatistics, usize) {
+/// What [`gathered_in_pieces`] made of a block.
+struct InPieces {
+    statistics: BlockStatistics,
+    /// How many cuts fell inside a group.
+    straddles: usize,
+    /// How many pieces the block folded in having merged past the size they
+    /// gathered at.
+    merged_up: usize,
+}
+
+/// `block` handed to pieces cut at random, sized by `sizing`, folded in file
+/// order — a window of them at a time, made before any of them is folded, or
+/// the oldest alone while the rest stay out — with an empty piece now and
+/// then, and now and then one left unfolded past the block's end. **The block
+/// is within its cap after every fold.**
+fn gathered_in_pieces(rng: &mut Rng, block: &RandomBlock, sizing: Sizing) -> InPieces {
     let group_size = sizing.group_size;
     let account = Arc::new(StatisticsAccount::default());
     let charge = Charge::new(Arc::clone(&account), Term::Gathering);
-    let mut observer: Box<dyn BlockObserver> =
-        Box::new(BlockGatherer::new(sizing, join_columns(), None, charge));
+    let mut observer = Box::new(BlockGatherer::new(sizing, join_columns(), None, charge));
+    let mut merged_up = 0;
+    let mut fold = |observer: &mut BlockGatherer, (piece, size): (Box<dyn RowObserver>, u64)| {
+        merged_up += usize::from(observer.groups.group_size > size);
+        observer.absorb(piece);
+        let closed = observer.groups.groups.len();
+        assert!(sizing.cap.is_none_or(|cap| closed <= cap), "{closed} groups past {sizing:?}");
+    };
+    let made = |observer: &BlockGatherer| (observer.piece(), observer.groups.group_size);
     let cut_odds = 1 + rng.below(30);
     let window_pieces = 1 + rng.below(4) as usize;
-    let mut window = vec![observer.piece()];
+    let rolling = rng.below(2) == 0;
+    let mut window = VecDeque::from([made(&observer)]);
     let mut straddles = 0;
     for (r, (line, &offset)) in block.lines.iter().zip(&block.offsets).enumerate() {
         if r > 0 && rng.below(cut_odds) == 0 {
             if window.len() == window_pieces {
-                for piece in window.drain(..) {
-                    observer.absorb(piece);
+                let folded = if rolling { 1 } else { window_pieces };
+                for piece in window.drain(..folded) {
+                    fold(&mut observer, piece);
                 }
-                if rng.below(4) == 0 {
-                    observer.absorb(observer.piece());
+                if window.is_empty() && rng.below(4) == 0 {
+                    let empty = made(&observer);
+                    fold(&mut observer, empty);
                 }
             }
-            window.push(observer.piece());
+            window.push_back(made(&observer));
             // Only the rows' own groups say where a cut fell; the block
             // may since have merged, which moves no row between groups
             // it straddled at the base size.
@@ -259,10 +275,10 @@ fn gathered_in_pieces(
                 straddles += 1;
             }
         }
-        window.last_mut().expect("a window holds a piece").observe_row(offset, line);
+        window.back_mut().expect("a window holds a piece").0.observe_row(offset, line);
     }
     for piece in window {
-        observer.absorb(piece);
+        fold(&mut observer, piece);
     }
     let past_the_end = (rng.below(2) == 0).then(|| observer.piece());
     let statistics = observer
@@ -272,7 +288,7 @@ fn gathered_in_pieces(
         .expect("an unbounded account declines nothing");
     drop(past_the_end);
     assert_only_retained(&account, &statistics, "pieces");
-    (statistics, straddles)
+    InPieces { statistics, straddles, merged_up }
 }
 
 /// **A block observed in pieces, joined in file order, gathers exactly what
@@ -291,8 +307,9 @@ fn pieces_joined_in_file_order_gather_what_one_pass_gathers() {
         let block = random_block(&mut rng, round);
         let exact = sized(block.group_size, None, None);
         let serial = gathered_serially(&block, exact);
-        let (joined, straddled) = gathered_in_pieces(&mut rng, &block, exact);
-        straddles += straddled;
+        let pieces = gathered_in_pieces(&mut rng, &block, exact);
+        straddles += pieces.straddles;
+        let joined = pieces.statistics;
         assert_eq!(joined, serial, "round {round}");
 
         for (kind, column) in JOIN_KINDS.iter().zip(&joined.columns) {
@@ -338,12 +355,12 @@ fn pieces_joined_in_file_order_gather_what_one_pass_gathers() {
 /// reaches gathers**, handed its rows by one observer or by pieces folded
 /// in file order, and holds no more groups than the cap — over
 /// [`random_block`]'s blocks at caps of a handful of groups, so a block
-/// merges many times, with an odd count mid-scan, between windows of
-/// pieces and while a row skips groups.
+/// merges many times, with an odd count mid-scan, while pieces gathering at
+/// a finer size are out and while a row skips groups.
 #[test]
 fn a_capped_block_gathers_what_the_size_it_reaches_gathers() {
     let mut rng = Rng(0x0020_0003);
-    let (mut coarsened, mut dropped_entries, mut overflowed) = (0, 0, 0);
+    let (mut coarsened, mut dropped_entries, mut overflowed, mut merged_up) = (0, 0, 0, 0);
     for round in 0..600 {
         let block = random_block(&mut rng, round);
         let cap = 1 + rng.below(6) as usize;
@@ -352,8 +369,9 @@ fn a_capped_block_gathers_what_the_size_it_reaches_gathers() {
         assert!(capped.groups.len() <= cap, "round {round}: {} groups", capped.groups.len());
         let exact = gathered_serially(&block, sized(capped.group_size, None, None));
         assert_eq!(capped, exact, "round {round}: serial at cap {cap}");
-        let (joined, _) = gathered_in_pieces(&mut rng, &block, sizing);
-        assert_eq!(joined, capped, "round {round}: pieces at cap {cap}");
+        let pieces = gathered_in_pieces(&mut rng, &block, sizing);
+        assert_eq!(pieces.statistics, capped, "round {round}: pieces at cap {cap}");
+        merged_up += pieces.merged_up;
 
         if capped.group_size > block.group_size {
             coarsened += 1;
@@ -374,6 +392,7 @@ fn a_capped_block_gathers_what_the_size_it_reaches_gathers() {
         }
     }
     assert!(coarsened > 300, "only {coarsened} blocks merged");
+    assert!(merged_up > 300, "only {merged_up} pieces were merged up to their block's size");
     assert!(dropped_entries > 30, "only {dropped_entries} dictionaries let entries go");
     assert!(overflowed > 20, "only {overflowed} merged groups passed the count cap");
 }
@@ -401,7 +420,7 @@ fn a_block_sized_by_its_minimum_gathers_what_the_size_it_reaches_gathers() {
         let chosen = gathered_serially(&block, sizing);
         let exact = gathered_serially(&block, sized(chosen.group_size, None, None));
         assert_eq!(chosen, exact, "round {round}: serial at {min_rows} rows, cap {cap:?}");
-        let (joined, _) = gathered_in_pieces(&mut rng, &block, sizing);
+        let joined = gathered_in_pieces(&mut rng, &block, sizing).statistics;
         assert_eq!(joined, chosen, "round {round}: pieces at {min_rows} rows, cap {cap:?}");
 
         let base = gathered_serially(&block, sized(block.group_size, None, None));
@@ -445,7 +464,7 @@ fn a_block_sized_between_its_bounds_gathers_what_the_size_it_reaches_gathers() {
         let chosen = gathered_serially(&block, sizing);
         let exact = gathered_serially(&block, sized(chosen.group_size, None, None));
         assert_eq!(chosen, exact, "round {round}: serial between {min_rows} and {max_rows}");
-        let (joined, _) = gathered_in_pieces(&mut rng, &block, sizing);
+        let joined = gathered_in_pieces(&mut rng, &block, sizing).statistics;
         assert_eq!(joined, chosen, "round {round}: pieces");
 
         let base = gathered_serially(&block, sized(block.group_size, None, None));

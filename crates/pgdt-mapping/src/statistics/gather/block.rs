@@ -3,7 +3,7 @@
 
 use std::any::Any;
 use std::mem;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use pgdt_core::internal::StatisticsScope;
 use pgdt_model::{
@@ -11,7 +11,6 @@ use pgdt_model::{
     internal::{BlockObserved, BlockObserver, PieceJoin, RowObserver},
 };
 
-use super::charge::reserve_charged;
 use super::column::ColumnGatherer;
 use super::gatherer::{Closing, Groups, Sizing};
 use super::piece::PieceGatherer;
@@ -45,14 +44,8 @@ pub(super) struct BlockGatherer {
     max_rows: Option<u64>,
     /// What the finished block records it was sized under.
     record: GroupSizing,
-    /// Shared with every piece this block has made, once it has made one:
-    /// mid-scan a block merges only while no piece holds a clone, so each
-    /// piece joins at the size it gathered at. At the block's end the check
-    /// is dropped, a piece still alive being past joining
-    /// ([`Self::fit_cap`]).
-    pieces: OnceLock<Arc<()>>,
     /// **Last**, its charge released after everything above is freed.
-    groups: Groups,
+    pub(super) groups: Groups,
 }
 
 impl BlockGatherer {
@@ -72,7 +65,6 @@ impl BlockGatherer {
             min_rows: sizing.min_rows,
             max_rows: sizing.max_rows,
             record: sizing.record,
-            pieces: OnceLock::new(),
             groups: Groups::new(sizing.group_size, columns, None, charge),
         }
     }
@@ -91,25 +83,15 @@ impl BlockGatherer {
         }
     }
 
-    /// The cap this block merges past now: none under a stated size or
-    /// maximum and for a block re-read at the size it holds, and none while
-    /// a piece it made is alive.
-    pub(super) fn merging_cap(&self) -> Option<usize> {
-        let alive = self.pieces.get().is_some_and(|pieces| Arc::strong_count(pieces) > 1);
-        self.cap.filter(|_| !alive)
-    }
-
-    /// **Merge this block's groups pairwise until they are within its cap.**
-    /// Mid-block, a last closed group left without a pair is taken back into
-    /// the open group that follows it, which is its pair
-    /// ([`Groups::reopen_last`]); `finishing`, no row follows, so it stands
-    /// alone, and a piece still alive — past the block's end — joins nothing
-    /// more. A block folding a window of pieces can pass its cap by the
-    /// window's groups, which those pieces held already, until the last of
-    /// them is folded.
-    pub(super) fn fit_cap(&mut self, finishing: bool) {
-        let cap = if finishing { self.cap } else { self.merging_cap() };
-        let Some(cap) = cap else { return };
+    /// **Merge this block's groups pairwise until they are within its cap**,
+    /// whatever pieces it has out: one gathering at a finer size is merged up
+    /// as it is folded in ([`Groups::merge_up`]). Mid-block, a last closed
+    /// group left without a pair is taken back into the open group that
+    /// follows it, which is its pair ([`Groups::reopen_last`]); `finishing`,
+    /// no row follows, so it stands alone. A block can pass its cap by the
+    /// groups of the one piece it is folding, which that piece held already.
+    fn fit_cap(&mut self, finishing: bool) {
+        let Some(cap) = self.cap else { return };
         let groups = &mut self.groups;
         if groups.groups.len() <= cap {
             return;
@@ -162,7 +144,9 @@ impl BlockGatherer {
     /// order, into it — leaving it as it would be had it observed those rows
     /// itself. Its first group continues this one's open group where both hold
     /// the same index, and each ordered column steps from this block's last
-    /// value to the piece's first.
+    /// value to the piece's first. Where this block has merged since it made
+    /// the piece, the piece's groups are merged up to the size it reached
+    /// ([`Groups::merge_up`]).
     ///
     /// **The piece's charge moves onto this block's in one update**, and from
     /// there this block charges what the piece still holds beside what it
@@ -183,7 +167,7 @@ impl BlockGatherer {
     /// [`Self::join`] but for moving the charge, draining `later` in place so
     /// that what it has left is what [`Groups::held`] reads of it.
     fn join_rows(&mut self, later: &mut PieceGatherer) {
-        let (first, first_end) = match (later.head.take(), later.groups.open.take()) {
+        let (mut first, first_end) = match (later.head.take(), later.groups.open.take()) {
             (Some((group, end)), open) => {
                 later.groups.open = open;
                 (group, Some(end))
@@ -192,12 +176,17 @@ impl BlockGatherer {
             // The piece held no row.
             (None, None) => return,
         };
+        // The piece's own index of the group after its first.
+        let following = first.index + 1;
+        first.index = first.first_start / self.groups.group_size;
         let continues = self.groups.open.as_ref().is_some_and(|open| open.index == first.index);
         match &mut self.groups.open {
             Some(open) if continues => open.rows += first.rows,
             _ => {
-                let cap = self.merging_cap();
-                self.groups.close_through(first.first_start, first.index, Closing::Block(cap));
+                let cap = Closing::Block(self.cap);
+                self.groups.close_through(first.first_start, first.index, cap);
+                // Closing may have merged the groups, coarsening the index.
+                first.index = first.first_start / self.groups.group_size;
                 self.groups.open = Some(first);
             }
         }
@@ -210,20 +199,11 @@ impl BlockGatherer {
         // The piece moved past its first group, so the group closes where the
         // piece's next row starts and the piece's own closed groups follow.
         let Some(end) = first_end else { return };
-        let open = mine.open.take().expect("the joined group is open");
-        mine.push_closed(open, end);
-        reserve_charged(&mut mine.groups, theirs.groups.len(), &mut mine.charge);
-        mine.groups.extend_from_slice(&theirs.groups);
-        theirs.groups = Vec::new();
-        mine.open = theirs.open.take();
-        mine.carry(theirs.held());
-        for at in 0..mine.columns.len() {
-            let later = theirs.columns.get_mut(at).and_then(Option::as_mut);
-            if let (Some(column), Some(later)) = (mine.columns[at].as_mut(), later) {
-                column.append(later, &mut mine.charge);
-            }
+        if mine.group_size == theirs.group_size {
+            mine.append(theirs, end);
+        } else {
+            mine.merge_up(theirs, following, end);
         }
-        mine.carry(theirs.held());
     }
 
     /// What the block gathered, declined or refused, its groups closed and
@@ -237,8 +217,7 @@ impl BlockGatherer {
         }
         if let Some(group) = &self.groups.open {
             let next = group.index + 1;
-            let cap = self.merging_cap();
-            self.groups.close_through(end, next, Closing::Block(cap));
+            self.groups.close_through(end, next, Closing::Block(self.cap));
         }
         self.fit_cap(true);
         self.fit_density();
@@ -263,7 +242,6 @@ impl Drop for BlockGatherer {
     fn drop(&mut self) {
         let _attributed = StatisticsScope::enter();
         self.groups.free_attributed();
-        drop(self.pieces.take());
         self.reader.free_attributed();
     }
 }
@@ -282,8 +260,7 @@ impl RowObserver for BlockGatherer {
             return;
         }
         let _attributed = StatisticsScope::enter();
-        let cap = self.merging_cap();
-        if self.groups.open_row(offset, Closing::Block(cap)) {
+        if self.groups.open_row(offset, Closing::Block(self.cap)) {
             self.fit_cap(false);
         }
     }
@@ -349,8 +326,7 @@ impl BlockObserver for BlockGatherer {
         // holds no statistic while it does.
         let groups =
             Groups::new(self.groups.group_size, columns.collect(), self.groups.declined, charge);
-        let alive = Arc::clone(self.pieces.get_or_init(Arc::default));
-        Box::new(PieceGatherer::new(self.reader.piece(), groups, alive))
+        Box::new(PieceGatherer::new(self.reader.piece(), groups))
     }
 
     /// **A declined piece declines its block**, the block having lost that

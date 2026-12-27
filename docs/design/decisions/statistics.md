@@ -65,15 +65,16 @@ atomic terms, a moving charge read in neither; in-flight growth unmade both ways
 walking every block; proportional slack. Reopens: a leg past its tolerance (`statistics_account.rs`); an unseen term
 growing with the dump; the lock in `statistics-gathering`. Code: `Charge`.
 
-### D82 A block merges pairwise, exactly, between its minimum and its maximum, never mid-scan while a piece lives
+### D82 A block merges pairwise, exactly, between its minimum and its maximum, a piece merged up as it joins
 Pairwise and exact, so serial, split and stated gathering agree: a bytewise group keeps its extremes' heads till
-`finish` clips them. Mid-scan a block merges only while no piece it made lives; at `finish` one still alive joins
-nothing more. The minimum reads the upper middle group, the maximum the 90th percentile a rank above nearest at a
-multiple of ten groups, so each is monotone in size. Rejected: merging stored bounds; coarsening a piece at its join;
-waiting, as closing does, for an even count, which a window's join can leave odd and the block past its cap; the
-nearest-rank median and 90th percentile, which an odd tail breaks; the cap yielding to a stated maximum block by block,
-which the leader's split would decide; a floor under the coarsening, a constant nothing prices. Code:
-`BlockGatherer::fit_cap`, `density.rs`.
+`finish` clips them. A block merges whenever it passes its cap, whatever pieces it has out: groups are cut by offset, so
+a finer piece's nest in the block's, each folded into its own as the piece joins. The minimum reads the upper middle
+group, the maximum the 90th percentile a rank above nearest at a multiple of ten groups, so each is monotone in size.
+Rejected: merging stored bounds; merging only while no piece lives, a drain nothing else needs; waiting, as closing
+does, for an even count, which a join can leave odd and the block past its cap; the nearest-rank median and 90th
+percentile, which an odd tail breaks; the cap yielding to a stated maximum block by block, which the leader's split
+would decide; a floor under the coarsening, a constant nothing prices. Code: `BlockGatherer::fit_cap`,
+`Groups::merge_up`, `density.rs`.
 
 ### D85 Statistics are billed against the margin, and a block that cannot fit declines
 `statistics_allowance` is what the arrangement leaves under `margin_allowance`, carved after the workers, whose count is
