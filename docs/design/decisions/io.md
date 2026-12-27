@@ -236,6 +236,17 @@ charge at the widest stream open, sending a narrow one's planned readers down th
 after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, `charge.rs`. Evidence: `bills.rs`,
 `every_compressed_source_of_a_dump_draws_from_one_budget`.
 
+### D342 A fold tells its source how far it has come, and a compressed one drops last the parcels it is still to read
+`hint_folded` states the byte a block's fold has come to: as it begins, at each piece folded, at the block's end before
+the pieces out are waited for, and `None` once over. The parcel cache then drops, by use, the parcels behind it and
+other streams', then the furthest ahead, one a reader is still on found until its view goes. With no fold, as for a
+query's reads or an `INSERT` run's, it drops by use alone. Why: a block ends with more parcels decoded past it than are
+kept, and by use each was dropped just before the next block read it. It is on `ByteRangeSource`, a place being in the
+source's own bytes, which an entry or a member turns into its file's. Rejected: told the owner (D327), which holds no
+offsets; the order read off the parcel being decoded, one more decoded again a block and a query's retention changed;
+more parcels kept, past the bill. Reopens: two folds at once over one dump, the last to speak deciding. Code:
+`Retention::first_dropped`, `interior.rs`'s `Folded`. Evidence: `tests/parcels_alive.rs`.
+
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
 `OpenedDump`, which a dump's owner carries (D327), answers what identifies it (`Identity`), a directory's files, what a
 reader of its entries is charged (D306) and each compressed stream's index, laid out as the cache's table.

@@ -35,7 +35,7 @@ use pgdt_dump::internal::{
 };
 use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
-    BlockingRead, Holder, PartitionRead, Partitioning, WaitPolicy,
+    BlockingRead, Holder, OwnedSource, PartitionRead, Partitioning, WaitPolicy,
     internal::{ReaderThread, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
@@ -530,6 +530,7 @@ async fn run_region(
     let (mut at, mut entry) = (data_offset, PieceEntry::RowStart);
     let mut endings = BlockEndings::default();
     let (mut rows, mut longest_line) = (0u64, None);
+    let folded = Folded::to(ctx.source, data_offset);
 
     loop {
         while cuts(at, out.len(), laps.width()) {
@@ -593,6 +594,7 @@ async fn run_region(
             // refuse. It is waited for all the same: the serial scanner reads
             // on under a policy that waits for no buffer, which a read still
             // out would hold.
+            folded.through(end.end_offset);
             while futures::StreamExt::next(&mut out).await.is_some() {}
             laps.closed(end.end_offset);
             return Ok(Some(CopyEnd {
@@ -605,7 +607,32 @@ async fn run_region(
             rows += scan.rows;
             longest_line = ScannedLine::fold(longest_line, scan.longest_line);
         }
+        folded.through(limit);
         laps.folded(limit, out.len());
+    }
+}
+
+/// **How far a region's fold has come, told its source** while this lives
+/// ([`pgdt_io::ByteRangeSource::hint_folded`]), so a compressed one keeps the
+/// parcels the fold is still to come to: those a block ends short of are the
+/// next one's (`docs/design/decisions.md`, "D342").
+struct Folded<'a>(&'a OwnedSource);
+
+impl<'a> Folded<'a> {
+    fn to(source: &'a OwnedSource, through: u64) -> Self {
+        let folded = Self(source);
+        folded.through(through);
+        folded
+    }
+
+    fn through(&self, through: u64) {
+        self.0.hint_folded(Some(through));
+    }
+}
+
+impl Drop for Folded<'_> {
+    fn drop(&mut self) {
+        self.0.hint_folded(None);
     }
 }
 

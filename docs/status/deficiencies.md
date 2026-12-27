@@ -826,10 +826,8 @@ than reading as a phase nobody has sliced.
   them. **(b) owned by `M453`**. Detail: `crates/pgdt/src/query.rs`.
 
 - **KD258** — some parcels are decoded twice or more, fewer being kept than are
-  still to be read: in a query of many compressed blocks; in a parse at four
-  workers or more of a block dearer to gather than to decode; and past the end
-  of each block a few pallets long, slower at four workers than at one. **(b)
-  owned by P51** for the last, slice 51.4.2; **(c) unowned** for the rest,
+  still to be read: in a query of many compressed blocks, and in a parse at four
+  workers or more of a block dearer to gather than to decode. **(c) unowned**;
   promoted by a change to how scans share an allowance (`KD38`, `KD220`), by P58
   attributing the query of 32 entries, or by a figure pricing the parse's.
   Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.

@@ -756,6 +756,11 @@ impl ByteRangeSource for FetchedCompressedSource {
         self.charge.parcel_worker_memory(chunk)
     }
 
+    /// Told the parcels its reads draw from, as the local source's are.
+    fn hint_folded(&self, through: Option<u64>) {
+        self.charge.budget.parcels.folded(&self.codec, through);
+    }
+
     /// Leave the retained pallet, if a piecewise read left one, checking what
     /// was read of it out of the window held beside it — so no fetch
     /// ([`ByteRangeSource::complete_reads`], as the local twin does).

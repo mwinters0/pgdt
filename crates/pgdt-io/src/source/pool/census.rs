@@ -72,10 +72,19 @@ pub fn pool_census() -> Vec<PoolReading> {
 /// those dropped from the retained list and still viewed, which no slot count
 /// holds, each keeping its buffer until its last view goes.
 pub fn most_parcels_alive() -> Vec<usize> {
-    let most = |pool: Arc<super::BufferPool>| {
-        pool.state.lock().unwrap_or_else(|e| e.into_inner()).most_out
-    };
+    of_parcel_pools(|state| state.most_out)
+}
+
+/// **How many parcels each parcel pool alive now has had decoded into it**, in
+/// the order the pools were made: past what a file holds, those decoded again.
+pub fn parcels_decoded() -> Vec<usize> {
+    of_parcel_pools(|state| state.taken)
+}
+
+fn of_parcel_pools(read: impl Fn(&super::PoolState) -> usize) -> Vec<usize> {
+    let read =
+        |pool: Arc<super::BufferPool>| read(&pool.state.lock().unwrap_or_else(|e| e.into_inner()));
     let made = made();
     let parcels = made.iter().filter(|(_, parcels)| *parcels);
-    parcels.filter_map(|(pool, _)| pool.upgrade()).map(most).collect()
+    parcels.filter_map(|(pool, _)| pool.upgrade()).map(read).collect()
 }

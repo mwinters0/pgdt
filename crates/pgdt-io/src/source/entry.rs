@@ -296,6 +296,13 @@ impl ByteRangeSource for EntrySource {
         self.file.hint_cancellation(cancel);
     }
 
+    /// The file's, at the place a read from there enters its chunks at, and
+    /// nothing before its places are known, one reader's until then.
+    fn hint_folded(&self, through: Option<u64>) {
+        let held = |through| Some(self.chunks.within(&(through..through))?.1.start);
+        self.file.hint_folded(through.and_then(held));
+    }
+
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         self.file.complete_reads()
     }

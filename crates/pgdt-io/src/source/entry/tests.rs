@@ -55,6 +55,8 @@ fn plaintext(bytes: usize) -> Vec<u8> {
 struct Heard {
     reads: Vec<(u64, usize)>,
     asked: Vec<&'static str>,
+    /// How far it is told a fold has come.
+    folded: Vec<Option<u64>>,
 }
 
 /// A file counting the reads made of it, giving a synchronous one only where
@@ -138,6 +140,9 @@ impl ByteRangeSource for Watched {
     }
     fn hint_floor(&self, _: Option<RunFloor>) {
         self.note("hint_floor");
+    }
+    fn hint_folded(&self, through: Option<u64>) {
+        self.heard.lock().unwrap().folded.push(through);
     }
     fn hint_cancellation(&self, _: CancellationToken) {
         self.note("hint_cancellation");

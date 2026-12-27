@@ -355,11 +355,12 @@ fn the_census_reads_each_shared_pool_until_it_is_dropped() {
 }
 
 /// **A test's census keeps the most parcels a pool has had alive at once**,
-/// whatever its slots, and past their return. The pool is told apart from a
-/// sibling test's by a count no other reaches.
+/// whatever its slots, and past their return, and counts every one decoded
+/// into it. The pool is told apart from a sibling test's by a count no other
+/// reaches.
 #[test]
 fn the_census_keeps_the_most_parcels_alive() {
-    use census::most_parcels_alive;
+    use census::{most_parcels_alive, parcels_decoded};
 
     const MOST: usize = 1009;
     let parcels = BufferPool::parcels();
@@ -367,7 +368,9 @@ fn the_census_keeps_the_most_parcels_alive() {
     drop(alive);
     drop(parcels.obtain(16));
     assert!(most_parcels_alive().contains(&MOST));
+    assert!(parcels_decoded().contains(&(MOST + 1)));
 
     drop(parcels);
     assert!(!most_parcels_alive().contains(&MOST));
+    assert!(!parcels_decoded().contains(&(MOST + 1)));
 }

@@ -45,7 +45,8 @@ block keeps the word, named by its format where several codecs' meet: a
 deflate, lz4, zstd or `.xz` block.
 
 - **pgdt-io** — `source/`: the whole concept, below the parsers that read
-  through it — the read contract with its arms nested under it, the positioned
+  through it — the read contract with its arms nested under it, a fold telling a
+  source through it how far it has come (D342), the positioned
   read of a stream's stored bytes beside it, which every decode by an index pulls through and
   a file, a custom entry's chunks or a fetched window answers, stating its length or none (D331), the buffer
   pool a local file is read into and a decode fills, the runs registered with an

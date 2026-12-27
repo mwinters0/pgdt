@@ -6,6 +6,10 @@
 //! Every line is far shorter than a parcel, so no piece's last one runs past
 //! its neighbour's first, where it would decode one no reader is billed
 //! (`KD263`).
+//!
+//! **And what it decodes again of blocks a few parcels long**, the pieces out
+//! past each one's end reading what the next is read out of
+//! (`docs/design/decisions.md`, "D342").
 
 use std::future::Future;
 use std::path::Path;
@@ -16,7 +20,7 @@ use std::sync::{Arc, Mutex, Weak};
 use bytes::Bytes;
 use pgdt_dump::ReadOptions;
 use pgdt_dump::cache::{CacheMode, Opened};
-use pgdt_io::internal::most_parcels_alive;
+use pgdt_io::internal::{most_parcels_alive, parcels_decoded};
 use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, ByteRangeSource, Extent, LocalFileSource, Origin,
     OwnedSource, Partitioning,
@@ -85,6 +89,11 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Split {
 /// allowance affording them all, its one block or run read in pieces and
 /// holding every row.
 async fn mapped(opened: Opened, jobs: usize, what: &str) {
+    assert_eq!(mapped_rows(opened, jobs, what).await, [ROWS as u64], "{what}");
+}
+
+/// [`mapped`], answering the rows of each block or run.
+async fn mapped_rows(opened: Opened, jobs: usize, what: &str) -> Vec<u64> {
     let split = Split::default();
     let subscriber = tracing_subscriber::registry().with(split.clone());
     let _default = tracing::subscriber::set_default(subscriber);
@@ -95,10 +104,13 @@ async fn mapped(opened: Opened, jobs: usize, what: &str) {
     let (invalid, token) = (PostgresInvalidValues::Default, CancellationToken::new());
     let request = StatisticsRequest::METADATA;
     let run = map_file(opened, read, &arrangement, invalid, &request, &token).await.unwrap();
-    let rows: Vec<_> = run.index.blocks().map(|block| block.record.row_count).collect();
-    assert_eq!(rows, [ROWS as u64], "{what}");
     assert!(split.0.load(Ordering::Relaxed) > 0, "{what}: read by the serial loop");
+    run.index.blocks().map(|block| block.record.row_count).collect()
 }
+
+/// Held by each test reading a parcel pool, whose census is the process's: two
+/// at once under libtest would read each other's.
+static CENSUS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// **The parcels alive at once are those `WorkerMemory` bills**, one a reader
 /// and the pool's retained ones, those dropped from the retained list and
@@ -106,6 +118,7 @@ async fn mapped(opened: Opened, jobs: usize, what: &str) {
 /// (`docs/design/decisions.md`, "D4").
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_split_keeps_alive_the_parcels_its_readers_are_billed() {
+    let _census = CENSUS.lock().await;
     let dir = tempfile::tempdir().unwrap();
     for (what, text) in texts() {
         let path = dir.path().join(format!("{what}.sql.xz"));
@@ -123,6 +136,32 @@ async fn a_split_keeps_alive_the_parcels_its_readers_are_billed() {
             assert!(alive as u64 <= billed, "{at}: {alive} parcels alive, {billed} billed");
         }
     }
+}
+
+/// **Blocks a few parcels long are not each decoded twice**: a block's end finds
+/// more parcels decoded past it than are kept, and those kept are the next
+/// block's first, so what is decoded again is the rest of them
+/// (`docs/design/decisions.md`, "D342"). Dropped by use alone, each kept one
+/// goes just before it is read, and four readers decode about twice the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn short_blocks_are_not_decoded_twice_over() {
+    let _census = CENSUS.lock().await;
+    let (dir, mut text) = (tempfile::tempdir().unwrap(), String::new());
+    let (blocks, rows) = (40, 11 * PARCEL / 2 / 8);
+    for _ in 0..blocks {
+        text.push_str("COPY public.t (a) FROM stdin;\n");
+        (0..rows).for_each(|row| text.push_str(&format!("{:07}\n", 1_000_000 + row)));
+        text.push_str("\\.\n\n");
+    }
+    let path = dir.path().join("short.sql.xz");
+    xz(&text, &path);
+    let parcels = text.len().div_ceil(PARCEL as usize);
+    let opened = CacheMode::DISABLED.open(&Origin::local(&path)).await.unwrap();
+    // Kept past the pass, whose pool is read once it is over.
+    let _source = opened.source.clone();
+    assert_eq!(mapped_rows(opened, 4, "four readers").await, vec![rows; blocks]);
+    let decoded = parcels_decoded().into_iter().max().unwrap();
+    assert!(decoded < parcels * 8 / 5, "{decoded} decodes of {parcels} parcels");
 }
 
 /// A plain file whose first read beginning at one byte is watched: how many

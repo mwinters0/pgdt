@@ -563,6 +563,11 @@ impl ByteRangeSource for CompressedFileSource {
         self.charge.parcel_worker_memory(chunk)
     }
 
+    /// Told the parcels its reads draw from.
+    fn hint_folded(&self, through: Option<u64>) {
+        self.charge.budget.parcels.folded(&self.codec, through);
+    }
+
     /// Leave the live piecewise pallet, if a read left one seated, checking
     /// what was read of it (`LivePallet::leave`). The parcel arm compares a parcel's before a
     /// read returns, so this is the only pallet whose bytes can have gone out

@@ -103,7 +103,9 @@ pub mod internal {
     /// parcels alive at once: what a test pins who holds a run's buffers by,
     /// and what its parcels come to.
     #[cfg(feature = "test-support")]
-    pub use crate::source::pool::census::{PoolKind, PoolReading, most_parcels_alive, pool_census};
+    pub use crate::source::pool::census::{
+        PoolKind, PoolReading, most_parcels_alive, parcels_decoded, pool_census,
+    };
     /// A zstd file's complete index, built by a forward pass over the file
     /// held in memory at the two spacings the test states, its windows held
     /// beside it: what a test above this crate builds an index through.

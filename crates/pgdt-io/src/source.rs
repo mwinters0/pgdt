@@ -319,6 +319,19 @@ pub trait ByteRangeSource: Send + Sync {
     /// such bound and keeps the token so it can drop the request in flight
     /// (`docs/design/decisions.md`, "D26").
     fn hint_cancellation(&self, _cancel: CancellationToken) {}
+    /// **How far a fold over this source has come**: every byte before
+    /// `through` is folded, and the pieces out, and then what follows them,
+    /// are read on from it, in order. Told as a block's fold begins and as each
+    /// of its pieces is folded, and `None` as it ends.
+    ///
+    /// **Advisory, and it defaults to doing nothing**, which is right for every
+    /// source that keeps nothing it has decoded. A compressed one keeps
+    /// fewer parcels than a fold may have out, and by this drops first the ones
+    /// it has passed and then the furthest ahead of it
+    /// (`docs/design/decisions.md`, "D342"). It is told the source and not its
+    /// owner, a place being in the source's own bytes: an entry says where that
+    /// is in its file.
+    fn hint_folded(&self, _through: Option<u64>) {}
     /// Compare the integrity check of every byte this source has already
     /// handed out and not yet compared — called once as a run's reading ends,
     /// before the run reports success (`pgdt_dump::cache::SourceWatch::finish`).

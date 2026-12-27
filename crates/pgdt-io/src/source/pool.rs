@@ -182,6 +182,10 @@ struct PoolState {
     out: usize,
     #[cfg(any(test, feature = "test-support"))]
     most_out: usize,
+    /// Every buffer ever handed out, a parcel pool's one a decode
+    /// ([`parcels_decoded`](census::parcels_decoded)).
+    #[cfg(any(test, feature = "test-support"))]
+    taken: usize,
 }
 
 impl BufferPool {
@@ -321,6 +325,7 @@ impl BufferPool {
         #[cfg(any(test, feature = "test-support"))]
         {
             state.out += 1;
+            state.taken += 1;
             state.most_out = state.most_out.max(state.out);
         }
         drop(state);

@@ -880,6 +880,12 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
         }
     }
 
+    /// The indexed source's, once the pass has handed over to it: no fold cuts
+    /// the file before.
+    fn hint_folded(&self, through: Option<u64>) {
+        self.done.get().into_iter().for_each(|done| done.hint_folded(through));
+    }
+
     /// One partition until the end: nothing cuts a file whose extent is open.
     ///
     /// Deficiency register: `deficiency: KD157` — its cost is a forward

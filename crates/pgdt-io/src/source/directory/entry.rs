@@ -108,6 +108,10 @@ impl ByteRangeSource for EntryFileSource {
         self.archive.hint_cancellation(cancel);
     }
 
+    fn hint_folded(&self, through: Option<u64>) {
+        self.file.hint_folded(through);
+    }
+
     /// Nothing of a plain file's is left to compare.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         self.archive.complete_reads()

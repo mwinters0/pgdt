@@ -464,6 +464,11 @@ impl ByteRangeSource for CompressedEntry {
         self.archive.hint_cancellation(cancel);
     }
 
+    /// The indexed source's, which alone is cut among readers.
+    fn hint_folded(&self, through: Option<u64>) {
+        self.entry.indexed().into_iter().for_each(|indexed| indexed.hint_folded(through));
+    }
+
     /// Its own, and its archive's: the check of the pallet a read left its
     /// decode inside, a pass's or the indexed source's.
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {

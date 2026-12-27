@@ -365,3 +365,64 @@ fn streams_of_two_widths_are_held_inside_one_budget() {
     (12..24).for_each(|parcel| drop(decode(&cache, &narrow, parcel)));
     within("the narrower again");
 }
+
+/// The numbers `cache` retains of `stream`, in file order.
+fn retained(cache: &ParcelCache, stream: &Arc<dyn Codec>) -> Vec<usize> {
+    let retention = cache.retention.lock().unwrap();
+    let of_stream = retention.parcels.iter().filter(|(key, _)| same_index(&key.index, stream));
+    let mut numbers: Vec<_> = of_stream.map(|(key, _)| key.parcel).collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+/// **What a fold is still to come to is dropped last, and the furthest of it
+/// first** (`docs/design/decisions.md`, "D342"): a block ending in the parcel
+/// least recently used is read on from there out of the ones kept, where
+/// dropping by use alone drops each just before it is read. A drain takes the
+/// parcels behind the fold and another stream's before any ahead of it, by use.
+#[test]
+fn a_fold_s_nearest_parcels_are_dropped_last() {
+    let (cache, stream, other) = (cache(), index(), index());
+    cache.pool.widen(PARCEL);
+    cache.pool.set_limits(PARCEL * POOL_DEPTH, POOL_DEPTH);
+    let at = |parcel: usize| stream.parcels().plaintext(parcel).unwrap().start;
+    let decoded = |parcels: &[usize]| {
+        parcels.iter().for_each(|parcel| drop(decode(&cache, &stream, *parcel)));
+    };
+
+    // Every piece read, none folded yet.
+    cache.folded(&stream, Some(at(0) + 1));
+    decoded(&[0, 1, 2, 3, 4]);
+    assert_eq!(retained(&cache, &stream), [0, 1, 2, 4], "the furthest made room for the last");
+
+    cache.folded(&stream, Some(at(2)));
+    decoded(&[3]);
+    assert_eq!(retained(&cache, &stream), [1, 2, 3, 4], "one behind it goes first");
+    drop(decode(&cache, &other, 0));
+    assert_eq!((retained(&cache, &stream), retained(&cache, &other)), (vec![2, 3, 4], vec![0]));
+    cache.folded(&other, None);
+    decoded(&[1]);
+    assert_eq!(retained(&cache, &stream), [1, 2, 3, 4], "another stream's before any ahead");
+
+    // Its own end, and the drain is by use again: 2 is the least recently used.
+    cache.folded(&stream, None);
+    drop(decode(&cache, &other, 1));
+    assert_eq!(retained(&cache, &stream), [1, 3, 4]);
+}
+
+/// **A parcel dropped while a reader views it is found, not decoded again**
+/// into a second slot beside it, and is not retained by being found; once its
+/// last view goes it is a miss.
+#[test]
+fn a_dropped_parcel_still_viewed_is_not_decoded_again() {
+    let (cache, stream) = (cache(), index());
+    cache.pool.widen(PARCEL);
+    let view = decode(&cache, &stream, 0);
+    (1..=POOL_DEPTH).for_each(|parcel| drop(decode(&cache, &stream, parcel)));
+    assert!(!retained(&cache, &stream).contains(&0));
+    let Claim::Hit(found) = cache.claim(&stream, 0) else { panic!("the parcel is in memory") };
+    assert!(Arc::ptr_eq(&found, &view));
+    assert!(!retained(&cache, &stream).contains(&0));
+    drop((found, view));
+    assert!(matches!(cache.claim(&stream, 0), Claim::Decode(_)));
+}

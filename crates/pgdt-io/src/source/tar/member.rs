@@ -209,6 +209,10 @@ impl ByteRangeSource for MemberSource {
         self.file.hint_cancellation(cancel);
     }
 
+    fn hint_folded(&self, through: Option<u64>) {
+        self.file.hint_folded(through.map(|through| through + self.found.data()));
+    }
+
     fn complete_reads(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         self.file.complete_reads()
     }

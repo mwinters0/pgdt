@@ -186,3 +186,22 @@ async fn a_wrapped_entry_is_cut_past_its_file_s_pallets() {
         assert!(read_through(&told, at..at + 100) == plain[at..at + 100]);
     }
 }
+
+/// **A fold over an entry is told its file at the place a read from there
+/// enters**, one before the byte it has come to: the entry's start where none
+/// is, and nothing before its places are known or once the fold has ended.
+#[tokio::test]
+async fn a_fold_over_an_entry_tells_its_file_the_place_it_has_come_to() {
+    let (_, bytes) = chunked(100);
+    let (_file, local) = source_of(&bytes);
+    let file = Watched::over(local, true);
+    let entry = entry(&file.owned(), &Arc::default());
+    entry.hint_folded(Some(5));
+    read_through(&entry, 0..PLAIN + 1);
+    let places = entry.places().unwrap();
+    for through in [Some(5), Some(places[1].offset), Some(places[2].offset - 1), None] {
+        entry.hint_folded(through);
+    }
+    let (started, second) = (Some(START), Some(places[1].at));
+    assert_eq!(file.heard.lock().unwrap().folded, [None, started, second, second, None]);
+}

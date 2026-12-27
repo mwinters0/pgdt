@@ -244,3 +244,32 @@ async fn every_method_of_the_trait_is_the_file_s() {
     member.dump().set_entry_charge(crate::EntryCharge::passing(1, 1));
     assert_eq!(file.default_workers(), Recommendation::Workers(1));
 }
+
+/// A file noting how far it is told a fold has come.
+struct Told(Arc<dyn ByteRangeSource>, std::sync::Mutex<Vec<Option<u64>>>);
+
+impl ByteRangeSource for Told {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<bytes::Bytes>> + Send + '_>> {
+        self.0.read_range(offset, len)
+    }
+    fn extent(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
+        self.0.extent()
+    }
+    fn hint_folded(&self, through: Option<u64>) {
+        self.1.lock().unwrap().push(through);
+    }
+}
+
+/// **A fold over a member is told its file in the file's own bytes.**
+#[tokio::test]
+async fn a_fold_over_a_member_tells_its_file_where_it_has_come_to() {
+    let (_held, file) = file_of(&tar(&[("toc.dat", b"contents"), ("7.dat", b"rows\n\\.\n\n")]));
+    let (told, file) = file.wrapped(|file| Told(file, std::sync::Mutex::default()));
+    let member = MemberSource::new(&file, 1024, named(7, true));
+    [Some(0), Some(5), None].into_iter().for_each(|through| member.hint_folded(through));
+    assert_eq!(*told.1.lock().unwrap(), [Some(1536), Some(1541), None]);
+}
