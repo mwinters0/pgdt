@@ -16,11 +16,14 @@
 //! charged ahead and for what is being freed — made or not yet, freed or not
 //! yet, on any thread — and the worst shortfall of the first and excess of the
 //! second are kept, raw and past the allowance the account gives its open
-//! observers' uncharged growth then. The most that total less only what is being
-//! freed reached is kept too, which the live bytes' peak judges the account over
-//! by, as the account's own peak judges it short. What the account carried in
-//! flight at its last update is kept as well, which is nothing once every
-//! announcement is taken back.
+//! observers' uncharged growth then. What the account carried in flight at its
+//! last update is kept as well, which is nothing once every announcement is
+//! taken back.
+//!
+//! **Each growth charged ahead is compared with what its own thread allocated
+//! for it** (`growth_charged`): the updates read a growth charged past what it
+//! allocates as in flight until it is corrected, and no other thread's
+//! allocations are in this comparison, so it is exact.
 
 #[cfg(feature = "introspect")]
 pub use enabled::{StatisticsReading, allocated, freed, statistics_reading};
@@ -80,17 +83,36 @@ pub fn statistics_loaded(bytes: u64) {
     enabled::statistics_loaded(bytes);
 }
 
-/// Compare the account's new `total`, `ahead` of it charged ahead of
-/// allocations and `freeing` of it for what is being freed, with the live
-/// statistics bytes, keeping the worst difference either way past `allowance`,
-/// the uncharged growth its open observers may hold, and the most `total` less
-/// `freeing` has been. Nothing without the instrument.
+/// Compare the account's new `total`, `in_flight` of it charged ahead of
+/// allocations or for what is being freed, with the live statistics bytes,
+/// keeping the worst difference either way past `allowance`, the uncharged
+/// growth its open observers may hold. Nothing without the instrument.
 #[inline]
-pub fn statistics_account_updated(total: u64, ahead: u64, freeing: u64, allowance: u64) {
+pub fn statistics_account_updated(total: u64, in_flight: u64, allowance: u64) {
     #[cfg(feature = "introspect")]
-    enabled::account_updated(total, ahead, freeing, allowance);
+    enabled::account_updated(total, in_flight, allowance);
     #[cfg(not(feature = "introspect"))]
-    let _ = (total, ahead, freeing, allowance);
+    let _ = (total, in_flight, allowance);
+}
+
+/// Run `allocate`, which makes a growth the account was charged `charged`
+/// bytes ahead of, and compare the two: the statistics bytes this thread
+/// allocates in it, what it frees not taken off, are the charge exactly.
+/// Without the instrument, `allocate` alone.
+#[inline]
+pub fn growth_charged<R>(charged: u64, allocate: impl FnOnce() -> R) -> R {
+    #[cfg(feature = "introspect")]
+    {
+        let before = enabled::ALLOCATED_HERE.get();
+        let made = allocate();
+        enabled::growth_made(enabled::ALLOCATED_HERE.get() - before, charged);
+        made
+    }
+    #[cfg(not(feature = "introspect"))]
+    {
+        let _ = charged;
+        allocate()
+    }
 }
 
 #[cfg(feature = "introspect")]
@@ -103,6 +125,9 @@ mod enabled {
         /// and without a destructor, so reading it from inside an allocator
         /// allocates nothing and is sound on a thread being torn down.
         pub(super) static IN_STATISTICS: Cell<bool> = const { Cell::new(false) };
+        /// The statistics bytes this thread has allocated, what it freed not
+        /// taken off. `const` for the same reason.
+        pub(super) static ALLOCATED_HERE: Cell<u64> = const { Cell::new(0) };
     }
 
     /// Statistics bytes allocated and not yet freed.
@@ -113,9 +138,12 @@ mod enabled {
     static CHECKS: AtomicU64 = AtomicU64::new(0);
     /// The largest allowance any update was given.
     static ALLOWANCE_PEAK: AtomicU64 = AtomicU64::new(0);
-    /// The largest `total − freeing` any update read.
-    static UNFREED_PEAK: AtomicU64 = AtomicU64::new(0);
-    /// `ahead + freeing` at the last update.
+    /// How many growths were charged ahead, and so compared.
+    static GROWTHS: AtomicU64 = AtomicU64::new(0);
+    /// The most any growth's charge differed from what it allocated, either
+    /// way.
+    static GROWTH_MISCHARGED: AtomicU64 = AtomicU64::new(0);
+    /// What the account carried in flight at the last update.
     static IN_FLIGHT: AtomicU64 = AtomicU64::new(0);
     /// The largest `live − total` and `total − in flight − live` any update
     /// read, and each past the allowance then — the second being the total
@@ -132,6 +160,7 @@ mod enabled {
     #[inline]
     pub fn allocated(bytes: usize) {
         if IN_STATISTICS.get() {
+            ALLOCATED_HERE.set(ALLOCATED_HERE.get() + bytes as u64);
             let live = LIVE.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64;
             LIVE_PEAK.fetch_max(live, Ordering::Relaxed);
         }
@@ -145,7 +174,7 @@ mod enabled {
         }
     }
 
-    pub(super) fn account_updated(total: u64, ahead: u64, freeing: u64, allowance: u64) {
+    pub(super) fn account_updated(total: u64, in_flight: u64, allowance: u64) {
         CHECKS.fetch_add(1, Ordering::Relaxed);
         ALLOWANCE_PEAK.fetch_max(allowance, Ordering::Relaxed);
         let live = LIVE.load(Ordering::Relaxed);
@@ -155,12 +184,16 @@ mod enabled {
         let short = live.saturating_sub(total);
         SHORT.fetch_max(short, Ordering::Relaxed);
         SHORT_PAST_ALLOWANCE.fetch_max(short.saturating_sub(allowance), Ordering::Relaxed);
-        UNFREED_PEAK.fetch_max(total.saturating_sub(freeing), Ordering::Relaxed);
-        let in_flight = ahead.saturating_add(freeing);
         IN_FLIGHT.store(in_flight, Ordering::Relaxed);
         let over = total.saturating_sub(in_flight).saturating_sub(live);
         OVER.fetch_max(over, Ordering::Relaxed);
         OVER_PAST_ALLOWANCE.fetch_max(over.saturating_sub(allowance), Ordering::Relaxed);
+    }
+
+    /// A growth charged `charged` bytes ahead allocated `allocated`.
+    pub(super) fn growth_made(allocated: u64, charged: u64) {
+        GROWTHS.fetch_add(1, Ordering::Relaxed);
+        GROWTH_MISCHARGED.fetch_max(allocated.abs_diff(charged), Ordering::Relaxed);
     }
 
     /// A cache load handed a pass `bytes` of block statistics.
@@ -182,9 +215,11 @@ mod enabled {
         pub checks: u64,
         /// The largest allowance any update was given.
         pub allowance_peak: u64,
-        /// The most the account held at any update, less what was being freed
-        /// then.
-        pub unfreed_peak: u64,
+        /// Growths charged ahead and compared with what they allocated.
+        pub growths: u64,
+        /// The most any growth's charge differed from what it allocated,
+        /// either way.
+        pub growth_mischarged: u64,
         /// What the account carried at its last update for allocations charged
         /// ahead and what was being freed.
         pub in_flight: u64,
@@ -208,7 +243,8 @@ mod enabled {
             live_peak: LIVE_PEAK.load(Ordering::Relaxed),
             checks: CHECKS.load(Ordering::Relaxed),
             allowance_peak: ALLOWANCE_PEAK.load(Ordering::Relaxed),
-            unfreed_peak: UNFREED_PEAK.load(Ordering::Relaxed),
+            growths: GROWTHS.load(Ordering::Relaxed),
+            growth_mischarged: GROWTH_MISCHARGED.load(Ordering::Relaxed),
             in_flight: IN_FLIGHT.load(Ordering::Relaxed),
             short: SHORT.load(Ordering::Relaxed),
             short_past_allowance: SHORT_PAST_ALLOWANCE.load(Ordering::Relaxed),

@@ -57,10 +57,10 @@ plan and semantics, which map onto no set uniformly. Code: `bounds_kinds`, `boun
 ### D81 The statistics account sums allocation sizes as they change; an instrument scope checks it
 Each term is the allocator's request — capacity, a table's layout (RT11, RT12) — under one lock: a closed group's vector
 or map charged ahead of its growth, an open group's growth within a step of it (`STATISTICS_ACCOUNT_CHARGE_STEP`), and
-what an observer frees charged until it is freed. What is in flight, charged ahead or being freed, the check counts as
-held where it judges the account short and as gone where it judges it over, at each update; at the peak only what is
-being freed is gone, else over-charged growth passes; at return nothing is in flight. Rejected: a per-group bound, bytes
-never held; all growth charged after it; a charge dropped before its memory is freed, the total then short of the heap;
+what an observer frees charged until freed. What is in flight, charged ahead or being freed, each update's check counts
+as held where it judges the account short and as gone where over; at return none is. Growth charged ahead equals what
+its own thread allocates. Rejected: a per-group bound, bytes never held; all growth charged after it; a charge dropped
+before its memory, the total then short; judging the account's peak over the heap's, which another thread's free breaks;
 atomic terms, a moving charge read in neither; in-flight growth unmade both ways, faulting a table another worker holds;
 walking every block; proportional slack. Reopens: a leg past its tolerance (`statistics_account.rs`); an unseen term
 growing with the dump; the lock in `statistics-gathering`. Code: `Charge`.

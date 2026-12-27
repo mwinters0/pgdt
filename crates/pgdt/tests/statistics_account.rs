@@ -32,19 +32,20 @@
 //!   bytes by no more than `S` for each observer open then, plus `R` — the
 //!   report's `statistics_worst_*_past_allowance_bytes`, the allowance being
 //!   `S` for each observer;
+//! - **at every growth charged ahead**, the charge is what its own thread
+//!   allocated for it, to the byte;
 //! - **at the peak**, live's passes the account's by no more than the largest
-//!   allowance any update was given, plus `R`, and the most the account held
-//!   less what was being freed passes live's by no more than that;
+//!   allowance any update was given, plus `R`;
 //! - **at return**, with no observer open, by no more than `R`, and nothing is
 //!   left in flight.
 //!
 //! What the account carries in flight, an allocation charged ahead of making
 //! it or what an observer is freeing, counts at an update as held where the
 //! account is judged short and as gone where it is judged over
-//! (`pgdt_core::instrument`). At the peak only what is being freed counts as
-//! gone, growth charged ahead being allocated next: live's peak misses it only
-//! where another thread frees as much between the charge and the allocation,
-//! which nothing here rules out.
+//! (`pgdt_core::instrument`), so no update sees a growth charged past what it
+//! allocates and corrected once made: the growth's own comparison does. The
+//! account's peak is not judged over live's, which a correct account can pass
+//! where another thread frees between a charge and its allocation.
 //!
 //! The per-leg readings are printed, for a sitting's `runs/` artifact, and
 //! **every leg is read before any fails the test**, so that one past its
@@ -251,19 +252,20 @@ fn reconcile(
     let (account, live) = (get("statistics_account_bytes"), get("statistics_live_bytes"));
     let (account_peak, live_peak) =
         (get("statistics_account_peak_bytes"), get("statistics_live_peak_bytes"));
-    let unfreed_peak = get("statistics_account_unfreed_peak_bytes");
     let in_flight = get("statistics_account_in_flight_bytes");
     let allowance = get("statistics_allowance_peak_bytes");
     let line = format!(
         "{label}: at return account={account} live={live} in flight={in_flight}; \
-         peak account={account_peak} unfreed={unfreed_peak} live={live_peak}; checks={}; \
+         peak account={account_peak} live={live_peak}; checks={}; \
          allowance peak={allowance}; longest row={longest}; worst short={} past allowance={}; worst over={} \
-         past allowance={}; term peaks retained={} loaded={} gathering={} pieces={} interned={}",
+         past allowance={}; growths={} mischarged={}; term peaks retained={} loaded={} gathering={} pieces={} interned={}",
         get("statistics_checks"),
         get("statistics_worst_short_bytes"),
         get("statistics_worst_short_past_allowance_bytes"),
         get("statistics_worst_over_bytes"),
         get("statistics_worst_over_past_allowance_bytes"),
+        get("statistics_growths"),
+        get("statistics_growth_mischarged_bytes"),
         get("statistics_account_retained_peak_bytes"),
         get("statistics_account_loaded_peak_bytes"),
         get("statistics_account_gathering_peak_bytes"),
@@ -271,14 +273,14 @@ fn reconcile(
         get("statistics_account_interned_peak_bytes"),
     );
     eprintln!("{line}");
-    let at_peak = allowance + longest;
     let held = [
         (!stated || live >= MEANINGFUL, "too little gathered to judge"),
         (get("statistics_checks") > 0, "never compared"),
         (get("statistics_worst_short_past_allowance_bytes") <= longest, "short at an update"),
         (get("statistics_worst_over_past_allowance_bytes") <= longest, "over at an update"),
-        (live_peak <= account_peak + at_peak, "short at peak"),
-        (unfreed_peak <= live_peak + at_peak, "over at peak"),
+        (live_peak <= account_peak + allowance + longest, "short at peak"),
+        (get("statistics_growths") > 0, "no growth charged ahead"),
+        (get("statistics_growth_mischarged_bytes") == 0, "a growth mischarged"),
         (account.abs_diff(live) <= longest, "disagree at return"),
         (in_flight == 0, "in flight at return"),
     ];

@@ -60,6 +60,8 @@ pub mod internal {
     pub use crate::instrument::slots::{SlotWait, slot_charged, slot_uncharged, slot_wait_began};
     #[cfg(feature = "introspect")]
     pub use crate::instrument::statistics::statistics_loaded;
-    pub use crate::instrument::statistics::{StatisticsScope, statistics_account_updated};
+    pub use crate::instrument::statistics::{
+        StatisticsScope, growth_charged, statistics_account_updated,
+    };
     pub use crate::{row_evaluated, timed};
 }

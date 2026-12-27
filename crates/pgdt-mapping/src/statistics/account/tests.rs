@@ -28,20 +28,21 @@ fn the_account_draws_its_total_on_its_ledger() {
     assert_eq!(ledger.drawn(), 400, "no line draws");
 }
 
-/// **What is in flight is carried apart, and taken back**: growth charged
-/// ahead while its allocation runs, what a release frees while it frees it,
-/// and neither once each has returned. The total carries both until then.
+/// **What is in flight is carried until it lands, and taken back**: growth
+/// charged ahead while its allocation runs, what a release frees while it
+/// frees it, and nothing once each has returned. The total carries both until
+/// then.
 #[test]
 fn what_is_in_flight_is_carried_until_it_lands() {
     let account = Arc::new(StatisticsAccount::default());
     let read = || {
         let state = account.lock();
-        (state.terms.iter().sum::<u64>(), state.ahead, state.freeing)
+        (state.terms.iter().sum::<u64>(), state.in_flight)
     };
     let mut charge = Charge::new(Arc::clone(&account), Term::Gathering);
     charge.set(1000, 24);
-    charge.ahead((0, 200), (0, 100), || assert_eq!(read(), (1224, 200, 0), "growing"));
-    assert_eq!(read(), (1124, 0, 0), "grown, the smaller table freed");
-    charge.release(|| assert_eq!(read(), (1124, 0, 1124), "freeing"));
-    assert_eq!(read(), (0, 0, 0), "freed");
+    charge.ahead((0, 200), (0, 100), || assert_eq!(read(), (1224, 200), "growing"));
+    assert_eq!(read(), (1124, 0), "grown, the smaller table freed");
+    charge.release(|| assert_eq!(read(), (1124, 1124), "freeing"));
+    assert_eq!(read(), (0, 0), "freed");
 }
