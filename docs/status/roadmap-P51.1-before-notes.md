@@ -1,7 +1,20 @@
 # P51.1 — The before: notes
 
-The instrument has landed and no figure is taken: `first-parse-readers` waits in `register.UNTAKEN`, and the tables of
-`gzip-resident` and `zstd-resident` are from before their new legs. No code of the library moved.
+The three figures are taken on one build, `2af4c542`, and no code of the library moved:
+[`measurements.md`](../design/measurements.md), "What a first parse's readers buy over a compressed stream", "What a
+gzip scan holds against its charge" and "What a zstd or lz4 scan holds against its charge".
+
+## What the before read
+
+- **Each claim of `first-parse-readers` is unmet by one file**, which is what P51 is for: the gzip archive is slower
+  than its twin at four workers, the lz4 dump gains nothing from one to four, and the gzip dump is slower at 24 than at
+  4. The third is unattributed, and 51.9 and 51.10 meet it: the workers past four spend CPU and buy nothing.
+- **Every gathering cell is inside `MEMORY_UNPOOLED_BOUND`.** The one that is no over-bill is the limit member's at one
+  job, its statistics past a bill that leaves them out, so a shared parse there has the least room of any cell.
+- **A gzip pass gathering at 24 jobs holds less than one gathering nothing**, unattributed: a drop in that cell after
+  51.9 is not by itself the shared parse's.
+- **A zstd pass's step in resident between 4 and 24 jobs is its budget's, by arithmetic and no recording**: past the
+  hand-over a parcel is read whole where the budget affords one. 51.10 moves the bill, so it moves which cells do.
 
 ## What is there to build on
 
@@ -17,14 +30,13 @@ The instrument has landed and no figure is taken: `first-parse-readers` waits in
   whether it gains one with the bill.
 - **What the statistics hold is in no worker's bill**, so it stands in a gathering cell's remainder. Over the limit
   member it is most of what `MEMORY_UNPOOLED_BOUND` allows, half of it interned text: a cell past the bound
-  there is read against the run's own `statistics held` line before it is called a finding.
-- **At 4 and 24 jobs every one of those cells was an over-bill in the trial**, one reader running where the count is
+  there is read against the run's own `statistics held` line before it is called a finding, a line the sitting keeps
+  nowhere, so by a run beside it.
+- **At 4 and 24 jobs every one of those cells is an over-bill**, one reader running where the count is
   billed. That publishes as a refuted model and is `KD235`'s and a gzip task's charge's, not the leg's. What a shared
   parse must do is stay inside.
 - **Each check was met by real runs**: `runs/51.1-instrument/trial.sh` ran every file's parse at 4 and 24, `trial.log`
   its output, which the stand-ins copy. An archive opens a first pass over its entry too, and the check holds it to one.
-  `first-parse-readers` ran whole at one rep besides (`smoke.log`), no reading; `gzip-resident` was refused its gate's
-  build there for memory.
 
 ## `KD22`'s probe, before
 
@@ -33,18 +45,12 @@ read and its wall clock at 1, 4, 8 and 24 jobs, three reps, at both levels; `kd2
 but for a few, the same at either level and in every rep, 175 times the file at four jobs and 862 at 24. 51.4 re-takes it by the
 same script on its own build.
 
-## What remains
+## Re-taking them
 
-1. **The sitting**, from the commit this lands in and a quiet machine, over half an hour, so handed off per
-   `.claude/skills/gosub/handoff.md`:
-
-   ```sh
-   cd scripts && uv run measure.py --figure first-parse-readers,gzip-resident,zstd-resident
-   ```
-
-   Its inputs are all generated. **One regenerated under an agent session whose `/tmp` is private needs a `TMPDIR` the
-   container runtime can see**, a directory under `runs/`: the gzip generator mounts its temporary directory.
-   **It builds the gate's twin once its first files are staged**, and is refused there with less than 16 GiB
-   available: check `free` first, an editor's `rust-analyzer` or two being what this machine is usually short by.
-2. **The three tables folded into `measurements.md`**, `first-parse-readers`' section new and its entry moved from
-   `UNTAKEN` to `FIGURES`, and the box ticked.
+**What a re-take meets on a machine short of memory**, 51.12's and 51.13's too: the harness asks for two builds with a
+figure's files already staged, `gzip-resident`'s gate twin and `zstd-resident`'s `introspect` leg, and each is refused
+with less than 16 GiB available then. Built ahead from the same commit (`ensure_allocator_binary` and
+`ensure_instrument_binary`, `measurement/builds/leg_binaries.py`), they are found fresh, and `PGDT_RELEASE_MEMORY` below
+its default lets the asking through: it limits builds and no reading. **An input
+regenerated under an agent session whose `/tmp` is private needs a `TMPDIR` the container runtime can see**, a directory
+under `runs/`: the gzip generator mounts its temporary directory.

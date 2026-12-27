@@ -113,8 +113,9 @@ class Untaken(unittest.TestCase):
     figure published outside a stamped sweep declares one inside its own marker
     and a sitting taken from a tree that carries the instrument uncommitted has
     none. `xz-decode-scaling`, the two `parallel-*` figures, `release-profile`,
-    `inflate-throughput`, `gzseek-backend` and `gzseek-spacing` each waited
-    here for exactly that and left when the commit existed."""
+    `inflate-throughput`, `gzseek-backend`, `gzseek-spacing` and
+    `first-parse-readers` each waited here for exactly that and left when the
+    commit existed."""
 
     def test_an_untaken_instrument_is_not_a_figure_the_doc_must_carry(self):
         for fig in register.UNTAKEN:

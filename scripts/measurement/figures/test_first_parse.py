@@ -29,6 +29,7 @@ class FirstParse(unittest.TestCase):
         self.fig = register.SELECTABLE_BY_ID[self.FIGURE]
 
     def test_it_borrows_nothing_and_is_bound_to_its_run(self):
+        self.assertNotIn(self.fig, register.UNTAKEN)
         self.assertEqual(self.fig.shares, ())
         self.assertEqual(self.fig.memory, shapes.GZPASS_MEMORY)
         self.assertEqual(self.fig.stage, fp.REGIME)

@@ -148,8 +148,8 @@ stretch of a piece fetched as a window.
 `backfill-reread`, `parallel-peak-rss`, `parallel-scan-throughput` and `long-line-resident`, past the arc's cut, and
 `reserve`, `xzseek-checks` and `xzseek-decoder-reuse`, which no two-build sitting has timed, so that each of the three
 owes an A/A first ([`measurements.md`](measurements.md), "The apparatus"). It read `zstd-resident`'s four readers within
-2% on `system` 0.3 MiB inside `MEMORY_UNPOOLED_BOUND`; the figure bands the shipped build alone, so nothing refuses a
-cell past it there.
+2% on `system` 0.3 MiB inside `MEMORY_UNPOOLED_BOUND`, and the sitting after it, at `2af4c542`, 78.8 MiB inside; the
+figure bands the shipped build alone, so nothing refuses a cell past it there.
 
 **Why P53 cares.** Its sitting takes every gated figure, and is the first of the arc to read P50's change in these.
 
