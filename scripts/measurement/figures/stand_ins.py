@@ -66,9 +66,9 @@ def parallel_scan(spec: RunSpec, digest: bytes) -> StandIn:
     prebuilt family's shares), which `parallel_answer_problems` refuses
     otherwise; and for a `parse` leg, the readers `PARSE_READER_CAP` says its
     leader ran short of the count, which `parse_reader_problems` holds it to,
-    and a probed one's windows (`_windows`); and for an unstated row
+    and a probed one's laps (`_windows`); and for an unstated row
     (`shapes.PARALLEL_UNSTATED`) what `unstated_problems` holds it to — a
-    plain input's ceiling, settled width and windows at it, a compressed
+    plain input's ceiling, settled width and laps at it, a compressed
     one's recommended count and nothing probed; and for a provider column's
     unstated row (`shapes.PARALLEL_SCAN_UNSTATED`) the answer and the
     `target_partitions` its session ran at, which `provider_unstated_problems`
@@ -149,9 +149,9 @@ def archive_entries(spec: RunSpec, digest: bytes) -> StandIn:
 
 
 def _windows(spec: RunSpec, jobs: int, digest: bytes) -> list[dict]:
-    """A probed leg's windows above one worker, at the width it states and
+    """A probed leg's laps above one worker, at the width it states and
     its input's shape, the last holding its block's end, their times varied
-    by the rep: what `probe_problems` holds a run to and the window table
+    by the rep: what `probe_problems` holds a run to and the lap table
     reads. None for a serial rep or a leg not run under `PROBE_ENV`."""
     if spec.env != parsing.PROBE_ENV or jobs == shapes.PARALLEL_BASELINE:
         return []

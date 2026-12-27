@@ -321,7 +321,7 @@ pub struct StatisticsTerms {
     /// Every block observer still gathering: its closed groups and its open
     /// ones, and a piece it is folding in.
     pub gathering: u64,
-    /// Every observer a parallel window made for a piece and has not folded
+    /// Every observer an interior split made for a piece and has not folded
     /// into its block — a piece past the block's terminator until it is
     /// dropped — charged as a block observer is.
     pub pieces: u64,

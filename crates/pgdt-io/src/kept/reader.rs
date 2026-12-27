@@ -24,8 +24,8 @@ use crate::source::{BlockingRead, OwnedSource};
 /// holder being on the kept thread: in the serial loop one chunk's scan later
 /// at most, a cancel being read there before each chunk's draw in a job, so
 /// an interrupted pass banks what it did; a piece of the interior split or of
-/// a run scans on to its limit while each draw is met, a cancel read once a
-/// window.
+/// a run scans on to its limit while each draw is met, a cancel read only
+/// as the leader cuts more.
 pub struct ReaderThread<'a> {
     /// The source it reads, with the owner of what the readers of its dump
     /// hold, whom its reader's parks go to ([`ReaderThread::source`]).

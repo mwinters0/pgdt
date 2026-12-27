@@ -505,7 +505,7 @@ pub(crate) async fn forward(
                         // Nothing happened: the serial scanner owns the
                         // region and reads on into it.
                         RegionScan::Declined => {}
-                        // Cancelled between two windows, so nothing about
+                        // Cancelled before its end was folded, so nothing about
                         // this block is known. `index`'s map ends at the
                         // last block or run to have closed, before it.
                         RegionScan::Cancelled => return interrupted(ctx, index).await,
@@ -864,7 +864,7 @@ impl Serial {
 
 /// **The pass's closing status**: where it stopped, whether that is the
 /// file's end, and, where it probes, the width it settled at for each shape
-/// whose windows it probed — a `COPY` block's as `copy_width=`, an `INSERT`
+/// whose laps it probed — a `COPY` block's as `copy_width=`, an `INSERT`
 /// run's as `insert_width=` (`docs/design/decisions.md`, "D201").
 fn scan_complete(width: &Width, bytes: u64, reached_eof: bool) {
     tracing::info!(
@@ -963,7 +963,7 @@ async fn close_block(
     }
     // The second of the guard's two check points (`docs/design/decisions.md`,
     // "D63"): the two together bound the response by the shorter of a chunk
-    // and a block, or by a leader window while a region is cut.
+    // and a block, or by the leader's pieces out while a region is cut.
     let cancelled = ctx.cancel().is_cancelled();
     let due = throttle.due();
     // **The map is appended to at every close, whatever the throttle says**

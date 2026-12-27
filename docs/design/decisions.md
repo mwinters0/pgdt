@@ -15,7 +15,7 @@ are `docs/process.md`, "The decision register".
 - **D2** A local plain file recommends a ceiling at its CPU quota; a local compressed one that quota as a count
 - **D336** An archive with a compressed entry recommends a compressed dump's count, capped at what its widest stream allows
 - **D201** A ceiling is probed from one, a wider width kept only past the margin over the width kept
-- **D202** The probe's margin is read once off its window table, and judged by every sitting after
+- **D202** The probe's margin is read once off its lap table, and judged by every sitting after
 - **D203** A provider's replay takes the session's `target_partitions` as stated, on any device
 - **D337** The pgdump scans of one DataFusion session draw from one budget, each at planning and until its plan drops
 - **D3** The memory constants, and what each one is
@@ -194,7 +194,7 @@ are `docs/process.md`, "The decision register".
 - **D208** A run has the columns a `COPY` of its table lists; a plain run through its root reads in the root's order
 - **D209** A tuple is transcoded to one `COPY`-text row, the one row form inside
 - **D25** Parallelize what is CPU-bound
-- **D26** Cancellation is `map_file`'s argument, polled per chunk, closed block or leader window by the mapping passes alone
+- **D26** Cancellation is `map_file`'s argument, polled per chunk, closed block or leader piece by the mapping passes alone
 - **D27** UTF-8 is validated once per chunk; `unsafe` is denied everywhere and allowed at the site that needs it
 - **D28** One row split, shared unconditionally
 - **D29** Refused micro-optimizations on the row path
@@ -280,7 +280,7 @@ are `docs/process.md`, "The decision register".
 - **D137** TimescaleDB is read from its Apache source alone, its catalog by column name at any release; no chunk is decoded
 - **D51** A segment's offsets are search bounds, and a resync is a real read
 - **D185** A replay enters an `INSERT` run at its first statement or a checkpoint, its written rows copied into its batch
-- **D52** The worker is fused, and the earliest failing piece is the error
+- **D52** The worker is fused, a block's pieces fold as they finish, and the earliest failing piece is the error
 - **D199** A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
 - **D93** A dynamic filter's rows are evaluated only under `pgdump.dynamic_filter_rows`, off by default; its state is read at each group entered and each chunk
 - **D95** A dynamic filter enters by `TablePartitions::under` alone, and the byte cut is made once per handle, at the first poll
@@ -330,7 +330,7 @@ are `docs/process.md`, "The decision register".
 - **D64** An omitted `--jobs` asks the source; provenance is the CLI's fact
 - **D66** Output of what `pg_dump` writes is byte-identical whether typing is on or off, but for a value its type cannot hold or an `escape` `bytea`
 - **D67** `--json` is the internal struct; a flag's help is its doc comment
-- **D200** `PGDT_LOG` filters the status output by target; the probe's windows are read through it
+- **D200** `PGDT_LOG` filters the status output by target; the probe's laps are read through it
 
 ## Layering
 [`decisions/layering.md`](decisions/layering.md)

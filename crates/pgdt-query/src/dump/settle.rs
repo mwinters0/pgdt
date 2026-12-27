@@ -138,7 +138,7 @@ struct ColdPass<'a> {
     run: ReadingRun,
     ledger: Ledger,
     cancel: &'a CancellationToken,
-    /// The pass's window width (`docs/design/decisions.md`, "D201").
+    /// The pass's lap width (`docs/design/decisions.md`, "D201").
     width: &'a Width,
 }
 

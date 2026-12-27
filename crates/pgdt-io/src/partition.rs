@@ -14,9 +14,9 @@ use crate::parallelism::WorkerMemory;
 /// A worker reads one chunk past its piece's end, into the pallet its successor
 /// owns, and a parcel-path source decodes that pallet once for both
 /// ([`ParcelCache::claim`](crate::source::compressed::parcels::ParcelCache::claim)), so a wider cut saves no decode of it.
-/// What it would spread is the wait of a window's other readers while its last
-/// piece decodes there alone (`KD252`). It does not widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
-/// the piece — and it costs granularity, a window being `want × k` pallets wide.
+/// It would spread a reader's wait for that decode, its successor's, over more
+/// parcels (`KD252`). It does not widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
+/// the piece — and it costs granularity, `want` pieces being `want × k` pallets wide.
 const BOUNDARIED_PARTITION_PALLETS: usize = 1;
 
 /// Where a source is willing to be split. See `docs/design/decisions.md`,
@@ -25,8 +25,8 @@ const BOUNDARIED_PARTITION_PALLETS: usize = 1;
 pub enum PartitionBoundaries {
     /// Anywhere in the range: no offset costs more to start reading at than
     /// another. A plain file's answer, and what a caller may cut into as many
-    /// equal pieces as it has workers, a leader's window being that many
-    /// pieces of the width the source states apart from its charge
+    /// equal pieces as it has workers, a leader's piece being the width the
+    /// source states apart from its charge
     /// ([`Partitioning::anywhere`]). **A fact about seeking, not a verdict
     /// on concurrency** — a scheduler must not read this arm as
     /// "device-bound, stay serial" (`docs/design/decisions.md`, "D7").
@@ -136,7 +136,7 @@ pub struct Partitioning {
     /// constructor takes, plus whatever shared pool
     /// [`Partitioning::pooling`] has stated ([`WorkerMemory`]).
     memory: WorkerMemory,
-    /// What one piece of a leader's window covers where the source may be
+    /// What one piece of a leader's covers where the source may be
     /// cut [`PartitionBoundaries::Anywhere`] — **the cut width, stated apart
     /// from the charge** (`docs/design/decisions.md`, "D8"). Zero on
     /// [`PartitionBoundaries::At`], whose width is its boundaries'.
@@ -149,7 +149,7 @@ pub struct Partitioning {
 }
 
 impl Partitioning {
-    /// Split anywhere, a window's pieces `piece_bytes` wide, each reader
+    /// Split anywhere, a leader's pieces `piece_bytes` wide, each reader
     /// holding `partition_bytes` — **two numbers, so the cut cannot follow
     /// the charge** (`docs/design/decisions.md`, "D8").
     pub fn anywhere(piece_bytes: u64, partition_bytes: u64) -> Self {
@@ -328,9 +328,10 @@ impl Partitioning {
     }
 
     /// Where a window of `want` partitions starting at `start` ends, never
-    /// past `limit` — the number `pgdt_mapping::interior::run_region` hands
-    /// `cut`, and **the cut size, which is not the memory
-    /// charge**.
+    /// past `limit` — a piece's end where `pgdt_mapping::interior::run_region`
+    /// asks it of one, and what an `INSERT` run's window hands [`cut`] — and
+    /// **the cut size, which is not the memory charge**. Always past
+    /// `start` where `limit` is, so a leader cutting pieces by it comes to an end.
     ///
     /// [`Partitioning::partition_bytes`] is what one reader *holds*; this is
     /// what one reader *covers*, computed apart on either arm so a change
@@ -357,14 +358,16 @@ impl Partitioning {
         let want = want.max(1);
         match &self.boundaries {
             PartitionBoundaries::Anywhere => {
-                start.saturating_add((want as u64).saturating_mul(self.piece_bytes)).min(limit)
+                let piece = self.piece_bytes.max(1);
+                start.saturating_add((want as u64).saturating_mul(piece)).min(limit)
             }
-            PartitionBoundaries::At(offsets) => offsets
-                .iter()
-                .copied()
-                .filter(|&at| at > start && at < limit)
-                .nth(want.saturating_mul(BOUNDARIED_PARTITION_PALLETS) - 1)
-                .unwrap_or(limit),
+            // Searched for and not walked to: a block of many pallets is cut a
+            // piece at a time, each asking this from where the last ended.
+            PartitionBoundaries::At(offsets) => {
+                let next = offsets.partition_point(|&at| at <= start);
+                let ends = want.saturating_mul(BOUNDARIED_PARTITION_PALLETS) - 1;
+                offsets.get(next.saturating_add(ends)).map_or(limit, |&at| at.min(limit))
+            }
         }
     }
 }
@@ -376,8 +379,8 @@ impl Partitioning {
 /// (`docs/design/decisions.md`, "D15"). An empty `At` is the source declining
 /// to be split, and it yields the range whole.
 ///
-/// **Shared with the leader** (`pgdt_mapping::interior::run_region`), which cuts an
-/// open block's interior window with it: one cut rule for the two
+/// **Shared with the leader** (`pgdt_mapping`'s `interior::run`), which cuts an
+/// `INSERT` run's window with it: one cut rule for the two
 /// arrangements (`docs/design/decisions.md`, "D52").
 pub fn cut(range: Range<u64>, advice: &Partitioning, want: usize) -> Vec<Range<u64>> {
     if want <= 1 || range.start >= range.end {

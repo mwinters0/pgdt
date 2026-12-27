@@ -23,12 +23,12 @@ class StandIn:
     #: generic stand-in report; read only where the spec declares the
     #: instrument.
     instrument: Mapping[str, str] = field(default_factory=dict)
-    #: The windows a probed leg's run would say (`parsing.parse_windows`),
+    #: The laps a probed leg's run would say (`parsing.parse_windows`),
     #: kept as `Session.windows` where the leg runs under `parsing.PROBE_ENV`.
     windows: Sequence[Mapping[str, object]] = ()
     #: What a probed leg's pass would say it chose
     #: (`parsing.parse_probe_status`), kept as `Session.statuses` beside its
-    #: windows.
+    #: laps.
     status: Mapping[str, int] = field(default_factory=dict)
 
 

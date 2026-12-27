@@ -36,9 +36,9 @@ def chunk(at: str, reader: str, write: tuple[int, int], scan: tuple[int, int], *
 
 
 def window(at: str, nanos: int, width: int = 2, shape: str = "rows") -> str:
-    """One `scan window` line, stamped `at`, begun `nanos` before."""
+    """One `scan lap` line, stamped `at`, begun `nanos` before."""
     return (
-        f'2026-12-04T10:00:{at}Z DEBUG scan window shape="{shape}" width={width} pieces={width} '
+        f'2026-12-04T10:00:{at}Z DEBUG scan lap shape="{shape}" width={width} pieces={width} '
         f"bytes=8000000 nanos={nanos} closes=false"
     )
 
@@ -137,8 +137,8 @@ class Join(unittest.TestCase):
         rows, run = log.windows
         self.assertEqual([c["scan_began"] for c in rows.chunks], [1, 4])
         self.assertEqual([c["reader"] for c in run.chunks], ["run"])
-        # The serial loop's belongs to no window, and a `rows` chunk past
-        # every `rows` window to none.
+        # The serial loop's belongs to no lap, and a `rows` chunk past
+        # every `rows` lap to none.
         self.assertEqual(sorted(c["reader"] for c in loose), ["rows", "serial"])
 
     def test_the_report_counts_each_window_and_each_loose_reader(self):

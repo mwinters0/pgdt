@@ -7,7 +7,7 @@
 //! fixture's cache to the serial one byte for byte; this holds the
 //! hand-written runs, a refusal among them. That the split is taken it shows
 //! by the run windows the interior split dispatched, each a `debug` event
-//! under `pgdt::probe` (`interior/width.rs`, `Probe::window`): a serial map
+//! under `pgdt::probe` (`interior/width.rs`, `Probe::lap`): a serial map
 //! dispatches none, and some map at more than one worker one of two pieces
 //! or more.
 

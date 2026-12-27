@@ -206,12 +206,12 @@ fn compressed_first_pass(dump: &OpenedDump) -> Option<PlanNote> {
 /// parcel, so a held batch's `max_source_span` can pin several decoded
 /// parcels where [`pgdt_io::RetainedUnit::Partition`] bills one, whatever the
 /// pallets: across pallets, the cut being over a whole `Block` rather than
-/// through the leader's window, so `BOUNDARIED_PARTITION_PALLETS` does not
+/// as the leader cuts its pieces, so `BOUNDARIED_PARTITION_PALLETS` does not
 /// bound it, and inside a pallet of several parcels, where a first pass's
 /// budget left its checkpoints out. **(c) unowned**; promoted by a phase taking
 /// up query-path memory. Charging the span on a parcel-path source closes it,
-/// reversing `docs/design/decisions.md`, "D46"; cutting through the leader's
-/// window closes only the part across pallets.
+/// reversing `docs/design/decisions.md`, "D46"; cutting as the leader
+/// does closes only the part across pallets.
 pub(super) fn plan_partitions(
     sources: &BlockSources,
     matches: &[Block],

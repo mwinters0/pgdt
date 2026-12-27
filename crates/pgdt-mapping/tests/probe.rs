@@ -1,7 +1,7 @@
-//! **The probe's instrument** (`interior/width.rs`): each window the interior
-//! split dispatches is one `debug` event under `pgdt::probe`, a `COPY`
+//! **The probe's instrument** (`interior/width.rs`): each lap of a block the
+//! interior split reads is one `debug` event under `pgdt::probe`, a `COPY`
 //! block's and an `INSERT` run's alike, read at the width the arrangement
-//! states, and the windows of a block carry it from its first data byte to
+//! states, and the laps of a block carry it from its first data byte to
 //! its end, the last of them saying it closes it.
 
 use std::path::Path;
@@ -18,9 +18,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, SubscriberExt};
 
-/// One `scan window` event, its fields as the probe states them.
+/// One `scan lap` event, its fields as the probe states them.
 #[derive(Debug, Default, Clone, PartialEq)]
-struct Window {
+struct Lap {
     shape: String,
     width: u64,
     pieces: u64,
@@ -29,7 +29,7 @@ struct Window {
     closes: bool,
 }
 
-impl Visit for Window {
+impl Visit for Lap {
     fn record_u64(&mut self, field: &Field, value: u64) {
         match field.name() {
             "width" => self.width = value,
@@ -54,21 +54,21 @@ impl Visit for Window {
 
 /// Every `debug` event under the probe's target, in the order emitted.
 #[derive(Clone, Default)]
-struct Windows(Arc<Mutex<Vec<Window>>>);
+struct Laps(Arc<Mutex<Vec<Lap>>>);
 
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Windows {
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Laps {
     fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
         let meta = event.metadata();
         if meta.target() == "pgdt::probe" && *meta.level() == tracing::Level::DEBUG {
-            let mut window = Window::default();
-            event.record(&mut window);
-            self.0.lock().unwrap().push(window);
+            let mut lap = Lap::default();
+            event.record(&mut lap);
+            self.0.lock().unwrap().push(lap);
         }
     }
 }
 
 /// A dump holding a `COPY` block and two `INSERT` runs, each long enough at
-/// 8 bytes a read to be cut into several windows.
+/// 8 bytes a read to be read in several laps.
 fn dump() -> String {
     let mut file = String::from(
         "SET standard_conforming_strings = on;\n\n\
@@ -98,10 +98,10 @@ fn dump() -> String {
 }
 
 /// The file at `path` mapped at `jobs` stated workers, 8 bytes a read: every
-/// window the probe saw, and each block's syntax, data offset and end.
-async fn mapped(path: &Path, jobs: usize) -> (Vec<Window>, Vec<(RowSyntax, u64, u64)>) {
-    let windows = Windows::default();
-    let subscriber = tracing_subscriber::registry().with(windows.clone());
+/// lap the probe saw, and each block's syntax, data offset and end.
+async fn mapped(path: &Path, jobs: usize) -> (Vec<Lap>, Vec<(RowSyntax, u64, u64)>) {
+    let laps = Laps::default();
+    let subscriber = tracing_subscriber::registry().with(laps.clone());
     let _default = tracing::subscriber::set_default(subscriber);
     let source = OwnedSource::from(LocalFileSource::open(path).unwrap());
     let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
@@ -119,45 +119,48 @@ async fn mapped(path: &Path, jobs: usize) -> (Vec<Window>, Vec<(RowSyntax, u64, 
         .blocks()
         .map(|block| (block.syntax, block.address.data_offset, block.address.end_offset))
         .collect();
-    let seen = windows.0.lock().unwrap().clone();
+    let seen = laps.0.lock().unwrap().clone();
     (seen, blocks)
 }
 
-/// The windows of `shape`, one group a block, each group closed by the
-/// window holding its end.
-fn groups(windows: &[Window], shape: &str) -> Vec<Vec<Window>> {
+/// The laps of `shape`, one group a block, each group closed by the lap
+/// holding its end.
+fn groups(laps: &[Lap], shape: &str) -> Vec<Vec<Lap>> {
     let mut groups = vec![Vec::new()];
-    for window in windows.iter().filter(|window| window.shape == shape) {
-        groups.last_mut().unwrap().push(window.clone());
-        if window.closes {
+    for lap in laps.iter().filter(|lap| lap.shape == shape) {
+        groups.last_mut().unwrap().push(lap.clone());
+        if lap.closes {
             groups.push(Vec::new());
         }
     }
     let open = groups.pop().unwrap();
-    assert!(open.is_empty(), "a {shape} window group never closed: {open:?}");
+    assert!(open.is_empty(), "a {shape} lap group never closed: {open:?}");
     groups
 }
 
-/// **Every window is one event at the stated width, timed, and a block's
-/// windows tile it**: a `COPY` block's from its first data byte to its end,
-/// and a run's from where its pieces begin to be dispatched to its end, each
-/// group closed by the one window holding the end. Nothing is cut, and so
+/// **Every lap is one event at the stated width, timed, and a block's laps
+/// tile it**: a `COPY` block's from its first data byte to its end, as many
+/// pieces a lap as the width but in its last, and a run's from where its
+/// pieces begin to be dispatched to its end, each group closed by the one
+/// lap holding the end. Nothing is cut, and so
 /// nothing measured, at one worker.
 #[tokio::test]
-async fn each_window_is_one_event_and_a_block_s_windows_tile_it() {
+async fn each_lap_is_one_event_and_a_block_s_laps_tile_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("probe.sql");
     std::fs::write(&path, dump()).unwrap();
 
     let (serial, _) = mapped(&path, 1).await;
-    assert_eq!(serial, Vec::new(), "a serial pass dispatches no window");
+    assert_eq!(serial, Vec::new(), "a serial pass cuts no lap");
 
     for jobs in [2usize, 3] {
-        let (windows, blocks) = mapped(&path, jobs).await;
-        for window in &windows {
-            assert_eq!(window.width, jobs as u64, "{window:?}");
-            assert!((1..=jobs as u64).contains(&window.pieces), "{window:?}");
-            assert!(window.nanos.is_some(), "{window:?}");
+        let (laps, blocks) = mapped(&path, jobs).await;
+        for lap in &laps {
+            assert_eq!(lap.width, jobs as u64, "{lap:?}");
+            assert!((1..=jobs as u64).contains(&lap.pieces), "{lap:?}");
+            assert!(lap.nanos.is_some(), "{lap:?}");
+            let whole = lap.shape == "run" || lap.closes || lap.pieces == lap.width;
+            assert!(whole, "{lap:?}");
         }
 
         let interior = |copy: bool| -> Vec<u64> {
@@ -165,21 +168,21 @@ async fn each_window_is_one_event_and_a_block_s_windows_tile_it() {
             of.map(|(_, data, end)| end - data).collect()
         };
         let copies = interior(true);
-        let rows = groups(&windows, "rows");
+        let rows = groups(&laps, "rows");
         assert_eq!(rows.len(), 1, "the `COPY` block is cut at {jobs} jobs");
         let tiled: Vec<u64> =
-            rows.iter().map(|group| group.iter().map(|window| window.bytes).sum()).collect();
+            rows.iter().map(|group| group.iter().map(|lap| lap.bytes).sum()).collect();
         assert_eq!(tiled, copies, "at {jobs} jobs");
-        assert!(rows[0].len() > 1, "several windows at {jobs} jobs");
+        assert!(rows[0].len() > 1, "several laps at {jobs} jobs");
 
         let runs = interior(false);
-        let cut = groups(&windows, "run");
+        let cut = groups(&laps, "run");
         assert!(!cut.is_empty(), "a run is cut at {jobs} jobs");
         assert!(cut.len() <= runs.len());
         for group in &cut {
-            let total: u64 = group.iter().map(|window| window.bytes).sum();
+            let total: u64 = group.iter().map(|lap| lap.bytes).sum();
             assert!(total > 0 && runs.iter().any(|run| total <= *run), "{group:?} of {runs:?}");
-            assert!(group.iter().all(|window| window.bytes > 0), "{group:?}");
+            assert!(group.iter().all(|lap| lap.bytes > 0), "{group:?}");
         }
     }
 }

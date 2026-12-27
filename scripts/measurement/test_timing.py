@@ -232,7 +232,7 @@ class TimeRunHandlesAKill(unittest.TestCase):
         self.assertEqual(session.records[0]["oom_kill"], 0)
 
     def test_a_run_s_windows_are_read_off_its_stderr(self):
-        window = 'DEBUG scan window shape="rows" width=2 pieces=2 bytes=9 nanos=3 closes=false\n'
+        window = 'DEBUG scan lap shape="rows" width=2 pieces=2 bytes=9 nanos=3 closes=false\n'
         session, _ = self._run(self._flagless(), window + self.TIMED, 0)
         self.assertEqual([w["bytes"] for w in session._last_windows], [9])
 
@@ -242,7 +242,7 @@ class TimeRunHandlesAKill(unittest.TestCase):
         self.assertEqual(session._last_status, {"ceiling": 24, "copy_width": 4})
 
     def test_a_probed_run_s_record_keeps_its_windows_and_widths_under_either_arm(self):
-        window = 'DEBUG scan window shape="rows" width=2 pieces=2 bytes=9 nanos=3 closes=false\n'
+        window = 'DEBUG scan lap shape="rows" width=2 pieces=2 bytes=9 nanos=3 closes=false\n'
         said = "INFO scan arrangement ceiling=24\nINFO scan complete bytes=9 reached_eof=true copy_width=4\n"
         probed = runspec.RunSpec("pgdt", "control", "parse", "warm", "", env=parsing.PROBE_ENV)
         for build in (machine_state.TREE_BUILD, machine_state.BASELINE_BUILD):
@@ -442,7 +442,7 @@ class TimeRunMountsTheCacheOut(unittest.TestCase):
 
 
 class SweepKeepsTheProbesWindows(unittest.TestCase):
-    """A probed leg's windows are kept a list per accepted rep, a serial
+    """A probed leg's laps are kept a list per accepted rep, a serial
     rep's empty one included, and an unprobed leg's not at all."""
 
     def test_only_a_probed_leg_s_reps_are_kept(self):

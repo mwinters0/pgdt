@@ -898,14 +898,14 @@ impl ByteRangeSource for Drops {
 }
 
 /// **The interrupt guard, reached inside a region the workers were splitting.**
-/// A `COPY` block long enough to need several windows is cancelled between two
-/// of them, which is where a region's leader reads the flag, abandoning a block
-/// already partly scanned: nothing about it is banked, the map ends at the
+/// A `COPY` block of many pieces is cancelled with several of them out, a
+/// region's leader reading the flag before it cuts each, and abandoned already
+/// partly scanned: nothing about it is banked, the map ends at the
 /// last block to have closed, and the scan is a resume point like any other.
 ///
 /// The flag trips on the first read at or past the block's `data_offset`, which
-/// is the leader's own first read — so window one dispatches, window two sees
-/// the flag, and the interior is left unfinished by construction rather than by
+/// is the leader's own first read — so the pieces cut first are folded, no
+/// other is cut, and the interior is left unfinished by construction rather than by
 /// timing.
 #[tokio::test]
 async fn a_cancelled_parallel_region_banks_nothing_and_stays_resumable() {
@@ -1062,8 +1062,8 @@ impl ByteRangeSource for FailsOutOfOrder {
 /// second worker's offset, and a user re-running to confirm the failure would
 /// get a different message each time.
 ///
-/// The window is four pieces of eight 64-byte chunks starting at the block's
-/// `data_offset`, so
+/// The first four pieces out are of eight 64-byte chunks each, starting at the
+/// block's `data_offset`, so
 /// the four failing offsets are known exactly and the assertion names one
 /// rather than a set.
 #[tokio::test]

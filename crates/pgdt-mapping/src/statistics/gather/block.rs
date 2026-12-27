@@ -153,9 +153,10 @@ impl BlockGatherer {
     /// holds itself, as each part moves across or is freed: the account never
     /// reads the moved groups as held by neither or by both. What is left of
     /// the piece goes back to its own charge in one update, released as the
-    /// piece is freed. Pieces are folded with none of them gathering
-    /// (`crate::interior`), so no other observer updates the account while
-    /// one is half moved.
+    /// piece is freed. **The pieces after it are gathering meanwhile**
+    /// (`crate::interior`), each update of theirs a difference of their own,
+    /// so what the account reads there is right however far the move has come:
+    /// `crates/pgdt/tests/statistics_account.rs` holds every update to it.
     fn join(&mut self, mut later: PieceGatherer) {
         self.groups.take_over(&mut later.groups);
         self.join_rows(&mut later);
@@ -331,8 +332,8 @@ impl BlockObserver for BlockGatherer {
 
     /// **A declined piece declines its block**, the block having lost that
     /// piece's rows and being unable to state statistics over the rest
-    /// (`docs/design/decisions.md`, "D85"); a block that declined while the
-    /// window ran drops every piece it is handed instead of folding it.
+    /// (`docs/design/decisions.md`, "D85"); a block that declined while
+    /// pieces were out drops every one it is handed instead of folding it.
     ///
     /// **A refusal outranks a decline, and the earlier row's outranks a later
     /// one's** ([`Reader::absorb`]). Every other piece's rows are counted,

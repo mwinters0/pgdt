@@ -17,10 +17,10 @@ query's replay takes at one (`ArrangementRequest::planned`): a run's pieces gain
 count suits all (D10), and a replay's sub-streams are held flat by `KD57` (D25). A local compressed one recommends it as
 a count capped at its pallets, a gzip first pass at its chunks (`RT7`) and its affinity's physical cores (`RT27`); a
 fetched one, one: more connects to a third party unasked. Rejected: a plain count of one, a run read serially unasked
-(`KD9`); a plain count of the quota, a replay's too; a compressed ceiling, `.xz` dipping at two; a fetched first pass's
-cores, its tasks fetching no more; a first pass's logical count or one less, neither beating the physical. Reopens:
-`KD57` closing (D7); a compressed curve a probe settles. Evidence: `scan-throughput-*`, `parallel-scan-throughput`,
-`gzip-first-pass`.
+(`KD9`); a plain count of the quota, a replay's too; a compressed ceiling, no `.xz` curve being read since a block's
+pieces stopped draining (D52); a fetched first pass's cores, its tasks fetching no more; a first pass's logical count or
+one less, neither beating the physical. Reopens: `KD57` closing (D7); a compressed curve a probe settles. Evidence:
+`scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D336 An archive with a compressed entry recommends a compressed dump's count, capped at what its widest stream allows
 Each compressed stream of an archive allows what a dump compressed so does (D2): one indexed its pallets, a gzip file
@@ -34,26 +34,26 @@ refuses a compressed dump one. Reopens: P52's readers across entries. Code: `Ope
 `Streams::widest`. Evidence: `an_archive_is_recommended_what_its_widest_stream_allows`.
 
 ### D201 A ceiling is probed from one, a wider width kept only past the margin over the width kept
-Under `Jobs::Ceiling` the split's climb sets each window's width (`Climb`): a step wider kept past `PROBE_MARGIN` over
-the width kept, one short of it and no loss passed through once; with none kept, the rung under the width entered at
-kept at no loss; each width kept a rung on the one it beat, a shape's ladder carried across the pass (`Ladder`), a block
-entered at its widest rung under the ceiling; the readers above the width parked (D162). Why: a
-width is what it delivers on one shape's cost curve, never a device's name (D10); each rung beats its step down past the
-margin. Rejected: stopping at the first step under the margin; a step down of half, or the width a kept one beat, lost
-once a step down is kept; a popped-to width given no step down; one carry for both shapes; a lower ceiling entered
-unread; the ledger lending parked readers' room, taken back from lines it lent (D157). Code: `interior/width.rs`.
-Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
+Under `Jobs::Ceiling` the split's climb sets each lap's width (`Climb`), a lap that many pieces folded: a step wider
+kept past `PROBE_MARGIN` over the width kept, one short of it and no loss passed through once; with none kept, the rung
+under the width entered at kept at no loss; each width kept a rung on the one it beat, a shape's ladder carried across
+the pass (`Ladder`), a block entered at its widest rung under the ceiling; the readers above the width parked (D162).
+Why: a width is what it delivers on one shape's cost curve, never a device's name (D10); each rung beats its step down
+past the margin. Rejected: stopping at the first step under the margin; a step down of half, or the width a kept one
+beat, lost once a step down is kept; a popped-to width given no step down; one carry for both shapes; a lower ceiling
+entered unread; the ledger lending parked readers' room, taken back from lines it lent (D157). Code:
+`interior/width.rs`. Evidence: `parallel-scan-throughput`, `width/tests.rs`, `tests/climb.rs`.
 
-### D202 The probe's margin is read once off its window table, and judged by every sitting after
+### D202 The probe's margin is read once off its lap table, and judged by every sitting after
 `PROBE_MARGIN` is the widest later-over-earlier p90 at spans of `PROBE_SPAN`, over its columns and widths, read off the
-figure's window table when set, and a climb's span reads what that table reads, a width's first window set aside as a
-block's opening one is. Each later sitting judges it; one with a column over it re-reads it. Why: a margin on an unnamed
-device is set against measured noise, never picked (D10), and one moving with each sitting's sampling moves the probe.
-Its price: the climb's rungs and a step gaining under it, the ceiling's included. Rejected: re-set to each sitting's
-p90; a bound picked over the p90; a margin scaled to a step's widening, the p90 bounding one width read twice whatever
-the step, and refusing the cold step to the ceiling still; a margin per width or read off the pass's own noise, not one
-read off an instrument; a step's first window counted, no stated row reading one. Code: `interior/width.rs`'s
-`PROBE_MARGIN`, `Climb`. Evidence: `parallel-scan-throughput`.
+figure's table of laps when set, and a climb's span reads what that table reads, a width's first lap set aside as a
+block's opening one is, holding pieces cut before it. Each later sitting judges it; one with a column over it re-reads
+it. Why: a margin on an unnamed device is set against measured noise, never picked (D10), and one moving with each
+sitting's sampling moves the probe. Its price: the climb's rungs and a step gaining under it, the ceiling's included.
+Rejected: re-set to each sitting's p90; a bound picked over the p90; a margin scaled to a step's widening, the p90
+bounding one width read twice whatever the step, and refusing the cold step to the ceiling still; a margin per width or
+read off the pass's own noise, not one read off an instrument; a step's first lap counted, no stated row reading one.
+Code: `interior/width.rs`'s `PROBE_MARGIN`, `Climb`. Evidence: `parallel-scan-throughput`.
 
 ### D203 A provider's replay takes the session's `target_partitions` as stated, on any device
 The provider asks its budget for `target_partitions` readers, never the source's recommendation (D2), whatever set the
@@ -321,13 +321,13 @@ that run's pools and moves the arm its reads take. Evidence:
 within `POOL_MAX_BYTES`, capping a tail read's re-read, and its reader is billed the one chunk it holds
 (`Partitioning::anywhere`). A wider cut saves no decode of a tail read's parcel, a miss on one in flight costing none
 (`ParcelCache::claim`), and costs granularity. Rejected: a wider cut; deriving the width from the charge; a plain piece
-billed whole, which stopped its readers at the default budget over a bill nothing held. Reopens: the wait at a window's
-end (`KD252`), which a wider cut spreads over more parcels and this refusal did not weigh. Evidence:
-`partition/tests.rs`, `parallel-scan-throughput`.
+billed whole, which stopped its readers at the default budget over a bill nothing held. A wider cut would spread what a
+reader waits for its neighbour's parcel (`KD252`), and is not the fix of it. Evidence: `partition/tests.rs`,
+`parallel-scan-throughput`.
 
 ### D325 A piece's first read ends where the parcel it begins in does, so none is put together past a chunk
 A parcel-path source's advice carries where its parcels start beside where its pallets do (`PartitionRead::Whole`), and
-a `COPY` piece reads to the end of the parcel it begins in, then a chunk at a time. A window's first piece begins inside
+a `COPY` piece reads to the end of the parcel it begins in, then a chunk at a time. A block's first piece begins inside
 a parcel, and a read of the file's largest parcel's length from there crosses into the next wherever the piece covers
 several or the parcels differ, put together in a buffer that long which a reader is billed as a chunk. Rejected: billing
 that buffer, which charges every run for a copy none needs; a first read of a chunk, which puts every later read off the

@@ -658,14 +658,19 @@ impl Reader {
     }
 
     /// Under the instrument, what this reader allocated in a statistics
-    /// scope is freed in one, as it was allocated (`pgdt_core::instrument`).
+    /// scope is freed in one, as it was allocated, and its walks and the
+    /// field being handed over outside every one, as they were, whatever
+    /// scope the reader is dropped in (`pgdt_core::instrument`).
     #[cfg(feature = "introspect")]
     pub(super) fn free_attributed(&mut self) {
         let _attributed = StatisticsScope::enter();
         drop(std::mem::take(&mut self.holds));
-        if let Some(mut run) = self.run.take() {
+        let run = self.run.take().map(|mut run| {
             drop(run.long.take());
-        }
+            run
+        });
+        let _unattributed = StatisticsScope::leave();
+        drop((run, std::mem::take(&mut self.walks)));
     }
 }
 

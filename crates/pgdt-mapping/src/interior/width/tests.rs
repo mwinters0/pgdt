@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::*;
 
-/// **A fixed probe measures and never steers**: whatever a window carried
+/// **A fixed probe measures and never steers**: whatever a lap carried
 /// and however long it took, the next is read at the width it was made at.
 #[test]
 fn a_fixed_probe_answers_its_width_whatever_it_measures() {
@@ -10,18 +10,18 @@ fn a_fixed_probe_answers_its_width_whatever_it_measures() {
         let mut probe = Probe::fixed(width, Shape::Rows);
         for (bytes, nanos) in [(0u64, 0u64), (1 << 20, 1), (1, u64::MAX), (u64::MAX, 1 << 30)] {
             let elapsed = Duration::from_nanos(nanos);
-            let window = Window { pieces: width, bytes, elapsed, closes: false };
-            assert_eq!(probe.window(window), width);
+            let lap = Lap { pieces: width, bytes, elapsed, closes: false };
+            assert_eq!(probe.lap(lap, 0), width);
             assert_eq!(probe.width(), width);
         }
     }
 }
 
-/// A steady window at `width`, read at `rate` bytes a microsecond.
-fn steady(width: usize, rate: f64) -> Window {
+/// A steady lap at `width`, read at `rate` bytes a microsecond.
+fn steady(width: usize, rate: f64) -> Lap {
     let bytes = 1 << 20;
     let elapsed = Duration::from_nanos((bytes as f64 * 1000.0 / rate) as u64);
-    Window { pieces: width, bytes, elapsed, closes: false }
+    Lap { pieces: width, bytes, elapsed, closes: false }
 }
 
 /// A ladder of `rungs`, one first, each wider than the one under it.
@@ -44,15 +44,15 @@ fn doublings(width: usize) -> Ladder {
 }
 
 /// **The widths a climb entered at `entered` under `ceiling` reads one block
-/// at, in order, and what it keeps**, each window read at the rate `rate`
-/// answers for its width, the block's opening window first: each width once
-/// a stretch, however many windows it read.
+/// at, in order, and what it keeps**, each lap read at the rate `rate`
+/// answers for its width, the block's opening lap first: each width once
+/// a stretch, however many laps it read.
 fn climb(entered: &Ladder, ceiling: usize, rate: impl Fn(usize) -> f64) -> (Vec<usize>, Ladder) {
     let mut climb = Climb::entered(entered, ceiling);
     let mut widths = vec![climb.width()];
-    // Far more windows than any climb needs, so it settles inside the block.
+    // Far more laps than any climb needs, so it settles inside the block.
     for _ in 0..200 {
-        let width = climb.window(&steady(climb.width(), rate(climb.width())));
+        let width = climb.lap(&steady(climb.width(), rate(climb.width())));
         if widths.last() != Some(&width) {
             widths.push(width);
         }
@@ -216,9 +216,9 @@ fn a_ceiling_under_the_ladders_top_enters_at_the_widest_rung_under_it() {
     assert_eq!(climb(&ladder(&[1, 4]), 3, cpu), (vec![1, 2, 3], ladder(&[1, 2, 3])));
 }
 
-/// Each window of one block read under `width`'s probe for `shape`, at most
+/// Each lap of one block read under `width`'s probe for `shape`, at most
 /// `ceiling` wide, at the rate `rate` answers for its width, the opening
-/// window first and a closing one last: the widths it read at, each once.
+/// lap first and a closing one last: the widths it read at, each once.
 fn block(
     width: &Width,
     source: &OwnedSource,
@@ -229,12 +229,12 @@ fn block(
     let mut probe = width.probe(source, ceiling, shape);
     let mut widths = vec![probe.width()];
     for _ in 0..200 {
-        let next = probe.window(steady(probe.width(), rate(probe.width())));
+        let next = probe.lap(steady(probe.width(), rate(probe.width())), 0);
         if widths.last() != Some(&next) {
             widths.push(next);
         }
     }
-    probe.window(Window { closes: true, ..steady(probe.width(), 1.0) });
+    probe.lap(Lap { closes: true, ..steady(probe.width(), 1.0) }, 0);
     widths
 }
 
@@ -327,56 +327,56 @@ fn each_shape_enters_at_its_own_shapes_width() {
     assert_eq!(width.carried(Shape::Run), Ladder::new());
 }
 
-/// **A rate is read over [`PROBE_SPAN`] steady windows**: the first window
+/// **A rate is read over [`PROBE_SPAN`] steady laps**: the first lap
 /// read at a width — the block's opening one or a step's — a closing one and
 /// one the file's end cut short count for nothing, so the width changes only
-/// at the span's last steady window.
+/// at the span's last steady lap.
 #[test]
-fn a_rate_is_read_over_the_steady_windows_alone() {
+fn a_rate_is_read_over_the_steady_laps_alone() {
     let mut climb = Climb::entered(&doublings(2), 8);
-    // The opening window reads slow and counts for nothing.
-    assert_eq!(climb.window(&steady(2, 1.0)), 2);
+    // The opening lap reads slow and counts for nothing.
+    assert_eq!(climb.lap(&steady(2, 1.0)), 2);
     for _ in 1..PROBE_SPAN {
-        assert_eq!(climb.window(&steady(2, 100.0)), 2);
+        assert_eq!(climb.lap(&steady(2, 100.0)), 2);
     }
-    let short = Window { pieces: 1, ..steady(2, 1.0) };
-    assert_eq!(climb.window(&short), 2, "cut short by the file's end");
-    assert_eq!(climb.window(&steady(2, 100.0)), 4, "the span's last steady window");
+    let short = Lap { pieces: 1, ..steady(2, 1.0) };
+    assert_eq!(climb.lap(&short), 2, "cut short by the file's end");
+    assert_eq!(climb.lap(&steady(2, 100.0)), 4, "the span's last steady lap");
     // So does the step's first, read slow.
-    assert_eq!(climb.window(&steady(4, 1.0)), 4);
+    assert_eq!(climb.lap(&steady(4, 1.0)), 4);
     for _ in 1..PROBE_SPAN {
-        assert_eq!(climb.window(&steady(4, 1000.0)), 4);
+        assert_eq!(climb.lap(&steady(4, 1000.0)), 4);
     }
-    let closing = Window { closes: true, ..steady(4, 1.0) };
-    assert_eq!(climb.window(&closing), 4);
-    assert_eq!(climb.kept().width(), 2, "the step wider read only three steady windows");
+    let closing = Lap { closes: true, ..steady(4, 1.0) };
+    assert_eq!(climb.lap(&closing), 4);
+    assert_eq!(climb.kept().width(), 2, "the step wider read only three steady laps");
 }
 
-/// **A step is judged on the steady windows after its first**: a step wider
+/// **A step is judged on the steady laps after its first**: a step wider
 /// and a step narrower each opening slow are kept on the rates after it, a
 /// pass's opening read alike.
 #[test]
-fn a_steps_slow_first_window_does_not_judge_it() {
+fn a_steps_slow_first_lap_does_not_judge_it() {
     let mut climb = Climb::entered(&doublings(2), 8);
-    assert_eq!(climb.window(&steady(2, 1.0)), 2);
+    assert_eq!(climb.lap(&steady(2, 1.0)), 2);
     for _ in 0..PROBE_SPAN {
-        climb.window(&steady(2, 100.0));
+        climb.lap(&steady(2, 100.0));
     }
     assert_eq!(climb.width(), 4);
-    assert_eq!(climb.window(&steady(4, 1.0)), 4, "the step's first window, slow");
+    assert_eq!(climb.lap(&steady(4, 1.0)), 4, "the step's first lap, slow");
     for _ in 0..PROBE_SPAN {
-        climb.window(&steady(4, 200.0));
+        climb.lap(&steady(4, 200.0));
     }
     assert_eq!((climb.width(), climb.kept().width()), (8, 4), "four kept, past the margin");
 
     let mut climb = Climb::entered(&doublings(4), 4);
     for rate in std::iter::once(1.0).chain([100.0; PROBE_SPAN]) {
-        climb.window(&steady(4, rate));
+        climb.lap(&steady(4, rate));
     }
     assert_eq!(climb.width(), 2, "no wider step under the ceiling");
-    assert_eq!(climb.window(&steady(2, 1.0)), 2, "the step's first window, slow");
+    assert_eq!(climb.lap(&steady(2, 1.0)), 2, "the step's first lap, slow");
     for _ in 0..PROBE_SPAN {
-        climb.window(&steady(2, 100.0));
+        climb.lap(&steady(2, 100.0));
     }
     assert_eq!((climb.width(), climb.kept()), (2, &doublings(2)), "two kept, as fast");
 }
@@ -391,13 +391,13 @@ fn a_block_ending_mid_step_carries_the_width_kept() {
     let mut probe = width.probe(&source, 8, Shape::Rows);
     assert_eq!(probe.parked.len(), 6, "the readers above the width parked");
     assert_eq!(probe.width(), 2, "entered at the width carried");
-    probe.window(steady(2, 1.0));
+    probe.lap(steady(2, 1.0), 0);
     for _ in 0..PROBE_SPAN {
-        probe.window(steady(2, 100.0));
+        probe.lap(steady(2, 100.0), 0);
     }
     assert_eq!(probe.width(), 4, "a step wider");
     assert_eq!(probe.parked.len(), 4);
-    probe.window(steady(4, 1000.0));
+    probe.lap(steady(4, 1000.0), 0);
     drop(probe);
     assert_eq!(width.carried(Shape::Rows), doublings(2));
     assert_eq!(width.carried(Shape::Run), doublings(2), "a run's untouched");
@@ -406,12 +406,12 @@ fn a_block_ending_mid_step_carries_the_width_kept() {
     let mut probe = fixed.probe(&source, 8, Shape::Run);
     assert_eq!(probe.width(), 8, "a fixed pass reads at its ceiling");
     assert!(probe.parked.is_empty());
-    assert_eq!(probe.window(steady(8, 1.0)), 8);
+    assert_eq!(probe.lap(steady(8, 1.0), 0), 8);
 }
 
 /// **A pass settles a width for each shape it probed, and none for another**:
 /// what its closing status says. A fixed pass, which probes nothing, settles
-/// none of either however many windows it reads.
+/// none of either however many laps it reads.
 #[test]
 fn a_pass_settles_a_width_for_each_shape_it_probed() {
     let cpu = |width: usize| 100.0 * width as f64;
@@ -428,4 +428,48 @@ fn a_pass_settles_a_width_for_each_shape_it_probed() {
     let fixed = Width::fixed();
     block(&fixed, &source, Shape::Rows, 4, cpu);
     assert_eq!((fixed.settled(Shape::Rows), fixed.settled(Shape::Run)), (None, None));
+}
+
+/// How long a stated clock says each byte took to be folded.
+const A_BYTE: Duration = Duration::from_nanos(1);
+
+/// **A block's laps tile it, and none after a step's first holds a piece cut
+/// at another width**: read at one rate whatever its width, a block entered
+/// at four steps down to two, the lap across the step holding the three
+/// pieces out as it was taken beside two of its own, and a reader is parked
+/// only once its piece is folded, so no width parks one still reading.
+#[test]
+fn a_lap_across_a_step_holds_the_pieces_out_as_it_was_taken() {
+    const PIECE: u64 = 1 << 20;
+    let width = Width { probes: true, ..Width::fixed() };
+    let (_dir, source) = one_byte();
+    width.carry(Shape::Rows, &doublings(4));
+    let clock: StatedClock = Arc::new(|through| A_BYTE * u32::try_from(through).unwrap());
+    let (read, bytes) = STATED.sync_scope(clock, || {
+        let mut laps = Laps::new(width.probe(&source, 4, Shape::Rows), 0);
+        let (mut out, mut at) = (laps.width(), 0u64);
+        // The width each lap was read at, the pieces it held, and its bytes.
+        let (mut read, mut bytes) = (Vec::new(), 0u64);
+        while read.len() < 9 {
+            (out, at) = (out - 1, at + PIECE);
+            let (read_at, pieces, from) = (laps.width(), laps.ends_at, laps.from);
+            let ends = laps.folded + 1 == pieces;
+            laps.folded(at, out);
+            assert_eq!(laps.probe.parked.len(), 4 - laps.width().max(out), "{out} out");
+            if ends {
+                assert_eq!(laps.from, at, "the next lap begins where one ends");
+                bytes += at - from;
+                read.push((read_at, pieces));
+            }
+            out = out.max(laps.width());
+        }
+        assert_eq!(bytes, at);
+        let from = laps.from;
+        laps.closed(at + 10);
+        (read, bytes + (at + 10 - from))
+    });
+    let mut wanted = vec![(4, 4); 1 + PROBE_SPAN];
+    wanted.extend([(2, 5), (2, 2), (2, 2), (2, 2)]);
+    assert_eq!(read, wanted);
+    assert_eq!(bytes % PIECE, 10, "the last lap runs to the block's end");
 }

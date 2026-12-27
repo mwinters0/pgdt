@@ -14,7 +14,9 @@
 //! each go through four `parse` legs: serial at a stated group size small
 //! enough to gather thousands of groups; split across four workers; a re-parse
 //! at half that size that loads the first leg's cache and back-fills every
-//! block; and flagless. Half rather than twice: a group twice as wide holds
+//! block; and flagless. Each goes through two more, serial and split, that
+//! check every field and gather nothing, and is held there to nothing live at
+//! return. Half rather than twice: a group twice as wide holds
 //! more distinct texts than a dictionary keeps, and a leg gathering almost
 //! nothing judges nothing. The first is split once more under an allowance its
 //! statistics pass, so that a worker's piece declines, freeing all it holds
@@ -287,6 +289,29 @@ fn reconcile(
     held.iter().filter(|(held, _)| !held).map(|(_, broken)| format!("{label}: {broken}")).collect()
 }
 
+/// A strict parse gathering nothing, its every block read by a checker.
+const CHECKED: [&str; 8] = [
+    "--statistics-level",
+    "metadata",
+    "--postgres-invalid-values",
+    "strict",
+    "--memory",
+    "2147483648",
+    "--chunk-size",
+    "1048576",
+];
+
+/// Hold a leg that gathers nothing to freeing in a statistics scope what it
+/// allocated in one and no more: a check's walks, freed in one and allocated
+/// outside, carry the live count below zero, where it wraps.
+fn balanced(label: &str, report: &HashMap<String, u64>, longest: u64) -> Vec<String> {
+    let live = report["statistics_live_bytes"];
+    let peak = report["statistics_live_peak_bytes"];
+    eprintln!("{label}: at return live={live}; peak live={peak}");
+    let held = [(live <= longest, "live at return"), (peak < MEANINGFUL, "too much live")];
+    held.iter().filter(|(held, _)| !held).map(|(_, broken)| format!("{label}: {broken}")).collect()
+}
+
 /// A generated shape: its name, its generator, the group size its first legs
 /// state and the size its back-fill states.
 type Shape = (&'static str, fn(&Path) -> u64, &'static str, &'static str);
@@ -342,7 +367,17 @@ fn the_account_reconciles_with_the_live_statistics_heap() {
         let read = parse(&flagless, &report, &[]);
         broken.extend(reconcile(&format!("{shape} flagless"), &read, false, longest));
 
-        for name in ["", "-serial", "-split", "-declining", "-flagless"] {
+        for (jobs, workers) in [("serial", "1"), ("split", "4")] {
+            let leg = format!("{shape} checked {jobs}");
+            let checked = copy(dir.path(), &input, &format!("{shape}-checked-{jobs}.sql"));
+            let read = parse(&checked, &report, &[&CHECKED[..], &["--jobs", workers]].concat());
+            broken.extend(balanced(&leg, &read, longest));
+        }
+
+        for name in ["", "-serial", "-split", "-declining", "-flagless"]
+            .into_iter()
+            .chain(["-checked-serial", "-checked-split"])
+        {
             let _ = std::fs::remove_file(dir.path().join(format!("{shape}{name}.sql")));
         }
     }

@@ -99,7 +99,7 @@ pub enum Recommendation {
     Workers(usize),
     /// **A ceiling a mapping pass's interior split probes up to from one**,
     /// lowered to what the allowance affords as a count is: the readers are
-    /// carved at it, and how many read each window is the probe's. A reader
+    /// carved at it, and how many read each lap is the probe's. A reader
     /// planning its cut before it reads, a query's replay, takes its floor,
     /// one ([`ArrangementRequest::planned`](crate::ArrangementRequest::planned);
     /// `docs/design/decisions.md`, "D2", "D201").

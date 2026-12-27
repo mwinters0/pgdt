@@ -84,8 +84,8 @@ pub enum PieceEntry {
     /// A piece inside a long line searches its own range for one, holding
     /// nothing, in parallel at the device's rate, and so learns it is empty.
     /// Handing that piece to the leader, or merging empty pieces into their
-    /// predecessor at the next cut, would save only pieces in later windows,
-    /// the leader dispatching a window's at once.
+    /// predecessor, would save only pieces not yet cut, the leader cutting as
+    /// many ahead as its width.
     Resync,
 }
 
@@ -380,8 +380,8 @@ impl BlockEndings {
 /// Fold `pieces` — one open `COPY` block's interior, in file order — into the
 /// `CopyEnd` the serial scanner would have emitted, byte for byte
 /// (`docs/design/decisions.md`, "D52"), stopping at the first piece that held
-/// the terminator. `None` where none of them did: the leader's window did not
-/// reach the end of the block and must hand out more of the interior.
+/// the terminator. `None` where none of them did: they end short of the end of the
+/// block, and the leader must hand out more of the interior.
 ///
 /// **The fold is order-dependent in where it stops, and in which of two
 /// lines as long is the longest.** Row counts sum. What the order decides is

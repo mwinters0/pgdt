@@ -291,15 +291,15 @@ reader and runtime thread share a domain for nearly every chunk; `sql`'s
 replay crosses and `pgdt query`'s barely does. Under (a) a reader's chunks
 cross only where its thread moves between read and scan, never at a hand-off,
 `sql`'s replay among DataFusion's workers moving most, cache-aware scheduling
-off and on climb alike, and the climb's windows cross nothing through eight
+off and on climb alike, and the climb's laps cross nothing through eight
 workers, so the probe reads width, not placement
 ([`decisions.md`](decisions.md), "D201", "D202"). What stays open:
 
-- **Why does a climbing step's first window read slow?** On a `COPY` block
+- **Why does a climbing step's first lap read slow?** On a `COPY` block
   it still does, its chunks hardly crossing, where a step back down does
   not. Unattributed: the new readers' first reads and their buffers' first
   touch are candidates. The climb sets it aside, as it does a block's
-  opening window, whatever its cause ([`decisions.md`](decisions.md),
+  opening lap, whatever its cause ([`decisions.md`](decisions.md),
   "D202").
 - **What does the domain count cost besides the chunk?** Two cores across two
   domains still read slower than two in one at a stated two, their chunks

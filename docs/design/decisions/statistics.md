@@ -81,7 +81,7 @@ would decide; a floor under the coarsening, a constant nothing prices. Code: `Bl
 fixed before a byte is read while statistics accrue only as they are gathered; statistics a cache hands a pass bill the
 carve as `held`, `pgdt query` carving its replay after the pass around the table's. The CLI's is `--memory`, else the
 limit, else half of `MemAvailable` (RT8); none stated declines nothing (D1). A piece's decline takes its block, dense
-group indices expressing no gap, and the account sees a window's pieces, so serial and parallel differ, as meant.
+group indices expressing no gap, and the account sees every piece out, so serial and parallel differ, as meant.
 Rejected: a constant bound, an OOM on a wide table; coarsening to fit, a cache depending on its container; retrying
 every run. Reopens: the check's cost, or declining's saving. Code: `Groups::decline`.
 

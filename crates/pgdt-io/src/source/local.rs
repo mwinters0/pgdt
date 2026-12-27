@@ -23,7 +23,7 @@ mod file;
 
 pub(crate) use self::file::{DumpFile, OPEN_DUMP, READ_DUMP, dump_failure};
 
-/// How many read chunks one piece of a plain file's window covers
+/// How many read chunks one piece of a plain file covers
 /// ([`LocalFileSource::partitions`]) — **the cut width, never the charge**:
 /// a reader holds one chunk while it scans, and is billed that
 /// (`docs/design/decisions.md`, "D8").

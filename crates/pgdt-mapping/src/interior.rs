@@ -1,12 +1,13 @@
 //! The interior split (`docs/design/decisions.md`, "D52"): an open `COPY`
-//! block's interior cut where its source says it may be, handed out a window
-//! of pieces at a time, and folded until one piece holds the terminator.
+//! block's interior cut where its source says it may be, handed out as many
+//! pieces at once as its width, and folded until one piece holds the
+//! terminator.
 //!
 //! A serial leader that has just read `COPY … FROM stdin;` knows every byte
 //! until `\.` is line-structured rows, so the interior can be handed out in
 //! LF-split ranges to workers that never parse *structure*. [`scan_region`] is
-//! the scheduler: it asks the source where a range may be cut, hands out a
-//! window of pieces at a time, and folds until one piece holds the
+//! the scheduler: it asks the source where a range may be cut, hands out
+//! pieces up to its width, another as each is folded, until one holds the
 //! terminator. What one piece answers on its own, and how the pieces fold
 //! back into the block's totals, is `pgdt_dump`'s, beside the scanner
 //! ([`scan_read`], [`merge`]).
@@ -31,12 +32,12 @@ use pgdt_dump::internal::{
 use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
     BlockingRead, Holder, Partitioning, WaitPolicy,
-    internal::{ReaderThread, cut, worker_count},
+    internal::{ReaderThread, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
 
 use crate::context::ReadContext;
-use width::{Cut, Shape, Window};
+use width::{Laps, Shape};
 
 /// One open `COPY` region, as the leader is offered it: the block it opens,
 /// where its rows begin, and what records them.
@@ -66,8 +67,9 @@ pub(crate) enum RegionScan {
     /// declines to be split here or does not know its end yet, or what is left
     /// of the file is smaller than one partition.
     Declined,
-    /// The pass's cancellation fired between two windows: nothing about the
-    /// region is known, and the caller banks what it had before it.
+    /// The pass's cancellation fired and no piece out held the region's end:
+    /// nothing about the region is known, and the caller banks what it had
+    /// before it.
     Cancelled,
 }
 
@@ -98,9 +100,9 @@ pub(crate) struct ArrangementReport {
     /// ([`Shortfall`]).
     pub shortfall: Option<Shortfall>,
     /// **The readers a probed pass's width may climb to**: the readers the
-    /// budget affords at its count, which no window is read wider than
+    /// budget affords at its count, which no lap is read wider than
     /// (`docs/design/decisions.md`, "D201"). `None` where the pass reads
-    /// every window at its count, or where neither a cut nor a shortfall
+    /// every lap at its count, or where neither a cut nor a shortfall
     /// arranged anything, as [`Shortfall`] stays silent there.
     pub ceiling: Option<usize>,
 }
@@ -175,7 +177,7 @@ pub(crate) struct Shortfall {
 /// being a `pgdt_query::PlanNote` on a `TableStream`.
 ///
 /// **A probed pass says its ceiling in `jobs=`'s place**, at the first
-/// region it arranges, short or not: its count is the most a window is read
+/// region it arranges, short or not: its count is the most a lap is read
 /// at, not what runs, and the widths it settled at are its `scan complete`'s
 /// (`docs/design/decisions.md`, "D201").
 ///
@@ -250,10 +252,10 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// shorter than one reader's charge to the serial scanner, and a small region
 /// earlier in the file is cut and over-read.
 ///
-/// Deficiency register: `deficiency: KD22` — every piece of that window is
-/// read and parsed before `merge` folds them and discards everything past the
-/// first terminator, so a dump whose blocks are far smaller than the window is
-/// read orders of magnitude over, worse at every worker added and reached with
+/// Deficiency register: `deficiency: KD22` — a region is entered at its whole
+/// width, and every piece out as the terminator folds is read, parsed and
+/// discarded, so a dump whose blocks are far smaller than its width in pieces
+/// is read orders of magnitude over, worse at every worker added and reached with
 /// no flag typed (a local compressed source's default worker count is its
 /// cores, up to its pallets).
 /// **(b) owned by P51**, which enters a region one piece wide and doubles.
@@ -268,8 +270,8 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// **Each worker draws what its carry holds past its chunk from `ctx`'s
 /// ledger**, the run's, waiting in file order behind an earlier piece's line
 /// and giving its own up to one, so the leftmost line always progresses and no
-/// window deadlocks (`docs/design/decisions.md`, "D157"); every piece of a
-/// window is polled while any waits.
+/// region deadlocks (`docs/design/decisions.md`, "D157"); every piece out is
+/// polled while any waits.
 pub(crate) async fn scan_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
@@ -284,7 +286,7 @@ pub(crate) async fn scan_region(
     let scan = match scanned? {
         Some(end) => RegionScan::Closed(end),
         None if ctx.cancel.is_cancelled() => RegionScan::Cancelled,
-        // Every window ran to the end of the file and none held the
+        // Every piece was folded to the end of the file and none held the
         // terminator: `UnterminatedCopyBlock`, reached the parallel way.
         // deficiency: KD177 — a file ending in `\.` or `\.` CR with no LF
         // after it ends here too, a piece never consuming a line the file's
@@ -318,7 +320,7 @@ pub(crate) fn arrange(
     data_offset: u64,
 ) -> (Option<Arrangement>, ArrangementReport) {
     let (arrangement, shortfall) = arranged(ctx, data_offset);
-    // The readers a window may be read at: what the cut seats, or, declined,
+    // The readers a lap may be read at: what the cut seats, or, declined,
     // what the shortfall delivers.
     let ceiling = (arrangement.as_ref().map(|arrangement| arrangement.workers))
         .or(shortfall.map(|shortfall| shortfall.delivered))
@@ -356,7 +358,7 @@ fn arranged(ctx: &ReadContext<'_>, data_offset: u64) -> (Option<Arrangement>, Op
     (Some(Arrangement { advice, workers, size }), shortfall)
 }
 
-/// **Run `leading`, a leader's windows, granting the wait**
+/// **Run `leading`, a leader's pieces, granting the wait**
 /// (`docs/design/decisions.md`, "D5"): the one place it is granted, to the
 /// owner of the dump read. Each worker holds exactly one read at a
 /// time, so a worker blocked for a slot is always waiting on a sibling that
@@ -415,39 +417,40 @@ fn shortfall(
     })
 }
 
-/// The window loop: hand out `workers` pieces at a time until one of them
-/// holds the terminator. `None` is either cancellation or end of file with no
-/// terminator, which [`scan_region`] tells apart.
+/// The rolling fold: pieces tiling the region at its source's cuts, as many
+/// out as its width, each folded in file order and the next cut as it is,
+/// until one holds the terminator. `None` is either cancellation or end of
+/// file with no terminator, which [`scan_region`] tells apart.
 ///
-/// **A window is at most `workers` partitions wide**, so the memory the region holds
-/// at its peak is what the source said that many workers cost — the
-/// `WorkerMemory` `Parallelism::memory_bytes` was solved against to reach
-/// that count, a parcel pool's retention included — while no line outgrows its chunk, a worker's carried line
-/// drawing on the run's ledger where one does (`docs/design/decisions.md`,
-/// "D157"). **Wide in the source's pieces, not in its charge**
-/// (`Partitioning::window_end`, and `docs/design/decisions.md`, "D8"): on a
-/// boundaried source the charge covers a parcel slot, a chunk and a decoder,
-/// so sizing the window by it would offer `cut` more boundaries than there are
-/// workers; a source cut anywhere has no boundary to count, and its window is
-/// `workers` of the pieces it states beside its charge. `size` is where the file ends,
-/// which a region is cut only once the source has said.
+/// **Nothing drains and nothing re-anchors.** A piece owns the lines through
+/// the first that ends past its limit, and the next, entered at that limit,
+/// skips to the line after it ([`PieceEntry::Resync`]), so the pieces count
+/// each row once wherever they are cut, before any is read
+/// (`docs/design/decisions.md`, "D52").
 ///
-/// **Each window is timed from its cut to its fold** and handed to the
-/// region's probe with the bytes it carried the block forward, which
-/// answers the next window's width, at most `workers`: `workers` itself
-/// where the pass's count is fixed, the probe measuring and never steering,
-/// and the width its climb keeps where the count is a ceiling
-/// ([`width`]; `docs/design/decisions.md`, "D201").
+/// Deficiency register: `deficiency: KD252` — on a parcel-path source a piece
+/// finishes its last line out of the parcel its neighbour is still decoding,
+/// and is one of the pieces out while it waits, so one reader of the width is
+/// always idle: a piece takes a decode and a scan shared by one reader fewer
+/// than were asked for, and two readers take about one's time. An `INSERT`
+/// run's window (`run::read_run`) leaves all but one idle at its end besides,
+/// its last piece decoding there with every sibling finished and the next
+/// window not yet cut. **(b) owned by P51**, a block's part and then a run's.
 ///
-/// Deficiency register: `deficiency: KD252` — a window's last piece reads on
-/// past its limit to end its line, into the next window's first pallet, which
-/// on a parcel-path source it decodes a parcel of with every sibling finished
-/// and the next window not yet cut. So a window lasts about two decodes and a
-/// scan where each reader does one of each, and the fewer parcels a piece
-/// holds the larger that share. An `INSERT` run's windows (`run`) are cut and
-/// drained alike. **(b) owned by P51**, whose fold of a first read is cut in
-/// this loop, pieces folded as they finish and the next begun before this
-/// window drains.
+/// **At most `workers` pieces are out**, read or waiting to be folded, so the
+/// memory the region holds at its peak is what the source said that many
+/// workers cost — the `WorkerMemory` `Parallelism::memory_bytes` was solved
+/// against to reach that count, a parcel pool's retention included — while no
+/// line outgrows its chunk, a worker's carried line drawing on the run's
+/// ledger where one does (`docs/design/decisions.md`, "D157"). A piece slower
+/// than its siblings therefore stops the cut once they are read. **A piece is
+/// as wide as the source states, apart from its charge**
+/// (`Partitioning::window_end`, and `docs/design/decisions.md`, "D8").
+///
+/// **How many are out is the region's probe's** ([`Laps`]): `workers` where
+/// the pass's count is fixed, the probe measuring and never steering, and the
+/// width its climb keeps where the count is a ceiling ([`width`];
+/// `docs/design/decisions.md`, "D201").
 async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
@@ -455,124 +458,75 @@ async fn run_region(
 ) -> Result<Option<CopyEnd>> {
     let Region { table, header, data_offset, recorder } = region;
     let Arrangement { advice, workers, size } = arrangement;
-    let (workers, size) = (*workers, *size);
-    let mut rows = 0u64;
-    let mut longest_line = None;
-    let mut frontier = data_offset;
-    let mut entry = PieceEntry::RowStart;
+    let size = *size;
+    let mut laps = Laps::new(ctx.width.probe(ctx.source, *workers, Shape::Rows), data_offset);
+    let mut out = futures::stream::FuturesOrdered::new();
+    let (mut at, mut entry) = (data_offset, PieceEntry::RowStart);
     let mut endings = BlockEndings::default();
-    let mut probe = ctx.width.probe(ctx.source, workers, Shape::Rows);
+    let (mut rows, mut longest_line) = (0u64, None);
 
-    while frontier < size {
-        // Once per window, on the same argument the mapping loop checks once
-        // per chunk (`docs/design/decisions.md`, "D26"): the window is the
-        // shortest boundary inside a block a stop can be answered at.
-        if ctx.cancel.is_cancelled() {
-            return Ok(None);
+    loop {
+        // Asked once a piece, on the same argument the mapping loop asks once
+        // per chunk (`docs/design/decisions.md`, "D26"): a stop cuts no more,
+        // and folds what is out, which may close the region.
+        while at < size && out.len() < laps.width() && !ctx.cancel.is_cancelled() {
+            let range = at..advice.window_end(at, 1, size);
+            let first = advice.partition_read().first(&range, ctx.options.chunk() as u64);
+            let entry = std::mem::replace(&mut entry, PieceEntry::Resync);
+            at = range.end;
+            // A read followed by the parse of what it read, on a blocking
+            // thread the piece keeps: the fused worker
+            // (`docs/design/decisions.md`, "D52", "D281").
+            let piece = scan_partition(ctx, first, entry, (&header, range), size, recorder.piece());
+            out.push_back(async move { (at, piece.await) });
         }
-        let started = Cut::now();
-        let width = probe.width();
-        let ranges = cut(frontier..advice.window_end(frontier, width, size), advice, width);
-        let pieces_cut = ranges.len();
-        let mut scans: Vec<PieceScan> = Vec::with_capacity(ranges.len());
-        // One future per piece, each a read followed by the parse of what it
-        // read, on a blocking thread the piece keeps: the fused worker
-        // (`docs/design/decisions.md`, "D52", "D281").
-        let mut dispatched: futures::stream::FuturesOrdered<_> = ranges
-            .into_iter()
-            .enumerate()
-            .map(|(i, range)| {
-                let entry = if i == 0 { entry } else { PieceEntry::Resync };
-                let first = advice.partition_read().first(&range, ctx.options.chunk() as u64);
-                scan_partition(ctx, first, entry, (&header, range), size, recorder.piece())
-            })
-            .collect();
-        // Each partition's recorder, and whether it read a terminator.
-        let mut pieces: Vec<(Recorder<dyn RowObserver>, bool)> = Vec::with_capacity(width);
         // **The lowest-offset error is the one raised, and this is what
-        // arranges it** (`docs/design/decisions.md`, "D52"). A window's pieces
-        // tile the region in ascending order, so partition order *is* file
-        // order and [`futures::stream::FuturesOrdered`] hands the results back
-        // in it: the `?` below fires on the earliest failing piece, where
-        // `try_join_all` would return the first error it *observes*.
-        // Whether an earlier partition held the terminator, past which a line
-        // is no row of this table's.
-        let mut terminated = false;
-        while let Some(partition) = futures::StreamExt::next(&mut dispatched).await {
-            // **A partition past the terminator read past the block**, where
-            // the serial scanner stops at `\.`: its failure — a line past the
-            // bound, a corrupt pallet, a failed fetch — is not the block's, and
-            // what follows the block is the leader's to read and refuse. The
-            // window is still drained to its end, and such a failure
-            // discarded with everything else [`merge`] reads no further than.
-            let (partition_scans, piece) = match partition {
-                Err(_) if terminated => continue,
-                partition => partition.map_err(|e| e.in_copy_of(|| table.to_owned()))?,
-            };
-            // Held here, in file order, so a refusal is raised ahead of any
-            // later partition's error.
-            // deficiency: KD191 — but not ahead of a later error in its own
-            // partition: `scan_partition` returns at a line past the bound, a
-            // failed read or a scan error and drops the scans before it, so a
-            // row whose ending a restore refuses, followed in the same piece
-            // by such an error, raises the later error where the serial pass
-            // raises the refusal. **(b) owned by P51**.
-            for scan in &partition_scans {
-                if let Some((line, line_offset, refusal)) = endings.hold(scan) {
-                    let (table, line_offset) = (table.to_owned(), header.at(line_offset));
-                    return Err(Error::RowEndingRefused { table, line, line_offset, refusal });
-                }
-            }
-            let terminates = partition_scans.iter().any(|scan| scan.terminator.is_some());
-            terminated |= terminates;
-            scans.extend(partition_scans);
-            pieces.push((piece, terminates));
-        }
-        // **What the pieces recorded folds as [`merge`] does, and stops where
-        // it stops**: the partition holding the earliest terminator is the
-        // last in the block, and what a later one recorded is past the
-        // block's end.
-        for (piece, terminates) in pieces {
-            recorder.absorb(piece);
-            if terminates {
-                break;
-            }
-        }
-
-        let measured = |through: u64, closes: bool| Window {
-            pieces: pieces_cut,
-            bytes: through.saturating_sub(frontier),
-            elapsed: started.elapsed(),
-            closes,
+        // arranges it** (`docs/design/decisions.md`, "D52"). The pieces tile
+        // the region in ascending order, so the order they were cut in *is*
+        // file order and [`futures::stream::FuturesOrdered`] hands the results
+        // back in it: the `?` below fires on the earliest failing piece, not
+        // on the first to fail.
+        let Some((limit, read)) = futures::StreamExt::next(&mut out).await else {
+            return Ok(None);
         };
+        let (scans, piece) = read.map_err(|e| e.in_copy_of(|| table.to_owned()))?;
+        // Held here, in file order, so a refusal is raised ahead of any
+        // later piece's error.
+        // deficiency: KD191 — but not ahead of a later error in its own
+        // piece: `scan_partition` returns at a line past the bound, a
+        // failed read or a scan error and drops the scans before it, so a
+        // row whose ending a restore refuses, followed in the same piece
+        // by such an error, raises the later error where the serial pass
+        // raises the refusal. **(b) owned by P51**.
+        for scan in &scans {
+            if let Some((line, line_offset, refusal)) = endings.hold(scan) {
+                let (table, line_offset) = (table.to_owned(), header.at(line_offset));
+                return Err(Error::RowEndingRefused { table, line, line_offset, refusal });
+            }
+        }
+        recorder.absorb(piece);
         if let Some(end) = merge(&scans) {
-            probe.window(measured(end.end_offset, true));
+            // **What is out read past the block**, where the serial scanner
+            // stops at `\.`: neither what it recorded nor its failure — a
+            // line past the bound, a corrupt pallet, a failed fetch — is the
+            // block's, and what follows the block is the leader's to read and
+            // refuse. It is waited for all the same: the serial scanner reads
+            // on under a policy that waits for no buffer, which a read still
+            // out would hold.
+            while futures::StreamExt::next(&mut out).await.is_some() {}
+            laps.closed(end.end_offset);
             return Ok(Some(CopyEnd {
                 row_count: rows + end.row_count,
                 longest_line: ScannedLine::fold(longest_line, end.longest_line),
                 ..end
             }));
         }
-        for piece in &scans {
-            rows += piece.rows;
-            longest_line = ScannedLine::fold(longest_line, piece.longest_line);
+        for scan in &scans {
+            rows += scan.rows;
+            longest_line = ScannedLine::fold(longest_line, scan.longest_line);
         }
-        // The last piece's `through` is where the window's last complete line
-        // ended, so the next window begins there rather than at the window's
-        // own end: the straddling row is counted exactly once.
-        let Some(last) = scans.last() else { return Ok(None) };
-        // A window that consumed nothing is a file that ended inside a line:
-        // no terminator to find and no more bytes to find it in, so the loop
-        // stops rather than reading the same window forever — the only thing
-        // standing between a truncated dump and a hang.
-        if last.through <= frontier {
-            return Ok(None);
-        }
-        probe.window(measured(last.through, false));
-        frontier = last.through;
-        entry = last.next;
+        laps.folded(limit, out.len());
     }
-    Ok(None)
 }
 
 /// One worker: read a piece and parse it, a read at a time, until the piece

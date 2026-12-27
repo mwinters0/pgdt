@@ -136,9 +136,9 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a phase reworking the parcel pool's sizing rule.
   Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
-- **KD22** — the leader cuts a window of up to `workers` partitions from a
-  `COPY` block's start and drains every piece before merging, so a dump of
-  blocks much smaller than that window is read and parsed two orders of
+- **KD22** — the leader enters a `COPY` block at its whole width in pieces and
+  reads out every one still out as the block's end is folded, so a dump of
+  blocks much smaller than that width is read and parsed two orders of
   magnitude over, worse at every worker added and reached with no flag typed.
   **(b) owned by P51**, slice 51.4. Detail:
   `crates/pgdt-mapping/src/interior.rs`.
@@ -800,12 +800,12 @@ than reading as a phase nobody has sliced.
   promoted by a user keeping caches on such a share.
   Detail: `crates/pgdt-dump/src/cache/writer.rs`.
 
-- **KD252** — a `COPY` block or `INSERT` run split among readers over a
-  compressed file leaves all but one idle at each window's end, the last piece
-  decoding the next window's first parcel alone to finish its last line: where a
-  piece is one parcel and decoding is most of the work, two readers are hardly
-  faster than one and more gain about half their count. **(b) owned by P51**,
-  slice 51.3.
+- **KD252** — a block or run split among readers over a compressed file keeps
+  one reader idle, where most of the work is decoding: a piece finishes its last
+  line out of the parcel its neighbour is still decoding, and counts among the
+  pieces out while it waits, so two readers take about one's time and more gain
+  their count less one. An `INSERT` run's windows idle all but one at their end
+  besides. **(b) owned by P51**, slice 51.3.1 for a block and 51.6 for a run.
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`

@@ -401,8 +401,8 @@ pieces and folded back, each block closed, the cache saved on a throttle
   first read of each block it lists unread (D302), walking to it where an
   archive does not say where it is (D307), the back-fill re-reading
   what a mapped block or run lacks, and a block's interior, or
-  a run whole (D199), cut into pieces, dispatched a window at a time at the width a ceiling's probe keeps (D201),
-  and folded back. Above the codec, since a block it maps is gathered
+  a run whole (D199), cut into pieces, a block's folded as they finish and a run's a window at a time (D52), at the
+  width a ceiling's probe keeps (D201). Above the codec, since a block it maps is gathered
   as it is read, and below the query layer, since it builds no array (D68).
 - **pgdt-query** — `dump/settle.rs`: a cold query's pass, yielding the
   table it settled as a complete map's `Table`, which query holds.
@@ -957,7 +957,7 @@ differenced, and two builds in one sitting set side by side.
 
 What is not a figure: a profile, a heap recording, a callgrind count, a slot
 count, a placement reading and the koji run printed rather than run, a placement
-reading's events joined to the probe's windows, a change's instructions counted against
+reading's events joined to the probe's laps, a change's instructions counted against
 its parent, and a two-build sitting's separated cells counted on its two builds ([`roadmap.md`](roadmap.md), "Attribution is introspective; only
 the gate is blind"; [`decisions.md`](decisions.md), "D108").
 

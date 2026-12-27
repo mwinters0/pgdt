@@ -203,7 +203,7 @@ One core's rate against the device's offer decides each kind of work (decode, ex
 holds the answers, D7 who asks, D52 the worker. Readings that disagree reopen it. Evidence: `xz-decode-scaling`,
 `parallel-scan-throughput`, `scan-throughput-*`.
 
-### D26 Cancellation is `map_file`'s argument, polled per chunk, closed block or leader window by the mapping passes alone
+### D26 Cancellation is `map_file`'s argument, polled per chunk, closed block or leader piece by the mapping passes alone
 A block can be hundreds of gigabytes, so block-boundary cancellation is a hang. A mapping pass (`map_file`,
 `Table::settle`) takes a `tokio_util` `CancellationToken` as a required argument, polls it (D63) and keeps what it
 banked; a query's streams take none, a dropped stream being their cancellation (D90). The preamble scan polls none: a

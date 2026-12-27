@@ -251,8 +251,7 @@ async fn a_compressed_tar_s_tables_are_cut_at_its_pallets() {
         let reads = source.reads.lock().unwrap();
         inside.iter().filter(|pallet| reads.contains(pallet)).count()
     };
-    // A window of four pieces begins three of them at a pallet's start, and one
-    // where the last window ended.
+    // Every piece but its block's first begins at a pallet's start.
     for (table, _, inside) in &tables {
         let begun = begun(inside);
         assert!(begun * 2 > inside.len(), "{table}: {begun} of {} pallets", inside.len());

@@ -677,7 +677,7 @@ class ParallelScanThroughputColdInsert(unittest.TestCase):
 
 class ParallelScanThroughputColdCopy(ParallelScanThroughputColdInsert):
     """`parallel-scan-throughput`'s cold `COPY` `parse` legs: past every
-    device's floor at one worker, read on each for the probe's windows, each
+    device's floor at one worker, read on each for the probe's laps, each
     beside its device's floor as the `INSERT` legs are."""
 
     INPUT = "control"
@@ -692,14 +692,14 @@ class ParallelScanThroughputColdCopy(ParallelScanThroughputColdInsert):
 
 
 class ProbeWindows(unittest.TestCase):
-    """Each plain `parse` leg's windows, kept per rep and read at the width
-    its `--jobs` states: the instrument the probe's margin and window are
+    """Each plain `parse` leg's laps, kept per rep and read at the width
+    its `--jobs` states: the instrument the probe's margin and span are
     read off.
 
-    What each check is against is a table of the wrong windows that still
+    What each check is against is a table of the wrong laps that still
     looks like one: a leg the environment never reached, read as a width
-    saying nothing; a probe that steered, its windows filed under a count it
-    left; a serial rep's windows; a window opening or closing a block read as
+    saying nothing; a probe that steered, its laps filed under a count it
+    left; a serial rep's laps; a lap opening or closing a block read as
     the width's rate; or a step pairing two blocks, or folding a drift into
     noise."""
 
@@ -763,7 +763,7 @@ class ProbeWindows(unittest.TestCase):
         specs = parallel._parallel_specs()
         with self.assertRaises(RuntimeError) as caught:
             render(specs, windows={})
-        self.assertIn("windows are not its probe's", str(caught.exception))
+        self.assertIn("laps are not its probe's", str(caught.exception))
 
     @staticmethod
     def _window(nanos, closes=False, shape="rows", width=2):
@@ -772,7 +772,7 @@ class ProbeWindows(unittest.TestCase):
     def test_opening_and_closing_windows_are_counted_apart_and_a_rep_s_level_is_no_dispersion(self):
         w = self._window
         # Two reps at levels a factor of two apart, each even within itself
-        # past its opening window: no dispersion between windows, and every
+        # past its opening lap: no dispersion between laps, and every
         # step alike. The fast rep opens at twice its level, the slow at it.
         fast = [w(50)] + [w(100)] * 8 + [w(1, closes=True)]
         slow = [w(200)] * 8
@@ -783,7 +783,7 @@ class ProbeWindows(unittest.TestCase):
         self.assertEqual(row[7:], ["1.00–1.00× (13)", "1.00–1.00× (5)", "1.00–1.00× (1)"])
 
     def test_a_span_reads_its_bytes_over_its_time_later_over_earlier(self):
-        # Alternating windows: each against the next reads half or twice, so
+        # Alternating laps: each against the next reads half or twice, so
         # the step keeps both; a span of two, its bytes over its time, not at
         # all.
         rep = [self._window(n, shape="run", width=4) for n in (100,) + (100, 200) * 4]
@@ -794,7 +794,7 @@ class ProbeWindows(unittest.TestCase):
         self.assertEqual(row[6], "1.33–1.33 (1)")
 
     def test_a_drift_along_a_block_reads_in_one_direction(self):
-        # Each window a tenth slower than the one before: every step below
+        # Each lap a tenth slower than the one before: every step below
         # one, where the larger over the smaller would read it as noise above.
         rep = [self._window(100)] + [self._window(round(100 * 1.1**i)) for i in range(9)]
         row = parallel.window_rows("leg", 2, [rep])
@@ -831,8 +831,8 @@ class ProbeWindows(unittest.TestCase):
         self.assertIn(parallel.PROBE_SPAN, parallel.PROBE_SPANS)
 
     def _spans(self, earlier, later, width=2, shape="rows"):
-        """One rep of one block: an opening window, then a span of
-        `PROBE_SPAN` windows at `earlier` nanoseconds each and one at
+        """One rep of one block: an opening lap, then a span of
+        `PROBE_SPAN` laps at `earlier` nanoseconds each and one at
         `later`, so its one step reads `earlier / later`."""
         w = lambda n: self._window(n, shape=shape, width=width)  # noqa: E731
         return [w(1)] + [w(earlier)] * parallel.PROBE_SPAN + [w(later)] * parallel.PROBE_SPAN
@@ -860,12 +860,12 @@ class ProbeWindows(unittest.TestCase):
         self.assertEqual(by_label["Plain, `parse`, cold on the HDD"], ["—", "—", "no pair of spans"])
         self.assertIn("Plain, `parse`, cold on the HDD", unpaired)
         self.assertNotIn("Plain, `parse`", unpaired)
-        # One row a column, the window table's columns in its order.
+        # One row a column, the lap table's columns in its order.
         columns = list(dict.fromkeys(label for label, _, _ in parallel._probed_widths(parallel._parallel_specs())))
         self.assertEqual([row[0] for row in rows], columns)
 
     def test_a_span_shorter_than_the_probe_s_is_not_what_is_judged(self):
-        # Windows alternating fast and slow read 2× at spans of one and two,
+        # Laps alternating fast and slow read 2× at spans of one and two,
         # and nothing at spans of four, whose two spans are alike.
         key = self._spec(2).key(parallel.FIGURE)
         rep = [self._window(1)] + [self._window(n) for n in (100, 100, 200, 200) * 2]
@@ -937,7 +937,7 @@ def render(specs, reported=None, windows=None, statuses=None, readings=None) -> 
     """`parallel-scan-throughput`'s table over synthetic readings, one per rep
     of every spec unless `readings` says otherwise: each provider leg one
     answer, each `parse` leg reporting the readers its cells state unless
-    `reported` says otherwise, each probed one the stand-in's windows unless
+    `reported` says otherwise, each probed one the stand-in's laps unless
     `windows` says otherwise, and each unstated row the stand-in's status
     and report unless `statuses` and `reported` say otherwise."""
     figure = parallel.FIGURE
@@ -1194,7 +1194,7 @@ class UnstatedRow(unittest.TestCase):
             # No width settled for its shape, or one past its ceiling.
             (plain, [{"ceiling": 24, "insert_width": 4}], None),
             (run, [{"ceiling": 8, "insert_width": 12}], None),
-            # A window wider than its ceiling, or of another shape.
+            # A lap wider than its ceiling, or of another shape.
             (plain, [{"ceiling": 2, "copy_width": 2}], [[window]]),
             (run, [{"ceiling": 24, "insert_width": 4}], [[window]]),
             # A compressed source's pass probing.

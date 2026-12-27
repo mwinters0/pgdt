@@ -254,7 +254,7 @@ impl Mapped {
 /// arrangement too, which is resolved per run where options are reused.
 ///
 /// **`cancel` is the caller's ask that the run stop**
-/// (`docs/design/decisions.md`, "D26"): polled once per chunk, leader window
+/// (`docs/design/decisions.md`, "D26"): polled once per chunk, leader piece
 /// and closed block, and handed to the source first so one whose wait is a
 /// request drops it ([`ByteRangeSource::hint_cancellation`](pgdt_io::ByteRangeSource::hint_cancellation)); a run it stops
 /// saves what it holds and returns [`MapRun::interrupted`]. A caller that

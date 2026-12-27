@@ -265,7 +265,7 @@ fn every_fixture_backfills_to_the_cache_one_gathering_parse_writes() {
     });
 }
 
-/// How wide one piece of a plain source's window is at the shipped chunk
+/// How wide one piece a leader cuts of a plain source is at the shipped chunk
 /// size, which is never less than the floor `pgdt_mapping`'s `scan_region`
 /// applies, one reader's charge.
 ///

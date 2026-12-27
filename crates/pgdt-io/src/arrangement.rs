@@ -112,7 +112,7 @@ pub enum Jobs {
     Recommended(usize),
     /// **A ceiling a mapping pass's interior split probes up to from one**,
     /// lowered to what the allowance affords as a recommendation is: the
-    /// readers are carved at it, and how many of them read each window is
+    /// readers are carved at it, and how many of them read each lap is
     /// the probe's ([`Arrangement::probes`]; `docs/design/decisions.md`,
     /// "D201").
     Ceiling(usize),
@@ -484,9 +484,9 @@ impl Arrangement {
     }
 
     /// **Whether the count is a ceiling** ([`Jobs::Ceiling`]): a mapping
-    /// pass's interior split probes how many of its readers read each window,
+    /// pass's interior split probes how many of its readers read each lap,
     /// from one up to it, where a stated or recommended count reads every
-    /// window at the count (`docs/design/decisions.md`, "D201").
+    /// lap at the count (`docs/design/decisions.md`, "D201").
     pub fn probes(&self) -> bool {
         self.probes
     }

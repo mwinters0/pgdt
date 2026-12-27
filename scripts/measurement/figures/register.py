@@ -945,7 +945,7 @@ FIGURES: list[declaration.Figure] = [
             # Its `INSERT` legs read a run, in pieces above one worker.
             *declaration.INSERT_RUN,
             "scripts/generate_insert_run_bench.py",
-            # Its plain `parse` legs' windows are the probe's event, read
+            # Its plain `parse` legs' laps are the probe's event, read
             # through the status output's filter (`crates/pgdt/src/`).
             "crates/pgdt-mapping/src/interior/width.rs",
             # Its unstated rows read the count a source recommends.

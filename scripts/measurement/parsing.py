@@ -1,5 +1,5 @@
 """Reading what a timed run printed: bash's `time`, the resident-set wrapper, the instruction
-counter, an instrument build's report, the probe's windows, the OOM killer's verdict, criterion's
+counter, an instrument build's report, the probe's laps, the OOM killer's verdict, criterion's
 estimates."""
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ def timed_stderr(script: str, text: str) -> str:
     and nothing where it runs one that never finished.
 
     **Every reading off stderr but the OOM oracle's is taken from this**, since a builder prints the
-    status lines a timed run does (`scan started`, a probe's windows), and a
+    status lines a timed run does (`scan started`, a probe's laps), and a
     run printing none of its own would otherwise record the builder's. A
     builder that failed left no timed run, so nothing of the text is one's. A
     sitting taken before the marker recorded its builders' `resolved_jobs` and
@@ -276,7 +276,7 @@ SETTLED_WIDTH_RE = re.compile(r"\b(copy_width|insert_width)=(\d+)\b")
 
 def parse_probe_status(text: str) -> dict[str, int]:
     """What a probed pass said it chose: its `ceiling`, and the width each
-    shape it probed a window of settled at, `copy_width` and `insert_width`,
+    shape it probed a lap of settled at, `copy_width` and `insert_width`,
     off the last `scan complete` line.
 
     `{}` where the run said none of them — a pass at a stated count, or one
@@ -390,17 +390,21 @@ def parse_query_notes(text: str) -> dict[str, str]:
 
 #: The environment a probed leg runs under (`RunSpec.env`): `PGDT_LOG` raising
 #: the probe's target to `debug` and nothing else, so the run says one `scan
-#: window` line a window its interior split dispatched
+#: lap` line a lap its interior split read
 #: (`docs/design/decisions.md`, "D200").
 PROBE_ENV = "PGDT_LOG=pgdt::probe=debug"
 
-#: One window's event (`pgdt_mapping`'s `interior/width.rs`, `Probe::window`),
+#: The message a lap's event opens with. A build cutting a block a window of
+#: pieces at a time, a `--baseline` leg's among them, says `scan window`.
+PROBE_MESSAGE = "scan lap|scan window"
+
+#: One lap's event (`pgdt_mapping`'s `interior/width.rs`, `Probe::lap`),
 #: its fields read off what follows the message, past any span prefix.
-PROBE_WINDOW_RE = re.compile(r"^.*\bDEBUG\b.*?\bscan window\b(.*)$", re.MULTILINE)
+PROBE_WINDOW_RE = re.compile(r"^.*\bDEBUG\b.*?\b(?:" + PROBE_MESSAGE + r")\b(.*)$", re.MULTILINE)
 
 PROBE_FIELD_RE = re.compile(r'\b([a-z]+)=("[^"]*"|\S+)')
 
-#: Each field a window's event carries, and how its value reads.
+#: Each field a lap's event carries, and how its value reads.
 PROBE_FIELDS = {
     "shape": str,
     "width": int,
@@ -412,19 +416,19 @@ PROBE_FIELDS = {
 
 
 def parse_windows(text: str) -> list[dict]:
-    """Every window the probe measured, in the order the run said them: its
+    """Every lap the probe measured, in the order the run said them: its
     `shape`, `width`, `pieces`, `bytes`, `nanos` and `closes`.
 
     `[]` where the run said none — a serial pass, or a leg not run under
     `PROBE_ENV`. **A line missing a field is refused**, not skipped: the event
-    changed shape, and a table reading the rest would describe fewer windows
+    changed shape, and a table reading the rest would describe fewer laps
     than the run measured."""
     windows = []
     for match in PROBE_WINDOW_RE.finditer(text):
         fields = {k: v.strip('"') for k, v in PROBE_FIELD_RE.findall(match.group(1))}
         missing = [name for name in PROBE_FIELDS if name not in fields]
         if missing:
-            raise ValueError(f"a `scan window` line lacks {missing}: {match.group(0)!r}")
+            raise ValueError(f"a `scan lap` line lacks {missing}: {match.group(0)!r}")
         windows.append({name: read(fields[name]) for name, read in PROBE_FIELDS.items()})
     return windows
 

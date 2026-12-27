@@ -1,5 +1,5 @@
 """The placement recipe: where each chunk a reader scans was written and where
-it was scanned (`pgdt::placement`), joined to the probe's windows
+it was scanned (`pgdt::placement`), joined to the probe's laps
 (`measurement.placement`), read by the introspection build over every reader
 (`docs/design/threading.md`, "Open questions"). An attribution is no figure,
 so printed."""
@@ -31,7 +31,7 @@ PLACEMENT_BUILD = release.Build(features=("introspect",))
 #: That build's target directory under `image.image_target_dir`.
 PLACEMENT_TARGET = "introspect"
 
-#: What every run states: the probe's windows and the chunks' placement, both
+#: What every run states: the probe's laps and the chunks' placement, both
 #: at `debug`, and nothing else raised (`parsing.PROBE_ENV`'s variable).
 PLACEMENT_ENV = "PGDT_LOG=pgdt::probe=debug,pgdt::placement=debug"
 
@@ -64,7 +64,7 @@ CONTROL_INPUT = "control"
 CONTROL_JOBS: tuple[int | None, ...] = (None, 2)
 
 #: The cache-aware scheduling toggle's input and count: `control` stating
-#: none, the pass whose windows settle over its opening.
+#: none, the pass whose laps settle over its opening.
 TOGGLE_INPUT = "control"
 
 
@@ -160,11 +160,11 @@ def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | Non
     **What it answers** is where each chunk's write and scan ran, chunk by
     chunk, on every reader: the mapping pass's pieces, its serial loop, an
     `.xz` file's decode and a query's replay under both runtimes. Each run's
-    stderr is its log; the join prints, a window a line, how many of its
+    stderr is its log; the join prints, a lap a line, how many of its
     chunks were written and scanned in one L3 and how many crossed.
 
     **What would falsify the crossing**, stated before any run: a slow
-    window's chunks crossing L3 domains no more often than a settled window's
+    lap's chunks crossing L3 domains no more often than a settled lap's
     (reading 1); the domain count, if the two-core pair's arms read alike
     (reading 2, its arms `control`'s, this machine's `control_arms` unless
     named); the kernel's aggregation, if off and on settle alike (reading 3).
@@ -294,7 +294,7 @@ def placement_recipe(cfg: config.Config, commit: str, control: ControlArms | Non
         lines.append(f"{c} env {PLACEMENT_ENV} {sql} >/dev/null 2>{out / f'sql-{QUERY_INPUT}-unstated-{rep}'}.log")
     lines.append("")
 
-    head("The join: every log, a window a line (`measurement.placement`).")
+    head("The join: every log, a lap a line (`measurement.placement`).")
     lines += [f"(cd scripts && uv run python -m measurement.placement {out}/*.log) >{out}/joined.txt", ""]
 
     head("Tear down: tmpfs is 16 G and these inputs do not fit beside a sweep's.")

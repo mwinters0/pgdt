@@ -164,13 +164,13 @@ class Session:
         self._instrument_reports = 0
         #: The report the last run wrote, or `{}` where the leg declared none.
         self._last_instrument: dict[str, str] = {}
-        #: The windows the probe measured, **one list per rep**, under the same
+        #: The laps the probe measured, **one list per rep**, under the same
         #: keys as `rss`, for each leg run under `parsing.PROBE_ENV`: `instrument`'s
-        #: shape, a rep's windows being readings rather than a fact alike
+        #: shape, a rep's laps being readings rather than a fact alike
         #: across reps, and a rep that said none — a serial one — kept as an
-        #: empty list, so a rep's windows stay beside its reading.
+        #: empty list, so a rep's laps stay beside its reading.
         self.windows: dict[str, list[list[dict]]] = {}
-        #: The windows the last run said (`parsing.parse_windows`).
+        #: The laps the last run said (`parsing.parse_windows`).
         self._last_windows: list[dict] = []
         #: What a probed pass said it chose, **one dict per rep**, under the
         #: same keys and for the same legs as `windows`: its ceiling and the
@@ -902,7 +902,7 @@ class Session:
                 "maxrss_kib": self._last_rss,
                 # `None` on a leg its figure does not count.
                 "instructions_u": self._last_instructions,
-                # A probed leg's windows and the widths it settled at, under
+                # A probed leg's laps and the widths it settled at, under
                 # either arm, as its count is (`windows`, `statuses` keep the
                 # first arm's alone, for its tables); `None` on a leg not run
                 # under `parsing.PROBE_ENV`.

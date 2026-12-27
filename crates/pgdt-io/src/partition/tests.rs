@@ -33,6 +33,18 @@ fn a_plain_window_is_its_pieces_times_the_worker_count_and_not_its_charge() {
     assert_eq!(charged.window_end(0, 2, u64::MAX), 128, "a charge moves no window");
 }
 
+/// **A piece asked for from anywhere short of the limit ends past where it
+/// starts**, at the next boundary where the source names its own, so a leader
+/// cutting one after another tiles its block and comes to its end — over a
+/// source stating pieces of no width too.
+#[test]
+fn a_piece_always_ends_past_where_it_starts() {
+    let at = |start, want| Partitioning::at(vec![20, 40, 47, 90], 1).window_end(start, want, 60);
+    assert_eq!([0, 19, 20, 46, 47, 59].map(|start| at(start, 1)), [20, 20, 40, 47, 60, 60]);
+    assert_eq!([0, 20, 41].map(|start| at(start, 2)), [40, 47, 60]);
+    assert_eq!(Partitioning::anywhere(0, 1).window_end(7, 1, 60), 8);
+}
+
 /// **A piece's first read ends where the parcel it begins in does, or where
 /// the piece does**, whatever the parcels' lengths and however many the piece
 /// covers; a chunked source's is its chunk (`docs/design/decisions.md`,

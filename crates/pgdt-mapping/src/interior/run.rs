@@ -25,7 +25,7 @@ use pgdt_io::internal::{ReaderThread, cut};
 use pgdt_io::{BlockingRead, Holder};
 use pgdt_model::{BlockRecord, FileLine};
 
-use super::width::{Cut, Shape, Window};
+use super::width::{Lap, Moment, Shape};
 use super::{Arrangement, granting_wait};
 use crate::context::ReadContext;
 use crate::open::{OpenRun, OpenRunPiece, Opening};
@@ -86,8 +86,8 @@ pub(crate) async fn scan_run(
 /// (`docs/design/decisions.md`, "D157"); a refuted piece is read again by
 /// itself, on a thread of its own, once the window has drained, holding no
 /// sibling's draw. **Each window is
-/// timed and handed to the run's probe**, which answers the next one's width,
-/// as a `COPY` region's is (`super::width`); a piece read alone is no window.
+/// timed and handed to the run's probe as a lap**, which answers the next
+/// one's width (`super::width`); a piece read alone is no window.
 async fn read_run(
     ctx: &ReadContext<'_>,
     arrangement: &Arrangement,
@@ -101,12 +101,12 @@ async fn read_run(
     let mut probe = ctx.width.probe(ctx.source, *workers, Shape::Run);
     loop {
         // Once per window or piece read alone, as a `COPY` region checks
-        // once per window (`docs/design/decisions.md`, "D26").
+        // once per piece (`docs/design/decisions.md`, "D26").
         if ctx.cancel.is_cancelled() {
             return Ok(RunScan::Cancelled);
         }
         debug_assert!(at < *size, "a run going on past the file's end");
-        let started = Cut::now();
+        let started = Moment::at(at);
         let width = probe.width();
         let ranges = cut(at..advice.window_end(at, width, *size), advice, width);
         let limit = ranges[0].end;
@@ -135,7 +135,8 @@ async fn read_run(
         let pieces = ranges.len();
         let mut measure = |through: u64, closes: bool| {
             let bytes = through.saturating_sub(window_at);
-            probe.window(Window { pieces, bytes, elapsed: started.elapsed(), closes });
+            let elapsed = started.elapsed(through);
+            probe.lap(Lap { pieces, bytes, elapsed, closes }, 0);
         };
         let mut asks =
             vec![(Ask::Exact { entry: exact.clone(), at: (data.at(at), line), limit }, first)];

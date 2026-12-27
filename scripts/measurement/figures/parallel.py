@@ -171,8 +171,8 @@ PARALLEL_WARM_LEGS: tuple[tuple[str, str, str], ...] = (*PARALLEL_LEGS, PARALLEL
 #: (`PARALLEL_SCAN_PREBUILT`); a `parse` reads the dump alone.
 #:
 #: **A `COPY` block's `parse` is read cold on every device for the probe's
-#: windows, not for a gain**: it is past every device's floor at one worker,
-#: so what its column reads is what a width's windows vary by on a
+#: laps, not for a gain**: it is past every device's floor at one worker,
+#: so what its column reads is what a width's laps vary by on a
 #: device-bound read, the noise the probe's margin must beat there
 #: (`decisions.md`, "D202").
 PARALLEL_COLD_LEGS: tuple[tuple[str, str, str, str], ...] = (
@@ -213,32 +213,32 @@ UNSTATED_FAMILIES: dict[str, str] = {
 }
 
 #: The inputs whose stated `parse` rows run under `parsing.PROBE_ENV`, every
-#: rep's windows kept (`Session.windows`): **the plain ones, the probe
-#: steering a plain source alone** (`decisions.md`, "D2"). A `.xz` leg's stated rows run without it, its windows being no
+#: rep's laps kept (`Session.windows`): **the plain ones, the probe
+#: steering a plain source alone** (`decisions.md`, "D2"). A `.xz` leg's stated rows run without it, its laps being no
 #: constant's evidence; every `parse` column's unstated row runs under it,
 #: the provider's under none (`_unstated_specs`).
 PROBED_INPUTS: tuple[str, ...] = ("control", "insert_run")
 
-#: The shape each probed input's windows carry (`Probe`'s `Shape`): a
+#: The shape each probed input's laps carry (`Probe`'s `Shape`): a
 #: `COPY` block's rows, or an `INSERT` run's tuples.
 PROBED_SHAPES: dict[str, str] = {"control": "rows", "insert_run": "run"}
 
-#: How many consecutive windows the window table reads a rate over, the
+#: How many consecutive laps the lap table reads a rate over, the
 #: spans a step's mean could be taken across: each is set against the span
 #: before it in its block at the same width, later over earlier, so what a
 #: cell reads is how far a later span of one width reads from an earlier
 #: one, the margin a wider span must clear and the drift along a pass. No
-#: longer span: at the widest width a block holds too few windows to pair two
+#: longer span: at the widest width a block holds too few laps to pair two
 #: such spans more than once.
 PROBE_SPANS: tuple[int, ...] = (1, 2, 4)
 
-#: `pgdt_mapping`'s `interior::width::PROBE_SPAN`, mirrored: the windows the
+#: `pgdt_mapping`'s `interior::width::PROBE_SPAN`, mirrored: the laps the
 #: probe reads a width's rate over, so the span of `PROBE_SPANS` its margin
 #: is judged at (`margin_table`).
 PROBE_SPAN: int = 4
 
 #: `pgdt_mapping`'s `interior::width::PROBE_MARGIN`, mirrored: what a wider
-#: width's rate must pass the kept one's by, read once off this figure's window
+#: width's rate must pass the kept one's by, read once off this figure's lap
 #: table and judged by every sitting of it since (`margin_table`;
 #: `docs/design/decisions.md`, "D202").
 PROBE_MARGIN: float = 1.33
@@ -374,15 +374,15 @@ def probe_problems(
     figure: str = FIGURE,
     probed: Mapping[str, str] = PROBED_SHAPES,
 ) -> list[str]:
-    """Why a probed `parse` leg's windows are not the instrument its table
+    """Why a probed `parse` leg's laps are not the instrument its table
     reads, keyed by each spec's `RunSpec.key` under `figure`, each input's
     shape read off `probed`.
 
-    **Every rep of a leg above one worker must say windows, each at the
+    **Every rep of a leg above one worker must say laps, each at the
     width its `--jobs` states and of its input's shape**, the probe measuring
     and never steering at a stated count; **a one-worker rep must say
-    none**, a serial pass cutting no window. A rep with none above one is the
-    environment not reaching the run, or no block cut; a window at another
+    none**, a serial pass cutting no lap. A rep with none above one is the
+    environment not reaching the run, or no block cut; a lap at another
     width is a probe steering, or a row labelled with a count it did not
     run."""
     bad = []
@@ -392,21 +392,21 @@ def probe_problems(
         jobs = int(spec.command.rpartition("-jobs-")[2])
         reps = windows.get(spec.key(figure))
         if not reps:
-            bad.append(f"{spec.label}: no rep's windows were kept")
+            bad.append(f"{spec.label}: no rep's laps were kept")
             continue
         for i, rep in enumerate(reps, 1):
             if jobs == shapes.PARALLEL_BASELINE:
                 if rep:
-                    bad.append(f"{spec.label}, rep {i}: a serial pass said {len(rep)} windows")
+                    bad.append(f"{spec.label}, rep {i}: a serial pass said {len(rep)} laps")
                 continue
             if not rep:
-                bad.append(f"{spec.label}, rep {i}: said no window")
+                bad.append(f"{spec.label}, rep {i}: said no lap")
             widths = {w["width"] for w in rep} - {jobs}
             if widths:
-                bad.append(f"{spec.label}, rep {i}: windows at widths {sorted(widths)}")
+                bad.append(f"{spec.label}, rep {i}: laps at widths {sorted(widths)}")
             shapes_said = {w["shape"] for w in rep} - {probed[spec.input]}
             if shapes_said:
-                bad.append(f"{spec.label}, rep {i}: windows of shape {sorted(shapes_said)}")
+                bad.append(f"{spec.label}, rep {i}: laps of shape {sorted(shapes_said)}")
     return bad
 
 
@@ -422,7 +422,7 @@ def unstated_problems(
     `probed` gives a shape read as plain and any other as compressed.
 
     **Every rep over a plain input must say its ceiling and the width its
-    input's shape settled at, no wider than the ceiling, and every window it
+    input's shape settled at, no wider than the ceiling, and every lap it
     measured of that shape and no wider**: the pass probed, climbing from
     one (`docs/design/decisions.md`, "D201"). **Every rep over a compressed
     input must say neither**, its source recommending D2's count and nothing
@@ -452,9 +452,9 @@ def unstated_problems(
                 bad.append(f"{spec.label}, rep {i}: settled at {settled} under a ceiling of {ceiling}")
             rep_windows = windows.get(key, [])[i - 1 : i] or [[]]
             if {w["shape"] for w in rep_windows[0]} - {shape}:
-                bad.append(f"{spec.label}, rep {i}: windows of another shape than {shape!r}")
+                bad.append(f"{spec.label}, rep {i}: laps of another shape than {shape!r}")
             if any(w["width"] > ceiling for w in rep_windows[0]):
-                bad.append(f"{spec.label}, rep {i}: a window wider than its ceiling of {ceiling}")
+                bad.append(f"{spec.label}, rep {i}: a lap wider than its ceiling of {ceiling}")
     return bad
 
 
@@ -531,8 +531,8 @@ def _quantile(values: Sequence[float], p: float) -> float:
 
 
 def _blocks(rep: Sequence[Mapping]) -> list[list[Mapping]]:
-    """A rep's windows cut into its blocks', in order: a window holding its
-    block's end closes one, and the next window opens the next. The event
+    """A rep's laps cut into its blocks', in order: a lap holding its
+    block's end closes one, and the next lap opens the next. The event
     carries no other block boundary."""
     blocks: list[list[Mapping]] = [[]]
     for w in rep:
@@ -543,7 +543,7 @@ def _blocks(rep: Sequence[Mapping]) -> list[list[Mapping]]:
 
 
 def _rate(windows: Sequence[Mapping]) -> float | None:
-    """Windows' bytes over their time, as a probe reading them together
+    """Laps' bytes over their time, as a probe reading them together
     would take it; `None` where they took none."""
     nanos = sum(w["nanos"] for w in windows)
     return sum(w["bytes"] for w in windows) / nanos if nanos > 0 else None
@@ -557,8 +557,8 @@ def _spread(values: Sequence[float], unit: str = "") -> str:
 
 
 def _steady_blocks(rep: Sequence[Mapping]) -> tuple[list[list[Mapping]], list[Mapping], int]:
-    """A rep's blocks' steady windows, each block's in order, beside each
-    block's opening window and how many closing ones were set apart
+    """A rep's blocks' steady laps, each block's in order, beside each
+    block's opening lap and how many closing ones were set apart
     (`window_rows`)."""
     steady: list[list[Mapping]] = []
     openers: list[Mapping] = []
@@ -575,7 +575,7 @@ def _steady_blocks(rep: Sequence[Mapping]) -> tuple[list[list[Mapping]], list[Ma
 
 
 def span_steps(reps: Sequence[Sequence[Mapping]], k: int) -> list[float]:
-    """Every rep's steady windows read `k` at a time, each span's rate set
+    """Every rep's steady laps read `k` at a time, each span's rate set
     against the span before it in its block, later over earlier; no span
     pairs two blocks (`window_rows`)."""
     steps: list[float] = []
@@ -588,19 +588,19 @@ def span_steps(reps: Sequence[Sequence[Mapping]], k: int) -> list[float]:
 
 
 def window_rows(label: str, width: int, reps: Sequence[Sequence[Mapping]]) -> list[str]:
-    """One row of the window table: a probed leg's windows at one width,
+    """One row of the lap table: a probed leg's laps at one width,
     every rep's pooled.
 
-    **A block's closing and opening windows are counted and set apart**: a
+    **A block's closing and opening laps are counted and set apart**: a
     closing one's last pieces read past the block's end and its bytes stop
     there, and an opening one reads the block's start, which may cost what no
-    later window does, so neither rate is the width's alone. The rest, a block's steady windows, are what
+    later lap does, so neither rate is the width's alone. The rest, a block's steady laps, are what
     the medians, the within-rep spread and the steps read. **Each rep's rates
-    are read against that rep's own median** of its steady windows before
+    are read against that rep's own median** of its steady laps before
     they are pooled, so a level one rep holds throughout — a machine state, a
-    page cache warming — is no dispersion between windows; an opening
-    window's rate is read against it too, in a column of its own. A span's
-    rate is its bytes over its time, as a probe reading `k` windows would take
+    page cache warming — is no dispersion between laps; an opening
+    lap's rate is read against it too, in a column of its own. A span's
+    rate is its bytes over its time, as a probe reading `k` laps would take
     it, and each span is set against the span before it in its block, **later
     over earlier**, at p10 and p90: a drift along a pass reads as their
     asymmetry rather than as noise. No span pairs two blocks."""
@@ -638,8 +638,8 @@ def window_rows(label: str, width: int, reps: Sequence[Sequence[Mapping]]) -> li
 
 
 def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
-    """**What each probed leg's windows read at a fixed width**, warm and cold
-    on each device: the instrument the probe's margin and window are read off
+    """**What each probed leg's laps read at a fixed width**, warm and cold
+    on each device: the instrument the probe's margin and span are read off
     (`decisions.md`, "D202"), a row a column and width
     above one."""
     rows = [
@@ -650,8 +650,8 @@ def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
         [
             "Probed column",
             "Width",
-            "Windows",
-            "Median window",
+            "Laps",
+            "Median lap",
             "Median rate",
             "Within a rep, p10–p90",
             "Opening, against its rep, p10–p90",
@@ -663,7 +663,7 @@ def window_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
 
 def _probed_widths(specs: Sequence[runspec.RunSpec]) -> list[tuple[str, int, runspec.RunSpec]]:
     """Each probed column's stated rows above one worker, as the column's
-    label, the width and the spec: the window table's rows, in its order."""
+    label, the width and the spec: the lap table's rows, in its order."""
     widths = []
     for spec in specs:
         if spec.env != parsing.PROBE_ENV or spec.command == shapes.PARALLEL_UNSTATED:
@@ -675,7 +675,7 @@ def _probed_widths(specs: Sequence[runspec.RunSpec]) -> list[tuple[str, int, run
 
 
 def _p90_as_read(steps: Sequence[float]) -> float:
-    """A step's p90 at the two places the window table states it, which the
+    """A step's p90 at the two places the lap table states it, which the
     margin was read at."""
     return float(f"{_quantile(steps, 0.9):.2f}")
 
@@ -689,7 +689,7 @@ def margin_judgment(
 
     `PROBE_MARGIN` stands while every column reads at or under it, and is
     owed its re-read off the first sitting reading one over
-    (`docs/design/decisions.md`, "D202"). **A p90 is judged as the window
+    (`docs/design/decisions.md`, "D202"). **A p90 is judged as the lap
     table states it**, at two places, the precision the margin was read off
     that table at, so a sitting reading the one that set it cannot read over
     it. *Rejected:* the unrounded quantile, which a margin read at two places
@@ -724,13 +724,13 @@ def _quoted(labels: Sequence[str]) -> str:
 
 def margin_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
     """The probe's margin as this sitting judges it (`margin_judgment`),
-    after the window table it is read off, saying where a column reads over
+    after the lap table it is read off, saying where a column reads over
     it and that the margin is then owed its re-read."""
     rows, over, unpaired = margin_judgment(session.windows, specs)
     lead = (
         f"\n\n**The probe's margin, judged by this sitting**: each probed column's widest "
         f"later-over-earlier p90 at spans of {PROBE_SPAN}, `PROBE_SPAN`, over its widths, as the "
-        f"window table states it, against `PROBE_MARGIN`, {PROBE_MARGIN:.2f}×, which stands while "
+        f"lap table states it, against `PROBE_MARGIN`, {PROBE_MARGIN:.2f}×, which stands while "
         "every column reads at or under it and is owed its re-read off the first sitting reading "
         'one over (`docs/design/decisions.md`, "D202").\n\n'
     )
@@ -746,7 +746,7 @@ def margin_table(session: Session, specs: Sequence[runspec.RunSpec]) -> str:
     if over:
         verdict = (
             f"**Over the margin: {_quoted(over)}. `PROBE_MARGIN` is owed its re-read off "
-            "this sitting's window table.**"
+            "this sitting's lap table.**"
         )
     else:
         verdict = "Every column judged reads at or under the margin, so `PROBE_MARGIN` stands."
@@ -785,7 +785,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
     `target_partitions`; each `parse` column's row stating no `--jobs`, and the
     HDD provider column's stating no `target_partitions`, held to its column's
     best stated row (`held_to`); and each plain `parse` leg's
-    windows, as its probe measured them at each fixed width (`window_table`).
+    laps, as its probe measured them at each fixed width (`window_table`).
 
     **Every cell is read against the one-job cell of its own leg**, which is
     both the figure's content — what the second worker through the twenty-fourth
@@ -826,7 +826,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
             raise RuntimeError(f"{figure} states readers its runs did not run: " + "; ".join(problems))
         problems = probe_problems(legs, session.windows)
         if problems:
-            raise RuntimeError(f"{figure}'s windows are not its probe's: " + "; ".join(problems))
+            raise RuntimeError(f"{figure}'s laps are not its probe's: " + "; ".join(problems))
         problems = unstated_problems(legs, session.statuses, session.windows)
         problems += provider_unstated_problems(legs, session.reported)
         if problems:
@@ -976,7 +976,7 @@ def run_parallel_scan_throughput(session: Session) -> str:
         "plain typed provider scan, whose default asks for the session's `target_partitions` "
         "on any device ([`../status/deficiencies.md`](../status/deficiencies.md), `KD112`). A `COPY` "
         "block's `parse` is read off each device too, though past every floor at one "
-        "worker, for its windows rather than a gain: on a device-bound read they are the "
+        "worker, for its laps rather than a gain: on a device-bound read they are the "
         "noise the probe's margin must beat (below). Each row is "
         "read against its own column's one-worker row, and each column against its device's "
         "floor, the table below the first: `dd` over the same file on the same device in "
@@ -1007,24 +1007,24 @@ def run_parallel_scan_throughput(session: Session) -> str:
 
 
 def _window_note() -> str:
-    """What the window table reads, ahead of it."""
+    """What the lap table reads, ahead of it."""
     spans = ", ".join(map(str, PROBE_SPANS))
     return (
-        "\n**What the probe measured of each window**, on every plain `parse` leg: each runs "
-        f"under `{parsing.PROBE_ENV}`, so every window its interior split dispatched that "
-        "carries its block forward says "
-        "one `scan window` line — its width, its bytes and how long it took from its cut to "
-        'its last piece folded (`docs/design/decisions.md`, "D200") — and the harness '
+        "\n**What the probe measured of each lap**, on every plain `parse` leg: each runs "
+        f"under `{parsing.PROBE_ENV}`, so every lap its interior split read, as "
+        "many pieces folded as its width, says one `scan lap` line — its width, its bytes "
+        "and how long it took, of a `COPY` block from the lap before it and of an `INSERT` "
+        'run from its cut (`docs/design/decisions.md`, "D200", "D201") — and the harness '
         "keeps every rep's. At a stated `--jobs` the probe measures and never steers, so "
-        "every window of a row is read at its count, and every run was held to that, a "
-        "serial rep saying none. A window holding its block's end reads past it, and one "
-        "opening a block reads its start, which may cost what no later window does, so each "
+        "every lap of a row is read at its count, and every run was held to that, a "
+        "serial rep saying none. A lap holding its block's end reads past it, and one "
+        "opening a block reads its start, which may cost what no later lap does, so each "
         "is counted and set apart; the "
-        "rest are a block's steady windows, which the medians and spreads read. *Within a "
-        "rep* is each steady window's rate against its rep's own median, pooled over the "
-        "reps: the dispersion between windows at one width, a level a whole rep holds "
-        "excluded. *Opening* is each block's opening window's rate against the same median. "
-        f"*Spans of k* reads a block's steady windows k at a time, k one of {spans}, each "
+        "rest are a block's steady laps, which the medians and spreads read. *Within a "
+        "rep* is each steady lap's rate against its rep's own median, pooled over the "
+        "reps: the dispersion between laps at one width, a level a whole rep holds "
+        "excluded. *Opening* is each block's opening lap's rate against the same median. "
+        f"*Spans of k* reads a block's steady laps k at a time, k one of {spans}, each "
         "span's rate its bytes over its time, and sets each span against the one before it "
         "in its block, later over earlier, no span pairing two blocks: p90 bounds what a "
         "later span of one width reads above an earlier one, which a wider span's rate must "
@@ -1051,12 +1051,12 @@ def _unstated_note() -> str:
         "the allowance kept, so its count is the source's recommendation "
         '(`docs/design/decisions.md`, "D2", "D201"): over a plain file a ceiling, the CPUs '
         "the container was given, which the mapping pass probes up to from one, keeping a "
-        "wider window's read only where its rate rises past the probe's margin, a `COPY` "
+        "wider width only where its rate rises past the probe's margin, a `COPY` "
         "block's width carried apart from a run's; over the `.xz` the count the source "
         "recommends, nothing probing. Each plain cell says the ceiling its run said on its "
         "`scan arrangement` line and the width its input's shape settled at on `scan "
         "complete`, every rep's in order where they differ, and every rep was held to "
-        "having probed, its windows no wider than its ceiling; the `.xz` cell says the count "
+        "having probed, its laps no wider than its ceiling; the `.xz` cell says the count "
         "its `scan started` line resolved, and every rep was held to saying no ceiling. "
         "Each unstated cell is then held to its column's best stated row, the one of least "
         "median wall, every column's alike, **one way**: its median within that row's range "

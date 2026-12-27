@@ -127,7 +127,7 @@ class ReplaySession(timing.Session):
         #: whose reports went missing.
         self.instrument = raw.get("instrument", {})
         #: Absent from every sitting taken before the harness kept the
-        #: probe's windows (`Session.windows`).
+        #: probe's laps (`Session.windows`).
         self.windows = raw.get("windows", {})
         #: Absent from every sitting taken before the harness kept what a
         #: probed pass said it chose (`Session.statuses`).

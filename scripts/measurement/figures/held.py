@@ -31,7 +31,7 @@ HELD_INPUT = inputs.INSERT_RUN_INPUTS[1]
 #: shapes, not a family of their own**: the two differ by `--jobs 1` alone.
 #: **Both run under `parsing.PROBE_ENV`, as that figure's `insert_run` rows
 #: do**, so a leg differs from its row there by the input alone: the
-#: `--jobs 1` leg held to saying no window, the unstated one to having probed
+#: `--jobs 1` leg held to saying no lap, the unstated one to having probed
 #: and its cell saying the ceiling and width it settled at, by that figure's
 #: own checks (`HELD_SHAPES`). *Rejected:* the `--jobs 1` leg alone, which holds no wall over the pieces,
 #: whose reads take a held line's round as the serial loop's do
@@ -39,14 +39,14 @@ HELD_INPUT = inputs.INSERT_RUN_INPUTS[1]
 #: to read what held units cost a parallel pass, a difference of walls being
 #: no gate cell. **The unstated cell's verdict is the apparatus's, never
 #: D173's reopening test**: a pass of many pieces beats one worker however
-#: long it waits on a held unit's join, which the probe's windows or a
+#: long it waits on a held unit's join, which the probe's laps or a
 #: placement run attribute.
 HELD_LEGS: tuple[tuple[str, str], ...] = (
     (f"{shapes.JOBS_AXIS[0]}{shapes.PARALLEL_BASELINE}", "`--jobs 1`"),
     (shapes.PARALLEL_UNSTATED, "unstated"),
 )
 
-#: The shape the probe reads its input's windows as: an `INSERT` run's
+#: The shape the probe reads its input's laps as: an `INSERT` run's
 #: tuples, `insert_run`'s, whose rows it holds (`parallel.PROBED_SHAPES`).
 HELD_SHAPES: dict[str, str] = {HELD_INPUT: parallel.PROBED_SHAPES["insert_run"]}
 
@@ -68,7 +68,7 @@ def _held_specs() -> list[runspec.RunSpec]:
 
 def held_problems(specs: Sequence[runspec.RunSpec], session: Session) -> list[str]:
     """Why a leg did not read what its row in `parallel-scan-throughput`
-    reads: the `--jobs 1` leg saying a window, or the unstated leg not
+    reads: the `--jobs 1` leg saying a lap, or the unstated leg not
     having probed (`parallel.probe_problems`, `parallel.unstated_problems`)."""
     return parallel.probe_problems(
         specs, session.windows, FIGURE, HELD_SHAPES

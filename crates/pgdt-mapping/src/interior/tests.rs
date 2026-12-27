@@ -237,11 +237,11 @@ fn more_pieces_than_rows_still_counts_every_row_once() {
     }
 }
 
-/// A window that does not reach the terminator answers `None` rather than
+/// Pieces that do not reach the terminator answer `None` rather than
 /// closing the block short, which is what tells the leader to hand out more
 /// of the interior. The limit lands one byte into the first row.
 #[test]
-fn a_window_short_of_the_terminator_closes_nothing() {
+fn pieces_short_of_the_terminator_close_nothing() {
     let file = b"COPY public.t (a) FROM stdin;\n1\n2\n3\n\\.\n".to_vec();
     let block = &reference(&file)[0];
     let piece = scan_piece(
@@ -419,7 +419,7 @@ fn reads<'a>(
     ReadContext { source, archive: None, options, run, ledger, cancel, extent, width: &FIXED }
 }
 
-/// Every window at the arrangement's count, as a stated `--jobs` reads.
+/// Every lap at the arrangement's count, as a stated `--jobs` reads.
 static FIXED: width::Width = width::Width::fixed();
 
 /// [`scan_region`] over the region of `public.t` whose header is at
@@ -465,10 +465,10 @@ async fn region_recorded<S: Owned>(
 ///
 /// A dump fixture is kilobytes and the source's own piece is several read
 /// chunks (`pgdt_io`'s `PLAIN_PARTITION_CHUNKS`), so at the shipped chunk
-/// size every block here sits inside one window's first piece and the
+/// size every block here sits inside one piece and the
 /// scheduler gains nothing. Reading 8 bytes at a time makes the
 /// source advise 64-byte pieces, each reader billed its 8-byte chunk, which
-/// is what exercises the window loop, the tail read and a line carried
+/// is what exercises the fold, the tail read and a line carried
 /// across a worker's reads at all. **It is bounded above by the smallest
 /// region any fixture here ends with**: [`scan_region`]'s floor is one
 /// reader's charge, so a larger chunk would decline a trailing block and
@@ -484,8 +484,8 @@ pub(crate) fn scheduled(source: &LocalFileSource, jobs: usize) -> ScanOptions {
 
 /// **The same property [`a_split_interior_answers_what_the_serial_scanner_answers`]
 /// asserts about the parse, asserted about the schedule**: the cut the
-/// leader actually makes — the source's own boundaries, window size and
-/// tail reads — is still invisible in the answer. At eight jobs the local
+/// leader actually makes — the source's own boundaries, its width and
+/// its tail reads — is still invisible in the answer. At eight jobs the local
 /// source's pool seats all eight readers (`docs/design/decisions.md`,
 /// "D4"), so no read here waits on a slot; one that does is
 /// [`a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same`].
@@ -954,7 +954,7 @@ async fn a_region_too_small_to_cut_is_left_to_the_serial_scanner() {
     assert_eq!(got.scan, RegionScan::Declined, "a kilobyte block against a shipped chunk");
 }
 
-/// Cancellation is answered between windows, and is neither a closed block
+/// Cancellation is answered before a piece is cut, and is neither a closed block
 /// nor an error: the caller banks the map it had before the region.
 #[tokio::test]
 async fn a_cancelled_region_closes_nothing_and_raises_nothing() {
@@ -1896,4 +1896,120 @@ fn a_metadata_level_worker_streams_what_it_would_hold() {
             }
         }
     }
+}
+
+/// A plain file whose reads are recorded as they begin, those beginning in
+/// `held` waiting until one at or past `until` has begun, and what had begun
+/// a moment after kept.
+struct Holding {
+    inner: Arc<LocalFileSource>,
+    held: std::ops::Range<u64>,
+    until: u64,
+    reads: tokio::sync::watch::Sender<Vec<u64>>,
+    by_then: std::sync::Mutex<Vec<u64>>,
+}
+
+impl Holding {
+    fn new(path: &std::path::Path, held: std::ops::Range<u64>, until: u64) -> Self {
+        let inner = Arc::new(open_local(path));
+        let reads = tokio::sync::watch::Sender::new(Vec::new());
+        Self { inner, held, until, reads, by_then: Default::default() }
+    }
+}
+
+impl Owned for Holding {
+    fn owned(self: &Arc<Self>) -> OwnedSource {
+        OwnedSource::built(Arc::clone(&self.inner)).wrap(|_| Arc::clone(self) as _)
+    }
+}
+
+impl ByteRangeSource for Holding {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = pgdt_core::Result<bytes::Bytes>> + Send + '_>,
+    > {
+        Box::pin(async move {
+            self.reads.send_modify(|reads| reads.push(offset));
+            if self.held.contains(&offset) {
+                let begun = |reads: &Vec<u64>| reads.iter().any(|&at| at >= self.until);
+                self.reads.subscribe().wait_for(begun).await.expect("the source is open");
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                self.by_then.lock().unwrap().clone_from(&self.reads.borrow());
+            }
+            self.inner.read_range(offset, len).await
+        })
+    }
+    fn extent(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
+    > {
+        self.inner.extent()
+    }
+    fn partitions(
+        &self,
+        range: std::ops::Range<u64>,
+        chunk: usize,
+        budget: u64,
+    ) -> pgdt_io::Partitioning {
+        self.inner.partitions(range, chunk, budget)
+    }
+}
+
+/// A block of 200 rows of four bytes, written under `dir`: its file, its
+/// path and where its pieces begin, 64 bytes apart ([`scheduled`]).
+fn even_rows(dir: &std::path::Path) -> (Vec<u8>, std::path::PathBuf, impl Fn(u64) -> u64 + use<>) {
+    let header = "COPY public.t (a) FROM stdin;\n";
+    let mut file = header.to_owned();
+    (100..300).for_each(|i| file.push_str(&format!("{i}\n")));
+    file.push_str("\\.\n");
+    let path = dir.join("even.sql");
+    std::fs::write(&path, &file).unwrap();
+    let data_offset = header.len() as u64;
+    (file.into_bytes(), path, move |piece| data_offset + 64 * piece)
+}
+
+/// `source`'s one block split among `jobs` readers, closed as `file`'s serial
+/// scan closes it, inside a minute.
+async fn closed_as_serial(source: &Arc<Holding>, file: &[u8], jobs: usize) {
+    let block = &reference(file)[0];
+    let options = scheduled(&source.inner, jobs);
+    let cancel = CancellationToken::new();
+    let (header, data, size) = (block.header_offset, block.data_offset, file.len() as u64);
+    let split = region(source, &options, &cancel, header, data, block.columns, size);
+    let got = tokio::time::timeout(std::time::Duration::from_secs(60), split).await;
+    let got = got.expect("no piece waits for one the leader has yet to cut").unwrap();
+    assert_eq!(got.scan, RegionScan::Closed(block.interior.end.clone()));
+}
+
+/// **A piece is cut as the one before the others is folded, and nothing
+/// drains** (`docs/design/decisions.md`, "D52"): with two readers, the second
+/// piece's first read waits for the third piece's to begin, which a leader
+/// folding the first two before it cuts a third never lets it.
+#[tokio::test]
+async fn a_piece_is_cut_while_another_still_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, path, piece) = even_rows(dir.path());
+    // The first piece's tail read begins where the second does, so what is
+    // held is the second's next read.
+    let source = Arc::new(Holding::new(&path, piece(1) + 8..piece(2), piece(2) + 8));
+    closed_as_serial(&source, &file, 2).await;
+}
+
+/// **No more pieces are out than the width, read or not**
+/// (`docs/design/decisions.md`, "D52"): the first piece held until the third
+/// has read past its limit, and a moment more, the leader, three wide, has
+/// cut no fourth, whose first read would begin where that one did.
+#[tokio::test]
+async fn a_piece_not_folded_holds_its_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, path, piece) = even_rows(dir.path());
+    let source = Arc::new(Holding::new(&path, piece(0)..piece(0) + 8, piece(3)));
+    closed_as_serial(&source, &file, 3).await;
+    let reads = source.by_then.lock().unwrap();
+    let past: Vec<u64> = reads.iter().copied().filter(|&at| at >= piece(3)).collect();
+    assert_eq!(past, [piece(3)], "the third piece's last read, and no fourth piece's");
 }

@@ -55,13 +55,13 @@ keeps its grammar. Rejected: a snapshot of each page, a tautology; `null` for wh
 rollup; a value name spelling every suffix (past the page: an embedder's `Args` without `next_line_help` prints help a
 word to a line); `OPTION` for `SUFFIX`, which `STORED AS PGDUMP`'s `OPTIONS` means.
 
-### D200 `PGDT_LOG` filters the status output by target; the probe's windows are read through it
+### D200 `PGDT_LOG` filters the status output by target; the probe's laps are read through it
 The status output admits `tracing_subscriber`'s `Targets` directives from `PGDT_LOG` over `INFO`, a default level it
 states replacing it, so one variable raises or lowers a directive's targets, or all; the interior split's probe says
-each window it dispatches at `debug` under `pgdt::probe`: its width, pieces, bytes, duration and whether it closes its
-block. So the shipped build, the one a figure times, measures what a width delivers a window at a time, and a
-dependency's events are a directive away. Rejected: an `introspect` build's count, never timed; timing from the harness,
-which sees whole runs and no window; the events at `info`, a line a window on every parse; a variable naming the probe
-alone, a switch per instrument; a hidden flag, which a wrapper owning a run's environment and not its argv cannot reach;
-refusing a stated default, so it only raises. A verbosity flag stays unallocated. Code: `pgdt`'s `status_filter`,
+each lap it reads (D201) at `debug` under `pgdt::probe`: its width, pieces, bytes, duration and whether it closes its
+block. So the shipped build, the one a figure times, measures what a width delivers a lap at a time, and a dependency's
+events are a directive away. Rejected: an `introspect` build's count, never timed; timing from the harness, which sees
+whole runs and no lap; the events at `info`, a line a lap on every parse; a variable naming the probe alone, a switch
+per instrument; a hidden flag, which a wrapper owning a run's environment and not its argv cannot reach; refusing a
+stated default, so it only raises. A verbosity flag stays unallocated. Code: `pgdt`'s `status_filter`,
 `interior/width.rs`. Evidence: `status_output.rs`, `pgdt-mapping`'s `tests/probe.rs`.

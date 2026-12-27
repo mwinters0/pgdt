@@ -135,7 +135,7 @@ fn init_instrument_output() {
 }
 
 /// **The variable whose `Targets` directives filter the status output**,
-/// raising a target or lowering them all; the probe's windows,
+/// raising a target or lowering them all; the probe's laps,
 /// `pgdt::probe=debug`, are what a measurement reads through it
 /// (`docs/design/decisions.md`, "D200").
 const STATUS_DIRECTIVES: &str = "PGDT_LOG";

@@ -142,7 +142,7 @@ async fn parse(opened: Opened, jobs: usize, token: &CancellationToken) -> Result
     map_file(opened, read, &arranged(jobs), invalid, &StatisticsRequest::DATA, token).await
 }
 
-/// **A mapping pass is one run, its prepass, its scan, its leader's windows and
+/// **A mapping pass is one run, its prepass, its scan, its leader's pieces and
 /// its back-fill with it**, at one reader and at four, and is registered no
 /// longer once it finishes, fails, or is cancelled, wherever in the file it
 /// does.

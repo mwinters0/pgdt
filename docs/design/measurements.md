@@ -1374,7 +1374,7 @@ the reader, the CPUs its write and its scan began and ended on, their
 threads and the CPU its pooled buffer was last released on, the CPUs' L3
 domains said once beside them — the reading thread a profile cannot sample
 (`crates/pgdt-core/src/instrument/placement.rs`). `measurement.placement`
-joins the events to the probe's windows, and `measure.py --placement-recipe`
+joins the events to the probe's laps, and `measure.py --placement-recipe`
 prints the sequence reading every reader over it, `pgdt sql`'s included,
 which an instrumented build lets write that target to stderr.
 
@@ -3044,7 +3044,7 @@ Apparatus over every run in this table: CPU stall ≤0.39%, I/O stall ≤1.05%, 
 **Neither unstated cell is slower than its `--jobs 1` range**, so neither
 reads against the default. The `COPY` block's every unstated rep lies below
 every serial one: stating no count, its back-fill's re-read is the interior
-split's windowed pieces ([`decisions.md`](decisions.md), "D281"), not a serial
+split's pieces ([`decisions.md`](decisions.md), "D281"), not a serial
 one. The `INSERT` run's two legs overlap rep for rep, which is what
 its path predicts: `reread_run` reads the run serially whatever the count.
 
@@ -4208,8 +4208,10 @@ merge holds that path flat
   reading 0.96× its one-worker one, where a fused worker's tail read no longer
   decodes its successor's block a second time but waits on the decode in
   flight (`crates/pgdt-io/src/source/compressed/parcels.rs`,
-  `ParcelCache::claim`). The wait at each window's end (`KD252`) would hold the
-  column to this shape, and is read by hand over zstd alone, never over `.xz`. A replay
+  `ParcelCache::claim`). The tree read here drained a block's pieces a window
+  at a time, and the wait at each window's end would hold the column to this
+  shape; a block's pieces fold with nothing drained since
+  ([`decisions.md`](decisions.md), "D52"). A replay
   sub-stream's last chunk reads past its limit into its successor's bytes too
   (`crates/pgdt-query/src/stream/replay.rs`, `replay`). Nothing explains why
   the provider column gains so little past sixteen.
@@ -5468,7 +5470,9 @@ build and the Rust heap's peaks off the introspection build
 | 4 | 5.12 s | 3.74 s | 164 MB | 215 MB | 206 MB |
 | 8 | 2.82 s | 2.10 s | 374 MB | 419 MB | 395 MB |
 
-- **The default's readers wait at each window's end** (`KD252`), a window being one
+- **The default's readers waited at each window's end** in the tree read here, which
+  drained a block's pieces a window at a time ([`decisions.md`](decisions.md), "D52"),
+  a window being one
   parcel a reader there and four or five within 2%: two readers at the default take
   nearly one's time. So the pool is a parcel short of its bill there, and a share that
   binds fills it.

@@ -21,7 +21,7 @@ use crate::statistics::request::StatisticsRequest;
 /// (`docs/design/decisions.md`, "D324"), the run's ledger, which each reader
 /// draws a line held past its chunk from (`docs/design/decisions.md`, "D157"),
 /// the caller's ask that it stop (`docs/design/decisions.md`, "D26"), where
-/// what they read ends, where the source has said so, and the pass's window
+/// what they read ends, where the source has said so, and the pass's lap
 /// width.
 ///
 /// **The half of a [`PassContext`] a read needs**, apart because a block read
@@ -46,11 +46,11 @@ pub struct ReadContext<'a> {
     /// The run's ledger.
     pub ledger: &'a Ledger,
     /// The caller's ask that the pass stop, polled once per chunk, leader
-    /// window and closed block.
+    /// piece and closed block.
     pub cancel: &'a CancellationToken,
     /// Where that source ends, or that it is not known yet.
     pub extent: Extent,
-    /// How the interior split sets each window's width, and what the pass
+    /// How the interior split sets each lap's width, and what the pass
     /// carries between blocks of each shape (`docs/design/decisions.md`,
     /// "D201").
     pub width: &'a Width,

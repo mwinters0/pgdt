@@ -135,11 +135,11 @@ class Arrangement(unittest.TestCase):
 
 
 class Windows(unittest.TestCase):
-    """The probe's windows, off the status output `PROBE_ENV` raises: one a
-    `scan window` line, past its timestamp and any span prefix."""
+    """The probe's laps, off the status output `PROBE_ENV` raises: one a
+    `scan lap` line, past its timestamp and any span prefix."""
 
     LINE = (
-        "2026-11-30T12:00:00.123456Z DEBUG mapping{held_bytes=0}: scan window "
+        "2026-11-30T12:00:00.123456Z DEBUG mapping{held_bytes=0}: scan lap "
         'shape="run" width=4 pieces=3 bytes=147 nanos=321969 closes=true'
     )
 
@@ -152,6 +152,10 @@ class Windows(unittest.TestCase):
                 {"shape": "run", "width": 4, "pieces": 3, "bytes": 147, "nanos": 321969, "closes": False},
             ],
         )
+
+    def test_a_build_saying_a_window_for_a_lap_is_read_alike(self):
+        older = self.LINE.replace("scan lap", "scan window")
+        self.assertEqual(parsing.parse_windows(older), parsing.parse_windows(self.LINE))
 
     def test_a_run_saying_none_reads_as_none(self):
         self.assertEqual(parsing.parse_windows("INFO scan complete\nreal\t0m1.0s\n"), [])

@@ -859,11 +859,11 @@ fn a_parse_stating_no_jobs_says_the_ceiling_and_the_widths_it_settled() {
 }
 
 /// **`PGDT_LOG` reads the probe**: a `parse` the leader cuts says one
-/// `scan window` line a window it dispatched, at the width `--jobs` states,
+/// `scan lap` line a lap it read, at the width `--jobs` states,
 /// only where `PGDT_LOG` raises `pgdt::probe` to `debug`, and nothing else
 /// it prints changes (`docs/design/decisions.md`, "D200").
 #[test]
-fn pgdt_log_reads_the_probe_s_windows() {
+fn pgdt_log_reads_the_probe_s_laps() {
     let dir = tempfile::tempdir().unwrap();
     let parse = |leg: &str, directives: Option<&str>| {
         let cache = dir.path().join(format!("{leg}.pgdt"));
@@ -881,13 +881,13 @@ fn pgdt_log_reads_the_probe_s_windows() {
         assert!(out.status.success(), "{}", stderr_of(&out));
         stderr_of(&out)
     };
-    let windows = |stderr: &str| -> Vec<String> {
-        stderr.lines().filter(|l| l.contains("scan window")).map(str::to_owned).collect()
+    let laps = |stderr: &str| -> Vec<String> {
+        stderr.lines().filter(|l| l.contains("scan lap")).map(str::to_owned).collect()
     };
     let quiet = parse("quiet", None);
-    assert_eq!(windows(&quiet), Vec::<String>::new(), "{quiet}");
+    assert_eq!(laps(&quiet), Vec::<String>::new(), "{quiet}");
     let probed = parse("probed", Some("pgdt::probe=debug"));
-    let said = windows(&probed);
+    let said = laps(&probed);
     assert!(!said.is_empty(), "{probed}");
     for line in &said {
         assert!(line.contains("DEBUG"), "{line}");
@@ -895,7 +895,7 @@ fn pgdt_log_reads_the_probe_s_windows() {
         assert!(line.contains("nanos="), "{line}");
     }
     assert!(said.iter().any(|line| line.contains("closes=true")), "{probed}");
-    let others = |stderr: &str| stderr.lines().filter(|l| !l.contains("scan window")).count();
+    let others = |stderr: &str| stderr.lines().filter(|l| !l.contains("scan lap")).count();
     assert_eq!(others(&probed), others(&quiet), "{probed}");
 }
 

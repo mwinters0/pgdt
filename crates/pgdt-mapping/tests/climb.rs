@@ -11,19 +11,19 @@
 //!
 //! **The width the source sees is the probe's**: the readers above it are
 //! parked (`pgdt_io::ParkedReader`), so the readers announced less those
-//! parked is the width each window reads at, which the delay is a function
+//! parked is the width each lap reads at, which the delay is a function
 //! of.
 //!
-//! **The delays are stated time, never slept**: the pass's windows are timed
-//! by the source's clock (`pgdt_mapping::internal::windows_timed_by`), so a
-//! rate is the test's exactly, whatever a loaded host adds to each read. A
-//! window's pieces read concurrently, so the clock gives a window its longest
-//! piece's time, not their sum: each piece's reader (`ReaderThread`, one
-//! `BlockingRead` a piece) runs its own time on from the window's cut, and the
-//! clock reads the latest any reader has reached. A refuted run piece read
-//! again after its window's others is timed as one of them; this file's runs
-//! are uniform, so none is refuted. A settled width's failure prints every
-//! window's bytes and time, the step judged short among them.
+//! **The delays are stated time, never slept**: the pass's laps are timed by
+//! the source's clock (`pgdt_mapping::internal::laps_timed_by`), so a rate is
+//! the test's exactly, whatever a loaded host adds to each read. A lap's
+//! pieces read concurrently, so each read adds its delay shared among the
+//! readers reading; and the clock, told how far the block is folded, counts
+//! the reads before there alone, which are those of the pieces folded,
+//! whatever the pieces still out have read. A refuted run piece's second read
+//! would be timed as one of its window's; this file's runs are uniform, so
+//! none is refuted. A settled width's failure prints every lap's bytes and
+//! time, the step judged short among them.
 
 use std::future::Future;
 use std::ops::Range;
@@ -43,7 +43,7 @@ use pgdt_io::{
     Allowance, Arrangement, ArrangementRequest, BlockingRead, ByteRangeSource, Extent, Jobs,
     LocalFileSource, Partitioning, WaitPolicy,
 };
-use pgdt_mapping::internal::windows_timed_by;
+use pgdt_mapping::internal::laps_timed_by;
 use pgdt_mapping::map_file;
 use pgdt_mapping::statistics::StatisticsRequest;
 use pgdt_model::PostgresInvalidValues;
@@ -64,13 +64,12 @@ struct Pace {
     time: Mutex<Time>,
 }
 
-/// **The time the reads state**: the latest any reader has reached, where
-/// the window being read was cut, and how often the dispatch read it.
+/// **The time the reads state**: what each took of the split's, by its
+/// offset, and how often the dispatch asked.
 #[derive(Default)]
 struct Time {
-    latest: Duration,
-    cut: Duration,
-    read: usize,
+    taken: Vec<(u64, Duration)>,
+    asked: usize,
 }
 
 impl Pace {
@@ -81,8 +80,11 @@ impl Pace {
             Told::Run(run, _) => self.announced.store(run.parallelism().jobs(), Ordering::Relaxed),
             Told::Parked(true) => _ = self.parked.fetch_add(1, Ordering::Relaxed),
             Told::Parked(false) => _ = self.parked.fetch_sub(1, Ordering::Relaxed),
+            // Each split's time is its own: what one read past its block's
+            // end is no time of the next block's.
             Told::Policy(policy) => {
-                self.split.store(policy == WaitPolicy::MayWait, Ordering::Relaxed)
+                self.split.store(policy == WaitPolicy::MayWait, Ordering::Relaxed);
+                self.time.lock().unwrap_or_else(PoisonError::into_inner).taken.clear();
             }
             Told::ReadSize(_) => {}
         }
@@ -93,29 +95,24 @@ impl Pace {
         announced.saturating_sub(self.parked.load(Ordering::Relaxed)).max(1)
     }
 
-    /// What a read at `offset` takes: nothing outside a split.
-    fn delay(&self, offset: u64) -> Option<Duration> {
-        self.split.load(Ordering::Relaxed).then(|| (self.delay)(offset, self.reading()))
+    /// **Take what a read at `offset` takes**, shared among the readers
+    /// reading, which read side by side: nothing outside a split.
+    fn take(&self, offset: u64) {
+        if !self.split.load(Ordering::Relaxed) {
+            return;
+        }
+        let reading = self.reading();
+        let shared = (self.delay)(offset, reading) / u32::try_from(reading).unwrap();
+        let mut time = self.time.lock().unwrap_or_else(PoisonError::into_inner);
+        time.taken.push((offset, shared));
     }
 
-    /// **Take what a read at `offset` takes, on the reader whose own time is
-    /// `reached`**: from the later of that and the window's cut, so a
-    /// window's pieces run their time on side by side.
-    fn take(&self, offset: u64, reached: &Mutex<Duration>) {
-        let Some(delay) = self.delay(offset) else { return };
+    /// **The time the dispatch reads, folded as far as `through`**: what
+    /// every read before there took.
+    fn now(&self, through: u64) -> Duration {
         let mut time = self.time.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut reached = reached.lock().unwrap_or_else(PoisonError::into_inner);
-        *reached = (*reached).max(time.cut) + delay;
-        time.latest = time.latest.max(*reached);
-    }
-
-    /// **The time the dispatch reads**: the latest any reader has reached,
-    /// which a window it cuts now starts from.
-    fn now(&self) -> Duration {
-        let mut time = self.time.lock().unwrap_or_else(PoisonError::into_inner);
-        time.cut = time.latest;
-        time.read += 1;
-        time.latest
+        time.asked += 1;
+        time.taken.iter().filter(|(offset, _)| *offset < through).map(|(_, taken)| *taken).sum()
     }
 }
 
@@ -123,28 +120,25 @@ impl Pace {
 /// grants the wait — each take what `delay` answers for its offset and the
 /// readers reading, **on the reader reading**: it gives the blocking read a
 /// local file gives, one to each reader's kept thread
-/// (`docs/design/decisions.md`, "D280"), each running its own time, and its
-/// async read is a fresh one's read on a blocking thread.
+/// (`docs/design/decisions.md`, "D280"), and its async read is a fresh one's read on a blocking thread.
 struct Delayed {
     inner: Arc<dyn ByteRangeSource>,
     pace: Arc<Pace>,
 }
 
-/// The local file's read on one reader's thread, taking its delay in the
-/// time it has reached.
+/// The local file's read on one reader's thread, taking its delay.
 struct DelayedRead {
     inner: Arc<dyn BlockingRead>,
     pace: Arc<Pace>,
-    reached: Mutex<Duration>,
 }
 
 impl BlockingRead for DelayedRead {
     fn read_range(&self, offset: u64, len: usize) -> Result<Bytes> {
-        self.pace.take(offset, &self.reached);
+        self.pace.take(offset);
         self.inner.read_range(offset, len)
     }
     fn read_at_most(&self, offset: u64, len: usize) -> Result<Bytes> {
-        self.pace.take(offset, &self.reached);
+        self.pace.take(offset);
         self.inner.read_at_most(offset, len)
     }
 }
@@ -162,8 +156,7 @@ impl ByteRangeSource for Delayed {
     }
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         let inner = self.inner.blocking_read()?;
-        let reached = Mutex::new(Duration::ZERO);
-        Some(Arc::new(DelayedRead { inner, pace: Arc::clone(&self.pace), reached }))
+        Some(Arc::new(DelayedRead { inner, pace: Arc::clone(&self.pace) }))
     }
     fn extent(&self) -> Pin<Box<dyn Future<Output = Result<Extent>> + Send + '_>> {
         self.inner.extent()
@@ -176,15 +169,15 @@ impl ByteRangeSource for Delayed {
     }
 }
 
-/// Each `scan window` event under `pgdt::probe`, in order.
+/// Each `scan lap` event under `pgdt::probe`, in order.
 #[derive(Clone, Default)]
-struct Windows(Arc<Mutex<Vec<Window>>>);
+struct Laps(Arc<Mutex<Vec<Lap>>>);
 
-/// What one window's event says: its shape, the width it was read at, how
-/// far it carried its block and in how long, and whether it held its
-/// block's end.
+/// What one lap's event says: its shape, the width it was read at, how far
+/// it carried its block and in how long, and whether it held its block's
+/// end.
 #[derive(Clone, Default, PartialEq, Eq)]
-struct Window {
+struct Lap {
     shape: String,
     width: u64,
     bytes: u64,
@@ -192,9 +185,9 @@ struct Window {
     closes: bool,
 }
 
-/// **A window as its rate**, so a failure attributes its own shortfall: a
-/// step judged short reads which of its windows took the time.
-impl std::fmt::Debug for Window {
+/// **A lap as its rate**, so a failure attributes its own shortfall: a
+/// step judged short reads which of its laps took the time.
+impl std::fmt::Debug for Lap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Self { shape, width, bytes, nanos, closes } = self;
         let (millis, rate) = (*nanos as f64 / 1e6, *bytes as f64 * 1e6 / *nanos.max(&1) as f64);
@@ -203,7 +196,7 @@ impl std::fmt::Debug for Window {
     }
 }
 
-impl Visit for Window {
+impl Visit for Lap {
     fn record_u64(&mut self, field: &Field, value: u64) {
         match field.name() {
             "width" => self.width = value,
@@ -225,12 +218,12 @@ impl Visit for Window {
     fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
 }
 
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Windows {
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Laps {
     fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
         if event.metadata().target() == "pgdt::probe" {
-            let mut window = Window::default();
-            event.record(&mut window);
-            self.0.lock().unwrap().push(window);
+            let mut lap = Lap::default();
+            event.record(&mut lap);
+            self.0.lock().unwrap().push(lap);
         }
     }
 }
@@ -272,10 +265,10 @@ fn mixed(rows: usize, tuples: usize) -> String {
 }
 
 /// The file at `path` mapped under `jobs`, 64 bytes a read, each read inside
-/// the split taking what `delay` answers, every window timed by the time the
-/// reads state: its map as text, and every window, in order.
-async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Window>) {
-    let widths = Windows::default();
+/// the split taking what `delay` answers, every lap timed by the time the
+/// reads state: its map as text, and every lap, in order.
+async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Lap>) {
+    let widths = Laps::default();
     let subscriber = tracing_subscriber::registry().with(widths.clone());
     let _default = tracing::subscriber::set_default(subscriber);
     let pace = Arc::new(Pace {
@@ -298,10 +291,10 @@ async fn mapped(path: &Path, jobs: Jobs, delay: Delay) -> (String, Vec<Window>) 
     let cancel = CancellationToken::new();
     let clock = Arc::clone(&pace);
     let pass = map_file(opened, read, &arranged, invalid, &statistics, &cancel);
-    let run = windows_timed_by(Arc::new(move || clock.now()), pass).await.unwrap();
+    let run = laps_timed_by(Arc::new(move |through| clock.now(through)), pass).await.unwrap();
     let seen = widths.0.lock().unwrap().clone();
-    let read = pace.time.lock().unwrap().read;
-    assert!(read >= 2 * seen.len(), "every window timed by the stated clock, {read} reads");
+    let asked = pace.time.lock().unwrap().asked;
+    assert!(asked >= 2 * seen.len(), "every lap timed by the stated clock, {asked} asks");
     (format!("{:?}", run.index), seen)
 }
 
@@ -312,33 +305,33 @@ fn at(millis: f64, width: usize, rate: f64) -> Duration {
     Duration::from_secs_f64(millis / 1000.0 * width as f64 / rate)
 }
 
-/// The width the block's last steady windows read at, the closing one aside.
-fn settled(windows: &[Window]) -> u64 {
-    windows[windows.len() - 2].width
+/// The width the block's last steady laps read at, the closing one aside.
+fn settled(laps: &[Lap]) -> u64 {
+    laps[laps.len() - 2].width
 }
 
-/// The width of every window, in order.
-fn widths(windows: &[Window]) -> Vec<u64> {
-    windows.iter().map(|window| window.width).collect()
+/// The width of every lap, in order.
+fn widths(laps: &[Lap]) -> Vec<u64> {
+    laps.iter().map(|lap| lap.width).collect()
 }
 
 /// **`file` mapped under `jobs`**, each read inside the split taking what
-/// `delay` answers, held to the serial map of it: every window, in order.
-async fn mapped_file(file: &str, jobs: Jobs, delay: Delay) -> Vec<Window> {
+/// `delay` answers, held to the serial map of it: every lap, in order.
+async fn mapped_file(file: &str, jobs: Jobs, delay: Delay) -> Vec<Lap> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("climb.sql");
     std::fs::write(&path, file).unwrap();
     let (serial, none) = mapped(&path, Jobs::Stated(1), Box::new(|_, _| Duration::ZERO)).await;
-    assert!(none.is_empty(), "a serial pass dispatches no window");
-    let (map, windows) = mapped(&path, jobs, delay).await;
+    assert!(none.is_empty(), "a serial pass cuts no lap");
+    let (map, laps) = mapped(&path, jobs, delay).await;
     assert_eq!(map, serial, "the probed map is the serial one");
-    windows
+    laps
 }
 
 /// **A block of `rows` rows mapped under `jobs`**, each read inside the split
 /// taking what `delay` answers for the readers reading, held to the serial
-/// map of it: every window, in order.
-async fn probed(rows: usize, jobs: Jobs, delay: fn(usize) -> Duration) -> Vec<Window> {
+/// map of it: every lap, in order.
+async fn probed(rows: usize, jobs: Jobs, delay: fn(usize) -> Duration) -> Vec<Lap> {
     mapped_file(&dump(rows), jobs, Box::new(move |_, width| delay(width))).await
 }
 
@@ -357,35 +350,32 @@ fn sata(millis: f64, width: usize) -> Duration {
 /// against one, and eight, the ceiling, gains nothing on it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn gaining_under_the_margin_at_two_and_past_it_at_four_settles_at_four() {
-    let windows = probed(4800, Jobs::Ceiling(8), |width| sata(10.0, width)).await;
-    let widths = widths(&windows);
+    let laps = probed(4800, Jobs::Ceiling(8), |width| sata(10.0, width)).await;
+    let widths = widths(&laps);
     assert_eq!(widths[0], 1, "climbed from one");
-    assert!(widths.contains(&2) && widths.contains(&8), "{windows:#?}");
-    assert_eq!(settled(&windows), 4, "{windows:#?}");
+    assert!(widths.contains(&2) && widths.contains(&8), "{laps:#?}");
+    assert_eq!(settled(&laps), 4, "{laps:#?}");
 }
 
 /// **A device-bound read settles at one**: no width reads faster than one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_device_bound_read_settles_at_one() {
-    let windows = probed(2400, Jobs::Ceiling(8), |width| at(4.0, width, 1.0)).await;
-    assert_eq!(settled(&windows), 1, "{windows:#?}");
+    let laps = probed(2400, Jobs::Ceiling(8), |width| at(4.0, width, 1.0)).await;
+    assert_eq!(settled(&laps), 1, "{laps:#?}");
 }
 
 /// **A CPU-bound read widens to the ceiling**: each width's rate its own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cpu_bound_read_widens_to_the_ceiling() {
-    let windows = probed(3600, Jobs::Ceiling(8), |width| at(4.0, width, width as f64)).await;
-    assert_eq!(settled(&windows), 8, "{windows:#?}");
+    let laps = probed(3600, Jobs::Ceiling(8), |width| at(4.0, width, width as f64)).await;
+    assert_eq!(settled(&laps), 8, "{laps:#?}");
 }
 
-/// **A stated count reads every window at it**, whatever the rates.
+/// **A stated count reads every lap at it**, whatever the rates.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_stated_count_reads_every_window_at_it() {
-    let windows = probed(1800, Jobs::Stated(8), |width| sata(4.0, width)).await;
-    assert!(
-        !windows.is_empty() && widths(&windows).iter().all(|width| *width == 8),
-        "{windows:#?}"
-    );
+async fn a_stated_count_reads_every_lap_at_it() {
+    let laps = probed(1800, Jobs::Stated(8), |width| sata(4.0, width)).await;
+    assert!(!laps.is_empty() && widths(&laps).iter().all(|width| *width == 8), "{laps:#?}");
 }
 
 /// **Each block is entered at what its own shape's last block kept**: a
@@ -415,15 +405,15 @@ async fn a_dump_mixing_the_shapes_enters_each_block_at_its_own_shapes_width() {
         true => at(4.0, width, 1.0),
         false => at(4.0, width, width as f64),
     };
-    let windows = mapped_file(&file, Jobs::Ceiling(8), Box::new(delay)).await;
-    let blocks: Vec<&[Window]> = windows.split_inclusive(|window| window.closes).collect();
+    let laps = mapped_file(&file, Jobs::Ceiling(8), Box::new(delay)).await;
+    let blocks: Vec<&[Lap]> = laps.split_inclusive(|lap| lap.closes).collect();
     let shapes: Vec<&str> = blocks.iter().map(|block| block[0].shape.as_str()).collect();
-    assert_eq!(shapes, ["rows", "run", "rows", "run"], "{windows:#?}");
+    assert_eq!(shapes, ["rows", "run", "rows", "run"], "{laps:#?}");
     for block in &blocks {
-        assert!(block.iter().all(|window| window.shape == block[0].shape), "{block:#?}");
+        assert!(block.iter().all(|lap| lap.shape == block[0].shape), "{block:#?}");
     }
-    assert_eq!(settled(blocks[0]), 8, "{windows:#?}");
-    assert_eq!(settled(blocks[1]), 1, "{windows:#?}");
+    assert_eq!(settled(blocks[0]), 8, "{laps:#?}");
+    assert_eq!(settled(blocks[1]), 1, "{laps:#?}");
     assert_eq!(blocks[2][0].width, 8, "the second `COPY` block opens at the first's");
     assert_eq!(blocks[3][0].width, 1, "the second run opens at the first's");
 }
