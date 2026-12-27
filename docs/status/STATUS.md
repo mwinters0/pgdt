@@ -96,13 +96,14 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   ([notes](roadmap-P51.2-merge-up-notes.md)).
 - [x] **51.3** The rolling fold over a block, pieces folded as they finish and nothing drained, the probe timing laps
   ([notes](roadmap-P51.3-rolling-fold-notes.md)).
-- [ ] **51.3.1** A piece waiting on its neighbour's parcel leaves a reader free to decode (`KD252`), as "Decisions worth
-  another look" settles it.
+- [ ] **51.3.1** A piece whose own rows are read leaves its reader free to decode, one such piece out past the width at
+  most: a block's part of `KD252`, a framed entry's left out; what it meets is in
+  [51.3's notes](roadmap-P51.3-rolling-fold-notes.md).
 - [ ] **51.4** A block entered one piece wide and doubling, with the counting-source test, the probe of 51.1 re-taken
   after it (`KD22`).
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
-- [ ] **51.6** An `INSERT` run's loop joined to the fold (`KD252`).
+- [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone.
 - [ ] **51.7** A first pass decodes ahead of its readers on its kept thread and files its parcels in the parcel cache;
   "one partition until the end" goes.
 - [ ] **51.8** The fold over a stream still being indexed, wherever a block's rows are gathered or checked: zstd, lz4,
@@ -150,14 +151,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A piece waiting on its neighbour's parcel counts among the pieces out, so `KD252` is not closed.** 51.3 landed the
-  fold as P51's spec draws it, "up to the width are in flight", which the spec says closes `KD252`. It does not: the
-  oldest piece finishes its last line out of a parcel its neighbour is still decoding, and the next piece is cut only as
-  it folds, so of W readers one always waits. By hand over `.xz` two readers take 16.8 s of one's 18.4, four 6.4 and
-  eight 3.1, where the drained windows took 17.3, 9.6 and 5.0 (`runs/51.3-rolling-fold/`, `README.txt`, `xz.log`). *The
-  call made*: the fold kept as specified, being faster at every count past two and what 51.4 to 51.8 build on, and the
-  rest split to 51.3.1 rather than changed unasked, since it changes what a pass holds. *Recommended for 51.3.1*: one
-  piece more than the width out over a source cut at its pallets, billed. A trial of it unbilled read two readers at
-  8.8 s, four at 4.8 and eight at 2.8, holding 30 to 40 MiB more (`extra-xz.log`, `extra-zst.log`). *What
-  reconsidering changes*: refusing it leaves `KD252` a property of the design, two readers of a compressed file being
-  worth about one, and strikes 51.3.1.
+*(None open.)*

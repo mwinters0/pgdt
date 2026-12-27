@@ -57,14 +57,19 @@ first, and each thing it takes on rests on a named finding, cited where it is se
 
 ### The scheduler
 
-- **A rolling fold.** Pieces tile a block lazily at the source's boundaries, up to the width are in flight, and they
-  fold in file order as they finish. Nothing drains, every piece but a block's first resynchronises, and none is
-  re-anchored. It closes `KD252`, a last line being finished out of a parcel its neighbour holds or is decoding, and it
-  reopens "D52"'s refusal of splitting ahead of the leader. *Rejected:* windows kept, the last piece leaving its
-  unfinished line to the next window's first, which keeps a barrier and gives a window's last piece an ending of its
-  own; pieces of several pallets, which spread the wait and "D8" refused. Why a queue and not a barrier: an open stream
-  has no window to cut, its text arriving a parcel at a time, and P52's pieces of several entries fit a queue in file
-  order.
+- **A rolling fold.** Pieces tile a block lazily at the source's boundaries, as many in flight as the width counts, and
+  they fold in file order as they finish. Nothing drains, every piece but a block's first resynchronises, and none is
+  re-anchored. It reopens "D52"'s refusal of splitting ahead of the leader. *Rejected:* windows kept, the last piece
+  leaving its unfinished line to the next window's first, which keeps a barrier and gives a window's last piece an
+  ending of its own; pieces of several pallets, which spread the wait and "D8" refused. Why a queue and not a barrier:
+  an open stream has no window to cut, its text arriving a parcel at a time, and P52's pieces of several entries fit a
+  queue in file order.
+- **A piece counts against the width until its own rows are read**, over a source cut at its pallets: with only its last
+  line left, in its neighbour's parcel, it frees its reader to decode, one such piece out past the width at most. It is
+  a block's part of `KD252`, and a run's once its loop is the fold's. *Rejected:* one piece more out whatever the pieces
+  are doing, a worker past the count stated wherever none waits, and two pieces where a block is entered at one; every
+  piece whose rows are read, which a slow piece would no longer stop; that line finished by the fold out of what the
+  neighbour skips, a second path for a joined line; the source saying which reader waits, a method on it.
 - **A block is entered one piece wide and doubles** each time a piece folds with no terminator, up to the width. It
   closes `KD22`, bounding what is read past a short block at about twice the block. A block of a few pieces takes
   about three or four piece-times where a full window took one. *Rejected:* siblings stopped at the terminator, the
@@ -93,11 +98,12 @@ first, and each thing it takes on rests on a named finding, cited where it is se
 - **A source's recommendation is asked with whether the pass gathers or checks rows**, so a pass doing neither keeps
   today's counts: gzip its physical cores, the others one. **A fetched source keeps one**, "D2" standing.
 - **Text ahead of the scan is bounded by a few parcels whatever the count.**
-- **The bill is what is held.** The pass, once: its forward decode, the decode behind it and its scratch, as one pass
-  is charged today, and the parcels it holds ahead of the scan. A seated reader: the parcel it scans and its carry. A
-  reader not seated: nothing, credited as a parked reader is. The ceiling is cut to the readers the allowance affords,
-  as any count is. It closes `KD235`; `KD157` stays unowned unless the bill closes it. *Rejected:* every worker billed
-  a pass.
+- **The bill is what is held.** The pass, once: its forward decode, the decode behind it and its scratch, as one pass is
+  charged today, and the parcels it holds ahead of the scan. A seated reader: the parcel it scans and its carry. A
+  reader not seated: nothing, credited as a parked reader is. A piece out past the width: the line it carries, once a
+  pass, and no reader's bill, holding neither parcel nor decoder. The ceiling is cut to the readers the allowance
+  affords, as any count is. It closes `KD235`; `KD157` stays unowned unless the bill closes it. *Rejected:* every worker
+  billed a pass.
 
 ### Which streams
 
@@ -115,8 +121,15 @@ first, and each thing it takes on rests on a named finding, cited where it is se
 - **A custom entry's zlib stream inflated ahead**, unless its trigger trips ("What is checked"). It is larger than its
   sketch: a custom entry states no length ("D331"), and its bytes are framed in chunks each stating only its own
   length, so tasks ahead need de-framed bytes fed to them. P53's inbox holds it.
-- **An indexed file's default.** "D2"'s refusal of a compressed ceiling is reworded as `KD252` closes, the dip it
-  rests on going, and the sitting's `.xz` column is filed to P58's inbox as the reading its `Reopens` asks for.
+- **A framed entry's idle reader**, an uncompressed custom archive's inside a whole-file codec, once its places are
+  known: its pieces count against the width until they are folded, and `KD252` keeps it. It is cut at the first place
+  kept at or past each pallet's start, places being a checkpoint's spacing apart, so a piece needs its neighbour's
+  parcel for rows of its own. *Rejected:* the piece uncounted at its last own pallet's end, a worker past the count with
+  rows still to scan; a cut at the place before each pallet's start, every piece then beginning in the parcel before its
+  own.
+- **An indexed file's default.** "D2"'s refusal of a compressed ceiling is reworded as a block's part of `KD252` closes,
+  the dip it rests on going, and the sitting's `.xz` column is filed to P58's inbox as the reading its `Reopens` asks
+  for.
 
 ### Names
 
@@ -193,10 +206,11 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 1. **The before**: `first-parse-readers` and the data-level first-pass legs of `gzip-resident` and `zstd-resident`,
    taken on today's tree; `KD22`'s probe re-taken by hand. No product code.
 2. **A piece's groups merged up at its absorb.**
-3. **The rolling fold over a block**, the probe timing laps (`KD252`).
+3. **The rolling fold over a block**, the probe timing laps. Then 51.3.1, **a piece whose own rows are read leaves its
+   reader free to decode** (`KD252`).
 4. **The ramp**, with the counting-source test, and `KD22`'s probe re-taken after it (`KD22`).
 5. **The fold answers as the serial scan does** (`KD177`, `KD191`).
-6. **A run's loop joined to the fold.**
+6. **A run's loop joined to the fold** (`KD252`).
 7. **A pass decodes ahead on its kept thread and files its parcels**; "one partition until the end" goes.
 8. **The fold over an open stream**: zstd, lz4, an archive's entry, a tar's member.
 9. **Gzip**: a task's text handed on, workers dividing themselves, the reach.
