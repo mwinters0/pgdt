@@ -154,3 +154,31 @@ cell past it there.
 **Why P53 cares.** Its sitting takes every gated figure, and is the first of the arc to read P50's change in these.
 
 **Origin.** P50's sitting, 2026-12-25.
+
+---
+
+## A custom entry's zlib stream inflated ahead wants de-framed bytes fed to its tasks
+
+**Fact.** `pgdt-gzip-seek`'s serial pass and pallet decode read a zlib stream
+([`decisions.md`](decisions.md), "D305"), and its parallel pass reads gzip alone: `Parallel::resume` refuses a zlib
+index, a speculation looks for a BGZF chain and a member's magic (`speculate/members.rs`, `find.rs`), reads an
+eight-byte trailer and goes on to another member (`speculate.rs`), and takes a symbol only with 64 bits held from its
+first (`native/inflate.rs`, `SYMBOL_LOOKAHEAD`), where a zlib trailer holds 32; a decode's trailer event, and what
+compares it, hold a CRC-32 and a length (`chunk.rs`, `parallel.rs`). A read behind a frontier that waits is a panic
+(`first_pass/pass.rs`, `serve_behind`), so a pass inflating ahead there needs the await a frontier's read has.
+Framing is the smaller part. A custom entry states no length ("D331", whose `Reopens` is a pass cut into chunks over
+a stream stating none), and its bytes are framed in chunks each stating only its own length (I111), so a task ahead
+cannot be handed an offset in the stream unless the frames before it are walked: its tasks need de-framed bytes fed to
+them, as a fetched file's tasks read one download beside its frontier (`first_pass/download.rs`). A directory
+archive's `.gz` file has tasks ahead already.
+
+**Why P53 cares.** It decides when a fetched entry wants windows of de-framed bytes ("A decode fed windows of bytes
+through the read contract is returned to here"), and that feed is what this wants: with it, an entry inflated ahead is
+the framing above. Without it a gzip archive of one large table is held at one inflate, level with its twin at four
+workers and well behind at twelve and more
+([`roadmap-P58-cost-of-shape-inbox.md`](roadmap-P58-cost-of-shape-inbox.md), "A gzip archive of one large table falls
+behind its twin past four workers"). P51 takes it only where its trigger trips
+([`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md), "What is checked").
+
+**Origin.** The zlib framing's landing, 2026-12-13, and P51's grilling, 2026-12-27. *Contingent on* each site named,
+and on P51's trigger not having tripped.

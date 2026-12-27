@@ -1,0 +1,207 @@
+# P51 — A first parse shared among readers
+
+**Specified and sliced**, grilled with the maintainer 2026-12-27. Its checklist is
+[`../status/STATUS.md`](../status/STATUS.md)'s "P51 progress".
+
+## What it does, and why
+
+Until a compressed stream's first decode meets its end, its length is unknown, so one reader scans it and gathers its
+statistics: an archive's entry, and a plain dump through gzip, zstd or lz4, alike. At the default level that reader's
+work on the rows is the floor and the decode beside it the lesser part. A gzip dump's tasks inflating ahead gain it
+little there, and a zstd or lz4 dump gains nothing from a second worker.
+
+P51 has one decode go forward while several readers scan its text, folded in file order as an indexed block's pieces
+are, by one scheduler for both. It is every compressed dump's gain and not an archive's alone. It rebuilds the loop
+that hands a block's pieces out, so it also takes what is known to be wrong in that loop.
+
+**It is a phase of the archive arc** ([`roadmap.md`](roadmap.md), "The archive arc"): what it joins and removes comes
+first, and each thing it takes on rests on a named finding, cited where it is settled below.
+
+## What it joins, removes and adds
+
+- **Joins**: a `COPY` block's loop and an `INSERT` run's, one fold for both; the fold of an indexed block and of a
+  stream still being indexed, one scheduler.
+- **Removes**: the decline of an open extent and its report as a source's bound; a first pass's "one partition until
+  the end"; the drained window and its re-anchoring; the bill of a whole pass to every worker of a zstd or lz4 first
+  parse; the copy of a gzip task's plaintext into the reader's buffer wherever that text is handed on; the condition
+  that a block merges its row groups only while no piece is alive.
+- **Adds**: a driver that runs a pass's frontier ahead of its readers. One worker, and a block whose rows nothing
+  reads field by field, keep the decode inside the reader's read, so a pass has two drivers.
+
+## Settled
+
+### How a stream's text reaches its readers
+
+- **Handed, and nothing else.** One forward decode runs ahead of the scan on a thread it keeps, and readers take its
+  text, which crosses threads once. A gzip task's text is handed on as the task decoded it, uncopied. One supplier of
+  text serves every codec and every entry. *Rejected:* fused, the gzip task that inflated a chunk scanning it, which
+  crosses nothing: its prototype read slower than handed at every count, and where its handicap was small still spent
+  more CPU and held more ("What the prototype read"). *Reopens:* a crossing found to cost more than that probe read.
+- **A reader is handed a piece of the stream's text and scans it itself**, resynchronising at a line end as a block's
+  piece does. Pieces ahead of the leader are guessed to lie inside the open block, and what lies past its terminator
+  is discarded and read by the serial scan. *Rejected:* the leader scanning structure and handing out rows cut at line
+  starts, which guesses nothing but cannot serve an indexed block, whose readers each decode their own text, so is a
+  second scheduler.
+- **The text meets its readers in the owner's parcel cache** ([`decisions.md`](decisions.md), "D332"). A pass files
+  each parcel it decodes under its stream and number; a reader of an open stream claims one as a reader of an indexed
+  one does. Who fills a parcel is the only difference: its reader from a checkpoint, or the frontier. *Rejected:* a
+  queue of the pass's own, a second store of the same text with its own bound and bill.
+- **Text is shared wherever a block's rows are read field by field, gathered or checked.** One reader, the decode
+  inside its read, stays only where a block is neither tracked nor checked, as every block is at the metadata level
+  short of a strict parse: there a crossing costs about what the whole scan does. A strict check is the work a
+  crossing is weighed against, as gathering is.
+- **What the threading decisions keep**: the decode's state stays on one thread ("D126"), and a reader scans a parcel
+  on the thread it keeps ("D281"). **What they give up**: a zstd or lz4 frontier decodes ahead of its readers at the
+  more than one worker where rows are gathered or checked, which "D295" refused on a sitting read at the metadata
+  level, and a parcel is scanned in another thread than decoded it.
+
+### The scheduler
+
+- **A rolling fold.** Pieces tile a block lazily at the source's boundaries, up to the width are in flight, and they
+  fold in file order as they finish. Nothing drains, every piece but a block's first resynchronises, and none is
+  re-anchored. It closes `KD252`, a last line being finished out of a parcel its neighbour holds or is decoding, and it
+  reopens "D52"'s refusal of splitting ahead of the leader. *Rejected:* windows kept, the last piece leaving its
+  unfinished line to the next window's first, which keeps a barrier and gives a window's last piece an ending of its
+  own; pieces of several pallets, which spread the wait and "D8" refused. Why a queue and not a barrier: an open stream
+  has no window to cut, its text arriving a parcel at a time, and P52's pieces of several entries fit a queue in file
+  order.
+- **A block is entered one piece wide and doubles** each time a piece folds with no terminator, up to the width. It
+  closes `KD22`, bounding what is read past a short block at about twice the block. A block of a few pieces takes
+  about three or four piece-times where a full window took one. *Rejected:* siblings stopped at the terminator, the
+  waste being each sibling's first chunk.
+- **The probe times a lap**, the pieces folded while one width held, where it timed a drained window ("D201", "D202").
+  The table its margin was read off is sat again.
+- **A piece's row groups are merged up as it is absorbed.** Groups are cut by offset, so a piece made at a finer size
+  nests in its block's coarser ones, and a block merges whenever it passes its cap. The result is today's, group for
+  group. *Rejected:* the fold draining at each doubling of the group size, a reason to drain nothing else has.
+- **The fold answers as the serial scan does**: it closes `KD177` and `KD191`. A compressed first parse answers
+  serially today, and would otherwise carry both to parses that are right now.
+- **A run's loop is the fold's**, written once for a block and a run.
+
+### Counts and the charge
+
+- **`--jobs N` counts every thread the pass keeps busy, the decode among them.** One worker is today's serial pass,
+  crossing nothing. *Rejected:* N readers and a decode beside them.
+- **Gzip's workers divide themselves.** A worker scans where text is ready and inflates ahead where none is, the fold
+  saying how many of its workers are scanning and the pass taking the rest as tasks. *Rejected:* a fixed split, the
+  best one moving with the count and with how dear a table's rows are.
+- **An unstated count over an open stream is a ceiling at the CPU quota, its logical cores, where rows are gathered
+  or checked.** A reader is seated when a parcel is ready for it and the rest stay parked, as a plain file's readers above its width
+  are ("D162"). A stream held at its decode seats the few it can feed. It amends "D2"'s refusal of a compressed
+  ceiling for an open stream alone, and "D336"'s one worker for an unread entry. *Rejected:* the quota as a count,
+  which bills workers a stream held at its decode has no work for.
+- **A source's recommendation is asked with whether the pass gathers or checks rows**, so a pass doing neither keeps
+  today's counts: gzip its physical cores, the others one. **A fetched source keeps one**, "D2" standing.
+- **Text ahead of the scan is bounded by a few parcels whatever the count.**
+- **The bill is what is held.** The pass, once: its forward decode, the decode behind it and its scratch, as one pass
+  is charged today, and the parcels it holds ahead of the scan. A seated reader: the parcel it scans and its carry. A
+  reader not seated: nothing, credited as a parked reader is. The ceiling is cut to the readers the allowance affords,
+  as any count is. It closes `KD235`; `KD157` stays unowned unless the bill closes it. *Rejected:* every worker billed
+  a pass.
+
+### Which streams
+
+- **In**: a local gzip, zstd or lz4 dump; a custom or directory archive's compressed entry; a tar, or an uncompressed
+  custom archive, inside a whole-file codec, its member delegating as it does today; a fetched compressed dump under a
+  stated count; an `INSERT` run in any of them. No figure is owed for the member or the fetched dump.
+- **Out**: an `.xz` of one block the budget cannot hold, read in pieces, no finding of it failing a reader being on
+  file. It is noted in [`roadmap.md`](roadmap.md), "Future — wanted, unscheduled".
+
+### What it leaves
+
+- **An entry's partial index.** A stopped block is read again by the shared fold, so what a partial index would save
+  is the smaller part. "D333" says so once the fold reads an open stream, with what reopens it: a stopped parse of an
+  entry found to cost more than its shared first parse.
+- **A custom entry's zlib stream inflated ahead**, unless its trigger trips ("What is checked"). It is larger than its
+  sketch: a custom entry states no length ("D331"), and its bytes are framed in chunks each stating only its own
+  length, so tasks ahead need de-framed bytes fed to them. P53's inbox holds it.
+- **An indexed file's default.** "D2"'s refusal of a compressed ceiling is reworded as `KD252` closes, the dip it
+  rests on going, and the sitting's `.xz` column is filed to P58's inbox as the reading its `Reopens` asks for.
+
+### Names
+
+- **The split's "window" goes** with the drained window; a checkpoint's keeps the word.
+- **A gzip task's 4 MiB of compressed bytes is its reach**, "chunk" left to a read and to `pg_dump`'s archives. It is
+  the one rename entering a leaf crate.
+- **"Frontier" is the decode's alone.** The two `Pass` types stay, prose qualifying each.
+
+## Where it lives
+
+No concept is added ([`concepts.md`](concepts.md)).
+
+- **The mapping pass**, `pgdt-mapping`'s `interior/`: the fold, the ramp, one loop for a block and a run, the lap.
+- **The byte sources**, `pgdt-io`'s `source/compressed/` and `pgdt-gzip-seek`'s `parallel/`: the frontier driven
+  ahead, a pass's parcels filed in the parcel cache, a gzip task's text handed on, the reach.
+- **Memory and parallelism**, `pgdt-io`'s `partition.rs`, `cores.rs`, `parallelism.rs` and `arrangement.rs`: the cut
+  of a stream still being indexed, answered as the pass places it, beside the advice a source gives; the
+  recommendation asked with whether rows are gathered; an open stream's ceiling; the bill.
+- **How many of a fold's workers are scanning travels through the dump's owner** ("D327"), where a run states its read
+  size and a pass takes its tasks. *Rejected:* a method on the source, widening the read contract for one codec.
+- **Statistics**, `pgdt-mapping`'s `statistics/gather/`: a piece's groups merged up at its absorb.
+- **Figures** and **The memory model**, under `scripts/measurement/`: the new figure, and the charge model that moves
+  with the bill.
+
+## What is checked
+
+- **The figure `first-parse-readers`**, "What a first parse's readers buy over a compressed stream": the data level,
+  warm, over `control`'s gzip, zstd and lz4 dumps and its gzip and zstd custom archives, at 1, 4, 12 and 24 jobs, the
+  plain dump at the same counts beside them. No figure times a data-level first parse of a compressed file today.
+- ***Must pass***:
+  - a gzip archive of one large table parses first no slower than its `.gz` twin at four jobs and the data level,
+    past the figure's noise and 3%;
+  - a gzip and an lz4 dump's default first parse gains from one worker to four, twenty-four no worse a worker;
+  - a zstd dump's is no slower at any count than at one, its decode its floor;
+  - a stream held at its decode, zstd's, lz4's or an entry's, is at twenty-four no slower than at four, past noise
+    and 3%;
+  - a shared first parse holds inside its bill at 4 and 24 jobs, read by new data-level first-pass legs in
+    `gzip-resident` and `zstd-resident`;
+  - the metadata level's first passes are no slower than they were, `archive-entries`' cells among them;
+  - a plain dump pays nothing.
+- **The archive's trigger**: the gzip archive behind its twin at four jobs and the data level, read by a one-build
+  re-take of the figure once the shared fold has landed. Tripped, a short grilling specifies the entry's inflate
+  ahead as slices of this phase; not tripped, P53's inbox keeps it. The 12- and 24-job cells trigger nothing: the
+  maintainer accepted them at this grilling, their cause one inflate, and P58's inbox holds them.
+- **`KD22` closes on a test**: a counting source under the fold, over a dump of blocks far smaller than a piece at
+  width four, reads no more than about twice the file.
+- **Each cache a shared parse writes is the serial reader's**, by `pgdt info --json --detail`, over the fixtures, an
+  `--inserts` dump's among them: a run owes no figure leg, `first-parse-readers` reading none, and the `INSERT` parse's
+  own figures hold the plain path at the sitting.
+- **Its sitting names**, beside every gated figure of fifteen minutes or less: `parallel-scan-throughput`,
+  `zstd-resident`, `parallel-peak-rss`, `gzip-first-pass`, `backfill-reread` and `first-parse-readers`.
+  `long-line-resident` is left to P53's gate, the suite's ledger and streamed-line tests holding what the fold changes
+  of a held line. No setting figure is named.
+
+## What the prototype read
+
+A prototype was measured before the design was fixed, by hand and in no figure: `runs/p51-proto/` on the machine that
+sat it, `stage2.md` its reading, `README.txt` the rule it was held to, written before the first run. One binary ran
+today's reader, handed and fused by a switch, three reps a cell, and each cache it wrote was the serial reader's.
+
+- **Handed read faster than fused on gzip at every count**, and beat today's reader at four workers on gzip and lz4.
+- **The metadata level was level in every cell.**
+- **Zstd, lz4 and a gzip entry each stop at their one decode**, and lz4 and the entry read slower at 12 and 24 jobs
+  than at 4, unattributed. All a larger count changed there was how much text queued ahead of the scan.
+- **Gzip's best split of its workers moved with the count.**
+- **The gzip archive was level with its twin at four jobs and behind it at 12 and 24**, held at its one inflate.
+
+## Slices
+
+The scheduler lands first, on indexed blocks, where the suite and the figures show a mistake before an open stream
+uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the two every phase of the arc ends on.
+*Rejected:* the open stream first, on today's window loop.
+
+1. **The before**: `first-parse-readers` and the data-level first-pass legs of `gzip-resident` and `zstd-resident`,
+   taken on today's tree; `KD22`'s probe re-taken by hand. No product code.
+2. **A piece's groups merged up at its absorb.**
+3. **The rolling fold over a block**, the probe timing laps (`KD252`).
+4. **The ramp**, with the counting-source test, and `KD22`'s probe re-taken after it (`KD22`).
+5. **The fold answers as the serial scan does** (`KD177`, `KD191`).
+6. **A run's loop joined to the fold.**
+7. **A pass decodes ahead on its kept thread and files its parcels**; "one partition until the end" goes.
+8. **The fold over an open stream**: zstd, lz4, an archive's entry, a tar's member.
+9. **Gzip**: a task's text handed on, workers dividing themselves, the reach.
+10. **Counts and the bill**: the ceiling, the recommendation asked with the level (`KD235`).
+11. **A fetched source under a stated count.**
+12. **The figure re-taken**, one build: the archive's trigger read.
+13. **The sitting and its reading.**
+14. **The maintainer's settling of each cell.**

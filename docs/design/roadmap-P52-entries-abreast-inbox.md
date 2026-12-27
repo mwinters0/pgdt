@@ -137,3 +137,21 @@ and `cut_blocks` both split work. Two of three cold readers could not tell the m
 renamed in the phase that touches its file ([`roadmap.md`](roadmap.md), "The archive arc").
 
 **Origin.** P50's grilling, 2026-12-24. *Contingent on* the three files keeping their names.
+
+---
+
+## P51 leaves one fold, readers seated as parcels arrive, and an open stream a ceiling
+
+**Fact.** P51's spec ([`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md), "Settled") has one fold for a
+block and a run, pieces in flight up to a width and folded in file order with nothing drained; a first parse's text
+filed in the owner's parcel cache by its pass and claimed by readers seated as parcels are ready; an unstated count
+over an open stream a ceiling at the quota, where an indexed file keeps a count; the dump's owner told how many of a
+fold's workers are scanning, a gzip pass taking the rest as tasks; and a first pass billed what it holds, every
+worker no longer a whole pass (`KD235`).
+
+**Why P52 cares.** Its readers across entries are pieces in that queue. Its sketch's "a compressed archive recommends
+a count" is to be read against the ceiling, and two entries above against the new bill and the tasks' division: "An
+archive's count bills each worker a first pass most never run" and "First passes abreast share one chunk pool and
+split the tasks ahead evenly".
+
+**Origin.** P51's grilling, 2026-12-27. *Contingent on* P51 landing as specified.

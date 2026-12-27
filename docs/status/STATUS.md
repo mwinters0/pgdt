@@ -85,11 +85,37 @@ apparatus gate and no marker ([`../design/measurements.md`](../design/measuremen
 the comparison alone; `--count-span <base>..<tip>` counts a run of landed
 commits the same way, as the account their pairs must sum to.
 
+## P51 progress
+
+Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse.md). `M428` blocks it and is taken
+first ([`out-of-band.md`](out-of-band.md)).
+
+- [ ] **51.1** The before, no product code: the figure `first-parse-readers` and the data-level first-pass legs of
+  `gzip-resident` and `zstd-resident`, taken on today's tree; the probe of blocks smaller than a piece re-taken by hand.
+- [ ] **51.2** A piece's row groups merged up as it is absorbed, a block merging whenever it passes its cap.
+- [ ] **51.3** The rolling fold over a block, pieces folded as they finish and nothing drained, the probe timing laps
+  (`KD252`).
+- [ ] **51.4** A block entered one piece wide and doubling, with the counting-source test, the probe of 51.1 re-taken
+  after it (`KD22`).
+- [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
+  `KD191`).
+- [ ] **51.6** An `INSERT` run's loop joined to the fold.
+- [ ] **51.7** A first pass decodes ahead of its readers on its kept thread and files its parcels in the parcel cache;
+  "one partition until the end" goes.
+- [ ] **51.8** The fold over a stream still being indexed, wherever a block's rows are gathered or checked: zstd, lz4,
+  an archive's entry, a tar's member; "D333" says
+  what refuses an entry's partial index and what reopens it.
+- [ ] **51.9** Gzip: a task's text handed on uncopied, its workers dividing themselves, a task's reach.
+- [ ] **51.10** Counts and the bill: an open stream's ceiling, the recommendation asked with whether rows are
+  gathered or checked, a first pass billed what it holds (`KD235`).
+- [ ] **51.11** A fetched compressed dump shared under a stated count.
+- [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
+- [ ] **51.13** The phase's sitting, and its reading.
+- [ ] **51.14** *The maintainer's:* each cell 51.13's reading names, reworked or accepted.
+
 ## Not started
 
-- **No phase is current.** The out-of-band ledger is drained first ([2026-12-26](history/2026-12-26.md), "The hygiene
-  pass before P51: `M447` to `M454` admitted"); P51 is next, to be grilled; P57, specified, follows P53, its checklist written
-  here when it is taken up.
+- **P57, specified, follows P53**, its checklist written here when it is taken up.
 - **arm64's archive built, attested and drafted by CI** — the maintainer's answer, a runner shown to hold the build
   ("D109"); to be grilled before it is a row or a slice, on what [2026-12-26](history/2026-12-26.md), "Who builds
   arm64's archive reviewed: `M455` admitted" leaves to settle. A release is cut as before until it lands.
@@ -105,7 +131,7 @@ commits the same way, as the account their pairs must sum to.
   source recommends, a memory limit discovered and filled under the reserve
   and the margin, and a `parse` saying what it delivered rather than what it
   was asked for — is in [`../design/decisions.md`](../design/decisions.md).
-  Nineteen phases remain sketched — P51, P52, P53, P58, P59, P49, P32, P34, P37,
+  Eighteen phases remain sketched — P52, P53, P58, P59, P49, P32, P34, P37,
   P22, P21, P23, P26, P44, P24, P45, P39, P40, P46, in the roadmap table's schedule
   order; a `P<k>` is an identifier, so the numbers say nothing about the order
   they run in. Each gets its own full grilling when it

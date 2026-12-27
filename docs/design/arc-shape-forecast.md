@@ -18,9 +18,10 @@ What is settled is in a spec or the register and is cited here, never the other 
 1. **Where bytes are**: a local file, a remote object. Nothing beneath.
 2. **Which bytes are one stream's**: the whole of what is beneath; a custom entry's chunks without their framing; a
    tar's member; a directory's file.
-3. **A stream decoded**: one compressed source, a first pass until its stream is indexed and its pallets after, over
-   whatever is beneath, driven on its reader's thread where that gives a blocking read and awaited where it declines
-   ([`decisions.md`](decisions.md), "D15").
+3. **A stream decoded**: readers claim parcels of its text from one cache, whoever fills them: a reader from a
+   checkpoint where the stream is indexed, and where it is not yet, its pass's frontier, ahead of its readers where
+   rows are gathered and inside one's read where they are not. Over whatever is beneath, driven on its reader's thread
+   where that gives a blocking read and awaited where it declines ([`decisions.md`](decisions.md), "D15").
 
 ```
 plain dump          file
@@ -33,7 +34,8 @@ over HTTP    (P53)  any of them, the file a remote object
 ```
 
 **Beside the stack, not in it**: the owner of what an opened dump's readers hold, its budget, pools, parcel cache,
-standing decoders and runs; and the table of indexes by stream, the cache's.
+standing decoders and runs; the table of indexes by stream, the cache's; and the fold, the one scheduler of a block's
+or a run's pieces, in file order, over whatever source cuts them.
 
 **The line the layers above read through**: a block's position resolved to a source paired with its owner, asked to
 read, to advise how it is cut, and what a reader of it holds. Above `pgdt-io` a pallet or a parcel is named to word a
@@ -45,6 +47,7 @@ message and for nothing else, and no cut names either.
   read going, so the two arms differ only in how a window arrives. P53 decides, on P50's probe of it, when a fetched
   entry wants windows of de-framed bytes ([`roadmap-P53-archive-reach-inbox.md`](roadmap-P53-archive-reach-inbox.md), "A
   decode fed windows of bytes through the read contract is returned to here").
+- **P52's entries are pieces in the fold's queue**, readers seated across entries as their parcels arrive.
 - **`source/` says its layers in its tree**: the transports, the framings and the compressed layer as three named
   groups, the owner's modules a fourth beside them.
 - **A reader is told which memory object blocks and which only counts**, in one picture, and why the scan keeps an

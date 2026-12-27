@@ -256,8 +256,8 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// read orders of magnitude over, worse at every worker added and reached with
 /// no flag typed (a local compressed source's default worker count is its
 /// cores, up to its pallets).
-/// **(c) unowned.** Neither the cut width nor this floor is the fix: it is for
-/// the leader to learn a region's extent before committing a window.
+/// **(b) owned by P51**, which enters a region one piece wide and doubles.
+/// Neither the cut width nor this floor is the fix.
 ///
 /// **That floor is a memory charge and not a span**, which is visible on a
 /// parcel-path source, where the charge covers a parcel slot, a chunk and the
@@ -446,10 +446,8 @@ fn shortfall(
 /// scan where each reader does one of each, and the fewer parcels a piece
 /// holds the larger that share. An `INSERT` run's windows (`run`) are cut and
 /// drained alike. **(b) owned by P51**, whose fold of a first read is cut in
-/// this loop. Candidates, none tried: the last piece leaving its unfinished
-/// line to the next window's first, a piece of several pallets
-/// (`docs/design/decisions.md`, "D8"), the next window's pieces begun before
-/// this one drains ("D52").
+/// this loop, pieces folded as they finish and the next begun before this
+/// window drains.
 async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
@@ -518,8 +516,7 @@ async fn run_region(
             // failed read or a scan error and drops the scans before it, so a
             // row whose ending a restore refuses, followed in the same piece
             // by such an error, raises the later error where the serial pass
-            // raises the refusal. **(c) unowned**; promoted by a dump holding
-            // both in one block at `--jobs` above one.
+            // raises the refusal. **(b) owned by P51**.
             for scan in &partition_scans {
                 if let Some((line, line_offset, refusal)) = endings.hold(scan) {
                     let (table, line_offset) = (table.to_owned(), header.at(line_offset));

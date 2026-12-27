@@ -45,8 +45,10 @@ attributed was read by hand, no figure (`runs/p50.14-causes-20261225/README.md`)
 - **A zstd archive's first parse is 8% slower**: the entry is read by the pass its plain twin is, and costs what the
   twin does. It pays for the index, which its first repeat query wins back several times over. A pass doing less for
   entries alone was refused, being the second mechanism P50 took out.
-- **A gzip archive's first parse is 1.37 times its twin's**, one reader beside a parallel pass. **P51 owns it**, its
-  must-pass line being this cell: strike this one if P51 meets it.
+- **A gzip archive's first parse is 1.37 times its twin's** at the metadata level, one reader's inflate beside a
+  parallel pass. P51 holds the cell to no slower and does not close it, its own line being read at the data level; what
+  closes it is the entry inflated ahead ([`roadmap-P53-archive-reach-inbox.md`](roadmap-P53-archive-reach-inbox.md), "A
+  custom entry's zlib stream inflated ahead wants de-framed bytes fed to its tasks").
 - **The query of 32 entries holds 41% more, is 6% slower and spends more CPU.** What it holds is a reader's whole
   parcels, inside its allowance. The CPU is P50's, P56 having lowered it by about as much, in two parts: parcels decoded
   again (`KD258`), about a quarter of the rise, and contention, the builds being level on four CPUs and apart on
@@ -94,3 +96,20 @@ the narrowed scans' parcels are decoded again. The cause found and removed, the 
 
 **Origin.** `M428`'s review, 2026-12-27. *Contingent on* `M428` landing as its row states, and on `change.patch`, which
 applies to `f868edb3`.
+
+---
+
+## A gzip archive of one large table falls behind its twin past four workers
+
+**Fact.** With a first parse's text handed to several readers, at the data level, a gzip custom archive of `control`
+is level with its `.gz` twin at four jobs and reads 1.78 and 2.72 times it at 12 and 24: the archive is held at its
+one inflate while the twin's tasks inflate ahead. A prototype's reading by hand, no figure
+(`runs/p51-proto/stage2.md`). The maintainer accepted both cells at P51's grilling, the gap wanting an archive, one
+large table of cheap rows and a wide machine at once.
+
+**Why P58 cares.** It is an archive cell accepted slower than its plain twin, which the arc files here
+([`roadmap.md`](roadmap.md), "The archive arc"). Its cause is named and its remedy filed to P53, so what is left for
+this phase is whether the remedy was taken.
+
+**Origin.** P51's grilling, 2026-12-27. *Contingent on* P51's sitting reading the same in `first-parse-readers`, and
+on P53 leaving the entry's inflate ahead untaken.

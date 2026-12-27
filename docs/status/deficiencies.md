@@ -140,7 +140,7 @@ than reading as a phase nobody has sliced.
   `COPY` block's start and drains every piece before merging, so a dump of
   blocks much smaller than that window is read and parsed two orders of
   magnitude over, worse at every worker added and reached with no flag typed.
-  **(c) unowned**; promoted by a phase taking up leader scheduling. Detail:
+  **(b) owned by P51**, slice 51.4. Detail:
   `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD23** — a `pgdt query` sub-stream can pin several decoded parcels where the
@@ -526,7 +526,7 @@ than reading as a phase nobody has sliced.
   the interior split cuts, is refused as a block with no terminator, where
   the serial scanner names the marker a restore does not find, and `\.` CR
   there is refused in a block of bare-CR rows too, which a restore reads.
-  **(c) unowned**; promoted by a dump ending so at `--jobs` above one.
+  **(b) owned by P51**, slice 51.5.
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD180** — under `standard_conforming_strings = off` an enum label holding
@@ -585,8 +585,7 @@ than reading as a phase nobody has sliced.
 
 - **KD191** — the interior split raises a later error in a piece ahead of an
   earlier row ending a restore refuses in the same piece, where the serial
-  pass raises the refusal. **(c) unowned**; promoted by a dump holding both in
-  one block at `--jobs` above one. Detail:
+  pass raises the refusal. **(b) owned by P51**, slice 51.5. Detail:
   `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD192** — a bare `int8` or `numeric` constant, or a bit-string constant,
@@ -745,8 +744,8 @@ than reading as a phase nobody has sliced.
 - **KD235** — a zstd or lz4 first pass bills every worker a stated `--jobs`
   names a whole pass, two decodes and its scratch, where one serial pass runs,
   so each worker past the first is an over-bill and a `long` frame's pass
-  admits fewer readers than an allowance affords. **(c) unowned**; promoted
-  by a phase reworking how a serial pass is charged. Detail:
+  admits fewer readers than an allowance affords. **(b) owned by P51**, slice
+  51.10. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
 - **KD237** — dropping a `pgdt-xz-seek` range read waits out the block each
@@ -804,7 +803,8 @@ than reading as a phase nobody has sliced.
   compressed file leaves all but one idle at each window's end, the last piece
   decoding the next window's first parcel alone to finish its last line: where a
   piece is one parcel and decoding is most of the work, two readers are hardly
-  faster than one and more gain about half their count. **(b) owned by P51.**
+  faster than one and more gain about half their count. **(b) owned by P51**,
+  slice 51.3.
   Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`

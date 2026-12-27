@@ -16,7 +16,7 @@ reused, including a struck phase's.
 | Phase | State | Where it is |
 |---|---|---|
 | P1–P20, P25, P27–P31, P33, P35, P36, P38, P41, P42, P43, P47, P48, P50, P54, P55, P56 | **Struck** at a keystone review | [`decisions.md`](decisions.md); git holds the specs |
-| P51 — a first parse shared among readers | Sketched; not grilled | this file, below; [inbox](roadmap-P51-first-parse-inbox.md) |
+| P51 — a first parse shared among readers | Current | [roadmap-P51-first-parse.md](roadmap-P51-first-parse.md); its checklist is [`STATUS.md`](../status/STATUS.md)'s |
 | P52 — an archive's entries read beside one another | Sketched; not grilled | this file, below; [inbox](roadmap-P52-entries-abreast-inbox.md) |
 | P53 — an archive read wherever a dump is | Sketched; not grilled | this file, below; [inbox](roadmap-P53-archive-reach-inbox.md) |
 | P57 — readings compared across sittings, so a few figures can be sat routinely | Specified; grilled again when taken up | [roadmap-P57-routine-sittings.md](roadmap-P57-routine-sittings.md), "Open" — after P53 |
@@ -804,18 +804,12 @@ P53's last slice before its sitting holds the reviewers' path to it, the provide
 
 ## P51 — A first parse shared among readers
 
-**Inbox:** [`roadmap-P51-first-parse-inbox.md`](roadmap-P51-first-parse-inbox.md) — facts earlier phases filed for this one. Drain it when grilling this phase.
+Specified in [`roadmap-P51-first-parse.md`](roadmap-P51-first-parse.md) and sliced, its checklist
+[`../status/STATUS.md`](../status/STATUS.md)'s.
 
 **The first read of one compressed stream, an archive's entry or a plain dump through gzip, zstd or lz4, is scanned by
-several readers** while one decode goes forward, folded in file order as a plain block's pieces are ("D52"). **It owns
-`KD252`**, the wait at each window's end: its fold is cut in the loop that waits (`run_region`), one scheduler for
-both, which P52's pieces of several entries are to fit. A gzip entry's decode running ahead of its frontier as a gzip file's does ("D117", "D120") is its last slice,
-taken only where the line below fails without it. The statistics gathered of the rows are the floor, not the inflate. **It undoes nothing D281 and D126 settled**: a stream's text is shared only where its
-rows are gathered, it crosses threads once at most, the decode's state stays on one, and the metadata level, whose scan
-a crossing about doubles, keeps its one reader. **A prototype is measured first**, against today's one reader at
-both levels, before the design is fixed: a gzip task ahead scanning the chunk it inflated is tried first, crossing
-nothing. D295 reopens at the data level, the sitting under it having read the metadata one. *Must pass*: a gzip archive of one large table parses first no slower than its `.gz` twin, past the
-figure's noise and 3%; the metadata level's first passes no slower than they were; a plain dump pays nothing.
+several readers** while one decode goes forward, its text handed to them and folded in file order by the scheduler an
+indexed block's pieces have, rebuilt as a rolling fold.
 
 ## P52 — An archive's entries read beside one another
 
@@ -1341,6 +1335,11 @@ which is what makes the difference worth minding at the moment one is found.
   shipped arrangement. One file, one limit and a probe rather than a figure; what
   is left is whether a count-tracking floor would put a third reader inside
   allocations that today get none.
+
+- **An `.xz` of one block the budget cannot hold, scanned by several readers.** Such a file is read in pieces by one
+  reader on every read, not its first alone, its one decode going forward. A forward decode's text handed to scanning
+  readers, as a gzip, zstd or lz4 stream's first parse hands its own, would serve it where rows are gathered. Its decode
+  is most of its time over cheap rows, and no finding of it failing a reader is on file.
 
 - **A finished cache made smaller in place.** A cache is made at its share, and lowering `--checkpoint-budget`
   after shrinks nothing, a smaller one being another parse ([`decisions.md`](decisions.md), "D319"). A checkpoint

@@ -934,8 +934,7 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
     /// at `N` workers, `N - 1` passes nothing holds, and after the hand-over a
     /// reader holds one decode of the two its worker was billed. At a `long`
     /// frame's window the over-bill decides how many readers an allowance
-    /// admits. **(c) unowned**; promoted by a phase
-    /// reworking how a serial pass is charged.
+    /// admits. **(b) owned by P51**.
     fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
         if let Some(done) = self.done.get() {
             return done.default_worker_memory(chunk);
