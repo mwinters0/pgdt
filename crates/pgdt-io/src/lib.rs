@@ -69,6 +69,9 @@ pub mod internal {
     /// reads a reader's own wait by.
     #[cfg(feature = "test-support")]
     pub use crate::kept::settled_poll;
+    /// What the interior split tells its run's ledger of a piece out past its
+    /// width by (`Ledger::past_the_count`).
+    pub use crate::ledger::PastCount;
     pub use crate::memory::{MEMORY_MARGIN_PERCENT, MEMORY_RESERVE, MEMORY_UNPOOLED_BOUND};
     pub use crate::parallelism::{memory_budget_display, worker_count};
     pub use crate::partition::cut;

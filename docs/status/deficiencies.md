@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD261 -->
+rather than being deleted. <!-- deficiency-watermark: KD263 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -800,13 +800,13 @@ than reading as a phase nobody has sliced.
   promoted by a user keeping caches on such a share.
   Detail: `crates/pgdt-dump/src/cache/writer.rs`.
 
-- **KD252** — a block or run split among readers over a compressed file keeps
+- **KD252** — an `INSERT` run split among readers over a compressed file keeps
   one reader idle, where most of the work is decoding: a piece finishes its last
   line out of the parcel its neighbour is still decoding, and counts among the
-  pieces out while it waits, so two readers take about one's time and more gain
-  their count less one. An `INSERT` run's windows idle all but one at their end
-  besides. **(b) owned by P51**, slice 51.3.1 for a block and 51.6 for a run.
-  Detail: `crates/pgdt-mapping/src/interior.rs`.
+  pieces out while it waits; and its windows idle all but one at their end
+  besides. A block of an uncompressed custom archive inside a whole-file codec
+  keeps one idle the same way. **(b) owned by P51**, slice 51.6 for a run; the
+  archive's stays. Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`
   beside another is refused by the mapping pass, not read, but for one after
@@ -833,12 +833,14 @@ than reading as a phase nobody has sliced.
   (`KD57`), so over a table of short rows printing takes longer than reading
   them. **(b) owned by `M453`**. Detail: `crates/pgdt/src/query.rs`.
 
-- **KD258** — a query of many compressed blocks at once decodes some parcels
-  twice or more: its scans' readers outnumber the parcels their budgets
-  together retain, so one a sibling reads next is dropped first. It costs CPU
-  and no row. **(c) unowned**; promoted by a change to how one allowance is
-  drawn by many scans (`KD38`, `KD220`), or by P58 attributing the query of 32
-  entries. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
+- **KD258** — some parcels are decoded twice or more, those kept being fewer
+  than are still to be read: in a query of many compressed blocks at once, and
+  in a parse at four workers or more of a block whose rows cost more to gather
+  than its parcels to decode, as lz4's do. It costs CPU and no row. **(c)
+  unowned**; promoted by a change to how one allowance is drawn by many scans
+  (`KD38`, `KD220`), by P58 attributing the query of 32 entries, or by a figure
+  pricing the parse's. Detail:
+  `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
 - **KD261** — an interrupt landing as a compressed dump's read meets its end
   saves a cache stating the file's length over a map with no span for the rest
@@ -846,3 +848,14 @@ than reading as a phase nobody has sliced.
   error, where it is only short. The next parse resumes it and mends it. **(c)
   unowned**; promoted by a report of it, or a change to what an interrupted
   pass saves. Detail: `crates/pgdt-mapping/src/forward.rs`.
+
+- **KD262** — a block's piece out past the width over a compressed file, its
+  reader freed while it waits for its last line, holds that line, up to a read
+  chunk, and no charge bills it. **(b) owned by P51**, slice 51.10. Detail:
+  `crates/pgdt-mapping/src/interior.rs`.
+
+- **KD263** — where that last line runs past its neighbour's first parcel, or
+  that parcel was dropped before the line was read (`KD258`), the piece out past
+  the width can decode one itself, one decode more than the readers billed, so a
+  dump can hold a parcel and a decoder past its bill. **(b) owned by P51**,
+  slice 51.10. Detail: `crates/pgdt-mapping/src/interior.rs`.

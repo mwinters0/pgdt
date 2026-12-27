@@ -96,9 +96,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   ([notes](roadmap-P51.2-merge-up-notes.md)).
 - [x] **51.3** The rolling fold over a block, pieces folded as they finish and nothing drained, the probe timing laps
   ([notes](roadmap-P51.3-rolling-fold-notes.md)).
-- [ ] **51.3.1** A piece whose own rows are read leaves its reader free to decode, one such piece out past the width at
-  most: a block's part of `KD252`, a framed entry's left out; what it meets is in
-  [51.3's notes](roadmap-P51.3-rolling-fold-notes.md).
+- [x] **51.3.1** A piece whose own rows are read leaves its reader free to decode, one such piece out past the width at
+  most, a framed entry's left out ([notes](roadmap-P51.3.1-freed-reader-notes.md)).
 - [ ] **51.4** A block entered one piece wide and doubling, with the counting-source test, the probe of 51.1 re-taken
   after it (`KD22`).
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
@@ -111,7 +110,8 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   what refuses an entry's partial index and what reopens it.
 - [ ] **51.9** Gzip: a task's text handed on uncopied, its workers dividing themselves, a task's reach.
 - [ ] **51.10** Counts and the bill: an open stream's ceiling, the recommendation asked with whether rows are
-  gathered or checked, a first pass billed what it holds (`KD235`).
+  gathered or checked, a first pass billed what it holds (`KD235`), a piece out past the width what it holds (`KD262`,
+  `KD263`).
 - [ ] **51.11** A fetched compressed dump shared under a stated count.
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading.
@@ -151,4 +151,10 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-*(None open.)*
+- **51.3.1's resident bar is taken as met by the charge, not by the fold's level.** 51.3's notes held the slice to
+  resident "level with this fold's, short of the trial's decode"; it reads about 34 MiB over at two jobs. *Recommended:*
+  accept it. A probe counts no more decodes in hand than jobs in any leg, and parcels at most at what the charge states
+  for that many readers, the fold having stood one under it by leaving a reader idle: the bar asked that reader to work
+  and to hold nothing. *Otherwise:* the rule stays and the charge is lowered elsewhere, or a compressed dump's readers
+  stay one fewer than stated. Evidence: `runs/51.3.1-freed-reader/README.txt`, `decodes.log`,
+  [notes](roadmap-P51.3.1-freed-reader-notes.md).

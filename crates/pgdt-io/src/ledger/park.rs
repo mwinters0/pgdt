@@ -11,6 +11,10 @@
 //! whose line waits reads nothing already, nor does one standing aside at a
 //! yield — the latest first, and as the excess falls the earliest of them are
 //! let go first.
+//!
+//! **A reader may be out past the count the terms are carved for**
+//! ([`Ledger::past_the_count`](super::Ledger::past_the_count)): the first to park then gives back nothing,
+//! so one more is asked than the excess needs.
 
 use std::collections::BTreeMap;
 use std::task::Waker;
@@ -95,22 +99,27 @@ struct Reader {
 
 /// Each live holder's reader, by the holder's identity.
 #[derive(Debug, Default)]
-pub(super) struct Readers(BTreeMap<u64, Reader>);
+pub(super) struct Readers {
+    live: BTreeMap<u64, Reader>,
+    /// How many are out past the count the terms are carved for
+    /// ([`PastCount`](super::PastCount)).
+    pub(super) past: usize,
+}
 
 impl Readers {
     /// A reader for the holder `id`, standing nowhere yet.
     pub(super) fn join(&mut self, id: u64) {
-        self.0.insert(id, Reader::default());
+        self.live.insert(id, Reader::default());
     }
 
     /// The holder `id`'s reader gone, its holder dropped.
     pub(super) fn leave(&mut self, id: u64) {
-        self.0.remove(&id);
+        self.live.remove(&id);
     }
 
     /// The holder `id`'s reader reads from `at` now.
     pub(super) fn stand(&mut self, id: u64, at: Position) {
-        if let Some(reader) = self.0.get_mut(&id) {
+        if let Some(reader) = self.live.get_mut(&id) {
             reader.at = Some(at);
         }
     }
@@ -118,38 +127,50 @@ impl Readers {
     /// The holder `id`'s reader stands nowhere until it next stands: it
     /// reads nothing meanwhile, so it is asked nothing.
     pub(super) fn stand_aside(&mut self, id: u64) {
-        if let Some(reader) = self.0.get_mut(&id) {
+        if let Some(reader) = self.live.get_mut(&id) {
             reader.at = None;
         }
     }
 
     /// Whether the holder `id`'s reader is asked to park.
     pub(super) fn asked(&self, id: u64) -> bool {
-        self.0.get(&id).is_some_and(|reader| reader.asked)
+        self.live.get(&id).is_some_and(|reader| reader.asked)
     }
 
     /// How many are parked now.
     pub(super) fn parked(&self) -> usize {
-        self.0.values().filter(|reader| reader.parked).count()
+        self.live.values().filter(|reader| reader.parked).count()
     }
 
     /// What the parked readers keep of what `terms` schedules them to give
     /// back, each taking no more than its batch's term off it.
     pub(super) fn kept(&self, terms: &Terms) -> u64 {
-        let parked = self.0.values().filter(|reader| reader.parked);
+        let parked = self.live.values().filter(|reader| reader.parked);
         parked.map(|reader| reader.kept.min(terms.batch)).sum()
     }
 
     /// **What the parked readers give back now**: what `terms` schedules for
-    /// their count, less what they keep (`docs/design/decisions.md`, "D163").
+    /// their count, less what they keep (`docs/design/decisions.md`, "D163"),
+    /// a reader past the count the terms are carved for giving back nothing.
     pub(super) fn returned(&self, terms: &Terms) -> u64 {
-        terms.of_parked(self.parked()).saturating_sub(self.kept(terms))
+        let parked = self.parked().saturating_sub(self.past);
+        terms.of_parked(parked).saturating_sub(self.kept(terms))
+    }
+
+    /// **How many readers to ask where `short` bytes are wanted back**: as
+    /// many as `terms` schedules for them and what the parked keep of it
+    /// ([`Terms::parks_for`]), and as many more as are out past their count.
+    pub(super) fn parks_for(&self, terms: &Terms, short: u64) -> usize {
+        match terms.parks_for(short.saturating_add(self.kept(terms))) {
+            0 => 0,
+            parks => parks + self.past,
+        }
     }
 
     /// Whether every reader asked has parked: none is left reading to wait
     /// on.
     pub(super) fn settled(&self) -> bool {
-        self.0.values().all(|reader| !reader.asked || reader.parked)
+        self.live.values().all(|reader| !reader.asked || reader.parked)
     }
 
     /// The `parks` readers latest in the file of those standing past `after`,
@@ -157,7 +178,7 @@ impl Readers {
     /// their holders: whom [`Self::ask`] asks.
     pub(super) fn latest(&self, after: &Position, skip: &[u64], parks: usize) -> Vec<u64> {
         let mut later: Vec<(&Position, u64)> = self
-            .0
+            .live
             .iter()
             .filter(|(id, _)| !skip.contains(id))
             .filter_map(|(&id, reader)| Some((reader.at.as_ref().filter(|&at| at > after)?, id)))
@@ -171,7 +192,7 @@ impl Readers {
     /// reader's ask moved.
     pub(super) fn ask(&mut self, asked: &[u64], woken: &mut Vec<Waker>) -> bool {
         let mut moved = false;
-        for (id, reader) in &mut self.0 {
+        for (id, reader) in &mut self.live {
             let ask = asked.contains(id);
             if reader.asked == ask {
                 continue;
@@ -190,7 +211,7 @@ impl Readers {
     /// where it was already parked — or `None` where it is not asked, and
     /// goes on reading.
     pub(super) fn park(&mut self, id: u64, waker: &Waker, kept: u64) -> Option<bool> {
-        let reader = self.0.get_mut(&id).filter(|reader| reader.asked)?;
+        let reader = self.live.get_mut(&id).filter(|reader| reader.asked)?;
         let newly = !reader.parked;
         (reader.parked, reader.kept) = (true, kept);
         if !reader.waker.as_ref().is_some_and(|known| known.will_wake(waker)) {
@@ -201,7 +222,7 @@ impl Readers {
 
     /// The holder `id`'s reader resumes.
     pub(super) fn resume(&mut self, id: u64) {
-        if let Some(reader) = self.0.get_mut(&id) {
+        if let Some(reader) = self.live.get_mut(&id) {
             (reader.parked, reader.waker, reader.kept) = (false, None, 0);
         }
     }

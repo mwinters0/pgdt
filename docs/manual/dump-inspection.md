@@ -1366,8 +1366,9 @@ at the disk's speed and four are slower. Left unstated, `parse` finds which
 of these it is reading from by trying, and says what it found (below, at `scan
 arrangement`). An `.xz` dump on disk takes the CPUs this process was
 given — the machine's cores, or fewer where a container quota says so, since
-decompression is the part of the work that more cores finish sooner, from four
-of them up: two workers read a compressed dump no faster than one — and fewer
+decompression is the part of the work that more cores finish sooner: two
+workers `parse` such a dump of `COPY` blocks well over one and a half times as
+fast as one, though one taken with `--inserts` no faster — and fewer
 still where the file itself has fewer blocks than that:
 pgdt splits a compressed file at its block boundaries, so a file with six
 blocks reads with at most six workers however wide the machine — and with

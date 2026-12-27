@@ -18,9 +18,9 @@ count suits all (D10), and a replay's sub-streams are held flat by `KD57` (D25).
 a count capped at its pallets, a gzip first pass at its chunks (`RT7`) and its affinity's physical cores (`RT27`); a
 fetched one, one: more connects to a third party unasked. Rejected: a plain count of one, a run read serially unasked
 (`KD9`); a plain count of the quota, a replay's too; a compressed ceiling, no `.xz` curve being read since a block's
-pieces stopped draining (D52); a fetched first pass's cores, its tasks fetching no more; a first pass's logical count or
-one less, neither beating the physical. Reopens: `KD57` closing (D7); a compressed curve a probe settles. Evidence:
-`scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
+waiting piece frees its reader (D340); a fetched first pass's cores, its tasks fetching no more; a first pass's logical
+count or one less, neither beating the physical. Reopens: `KD57` closing (D7); a compressed curve a probe settles.
+Evidence: `scan-throughput-*`, `parallel-scan-throughput`, `gzip-first-pass`.
 
 ### D336 An archive with a compressed entry recommends a compressed dump's count, capped at what its widest stream allows
 Each compressed stream of an archive allows what a dump compressed so does (D2): one indexed its pallets, a gzip file
@@ -248,13 +248,13 @@ value, stale as a pass reads on or copied at each read. Code: `source/holdings/d
 
 ### D163 Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 Where lines and statistics hold past the room, the standing readers after the earliest busy line park, latest first, as
-few as cover it: the carve's fall (`Terms`) less what each parked keeps, to its batch term, a sub-stream its batch,
-views re-owned; a line alone past it is admitted once they have parked or left. A park holds no read (D162). Why: the
-floor is the room and what others free (D161); a park gives back at once, a give-up at its holder's next draw. Rejected:
-admitting it first; parking only behind a line alone; asking a reader whose line waits, which waits on it, or one at a
-yield, unpolled under a merge; emitting its batch, which a consumer may hold; dropping it, rewinding its rows; crediting
-its span whole, admitting a line past the room, or the chunk alone, parking past need; keeping views no carve states
-(`KD23`), or a read, credited; never asking one holding rows; crediting an unscaled term (`KD21`). Code:
+few as cover it (one more, D340): the carve's fall (`Terms`) less what each parked keeps, to its batch term, a
+sub-stream its batch, views re-owned; a line alone past it is admitted once they have parked or left. A park holds no
+read (D162). Why: the floor is the room and what others free (D161); a park gives back at once, a give-up at its
+holder's next draw. Rejected: admitting it first; parking only behind a line alone; asking a reader whose line waits,
+which waits on it, or one at a yield, unpolled under a merge; emitting its batch, which a consumer may hold; dropping
+it, rewinding its rows; crediting its span whole, admitting past the room, or the chunk alone, past need; keeping views
+no carve states (`KD23`), or a read, credited; never asking one holding rows; crediting an unscaled term (`KD21`). Code:
 `ledger/park.rs`, `draw_absorbed`, `replay`. Evidence: `ledger/tests.rs`, `tests/ledger.rs`.
 
 ### D4 A budget is solved against a source's cost, never divided by it
@@ -322,7 +322,7 @@ within `POOL_MAX_BYTES`, capping a tail read's re-read, and its reader is billed
 (`Partitioning::anywhere`). A wider cut saves no decode of a tail read's parcel, a miss on one in flight costing none
 (`ParcelCache::claim`), and costs granularity. Rejected: a wider cut; deriving the width from the charge; a plain piece
 billed whole, which stopped its readers at the default budget over a bill nothing held. A wider cut would spread what a
-reader waits for its neighbour's parcel (`KD252`), and is not the fix of it. Evidence: `partition/tests.rs`,
+piece waits for its neighbour's parcel, its reader freed meanwhile (D340). Evidence: `partition/tests.rs`,
 `parallel-scan-throughput`.
 
 ### D325 A piece's first read ends where the parcel it begins in does, so none is put together past a chunk

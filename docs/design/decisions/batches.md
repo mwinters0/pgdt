@@ -172,11 +172,22 @@ A mapping pass's piece on a worker reads its range and parses each read on a thr
 no I/O; a replay's sub-stream parses each read on one too, its batches yielded between jobs. Rejected: decode and parse
 pools over a channel (the ratio is a property of the command); cross-block pipelining. **A block's pieces tile it before
 any is read**, each finishing the line over its limit and the next entered past it, so one is cut as another folds, up
-to the width out, the oldest waiting on its neighbour's decode (`KD252`). Rejected: a window of pieces drained before
-the next is cut, as an `INSERT` run's still is; that line left to the next window, a barrier still. Pieces fold in file
-order, so the same truncated file names the same byte. A failure only reading finds is the lowest-indexed failed
-sub-stream's, after the rows before it; a resolution refusal comes from the plan (D54). Across a DataFusion query's
-partitions the first refusal wins, each true; rejected: ordering them.
+to the width out, one whose own rows are read past it (D340). Rejected: a window of pieces drained before the next is
+cut, as an `INSERT` run's still is; that line left to the next window, a barrier still. Pieces fold in file order, so
+the same truncated file names the same byte. A failure only reading finds is the lowest-indexed failed sub-stream's,
+after the rows before it; a resolution refusal comes from the plan (D54). Across a DataFusion query's partitions the
+first refusal wins, each true; rejected: ordering them.
+
+### D340 A piece counts against the width until its own rows are read, over a source cut at its pallets
+Its last line ends in a parcel its neighbour decodes, so with only that line left it frees its reader for another, one
+such at most out past the width. Its reads end at its limit, none waiting there with rows of its own unscanned. Waiting,
+it holds no parcel or decoder, so no reader's charge: its line (`KD262`), and a decode where that outruns the parcel
+(`KD263`). The ledger's terms are carved for the width, so, told, it credits the first park nothing and asks one more,
+or a line alone would be admitted beside a reader (D163). Why: one reader always waited, two decoding as one. Rejected:
+one piece more out whatever the pieces do, a worker past the count; every piece so freed, a slow one stopping no cut;
+that line finished by the fold, a second path; the source saying which reader waits, a method on it. A plain file's
+piece waits for no tail, and a framed entry's has rows of its own there (`KD252`). Code: `run_region`, `scan_partition`,
+`Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
 
 ### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
 A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, as a block at its `CopyStart`, but a

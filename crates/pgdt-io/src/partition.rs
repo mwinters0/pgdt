@@ -14,8 +14,8 @@ use crate::parallelism::WorkerMemory;
 /// A worker reads one chunk past its piece's end, into the pallet its successor
 /// owns, and a parcel-path source decodes that pallet once for both
 /// ([`ParcelCache::claim`](crate::source::compressed::parcels::ParcelCache::claim)), so a wider cut saves no decode of it.
-/// It would spread a reader's wait for that decode, its successor's, over more
-/// parcels (`KD252`). It does not widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
+/// It would spread a piece's wait for that decode, its successor's, over more
+/// parcels. It does not widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
 /// the piece — and it costs granularity, `want` pieces being `want × k` pallets wide.
 const BOUNDARIED_PARTITION_PALLETS: usize = 1;
 
@@ -104,6 +104,11 @@ pub enum PartitionRead {
     /// read crossing into the next parcel is assembled in a buffer of its own,
     /// which at a parcel's length no charge holds
     /// (`docs/design/decisions.md`, "D325").
+    ///
+    /// **It says too that a piece ends its last line in a parcel its neighbour
+    /// decodes**, by which the interior split frees such a piece's reader
+    /// (`pgdt_mapping::interior::run_region`; `docs/design/decisions.md`,
+    /// "D340").
     Whole {
         /// Where the parcels strictly inside the range asked of start,
         /// ascending, counted as [`PartitionBoundaries::At`]'s offsets are.

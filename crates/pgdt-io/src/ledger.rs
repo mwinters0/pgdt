@@ -800,8 +800,7 @@ impl State {
                 let asked = match short {
                     0 => Vec::new(),
                     short => {
-                        let kept = self.readers.kept(&limits.terms);
-                        let parks = limits.terms.parks_for(short.saturating_add(kept));
+                        let parks = self.readers.parks_for(&limits.terms, short);
                         // The line's own reader, and every reader whose line
                         // holds or waits.
                         let lines = self.lines.iter().filter(|(_, line)| busy(line));
@@ -824,6 +823,57 @@ impl State {
     fn parked_enough(&mut self, limits: &Limits, woken: &mut Vec<Waker>) -> bool {
         let short = self.rebalance(limits, woken);
         self.readers.returned(&limits.terms) >= short || self.readers.settled()
+    }
+}
+
+/// **A reader out past the count its ledger's arrangement was carved for**
+/// ([`Ledger::past_the_count`]), until this is dropped.
+#[derive(Debug)]
+pub struct PastCount(Option<Arc<Shared>>);
+
+impl Ledger {
+    /// **Say that one reader more is out than the count this ledger's
+    /// arrangement was carved for**, until what is answered is dropped: a
+    /// block's piece holding no reader's term, only its last line left to read,
+    /// having freed its reader for another (`docs/design/decisions.md`, "D340").
+    ///
+    /// The terms parking gives back are the count's, so the first reader to
+    /// park gives back nothing, and a line alone past the room asks one more
+    /// than they schedule: unsaid, a line the oldest reader holds would be
+    /// admitted with a reader after it left reading. Nothing without limit.
+    pub fn past_the_count(&self) -> PastCount {
+        let past = PastCount(self.shared.clone());
+        past.count(|past| past + 1);
+        past
+    }
+
+    /// How many readers are out past the count now
+    /// ([`Self::past_the_count`]): what a test pins who says so by.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn past(&self) -> usize {
+        self.shared.as_ref().map_or(0, |shared| shared.lock().readers.past)
+    }
+}
+
+impl PastCount {
+    fn count(&self, count: impl FnOnce(usize) -> usize) {
+        let Some(shared) = &self.0 else { return };
+        let mut woken = Vec::new();
+        {
+            let mut state = shared.lock();
+            state.readers.past = count(state.readers.past);
+            // What a park gives back moved, so a line waiting on one may be
+            // admitted.
+            state.wake_waiters(&mut woken);
+            state.rebalance(&shared.limits, &mut woken);
+        }
+        woken.into_iter().for_each(Waker::wake);
+    }
+}
+
+impl Drop for PastCount {
+    fn drop(&mut self) {
+        self.count(|past| past - 1);
     }
 }
 

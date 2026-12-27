@@ -558,6 +558,61 @@ fn a_line_alone_is_admitted_once_none_is_left_reading_to_ask() {
     assert_eq!(ledger.parked(), 1);
 }
 
+/// **With a reader out past the count, a line alone past what the terms give
+/// back leaves none after it reading** (`docs/design/decisions.md`, "D340"):
+/// four readers of a ledger carved for three, whichever of them holds the
+/// line, each one standing after it is asked, and it is admitted once the last
+/// has parked. The oldest's line is the case the count's terms alone would
+/// leave a reader reading in, and what that reader gives back is credited only
+/// once a park more has made up for the one past the count.
+#[test]
+fn a_line_alone_parks_a_reader_past_the_count_too() {
+    let owned = crate::OwnedSource::ownerless(Arc::new(crate::test_support::BareSource));
+    for holds in 0..4 {
+        let ledger = parking(10);
+        let _past = ledger.past_the_count();
+        let mut readers: Vec<Holder> = (0..4).map(|_| ledger.holder()).collect();
+        for (place, reader) in readers.iter_mut().enumerate() {
+            assert!(!reader.stand(at(100 * place as u64)), "{holds}: nothing passes");
+        }
+        let mut later = readers.split_off(holds + 1);
+        let mut line = readers.pop().expect("the line's reader");
+        let woken = Woken::new();
+        let mut draw = pin!(line.draw(at(100 * holds as u64), nonzero(200)));
+        let mut parks = Vec::new();
+        for (parked, reader) in later.iter_mut().rev().enumerate() {
+            assert_eq!(woken.poll(draw.as_mut()), Poll::Pending, "{holds}: {parked} parked");
+            assert_eq!(ledger.returned(), 100 * parked.saturating_sub(1) as u64, "{holds}");
+            assert!(reader.stand(at(1000 - parked as u64)), "{holds}: asked");
+            let mut park = Box::pin(reader.park(&owned, 0));
+            assert_eq!(Woken::new().poll(park.as_mut()), Poll::Pending, "{holds}: it parks");
+            parks.push(park);
+        }
+        assert_eq!(woken.poll(draw), Poll::Ready(Admission::Held), "{holds}");
+        let earlier = readers.iter_mut().enumerate();
+        let asked =
+            earlier.filter_map(|(place, r)| r.stand(at(100 * place as u64)).then_some(place));
+        assert_eq!(asked.count(), 0, "{holds}: none before the line is asked");
+    }
+}
+
+/// **A reader more is asked only while one is out past the count**: a line one
+/// park covers asks two while one is, and the second goes on once it is not.
+#[test]
+fn a_reader_past_the_count_is_made_up_for_while_it_is_out() {
+    let ledger = parking(10);
+    let (mut line, mut mid, mut late) = (ledger.holder(), ledger.holder(), ledger.holder());
+    assert!(!mid.stand(at(200)) && !late.stand(at(300)));
+    let past = ledger.past_the_count();
+    let mut draw = pin!(line.draw(at(100), nonzero(60)));
+    let woken = Woken::new();
+    assert_eq!(woken.poll(draw.as_mut()), Poll::Pending);
+    assert_eq!((mid.stand(at(210)), late.stand(at(310))), (true, true));
+    drop(past);
+    assert!(woken.times() > 0, "the line is woken, what a park gives back having moved");
+    assert_eq!((mid.stand(at(220)), late.stand(at(320))), (false, true));
+}
+
 /// **A reader standing aside is asked nothing, and no line waits on it**:
 /// one asked that stands aside, as a stream suspended at a yield does, lets
 /// the line it was asked for be admitted, waking it, and is asked again only

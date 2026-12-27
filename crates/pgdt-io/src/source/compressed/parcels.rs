@@ -367,7 +367,10 @@ impl ParcelCache {
     // Where such scans are many the readers outnumber the slots, so the drain
     // drops a parcel that a sibling reader of the same block, finishing its last
     // line in it or beginning there, has yet to read, and that reader decodes it
-    // again. That the parcels are decoded again is counted (`slots_parcel_*` on
+    // again. **A parse splitting one block does it too**, its readers no more
+    // than its slots: where a piece scans for longer than its siblings decode,
+    // the parcel its last line ends in is the least recently used by then.
+    // That the parcels are decoded again is counted (`slots_parcel_*` on
     // an `introspect` build, one partition a scan against several); that this
     // drain is why is read off the code, and no test holds either. **(c)
     // unowned**; closing it means an allowance divided among the scans that

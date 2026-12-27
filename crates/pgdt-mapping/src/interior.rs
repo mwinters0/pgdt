@@ -1,7 +1,7 @@
 //! The interior split (`docs/design/decisions.md`, "D52"): an open `COPY`
 //! block's interior cut where its source says it may be, handed out as many
-//! pieces at once as its width, and folded until one piece holds the
-//! terminator.
+//! pieces at once as its width, one whose own rows are read beside them, and
+//! folded until one piece holds the terminator.
 //!
 //! A serial leader that has just read `COPY … FROM stdin;` knows every byte
 //! until `\.` is line-structured rows, so the interior can be handed out in
@@ -21,7 +21,10 @@
 //! serial scanner back down past it. Its `RunStart` arm offers an `INSERT`
 //! run so, whole, to [`run::scan_run`], cut as [`arrange`] says.
 
+use std::future::poll_fn;
 use std::ops::Range;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::Poll;
 
 use bytes::Bytes;
 use pgdt_core::{Error, Position, Result};
@@ -31,7 +34,7 @@ use pgdt_dump::internal::{
 };
 use pgdt_dump::{CopyEnd, ScannedLine};
 use pgdt_io::{
-    BlockingRead, Holder, Partitioning, WaitPolicy,
+    BlockingRead, Holder, PartitionRead, Partitioning, WaitPolicy,
     internal::{ReaderThread, worker_count},
 };
 use pgdt_model::internal::{Recorder, RowObserver};
@@ -428,24 +431,46 @@ fn shortfall(
 /// each row once wherever they are cut, before any is read
 /// (`docs/design/decisions.md`, "D52").
 ///
-/// Deficiency register: `deficiency: KD252` — on a parcel-path source a piece
-/// finishes its last line out of the parcel its neighbour is still decoding,
-/// and is one of the pieces out while it waits, so one reader of the width is
-/// always idle: a piece takes a decode and a scan shared by one reader fewer
-/// than were asked for, and two readers take about one's time. An `INSERT`
-/// run's window (`run::read_run`) leaves all but one idle at its end besides,
-/// its last piece decoding there with every sibling finished and the next
-/// window not yet cut. **(b) owned by P51**, a block's part and then a run's.
+/// **A piece counts against the width until its own rows are read, over a
+/// source cut at its pallets** ([`PartitionRead::Whole`]). It ends its last
+/// line in its neighbour's first parcel, and waits there for the neighbour's
+/// decode, so with only that line left it frees its reader for another piece,
+/// and as many readers decode as were asked for. **One such piece is out past
+/// the width at most**, so a piece slower than its siblings still stops the cut
+/// once they are read (`docs/design/decisions.md`, "D340"). A plain file's tail
+/// is a chunk no reader waits for, and its pieces count until they are folded.
 ///
-/// **At most `workers` pieces are out**, read or waiting to be folded, so the
+/// Deficiency register: `deficiency: KD252` — two shapes keep a reader idle
+/// still. An `INSERT` run's window (`run::read_run`) counts a piece while it
+/// waits on its neighbour's parcel, and leaves all but one reader idle at its
+/// end besides, its last piece decoding there with every sibling finished and
+/// the next window not yet cut. And an uncompressed custom archive inside a
+/// whole-file codec is read a chunk at a time from the places kept in its
+/// entry, the first past each pallet's start, so its pieces read rows of their
+/// own out of a neighbour's parcel and count until they are folded. **(b) owned
+/// by P51**, a run's part; the entry's stays.
+///
+/// **The pieces reading rows of their own are `workers` at most**, so the
 /// memory the region holds at its peak is what the source said that many
 /// workers cost — the `WorkerMemory` `Parallelism::memory_bytes` was solved
 /// against to reach that count, a parcel pool's retention included — while no
 /// line outgrows its chunk, a worker's carried line drawing on the run's
-/// ledger where one does (`docs/design/decisions.md`, "D157"). A piece slower
-/// than its siblings therefore stops the cut once they are read. **A piece is
+/// ledger where one does (`docs/design/decisions.md`, "D157"). **A piece is
 /// as wide as the source states, apart from its charge**
 /// (`Partitioning::window_end`, and `docs/design/decisions.md`, "D8").
+///
+/// **The piece past the width holds no reader's charge**: neither a parcel nor
+/// a decoder while it waits, its read being dropped before the next one, and
+/// the ledger is told of it, its parking giving nothing back
+/// ([`pgdt_io::Ledger::past_the_count`]).
+/// Deficiency register: `deficiency: KD262` — it holds the line it carries,
+/// up to a chunk, which no charge bills. **(b) owned by P51**, whose bill
+/// counts it once a pass.
+/// Deficiency register: `deficiency: KD263` — a line running past its
+/// neighbour's first parcel is read on by the piece itself, so where it
+/// reaches a parcel its neighbours have not, or that first one was dropped
+/// before it was read (`KD258`), it decodes one beside the `workers` they
+/// are, a decode no charge bills. **(b) owned by P51**, with the line.
 ///
 /// **How many are out is the region's probe's** ([`Laps`]): `workers` where
 /// the pass's count is fixed, the probe measuring and never steering, and the
@@ -460,16 +485,29 @@ async fn run_region(
     let Arrangement { advice, workers, size } = arrangement;
     let size = *size;
     let mut laps = Laps::new(ctx.width.probe(ctx.source, *workers, Shape::Rows), data_offset);
+    // How many of the pieces out have read their own rows, where one that has
+    // counts against the width no more.
+    let own_read = AtomicUsize::new(0);
+    let whole = matches!(advice.partition_read(), PartitionRead::Whole { .. });
+    let own_read = whole.then_some(&own_read);
+    // Asked once a piece, on the same argument the mapping loop asks once
+    // per chunk (`docs/design/decisions.md`, "D26"): a stop cuts no more,
+    // and folds what is out, which may close the region.
+    let cuts = |at: u64, out: usize, width: usize| {
+        let spare = own_read.is_some_and(|read| read.load(Ordering::Relaxed) > 0);
+        at < size && out < width + usize::from(spare) && !ctx.cancel.is_cancelled()
+    };
+    let mut past = None;
     let mut out = futures::stream::FuturesOrdered::new();
     let (mut at, mut entry) = (data_offset, PieceEntry::RowStart);
     let mut endings = BlockEndings::default();
     let (mut rows, mut longest_line) = (0u64, None);
 
     loop {
-        // Asked once a piece, on the same argument the mapping loop asks once
-        // per chunk (`docs/design/decisions.md`, "D26"): a stop cuts no more,
-        // and folds what is out, which may close the region.
-        while at < size && out.len() < laps.width() && !ctx.cancel.is_cancelled() {
+        while cuts(at, out.len(), laps.width()) {
+            if out.len() >= laps.width() {
+                past.get_or_insert_with(|| ctx.ledger.past_the_count());
+            }
             let range = at..advice.window_end(at, 1, size);
             let first = advice.partition_read().first(&range, ctx.options.chunk() as u64);
             let entry = std::mem::replace(&mut entry, PieceEntry::Resync);
@@ -477,7 +515,9 @@ async fn run_region(
             // A read followed by the parse of what it read, on a blocking
             // thread the piece keeps: the fused worker
             // (`docs/design/decisions.md`, "D52", "D281").
-            let piece = scan_partition(ctx, first, entry, (&header, range), size, recorder.piece());
+            let recorder = recorder.piece();
+            let piece =
+                scan_partition(ctx, first, entry, (&header, range), size, recorder, own_read);
             out.push_back(async move { (at, piece.await) });
         }
         // **The lowest-offset error is the one raised, and this is what
@@ -486,10 +526,22 @@ async fn run_region(
         // file order and [`futures::stream::FuturesOrdered`] hands the results
         // back in it: the `?` below fires on the earliest failing piece, not
         // on the first to fail.
-        let Some((limit, read)) = futures::StreamExt::next(&mut out).await else {
-            return Ok(None);
-        };
+        let folds = poll_fn(|cx| match futures::StreamExt::poll_next_unpin(&mut out, cx) {
+            Poll::Ready(folds) => Poll::Ready(Some(folds)),
+            // A piece just polled read the last of its own rows, which wakes
+            // nobody but this loop: the next is cut now, not at the next fold.
+            Poll::Pending if cuts(at, out.len(), laps.width()) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
+        });
+        let Some(folds) = folds.await else { continue };
+        let Some((limit, read)) = folds else { return Ok(None) };
         let (scans, piece) = read.map_err(|e| e.in_copy_of(|| table.to_owned()))?;
+        if let Some(own_read) = own_read {
+            own_read.fetch_sub(1, Ordering::Relaxed);
+        }
+        if out.len() <= laps.width() {
+            drop(past.take());
+        }
         // Held here, in file order, so a refusal is raised ahead of any
         // later piece's error.
         // deficiency: KD191 — but not ahead of a later error in its own
@@ -550,13 +602,20 @@ async fn run_region(
 /// not end — is carried into the next ([`scan_read`]), a line longer than a
 /// read growing there read by read up to the bound the serial loop holds it
 /// to, measured as it does ([`ChunkCarry::passes_bound`]), and each read
-/// within it ([`pgdt_dump::ReadOptions::chunk`]). The last read of a piece straddles its limit, the line
+/// within it ([`pgdt_dump::ReadOptions::chunk`]). The last read of a piece runs past its limit, the line
 /// ending at or past it needing bytes past it, which is why a partition's
 /// stated footprint carries a chunk buffer beside whatever the source
 /// retains (`ByteRangeSource::partitions`). Handing back several
 /// [`PieceScan`]s keeps [`merge`]'s fold the only fold. **Exactly one read is
 /// alive at a time**, which is what makes [`WaitPolicy::MayWait`] safe here
 /// (`docs/design/decisions.md`, "D5").
+///
+/// **Its own rows are read once its reads reach its limit**, only the line
+/// ending past it left, or it is done: it counts itself in `own_read` then,
+/// once, where the leader counts them ([`run_region`]). Where it does, no read
+/// crosses the limit, since one that did would wait on the neighbour's parcel
+/// with rows of the piece's own unscanned, and the job reading there ends, so
+/// the leader hears of it before the next read.
 async fn scan_partition(
     ctx: &ReadContext<'_>,
     first: u64,
@@ -564,10 +623,13 @@ async fn scan_partition(
     (header, range): (&Position, Range<u64>),
     size: u64,
     recorder: Recorder<dyn RowObserver>,
+    own_read: Option<&AtomicUsize>,
 ) -> Result<(Vec<PieceScan>, Recorder<dyn RowObserver>)> {
     let source = ctx.source;
     let (chunk, bound) = (ctx.options.chunk(), ctx.options.line_bound());
-    let reads = Reads { limit: range.end, size, chunk: (chunk as u64).max(1), bound };
+    let ends_at_limit = own_read.is_some();
+    let reads =
+        Reads { limit: range.end, size, chunk: (chunk as u64).max(1), bound, ends_at_limit };
     let carry = ChunkCarry::new(chunk);
     let holder = ctx.ledger.holder();
     let (header, at) = (header.clone(), range.start);
@@ -581,7 +643,8 @@ async fn scan_partition(
         at,
         done: false,
     });
-    let mut want = first.min(bound as u64).max(1);
+    let mut end = reads.capped(range.start, first.min(bound as u64).max(1));
+    let mut uncounted = own_read;
 
     // One thread for the piece's life, which reads each chunk and scans it,
     // the draw between them awaited here where it waits
@@ -592,7 +655,11 @@ async fn scan_partition(
     let (mut next, mut begun): (Option<Result<(Bytes, Absorbing)>>, _) = (None, None);
     while !piece.done && piece.at < size {
         let at = piece.at;
-        let end = (at + want).min(size);
+        if at >= reads.limit
+            && let Some(own_read) = uncounted.take()
+        {
+            own_read.fetch_add(1, Ordering::Relaxed);
+        }
         // The read, the line it ends or grows held to the bound before
         // anything is drawn for it, as the serial loop holds it, and what the
         // draw will charge, one job: the piece goes with it — made already by
@@ -629,7 +696,10 @@ async fn scan_partition(
             .await?;
         piece = returned;
         (next, begun) = left?;
-        want = reads.chunk;
+        end = reads.end(piece.at);
+    }
+    if let Some(own_read) = uncounted {
+        own_read.fetch_add(1, Ordering::Relaxed);
     }
     Ok((piece.out, piece.recorder))
 }
@@ -656,14 +726,29 @@ struct Piece {
 }
 
 /// **What fixes a `COPY` piece's reads**: the limit its last line ends at or
-/// past, the file's size, the chunk each read after the first asks for, and
-/// the bound a line is held to.
+/// past, the file's size, the chunk each read after the first asks for, the
+/// bound a line is held to, and whether a read ends at the limit it reaches
+/// ([`scan_partition`]).
 #[derive(Debug, Clone, Copy)]
 struct Reads {
     limit: u64,
     size: u64,
     chunk: u64,
     bound: usize,
+    ends_at_limit: bool,
+}
+
+impl Reads {
+    /// Where the read at `at` ends, the piece's first aside.
+    fn end(&self, at: u64) -> u64 {
+        self.capped(at, self.chunk)
+    }
+
+    /// Where a read at `at` asking for `want` bytes ends.
+    fn capped(&self, at: u64, want: u64) -> u64 {
+        let ends_by = if self.ends_at_limit && at < self.limit { self.limit } else { self.size };
+        (at + want).min(ends_by).min(self.size)
+    }
 }
 
 /// The next chunk a piece's job read and did not scan, or that read's
@@ -675,9 +760,10 @@ impl Piece {
     /// and on into each next chunk whose draw waits on nothing**: each read
     /// through `read`, its source's read on this thread, where the piece goes
     /// on, and drawn for here ([`draw_here`]) — one job until the piece is
-    /// done, its source declines the read, or a draw would wait, park or give
-    /// up (`docs/design/decisions.md`, "D281"). What it leaves: the chunk it
-    /// read and the draw it began, which the loop takes up on the runtime.
+    /// done, its source declines the read, a draw would wait, park or give up
+    /// (`docs/design/decisions.md`, "D281"), or its own rows are read where a
+    /// read ends there ([`Reads`]). What it leaves: the chunk it read and the
+    /// draw it began, which the loop takes up on the runtime.
     fn scan_on(
         &mut self,
         mut bytes: Bytes,
@@ -704,7 +790,10 @@ impl Piece {
                 return Ok((None, None));
             }
             let Some(read) = read else { return Ok((None, None)) };
-            let (next_at, next_end) = (end, (end + reads.chunk).min(reads.size));
+            if reads.ends_at_limit && end == reads.limit {
+                return Ok((None, None));
+            }
+            let (next_at, next_end) = (end, reads.end(end));
             let len = usize::try_from(next_end - next_at).unwrap_or(usize::MAX);
             let Piece { carry, recorder, holder, header, .. } = self;
             let read_at = (&*header, next_at);
