@@ -42,8 +42,8 @@ gzip scan holds against its charge" and "What a zstd or lz4 scan holds against i
 
 `runs/51.1-instrument/kd22.sh <pgdt>` writes the dump, 2,000 `COPY` blocks of about 29 KB, and reads what the process
 read and its wall clock at 1, 4, 8 and 24 jobs, three reps, at both levels; `kd22.log` is today's. The bytes read are,
-but for a few, the same at either level and in every rep, 175 times the file at four jobs and 862 at 24. 51.4 re-takes it by the
-same script on its own build.
+but for a few, the same at either level and in every rep, 175 times the file at four jobs and 862 at 24. [51.4's
+notes](roadmap-P51.4-ramp-notes.md) have it re-taken by the same script.
 
 ## Re-taking them
 

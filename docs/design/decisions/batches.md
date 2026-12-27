@@ -189,6 +189,17 @@ billed parcel; that line finished by the fold, a second path; the source saying 
 plain piece waits for no tail, a framed entry's has rows of its own there (`KD252`). Code: `run_region`,
 `scan_partition`, `Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
 
+### D341 A block is entered one piece wide, and each piece folded without the terminator doubles it
+A `COPY` block's fold cuts one piece, then up to twice as many at each one folded, to the width the pass reads at
+(`Laps::width`). Why: only reading finds where a block ends, so one entered at the whole width was read by every reader
+however short; now a block ending in its first piece costs no more at any count. Its price is a few piece-times a
+block, a piece being a decoded pallet over a compressed source. The way up is the block's first lap, which the climb
+sets aside (D202), and no reader parks for it (D162): the ledger's terms stay the count's, so it hears of the piece
+past the width (D340) only past the count. Rejected: siblings stopped at the terminator, each having read a chunk by
+then; each width a lap, its pieces cut at another. Past four readers a block of several pieces is still read more than
+twice, its last fold doubling past what it holds, and one under a chunk two chunks (`KD22`). Code: `width.rs`,
+`run_region`. Evidence: `tests/short_blocks.rs`, `width/tests.rs`.
+
 ### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
 A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, as a block at its `CopyStart`, but a
 TimescaleDB catalog's (D133) or one of no statement (D174). The leader reads it from its first line a piece at a time,

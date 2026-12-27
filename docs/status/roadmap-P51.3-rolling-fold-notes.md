@@ -27,8 +27,6 @@ level: a parcel and a decoder, at two jobs mostly those of the reader the fold l
 
 ## What the next slices inherit
 
-- **51.4**: `run_region`'s `cuts` holds the pieces out to `Laps::width` and the one past it, the one place a ramp goes.
-  `KD22` stands: a block is still entered at its whole width.
 - **51.6**: a run still drains, `read_run` handing each window to the probe as one lap, and `cut` and a `window_end` of
   several pieces are now its alone.
 - **A lap's first at a new width is set aside**: it holds the pieces out as the width moved. A closing lap counts the

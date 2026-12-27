@@ -594,7 +594,8 @@ def window_rows(label: str, width: int, reps: Sequence[Sequence[Mapping]]) -> li
     **A block's closing and opening laps are counted and set apart**: a
     closing one's last pieces read past the block's end and its bytes stop
     there, and an opening one reads the block's start, which may cost what no
-    later lap does, so neither rate is the width's alone. The rest, a block's steady laps, are what
+    later lap does, a `COPY` block's from one piece wide ("D341"), so neither
+    rate is the width's alone. The rest, a block's steady laps, are what
     the medians, the within-rep spread and the steps read. **Each rep's rates
     are read against that rep's own median** of its steady laps before
     they are pooled, so a level one rep holds throughout — a machine state, a
@@ -1018,7 +1019,8 @@ def _window_note() -> str:
         "keeps every rep's. At a stated `--jobs` the probe measures and never steers, so "
         "every lap of a row is read at its count, and every run was held to that, a "
         "serial rep saying none. A lap holding its block's end reads past it, and one "
-        "opening a block reads its start, which may cost what no later lap does, so each "
+        "opening a `COPY` block holds the pieces it was entered by, one at first and twice as "
+        "many at each folded (`docs/design/decisions.md`, \"D341\"), so each "
         "is counted and set apart; the "
         "rest are a block's steady laps, which the medians and spreads read. *Within a "
         "rep* is each steady lap's rate against its rep's own median, pooled over the "

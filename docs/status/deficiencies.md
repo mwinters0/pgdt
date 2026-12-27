@@ -136,12 +136,11 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a phase reworking the parcel pool's sizing rule.
   Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
-- **KD22** — the leader enters a `COPY` block at its whole width in pieces and
-  reads out every one still out as the block's end is folded, so a dump of
-  blocks much smaller than that width is read and parsed two orders of
-  magnitude over, worse at every worker added and reached with no flag typed.
-  **(b) owned by P51**, slice 51.4. Detail:
-  `crates/pgdt-mapping/src/interior.rs`.
+- **KD22** — the leader offers a `COPY` block to the split however short it is,
+  its end already in the chunk it holds or not, so at any count above one a
+  dump whose blocks are shorter than a read chunk is read two chunks a block,
+  tens of times over, reached with no flag typed. **(b) owned by P51**, slice
+  51.4.1. Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD23** — a `pgdt query` sub-stream can pin several decoded parcels where the
   budget bills one: a query's piece is wider than one parcel, across pallets or

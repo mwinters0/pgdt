@@ -434,8 +434,10 @@ fn a_pass_settles_a_width_for_each_shape_it_probed() {
 const A_BYTE: Duration = Duration::from_nanos(1);
 
 /// **A block's laps tile it, and none after a step's first holds a piece cut
-/// at another width**: read at one rate whatever its width, a block entered
-/// at four steps down to two, the lap across the step holding the three
+/// at another width**: read at one rate whatever its width, a block carried
+/// four is entered at one ("D341"), its first lap holding the two pieces folded
+/// on the way there and the one out then beside four of its own; it steps down
+/// to two, the lap across the step holding the three
 /// pieces out as it was taken beside two of its own, and a reader is parked
 /// only once its piece is folded, so no width parks one still reading.
 #[test]
@@ -452,10 +454,10 @@ fn a_lap_across_a_step_holds_the_pieces_out_as_it_was_taken() {
         let (mut read, mut bytes) = (Vec::new(), 0u64);
         while read.len() < 9 {
             (out, at) = (out - 1, at + PIECE);
-            let (read_at, pieces, from) = (laps.width(), laps.ends_at, laps.from);
-            let ends = laps.folded + 1 == pieces;
+            let (read_at, from) = (laps.seated(), laps.from);
+            let (pieces, ends) = (laps.folded + 1, laps.ends_at == Some(laps.folded + 1));
             laps.folded(at, out);
-            assert_eq!(laps.probe.parked.len(), 4 - laps.width().max(out), "{out} out");
+            assert_eq!(laps.probe.parked.len(), 4 - laps.seated().max(out), "{out} out");
             if ends {
                 assert_eq!(laps.from, at, "the next lap begins where one ends");
                 bytes += at - from;
@@ -468,8 +470,29 @@ fn a_lap_across_a_step_holds_the_pieces_out_as_it_was_taken() {
         laps.closed(at + 10);
         (read, bytes + (at + 10 - from))
     });
-    let mut wanted = vec![(4, 4); 1 + PROBE_SPAN];
+    let mut wanted = vec![(4, 7)];
+    wanted.extend([(4, 4); PROBE_SPAN]);
     wanted.extend([(2, 5), (2, 2), (2, 2), (2, 2)]);
     assert_eq!(read, wanted);
     assert_eq!(bytes % PIECE, 10, "the last lap runs to the block's end");
+}
+
+/// **A block is entered one piece wide and each piece folded doubles that, up
+/// to the width its probe reads it at** ("D341"): nothing is measured on the
+/// way, and once there it holds.
+#[test]
+fn a_block_is_entered_at_one_and_doubles_to_its_width() {
+    for (ceiling, wanted) in
+        [(1, vec![1; 4]), (3, vec![1, 2, 3, 3]), (24, vec![1, 2, 4, 8, 16, 24, 24])]
+    {
+        let mut laps = Laps::new(Probe::fixed(ceiling, Shape::Rows), 0);
+        let (mut out, mut read) = (0, Vec::new());
+        for at in 1..=wanted.len() as u64 {
+            read.push(laps.width());
+            assert_eq!(laps.seated(), ceiling);
+            out = laps.width().max(out) - 1;
+            laps.folded(at, out);
+        }
+        assert_eq!(read, wanted, "{ceiling} readers");
+    }
 }

@@ -43,9 +43,6 @@ this tree, `decodes*.log` a probe counting the parcels decoding at once, `probe.
 
 ## What the next slices inherit
 
-- **51.4**: `cuts` admits the piece past the width at any width, so a block entered one piece wide has two out once the
-  first has read its own rows. The spec refuses two where a block is *entered* at one, which this does not do: no second
-  is cut before the first piece's rows are read.
 - **51.6**: a run's piece reads by chunks from its start ("D325"), so its reads cross its limit, and must end there, as
   `Reads::ends_at_limit` has a block's do, for the rule to free its reader. The leader counts the pieces whose rows are
   read and the ledger is told of the one past the width; `read_run` does neither.

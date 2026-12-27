@@ -1,7 +1,7 @@
 //! The interior split (`docs/design/decisions.md`, "D52"): an open `COPY`
-//! block's interior cut where its source says it may be, handed out as many
-//! pieces at once as its width, one whose own rows are read beside them, and
-//! folded until one piece holds the terminator.
+//! block's interior cut where its source says it may be, handed out one piece
+//! and then twice as many, up to as many at once as its width, one whose own
+//! rows are read beside them, and folded until one piece holds the terminator.
 //!
 //! A serial leader that has just read `COPY … FROM stdin;` knows every byte
 //! until `\.` is line-structured rows, so the interior can be handed out in
@@ -259,14 +259,14 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// shorter than one reader's charge to the serial scanner, and a small region
 /// earlier in the file is cut and over-read.
 ///
-/// Deficiency register: `deficiency: KD22` — a region is entered at its whole
-/// width, and every piece out as the terminator folds is read, parsed and
-/// discarded, so a dump whose blocks are far smaller than its width in pieces
-/// is read orders of magnitude over, worse at every worker added and reached with
-/// no flag typed (a local compressed source's default worker count is its
-/// cores, up to its pallets).
-/// **(b) owned by P51**, which enters a region one piece wide and doubles.
-/// Neither the cut width nor this floor is the fix.
+/// Deficiency register: `deficiency: KD22` — a region is cut however short it
+/// is, its end already in the chunk the leader holds or not. Its first piece
+/// reads a chunk from its first row, and the leader, which let its own go,
+/// another from its end, so a dump whose blocks are shorter than a chunk is read
+/// two chunks a block at any count above one, reached with no flag typed (a
+/// local compressed source's default worker count is its cores, up to its
+/// pallets). **(b) owned by P51**: the fix is the leader keeping a block whose
+/// end is in the chunk it holds. Neither the cut width nor this floor is it.
 ///
 /// **That floor is a memory charge and not a span**, which is visible on a
 /// parcel-path source, where the charge covers a parcel slot, a chunk and the
@@ -481,7 +481,10 @@ fn shortfall(
 /// **How many are out is the region's probe's** ([`Laps`]): `workers` where
 /// the pass's count is fixed, the probe measuring and never steering, and the
 /// width its climb keeps where the count is a ceiling ([`width`];
-/// `docs/design/decisions.md`, "D201").
+/// `docs/design/decisions.md`, "D201"). **The region is entered one piece wide
+/// and doubles to it**, once for each piece folded without the terminator, so
+/// one ending in its first piece is read by one reader whatever the count
+/// (`docs/design/decisions.md`, "D341").
 async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
@@ -511,7 +514,7 @@ async fn run_region(
 
     loop {
         while cuts(at, out.len(), laps.width()) {
-            if out.len() >= laps.width() {
+            if out.len() >= laps.seated() {
                 past.get_or_insert_with(|| ctx.ledger.past_the_count());
             }
             let range = at..advice.window_end(at, 1, size);
@@ -545,7 +548,7 @@ async fn run_region(
         if let Some(own_read) = own_read {
             own_read.fetch_sub(1, Ordering::Relaxed);
         }
-        if out.len() <= laps.width() {
+        if out.len() <= laps.seated() {
             drop(past.take());
         }
         // Held here, in file order, so a refusal is raised ahead of any

@@ -2043,54 +2043,57 @@ async fn closed_as_serial(source: &Arc<Holding>, file: &[u8], jobs: usize) {
 }
 
 /// **A piece is cut as the one before the others is folded, and nothing
-/// drains** (`docs/design/decisions.md`, "D52"): with two readers, the second
-/// piece's first read waits for the third piece's to begin, which a leader
-/// folding the first two before it cuts a third never lets it.
+/// drains** (`docs/design/decisions.md`, "D52"): with two readers, both out once
+/// the first piece is folded ("D341"), the third piece's second read waits for
+/// the fourth piece's to begin, which a leader folding the two before it cuts
+/// another never lets it.
 #[tokio::test]
 async fn a_piece_is_cut_while_another_still_reads() {
     let dir = tempfile::tempdir().unwrap();
     let (file, path, piece) = even_rows(dir.path());
-    // The first piece's tail read begins where the second does, so what is
-    // held is the second's next read.
-    let second = piece(1) + 8..piece(2);
-    let third = piece(2) + 8;
+    // The second piece's tail read begins where the third does, so what is
+    // held is the third's next read.
+    let third = piece(2) + 8..piece(3);
+    let fourth = piece(3) + 8;
     let source =
-        Holding::new(&path, move |(at, _)| second.contains(&at), move |(at, _)| at >= third);
+        Holding::new(&path, move |(at, _)| third.contains(&at), move |(at, _)| at >= fourth);
     closed_as_serial(&Arc::new(source), &file, 2).await;
 }
 
 /// **No more pieces of a plain file are out than the width, read or not**
-/// (`docs/design/decisions.md`, "D52"): the first piece held until the third
-/// has read past its limit, and a moment more, the leader, three wide, has
-/// cut no fourth, whose first read would begin where that one did.
+/// (`docs/design/decisions.md`, "D52"): the third piece, out as the width of
+/// three is reached, held until the fifth has read past its limit, and a moment
+/// more, the leader has cut no sixth, whose first read would begin where that
+/// one did.
 #[tokio::test]
 async fn a_piece_not_folded_holds_its_place() {
     let dir = tempfile::tempdir().unwrap();
     let (file, path, piece) = even_rows(dir.path());
-    let (first, fourth) = (piece(0), piece(3));
+    // Its second read, the second piece's last beginning where its first does.
+    let (third, sixth) = (piece(2) + 8, piece(5));
     let source =
-        Arc::new(Holding::new(&path, move |(at, _)| at == first, move |(at, _)| at >= fourth));
+        Arc::new(Holding::new(&path, move |(at, _)| at == third, move |(at, _)| at >= sixth));
     closed_as_serial(&source, &file, 3).await;
-    let past = source.begun(|(at, _)| at >= fourth);
-    assert_eq!(past, [(fourth, 8)], "the third piece's last read, and no fourth piece's");
+    let past = source.begun(|(at, _)| at >= sixth);
+    assert_eq!(past, [(sixth, 8)], "the fifth piece's last read, and no sixth piece's");
     assert_eq!(source.past(), 0, "none is out past the count");
 }
 
 /// **A piece waiting on its neighbour's parcel for its last line leaves its
 /// reader free** (`docs/design/decisions.md`, "D340"): over a file read as a
-/// compressed one is, two readers wide, the second piece's parcel held as a
-/// decode running, which the first piece's last read waits on too, the third
-/// piece is cut meanwhile; and no fourth, two pieces then reading rows of
-/// their own, the third held as well.
+/// compressed one is, two readers wide once its first piece is folded, the third
+/// piece's parcel held as a decode running, which the second piece's last read
+/// waits on too, the fourth piece is cut meanwhile; and no fifth, two pieces then
+/// reading rows of their own, the fourth held as well.
 #[tokio::test]
 async fn a_piece_waiting_on_its_neighbours_parcel_frees_its_reader() {
     let dir = tempfile::tempdir().unwrap();
     let (file, path, piece) = even_rows(dir.path());
-    let (second, third) = (piece(1), piece(2));
+    let (third, fourth) = (piece(2), piece(3));
     let source = Holding::new(
         &path,
-        move |(at, _)| at == second || at == third,
-        move |read| read == (third, 64),
+        move |(at, _)| at == third || at == fourth,
+        move |read| read == (fourth, 64),
     );
     let source = Arc::new(source.in_parcels((1..13).map(&piece).collect()));
     closed_as_serial(&source, &file, 2).await;
@@ -2098,28 +2101,49 @@ async fn a_piece_waiting_on_its_neighbours_parcel_frees_its_reader() {
     let at = |read: Read| begun.iter().position(|&begun| begun == read).expect("begun");
     // Each piece's own rows are one read, to its limit and not past it.
     assert!((0..12).all(|cut| begun.contains(&(piece(cut), 64))), "{begun:?}");
-    assert!(at((second, 8)) < at((third, 64)), "the third is cut once the first's own are read");
-    let past = source.begun(|(at, _)| at > third);
-    assert_eq!(past, [], "two pieces read rows of their own, and no fourth is cut");
+    assert!(at((third, 8)) < at((fourth, 64)), "the fourth is cut once the second's are read");
+    let past = source.begun(|(at, _)| at > fourth);
+    assert_eq!(past, [], "two pieces read rows of their own, and no fifth is cut");
     assert_eq!(source.past(), 1, "the ledger is told of the piece past the width");
 }
 
 /// **One piece at most is out past the width, however many have only their
-/// last line left** (`docs/design/decisions.md`, "D340"): each piece's last
-/// read held but its own rows' not, two readers wide, three pieces read their
-/// own rows and wait, and no fourth is cut.
+/// last line left** (`docs/design/decisions.md`, "D340"): two readers wide once
+/// the first piece is folded, each later piece's last read held but its own
+/// rows' not, three pieces read their own rows and wait, and no fourth is cut.
 #[tokio::test]
 async fn one_piece_is_out_past_the_width_at_most() {
     let dir = tempfile::tempdir().unwrap();
     let (file, path, piece) = even_rows(dir.path());
-    let (first, fourth) = (piece(0), piece(3));
-    // The first three pieces' last reads, each a chunk where the next begins.
-    let last = move |(at, len): Read| len == 8 && at > first && at <= fourth;
-    let source = Holding::new(&path, last, move |read| read == (fourth, 8));
+    let (second, fifth) = (piece(1), piece(4));
+    // The last reads of the three after the first, each a chunk where the next
+    // piece begins.
+    let last = move |(at, len): Read| len == 8 && at > second && at <= fifth;
+    let source = Holding::new(&path, last, move |read| read == (fifth, 8));
     let source = Arc::new(source.in_parcels((1..13).map(&piece).collect()));
     closed_as_serial(&source, &file, 2).await;
     let own = source.begun(|(_, len)| len == 64);
-    assert_eq!(own, [(piece(0), 64), (piece(1), 64), (piece(2), 64)], "no fourth piece's rows");
+    let read = [0, 1, 2, 3].map(|cut| (piece(cut), 64));
+    assert_eq!(own, read, "the folded one's, the three waiting ones' and no other's");
+}
+
+/// **A block is entered one piece wide, and the piece out past that is out past
+/// no count** (`docs/design/decisions.md`, "D341", "D340"): over a file read as a
+/// compressed one is, at four readers, the first piece's last read held, the
+/// second piece is cut once the first's own rows are read, and no third; the
+/// ledger, its count four, is told of none.
+#[tokio::test]
+async fn a_block_is_entered_one_piece_wide() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, path, piece) = even_rows(dir.path());
+    let second = piece(1);
+    let source =
+        Holding::new(&path, move |read| read == (second, 8), move |read| read == (second, 64));
+    let source = Arc::new(source.in_parcels((1..13).map(&piece).collect()));
+    closed_as_serial(&source, &file, 4).await;
+    let own = source.begun(|(_, len)| len == 64);
+    assert_eq!(own, [(piece(0), 64), (second, 64)], "the first piece's rows and the second's");
+    assert_eq!(source.past(), 0, "two pieces are out, of a count of four");
 }
 
 /// **A piece whose pallet is of several parcels reads its own rows to its

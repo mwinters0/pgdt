@@ -140,7 +140,8 @@ fn groups(laps: &[Lap], shape: &str) -> Vec<Vec<Lap>> {
 
 /// **Every lap is one event at the stated width, timed, and a block's laps
 /// tile it**: a `COPY` block's from its first data byte to its end, as many
-/// pieces a lap as the width but in its last, and a run's from where its
+/// pieces a lap as the width but in its last and in its first, which holds
+/// those it was entered by too, and a run's from where its
 /// pieces begin to be dispatched to its end, each group closed by the one
 /// lap holding the end. Nothing is cut, and so
 /// nothing measured, at one worker.
@@ -157,10 +158,7 @@ async fn each_lap_is_one_event_and_a_block_s_laps_tile_it() {
         let (laps, blocks) = mapped(&path, jobs).await;
         for lap in &laps {
             assert_eq!(lap.width, jobs as u64, "{lap:?}");
-            assert!((1..=jobs as u64).contains(&lap.pieces), "{lap:?}");
             assert!(lap.nanos.is_some(), "{lap:?}");
-            let whole = lap.shape == "run" || lap.closes || lap.pieces == lap.width;
-            assert!(whole, "{lap:?}");
         }
 
         let interior = |copy: bool| -> Vec<u64> {
@@ -170,6 +168,14 @@ async fn each_lap_is_one_event_and_a_block_s_laps_tile_it() {
         let copies = interior(true);
         let rows = groups(&laps, "rows");
         assert_eq!(rows.len(), 1, "the `COPY` block is cut at {jobs} jobs");
+        let (opening, later) = rows[0].split_first().unwrap();
+        assert!(opening.pieces > jobs as u64, "{opening:?}");
+        let run = laps.iter().filter(|lap| lap.shape == "run");
+        for lap in later.iter().chain(run) {
+            assert!((1..=jobs as u64).contains(&lap.pieces), "{lap:?}");
+            let whole = lap.shape == "run" || lap.closes || lap.pieces == lap.width;
+            assert!(whole, "{lap:?}");
+        }
         let tiled: Vec<u64> =
             rows.iter().map(|group| group.iter().map(|lap| lap.bytes).sum()).collect();
         assert_eq!(tiled, copies, "at {jobs} jobs");
