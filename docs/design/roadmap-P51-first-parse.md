@@ -94,6 +94,18 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   reads by chunks from its start, before a run's fold tells its place. *Rejected:* the drop by use alone put back, four
   readers slower than one again over blocks a few pallets long; the cache told which parcels are being read, a second
   record of what a reader is billed for.
+- **A parcel somebody still wants is kept past one nobody does.** Over pallets of several parcels each pallet's first is
+  wanted twice, by its own piece and by the last line of the piece before, and those a piece has gone by are wanted by
+  nobody; dropped by nearness to the fold, it is decoded again at nearly every pallet, and a reader can lose its place
+  in another for it. So a drain drops, in order: by use, the parcels behind the fold and other streams'; by use, those
+  ahead a piece has gone by, inside a pallet; then each pallet's first, the furthest first. The one the fold stands in
+  is wanted, and dropped last, while the fold is strictly inside it and no read has come for it since; at its very start
+  it is wanted only until its own piece takes it, which a block entered one piece wide may not have cut yet. It amends
+  "D342", keeps as many parcels, and leaves a source no fold reads dropping by use. *Rejected:* no piece past the width
+  over such pallets, a reader waiting again where a decode is dearest and the first decoded twice still; room for that
+  decode beside the readers', the bill wider by one. **It binds an open stream too**: no parcel a pass filed and no
+  reader has taken is dropped for one nobody wants, wherever it lies in its pallet, and the parcels kept are those a
+  piece begins in, a pallet's first or not.
 - **The probe times a lap**, the pieces folded while one width held, where it timed a drained window ("D201", "D202").
   The table its margin was read off is sat again.
 - **A piece's row groups are merged up as it is absorbed.** Groups are cut by offset, so a piece made at a finer size
@@ -204,8 +216,9 @@ No concept is added ([`concepts.md`](concepts.md)).
   one.
 - **Blocks a few pallets long over `.xz`** are read at four readers no slower than at one, by hand and in no figure, the
   parcels decoded again counted before and after.
-- **Blocks over pallets of several parcels** are back-filled no slower than by the tree before the fold's place was told,
-  by hand and in no figure, and a test counts their decodes.
+- **Blocks over pallets of several parcels** are back-filled no slower than by the tree before the fold's place was
+  told, by hand and in no figure, and a test counts their decodes; and, once each pallet's first is kept, no slower than
+  by the tree before the phase.
 - **Each cache a shared parse writes is the serial reader's**, by `pgdt info --json --detail`, over the fixtures, an
   `--inserts` dump's among them: a run owes no figure leg, `first-parse-readers` reading none, and the `INSERT` parse's
   own figures hold the plain path at the sitting.
@@ -241,12 +254,13 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 4. **The ramp**, with the counting-source test, and `KD22`'s probe re-taken after it. Then 51.4.1, **one piece wider a
    fold, a block ending in the leader's chunk left to it, and one whose end is stated entered at the width** (`KD22`, a
    block's part); 51.4.2, **blocks a few pallets long no slower at four readers than at one**, the parcels decoded
-   again counted first; and 51.4.3, **no parcel a reader is in the middle of dropped for the fold's place** (`KD258`, that
-   part).
+   again counted first; 51.4.3, **no parcel a reader is in the middle of dropped for the fold's place**; and 51.4.4, **a
+   parcel still wanted kept past one nobody wants** (`KD258`, a fold's part).
 5. **The fold answers as the serial scan does** (`KD177`, `KD191`).
 6. **A run's loop joined to the fold**, a short run read as a short block is (`KD252`, `KD22`), its pieces' parcels held
    to 51.4.3's rule.
-7. **A pass decodes ahead on its kept thread and files its parcels**; "one partition until the end" goes.
+7. **A pass decodes ahead on its kept thread and files its parcels**, none dropped untaken for one nobody wants; "one
+   partition until the end" goes.
 8. **The fold over an open stream**: zstd, lz4, an archive's entry, a tar's member.
 9. **Gzip**: a task's text handed on, workers dividing themselves, the reach.
 10. **Counts and the bill**: the ceiling, the recommendation asked with the level (`KD235`).

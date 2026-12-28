@@ -828,9 +828,10 @@ than reading as a phase nobody has sliced.
 - **KD258** — parcels are decoded again, too few being kept, in a query of many
   compressed blocks, a parse of one dearer to gather than to decode, and one
   over pallets of several parcels, which can take several seconds longer for it.
-  **(c) unowned**; promoted by a change to how scans share an allowance (`KD38`,
-  `KD220`), by P58 attributing the query of 32 entries, or by a figure pricing
-  the parse's. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
+  **(b) owned by P51** for the last, slice 51.4.4; the rest unowned, promoted by
+  a change to how scans share an allowance (`KD38`, `KD220`), by P58 attributing
+  the query of 32 entries, or by a figure pricing the parse's. Detail:
+  `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
 - **KD261** — an interrupt landing as a compressed dump's read meets its end
   saves a cache stating the file's length over a map with no span for the rest

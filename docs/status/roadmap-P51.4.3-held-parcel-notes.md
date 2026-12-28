@@ -29,11 +29,11 @@ The traces (`trace.*`) bear out what the review read off the code. The parcel de
 the piece before it, for its last line. That decode takes a decoder's place, a standing one is dropped as surplus
 (`Decoders::surplus`), and the reader it stood for begins its pallet again, up to 63 parcels back. A slow run has
 several of those restarts far into a pallet, a fast one at most one. It is there by use alone as by the place, so it is
-not this slice's.
+not this slice's: readers begin a pallet again since 51.3's fold, and it costs the wall since 51.3.1's piece out past the
+width (`runs/51.4.3-order-review/before.log`).
 
 **An order that keeps each pallet's first parcel was slow in none of 6 runs**, the parcels a piece has gone by being
-dropped before it (`firsts` in `trial.py`): 13.1 to 13.4 s, 396 decodes. It is a trial and not built; `KD258`
-and STATUS's "Decisions worth another look" carry it.
+dropped before it (`firsts` in `trial.py`): 13.0 to 13.4 s, 396 decodes. It is a trial and not built; 51.4.4 builds it.
 
 ## What the next slices inherit
 

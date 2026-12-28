@@ -433,10 +433,11 @@ impl ParcelCache {
     // several parcels each pallet's first is one of them**, wanted for the last
     // line of the piece before and further ahead of the fold than those that
     // piece has gone by. Its decode can cost another reader its standing decoder,
-    // which then begins its pallet again (`Decoders::surplus`). **(c) unowned**;
-    // closing it means an allowance divided among the scans that share it, a
-    // retention that knows which of a query's parcels are still to be read, or
-    // for a fold one keeping each pallet's first past those gone by.
+    // which then begins its pallet again (`Decoders::surplus`). **(b) owned by
+    // P51** for that last, by a fold keeping each pallet's first past those gone
+    // by; the rest unowned, closing it an allowance divided among the scans that
+    // share it, or a retention that knows which of a query's parcels are still to
+    // be read.
     pub(super) fn slot(&self, len: usize) -> PooledBuffer {
         self.pool.widen(len);
         self.give_back();

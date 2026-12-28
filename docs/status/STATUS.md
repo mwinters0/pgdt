@@ -107,16 +107,21 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
   parcels decoded again counted first ([notes](roadmap-P51.4.2-short-blocks-notes.md)).
 - [x] **51.4.3** A back-fill over pallets of several parcels decodes no parcel again for the fold's place, and is no slower
   than before 51.4.2 ([notes](roadmap-P51.4.3-held-parcel-notes.md)).
+- [ ] **51.4.4** A fold's parcels are dropped by who still wants them: each pallet's first is kept past those a piece has
+  gone by, so a block over pallets of several parcels is back-filled no slower than before the phase (`KD258`, a fold's
+  part). What it is held to: [2026-12-28](history/2026-12-28.md), "What 51.4.4 is held to".
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
 - [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone,
   and a run ending in the chunk the leader holds read about twice at most (`KD22`). No parcel a run's piece is in the
   middle of is dropped for the place its fold tells: the piece reads by chunks from its start and views none between two.
 - [ ] **51.7** A first pass decodes ahead of its readers on its kept thread and files its parcels in the parcel cache;
-  "one partition until the end" goes.
+  "one partition until the end" goes. No parcel it filed and no reader has taken is dropped for one nobody wants, wherever
+  it lies in its pallet, and a test holds it.
 - [ ] **51.8** The fold over a stream still being indexed, wherever a block's rows are gathered or checked: zstd, lz4,
   an archive's entry, a tar's member; "D333" says
-  what refuses an entry's partial index and what reopens it.
+  what refuses an entry's partial index and what reopens it. The parcels the drop order keeps are those a piece begins in,
+  each cut's where the stream is cut finer than its pallets.
 - [ ] **51.9** Gzip: a task's text handed on uncopied, its workers dividing themselves, a task's reach.
 - [ ] **51.10** Counts and the bill: an open stream's ceiling, the recommendation asked with whether rows are
   gathered or checked, a first pass billed what it holds (`KD235`), a piece out past the width what it holds (`KD262`,
@@ -159,12 +164,3 @@ an entry is filing it and then deleting it, done by the session that hears the
 answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
-
-- **A fold's parcels are still dropped by their distance from it** ("D342"), though a trial of another order was faster.
-  Over pallets of several parcels, as a wide-window zstd dump's, each pallet's first parcel is dropped before the piece
-  ahead of it reads its last line there, so it is decoded again and can cost another reader its decoder (`KD258`). At
-  four jobs `control_zst_long.zst` back-filled near 17.5 s in 4 runs of 6, by that order and by use alone alike; keeping
-  each pallet's first parcel past those a piece has gone by, it took 13.1 to 13.4 s in all 6
-  (`runs/51.4.3-held-parcel/`, `firsts` in `trial.py`). It was left out because 51.4.3 owes only what the fold's place
-  cost, which is mended, and the order was tried over that one file. Reconsidering makes it a slice of P51's, before
-  51.6 to 51.8 feed the same order and 51.10 bills the decode it would spare (`KD263`).

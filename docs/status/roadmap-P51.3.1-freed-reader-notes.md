@@ -11,7 +11,9 @@ this tree, `decodes*.log` a probe counting the parcels decoding at once, `probe.
 `live.log` the live peak, `leader*.log` the same with the leader's chunk copied, `tight.log` allowances that bind.
 
 - **Two readers over `.xz` at the metadata level take 9.3 to 9.5 s of one's 17.0 to 17.4**, 1.8 times as fast, where the
-  fold's took 16.7. No count of any codec reads slower than the fold past both ranges.
+  fold's took 16.7. No count of any codec reads slower than the fold past both ranges, over files of one parcel a pallet,
+  which is all that was read. **Over pallets of several it does**: `control_zst_long.zst` back-filled at four jobs takes
+  17.8 s where the fold takes 14.0 (`runs/51.4.3-order-review/`, `cause.log` and `before.log`), and 51.4.4 mends it.
 - **No leg keeps more threads busy than the count stated**, the margin stated before the run being 0.15 of one: at two
   and four jobs at most 1.96 and 3.80 over `.xz`, 1.98 and 4.00 over lz4, at the data level.
 - **The pieces hold what they are billed, and this slice's process one parcel more.** Resident is about 34 MiB over the
