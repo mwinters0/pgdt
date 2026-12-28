@@ -1,7 +1,7 @@
 //! Where a source may be cut and what one piece costs: the partition advice
 //! a source gives ([`ByteRangeSource::partitions`](crate::ByteRangeSource::partitions)),
-//! what a retained batch pins, how a worker reads its piece, and the cut the
-//! scan and the leader both apply.
+//! what a retained batch pins, how a worker reads its piece, where a leader's
+//! piece ends, and how a query cuts a block.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::parallelism::WorkerMemory;
 
 /// How many of a boundaried source's own pallets one partition covers
-/// ([`Partitioning::window_end`], [`PartitionBoundaries::At`]) — **the cut
+/// ([`Partitioning::piece_end`], [`PartitionBoundaries::At`]) — **the cut
 /// width**. See `docs/design/decisions.md`, "D8".
 ///
 /// A worker reads one chunk past its piece's end, into the pallet its successor
@@ -17,7 +17,7 @@ use crate::parallelism::WorkerMemory;
 /// ([`ParcelCache::claim`](crate::source::compressed::parcels::ParcelCache::claim)), so a wider cut saves no decode of it.
 /// It would spread a piece's wait for that decode, its successor's, over more
 /// parcels. It does not widen what a reader holds — retention is capped by [`BufferPool::slots`](crate::source::pool::BufferPool::slots), not by
-/// the piece — and it costs granularity, `want` pieces being `want × k` pallets wide.
+/// the piece — and it costs granularity.
 const BOUNDARIED_PARTITION_PALLETS: usize = 1;
 
 /// Where a source is willing to be split. See `docs/design/decisions.md`,
@@ -82,7 +82,7 @@ pub enum RetainedUnit {
 /// Separate from [`RetainedUnit`] and [`Partitioning::partition_bytes`], which
 /// say what a reader *holds*: this says what shape its reads are, and a
 /// boundaried source's cut size must not follow the memory charge
-/// ([`Partitioning::window_end`], and `docs/design/decisions.md`, "D8").
+/// ([`Partitioning::piece_end`], and `docs/design/decisions.md`, "D8").
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PartitionRead {
     /// `ReadOptions::chunk_size_bytes` at a time, repeating until the piece is
@@ -124,8 +124,9 @@ pub enum PartitionRead {
     /// cache would take it for one its reader has gone by, and drop it to be
     /// decoded again (`docs/design/decisions.md`, "D343").
     ///
-    /// **A block's piece alone holds**: an `INSERT` run's, a query's scan and a
-    /// serial loop read such an entry as [`PartitionRead::Chunked`].
+    /// **An interior split's piece alone holds**: a query's scan and a serial
+    /// loop read such an entry as [`PartitionRead::Chunked`]. An `INSERT` run's
+    /// piece reads so over any source ([`PartitionRead::next_len`]).
     Holding,
 }
 
@@ -134,9 +135,10 @@ impl PartitionRead {
     /// read of its own rows: a `chunk`, or to the end of the parcel `left`
     /// begins in and never past the piece ([`PartitionRead::Whole`]). What a
     /// piece reads past its end, for its last line, is a chunk at a time on
-    /// either, and an `INSERT` run's piece reads by chunks throughout, a chunk
-    /// crossing a parcel's end put together in the buffer it is billed as
-    /// (`docs/design/decisions.md`, "D325").
+    /// either. An `INSERT` run's piece reads by chunks throughout and never asks
+    /// this, holding the parcel it is in between two, a chunk crossing a
+    /// parcel's end put together in the buffer it is billed as
+    /// (`docs/design/decisions.md`, "D325", "D343").
     pub fn next_len(&self, left: &Range<u64>, chunk: u64) -> u64 {
         let Self::Whole { starts } = self else { return chunk };
         let next = starts.partition_point(|start| *start <= left.start);
@@ -292,7 +294,7 @@ impl Partitioning {
     /// For a plain file that is **one read chunk**, the buffer a reader
     /// holds while it scans, its window's pieces being
     /// `PLAIN_PARTITION_CHUNKS` of them apart from it
-    /// ([`Partitioning::window_end`]). For a parcel-path compressed one it
+    /// ([`Partitioning::piece_end`]). For a parcel-path compressed one it
     /// is the parcel slot **once** — the pallet being decoded is the pallet the
     /// reader then retains — plus the chunk buffer a straddling read is
     /// assembled into, plus the decoder's own retention; for a piecewise one,
@@ -352,46 +354,30 @@ impl Partitioning {
         }
     }
 
-    /// Where a window of `want` partitions starting at `start` ends, never
-    /// past `limit` — a piece's end where `pgdt_mapping::interior::run_region`
-    /// asks it of one, and what an `INSERT` run's window hands [`cut`] — and
-    /// **the cut size, which is not the memory charge**. Always past
-    /// `start` where `limit` is, so a leader cutting pieces by it comes to an end.
+    /// Where a piece starting at `start` ends, never past `limit`
+    /// (`pgdt_mapping::interior::run_region`) — **the cut size, which is not the
+    /// memory charge**. Always past `start` where `limit` is, so a leader
+    /// cutting pieces by it comes to an end.
     ///
     /// [`Partitioning::partition_bytes`] is what one reader *holds*; this is
     /// what one reader *covers*, computed apart on either arm so a change
     /// made for one cannot silently move the other
-    /// (`docs/design/decisions.md`, "D8"):
-    ///
-    /// - [`PartitionBoundaries::Anywhere`] has no seams to respect, so a
-    ///   window is `want` pieces of the width the source stated beside its
-    ///   charge ([`Partitioning::anywhere`]);
-    /// - [`PartitionBoundaries::At`] ends the window at the
-    ///   **`want × ``BOUNDARIED_PARTITION_PALLETS`-th boundary strictly past
-    ///   `start`**, so the window holds `want` pieces of that many pallets each
-    ///   and [`cut`]'s thinning picks every `k`-th boundary.
-    ///   Fewer boundaries left is the region's tail: the window runs to
-    ///   `limit`, and thinning still cannot give a piece more than `k` pallets.
-    ///
-    /// **Do not size the window at `want × pallet`.** From a mid-pallet frontier
-    /// that window contains `want` boundaries, [`cut`] is asked
-    /// for `want` pieces, and the thinning drops the first — putting two
-    /// pallets in the first piece. Hence "strictly past `start`" and the `× k`.
-    /// Asserted by `partition/tests.rs`'s
-    /// `a_boundaried_partition_spans_at_most_the_cut_width`.
-    pub fn window_end(&self, start: u64, want: usize, limit: u64) -> u64 {
-        let want = want.max(1);
+    /// (`docs/design/decisions.md`, "D8"): the width the source stated beside
+    /// its charge where it may be cut [`PartitionBoundaries::Anywhere`]
+    /// ([`Partitioning::anywhere`]), and otherwise the
+    /// **`BOUNDARIED_PARTITION_PALLETS`-th boundary strictly past `start`**, so a
+    /// piece begun inside a pallet ends with it.
+    pub fn piece_end(&self, start: u64, limit: u64) -> u64 {
         match &self.boundaries {
             PartitionBoundaries::Anywhere => {
-                let piece = self.piece_bytes.max(1);
-                start.saturating_add((want as u64).saturating_mul(piece)).min(limit)
+                start.saturating_add(self.piece_bytes.max(1)).min(limit)
             }
             // Searched for and not walked to: a block of many pallets is cut a
             // piece at a time, each asking this from where the last ended.
             PartitionBoundaries::At(offsets) => {
                 let next = offsets.partition_point(|&at| at <= start);
-                let ends = want.saturating_mul(BOUNDARIED_PARTITION_PALLETS) - 1;
-                offsets.get(next.saturating_add(ends)).map_or(limit, |&at| at.min(limit))
+                let end = next.saturating_add(BOUNDARIED_PARTITION_PALLETS - 1);
+                offsets.get(end).map_or(limit, |&at| at.min(limit))
             }
         }
     }
@@ -404,9 +390,8 @@ impl Partitioning {
 /// (`docs/design/decisions.md`, "D15"). An empty `At` is the source declining
 /// to be split, and it yields the range whole.
 ///
-/// **Shared with the leader** (`pgdt_mapping`'s `interior::run`), which cuts an
-/// `INSERT` run's window with it: one cut rule for the two
-/// arrangements (`docs/design/decisions.md`, "D52").
+/// A query's rule (`pgdt_query`'s `cut_blocks`), whose pieces are all cut
+/// before any is read; a leader's end one at a time ([`Partitioning::piece_end`]).
 pub fn cut(range: Range<u64>, advice: &Partitioning, want: usize) -> Vec<Range<u64>> {
     if want <= 1 || range.start >= range.end {
         return vec![range];

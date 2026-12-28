@@ -280,7 +280,7 @@ fn plain_piece_bytes(dir: &Path) -> u64 {
     let source = LocalFileSource::open(&probe).unwrap();
     let advice =
         source.partitions(0..1, SCAN_CHUNK_DEFAULT_SIZE_BYTES, pgdt_io::DEFAULT_MEMORY_BUDGET);
-    let piece = advice.window_end(0, 1, u64::MAX);
+    let piece = advice.piece_end(0, u64::MAX);
     assert!(piece >= advice.partition_bytes(), "a piece narrower than the leader's floor");
     piece
 }

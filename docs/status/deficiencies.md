@@ -136,12 +136,6 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by a phase reworking the parcel pool's sizing rule.
   Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
-- **KD22** — the leader offers an `INSERT` run to the split however short it
-  is, its end already in the chunk it holds or not, so at any count above one a
-  dump whose runs are shorter than a read chunk is read two chunks each, tens of
-  times over, reached with no flag typed. **(b) owned by P51**, slice 51.6.
-  Detail: `crates/pgdt-mapping/src/interior.rs`.
-
 - **KD23** — a `pgdt query` sub-stream can pin several decoded parcels where the
   budget bills one: a query's piece is wider than one parcel, across pallets or
   inside a pallet of several, and a held batch's `max_source_span` reaches up to
@@ -780,13 +774,12 @@ than reading as a phase nobody has sliced.
   promoted by a user keeping caches on such a share.
   Detail: `crates/pgdt-dump/src/cache/writer.rs`.
 
-- **KD252** — an `INSERT` run split among readers over a compressed file keeps
-  one reader idle, where most of the work is decoding: a piece finishes its last
-  line out of the parcel its neighbour is still decoding, and counts among the
-  pieces out while it waits; and its windows idle all but one at their end
-  besides. A block of an uncompressed custom archive inside a whole-file codec
-  keeps one idle the same way. **(b) owned by P51**, slice 51.6 for a run; the
-  archive's stays. Detail: `crates/pgdt-mapping/src/interior.rs`.
+- **KD252** — a block of an uncompressed custom archive inside a whole-file
+  codec, split among readers, keeps one reader idle, where most of the work is
+  decoding: a piece finishes rows of its own out of the parcel its neighbour is
+  still decoding, and counts among the pieces out while it waits. **(c)
+  unowned**; promoted by a reading of such an archive falling short of its count.
+  Detail: `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD253** — a plain file holding a `pg_dump` invocation with no `\connect`
   beside another is refused by the mapping pass, not read, but for one after
@@ -843,11 +836,6 @@ than reading as a phase nobody has sliced.
   dump each is a request that long. **(c) unowned**; promoted by a back-fill of a
   fetched dump of many small tables, or a change to the lengths that re-read asks
   for. Detail: `crates/pgdt-mapping/src/backfill.rs`.
-
-- **KD265** — the interior split of an `INSERT` run raises a later error in a
-  piece ahead of an earlier value a strict parse refuses in the same piece,
-  where the serial pass raises the refusal. **(b) owned by P51**, slice 51.6.
-  Detail: `crates/pgdt-mapping/src/interior/run.rs`.
 
 - **KD266** — a directory's file of `INSERT`s that lost only the last of the two
   newlines `pg_dump` ends it with is refused as cut short, though every row is in

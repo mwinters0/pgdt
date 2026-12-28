@@ -73,6 +73,7 @@ impl ChunkedRunPiece {
             next: None,
             begun: None,
             end: extent.exact(),
+            own_end: None,
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
             spacing: read.checkpoint_spacing(),
@@ -108,7 +109,9 @@ impl ChunkedRunPiece {
     /// **It draws nothing while it searches**: it holds a read and the first
     /// bytes of the line being looked at, no more than
     /// [`RunEntry::cut_head`] of them, which its reader's own term holds
-    /// ("D198").
+    /// ("D198"). **No read of it begun before `to`'s last byte crosses it**, so
+    /// a piece no line starts in is found empty out of its own bytes, and one a
+    /// line starts in by no more than that line's first past them.
     pub async fn at_cut(
         base: &RunEntry,
         (from, to): (Position, u64),
@@ -122,6 +125,21 @@ impl ChunkedRunPiece {
         let mut piece = Self::cut(&guess, at, limit, extent, read);
         piece.chunked.kept = kept;
         Ok(Some((guess, piece)))
+    }
+
+    /// **The same piece, a read of its own begun before `end` ending there**:
+    /// where a reader reading past it would wait on another's
+    /// ([`own_read`](Self::own_read)).
+    pub fn own_reads_to(mut self, end: u64) -> Self {
+        self.chunked.own_end = Some(end);
+        self
+    }
+
+    /// **Whether its reads have come to the end of its own**
+    /// ([`own_reads_to`](Self::own_reads_to)), only what finds its exit left
+    /// to read: never of a piece no end was stated for.
+    pub fn own_read(&self) -> bool {
+        self.chunked.own_end.is_some_and(|end| self.chunked.read_pos >= end)
     }
 
     /// Where it was entered: a line's start, its cut line where it was
@@ -335,12 +353,15 @@ async fn find_cut_line(
     let mut pos = from.saturating_sub(1);
     let mut line = Head { start: (from == 0).then_some(0), bytes: Vec::with_capacity(need) };
     loop {
-        if line.start.is_some_and(|start| start >= to) {
+        // A line starts past the LF before it, none before `pos` ending one.
+        if line.start.unwrap_or(pos + 1) >= to {
             return Ok(None);
         }
+        let own = to - 1;
         let (bytes, eof) = match extent.exact() {
             Some(end) => {
-                let want = read.chunk().min(end.saturating_sub(pos) as usize);
+                let until = if pos < own { end.min(own) } else { end };
+                let want = read.chunk().min(until.saturating_sub(pos) as usize);
                 let bytes = match want {
                     0 => Bytes::new(),
                     want => thread.read_range(pos, want).await?,

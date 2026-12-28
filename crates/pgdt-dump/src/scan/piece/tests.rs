@@ -588,6 +588,26 @@ fn a_cut_line_inside_a_literal_is_refuted() {
     assert_eq!((met.settled, met.refuted, met.empty), (1, 1, 2), "{met:?}");
 }
 
+/// **A checkpoint in a piece read again exactly names its statement's own
+/// start and head**, the piece before having been guessed inside that
+/// statement, which its read knows no start of.
+#[test]
+fn a_piece_read_again_after_a_guessed_one_names_its_statements_start() {
+    let text = "INSERT INTO public.t VALUES (0, 'z');\n\
+        INSERT INTO public.t VALUES\n\t(1, 'a'),\n\t(2, 'b'),\n\t(3, 'c\n\t(9, ''d'');\n'),\n\
+        \t(4, 'e'),\n\t(5, 'f');\n-- end\n";
+    let read = Read { spacing: 1, writes: true };
+    let serial = serial_runs(text.as_bytes(), read).pop().unwrap();
+    let mut met = Settled::default();
+    // The first window, of the first statement, keeps the layout the next
+    // guesses over.
+    let at = |line| text.find(line).unwrap() as u64;
+    let cuts = [5, 10, 20, at("\t(1"), at("\t(2"), at("\t(9"), at("\t(5")];
+    let (outs, end) = cut_pieces(&mut Buffer(text.as_bytes()), &serial, &cuts, 4, &mut met);
+    assert_eq!((outs, end), (serial.outs, serial.end));
+    assert_eq!((met.settled, met.refuted), (2, 1), "{met:?}");
+}
+
 /// **Every fixture run cut anywhere reads as its serial read does**, cut
 /// every 17, 251 and 4099 bytes and read a few pieces a window, and most
 /// pieces guessed at a cut line settle.

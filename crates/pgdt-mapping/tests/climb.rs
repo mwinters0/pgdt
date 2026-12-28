@@ -21,7 +21,7 @@
 //! readers reading; and the clock, told how far the block is folded, counts
 //! the reads before there alone, which are those of the pieces folded,
 //! whatever the pieces still out have read. A refuted run piece's second read
-//! would be timed as one of its window's; this file's runs are uniform, so
+//! would be timed as one of its lap's; this file's runs are uniform, so
 //! none is refuted. A settled width's failure prints every lap's bytes and
 //! time, the step judged short among them.
 

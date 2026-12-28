@@ -113,3 +113,16 @@ this phase is whether the remedy was taken.
 
 **Origin.** P51's grilling, 2026-12-27. *Contingent on* P51's sitting reading the same in `first-parse-readers`, and
 on P53 leaving the entry's inflate ahead untaken.
+
+---
+
+## The kept koji archive caches are of cache format 139, which a build from 51.6 on refuses
+
+**Fact.** Slice 51.6 moved the format to 140 for a fault in an `INSERT` run's checkpoints. The two archives hold no such
+run, so the caches are right, but only a build of format 139 reads them; `runs/51.4.6-held-parcel/pgdt-now` is one.
+
+**Why P58 cares.** Its search by profile reads both archives. With a later build each is parsed again first, at about
+2 h 45 min.
+
+**Origin.** 51.6, 2026-12-28 ([notes](../status/roadmap-P51.6-run-fold-notes.md)). *Contingent on* neither having been
+parsed again since.

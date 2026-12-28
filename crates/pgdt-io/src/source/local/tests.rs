@@ -180,7 +180,7 @@ fn a_plain_file_advises_anywhere_at_several_chunks_a_piece_and_one_a_reader() {
         RetainedUnit::ReadChunk,
         "a batch pins the chunks it was read into, which partition_bytes has not charged"
     );
-    let piece = |chunk| advised(chunk).window_end(0, 1, u64::MAX);
+    let piece = |chunk| advised(chunk).piece_end(0, u64::MAX);
 
     for (chunk, want) in [
         (64 << 10, (PLAIN_PARTITION_CHUNKS as u64) * (64 << 10)),
@@ -209,7 +209,7 @@ fn a_shipped_plain_piece_is_eight_whole_chunks() {
     let source = LocalFileSource::open(file.path()).unwrap();
     let shipped = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
     assert_eq!(
-        source.partitions(0..16, shipped, crate::DEFAULT_MEMORY_BUDGET).window_end(0, 1, u64::MAX),
+        source.partitions(0..16, shipped, crate::DEFAULT_MEMORY_BUDGET).piece_end(0, u64::MAX),
         (PLAIN_PARTITION_CHUNKS as u64) * (shipped as u64),
         "the shipped chunk size must yield a whole multiple, uncapped"
     );

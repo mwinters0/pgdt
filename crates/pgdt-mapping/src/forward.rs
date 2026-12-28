@@ -564,6 +564,18 @@ pub(crate) async fn forward(
                     let (arrangement, report) = arrange(&ctx.read, opened.offset);
                     report_arrangement(&mut arrangement_reported, report);
                     let Some(arrangement) = arrangement else { continue };
+                    // A run ending in the chunk in hand is this loop's to read
+                    // on, as a block is; it is lexed for, so on the thread.
+                    let (looked, ends) = thread
+                        .run(move || {
+                            let ends = serial.chunked.run_ends_in_hand();
+                            (serial, ends)
+                        })
+                        .await?;
+                    serial = looked;
+                    if ends {
+                        continue;
+                    }
                     // The line this loop drew for lies before the run, as
                     // before a region, and the chunk in hand is let go.
                     serial.holder.release();

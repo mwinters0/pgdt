@@ -1,32 +1,40 @@
 //! **An `INSERT` run's interior split** (`docs/design/decisions.md`,
-//! "D199"): a run the leader is offered at its start, read in pieces cut
-//! where its source says it may be, a window of them at a time, each but a
-//! window's first guessed from its cut line, settled in file order and folded into the run's record
-//! and recorder until one reads the run's end.
+//! "D199"): a run the leader is offered at its start, read by the fold a
+//! `COPY` block is read by ([`run_region`]), each piece but one read with none
+//! out before it guessed from its cut line, settled in file order and folded
+//! into the run's record and recorder until one reads the run's end.
 //!
 //! **A run is offered whole at its `RunStart`**, as a `COPY` block's rows are
 //! at its `CopyStart` ([`scan_region`](super::scan_region)), the serial
-//! scanner standing at its first line, and the leader reads it from there: a
-//! piece at a time on its own loop, recorded as the serial read records it,
+//! scanner standing at its first line, but one ending in the chunk that
+//! scanner holds, which it reads on ("D341"). The leader reads it from there: a
+//! piece at a time on its own thread, recorded as the serial read records it,
 //! until a tuple has opened the run's recorder and a statement has kept its
-//! layout, then a window of pieces at a time on workers. What one piece
+//! layout, then as many on workers as the fold is wide. What one piece
 //! answers, and how the pieces fold back into the run's, is `pgdt_dump`'s
 //! (`ChunkedRunPiece`, `RunFold`; "D194", "D196", "D198"), and what records
 //! them `crate::open`'s (`OpenRun`; "D197").
+//!
+//! **A piece is the lines from the first cut line past its range's first byte
+//! to the first past its last**, a cut line being one its bytes alone make one
+//! ([`RunEntry::at_cut`]). So the pieces tile the run wherever they are cut, a
+//! piece no cut line starts in is empty, and none reads the byte before its
+//! range, its neighbour's.
 
+use std::ops::Range;
 use std::sync::Arc;
 
-use pgdt_core::{Position, Result};
+use pgdt_core::{Error, Position, Result};
 use pgdt_dump::internal::{
     ChunkedRunPiece, Drawing, PieceEnd, RunChunk, RunEntry, RunExit, RunFold,
 };
 use pgdt_dump::{Event, RunEnd, RunStart};
-use pgdt_io::internal::{ReaderThread, cut};
-use pgdt_io::{BlockingRead, Holder};
+use pgdt_io::internal::ReaderThread;
+use pgdt_io::{BlockingRead, Holder, OwnedSource, PartitionRead};
 use pgdt_model::{BlockRecord, FileLine};
 
-use super::width::{Lap, Moment, Shape};
-use super::{Arrangement, granting_wait};
+use super::width::Shape;
+use super::{Arrangement, On, OwnRead, Pieces, granting_wait, run_region};
 use crate::context::ReadContext;
 use crate::open::{OpenRun, OpenRunPiece, Opening};
 
@@ -54,8 +62,8 @@ pub(crate) enum RunScan {
     /// The run ended: its end as the serial scanner states it, and what its
     /// pass recorded of it, as its `RunEnd` arm would have finished it.
     Closed(Box<RunEnd>, Box<BlockRecord>),
-    /// The pass's cancellation fired between two windows or pieces: nothing
-    /// about the run is known.
+    /// The pass's cancellation fired and no piece out held the run's end:
+    /// nothing about the run is known.
     Cancelled,
 }
 
@@ -66,339 +74,320 @@ pub(crate) enum RunScan {
 /// piece is folded, and a piece's failure is the run's only where the piece
 /// is: one entered at a guess the piece before refutes, or past the piece
 /// reading the run's end, read past it, and its read's failure is discarded
-/// with it — a failure finding its cut line is the window's, raised before
+/// with it — a failure finding its cut line is the run's, raised before
 /// its guess is tested unless a piece before it read the run's end — as a
 /// `COPY` piece past the terminator's is (`docs/design/decisions.md`, "D52").
-pub(crate) async fn scan_run(
-    ctx: &ReadContext<'_>,
+pub(crate) async fn scan_run<'a>(
+    ctx: &ReadContext<'a>,
     arrangement: &Arrangement,
-    region: RunRegion<'_>,
+    region: RunRegion<'a>,
 ) -> Result<RunScan> {
-    granting_wait(ctx, read_run(ctx, arrangement, region)).await
+    let from = region.start.offset;
+    let opening = Arc::clone(&region.opening);
+    let pieces = Statements::of(region, arrangement);
+    // Nothing states where a run ends, so it is entered one piece wide ("D341").
+    let read = granting_wait(ctx, run_region(*ctx, arrangement, (from, None), pieces)).await?;
+    let Some(Statements { run: Some((run, _)), ended: Some(end), .. }) = read else {
+        debug_assert!(ctx.cancel.is_cancelled(), "a run whose end no piece read");
+        return Ok(RunScan::Cancelled);
+    };
+    let record = run.finish(&end, &*opening)?;
+    Ok(RunScan::Closed(end, Box::new(record)))
 }
 
-/// The window loop of [`scan_run`]: the run read from its first line, a
-/// piece at a time until its pieces can be guessed, then a window of pieces
-/// at a time, until one reads its end.
-///
-/// **A window is at most `workers` partitions wide and every piece of it is read
-/// before any is settled**, so each is polled while any waits on the ledger
-/// (`docs/design/decisions.md`, "D157"); a refuted piece is read again by
-/// itself, on a thread of its own, once the window has drained, holding no
-/// sibling's draw. **Each window is
-/// timed and handed to the run's probe as a lap**, which answers the next
-/// one's width (`super::width`); a piece read alone is no window.
-async fn read_run(
-    ctx: &ReadContext<'_>,
-    arrangement: &Arrangement,
-    region: RunRegion<'_>,
-) -> Result<RunScan> {
-    let RunRegion { start, entry, mut run, opening, thread } = region;
-    let Arrangement { advice, workers, size } = arrangement;
-    let mut fold = RunFold::default();
-    let data = run.data().clone();
-    let (mut exact, mut at, mut line) = (entry, start.offset, start.line);
-    let mut probe = ctx.width.probe(ctx.source, *workers, Shape::Run);
-    loop {
-        // Once per window or piece read alone, as a `COPY` region checks
-        // once per piece (`docs/design/decisions.md`, "D26").
-        if ctx.cancel.is_cancelled() {
-            return Ok(RunScan::Cancelled);
-        }
-        debug_assert!(at < *size, "a run going on past the file's end");
-        let started = Moment::at(at);
-        let width = probe.width();
-        let ranges = cut(at..advice.window_end(at, width, *size), advice, width);
-        let limit = ranges[0].end;
-        // A piece is guessed only once a statement has kept its layout, and
-        // recorded apart only once a tuple has opened the run's recorder:
-        // until then the run is read a piece at a time and recorded as its
-        // serial read (D197).
-        let opened = exact.guesses().then(|| run.piece(line)).flatten();
-        let Some(first) = opened else {
-            fold.enter(line);
-            let read = Alone { run, fold, opening: Arc::clone(&opening) };
-            let (end, read) =
-                read_alone(ctx, thread, read, (&exact, (data.at(at), line)), limit).await?;
-            (run, fold) = (read.run, read.fold);
-            match folded(&mut run, &mut fold, end, None)? {
-                Folded::End(end) => return closed(run, *end, &opening),
-                Folded::Exit(exit) => {
-                    (exact, at, line) = (exit.exact().clone(), exit.at(), exit.line())
-                }
-            }
-            continue;
-        };
-        // What the window carried the run forward by, measured as it closes
-        // or exits ([`Probe`]): a window read alone above is no window.
-        let window_at = at;
-        let pieces = ranges.len();
-        let mut measure = |through: u64, closes: bool| {
-            let bytes = through.saturating_sub(window_at);
-            let elapsed = started.elapsed(through);
-            probe.lap(Lap { pieces, bytes, elapsed, closes }, 0);
-        };
-        let mut asks =
-            vec![(Ask::Exact { entry: exact.clone(), at: (data.at(at), line), limit }, first)];
-        for range in ranges.into_iter().skip(1) {
-            let recorder = run.piece(FileLine::FIRST).expect("an opened run");
-            let bounds = (data.at(range.start), range.end);
-            asks.push((Ask::Guessed { base: exact.clone(), bounds }, recorder));
-        }
-        // One future per piece, each a read followed by the parse of what it
-        // read, on a blocking thread the piece keeps: the fused worker (D52,
-        // D281), in file order.
-        let dispatched: futures::stream::FuturesOrdered<_> =
-            asks.into_iter().map(|(ask, recorder)| read_asked(ctx, ask, recorder)).collect();
-        let mut reads = futures::StreamExt::collect::<Vec<_>>(dispatched).await.into_iter();
-
-        // Settled in file order: the window's first was entered exactly.
-        let first = reads.next().expect("a window's first piece")?;
-        let Read { read, .. } = first.expect("an exactly entered piece reads");
-        let (end, recorder) = read?;
-        fold.enter(line);
-        let mut before = match folded(&mut run, &mut fold, end, Some(recorder))? {
-            Folded::End(end) => {
-                measure(end.end_offset, true);
-                return closed(run, *end, &opening);
-            }
-            Folded::Exit(exit) => *exit,
-        };
-        for read in reads {
-            // A piece no cut line starts in is empty, the piece before
-            // reading on to the next cut line.
-            let Some(Read { guess, limit, read }) = read? else { continue };
-            let (cut, guess) = guess.expect("a window's later piece is guessed");
-            // The piece before stops at the first cut line at or past its
-            // limit, which is where this one's search lands (D196).
-            if before.at() != cut {
-                debug_assert!(
-                    false,
-                    "a piece exits at {} short of the next one's cut line {cut}",
-                    before.at()
-                );
-                break;
-            }
-            let (end, recorder, entered) = if before.settles(&guess) {
-                let (end, recorder) = read?;
-                (end, recorder, FileLine::FIRST)
-            } else {
-                // Refuted: what it read and met is not the run's.
-                drop(read);
-                let recorder = run.piece(before.line()).expect("an opened run");
-                let (entry, entered) = (before.exact(), (data.at(cut), before.line()));
-                let piece = ChunkedRunPiece::cut(entry, entered, limit, ctx.extent, ctx.options);
-                let thread = ReaderThread::new(ctx.source, PIECE_READER);
-                let (end, recorder) = record_piece(ctx, &thread, piece, recorder).await?;
-                (end, recorder, before.line())
-            };
-            fold.enter(entered);
-            before = match folded(&mut run, &mut fold, end, Some(recorder))? {
-                Folded::End(end) => {
-                    measure(end.end_offset, true);
-                    return closed(run, *end, &opening);
-                }
-                Folded::Exit(exit) => *exit,
-            };
-        }
-        measure(before.at(), false);
-        (exact, at, line) = (before.exact().clone(), before.at(), before.line());
-    }
+/// **An `INSERT` run's statements, as the fold reads them**: where the pieces
+/// folded leave the run, what a later piece is guessed over, and what records
+/// and folds them.
+struct Statements<'a> {
+    /// The leader's thread, for a piece read alone, and what opens the run's
+    /// block at its first tuple.
+    thread: &'a ReaderThread<'a>,
+    opening: Opening,
+    /// What records the run and folds its pieces' answers: away with a piece
+    /// read alone while that one is out.
+    run: Option<(OpenRun, RunFold)>,
+    /// Where the run's first byte is, which every position in it is made from.
+    data: Position,
+    /// The run's read exactly where the pieces folded leave it: at which line
+    /// start, and on which line.
+    exact: RunEntry,
+    at: (u64, FileLine),
+    /// The last piece's exit, which settles or refutes the next one's guess.
+    exit: Option<Box<RunExit>>,
+    /// **What the next piece is guessed over**, the last exit a statement had
+    /// kept a layout at: `None` until one has and a tuple has opened the run's
+    /// recorder, the pieces until then read alone and recorded as the run's
+    /// serial read records them ("D197").
+    base: Option<RunEntry>,
+    /// Whether a piece's own reads end where its range does, a later one
+    /// waiting on its neighbour's decode ("D340").
+    whole: bool,
+    /// The run's end, once a piece read it.
+    ended: Option<Box<RunEnd>>,
 }
 
-/// The run closed at `end`, its recorder finished into its record as its
-/// `RunEnd` arm finishes it.
-fn closed(run: OpenRun, end: RunEnd, opening: &Opening) -> Result<RunScan> {
-    let record = run.finish(&end, &**opening)?;
-    Ok(RunScan::Closed(Box::new(end), Box::new(record)))
+/// A piece cut, as a worker is asked to read it.
+struct Ask<'a> {
+    range: Range<u64>,
+    whole: bool,
+    entered: Entered<'a>,
 }
 
-/// A piece of a window, as a worker is asked to read it.
-enum Ask {
-    /// Entered exactly at `entry`, at `at`'s line start on its line, to the
-    /// first cut line at or past `limit`.
-    Exact { entry: RunEntry, at: (Position, FileLine), limit: u64 },
-    /// Guessed over `base`'s run at the first cut line within `bounds`, to
-    /// the first at or past their end.
-    Guessed { base: RunEntry, bounds: (Position, u64) },
+/// How a piece is entered.
+enum Entered<'a> {
+    /// Exactly at `entry`, at `at`'s line start on its line, recorded by
+    /// `recorder`.
+    Exactly { entry: RunEntry, at: (Position, FileLine), recorder: OpenRunPiece },
+    /// So, on the leader's `thread`, what records the run with it. It holds no
+    /// parcel between two reads: no other reads beside it, and the parcel used
+    /// last is not the one dropped.
+    Alone {
+        entry: RunEntry,
+        at: (Position, FileLine),
+        read: Box<Alone>,
+        thread: &'a ReaderThread<'a>,
+    },
+    /// Guessed over `base`'s run at the first cut line past `from`.
+    Guessed { base: RunEntry, from: Position, recorder: OpenRunPiece },
 }
 
-/// What a worker read of a piece: the cut line and guess it was entered at,
-/// where it was guessed, the limit it read to, and what it answered and
-/// recorded, or its failure.
+/// What a worker read of a piece, whose range ends at `limit`.
 struct Read {
-    guess: Option<(u64, RunEntry)>,
     limit: u64,
-    read: Result<(PieceEnd, OpenRunPiece)>,
+    pieces: Folds,
+}
+
+/// What a piece read is to its run: what it recorded, `None` where its thread
+/// panicked and took it, and what it answered or its failure.
+enum Folds {
+    /// Entered exactly, recorded apart.
+    Exact(Option<OpenRunPiece>, Result<PieceEnd>),
+    /// Read by the leader alone, recorded into the run's own.
+    Alone(Option<Box<Alone>>, Result<PieceEnd>),
+    /// Guessed, from the cut line at the offset.
+    Guessed(u64, Box<RunEntry>, Option<OpenRunPiece>, Result<PieceEnd>),
+    /// Empty, no cut line starting in its range: the piece before reads on to
+    /// the next cut line.
+    Empty,
+    /// Its cut line not found, the read failing.
+    Unfound(Error),
+}
+
+impl<'a> Statements<'a> {
+    fn of(region: RunRegion<'a>, arrangement: &Arrangement) -> Self {
+        let RunRegion { start, entry, run, opening, thread } = region;
+        Self {
+            thread,
+            opening,
+            data: run.data().clone(),
+            run: Some((run, RunFold::default())),
+            exact: entry,
+            at: (start.offset, start.line),
+            exit: None,
+            base: None,
+            whole: matches!(arrangement.advice.partition_read(), PartitionRead::Whole { .. }),
+            ended: None,
+        }
+    }
+
+    /// The piece of `range` entered exactly where the pieces folded leave the
+    /// run, recorded apart where a tuple has opened the run's recorder.
+    fn exactly(&mut self, range: Range<u64>) -> Ask<'a> {
+        let (entry, (at, line)) = (self.exact.clone(), self.at);
+        let at = (self.data.at(at), line);
+        let (run, _) = self.run.as_ref().expect("the run's, no piece read alone being out");
+        let entered = match run.piece(line) {
+            Some(recorder) => Entered::Exactly { entry, at, recorder },
+            None => {
+                let (run, mut fold) = self.run.take().expect("held just now");
+                fold.enter(line);
+                let read = Box::new(Alone { run, fold, opening: Arc::clone(&self.opening) });
+                Entered::Alone { entry, at, read, thread: self.thread }
+            }
+        };
+        Ask { range, whole: self.whole, entered }
+    }
+
+    /// **Fold `end`, the next piece's answers in file order**, its fold entered
+    /// on its line and `recorder` what recorded it apart: that absorbed into the
+    /// run's first, so a refusal a statement of the piece raised fails the pass
+    /// ahead of the piece's own failure, which lies past every statement it
+    /// ended; then the statement its run's end closes, then its answers.
+    fn folded(
+        &mut self,
+        limit: u64,
+        recorder: Option<OpenRunPiece>,
+        end: Result<PieceEnd>,
+    ) -> Result<On<Ask<'a>>> {
+        let (run, fold) = self.run.as_mut().expect("the run's, its piece folded");
+        if let Some(recorder) = recorder {
+            run.absorb(recorder, fold)?;
+        }
+        let end = end?;
+        if let Some(ended) = &end.end {
+            let unclosed = ended.unclosed.map(|unclosed| fold.statement_end(unclosed));
+            fold.piece(&end);
+            let ended = fold.end(ended, unclosed);
+            let at = ended.end_offset;
+            self.ended = Some(Box::new(ended));
+            return Ok(On::Ended(at));
+        }
+        fold.piece(&end);
+        let exit = end.exit.expect("an exit where the run goes on");
+        (self.exact, self.at) = (exit.exact().clone(), (exit.at(), exit.line()));
+        if run.records_pieces() && self.exact.guesses() {
+            self.base = Some(self.exact.clone());
+        }
+        self.exit = Some(Box::new(exit));
+        Ok(On::To(limit))
+    }
 }
 
 /// What a worker's thread is named in a panicking job's error.
 const PIECE_READER: &str = "an `INSERT` run piece's reader";
 
-/// One worker: the piece `ask` names, read into `recorder` on a thread of its
-/// own, its cut line searched for there too — `None` where it is guessed and
-/// no cut line starts in its range, and a failure finding its cut line the
-/// window's.
-async fn read_asked(
-    ctx: &ReadContext<'_>,
-    ask: Ask,
-    recorder: OpenRunPiece,
-) -> Result<Option<Read>> {
-    let (extent, read) = (ctx.extent, ctx.options);
-    let thread = ReaderThread::new(ctx.source, PIECE_READER);
-    match ask {
-        Ask::Exact { entry, at, limit } => {
-            let piece = ChunkedRunPiece::cut(&entry, at, limit, extent, read);
-            let read = record_piece(ctx, &thread, piece, recorder).await;
-            Ok(Some(Read { guess: None, limit, read }))
-        }
-        Ask::Guessed { base, bounds } => {
-            let limit = bounds.1;
-            let found = ChunkedRunPiece::at_cut(&base, bounds, limit, (&thread, extent), read);
-            let Some((guess, piece)) = found.await? else { return Ok(None) };
-            let guess = Some((piece.at(), guess));
-            let read = record_piece(ctx, &thread, piece, recorder).await;
-            Ok(Some(Read { guess, limit, read }))
+impl<'a> Pieces<'a> for Statements<'a> {
+    const SHAPE: Shape = Shape::Run;
+    type Ask = Ask<'a>;
+    type Read = Read;
+
+    /// Where its pieces' reads hold the parcel they are in, which a source
+    /// declining the read on their threads has nothing held for ("D343").
+    fn tells(source: &OwnedSource) -> bool {
+        source.blocking_read().is_some()
+    }
+
+    fn next_at(&self, at: u64, out: usize) -> Option<u64> {
+        match out {
+            // The last piece may have read past what was cut after it.
+            0 => Some(at.max(self.at.0)),
+            _ => self.base.as_ref().map(|_| at),
         }
     }
-}
 
-/// **Read `piece` to its end into `recorder`**, a chunk at a time, each read
-/// and scanned and recorded on `thread`, the piece's own, its scan reading
-/// and drawing for the next and scanning on where that draw waits on nothing
-/// ([`scan_on`]), a draw on the run's ledger that waits awaited here
-/// (`docs/design/decisions.md`, "D52", "D281"): what it answers and what it
-/// recorded.
-pub(super) async fn record_piece(
-    ctx: &ReadContext<'_>,
-    thread: &ReaderThread<'_>,
-    piece: ChunkedRunPiece,
-    recorder: OpenRunPiece,
-) -> Result<(PieceEnd, OpenRunPiece)> {
-    let (mut piece, mut recorder) = (Box::new(piece), recorder);
-    let mut holder = ctx.ledger.holder();
-    while !piece.done() {
-        let drawing = Drawing::held(&mut holder).parking();
-        let (mut read, chunk) = piece.read_chunk_on(thread, Some(drawing)).await?;
-        // The piece, its recorder and its draws go to its thread with the
-        // chunk and come back with its scan.
-        let (returned, kept, drawn, scanned) = thread
-            .run_reading(move |next| {
-                let scanned = scan_on(&mut read, chunk, &mut holder, next, |piece, chunk| {
-                    record_chunk(piece, chunk, &mut recorder)
-                });
-                (read, recorder, holder, scanned)
-            })
-            .await?;
-        (piece, recorder, holder) = (returned, kept, drawn);
-        // deficiency: KD265 — a line past the bound, a failed read or a scan
-        // error drops the recorder here, and with it the refusal an earlier
-        // statement of the piece raised, which the serial read raises first.
-        // The fix is the piece answering its recorder beside its failure, and
-        // `folded` absorbing it before raising that. **(b) owned by P51**.
-        scanned?;
-    }
-    let end = piece.end().expect("a piece read to its exit or its run's end");
-    Ok((end, recorder))
-}
-
-/// **`chunk` scanned by `scan` on the piece's thread, and on into each next
-/// chunk whose draw through `holder` waits on nothing**: each read through
-/// `read`, its source's read on this thread, where the piece goes on
-/// ([`ChunkedRunPiece::read_here`]), and drawn for here
-/// ([`ChunkedRunPiece::draw_here`]) — one job until the piece is done, its
-/// source declines the read, or a draw would wait, park or give up
-/// (`docs/design/decisions.md`, "D281"). What a job ending on a read or a
-/// draw leaves, the next [`ChunkedRunPiece::read_chunk_on`] takes up.
-fn scan_on(
-    piece: &mut Box<ChunkedRunPiece>,
-    mut chunk: RunChunk,
-    holder: &mut Holder,
-    read: Option<&dyn BlockingRead>,
-    mut scan: impl FnMut(&mut ChunkedRunPiece, RunChunk) -> Result<()>,
-) -> Result<()> {
-    loop {
-        scan(piece, chunk)?;
-        ChunkedRunPiece::read_here(piece, read, true);
-        match piece.draw_here(Drawing::held(holder).parking()) {
-            Some(drawn) => chunk = drawn,
-            None => return Ok(()),
+    fn cut(&mut self, range: Range<u64>, out: usize) -> Ask<'a> {
+        if out == 0 {
+            return self.exactly(range);
         }
+        let base = self.base.clone().expect("cut beside another once it can be guessed");
+        let (run, _) = self.run.as_ref().expect("the run's, no piece read alone being out");
+        let recorder = run.piece(FileLine::FIRST).expect("an opened run");
+        let from = self.data.at(range.start);
+        Ask { range, whole: self.whole, entered: Entered::Guessed { base, from, recorder } }
     }
-}
 
-/// `chunk`'s tuples and statement ends, handed to `recorder` as the piece
-/// answers them.
-fn record_chunk(
-    piece: &mut ChunkedRunPiece,
-    chunk: RunChunk,
-    recorder: &mut OpenRunPiece,
-) -> Result<()> {
-    let mut events = piece.events(chunk);
-    while let Some(event) = events.next_event()? {
-        match event {
-            Event::RunTuple(tuple) => {
-                if let Some(row) = events.run_row() {
-                    recorder.tuple(&tuple, row);
+    async fn read(ctx: ReadContext<'a>, ask: Ask<'a>, own: OwnRead) -> Read {
+        let Ask { range, whole, entered } = ask;
+        let limit = range.end;
+        // The first cut line past its range's last byte ends it, and is what
+        // the piece after it is entered at.
+        let to = limit + 1;
+        let own_reads = |piece: ChunkedRunPiece| match whole {
+            true => piece.own_reads_to(limit),
+            false => piece,
+        };
+        let thread = || ReaderThread::holding(ctx.source, PIECE_READER);
+        let pieces = match entered {
+            Entered::Exactly { entry, at, recorder } => {
+                let piece = ChunkedRunPiece::cut(&entry, at, to, ctx.extent, ctx.options);
+                let (recorder, end) =
+                    read_piece(&ctx, &thread(), own_reads(piece), recorder, own).await;
+                Folds::Exact(recorder, end)
+            }
+            Entered::Alone { entry, at, read, thread } => {
+                let piece = ChunkedRunPiece::cut(&entry, at, to, ctx.extent, ctx.options);
+                let (read, end) = read_piece(&ctx, thread, own_reads(piece), read, own).await;
+                Folds::Alone(read, end)
+            }
+            Entered::Guessed { base, from, recorder } => {
+                let (from, thread) = (from.at(from.offset() + 1), thread());
+                let reader = (&thread, ctx.extent);
+                match ChunkedRunPiece::at_cut(&base, (from, to), to, reader, ctx.options).await {
+                    Err(failure) => Folds::Unfound(failure),
+                    Ok(None) => Folds::Empty,
+                    Ok(Some((guess, piece))) => {
+                        let cut = piece.at();
+                        let (recorder, end) =
+                            read_piece(&ctx, &thread, own_reads(piece), recorder, own).await;
+                        Folds::Guessed(cut, Box::new(guess), recorder, end)
+                    }
                 }
             }
-            Event::RunStatementEnd(end) => recorder.statement_end(&end),
-            other => unreachable!("a run's piece hands out {other:?}"),
+        };
+        Read { limit, pieces }
+    }
+
+    fn fold(&mut self, Read { limit, pieces }: Read) -> Result<On<Ask<'a>>> {
+        let (entered, recorder, end) = match pieces {
+            Folds::Empty => return Ok(On::To(limit)),
+            Folds::Unfound(failure) => return Err(failure),
+            Folds::Alone(read, end) => {
+                if let Some(read) = read {
+                    self.run = Some((read.run, read.fold));
+                }
+                // It recorded into the run's own, in file order.
+                return self.folded(limit, None, Ok(end?));
+            }
+            Folds::Exact(recorder, end) => (self.at.1, recorder, end),
+            Folds::Guessed(cut, guess, recorder, end) => {
+                // The piece before stops at the first cut line past its range,
+                // which is where this one's search lands ("D196").
+                debug_assert_eq!(self.at.0, cut, "a piece exits at the next one's cut line");
+                let settled = self.exit.as_ref().is_some_and(|exit| exit.settles(&guess));
+                if self.at.0 != cut || !settled {
+                    // Refuted: what it read and met is not the run's.
+                    let from = self.at.0.min(limit);
+                    return Ok(On::Again(self.exactly(from..limit)));
+                }
+                (FileLine::FIRST, recorder, end)
+            }
+        };
+        let (_, fold) = self.run.as_mut().expect("the run's, its piece folded");
+        fold.enter(entered);
+        self.folded(limit, recorder, end)
+    }
+}
+
+/// **What records a run's piece**, carried to its thread and back with each
+/// chunk.
+pub(super) trait Records: Send + 'static {
+    /// The tuples and statement ends of `chunk`, handed on as `piece` answers
+    /// them.
+    fn chunk(&mut self, piece: &mut ChunkedRunPiece, chunk: RunChunk) -> Result<()>;
+}
+
+impl Records for OpenRunPiece {
+    fn chunk(&mut self, piece: &mut ChunkedRunPiece, chunk: RunChunk) -> Result<()> {
+        let mut events = piece.events(chunk);
+        while let Some(event) = events.next_event()? {
+            match event {
+                Event::RunTuple(tuple) => {
+                    if let Some(row) = events.run_row() {
+                        self.tuple(&tuple, row);
+                    }
+                }
+                Event::RunStatementEnd(end) => self.statement_end(&end),
+                other => unreachable!("a run's piece hands out {other:?}"),
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
-/// **The piece entered exactly at `entry`, at `at`, read by the leader
-/// alone to the first cut line at or past `limit`**, each chunk read and
-/// scanned on `thread`, the serial loop's, as [`record_piece`] reads its
-/// piece (`docs/design/decisions.md`, "D281"), its tuples and statement ends
-/// folded and recorded as the run's serial read records them — its recorder
-/// opened at its first tuple written, which says whether its rows are
-/// written from there ("D193") — `read`'s fold entered on its line: what it
-/// answers, and `read` back.
-pub(super) async fn read_alone(
-    ctx: &ReadContext<'_>,
-    thread: &ReaderThread<'_>,
-    read: Alone,
-    (entry, at): (&RunEntry, (Position, FileLine)),
-    limit: u64,
-) -> Result<(PieceEnd, Alone)> {
-    let mut piece = Box::new(ChunkedRunPiece::cut(entry, at, limit, ctx.extent, ctx.options));
-    let mut read = Box::new(read);
-    let mut holder = ctx.ledger.holder();
-    while !piece.done() {
-        let drawing = Drawing::held(&mut holder).parking();
-        let (mut chunked, chunk) = piece.read_chunk_on(thread, Some(drawing)).await?;
-        // The piece, what records it and its draws go to the thread with the
-        // chunk and come back with its scan.
-        let (returned, kept, drawn, scanned) = thread
-            .run_reading(move |next| {
-                let scanned = scan_on(&mut chunked, chunk, &mut holder, next, |piece, chunk| {
-                    read.chunk(piece, chunk)
-                });
-                (chunked, read, holder, scanned)
-            })
-            .await?;
-        (piece, read, holder) = (returned, kept, drawn);
-        scanned?;
-    }
-    Ok((piece.end().expect("a piece read to its exit or its run's end"), *read))
-}
-
-/// **What the leader's piece read alone records into**, carried to its
-/// thread and back with each chunk: the run's recorder, the fold of its
-/// pieces' answers, and what opens its block.
+/// **What a piece the leader reads alone records into**: the run's recorder,
+/// the fold of its pieces' answers, entered on the piece's line, and what opens
+/// its block — its tuples and statement ends folded and recorded as the run's
+/// serial read records them, its recorder opened at its first tuple written,
+/// which says whether its rows are written from there ("D193").
 pub(super) struct Alone {
     pub(super) run: OpenRun,
     pub(super) fold: RunFold,
     pub(super) opening: Opening,
 }
 
-impl Alone {
-    /// `chunk`'s tuples and statement ends, folded and recorded.
+impl Records for Box<Alone> {
     fn chunk(&mut self, piece: &mut ChunkedRunPiece, chunk: RunChunk) -> Result<()> {
-        let Self { run, fold, opening } = self;
+        let Alone { run, fold, opening } = &mut **self;
         let mut events = piece.events(chunk);
         while let Some(event) = events.next_event()? {
             match event {
@@ -418,32 +407,87 @@ impl Alone {
     }
 }
 
-/// Where a piece folded left its run.
-enum Folded {
-    /// It exited where the next piece is entered.
-    Exit(Box<RunExit>),
-    /// The run ended in it, as its serial read states its end.
-    End(Box<RunEnd>),
+/// **Read `piece` to its end into `records`**, a chunk at a time, each read
+/// and scanned and recorded on `thread`, the piece's own or the leader's, its
+/// scan reading and drawing for the next and scanning on where that draw waits
+/// on nothing ([`scan_on`]), a draw on the run's ledger that waits awaited here
+/// (`docs/design/decisions.md`, "D52", "D281"): what recorded it, and what it
+/// answers or its failure.
+///
+/// **What recorded it is handed back beside its failure**, a refusal an earlier
+/// statement of it met being what the serial read raises.
+///
+/// `own` is told once its reads come to the end of its own, its thread letting
+/// go of the parcel it holds before the read that waits on its neighbour's.
+pub(super) async fn read_piece<R: Records>(
+    ctx: &ReadContext<'_>,
+    thread: &ReaderThread<'_>,
+    piece: ChunkedRunPiece,
+    records: R,
+    mut own: OwnRead,
+) -> (Option<R>, Result<PieceEnd>) {
+    let (mut piece, mut records) = (Box::new(piece), records);
+    let mut holder = ctx.ledger.holder();
+    while !piece.done() {
+        if own.untold() && piece.own_read() {
+            thread.let_go_of_parcel();
+            own.read();
+        }
+        let drawing = Drawing::held(&mut holder).parking();
+        let (mut read, chunk) = match piece.read_chunk_on(thread, Some(drawing)).await {
+            Ok(read) => read,
+            Err(failure) => return (Some(records), Err(failure)),
+        };
+        let telling = own.untold();
+        // The piece, what records it and its draws go to its thread with the
+        // chunk and come back with its scan.
+        let scanned = thread
+            .run_reading(move |next| {
+                let scanned = scan_on(&mut read, chunk, &mut holder, next, telling, &mut records);
+                (read, records, holder, scanned)
+            })
+            .await;
+        let scanned = match scanned {
+            Ok((returned, kept, drawn, scanned)) => {
+                (piece, records, holder) = (returned, kept, drawn);
+                scanned
+            }
+            Err(panicked) => return (None, Err(panicked)),
+        };
+        if let Err(failure) = scanned {
+            return (Some(records), Err(failure));
+        }
+    }
+    let end = piece.end().expect("a piece read to its exit or its run's end");
+    (Some(records), Ok(end))
 }
 
-/// **Fold `end`, the next piece's answers in file order**, `fold` entered on
-/// its line: its recorder absorbed into the run's first, where it recorded
-/// apart — a refusal a statement of it raised failing the pass here — then
-/// the statement its run's end closes, then its answers.
-fn folded(
-    run: &mut OpenRun,
-    fold: &mut RunFold,
-    end: PieceEnd,
-    recorder: Option<OpenRunPiece>,
-) -> Result<Folded> {
-    if let Some(recorder) = recorder {
-        run.absorb(recorder, fold)?;
+/// **`chunk` scanned into `records` on the piece's thread, and on into each next
+/// chunk whose draw through `holder` waits on nothing**: each read through
+/// `read`, its source's read on this thread, where the piece goes on
+/// ([`ChunkedRunPiece::read_here`]), and drawn for here
+/// ([`ChunkedRunPiece::draw_here`]) — one job until the piece is done, its
+/// source declines the read, a draw would wait, park or give up
+/// (`docs/design/decisions.md`, "D281"), or its own reads end where the leader
+/// is `telling` ([`OwnRead`]). What a job ending on a read or a
+/// draw leaves, the next [`ChunkedRunPiece::read_chunk_on`] takes up.
+fn scan_on(
+    piece: &mut Box<ChunkedRunPiece>,
+    mut chunk: RunChunk,
+    holder: &mut Holder,
+    read: Option<&dyn BlockingRead>,
+    telling: bool,
+    records: &mut impl Records,
+) -> Result<()> {
+    loop {
+        records.chunk(piece, chunk)?;
+        if telling && piece.own_read() {
+            return Ok(());
+        }
+        ChunkedRunPiece::read_here(piece, read, true);
+        match piece.draw_here(Drawing::held(holder).parking()) {
+            Some(drawn) => chunk = drawn,
+            None => return Ok(()),
+        }
     }
-    if let Some(ended) = &end.end {
-        let unclosed = ended.unclosed.map(|unclosed| fold.statement_end(unclosed));
-        fold.piece(&end);
-        return Ok(Folded::End(Box::new(fold.end(ended, unclosed))));
-    }
-    fold.piece(&end);
-    Ok(Folded::Exit(Box::new(end.exit.expect("an exit where the run goes on"))))
 }

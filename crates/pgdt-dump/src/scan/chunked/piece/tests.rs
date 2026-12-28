@@ -158,6 +158,8 @@ impl Pieces for Chunked<'_> {
         let source = OwnedSource::ownerless(Arc::clone(&self.source));
         let thread = ReaderThread::new(&source, "a test's run piece");
         let found = (&thread, self.extent());
+        let read = || self.source.read.load(std::sync::atomic::Ordering::SeqCst) as u64;
+        let before = read();
         let found = ready(ChunkedRunPiece::at_cut(
             base,
             (Position::in_file(from), to),
@@ -166,6 +168,12 @@ impl Pieces for Chunked<'_> {
             self.read,
         ))
         .unwrap();
+        // From the byte before, which ends the line before it, to the last
+        // before `to`, unless a line begins too near `to` to be told without more.
+        let near = (to - base.cut_head() as u64).max(from) as usize - 1..to as usize - 1;
+        let within =
+            found.is_some() || self.text[near].contains(&b'\n') || read() - before <= to - from;
+        assert!(within, "an empty piece from {from} to {to} read past its own bytes");
         let buffered = Buffer(self.text).guessed(base, (from, to), limit);
         let chunk = self.read.chunk();
         match (found, buffered) {

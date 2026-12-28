@@ -698,8 +698,11 @@ impl RunFold {
             checkpoint.line = checkpoint.line.after(lines);
             if checkpoint.row < entered_tuples {
                 checkpoint.place += before;
-                // Its statement's start and head lie behind a guessed piece.
-                if let (false, Some((statement, head_end))) = (end.exact, head) {
+                // Its statement's start and head may lie behind the piece: a
+                // guessed one's always do, and an exact one's where the piece
+                // before was itself guessed inside the statement, whose read it
+                // goes on from.
+                if let Some((statement, head_end)) = head {
                     checkpoint.statement = statement;
                     checkpoint.head = head_end.map_or(0, |head_end| head_end - statement);
                 }

@@ -834,8 +834,9 @@ pub struct PastCount(Option<Arc<Shared>>);
 impl Ledger {
     /// **Say that one reader more is out than the count this ledger's
     /// arrangement was carved for**, until what is answered is dropped: a
-    /// block's piece holding no reader's term, only its last line left to read,
-    /// having freed its reader for another (`docs/design/decisions.md`, "D340").
+    /// block's or a run's piece holding no reader's term, only its last line left
+    /// to read, having freed its reader for another, or one read again waiting
+    /// for that (`docs/design/decisions.md`, "D199", "D340").
     ///
     /// The terms parking gives back are the count's, so the first reader to
     /// park gives back nothing, and a line alone past the room asks one more

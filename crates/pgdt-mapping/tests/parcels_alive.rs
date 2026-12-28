@@ -226,6 +226,85 @@ async fn a_parcel_in_the_middle_of_a_pallet_is_not_decoded_again() {
     }
 }
 
+/// A source declining the read on a reader's own thread, as a fetched one does,
+/// and all else its inner's, counting the places it is told.
+struct Declining(Arc<dyn ByteRangeSource>, AtomicUsize);
+
+impl ByteRangeSource for Declining {
+    fn read_range(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Bytes>> + Send + '_>> {
+        self.0.read_range(offset, len)
+    }
+    fn extent(&self) -> Pin<Box<dyn Future<Output = pgdt_core::Result<Extent>> + Send + '_>> {
+        self.0.extent()
+    }
+    fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
+        self.0.partitions(range, chunk, budget)
+    }
+    fn hint_folded(&self, through: Option<u64>) {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.hint_folded(through);
+    }
+}
+
+/// **A run over pallets of several parcels is decoded once**, but for the few the
+/// block above has, and holds the parcels it is billed: its pieces read by chunks
+/// from their start, so each holds the parcel it is in from one to the next
+/// (`docs/design/decisions.md`, "D343"). Held by none between two, the fold's
+/// place has it dropped as one nobody wants.
+///
+/// **Over a source declining the read on a reader's thread nothing is held, so no
+/// place is told**, and a parcel is dropped by its use.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_s_piece_decodes_the_parcel_it_is_in_once() {
+    let _census = CENSUS.lock().await;
+    let (dir, rows) = (tempfile::tempdir().unwrap(), 800_000);
+    let mut text = String::from("SET standard_conforming_strings = on;\n\n");
+    text.push_str("CREATE TABLE public.t (\n    a integer\n);\n\n");
+    (0..rows).for_each(|row| {
+        text.push_str(&format!("INSERT INTO public.t VALUES ({});\n", 1_000_000 + row))
+    });
+    text.push_str("\n\n--\n-- end\n--\n\n");
+    let file = pgdt_fixtures::compressed_as(text.as_bytes(), ".zst");
+    let path = dir.path().join("run.sql.zst");
+    std::fs::write(&path, &file).unwrap();
+    // As the block's above: a parcel 128 KiB, and a pallet two mebibytes.
+    let index = CompressionIndex::Zstd(zstd_indexed_in_memory(&file, 1, 2 << 20));
+    let (pallets, parcels) = (index.pallet_count(), index.parcel_count());
+    let (parcel, chunk) = (index.largest_parcel(), 16 << 10);
+    assert!(pallets > 8 && parcels > 14 * pallets, "{parcels} parcels in {pallets} pallets");
+    assert!(parcel > 7 * chunk as u64, "a parcel of {parcel} bytes is several chunks");
+    for (jobs, declining) in [(2, false), (4, false), (6, false), (2, true), (4, true)] {
+        let source = CompressedFileSource::with_index(&path, index.clone()).unwrap();
+        let mut source = OwnedSource::built(Arc::new(source));
+        let mut told = None;
+        if declining {
+            let (outer, wrapped) = source.wrapped(|inner| Declining(inner, AtomicUsize::new(0)));
+            (told, source) = (Some(outer), wrapped);
+        }
+        let opened = CacheMode::DISABLED.open_source(source.clone()).await.unwrap();
+        let at = format!("{jobs} readers, declining {declining}");
+        let index = read_in_pieces(opened, (jobs, chunk), &StatisticsRequest::METADATA, &at).await;
+        let read: Vec<u64> = index.blocks().map(|block| block.record.row_count).collect();
+        assert_eq!(read, [rows], "{at}");
+        let memory = source.partitions(0..text.len() as u64, chunk, u64::MAX).worker_memory();
+        let most =
+            memory.pool_bytes(jobs) / parcel + jobs as u64 + u64::from(declining || jobs > 2);
+        let alive = most_parcels_alive().into_iter().max().unwrap();
+        let decoded = parcels_decoded().into_iter().max().unwrap();
+        assert!(alive as u64 <= most, "{at}: {alive} parcels alive, {most} at most");
+        if let Some(told) = told {
+            assert_eq!(told.1.load(Ordering::Relaxed), 0, "{at}: a place told");
+        }
+        // By use alone some are dropped with a reader still to come to them.
+        let most = parcels + if declining { 3 * pallets } else { 5 };
+        assert!(decoded <= most, "{at}: {decoded} decodes of {parcels} parcels, {most} at most");
+    }
+}
+
 /// An uncompressed custom archive whose widest entry is `rows` rows of a table of
 /// `edge_cases`, a chunk of the archive every 4 KiB.
 async fn framed(dir: &Path, rows: u64) -> Vec<u8> {

@@ -411,6 +411,11 @@ impl OpenRun {
         recorder.end_statement(header, end.line, end.vertical_tab)
     }
 
+    /// Whether a piece of the run can be recorded apart ([`Self::piece`]).
+    pub(crate) fn records_pieces(&self) -> bool {
+        self.opened.as_ref().is_some_and(|(_, recorder)| !recorder.holds_rows())
+    }
+
     /// **A recorder of a piece of the run**, entered on `line` as the piece
     /// numbers its lines (`pgdt_dump::internal::RunPiece`): `None` until a
     /// tuple has opened its recorder, and for a run whose rows its pass

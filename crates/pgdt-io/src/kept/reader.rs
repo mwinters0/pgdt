@@ -46,8 +46,11 @@ impl<'a> ReaderThread<'a> {
 
     /// [`ReaderThread::new`], **its read holding the parcel it is in from one read
     /// to the next** ([`BlockingRead::holding`]), until it is told to let go
-    /// ([`ReaderThread::let_go`]) or it ends: what a source's advice asks of a
-    /// piece by [`PartitionRead::Holding`](crate::PartitionRead::Holding).
+    /// ([`ReaderThread::let_go`]) or it ends: what a piece reading by chunks
+    /// asks for, a `COPY` block's where its source says so
+    /// ([`PartitionRead::Holding`](crate::PartitionRead::Holding)) and an
+    /// `INSERT` run's. A source declining the read on this thread has nothing
+    /// held for it.
     pub fn holding(source: &'a OwnedSource, whose: &'static str) -> Self {
         let hold = Arc::new(ParcelHold::default());
         let read = source.blocking_read().map(|read| read.holding(&hold));
@@ -63,7 +66,8 @@ impl<'a> ReaderThread<'a> {
         self.let_go_of_parcel();
     }
 
-    fn let_go_of_parcel(&self) {
+    /// Drop the parcel its read holds, where it holds one.
+    pub fn let_go_of_parcel(&self) {
         if let Some(hold) = &self.hold {
             hold.let_go();
         }

@@ -325,8 +325,8 @@ pub trait ByteRangeSource: Send + Sync {
     fn hint_cancellation(&self, _cancel: CancellationToken) {}
     /// **How far a fold over this source has come**: every byte before
     /// `through` is folded, and the pieces out, and then what follows them,
-    /// are read on from it, in order. Told as a block's fold begins and as each
-    /// of its pieces is folded, and `None` as it ends.
+    /// are read on from it, in order. Told as a block's or a run's fold begins and as
+    /// each of its pieces is folded, and `None` as it ends.
     ///
     /// **Advisory, and it defaults to doing nothing**, which is right for every
     /// source that keeps nothing it has decoded. A compressed one keeps

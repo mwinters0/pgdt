@@ -5,12 +5,11 @@ use crate::*;
 
 use super::*;
 
-/// **A plain file's window is its pieces, never its charge**: with no
-/// boundaries to respect a window is `workers` pieces wide, and the piece is
-/// stated apart from the one chunk a reader is billed, so a change to either
-/// cannot move the other (`docs/design/decisions.md`, "D8").
+/// **A plain file's piece is stated apart from its charge**, the one chunk a
+/// reader is billed, so a change to either cannot move the other
+/// (`docs/design/decisions.md`, "D8").
 #[test]
-fn a_plain_window_is_its_pieces_times_the_worker_count_and_not_its_charge() {
+fn a_plain_piece_is_not_its_charge() {
     let (_file, source) = source_of(&[0u8; 64]);
     let advice = source.partitions(0..64, 8, DEFAULT_MEMORY_BUDGET);
     assert_eq!(
@@ -24,13 +23,12 @@ fn a_plain_window_is_its_pieces_times_the_worker_count_and_not_its_charge() {
         "and a source that has said nothing is read the conservative way"
     );
     assert_eq!(advice.partition_bytes(), 8, "a reader is billed its one chunk");
-    let piece = advice.window_end(0, 1, u64::MAX);
+    let piece = advice.piece_end(0, u64::MAX);
     assert!(piece > advice.partition_bytes(), "the piece is not the charge");
-    assert_eq!(advice.window_end(0, 3, u64::MAX), 3 * piece);
-    assert_eq!(advice.window_end(piece, 3, u64::MAX), 4 * piece);
-    assert_eq!(advice.window_end(0, 3, 17), 17, "the limit binds");
+    assert_eq!(advice.piece_end(piece, u64::MAX), 2 * piece);
+    assert_eq!(advice.piece_end(0, 17), 17, "the limit binds");
     let charged = Partitioning::anywhere(64, 1 << 20);
-    assert_eq!(charged.window_end(0, 2, u64::MAX), 128, "a charge moves no window");
+    assert_eq!(charged.piece_end(0, u64::MAX), 64, "a charge moves no piece");
 }
 
 /// **A piece asked for from anywhere short of the limit ends past where it
@@ -39,10 +37,10 @@ fn a_plain_window_is_its_pieces_times_the_worker_count_and_not_its_charge() {
 /// source stating pieces of no width too.
 #[test]
 fn a_piece_always_ends_past_where_it_starts() {
-    let at = |start, want| Partitioning::at(vec![20, 40, 47, 90], 1).window_end(start, want, 60);
-    assert_eq!([0, 19, 20, 46, 47, 59].map(|start| at(start, 1)), [20, 20, 40, 47, 60, 60]);
-    assert_eq!([0, 20, 41].map(|start| at(start, 2)), [40, 47, 60]);
-    assert_eq!(Partitioning::anywhere(0, 1).window_end(7, 1, 60), 8);
+    let at = |start| Partitioning::at(vec![20, 40, 47, 90], 1).piece_end(start, 60);
+    assert_eq!([0, 19, 20, 46, 47, 59].map(at), [20, 20, 40, 47, 60, 60]);
+    assert_eq!(Partitioning::anywhere(0, 1).piece_end(7, 60), 8);
+    assert_eq!(Partitioning::single(0).piece_end(7, 60), 60, "a source declining to be split");
 }
 
 /// **A read of a piece's own rows ends where the parcel it begins in does, or
@@ -138,8 +136,8 @@ fn a_source_that_declines_to_be_split_is_not() {
 /// memory charge and `run_region`'s cut size
 /// (`docs/design/decisions.md`, "D8").
 ///
-/// It takes a window from each of several starts, a *mid-pallet* one
-/// being the case a single aligned window would never show. The advice is a
+/// It takes pieces from each of several starts, a *mid-pallet* one
+/// being the case an aligned one would never show. The advice is a
 /// parcel-path `.xz` source's: a boundary at every 4 KiB block start
 /// inside the range, and a charge of a block, a chunk and the decoder;
 /// that `partition_advice` offers those starts is the parcel cache's to
@@ -147,9 +145,6 @@ fn a_source_that_declines_to_be_split_is_not() {
 #[test]
 fn a_boundaried_partition_spans_at_most_the_cut_width() {
     const PALLET: u64 = 4096;
-    // Enough pallets that a window of `workers × BOUNDARIED_PARTITION_PALLETS`
-    // is satisfied out of the boundary list rather than running off the end
-    // of the range, which is what makes the bound below bind.
     let pallets = 8 * BOUNDARIED_PARTITION_PALLETS as u64 + 4;
     let size = pallets * PALLET;
     let advice = Partitioning::at(
@@ -157,30 +152,20 @@ fn a_boundaried_partition_spans_at_most_the_cut_width() {
         PALLET + (1 << 20) + (9 << 20),
     );
     // The charge is orders of magnitude above the 4 KiB pallet here, so a
-    // window sized by it would swallow the whole range.
+    // piece sized by it would swallow the whole range.
     assert!(advice.partition_bytes() > size, "the charge is not the cut size");
-    let covering = |piece: &Range<u64>| piece.start / PALLET..piece.end.div_ceil(PALLET);
 
-    for workers in [2usize, 3, 4, 8] {
-        for start in [0u64, 1, 4095, 4096, 5000, 8192, 12287] {
-            assert!(start < size, "a frontier inside the range");
-            let end = advice.window_end(start, workers, size);
-            assert!(end > start, "a window must advance: {workers} workers from {start}");
-            let ranges = cut(start..end, &advice, workers);
+    for mut start in [0u64, 1, 4095, 4096, 5000, 8192, 12287] {
+        while start < size {
+            let end = advice.piece_end(start, size);
+            assert!(end > start, "a piece must advance from {start}");
+            let covering = end.div_ceil(PALLET) - start / PALLET;
             assert!(
-                ranges.len() <= workers,
-                "{workers} workers were handed {} pieces from {start}",
-                ranges.len()
+                covering <= BOUNDARIED_PARTITION_PALLETS as u64,
+                "{start}..{end} spans {covering} pallets, against a cut width of \
+                 {BOUNDARIED_PARTITION_PALLETS}",
             );
-            for piece in ranges {
-                let covering = covering(&piece);
-                assert!(
-                    covering.end - covering.start <= BOUNDARIED_PARTITION_PALLETS as u64,
-                    "{piece:?} spans {} pallets at {workers} workers from {start}, \
-                         against a cut width of {BOUNDARIED_PARTITION_PALLETS}",
-                    covering.end - covering.start
-                );
-            }
+            start = end;
         }
     }
 }

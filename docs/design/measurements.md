@@ -4074,9 +4074,8 @@ no longer stops the column at eight.
   3.36× implies, 6.4% of the one-worker read, predicts 5.5× at eight and
   9.7× at twenty-four against the 6.13× and 11.92× read; each doubling of the
   workers to sixteen gains 1.67–1.90×. What each doubling loses is
-  unattributed; the code names the window, every piece of which is read
-  before any settles (`crates/pgdt-mapping/src/interior/run.rs`,
-  `read_run`), so each waits on its slowest.
+  unattributed; the tree read here settled a window of pieces only once every
+  one of them was read, so each waited on its slowest.
 - **The chunk pool held the column at four until it seated its readers.**
   `measure.py --slot-recipe`'s count at `f210427d`, an instrument reading and
   not a figure (`runs/p8.16-slots-20261128/`, three runs a count on the

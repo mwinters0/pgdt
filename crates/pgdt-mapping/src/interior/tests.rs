@@ -1282,7 +1282,7 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
         (&Position::in_file(0), data_offset..data_offset + 16),
         text.len() as u64,
         recorder(Some(1), data_offset).piece(),
-        None,
+        OwnRead(None),
     )
     .await;
     read.unwrap();
@@ -1316,7 +1316,7 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
         (&Position::in_file(0), start..limit),
         text.len() as u64,
         recorder(Some(1), data_offset).piece(),
-        None,
+        OwnRead(None),
     )
     .await;
     read.unwrap();
@@ -1368,7 +1368,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
                 (&header, data_offset..end),
                 text.len() as u64,
                 recorder(Some(1), data_offset).piece(),
-                None,
+                OwnRead(None),
             )
             .await;
             let rows = scans.iter().map(|scan| scan.rows).sum::<u64>();
@@ -1479,7 +1479,7 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
             range,
             size,
             whole.piece(),
-            None,
+            OwnRead(None),
         );
         let (scanned_piece, jobs) = pgdt_io::internal::counting_jobs(piece).await;
         let (scans, read) = scanned_piece;
@@ -1599,9 +1599,9 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
         );
         let recorder = run.piece(start.line).expect("an opened run");
         let thread = ReaderThread::new(ctx.source, "a test's run piece");
-        let recording = run::record_piece(&ctx, &thread, piece, recorder);
+        let recording = run::read_piece(&ctx, &thread, piece, recorder, OwnRead(None));
         let (recorded, jobs) = pgdt_io::internal::counting_jobs(recording).await;
-        let (end, _) = recorded.unwrap();
+        let end = recorded.1.unwrap();
         let arm = if source.blocking { "kept" } else { "declined" };
         assert!(end.end.is_some(), "{arm}: the piece reads to its run's end");
         let chunks = source.reads.lock().unwrap().len();
@@ -1633,12 +1633,14 @@ async fn a_run_piece_reads_and_scans_every_chunk_on_one_thread() {
             });
         let mut fold = pgdt_dump::internal::RunFold::default();
         fold.enter(start.line);
-        let alone = run::Alone { run, fold, opening };
+        let alone = Box::new(run::Alone { run, fold, opening });
         source.reads.lock().unwrap().clear();
         let at = (Position::in_file(start.offset), start.line);
-        let reading = run::read_alone(&ctx, &thread, alone, (&entry, at), u64::MAX);
+        let cut = pgdt_dump::internal::ChunkedRunPiece::cut;
+        let piece = cut(&entry, at, u64::MAX, ctx.extent, options.read);
+        let reading = run::read_piece(&ctx, &thread, piece, alone, OwnRead(None));
         let (read, jobs) = pgdt_io::internal::counting_jobs(reading).await;
-        let (end, _) = read.unwrap();
+        let end = read.1.unwrap();
         assert!(end.end.is_some(), "{arm}: the piece read alone reads to its run's end");
         let chunks = source.reads.lock().unwrap().len();
         one_job_a_stretch(source.blocking, jobs, chunks, &format!("{arm}: read alone"));
@@ -1682,7 +1684,7 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
         range,
         size,
         whole.piece(),
-        None,
+        OwnRead(None),
     );
     let (scanned, jobs) = pgdt_io::internal::waits_behind(
         piece,
@@ -1755,7 +1757,7 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
     );
     let recorder = run.piece(start.line).expect("an opened run");
     let thread = ReaderThread::new(ctx.source, "a test's run piece");
-    let recording = run::record_piece(&ctx, &thread, piece, recorder);
+    let recording = run::read_piece(&ctx, &thread, piece, recorder, OwnRead(None));
     let (recorded, jobs) = pgdt_io::internal::waits_behind(
         recording,
         &ledger,
@@ -1764,7 +1766,7 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
         "a run's piece",
     )
     .await;
-    assert!(recorded.unwrap().0.end.is_some(), "the piece reads to its run's end");
+    assert!(recorded.1.unwrap().end.is_some(), "the piece reads to its run's end");
     let chunks = source.reads.lock().unwrap().drain(..).count();
     assert!(chunks > 8, "{chunks} reads");
     assert_eq!(jobs, 4, "{jobs} jobs over {chunks} reads");
@@ -1781,9 +1783,11 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
         });
     let mut fold = pgdt_dump::internal::RunFold::default();
     fold.enter(start.line);
-    let alone = run::Alone { run, fold, opening };
+    let alone = Box::new(run::Alone { run, fold, opening });
     let at = (Position::in_file(start.offset), start.line);
-    let reading = run::read_alone(&ctx, &thread, alone, (&entry, at), u64::MAX);
+    let cut = pgdt_dump::internal::ChunkedRunPiece::cut;
+    let piece = cut(&entry, at, u64::MAX, ctx.extent, options.read);
+    let reading = run::read_piece(&ctx, &thread, piece, alone, OwnRead(None));
     let (read, jobs) = pgdt_io::internal::waits_behind(
         reading,
         &ledger,
@@ -1792,7 +1796,7 @@ async fn a_run_piece_s_job_ends_on_a_draw_that_waits() {
         "read alone",
     )
     .await;
-    assert!(read.unwrap().0.end.is_some(), "the piece read alone reads to its run's end");
+    assert!(read.1.unwrap().end.is_some(), "the piece read alone reads to its run's end");
     let chunks = source.reads.lock().unwrap().len();
     assert!(chunks > 8, "{chunks} reads");
     assert_eq!(jobs, 4, "read alone: {jobs} jobs over {chunks} reads");
@@ -2250,6 +2254,109 @@ async fn a_piece_waiting_on_its_neighbours_parcel_frees_its_reader() {
     let past = source.begun(|(at, _)| at > fourth);
     assert_eq!(past, [], "two pieces read rows of their own, and no fifth is cut");
     assert_eq!(source.past(), 1, "the ledger is told of the piece past the width");
+}
+
+/// A run of 32-byte statements behind a header of 64, written under `dir`, the
+/// one after `false_at` of them holding a line that restates it in a value: the
+/// file and its path. Its first piece reads on to the statement past its limit,
+/// where the second is cut from, 96 bytes past it, and the rest 64 apart
+/// ([`scheduled`]).
+fn even_statements(dir: &std::path::Path, false_at: Option<usize>) -> (String, std::path::PathBuf) {
+    let mut file = format!("{:<62}\n\n", "SET standard_conforming_strings = on;");
+    for i in 0..32 {
+        file.push_str(&match false_at.map(|at| i as isize - at as isize) {
+            Some(0) => format!("INSERT INTO t.t VALUES ({}, 'ab\n", i + 10),
+            Some(2) => format!("{}');\n", "c".repeat(28)),
+            _ => format!("INSERT INTO t.t VALUES ({}, 0);\n", i + 10),
+        });
+    }
+    file.push_str("\n\n--\n-- end\n--\n\n");
+    let path = dir.join("run.sql");
+    std::fs::write(&path, &file).unwrap();
+    (file, path)
+}
+
+/// `source`'s one run split among two readers, `path` its file: its rows and
+/// its end, inside a minute.
+async fn run_closed(source: &Arc<Holding>, path: &std::path::Path, size: u64) -> (u64, u64) {
+    let options = scheduled(&source.inner, 2);
+    let (cancel, owned) = (CancellationToken::new(), source.owned());
+    let ctx = reads(&owned, &options, &source.ledger, &cancel, size);
+    let counter: Arc<dyn FieldCount> =
+        Arc::new(ScannedOn { tested: vec![(0, Kept::Whole)], threads: Default::default() });
+    let (start, entry, _) = opened_run(path, size, Arc::clone(&counter));
+    assert_eq!(start.offset, 64);
+    let opening: crate::open::Opening =
+        Arc::new(move |header: &BlockHeader, (offset, line)| crate::open::OpenBlock {
+            recorder: Recorder::new(offset, line)
+                .with_census(header.columns.len(), Arc::clone(&counter)),
+            streams: true,
+            offers_interior: true,
+        });
+    let run = crate::open::OpenRun::new(&start, &Position::in_file(0));
+    let thread = ReaderThread::new(ctx.source, "a test's leader");
+    let (arrangement, _) = arrange(&ctx, start.offset);
+    let region = run::RunRegion { start: &start, entry, run, opening, thread: &thread };
+    let arrangement = arrangement.expect("a run to cut");
+    let scan = run::scan_run(&ctx, &arrangement, region);
+    let scan = tokio::time::timeout(std::time::Duration::from_secs(60), scan).await;
+    let scan = scan.expect("no piece waits for one the leader has yet to cut").unwrap();
+    let run::RunScan::Closed(end, _) = scan else { panic!("not cancelled") };
+    assert_eq!(source.ledger.past(), 0, "none is out past the count once it is read");
+    (end.row_count, end.end_offset)
+}
+
+/// Where the pieces of [`even_statements`]' run after its first are cut.
+const fn cut_at(piece: u64) -> u64 {
+    96 + 64 * piece
+}
+
+/// **A run's piece waiting so leaves its reader free too**: over a file read as a
+/// compressed one is, two readers wide once its first piece, read alone, is
+/// folded. The third piece's parcel is held, which the second piece's last line
+/// is in, and the fourth piece is cut meanwhile, and no fifth.
+#[tokio::test]
+async fn a_run_s_piece_waiting_on_its_neighbours_parcel_frees_its_reader() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, path) = even_statements(dir.path(), None);
+    let (third, fourth) = (cut_at(2), cut_at(3));
+    let source = Holding::new(
+        &path,
+        move |(at, _)| at == third || at == fourth,
+        move |(at, _)| at == fourth,
+    );
+    let source = Arc::new(source.in_parcels((1..16).map(cut_at).collect()));
+    assert_eq!(run_closed(&source, &path, file.len() as u64).await, (32, 64 + 32 * 32));
+    let begun = source.reads.borrow().clone();
+    let at = |at: u64| begun.iter().position(|&(begun, _)| begun == at).expect("begun");
+    assert!(at(third) < at(fourth), "the fourth is cut once the second's own are read");
+    // None of its own reads crosses a piece's end.
+    assert!(begun.iter().all(|(at, len)| (at - 32) % 64 + *len as u64 <= 64), "{begun:?}");
+    assert_eq!(source.begun(|(at, _)| at > fourth), [], "no fifth is cut");
+    assert_eq!(source.past(), 1, "the ledger is told of the piece past the width");
+}
+
+/// **A run's piece read again waits for a reader where it is out past the
+/// width** (`docs/design/decisions.md`, "D199"): the third piece's cut line lies
+/// inside a value, so its guess is refuted with the fourth and fifth out, each
+/// held in rows of its own. It is not read again beside those two, and is once
+/// one of them frees its reader.
+#[tokio::test]
+async fn a_run_s_refuted_piece_waits_for_a_reader() {
+    let dir = tempfile::tempdir().unwrap();
+    // The value opens where the third piece's range does, and restates the run
+    // where its second statement would begin.
+    let (file, path) = even_statements(dir.path(), Some(5));
+    let own = [cut_at(3) + 40, cut_at(4) + 40];
+    let source = Holding::new(&path, move |(at, _)| own.contains(&at), move |(at, _)| at == own[1]);
+    let source = Arc::new(source.in_parcels((1..16).map(cut_at).collect()));
+    assert_eq!(run_closed(&source, &path, file.len() as u64).await, (30, 64 + 32 * 32));
+    // By the second piece, whose tuple it is in, by the third's guess and,
+    // once a reader is free, by the third read again.
+    let within = cut_at(2) + 56;
+    assert_eq!(source.begun(|(at, _)| at == within).len(), 2, "not beside the two held");
+    let read = source.reads.borrow().iter().filter(|(at, _)| *at == within).count();
+    assert_eq!(read, 3, "read again");
 }
 
 /// **A piece reads its own rows a parcel at a time**, however many it covers and

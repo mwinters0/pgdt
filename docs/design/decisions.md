@@ -44,7 +44,7 @@ are `docs/process.md`, "The decision register".
 - **D7** `partitions()` says where and at what cost, never whether
 - **D8** The cut is one pallet wide, sized apart from the charge
 - **D325** Each read of a piece's own rows ends where the parcel it begins in does, so a piece holds the parcel it is in
-- **D343** A framed entry's `COPY` piece holds the parcel it is in from one chunk to the next, by a read its reader asks for
+- **D343** A piece read by chunks holds the parcel it is in from one to the next, by a read its reader asks for
 - **D10** mmap, `fadvise` and double-buffered readahead are refused
 - **D11** Limit discovery takes a root; the seam is crate-private
 - **D12** Workers are `spawn_blocking`; no runtime flavour is imposed
@@ -285,7 +285,7 @@ are `docs/process.md`, "The decision register".
 - **D52** The worker is fused, a block's pieces fold as they finish, and the earliest failing piece is the error
 - **D340** A piece counts against the width until its own rows are read, over a source cut at its pallets
 - **D341** A block is widened by one piece a fold, entered at the width where its end is stated, or left to its reader
-- **D199** A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
+- **D199** A run is offered whole at its start, read alone until a statement keeps its layout, then folded as a block is
 - **D93** A dynamic filter's rows are evaluated only under `pgdump.dynamic_filter_rows`, off by default; its state is read at each group entered and each chunk
 - **D95** A dynamic filter enters by `TablePartitions::under` alone, and the byte cut is made once per handle, at the first poll
 - **D98** The typed mode nulls what its front end cannot hold, tested before decode where the block's count says it holds one

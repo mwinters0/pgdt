@@ -570,8 +570,8 @@ impl ByteRangeSource for CompressedFileSource {
     /// the caller's budget affords still binds afterwards
     /// (`worker_count`).
     ///
-    /// **Capped at this file's own pallet count**, `cut` cutting
-    /// at pallet boundaries — and capped *here*, where the count is
+    /// **Capped at this file's own pallet count**, a piece ending
+    /// at a pallet boundary — and capped *here*, where the count is
     /// recommended, because the recommendation is multiplied into a budget
     /// request ([`ByteRangeSource::default_worker_memory`]) and printed beside
     /// it ([`Arrangement::resolve`](crate::Arrangement::resolve)).

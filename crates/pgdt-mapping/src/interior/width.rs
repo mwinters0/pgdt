@@ -2,11 +2,10 @@
 //! split measures of each **lap** of a block — the pieces folded while one
 //! width held, as many as the width — and the width it reads the next at.
 //!
-//! **A `COPY` block's laps are cut from its fold** ([`Laps`]), which never
-//! drains: one begins where the last ended, its siblings still reading. An
-//! `INSERT` run's is a window of its pieces, from its cut to its last piece
-//! settled. A lap that fails is none, nor are the pieces folded of a block
-//! the file ends inside.
+//! **A `COPY` block's laps and an `INSERT` run's are cut from its fold**
+//! ([`Laps`]), which never drains: one begins where the last ended, its
+//! siblings still reading. A lap that fails is none, nor are the pieces folded
+//! of a block the file ends inside.
 //!
 //! **The probe holds no clock.** The dispatch times each lap ([`Moment`]),
 //! and hands the probe the bytes it carried the block or the run forward and
@@ -133,9 +132,8 @@ impl Ladder {
 /// One lap, as the dispatch measured it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Lap {
-    /// The pieces folded in it: the width it was read at, but for a run's
-    /// the file ends inside, which holds fewer, a block's last, and a block's
-    /// first at another width, which holds the pieces out as the width moved
+    /// The pieces folded in it: the width it was read at, but for a block's or
+    /// run's last, which holds fewer, and its first at another width, which holds the pieces out as the width moved
     /// beside its own, as its opening one holds those it was entered by
     /// ([`Laps`]).
     pub pieces: usize,
@@ -370,8 +368,8 @@ impl Probe<'_> {
     }
 }
 
-/// **The laps of a block whose pieces fold as they finish** (`super::run_region`),
-/// measured for its probe: each ends as many pieces after the last as the
+/// **The laps of a block or run, its pieces folded as they finish**
+/// (`super::run_region`), measured for its probe, a block standing for either: each ends as many pieces after the last as the
 /// width it was read at.
 ///
 /// **A lap at another width than the last begins with the pieces out as the

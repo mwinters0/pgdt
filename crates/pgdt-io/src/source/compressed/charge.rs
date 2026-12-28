@@ -163,7 +163,7 @@ impl StreamCharge {
     ///
     /// **It does not hold on the query path, and `KD23` is that defect.** A
     /// query partition is cut over a whole `Block` rather than by
-    /// [`Partitioning::window_end`], so a held batch can pin several
+    /// [`Partitioning::piece_end`], so a held batch can pin several
     /// parcels where this charges one. The decline it draws on a large-parcel
     /// file is accepted rather than worked around: it is reported
     /// (`pgdt_query`'s `compressed_parcel_path_declined`), and a caller who

@@ -1250,6 +1250,9 @@ pub struct ChunkedScanner {
     begun: Option<Begun>,
     /// Where the scan ends — `None` until a short read finds it.
     end: Option<u64>,
+    /// Where a read begun before it ends, a run's piece's own reads
+    /// ([`ChunkedRunPiece::own_reads_to`]).
+    own_end: Option<u64>,
     chunk_size: usize,
     line_bound: usize,
     /// The widest window a run's checkpoints are placed in.
@@ -1310,6 +1313,7 @@ impl ChunkedScanner {
             next: None,
             begun: None,
             end,
+            own_end: None,
             chunk_size: read.chunk(),
             line_bound: read.line_bound(),
             spacing: read.checkpoint_spacing(),
@@ -1463,10 +1467,13 @@ impl ChunkedScanner {
         }
         let at = self.read_pos;
         match self.end {
-            Some(end) => match self.chunk_size.min((end - at) as usize) {
-                0 => NextRead::Kept(Bytes::new()),
-                len => NextRead::Exact { at, len },
-            },
+            Some(end) => {
+                let end = self.own_end.filter(|own| *own > at).map_or(end, |own| own.min(end));
+                match self.chunk_size.min((end - at) as usize) {
+                    0 => NextRead::Kept(Bytes::new()),
+                    len => NextRead::Exact { at, len },
+                }
+            }
             None => NextRead::AtMost { at, len: self.chunk_size },
         }
     }
@@ -1591,6 +1598,29 @@ impl ChunkedScanner {
             let after = &rows[at + 3..];
             after.starts_with(b"\n") || after.starts_with(b"\r\n")
         })
+    }
+
+    /// **Whether the open `INSERT` run ends in the chunk in hand**, its
+    /// scanner standing at its first line: read there by a scanner of its own
+    /// that writes no row, since only its lexing says where a run ends
+    /// (`docs/design/decisions.md`, "D341"). An end the chunk cuts, a line the
+    /// run holds that no scanner reads, and a run whose first line began in an
+    /// earlier chunk are not found, which costs its asker a read and never a row.
+    pub fn run_ends_in_hand(&self) -> bool {
+        let Some(entry) = self.scanner.run_entry() else { return false };
+        let at = self.scanner.at(self.scanner.position());
+        let mut run = Scanner::enter_run(&entry, at, self.scanner.line(), (u64::MAX, false));
+        run.write_run_rows(false);
+        let held = run.held_from().checked_sub(self.offset);
+        let held = held.and_then(|from| self.chunk.get(usize::try_from(from).ok()?..));
+        let Some(held) = held else { return false };
+        loop {
+            match run.next_event(held, self.at_end()) {
+                Ok(Some(Event::RunEnd(_))) => return true,
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => return false,
+            }
+        }
     }
 
     /// **Let go of the chunk in hand, its events not run out**: what a loop

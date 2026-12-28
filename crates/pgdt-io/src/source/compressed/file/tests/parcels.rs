@@ -186,8 +186,7 @@ async fn a_pallet_of_several_parcels_reads_as_every_checkpoint_kept_reads() {
 /// **Every read of a piece's own rows over `source`, of `parcels` and a file of
 /// `payload`, ends where the parcel it begins in does or where the piece does**,
 /// reads back, and so is a slice of one parcel, never put together — over the
-/// windows a leader cuts at several counts, from frontiers at each parcel's
-/// start and inside it. Answers how many of those pieces covered several
+/// pieces a leader cuts, from frontiers at each parcel's start and inside it. Answers how many of those pieces covered several
 /// parcels, the parcels of `what` being of one length where it is `even`
 /// ([`of_either_length`]).
 pub(in crate::source::compressed) async fn own_reads_stay_in_their_parcels(
@@ -204,23 +203,21 @@ pub(in crate::source::compressed) async fn own_reads_stay_in_their_parcels(
     let mut several = 0;
     for parcel in (0..parcels.count()).filter_map(|n| parcels.plaintext(n)) {
         let inside = parcel.start + (parcel.end - parcel.start) / 3;
-        for (from, want) in [(parcel.start, 1), (inside, 1), (inside, 3), (parcel.end - 1, 2)] {
-            let window = from..advice.window_end(from, want, size);
-            for piece in crate::partition::cut(window, &advice, want) {
-                let (mut at, mut reads) = (piece.start, 0);
-                while at < piece.end {
-                    let len = advice.partition_read().next_len(&(at..piece.end), 8);
-                    let end = at + len;
-                    let within = parcels.within(at..end);
-                    assert_eq!(within.len(), 1, "{what}: {piece:?} read from {at} to {end}");
-                    let own = parcels.plaintext(within.start).unwrap();
-                    assert_eq!(end, own.end.min(piece.end), "{what}: {piece:?}, a parcel read out");
-                    let got = source.read_range(at, len as usize).await.unwrap();
-                    assert!(got[..] == payload[at as usize..end as usize], "{what}: {piece:?}");
-                    (at, reads) = (end, reads + 1);
-                }
-                several += usize::from(reads > 1);
+        for from in [parcel.start, inside, parcel.end - 1] {
+            let piece = from..advice.piece_end(from, size);
+            let (mut at, mut reads) = (piece.start, 0);
+            while at < piece.end {
+                let len = advice.partition_read().next_len(&(at..piece.end), 8);
+                let end = at + len;
+                let within = parcels.within(at..end);
+                assert_eq!(within.len(), 1, "{what}: {piece:?} read from {at} to {end}");
+                let own = parcels.plaintext(within.start).unwrap();
+                assert_eq!(end, own.end.min(piece.end), "{what}: {piece:?}, a parcel read out");
+                let got = source.read_range(at, len as usize).await.unwrap();
+                assert!(got[..] == payload[at as usize..end as usize], "{what}: {piece:?}");
+                (at, reads) = (end, reads + 1);
             }
+            several += usize::from(reads > 1);
         }
     }
     several

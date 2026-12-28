@@ -363,6 +363,57 @@ fn a_block_s_end_is_found_in_the_chunk_in_hand() {
     }
 }
 
+/// **A run's end is found in the chunk in hand where the run ends there, and
+/// only there** (`docs/design/decisions.md`, "D341"): by what follows its last
+/// statement, never by a line of a value that reads as that, never where the
+/// chunk ends inside the run or right behind it, and with its run then read on
+/// as though it had not been looked for.
+#[test]
+fn a_run_s_end_is_found_in_the_chunk_in_hand() {
+    let one = "INSERT INTO public.t VALUES (1, 'a');\n";
+    for (rest, found) in [
+        ("\n\n--\n-- end\n--\n\n", true),
+        ("INSERT INTO public.t VALUES\n\t(2, 'b'),\n\t(3, 'c');\n\n\n--\n", true),
+        ("\n\nINSERT INTO public.u VALUES (1, 'a');\n", true),
+        ("COPY public.t (a) FROM stdin;\n", true),
+        // Lines that end a run, inside a value.
+        ("INSERT INTO public.t VALUES (2, 'b\n--\nCOPY public.t (a) FROM stdin;\n", false),
+        ("INSERT INTO public.t VALUES (2, 'b\n--\n');\n--\n", true),
+        ("INSERT INTO public.t VALUES\n\t(2, 'b'),\n", false),
+        ("\n\n", false),
+        ("", false),
+    ] {
+        // The run's first line whole in the chunk, and carried into it, where
+        // its end is not looked for.
+        for before in [0, one.len() - 1] {
+            let file = format!("{one}{rest}");
+            let opened = |looks: bool| {
+                let end = file.len() as u64 + 100;
+                let mut chunked = ChunkedScanner::new(Scanner::new(), end, options(4096));
+                let (carried, bytes) = file.as_bytes().split_at(before);
+                if before > 0 {
+                    let mut chunk = chunked.feed(Bytes::copy_from_slice(carried), None);
+                    assert!(chunk.next_event().unwrap().is_none());
+                }
+                let mut chunk = chunked.feed(Bytes::copy_from_slice(bytes), None);
+                let first = chunk.next_event().unwrap().expect("a run opens");
+                let Event::RunStart(_) = first else { panic!("{first:?}") };
+                chunk.declare_run(None);
+                let ends = looks && chunked.run_ends_in_hand();
+                let mut read = Vec::new();
+                let mut chunk = chunked.events();
+                while let Some(event) = chunk.next_event().unwrap() {
+                    read.push(format!("{event:?}"));
+                }
+                (ends, read)
+            };
+            let (looked, unlooked) = (opened(true), opened(false));
+            assert_eq!(looked.0, found && before == 0, "{rest:?}, {before}");
+            assert_eq!(looked.1, unlooked.1, "{rest:?}, {before}");
+        }
+    }
+}
+
 /// With nothing carried the chunk is scanned whole, where it lies: no
 /// prefix is taken and the in-place span is the chunk itself.
 #[test]

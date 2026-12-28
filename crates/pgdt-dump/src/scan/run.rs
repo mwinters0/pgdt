@@ -1824,9 +1824,6 @@ pub struct PieceEnd {
     pub exit: Option<RunExit>,
     /// The run's end where it ended in it, as the piece reads it.
     pub end: Option<Box<RunEnd>>,
-    /// Whether it was entered exactly, so the statement it was entered
-    /// inside has its start and head in its reader.
-    pub exact: bool,
     /// The tuples it handed out.
     pub tuples: u64,
     /// What it read of the statement it was entered inside, `None` where it
@@ -2119,7 +2116,6 @@ impl Run {
         PieceEnd {
             exit: piece.exit,
             end,
-            exact,
             tuples: self.tuples,
             entered,
             begun,

@@ -63,7 +63,7 @@ async fn xz_source_seek_table_reports_every_block() {
 
 /// **A compressed source recommends the cores it was given, capped at its
 /// own block count** (`docs/design/decisions.md`, "D2"):
-/// `crate::partition::cut` cuts at block boundaries, so a file with fewer
+/// a leader cuts at block boundaries, so a file with fewer
 /// blocks than the machine has cores offers no seam for the rest.
 ///
 /// The core count is asserted against `available_parallelism()` rather

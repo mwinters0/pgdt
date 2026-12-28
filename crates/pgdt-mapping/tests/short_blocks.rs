@@ -1,7 +1,7 @@
-//! **What a mapping pass reads of a dump of short `COPY` blocks, split among
-//! several readers**: one whose end is in the chunk the leader holds is read on
-//! by it, and any other is entered one piece wide and widens by one
-//! (`docs/design/decisions.md`, "D341"), so a dump of either is read about
+//! **What a mapping pass reads of a dump of short `COPY` blocks or `INSERT`
+//! runs, split among several readers**: one whose end is in the chunk the leader
+//! holds is read on by it, and any other is entered one piece wide and widens by
+//! one (`docs/design/decisions.md`, "D341"), so a dump of either is read about
 //! twice at most, whatever the count.
 
 use std::future::Future;
@@ -27,7 +27,7 @@ const CHUNK: usize = 1 << 10;
 /// The chunks a piece of a plain file holds, at a chunk this short.
 const PIECE_CHUNKS: usize = 8;
 
-/// The blocks of each dump.
+/// The blocks or runs of each dump.
 const BLOCKS: usize = 40;
 
 /// A plain file whose reads' bytes are summed.
@@ -64,6 +64,22 @@ fn dump(bytes: usize) -> String {
     file
 }
 
+/// A dump of [`BLOCKS`] runs, of two tables by turns, each of `bytes` bytes and
+/// up to a statement more.
+fn runs(bytes: usize) -> String {
+    let mut file = String::from("SET standard_conforming_strings = on;\n\n");
+    for table in ["t", "u"] {
+        file.push_str(&format!("CREATE TABLE public.{table} (\n    a integer\n);\n\n"));
+    }
+    for table in ["t", "u"].iter().cycle().take(BLOCKS) {
+        let statement = |row| format!("INSERT INTO public.{table} VALUES ({row});\n");
+        let rows = bytes.div_ceil(statement(1_000_000).len());
+        (0..rows).for_each(|row| file.push_str(&statement(1_000_000 + row)));
+        file.push_str("\n\n");
+    }
+    file
+}
+
 /// How many times over its length `file` is read by a parse at `jobs`.
 async fn times_read(file: &str, jobs: usize) -> f64 {
     let dir = tempfile::tempdir().unwrap();
@@ -84,7 +100,8 @@ async fn times_read(file: &str, jobs: usize) -> f64 {
     let blocks: Vec<_> = run.index.blocks().map(|block| block.record.row_count).collect();
     let bytes = file.len() as f64;
     assert_eq!(blocks.len(), BLOCKS, "{jobs} readers");
-    assert_eq!(blocks.iter().sum::<u64>(), file.matches("\n1").count() as u64, "{jobs} readers");
+    let rows = file.matches("\n1").count() + file.matches("(1").count();
+    assert_eq!(blocks.iter().sum::<u64>(), rows as u64, "{jobs} readers");
     counting.read.load(Ordering::Relaxed) as f64 / bytes
 }
 
@@ -112,6 +129,31 @@ async fn blocks_far_smaller_than_a_piece_are_read_about_twice_at_most() {
         for jobs in [2, 4, 24] {
             let times = times_read(&file, jobs).await;
             let read = format!("blocks of {bytes} bytes, {jobs} readers: read {times} times");
+            assert!((1.0..=most).contains(&times), "{read}");
+        }
+    }
+}
+
+/// **A dump of runs from a sixteenth of a chunk to two chunks is read so too**: a
+/// run the chunk in hand holds whole is found by lexing that chunk, and read on
+/// out of it, and one just past a chunk is read as a block is. The shortest
+/// make a file of a few chunks, whose prologue is one of them.
+#[tokio::test]
+async fn runs_far_smaller_than_a_piece_are_read_about_twice_at_most() {
+    for (bytes, most) in [
+        (CHUNK / 16, 2.2),
+        (CHUNK / 4, 2.1),
+        (CHUNK / 2, 2.1),
+        (3 * CHUNK / 4, 2.1),
+        (CHUNK - 128, 2.1),
+        (CHUNK + 16, 3.1),
+        (3 * CHUNK / 2, 2.1),
+        (2 * CHUNK, 2.1),
+    ] {
+        let file = runs(bytes);
+        for jobs in [2, 4, 24] {
+            let times = times_read(&file, jobs).await;
+            let read = format!("runs of {bytes} bytes, {jobs} readers: read {times} times");
             assert!((1.0..=most).contains(&times), "{read}");
         }
     }

@@ -170,13 +170,13 @@ reader; a refused field valued under `ignore`, as no server values it. Code: `re
 ### D52 The worker is fused, a block's pieces fold as they finish, and the earliest failing piece is the error
 A mapping pass's piece on a worker reads its range and parses each read on a thread it keeps (D281), `scan_piece` doing
 no I/O; a replay's sub-stream parses each read on one too. Rejected: decode and parse pools over a channel (the ratio is
-the command's); cross-block pipelining. **A block's pieces tile it before any is read**, each finishing the line over its
-limit and the next entered past it, so one is cut as another folds, up to the width out, one whose own rows are read
-past it (D340). Rejected: a window of pieces drained before the next is cut, as an `INSERT` run's still is. Pieces fold
-in file order, a piece's scans before its own error, and a line the file's end closes is told by its piece and judged by
-the leader, so a damaged file is refused as serially (I91). A failure only reading finds is the
-lowest-indexed failed sub-stream's, after the rows before it; a resolution refusal comes from the plan (D54). Across a
-DataFusion query's partitions the first refusal wins, each true; rejected: ordering them.
+the command's); cross-block pipelining. **A block's pieces tile it before any is read**, each finishing the line over
+its limit and the next entered past it, so one is cut as another folds, up to the width out, one whose own rows are read
+past it (D340). An `INSERT` run's fold is this one (D199). Rejected: a window drained before the next. Pieces fold in
+file order, what each met before its error, and a line the file's end closes is told by its piece and judged by the
+leader, so a damaged file is refused as serially (I91). A failure only reading finds is the lowest-indexed failed
+sub-stream's, after the rows before it; a resolution refusal comes from the plan (D54). Across a DataFusion query's
+partitions the first refusal wins, each true; rejected: ordering them.
 
 ### D340 A piece counts against the width until its own rows are read, over a source cut at its pallets
 Its last line ends in a parcel its neighbour decodes, so with only that line left it frees its reader for another, one
@@ -186,29 +186,30 @@ The ledger, its terms the width's, told, credits the first park nothing and asks
 admitted beside a reader (D163). Why: one reader always waited, two decoding as one. Rejected: one piece more out
 always, a worker past the count; every piece so freed, a slow one stopping no cut; a reader fewer than stated, for a
 billed parcel; that line finished by the fold, a second path; the source saying which reader waits, a method on it. A
-plain piece waits for no tail, a framed entry's has rows of its own there (`KD252`). Code: `run_region`,
-`scan_partition`, `Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
+plain piece waits for no tail, a framed entry's reads rows there (`KD252`). Code: `run_region`, `OwnReads`,
+`Ledger::past_the_count`. Evidence: `interior/tests.rs`, `ledger/tests.rs`.
 
 ### D341 A block is widened by one piece a fold, entered at the width where its end is stated, or left to its reader
-A `COPY` block whose end nothing states is entered one piece wide, each piece folded letting out one more, to the width
-the pass reads at (`Laps::width`), so the pieces out past its end are no more than it folded. One whose map or entry
-states its end is entered at the width and cut no further (`Region::end`); one ending in the chunk its header was read
-in is that reader's, found by a search (I7), a miss costing a read. Why: only reading finds where a block ends, and each
-reader past it reads a chunk. The way up is the first lap, which the climb sets aside (D202), and no reader parks for it
+A block whose end nothing states, and an `INSERT` run, is entered one piece wide, each folded letting out one more, to
+the pass's width (`Laps::width`), so it has no more out past its end than it folded. One whose map or entry states its
+end is entered at the width and cut no further (`Region::end`); one ending in the chunk its header was read in is that
+reader's, found by a search (I7), a run's by lexing, a miss costing a read. Why: only reading finds an end, and each
+reader past it reads a chunk. The way up is the first lap, set aside by the climb (D202), and no reader parks for it
 (D162), so the ledger hears of the piece past the width (D340) only past the count. Rejected: doubling, 24 out by a
 fifth piece; siblings stopped at the terminator, a chunk each read by then; each width a lap, its pieces cut at another;
-the leader's chunk handed to the first piece, a parcel no charge bills. Code: `width.rs`, `run_region`,
-`block_ends_in_hand`. Evidence: `tests/short_blocks.rs`, `tests/stated_end.rs`.
+the leader's chunk handed to a piece, a parcel no charge bills. Code: `width.rs`, `run_region`, `block_ends_in_hand`,
+`run_ends_in_hand`. Evidence: `tests/short_blocks.rs`, `tests/stated_end.rs`.
 
-### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then a window at a time
-A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, as a block at its `CopyStart`, but a
-TimescaleDB catalog's (D133) or one of no statement (D174). The leader reads it from its first line a piece at a time,
-recorded as the serial read, until a tuple has opened its recorder and a statement has kept a layout
-(`RunEntry::guesses`), then a window of pieces on workers, the first exact, the rest guessed at their cut lines, all
-read before any is settled, a refuted one read again alone. Why: a guess needs a kept layout (D196), a piece recorded
-apart an opened recorder (D197), and a re-read amid the window waits on draws unpolled siblings hold (D157). Rejected:
-the serial scanner handing a run off mid-way (a line's events not all out; a test on each tuple); each piece settled as
-it lands. Code: `interior/run.rs`, `forward.rs`. Evidence: `tests/run_split.rs`, `determinism.rs`.
+### D199 A run is offered whole at its start, read alone until a statement keeps its layout, then folded as a block is
+A mapping pass offers an `INSERT` run to the interior split at its `RunStart`, but a TimescaleDB catalog's (D133), one
+of no statement (D174) or one ending in the chunk in hand (D341), and a block's fold reads it (D52). The leader reads a
+piece alone, recorded as the serial read, until a tuple has opened the run's recorder and a statement kept a layout
+(`RunEntry::guesses`); from there one cut with none out is entered exactly, any other guessed over the last exit. A
+guess refuted as it is folded is read again exactly beside those out, on whose draws it may wait (D157), past the width
+only once one frees a reader. Why: a guess needs a kept layout (D196), a piece recorded apart an opened recorder (D197).
+Rejected: the serial scanner handing a run off mid-way (a line's events not all out; a test on each tuple); a window of
+pieces settled once drained, its readers idle at its end. Code: `interior/run.rs`, `interior.rs`'s `Pieces`,
+`forward.rs`. Evidence: `tests/run_split.rs`, `determinism.rs`.
 
 ### D93 A dynamic filter's rows are evaluated only under `pgdump.dynamic_filter_rows`, off by default; its state is read at each group entered and each chunk
 Off still prunes groups, cuts the sub-streams and stops a sorted block; the setting states intent, which "Two tunables"

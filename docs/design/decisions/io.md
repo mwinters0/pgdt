@@ -237,26 +237,26 @@ charge at the widest stream open, sending a narrow one's planned readers down th
 after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, `charge.rs`. Evidence: `bills.rs`,
 `every_compressed_source_of_a_dump_draws_from_one_budget`.
 
-### D343 A framed entry's `COPY` piece holds the parcel it is in from one chunk to the next, by a read its reader asks for
+### D343 A piece read by chunks holds the parcel it is in from one to the next, by a read its reader asks for
 An uncompressed custom entry in a file compressed whole is read in chunks copied out of a parcel no view keeps, so its
-advice says `PartitionRead::Holding`, and a `COPY` piece's `ReaderThread` has the file's read keep that parcel, the one
-it is billed: one, let go before another is claimed and wherever its chunk is dropped to wait or park (D5, D162), no
-framed byte asked for past the chunk's, a view costing none and an overrun losing the parcel. No other reader's does.
-Why: unheld it is one gone by, dropped and decoded again (D342); held it is claimed once, so a pallet's first is taken
-only as the piece behind comes. Rejected: the last framed read's view kept, each read claiming still; every read of the
-file holding, unread; `BlockingRead::holding` a default, a wrapping source holding none in silence; an entry telling no
-place, firsts decoded again. Reopens: a run's loop joined to the fold. Code: `ParcelHold`, `ReaderThread::let_go`.
-Evidence: `tests/parcels_alive.rs`, `a_reader_waiting_or_parked_holds_no_parcel`.
+advice says `PartitionRead::Holding`, and an `INSERT` run's piece reads by chunks over any source. Its `ReaderThread`
+has the file's read keep that parcel, the one it is billed: one, let go before another is claimed and wherever its chunk
+is dropped to wait or park (D5, D162), no framed byte asked for past the chunk's. No other reader's does. Why: unheld it
+is one gone by, dropped and decoded again (D342). Rejected: the last framed read's view kept, each read claiming still;
+`BlockingRead::holding` a default, a wrapping source holding none in silence; an entry telling no place; a run read a
+parcel at a time, every row of it drawn for (D191). Where a source declines a reader's own read (D280) nothing is held,
+and a run's fold tells no place. Code: `ParcelHold`, `ReaderThread::let_go`, `Pieces::tells`. Evidence:
+`tests/parcels_alive.rs`, `a_reader_waiting_or_parked_holds_no_parcel`.
 
 ### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
-`hint_folded` states the byte a block's fold has come to, at its end ahead of the wait for the rest. The parcel cache
+`hint_folded` states the byte a fold has come to, at its end ahead of the wait for the rest. The parcel cache
 drops, by use, those behind it and other streams', then those ahead nobody wants, inside a pallet or the first of
 several both its reads have taken and nobody views, then the other firsts, furthest first; the one it stands in last,
 until read. With no fold, by use. Why: a block ends with more decoded past it than is kept, and a pallet's first is read
 twice, by its piece and for the last line before. On `ByteRangeSource`: only it places an offset in its file. Rejected:
 on the advice, whose asking announces nothing (D7); the order read off the parcel decoded; more parcels kept, past the
 bill; the furthest ahead first, or such a first kept, one wanted decoded again; a pallet's only parcel dropped so, the
-next block's; a block's end told, no faster. Reopens: a run beside a fold; a fold over several streams. Code:
+next block's; a block's end told, no faster. Reopens: a fold over several streams. Code:
 `Retention::first_dropped`, `interior.rs`'s `Folded`. Evidence: `tests/parcels_alive.rs`.
 
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
@@ -331,7 +331,7 @@ Evidence: the readers' `…_on_one_thread` and `…_ends_on_a_draw_that_waits` t
 
 ### D7 `partitions()` says where and at what cost, never whether
 The same file is worth cutting for extraction and not for discovery, so the caller decides. Past a region of open
-extent, which it never cuts, and a block ending in the chunk its caller holds (D341), the scheduler refuses only a
+extent, which it never cuts, and one ending in the chunk its caller holds (D341), the scheduler refuses only a
 source advising one partition and on memory: a budget affording one reader, and a floor against the file's remainder,
 erring serial. It is asked at a chunk and under a budget, as what a reader costs is at a chunk, and answers for those,
 announcing nothing: a plan is made while another run reads the source. Rejected: `Anywhere` as "stay serial"; a plan
@@ -339,7 +339,7 @@ announcing its terms before it asks, which resizes that run's pools and moves th
 `a_plans_question_is_answered_under_its_own_terms_and_moves_no_pool`.
 
 ### D8 The cut is one pallet wide, sized apart from the charge
-`BOUNDARIED_PARTITION_PALLETS = 1`, and every source's cut (`window_end`) is sized apart from its charge
+`BOUNDARIED_PARTITION_PALLETS = 1`, and every source's cut (`piece_end`) is sized apart from its charge
 (`partition_bytes`), so a change to one cannot move the other: a plain file's piece is `PLAIN_PARTITION_CHUNKS` chunks
 within `POOL_MAX_BYTES`, capping a tail read's re-read, and its reader is billed the one chunk it holds
 (`Partitioning::anywhere`). A wider cut saves no decode of a tail read's parcel, a miss on one in flight costing none
@@ -354,10 +354,10 @@ piece reads its rows a parcel at a time, a chunk at a time past its limit. Each 
 in is dropped to be decoded again, whatever the cache drops first (D342), and none is put together out of two, in a
 buffer a parcel long which a reader is billed as a chunk. Rejected: billing that buffer, a charge on every run for a
 copy none needs; chunks past the first read, the parcel viewed by none between two; the cache told which parcels are
-being read, a second record of what a reader is billed for; the parcel's end a method of the source, which each source
-reading through another must pass on and one that does not answers wrong in silence. An `INSERT` run's piece reads by
-chunks from its start, what it puts together the chunk it is billed. Code: `PartitionRead::next_len`, `Reads::end`.
-Evidence: `own_reads_stay_in_their_parcels`, `tests/parcels_alive.rs`, `zstd-resident`.
+read, a second record of the bill; the parcel's end a method of the source, which each source reading through another
+must pass on and one that does not answers wrong in silence. An `INSERT` run's piece reads by chunks, none crossing its
+limit, its parcel held by its read (D343). Code: `PartitionRead::next_len`, `Reads::end`, `own_reads_to`. Evidence:
+`own_reads_stay_in_their_parcels`, `tests/parcels_alive.rs`, `zstd-resident`.
 
 ### D10 mmap, `fadvise` and double-buffered readahead are refused
 Positioned reads on `spawn_blocking` or a reader's own thread (D280), one chunk at a time, into pooled buffers. Refused:
