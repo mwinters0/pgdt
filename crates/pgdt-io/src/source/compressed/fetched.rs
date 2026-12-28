@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::internal::DecodeCounter;
 use pgdt_core::{Error, Result};
 
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 use crate::source::holdings::{Holdings, Sealed};
 use crate::source::pool::PooledBuffer;
@@ -752,7 +752,7 @@ impl ByteRangeSource for FetchedCompressedSource {
     /// rather than about concurrency, so D2's one worker for a fetched source
     /// does not reach it, nor the plain remote source's silence, which has no
     /// pallet structure to charge for.
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+    fn default_worker_memory(&self, chunk: usize, _work: RowWork) -> Option<WorkerMemory> {
         self.charge.parcel_worker_memory(chunk)
     }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use pgdt_core::{Error, Result};
 
-use super::first_pass::{Feed, Named, Sizing};
+use super::first_pass::{Feed, Named};
 use super::index::{RECOGNITION_BYTES, Skippable};
 use super::zstd::{FrameHead, ZSTD_HEADER_MAX};
 use super::{EntryCodec, GzipFirstPass, HeldIn, Lz4FirstPass, ZlibFirstPass, ZstdFirstPass};
@@ -103,7 +103,7 @@ impl EntryCodec {
         stream: Option<&dyn Positioned>,
         longest: u64,
     ) -> EntryCharge {
-        let Sizing { chunks, pass_bytes, decoder_bytes, task_bytes, .. } = match self {
+        let sizing = match self {
             Self::Gzip => match held {
                 HeldIn::Chunks => deflate::serial_sizing(),
                 HeldIn::File => deflate::pass_sizing(longest),
@@ -115,8 +115,10 @@ impl EntryCodec {
                 zstd::pass_sizing(read.unwrap_or(0))
             }
         };
-        let held = if chunks > 1 { pass_bytes.max(task_bytes) } else { pass_bytes };
-        EntryCharge::passing(held, decoder_bytes)
+        match sizing.each() {
+            Some(each) => EntryCharge::tasking(each, sizing.decoder_bytes),
+            None => EntryCharge::passing(sizing.pass_bytes, sizing.decoder_bytes),
+        }
     }
 
     /// **How many chunks a first pass over a file of its own**, `stored` bytes

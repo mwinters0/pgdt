@@ -262,8 +262,9 @@ class GzipResident(unittest.TestCase):
             first,
         )
         self.assertIn("const PASS_BYTES: u64 = 2 * DECODE_BYTES + SKIP_SCRATCH as u64;", first)
-        shell = (first_pass.parent.parent / "first_pass.rs").read_text()
-        self.assertIn("let per_worker = if ahead { pass.max(task) } else { pass };", shell)
+        sizing = (first_pass.parent.parent / "first_pass/sizing.rs").read_text()
+        self.assertIn("let task = if self.chunks > 1 { self.task_bytes } else { 0 };", sizing)
+        self.assertIn("self.runs_tasks().then(|| self.pass_bytes.max(task))", sizing)
         ahead = (first_pass / "ahead.rs").read_text()
         self.assertIn(
             "const CHUNK_BYTES: NonZeroU64 = NonZeroU64::new("

@@ -77,7 +77,7 @@ fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
     let (_file, source) = source_of(b"0123456789abcdef");
     assert_eq!(source.default_workers(), Recommendation::Ceiling(cpus));
 
-    let pass = ArrangementRequest::of(&source, 1 << 10, None);
+    let pass = ArrangementRequest::of(&source, 1 << 10, crate::RowWork::Recorded, None);
     assert_eq!(pass.jobs, Jobs::Ceiling(cpus));
     let replay = ArrangementRequest::planned(&source, 1 << 10, None);
     assert_eq!(replay.jobs, Jobs::Recommended(1));
@@ -86,7 +86,7 @@ fn a_plain_file_recommends_a_ceiling_a_replay_takes_at_one() {
     assert!(!replay.probes() && replay.parallelism().is_serial(), "{replay:?}");
 
     // A stated count is the caller's at both, never probed.
-    let of = ArrangementRequest::of(&source, 1 << 10, Some(3));
+    let of = ArrangementRequest::of(&source, 1 << 10, crate::RowWork::Recorded, Some(3));
     let planned = ArrangementRequest::planned(&source, 1 << 10, Some(3));
     assert_eq!([of.jobs, planned.jobs], [Jobs::Stated(3); 2]);
     // A count a source recommends is the same to both.

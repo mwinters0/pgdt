@@ -34,7 +34,7 @@ async fn rows(file: &OwnedSource, index: &DumpIndex) -> Vec<Vec<u8>> {
 async fn announced(file: &OwnedSource, index: &DumpIndex) -> u64 {
     file.dump().set_entry_charge(EntryCharge::default());
     announce_entry_charge(file, index).await;
-    file.default_worker_memory(1 << 10).unwrap().decoder()
+    file.default_worker_memory(1 << 10, pgdt_io::RowWork::Replayed).unwrap().decoder()
 }
 
 /// **The header's method decodes nothing**: an archive stating another reads
@@ -63,7 +63,7 @@ async fn the_decode_announced_is_the_widest_of_the_entries() {
         assert_eq!(announced(&file, &index).await, 0, "{flag_set}");
         // The framed bytes a chunk of rows is copied out of, where there are any.
         let beside = if flag_set == "custom-uncompressed" { 64 << 10 } else { 0 };
-        let held = file.default_worker_memory(1 << 10).unwrap();
+        let held = file.default_worker_memory(1 << 10, pgdt_io::RowWork::Replayed).unwrap();
         assert_eq!(held.bytes_per_worker(), (1 << 10) + beside, "{flag_set}");
     }
     let (file, mut index) = opened("custom").await;
@@ -131,9 +131,9 @@ async fn a_directory_announces_a_first_pass_over_its_files() {
     let charge = own.unwrap().charge(0).await.unwrap();
     assert!(charge.decoder() > 0);
     assert_eq!(announced(&file, &index).await, charge.decoder());
-    let first_pass = file.default_worker_memory(1 << 10);
+    let first_pass = file.default_worker_memory(1 << 10, pgdt_io::RowWork::Replayed);
     file.dump().set_entry_charge(charge);
-    assert_eq!(first_pass, file.default_worker_memory(1 << 10));
+    assert_eq!(first_pass, file.default_worker_memory(1 << 10, pgdt_io::RowWork::Replayed));
 }
 
 /// **A directory's files are told with the charge**, each as long as it is

@@ -425,7 +425,7 @@ fn a_plans_question_is_answered_under_its_own_terms_and_moves_no_pool() {
 
         let roomy = source.partitions(whole(), 64 << 10, 1 << 30);
         assert!(roomy.max_partitions() > Some(1), "asked under room for a parcel: {roomy:?}");
-        let cost = source.default_worker_memory(64 << 10).unwrap();
+        let cost = source.default_worker_memory(64 << 10, crate::RowWork::Replayed).unwrap();
         assert_eq!(roomy.worker_memory(), cost.decoding(0), "priced at the chunk asked of");
         assert_eq!(source.parcel_decode_bytes(64 << 10), Some(cost.at(1)));
         // One byte short of one reader's parcel path, whatever is announced.
@@ -502,15 +502,17 @@ async fn xz_source_reads_a_single_block_non_seekable_file() {
 #[test]
 fn a_compressed_source_recommends_what_its_workers_hold() {
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-    assert_eq!(BareSource.default_worker_memory(chunk), None);
+    assert_eq!(BareSource.default_worker_memory(chunk, crate::RowWork::Replayed), None);
     let (_file, plain) = source_of(b"0123456789abcdef");
     let one = WorkerMemory::per_worker(chunk as u64);
-    assert_eq!(plain.default_worker_memory(chunk), Some(one));
+    assert_eq!(plain.default_worker_memory(chunk, crate::RowWork::Replayed), Some(one));
 
     let payload = xz_test_payload();
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
-    let memory = source.default_worker_memory(chunk).expect("a parcel path to price");
+    let memory = source
+        .default_worker_memory(chunk, crate::RowWork::Replayed)
+        .expect("a parcel path to price");
     let pallet = source.charge.cost.parcel.expect("a parcel") as u64;
     assert_eq!(source.parcel_decode_bytes(chunk), Some(memory.at(1)));
     assert_eq!(
@@ -538,7 +540,9 @@ fn the_recommendation_an_allowance_is_solved_against_is_the_scans_own_charge() {
     let compressed = xz_compress(&payload, &["--block-size=4096"]);
     let source = CompressedFileSource::open(compressed.path()).unwrap();
     let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-    let memory = source.default_worker_memory(chunk).expect("a parcel path to price");
+    let memory = source
+        .default_worker_memory(chunk, crate::RowWork::Replayed)
+        .expect("a parcel path to price");
 
     // Four readers' worth of allowance, as `Parallelism::fit` would spend
     // it, then the charge of the scan it is carved for.

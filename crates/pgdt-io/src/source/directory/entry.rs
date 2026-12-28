@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::Result;
 
 use crate::ledger::RunFloor;
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 
 use super::super::holdings::{Holdings, OwnedSource};
@@ -96,8 +96,8 @@ impl ByteRangeSource for EntryFileSource {
         self.archive.default_workers()
     }
 
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        self.archive.default_worker_memory(chunk)
+    fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
+        self.archive.default_worker_memory(chunk, work)
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

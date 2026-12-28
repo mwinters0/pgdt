@@ -58,7 +58,7 @@ pub(crate) use self::codec::{Codec, PalletRead, Parcels, short_read};
 use self::codec::{ParcelMark, Steps, read_parcel, skip_parcel};
 pub(crate) use self::deflate::{GzipFirstPass, ZlibFirstPass, is_bgzf};
 pub(crate) use self::entry::ends_inside;
-pub(crate) use self::first_pass::{Feed, Named};
+pub(crate) use self::first_pass::{Feed, Named, parcel_slot};
 pub(crate) use self::lz4::Lz4FirstPass;
 use self::spacing::CHECKPOINT_SPACING;
 pub use self::stream::EntryCodec;

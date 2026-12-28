@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{ChunkPlace, EntryName, Error, Result};
 
 use crate::ledger::RunFloor;
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::{PartitionBoundaries, Partitioning};
 
 use self::placed::PlacedChunks;
@@ -274,8 +274,8 @@ impl ByteRangeSource for EntrySource {
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         let within = self.chunks.within(&range).filter(|_| self.file.blocking_read().is_some());
         let Some((places, held)) = within else {
-            let memory = self.file.default_worker_memory(chunk).unwrap_or_default();
-            return Partitioning::single(memory.bytes_per_worker()).by_one_reader();
+            let memory = self.file.default_worker_memory(chunk, RowWork::Replayed);
+            return Partitioning::single(0).costing(memory.unwrap_or_default()).by_one_reader();
         };
         let advice = self.file.partitions(held, chunk, budget);
         let (cuts, framed) = match advice.boundaries() {
@@ -299,8 +299,8 @@ impl ByteRangeSource for EntrySource {
         self.file.default_workers()
     }
 
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        self.file.default_worker_memory(chunk)
+    fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
+        self.file.default_worker_memory(chunk, work)
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

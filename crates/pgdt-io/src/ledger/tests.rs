@@ -449,6 +449,21 @@ fn parking(capacity: u64) -> Ledger {
     )
 }
 
+/// **Parking gives back no parcel a pass keeps ahead**: of one pass and its
+/// readers, each parked but the last gives its own term, and the pass with one
+/// reader stays held.
+#[test]
+fn parking_leaves_a_pass_and_one_reader() {
+    let filing = WorkerMemory::filing(50, 10, 1);
+    assert_eq!((filing.at(1), filing.at(2), filing.at(4)), (50, 92, 114));
+    let falls = |jobs, memory: WorkerMemory| {
+        Terms::of(Parallelism::workers(jobs, memory.at(jobs)), Some(memory), 0).falls
+    };
+    assert_eq!(falls(4, filing), [0, 11, 22, 22]);
+    assert_eq!(falls(2, filing), [0, 0]);
+    assert_eq!(falls(3, WorkerMemory::one_pass(50, 1)), [0, 1, 1]);
+}
+
 /// **What parking gives back is the carve's fall**: each reader's term
 /// where the budget holds every reader, nothing where the source stated no
 /// cost, and nothing for the readers a stated count holds past what its

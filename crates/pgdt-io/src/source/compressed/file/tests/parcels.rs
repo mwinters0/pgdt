@@ -397,7 +397,7 @@ async fn a_files_charge_is_the_same_at_any_share() {
                 let chunk = crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
                 let whole = 0..payload.len() as u64;
                 let charge = (
-                    source.default_worker_memory(chunk),
+                    source.default_worker_memory(chunk, crate::RowWork::Replayed),
                     source.parcel_decode_bytes(chunk),
                     source.partitions(whole, chunk, crate::DEFAULT_MEMORY_BUDGET).partition_bytes(),
                 );

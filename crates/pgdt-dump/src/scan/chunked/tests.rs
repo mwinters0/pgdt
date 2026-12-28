@@ -2076,7 +2076,11 @@ impl ByteRangeSource for Counting {
         let len = self.file.len() as u64;
         Box::pin(async move { Ok(Extent::Exact(len)) })
     }
-    fn default_worker_memory(&self, _chunk: usize) -> Option<pgdt_io::WorkerMemory> {
+    fn default_worker_memory(
+        &self,
+        _chunk: usize,
+        _work: pgdt_io::RowWork,
+    ) -> Option<pgdt_io::WorkerMemory> {
         Some(pgdt_io::WorkerMemory::per_worker(1 << 20))
     }
 }
@@ -2087,7 +2091,10 @@ impl ByteRangeSource for Counting {
 fn no_room(source: &dyn ByteRangeSource) -> pgdt_io::Ledger {
     use pgdt_io::{Allowance, Arrangement, ArrangementRequest};
     let allowance = Allowance::Stated(1 << 30);
-    let request = ArrangementRequest::recommended(2, source.default_worker_memory(1 << 10));
+    let request = ArrangementRequest::recommended(
+        2,
+        source.default_worker_memory(1 << 10, pgdt_io::RowWork::Replayed),
+    );
     let drawn = Arrangement::resolve(&allowance, request).unwrap().ledger().capacity().unwrap();
     let ledger = Arrangement::resolve(&allowance, ArrangementRequest { drawn, ..request }).unwrap();
     let ledger = ledger.ledger().clone();

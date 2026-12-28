@@ -12,7 +12,7 @@ use bytes::Bytes;
 use pgdt_core::{Error, Result};
 
 use crate::cores;
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 
 use super::holdings::{Holdings, OpenedDump};
@@ -218,9 +218,10 @@ impl ByteRangeSource for LocalFileSource {
     ///
     /// **Of an archive, what a reader of any of its entries holds**
     /// (`OpenedDump::entry_memory`): of compressed ones a decode, which no
-    /// floor shrinks ("D288"), and what its source keeps beside.
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        let entries = self.holdings.dump().entry_memory(chunk);
+    /// floor shrinks ("D288"), and what its source keeps beside, a mapping
+    /// pass's being one first pass and the workers beside it ("D344").
+    fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
+        let entries = self.holdings.dump().entry_memory(chunk, work);
         Some(entries.unwrap_or_else(|| WorkerMemory::per_worker(chunk as u64)))
     }
 }

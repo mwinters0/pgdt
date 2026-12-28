@@ -26,7 +26,7 @@ use crate::parallelism::{Parallelism, WorkerMemory};
 /// **What parking readers gives back**, by how many are parked: the fall in
 /// the read-buffer budget an arrangement carved for its count — what its
 /// readers hold at that count, less what they hold at that many fewer,
-/// neither past the budget ([`WorkerMemory::at`]). So parking gives back no
+/// neither past the budget ([`WorkerMemory::past_parks`]). So parking gives back no
 /// more than the carve took for those readers: nothing where the source
 /// stated no cost, and nothing for the readers a stated count holds past
 /// what its budget affords (`KD21`).
@@ -58,8 +58,8 @@ impl Terms {
         };
         let memory = memory.plus_per_worker(batch);
         let (jobs, budget) = (parallelism.jobs(), parallelism.budget_bytes());
-        let holds = |reading: usize| memory.at(reading).min(budget);
-        let falls = (0..jobs).map(|parked| holds(jobs) - holds(jobs - parked)).collect();
+        let holds = |parked: usize| memory.past_parks(jobs, parked).min(budget);
+        let falls = (0..jobs).map(|parked| holds(0) - holds(parked)).collect();
         Self { falls, batch }
     }
 

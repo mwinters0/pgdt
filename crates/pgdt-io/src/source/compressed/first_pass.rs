@@ -49,7 +49,7 @@ use pgdt_core::Result;
 use crate::cores;
 use crate::kept::Kept;
 use crate::ledger::RunFloor;
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 use crate::source::holdings::{Holdings, Sealed};
 use crate::source::{BlockingRead, BuiltOver, ByteRangeSource, Extent, ParcelHold, Recommendation};
@@ -71,6 +71,7 @@ use self::codec::PassCodec;
 #[cfg(any(feature = "http", test))]
 pub(crate) use self::download::Download;
 use self::filing::Ahead;
+pub(crate) use self::filing::parcel_slot;
 pub(crate) use self::named::Named;
 use self::pass::Pass;
 pub(crate) use self::shared::{Feed, Started};
@@ -366,14 +367,6 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
 
     /// The parcels filed ahead of its readers where the pass runs so, and one
     /// partition where it does not ([`Shared::open_partitions`]).
-    ///
-    /// Deficiency register: `deficiency: KD157` — its cost is a forward
-    /// decode and the skip scratch ([`Sizing::reader_bytes`]), where a pass
-    /// read behind its frontier, as a cold query's replay reads it, holds two
-    /// decodes and the scratch ([`Sizing::pass_bytes`]), so a budget between
-    /// the two is not told it is below one reader's floor. **(c) unowned**;
-    /// promoted by a reading of a cold `.gz`, `.lz4` or `.zst` query's resident under
-    /// a tight `--memory`.
     fn partitions(&self, range: Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         match self.done.get() {
             Some(done) => done.partitions(range, chunk, budget),
@@ -404,30 +397,14 @@ impl<C: PassCodec> ByteRangeSource for FirstPass<C> {
         }
     }
 
-    /// The whole pass — its decodes and the skip scratch, its windows being
-    /// on disk — a worker on a file of one chunk. On a file of more than one,
-    /// where a task can run at all, every worker the larger of that and a
-    /// task's charge, what one holds running and waiting for the frontier,
-    /// the pass's own inside the first's. A fetched file's download adds its
-    /// pieces to every worker ([`Sizing::download_bytes`]). The frontier's
-    /// decode alone is the one no floor shrinks ([`Sizing::decoder_bytes`];
-    /// `docs/design/decisions.md`, "D288").
-    ///
-    /// Deficiency register: `deficiency: KD235` — a file of one chunk, as
-    /// every zstd and lz4 file is, bills each worker a stated count names the
-    /// whole pass though one serial pass runs and nothing decodes beside it:
-    /// at `N` workers, `N - 1` passes nothing holds, and after the hand-over a
-    /// reader holds one decode of the two its worker was billed. At a `long`
-    /// frame's window the over-bill decides how many readers an allowance
-    /// admits. **(b) owned by P51**.
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+    /// What the pass and the workers beside it hold while the stream is open
+    /// ([`Shared::open_memory`]), and from the hand-over on what the indexed
+    /// source says.
+    fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
         if let Some(done) = self.done.get() {
-            return done.default_worker_memory(chunk);
+            return done.default_worker_memory(chunk, work);
         }
-        let (pass, task) = self.charges();
-        let ahead = self.sizing.chunks > 1;
-        let per_worker = if ahead { pass.max(task) } else { pass };
-        Some(WorkerMemory::per_worker(per_worker).decoding(self.sizing.decoder_bytes))
+        Some(self.open_memory(chunk, work))
     }
 
     /// Leave the decode behind the frontier, comparing the check of a closed

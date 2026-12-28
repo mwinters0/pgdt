@@ -3,7 +3,7 @@
 
 use clap::Args;
 use pgdt_io::{
-    Allowance, Arrangement, ArrangementRequest, BatchSpan, ByteRangeSource, Parallelism,
+    Allowance, Arrangement, ArrangementRequest, BatchSpan, ByteRangeSource, Parallelism, RowWork,
 };
 
 use crate::alloc::RETAINED_BOUND;
@@ -123,7 +123,12 @@ impl ParallelArgs {
     /// retention, as [`ParallelArgs::found`].
     #[cfg(test)]
     fn resolve(&self, source: &dyn ByteRangeSource) -> pgdt_core::Result<Resolved> {
-        self.found(Allowance::discover()).resolve(source, pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 0)
+        self.found(Allowance::discover()).resolve(
+            source,
+            pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+            RowWork::Recorded,
+            0,
+        )
     }
 
     /// [`ParallelArgs::resolve`] as though discovery had found `found`: no
@@ -136,7 +141,12 @@ impl ParallelArgs {
         found: Allowance,
         source: &dyn ByteRangeSource,
     ) -> pgdt_core::Result<Resolved> {
-        self.found(found).resolve(source, pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 0)
+        self.found(found).resolve(
+            source,
+            pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+            RowWork::Recorded,
+            0,
+        )
     }
 
     /// The half of the resolution that needs no dump: the flags as typed, and
@@ -266,14 +276,17 @@ impl Discovered<'_> {
     /// `docs/design/decisions.md`, "D288").
     ///
     /// `chunk` is the read chunk the pass reads by, which a source prices its
-    /// readers at (`docs/design/decisions.md`, "D4", "D7").
+    /// readers at (`docs/design/decisions.md`, "D4", "D7"), and `work` whether
+    /// it records the rows it reads, by which one still building its index says
+    /// what decoding ahead of them holds ("D344").
     pub(crate) fn resolve(
         &self,
         source: &dyn ByteRangeSource,
         chunk: usize,
+        work: RowWork,
         held: u64,
     ) -> pgdt_core::Result<Resolved> {
-        let request = ArrangementRequest::of(source, chunk, self.args.jobs);
+        let request = ArrangementRequest::of(source, chunk, work, self.args.jobs);
         self.resolve_carving(request, held, Carve::default())
     }
 
@@ -327,7 +340,7 @@ impl Discovered<'_> {
         chunk: usize,
         held: u64,
     ) -> pgdt_core::Result<QueryPass> {
-        let resolved = self.resolve(source, chunk, held)?;
+        let resolved = self.resolve(source, chunk, RowWork::Passed, held)?;
         Ok(QueryPass { resolved, held, carve: Carve::default() })
     }
 

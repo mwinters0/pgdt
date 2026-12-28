@@ -7,7 +7,7 @@ in its topic's file under `decisions/`, which opens with what the topic is and i
 index and the citation target: cite as `docs/design/decisions.md`, "D12". The rules, the caps and the meter included,
 are `docs/process.md`, "The decision register".
 
-<!-- decision-watermark: D343 -->
+<!-- decision-watermark: D344 -->
 
 ## I/O, memory and parallelism
 [`decisions/io.md`](decisions/io.md)
@@ -37,6 +37,7 @@ are `docs/process.md`, "The decision register".
 - **D330** What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
 - **D163** Lines and statistics past the room park the latest readers; a line alone is admitted once they have
 - **D4** A budget is solved against a source's cost, never divided by it
+- **D344** A first pass is billed once, its parcels ahead with it, and each worker beside it a parcel and a read
 - **D5** A wait is a permission the read loop grants
 - **D6** `ByteRangeSource` mirrors `object_store` and is dyn-compatible
 - **D280** A source's synchronous read is optional, one body with its async read; a fetched source declines

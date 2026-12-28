@@ -12,8 +12,8 @@ use pgdt_core::{ChunkPlace, EntryName};
 pub use self::charge::EntryCharge;
 use self::streams::{Row, Streams};
 use crate::cores;
-use crate::parallelism::WorkerMemory;
-use crate::source::compressed::{Codec, CompressionIndex, WindowStore, codec_over};
+use crate::parallelism::{RowWork, WorkerMemory};
+use crate::source::compressed::{Codec, CompressionIndex, WindowStore, codec_over, parcel_slot};
 use crate::source::directory::DirectoryFiles;
 use crate::source::identity::Identity;
 
@@ -225,17 +225,22 @@ impl OpenedDump {
     }
 
     /// **What a reader of its entries costs, reading `chunk` bytes at a
-    /// time**, `None` where it holds that chunk alone: what holds a first read
-    /// of one and, once any is indexed, a read of the widest of those too
-    /// (`docs/design/decisions.md`, "D333").
-    pub(in crate::source) fn entry_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+    /// time and doing `work` with their rows**, `None` where it holds that chunk
+    /// alone: what holds a first read of one and, once any is indexed, a read of
+    /// the widest of those too (`docs/design/decisions.md`, "D333").
+    pub(in crate::source) fn entry_memory(
+        &self,
+        chunk: usize,
+        work: RowWork,
+    ) -> Option<WorkerMemory> {
         let charge = self.entry_charge();
         if charge == EntryCharge::default() {
             return None;
         }
         let read = charge.beside(chunk);
         let indexed = self.known.streams.entries().worker_memory(read as u64);
-        Some(charge.memory(read).most(indexed.unwrap_or_default()))
+        let parcel = parcel_slot(self.windows().spacing().get());
+        Some(charge.memory(read, parcel, work).most(indexed.unwrap_or_default()))
     }
 
     /// **Tell how many chunks a first pass over each of `entries` is cut into**

@@ -19,7 +19,7 @@ use super::super::{
 };
 use super::{Hop, Member, TAR_BLOCK};
 use crate::ledger::RunFloor;
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 
 /// **The member holding the data of one entry of a tar, its offsets the
@@ -204,8 +204,8 @@ impl ByteRangeSource for MemberSource {
         self.file.default_workers()
     }
 
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        self.file.default_worker_memory(chunk)
+    fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
+        self.file.default_worker_memory(chunk, work)
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

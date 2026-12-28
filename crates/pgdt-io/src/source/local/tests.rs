@@ -224,7 +224,8 @@ fn a_plain_source_recommends_the_chunk_a_reader_holds() {
     let (_file, source) = source_of(b"0123456789abcdef");
     source.holdings().set_read_size(4 << 10);
     for chunk in [64 << 10, crate::SCAN_CHUNK_DEFAULT_SIZE_BYTES, 16 << 20] {
-        let memory = source.default_worker_memory(chunk).expect("a cost to carve");
+        let memory =
+            source.default_worker_memory(chunk, crate::RowWork::Replayed).expect("a cost to carve");
         assert_eq!(memory, WorkerMemory::per_worker(chunk as u64));
         let advice = source.partitions(0..16, chunk, crate::DEFAULT_MEMORY_BUDGET);
         assert_eq!(memory, advice.worker_memory(), "the charge the cut meets");

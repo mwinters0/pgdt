@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::{ArchiveRefusal, ChunkPlace, EntryName, Error, Result};
 
 use crate::ledger::RunFloor;
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 
 use super::super::compressed::{CompressedFileSource, HeldIn, Named, ends_inside};
@@ -449,8 +449,8 @@ impl ByteRangeSource for CompressedEntry {
         if let Some(indexed) = self.entry.indexed() {
             return indexed.partitions(range, self.read_into(chunk), budget);
         }
-        let memory = self.archive.default_worker_memory(chunk).unwrap_or_default();
-        Partitioning::single(memory.bytes_per_worker()).by_one_reader()
+        let memory = self.archive.default_worker_memory(chunk, RowWork::Replayed);
+        Partitioning::single(0).costing(memory.unwrap_or_default()).by_one_reader()
     }
 
     fn parcel_decode_bytes(&self, chunk: usize) -> Option<u64> {
@@ -461,8 +461,8 @@ impl ByteRangeSource for CompressedEntry {
         self.archive.default_workers()
     }
 
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        self.archive.default_worker_memory(chunk)
+    fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
+        self.archive.default_worker_memory(chunk, work)
     }
 
     /// A pass over it hears it too, one begun later among them, a frame of its

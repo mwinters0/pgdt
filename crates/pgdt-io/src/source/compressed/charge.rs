@@ -201,8 +201,8 @@ impl StreamCharge {
     // short by `⌊budget/chunk⌋.clamp(1, POOL_DEPTH)` chunks: flat in the count,
     // since the depth is a constant, and linear in whatever chunk the caller
     // announced. It is never *above* the stated budget unless one chunk is.
-    // **(c) unowned**; closing it means a count-independent term, which
-    // [`WorkerMemory`] does not have.
+    // **(c) unowned**; closing it means a term held once whatever the count,
+    // which [`WorkerMemory`] has for a first pass alone.
     fn charged_chunk_bytes(&self) -> u64 {
         match self.budget.pool.announced_bytes() {
             Some(len) => len as u64,

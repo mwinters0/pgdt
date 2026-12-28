@@ -160,7 +160,7 @@ thread a reader keeps its work on, the partition advice a source gives and the
 cut
 ([`decisions.md`](decisions.md), "I/O, memory and parallelism").
 
-- **pgdt-io** — `memory.rs`, `arrangement.rs`, `parallelism.rs`, `ledger/`,
+- **pgdt-io** — `memory.rs`, `arrangement.rs`, `parallelism/`, `ledger/`,
   `cores.rs`, `kept/`, `partition.rs`: a source says what a worker holds, so
   sizing sits beside it (D68), and the one resolution every embedder calls with
   it, carrying where the allowance came from beside the `Parallelism` that never

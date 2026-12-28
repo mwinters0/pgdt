@@ -387,7 +387,8 @@ async fn a_reader_is_charged_a_first_pass() {
     let (_dir, archive) =
         directory(&[(1, &narrow), (2, &wide), (3, b"#"), (4, &short), (5, &short)]);
     let charge = async |dump_id, codec, longest| {
-        entry(&archive, dump_id, codec).await.charge(longest).await.unwrap().memory(0)
+        let charge = entry(&archive, dump_id, codec).await.charge(longest).await.unwrap();
+        charge.memory(0, 0, crate::RowWork::Replayed)
     };
     let zstd = EntryCodec::Zstd;
     let (narrow, wide) = (charge(1, zstd, 0).await, charge(2, zstd, 0).await);
@@ -400,11 +401,11 @@ async fn a_reader_is_charged_a_first_pass() {
 
     let entry = entry(&archive, 2, zstd).await;
     let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-    let memory = archive.default_worker_memory(chunk).unwrap();
+    let memory = archive.default_worker_memory(chunk, crate::RowWork::Replayed).unwrap();
     assert!(memory.bytes_per_worker() >= chunk as u64 + wide.bytes_per_worker());
     assert_eq!(archive.default_workers(), Recommendation::Workers(1));
     assert_eq!(entry.default_workers(), Recommendation::Workers(1));
-    assert_eq!(entry.default_worker_memory(chunk), Some(memory));
+    assert_eq!(entry.default_worker_memory(chunk, crate::RowWork::Replayed), Some(memory));
     let advice = entry.partitions(0..10, chunk, DEFAULT_MEMORY_BUDGET);
     assert!(advice.max_partitions() == Some(1) && advice.is_one_readers());
     assert_eq!(advice.partition_bytes(), memory.bytes_per_worker());
@@ -422,7 +423,8 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
     for (bytes, rows) in [(&wide, 1), (&behind, 2)] {
         let (_dir, archive) = directory(&[(1, &narrow), (2, bytes)]);
         entry(&archive, 1, EntryCodec::Zstd).await;
-        let request = ArrangementRequest::of(&**archive.source(), 1 << 20, Some(1));
+        let request =
+            ArrangementRequest::of(&**archive.source(), 1 << 20, crate::RowWork::Recorded, Some(1));
         let reads = async |allowance: u64| {
             let arrangement = Arrangement::resolve(&Allowance::Stated(allowance), request).unwrap();
             let own = CompressedEntry::open(&archive, "2.dat", named(2), EntryCodec::Zstd).unwrap();

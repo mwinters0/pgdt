@@ -7,7 +7,7 @@ use std::ops::Range;
 use pgdt_dump::internal::block_source;
 use pgdt_io::{
     BatchSpan, DEFAULT_MEMORY_BUDGET, OpenedDump, OwnedSource, Parallelism, Partitioning,
-    RetainedUnit,
+    RetainedUnit, RowWork,
     internal::{cut, worker_count},
 };
 use pgdt_model::{Archive, Block, BlockId};
@@ -124,7 +124,10 @@ fn compressed_parcel_path_declined(
         // two answers to agree.
         source.parcel_decode_bytes(chunk).unwrap_or(0),
         memory_bytes,
-        Parallelism::allowance_raises_budget(source.default_worker_memory(chunk), memory_bytes),
+        Parallelism::allowance_raises_budget(
+            source.default_worker_memory(chunk, RowWork::Replayed),
+            memory_bytes,
+        ),
     ))
 }
 
@@ -237,7 +240,7 @@ pub(super) fn plan_partitions(
     // it was carved by: both callers carve with this recommendation
     // (`pgdt_io::Arrangement::resolve`).
     let chunk_sized = widest.is_some_and(Partitioning::sized_by_read_chunk);
-    let recommended = source.default_worker_memory(chunk_size);
+    let recommended = source.default_worker_memory(chunk_size, RowWork::Replayed);
     let raises = |budget| Parallelism::allowance_raises_budget(recommended, budget);
     let stated_span = charged_span(&advice, max_source_span);
     // The charge the count is solved against: the largest per-worker footprint
@@ -438,7 +441,8 @@ pub(in crate::stream) fn span_term(
     chunk: usize,
 ) -> pgdt_core::Result<BatchSpan> {
     let sources = BlockSources::new(file, archive, matches)?;
-    let one = file.default_worker_memory(chunk).filter(|memory| !memory.is_zero());
+    let one =
+        file.default_worker_memory(chunk, RowWork::Replayed).filter(|memory| !memory.is_zero());
     let budget = one.map_or(DEFAULT_MEMORY_BUDGET, |memory| memory.at(1));
     Ok(charged_span(&sources.advice(matches, chunk, budget), max_source_span)
         .map_or_else(BatchSpan::default, |span| sources.batch_span(chunk, span)))

@@ -164,8 +164,8 @@ def lz4_header_block_max(header: bytes) -> int:
 @dataclass(frozen=True)
 class FrameTerms:
     """What a file of one frame shape is charged, read off the header its
-    generator holds it to (`generate_frame_input.HEADERS`): its first pass a
-    worker, a pallet decode, the spacing its parcels are at least, what a
+    generator holds it to (`generate_frame_input.HEADERS`): its first pass
+    whole, a pallet decode, the spacing its parcels are at least, what a
     reader's slot holds, and the spacing its pallets are at least where the
     share keeps every checkpoint, where a decode may begin."""
 
@@ -203,14 +203,29 @@ def frame_terms(frame: str) -> FrameTerms:
 # -- what a leg is billed ----------------------------------------------------
 
 
-def frame_first_pass_charge(jobs: int, pass_bytes: int) -> int:
+#: `WorkerMemory`'s `PARCELS_AHEAD`, mirrored: how many parcels a first pass
+#: keeps decoded ahead of its readers.
+PARCELS_AHEAD = 3
+
+#: A first pass's parcel slot at the shipped spacing, `parcel_slot`
+#: (`first_pass/filing.rs`), mirrored: the spacing and how far past it one goes.
+FIRST_PASS_PARCEL_SLOT = gzip_charge.LIBRARY_GZIP_SPACING + (4 << 20)
+
+
+def frame_first_pass_charge(jobs: int, pass_bytes: int, gathers: bool = False) -> int:
     """What the budget rule charges `jobs` workers of a frame's first pass
-    holding `pass_bytes`: the pass a worker, a frame's pass being one chunk,
-    so no task's larger charge applies (`KD235`). **No pool**: a first pass
-    retains no parcel.
+    holding `pass_bytes`: the pass once, one of them its own, and the read of
+    each beside it. Where its rows are gathered, which has it decode ahead from
+    two workers, the parcels it keeps ahead and a read's own buffer once
+    besides, and a parcel for each worker beside it
+    (`docs/design/decisions.md`, "D344").
 
     `FirstPass::default_worker_memory`, mirrored, over a local file."""
-    return jobs * pass_bytes
+    beside = jobs - 1
+    if not gathers or beside == 0:
+        return pass_bytes + beside * memory_model.LIBRARY_CHUNK_BYTES
+    once = pass_bytes + memory_model.LIBRARY_CHUNK_BYTES + PARCELS_AHEAD * FIRST_PASS_PARCEL_SLOT
+    return once + beside * (FIRST_PASS_PARCEL_SLOT + memory_model.LIBRARY_CHUNK_BYTES)
 
 
 #: `QueryOptions::default`'s `max_source_span` (`pgdt-query`'s `options.rs`),

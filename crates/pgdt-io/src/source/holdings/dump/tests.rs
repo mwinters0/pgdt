@@ -33,7 +33,10 @@ async fn a_dump_is_the_same_whichever_source_of_it_is_asked() {
         assert_eq!(dump.identity().modified().await.unwrap(), Some(modified));
         assert!(!dump.is_fetched() && !dump.is_compressed() && dump.directory().is_none());
         dump.set_entry_charge(EntryCharge::passing(decoder, decoder));
-        assert_eq!(file.default_worker_memory(1 << 10).unwrap().decoder(), decoder);
+        assert_eq!(
+            file.default_worker_memory(1 << 10, crate::RowWork::Replayed).unwrap().decoder(),
+            decoder
+        );
     }
 
     // The identity is live: a file grown is seen through each.
@@ -54,7 +57,7 @@ async fn a_pair_identified_otherwise_is_the_same_dump_otherwise() {
     assert_eq!(file.dump().identity().stored_size().await.unwrap(), 10);
     assert!(Arc::ptr_eq(&other.holdings().owned, &file.holdings().owned), "one owner");
     other.dump().set_entry_charge(EntryCharge::passing(7, 7));
-    assert_eq!(file.default_worker_memory(1 << 10).unwrap().decoder(), 7);
+    assert_eq!(file.default_worker_memory(1 << 10, crate::RowWork::Replayed).unwrap().decoder(), 7);
 }
 
 /// **Each stream's index is a row of the dump's table**, the file's own first
@@ -105,13 +108,13 @@ fn a_dump_takes_every_entry_s_index_or_none() {
 
     let chunk = 1 << 10;
     dump.set_entry_charge(EntryCharge::passing(1 << 10, 1 << 10));
-    let first = dump.entry_memory(chunk).unwrap();
+    let first = dump.entry_memory(chunk, crate::RowWork::Replayed).unwrap();
     assert!(dump.load_entry_indexes([row(1, stored), row(2, stored)]));
     assert_eq!(dump.compression_indexes().len(), 2);
     let places = [end(9), end(stored)];
     assert!(dump.load_entry_indexes([chunked(&places)]));
     assert_eq!(dump.entry_places(&named(3)).as_deref(), Some(&places[..]));
-    let then = dump.entry_memory(chunk).unwrap();
+    let then = dump.entry_memory(chunk, crate::RowWork::Replayed).unwrap();
     assert!(then.bytes_per_worker() > first.bytes_per_worker(), "{then:?} over {first:?}");
     assert!(then.decoder() > first.decoder());
 }

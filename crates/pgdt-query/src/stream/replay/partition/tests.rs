@@ -206,7 +206,10 @@ fn a_plan_note_lists_only_the_levers_that_move_it() {
     // A larger allowance carves this source a larger budget.
     let request = pgdt_io::ArrangementRequest {
         span: pgdt_io::BatchSpan::new(1 << 20, 64 << 20),
-        ..pgdt_io::ArrangementRequest::recommended(48, source.default_worker_memory(1 << 20))
+        ..pgdt_io::ArrangementRequest::recommended(
+            48,
+            source.default_worker_memory(1 << 20, pgdt_io::RowWork::Replayed),
+        )
     };
     let carved = |bytes| {
         let allowance = pgdt_io::Allowance::Stated(bytes);

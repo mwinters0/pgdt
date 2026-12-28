@@ -481,6 +481,14 @@ async fn map_file_watched(
     if unread.interrupted {
         return interrupted(ctx, index, resumed_from, &account).await;
     }
+    // Deficiency register: `deficiency: KD267` — where this run's own first pass
+    // built the index, that pass's bill is the budget the back-fill reads the
+    // finished index in, an arrangement being carved once: the pass and its
+    // readers' parcels, where an indexed file's bill is a decode a reader. So a
+    // zstd file of a window of 8 MiB or more seats fewer readers than a run
+    // opening it indexed, and one of a narrower window as many or more. A block
+    // the pass itself mapped lacks nothing, so it is a run finishing a map a
+    // cache holds without statistics that meets it. **(c) unowned**.
     let backfill =
         backfill_statistics(&at_end, gathering, &mut index, loaded, Backfill::Lacking).await?;
     let checked = checked_before + backfill.checked;

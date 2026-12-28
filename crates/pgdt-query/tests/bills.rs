@@ -110,7 +110,12 @@ async fn bills_of(path: &Path) -> Bills {
     let opening = CacheMode::DISABLED.open(&Origin::local(path)).await.unwrap();
     let opened = pools();
     let read = ReadOptions::default();
-    let request = ArrangementRequest::of(opening.source.as_ref(), read.chunk(), Some(JOBS));
+    let request = ArrangementRequest::of(
+        opening.source.as_ref(),
+        read.chunk(),
+        pgdt_io::RowWork::Recorded,
+        Some(JOBS),
+    );
     let parse = Arrangement::resolve(&ALLOWANCE, request).unwrap();
     let invalid = PostgresInvalidValues::Default;
     let token = CancellationToken::new();
@@ -173,7 +178,9 @@ async fn a_plain_file_holds_one_pool() {
 /// budget**, as a directory's does: its file's framed reads out of the first,
 /// each entry's first pass and its indexed source answering out of the
 /// second's chunks and parcels (`docs/design/decisions.md`, "D332", "D334"). A
-/// reader is billed as a directory's is, and a framed read beside.
+/// reader is billed as a directory's is, and a framed read beside, a query's;
+/// the mapping pass one first pass, filing ahead of its one reader, whose last
+/// parcel is the budget's from then on (`docs/design/decisions.md`, "D344").
 #[tokio::test]
 async fn a_custom_archive_holds_its_file_pool_and_one_decode_budget() {
     let _alone = ALONE.lock().await;
@@ -181,11 +188,11 @@ async fn a_custom_archive_holds_its_file_pool_and_one_decode_budget() {
     let framed = JOBS as u64 * (64 << 10);
     let expected = Bills {
         opened: alike(&[UNREAD]),
-        parse: (2, Some(6815744 + framed)),
-        parsed: held(UNDECODED),
+        parse: (2, Some(122028032)),
+        parsed: held("1 parcel 29360128x1+1"),
         query: (2, Some(6815843 + framed)),
-        reading: held("1 parcel 19x3+1"),
-        read: held("1 parcel 33x1+3"),
+        reading: held("1 parcel 29360128x0+1"),
+        read: held("1 parcel 29360128x1+1"),
     };
     assert_eq!(bills_of(&archive_fixture(16, "inheritance", "custom").0).await, expected);
 }
@@ -236,7 +243,9 @@ const UNDECODED: &str = "1 parcel 8388608x4+0";
 /// open to its end**: the chunk pool the pass answers its reads out of is the
 /// indexed source's from the hand-over on, narrowed where a query's budget is,
 /// and its parcel pool the parcels' that source decodes
-/// (`docs/design/decisions.md`, "D332").
+/// (`docs/design/decisions.md`, "D332"). A zstd or lz4 pass is one worker's
+/// under an allowance not holding it with the parcels it would keep ahead
+/// ("D344").
 #[tokio::test]
 async fn a_first_pass_and_the_indexed_source_hold_one_budget() {
     let _alone = ALONE.lock().await;
@@ -253,8 +262,8 @@ async fn a_first_pass_and_the_indexed_source_hold_one_budget() {
     };
     for (suffix, parse, query, reading) in [
         (".gz", 4718592, 2326086, &narrowed),
-        (".zst", 41561060, 20747478, &handed),
-        (".lz4", 72352336, 2655030, &narrowed),
+        (".zst", 20780530, 20747478, &handed),
+        (".lz4", 36176168, 2655030, &narrowed),
     ] {
         let found = bills_of(&compressed(dir.path(), suffix)).await;
         assert_eq!(found, expected(parse, query, reading), "{suffix}");

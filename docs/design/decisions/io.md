@@ -281,14 +281,25 @@ no carve states (`KD23`), or a read, credited; never asking one holding rows; cr
 `ledger/park.rs`, `draw_absorbed`, `replay`. Evidence: `ledger/tests.rs`, `tests/ledger.rs`.
 
 ### D4 A budget is solved against a source's cost, never divided by it
-`WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`): the parcel pool's retention list is
-flat below `POOL_DEPTH` and a parcel per reader above, which no scalar expresses. `BufferPool` is bounded in bytes,
-floored at one slot; a parcel one reader's budget cannot hold is never decoded whole, never shrunk
+`WorkerMemory` carries a per-worker term and a shared pool term (`affords`, `at`), or one pass's (D344): the parcel
+pool's retention list is flat below `POOL_DEPTH` and a parcel per reader above, which no scalar expresses. `BufferPool`
+is bounded in bytes, floored at one slot; a parcel one reader's budget cannot hold is never decoded whole, never shrunk
 (`StreamCharge::affordable`, D15). A pool each of whose readers holds one buffer while it reads seats them
 (`Seats::depth`): the parcel pool and the owner's chunk pools are `POOL_DEPTH` or the readers still reading deep, the
 decode budget's chunk pool `POOL_DEPTH`, its readers seated by the parcel pool. Rejected: a plain chunk pool held at
 `POOL_DEPTH`, its readers past four waiting on slots the budget affords (`measure.py --slot-recipe`); capping plain
 mapping readers at the slots, which builds that ceiling in. Evidence: `reserve`, `parallel-peak-rss`, `local/tests.rs`.
+
+### D344 A first pass is billed once, its parcels ahead with it, and each worker beside it a parcel and a read
+A mapping pass runs one first pass at a time, so its bill (`WorkerMemory`) is that pass once: two decodes, scratch, and,
+past one worker, the parcels it keeps ahead (`PARCELS_AHEAD`) and a read's own buffer; and each worker beside it, a
+parcel and the buffer a read crossing out of one is joined in. A source is asked with what a run does with its rows
+(`RowWork`): one neither gathering nor checking them files nothing ahead; an archive's replay runs a pass a reader. The
+carve, the open stream's advice and what `runs_ahead` asks of the budget are one formula, so a pass runs ahead from two
+workers where the carve affords the second. A park lends no parcel ahead. Why: a pass a worker billed what nothing holds
+and hid what is. Rejected: one reader billed until several are seated, a back-fill reading in that budget (`KD267`).
+Left: a gzip file's, a task a worker; a fetched pass's (`KD235`). Code: `worker_memory.rs`, `EntryCharge::memory`.
+Evidence: `one_pass_is_billed_once_whatever_the_count`, `first_pass/tests/ahead.rs`.
 
 ### D5 A wait is a permission the read loop grants
 `NeverWait` is the default and allocates past the budget. Only the interior split grants `MayWait` (`granting_wait`,

@@ -192,6 +192,85 @@ async fn a_pass_stays_in_step_where_running_ahead_buys_nothing() {
     }
 }
 
+/// **A pass runs ahead from two workers under the carve its own bill made, and
+/// states that bill again as it does** (`docs/design/decisions.md`, "D344"),
+/// each codec's whose pass is one decode: at two workers held to a byte under
+/// what it and one reader hold it stays in step. A gzip file's is billed a worker
+/// alike, whatever the rows are read for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_runs_ahead_from_two_workers_under_its_own_bill() {
+    let payload = lz4_test_payload();
+    let chunk = 1 << 20;
+    let ahead = async |pass: &OwnedSource, run: Parallelism| {
+        let run = ReadingRun::new(run);
+        let _registered = run.register(pass);
+        let _scanning = pass.holdings().scanning();
+        pass.holdings().set_read_size(chunk);
+        pass.read_range(0, 1000).await.unwrap();
+        let filed = pass.holdings().decoding().parcels.retention.lock().unwrap().parcels.len();
+        let advice = pass.partitions(0..payload.len() as u64, chunk, 1 << 30);
+        (filed > 0).then(|| advice.worker_memory())
+    };
+    for passes in Passes::all(&payload) {
+        let fresh = || passes.fresh(&WindowStore::default().unbudgeted());
+        let bill = fresh().default_worker_memory(chunk, crate::RowWork::Recorded).unwrap();
+        if passes.codec == "gzip" {
+            for work in [crate::RowWork::Passed, crate::RowWork::Replayed] {
+                assert_eq!(fresh().default_worker_memory(chunk, work), Some(bill));
+            }
+            assert!((1..=24).all(|jobs| bill.at(jobs) == jobs as u64 * bill.at(1)));
+            continue;
+        }
+        for jobs in [1, 2, 3, 4, 8, 24] {
+            let what = format!("{} at {jobs}", passes.codec);
+            let pass = fresh();
+            let work = crate::RowWork::Recorded;
+            let request = crate::ArrangementRequest::of(&*pass, chunk, work, Some(jobs));
+            assert_eq!(request.worker_memory, Some(bill), "{what}");
+            let allowance = crate::Allowance::Stated(4480 << 20);
+            let run = crate::Arrangement::resolve(&allowance, request).unwrap().parallelism();
+            assert_eq!(run, Parallelism::workers(jobs, bill.at(jobs)), "{what}");
+            assert_eq!(ahead(&pass, run).await, (jobs > 1).then_some(bill), "{what}");
+        }
+        let (held, short) = (bill.at(2), bill.at(2) - 1);
+        assert!(ahead(&fresh(), Parallelism::workers(2, held)).await.is_some(), "{}", passes.codec);
+        assert!(ahead(&fresh(), Parallelism::workers(2, short)).await.is_none());
+        assert_eq!(bill.affords(short, 8), 1, "{}: a carve of one", passes.codec);
+    }
+}
+
+/// **A fetched pass files nothing, whatever its run holds, and is billed a
+/// worker**, where a local one recording nothing is billed once and a read for
+/// each beside it (`docs/design/decisions.md`, "D344").
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetched_pass_never_runs_ahead_of_its_readers() {
+    let payload = lz4_test_payload();
+    let chunk = 1 << 20;
+    for passes in Passes::all(&payload).into_iter().skip(2) {
+        let fetched =
+            Feed::Fetched(crate::LocalFileSource::open(passes.file.path()).unwrap().into());
+        let fetched = passes.fresh_over(fetched, &WindowStore::default().unbudgeted());
+        let local = passes.fresh(&WindowStore::default().unbudgeted());
+        let bill = |pass: &OwnedSource, work| pass.default_worker_memory(chunk, work).unwrap();
+        let recorded = bill(&fetched, crate::RowWork::Recorded);
+        assert_eq!(recorded.at(4), 4 * recorded.at(1), "{}", passes.codec);
+        assert_eq!(recorded, bill(&fetched, crate::RowWork::Passed), "{}", passes.codec);
+        let passed = bill(&local, crate::RowWork::Passed);
+        assert_eq!(passed.at(4), passed.at(1) + (3 << 20), "{}", passes.codec);
+        assert_eq!(passed.at(1), bill(&local, crate::RowWork::Recorded).at(1), "{}", passes.codec);
+
+        let _reading = gathering(&fetched, 8);
+        let advice = fetched.partitions(0..payload.len() as u64, chunk, 1 << 30);
+        assert_eq!(advice.worker_memory(), recorded, "{}: as it is billed", passes.codec);
+        for at in (0..payload.len() / 2).step_by(50_000) {
+            let read = fetched.read_range(at as u64, 50_000).await.unwrap();
+            assert!(read[..] == payload[at..at + 50_000], "{}", passes.codec);
+            let cache = &fetched.holdings().decoding().parcels;
+            assert!(cache.retention.lock().unwrap().parcels.is_empty(), "{}", passes.codec);
+        }
+    }
+}
+
 /// **What stops the frontier is heard by the read that comes to it, past the
 /// text before it**, however far ahead it was met: what decoded within a read's
 /// length of it is lost, as it is to the read that fails in step with it.

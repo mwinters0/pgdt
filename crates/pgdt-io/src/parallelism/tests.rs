@@ -405,6 +405,12 @@ fn the_afforded_count_is_the_largest_one_the_cap_holds() {
         WorkerMemory::per_worker(138 << 20).pooling(128 << 20, POOL_DEPTH),
         WorkerMemory::per_worker(1).pooling(1, 1),
         WorkerMemory::per_worker(7).pooling(3, 9),
+        WorkerMemory::one_pass(80 << 20, 1 << 20),
+        WorkerMemory::one_pass(5, 0),
+        WorkerMemory::filing(78 << 20, 28 << 20, 1 << 20).reading_alone(1 << 20),
+        WorkerMemory::filing(5, 2, 1).plus_per_worker(3),
+        WorkerMemory::filing(78 << 20, 28 << 20, 1 << 20)
+            .most(WorkerMemory::per_worker(34 << 20).pooling(24 << 20, POOL_DEPTH)),
     ];
     for memory in shapes {
         for cap in [0u64, 1, 3, 7, 16, 100, 24 << 20, 128 << 20, 1 << 30, u64::MAX] {
@@ -414,6 +420,36 @@ fn the_afforded_count_is_the_largest_one_the_cap_holds() {
             }
         }
     }
+}
+
+/// **A first pass and the parcels it keeps ahead are billed once, a worker
+/// beside it the parcel it scans and its carry** (`docs/design/decisions.md`,
+/// "D344"): at one worker the pass alone, past it the pass, three parcels and
+/// the buffer a read decodes into for itself, and a parcel and a buffer each
+/// for the rest. Of a pass filing nothing each adds its read.
+#[test]
+fn one_pass_is_billed_once_whatever_the_count() {
+    let mib = |bytes: u64| bytes << 20;
+    let (pass, parcel, read) = (mib(20), mib(28), mib(1));
+    let filing = WorkerMemory::filing(pass, parcel, read).decoding(mib(8));
+    let expected = [(1, 20), (2, 134), (4, 192), (24, 772)];
+    for (workers, held) in expected {
+        assert_eq!(filing.at(workers), mib(held), "{workers} filing");
+    }
+    assert_eq!((filing.bytes_per_worker(), filing.decoder()), (parcel + read, mib(8)));
+    assert_eq!((filing.decoders(1), filing.decoders(24)), (mib(8), mib(8)), "one decode");
+
+    // An entry's pass is stated with its read beside it, counted once.
+    let entry = WorkerMemory::filing(pass, parcel, read).reading_alone(read);
+    assert_eq!((entry.at(1), entry.at(4)), (mib(21), mib(192)));
+
+    let passed = WorkerMemory::one_pass(pass, read);
+    assert_eq!((passed.at(1), passed.at(4), passed.at(24)), (mib(20), mib(23), mib(43)));
+
+    // Beside readers each decoding for itself, the larger at each count.
+    let either = filing.most(WorkerMemory::per_worker(mib(40)));
+    assert_eq!((either.at(1), either.at(2), either.at(24)), (mib(40), mib(134), mib(960)));
+    assert_eq!(passed.plus_per_worker(5).at(3), mib(22) + 15, "a batch each");
 }
 
 /// The bytes bind as well as the count, and they bind on the number of

@@ -2540,8 +2540,9 @@ ZRSS_LONG_JOBS: tuple[int, ...] = (1, 3)
 ZRSS_DATA_JOBS: tuple[int, ...] = (4, 24)
 
 #: The files that pass is read over, of `ZRSS_FILES`: the default-level frame
-#: and the lz4 CLI's. **Not the `long` frame's**, a pass of which is billed a
-#: worker its two decodes, past what `GZPASS_BUDGET` affords four of.
+#: and the lz4 CLI's. **Not the `long` frame's**: the parcels a pass keeps
+#: ahead are as long whatever its window, so its cell would add the one frame's
+#: parcels to the other's decodes, each held to its bill already.
 ZRSS_DATA_FILES: tuple[str, ...] = ("control_zst", "control_lz4_cli")
 
 #: `zstd-resident`'s files, in its tables' order: the registered input and

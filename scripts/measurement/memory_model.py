@@ -102,7 +102,7 @@ def reader_bytes(parcel: int) -> int:
 #: obtaining the buffer `retain` then pushes back, so the pool holds
 #: `(POOL_DEPTH.max(jobs) - 1) x parcel` on top of the one parcel each reader has in
 #: flight. That is `pool_bytes`, which the library bills as what the pool
-#: holds (`parallelism.rs`, `WorkerMemory`); naming it as a
+#: holds (`worker_memory.rs`, `WorkerMemory`); naming it as a
 #: column of its own is what keeps it out of the residual, where it would read
 #: as a term nothing accounts for.
 LIBRARY_POOL_DEPTH = 4

@@ -6,157 +6,10 @@ use std::num::NonZeroUsize;
 
 use crate::memory::{DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, margin_allowance};
 
-/// What a source holds resident while some number of concurrent workers read
-/// it — **a shape rather than a scalar**, because the cost is not linear in
-/// the count. See `docs/design/decisions.md`, "D4".
-///
-/// Two terms:
-///
-/// - **per worker**, paid once for each concurrent reader, which is what
-///   [`Partitioning::partition_bytes`](crate::Partitioning::partition_bytes) states; and
-/// - a **shared pool**, `(pool_depth.max(workers) − 1) × pool_unit` — the
-///   buffers a pool retains beside the one each worker is filling, which is
-///   the parcel pool's retention list and nothing every other source has.
-///
-/// **The pool term is arithmetic from `BufferPool`, not a safety margin.**
-/// `BufferPool::slots` clamps the parcel pool at `POOL_DEPTH` or the readers still reading, whichever is more, and
-/// `ParcelCache::slot` drains the retention list to `slots − 1` *before*
-/// obtaining the buffer a landed decode (`Decoding::land`, of a `ParcelCache::claim`) then pushes back onto it, so
-/// the pool holds `slots − 1` retained pallets beside the one pallet each worker
-/// has in flight — unbounded in the pallet size, which is why
-/// [`MEMORY_RESERVE`] cannot absorb it.
-///
-/// **A budget is solved against this, never divided by it**
-/// ([`WorkerMemory::affords`]).
-///
-/// **Part of the per-worker term may be one decode** ([`WorkerMemory::decoder`]):
-/// what a compressed source's reader holds to decode at all, sized by the file
-/// rather than the budget, so no floor shrinks it and a carve never clamps it
-/// (`docs/design/decisions.md`, "D288").
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct WorkerMemory {
-    per_worker: u64,
-    decoder: u64,
-    pool_unit: u64,
-    pool_depth: usize,
-}
+mod worker_memory;
 
-impl WorkerMemory {
-    /// A cost that is `per_worker` bytes a worker and nothing else — every
-    /// source's shape but the parcel-path one's.
-    pub const fn per_worker(per_worker: u64) -> Self {
-        Self { per_worker, decoder: 0, pool_unit: 0, pool_depth: 0 }
-    }
-
-    /// State that `decoder` bytes of the per-worker term are one decode, which
-    /// the floors cannot shrink — at most the per-worker term itself
-    /// (`docs/design/decisions.md`, "D288").
-    pub const fn decoding(mut self, decoder: u64) -> Self {
-        self.decoder = if decoder < self.per_worker { decoder } else { self.per_worker };
-        self
-    }
-
-    /// **The one decode each reader holds whatever its budget**, inside
-    /// [`WorkerMemory::bytes_per_worker`]: zero for a source decoding nothing
-    /// (`docs/design/decisions.md`, "D288").
-    pub const fn decoder(self) -> u64 {
-        self.decoder
-    }
-
-    /// State that a pool retains `unit` bytes for every slot but the one the
-    /// worker in flight is filling, over a pool `depth` slots deep or one slot
-    /// per worker, whichever is more — on top of the per-worker term.
-    pub const fn pooling(mut self, unit: u64, depth: usize) -> Self {
-        self.pool_unit = unit;
-        self.pool_depth = depth;
-        self
-    }
-
-    /// The per-worker term alone — **what one concurrent reader holds on its
-    /// own**, and what a reader is billed
-    /// ([`Partitioning::partition_bytes`](crate::Partitioning::partition_bytes)),
-    /// a cut being sized apart from it (`docs/design/decisions.md`, "D8").
-    ///
-    /// It is deliberately not "what one more reader adds", which is not one
-    /// number: the shared pool grows by a unit for every reader past
-    /// `pool_depth` and by nothing below it. What stays true at every count is
-    /// that a reader holds this much of its own — [`WorkerMemory::at`] is what
-    /// a caller sizing an allowance asks.
-    pub const fn bytes_per_worker(self) -> u64 {
-        self.per_worker
-    }
-
-    /// The shared pool at `workers` readers: `pool_depth.max(workers) − 1`
-    /// units, which is `BufferPool::slots` less the slot a decode is writing
-    /// into — flat up to the depth and rising with the count above it, and
-    /// zero for a shape with no pool unit ([`WorkerMemory::per_worker`]) or a
-    /// depth of at most one at one reader.
-    pub fn pool_bytes(self, workers: usize) -> u64 {
-        (self.pool_depth.max(workers).saturating_sub(1) as u64).saturating_mul(self.pool_unit)
-    }
-
-    /// What `workers` concurrent readers cost, in bytes.
-    pub fn at(self, workers: usize) -> u64 {
-        self.per_worker.saturating_mul(workers as u64).saturating_add(self.pool_bytes(workers))
-    }
-
-    /// Whether this source states no cost at all, which is the declining
-    /// default: such a source is bounded by the caller's own count and by
-    /// nothing here.
-    pub const fn is_zero(self) -> bool {
-        self.per_worker == 0 && self.pool_unit == 0
-    }
-
-    /// **What holds a reader of either**: each term the larger of the two, so
-    /// a run carved by it affords whichever its readers read.
-    #[must_use]
-    pub fn most(self, other: Self) -> Self {
-        Self {
-            per_worker: self.per_worker.max(other.per_worker),
-            decoder: self.decoder.max(other.decoder),
-            pool_unit: self.pool_unit.max(other.pool_unit),
-            pool_depth: self.pool_depth.max(other.pool_depth),
-        }
-    }
-
-    /// The same shape with `extra` bytes added to the per-worker term — what a
-    /// caller pinning a batch of its own on top of the source's charge pays
-    /// (`pgdt_query`'s `plan_partitions`).
-    pub const fn plus_per_worker(mut self, extra: u64) -> Self {
-        self.per_worker = self.per_worker.saturating_add(extra);
-        self
-    }
-
-    /// The largest count in `1..=most` that `cap` affords, **never zero**: a
-    /// cap too small for even one worker is a real arrangement, and one worker
-    /// is what the floors inside the mechanism deliver there.
-    ///
-    /// **Two regimes, because the cost is piecewise linear.** At or above
-    /// `pool_depth` every reader adds its own term *and* a pool slot, so the
-    /// cost is `n × (per_worker + pool_unit) − pool_unit` and the largest
-    /// affordable count there is a single division. Below the depth the shared
-    /// pool is a constant `(pool_depth − 1)` units, so the cost is linear again
-    /// with a different intercept; those candidates are enumerated rather than
-    /// divided for, and there are at most `pool_depth` of them — which every
-    /// shipped shape with a pool sets to `POOL_DEPTH` and every other to zero,
-    /// though the type accepts any.
-    ///
-    /// The cost is non-decreasing in the count on both pieces, so the first
-    /// regime's answer is final whenever it reaches the depth at all.
-    pub fn affords(self, cap: u64, most: usize) -> usize {
-        let most = most.max(1);
-        let above = match self.per_worker.saturating_add(self.pool_unit) {
-            0 => most,
-            slope => usize::try_from(cap.saturating_add(self.pool_unit) / slope)
-                .unwrap_or(usize::MAX)
-                .min(most),
-        };
-        if above >= self.pool_depth {
-            return above.max(1);
-        }
-        (1..=most.min(self.pool_depth)).rev().find(|workers| self.at(*workers) <= cap).unwrap_or(1)
-    }
-}
+pub(crate) use worker_memory::PARCELS_AHEAD;
+pub use worker_memory::{RowWork, WorkerMemory};
 
 /// How much concurrency a caller allows a scan or a query, and how much
 /// memory that concurrency may hold.
@@ -374,7 +227,7 @@ impl Parallelism {
         );
         let unabsorbed = held.saturating_sub(ceiling.saturating_sub(budget));
         // What is held never takes a decode off the budget ("D288").
-        let decoders = recommended(memory).map_or(0, |memory| memory.decoder() * jobs as u64);
+        let decoders = recommended(memory).map_or(0, |memory| memory.decoders(jobs));
         let gives = budget.saturating_sub(decoders);
         Self::workers(jobs, budget - unabsorbed.min(gives))
     }
@@ -443,7 +296,7 @@ impl Parallelism {
         let others = reader.saturating_mul(affords as u64 - 1);
         let room = charge_ceiling.map_or(cap, |ceiling| ceiling.saturating_sub(others).min(cap));
         let toward = memory.plus_per_worker(span.ceiling).at(affords).min(room);
-        let decoders = memory.decoder().saturating_mul(affords as u64);
+        let decoders = memory.decoders(affords);
         let shrinks = floor.at(affords).saturating_sub(decoders);
         (affords, cap.min(shrinks).saturating_add(decoders).max(toward))
     }

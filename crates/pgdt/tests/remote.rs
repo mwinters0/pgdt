@@ -246,7 +246,10 @@ async fn the_source_declines_every_advisory_answer_it_has_no_reading_for() {
         pgdt_io::Recommendation::Workers(1),
         "no block structure to cut at"
     );
-    assert!(source.default_worker_memory(1 << 10).is_none(), "no per-worker recommendation");
+    assert!(
+        source.default_worker_memory(1 << 10, pgdt_io::RowWork::Replayed).is_none(),
+        "no per-worker recommendation"
+    );
     assert!(source.parcel_decode_bytes(1 << 10).is_none(), "there is no parcel path to price");
     let advice = source.partitions(0..size, 1 << 10, pgdt_io::DEFAULT_MEMORY_BUDGET);
     assert_eq!(advice.max_partitions(), Some(1), "one partition");

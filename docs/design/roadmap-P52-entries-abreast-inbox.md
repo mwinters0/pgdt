@@ -57,19 +57,19 @@ rise of the metadata level over held statements, accepted (`runs/callgrind-41.3-
 
 ---
 
-## An archive's count bills each worker a first pass most never run
+## An archive's bill counts one first pass while mapping, and one a reader in a replay
 
-**Fact.** The file's source of a compressed archive recommends what its widest stream allows ("D336") and charges
-each worker a whole first pass, or what the widest indexed entry's reader holds where that is more
-(`crates/pgdt-io/src/source/local.rs`, `default_workers`, `default_worker_memory`; `EntryCharge`). A
-mapping pass reads one entry at a time, so at any count its
-pieces' chunks are cut for passes that do not run, a query's batch span is
-narrowed for readers an entry with no index yet, its one sub-stream, never seats, and an allowance
-lowers the count of an archive wholly indexed as though each reader ran a pass. lz4's is charged at its legacy maximum
-("D285"), zstd's at the first entry's window.
+**Fact.** The file's source of a compressed archive recommends what its widest stream allows ("D336") and is billed
+the larger, at each count, of the widest indexed entry's readers and first passes: one for a mapping pass, which reads one
+entry at a time, with the parcels it keeps ahead and a parcel for each worker beside it, and one for each reader of a
+replay ("D344"; `EntryCharge::memory`, asked with `RowWork`). So a replay's batch span is narrowed for readers an entry
+with no index yet, its one sub-stream, never seats, and an allowance lowers the count of an archive wholly indexed as
+though each reader ran a pass. A gzip file of a directory bills each worker a task besides. lz4's pass is charged at its
+legacy maximum ("D285"), zstd's at the first entry's window.
 
-**Why P52 cares.** Once entries are read beside one another the charge a worker is right and
-the recommendation, by one stream, too low; which entry sizes it, where their windows differ, is this phase's.
+**Why P52 cares.** Once entries are read beside one another a mapping pass runs several first passes, each keeping
+parcels ahead, and is billed one; the recommendation, by one stream, is too low; which entry sizes the bill, where their
+windows differ, is this phase's.
 
 **Origin.** The compressed entries' landing, 2026-12-13
 ([`decisions.md`](decisions.md), "D306"). *Contingent on* that file.
@@ -146,13 +146,12 @@ renamed in the phase that touches its file ([`roadmap.md`](roadmap.md), "The arc
 block and a run, pieces in flight up to a width and folded in file order with nothing drained; a first parse's text
 filed in the owner's parcel cache by its pass and claimed by readers seated as parcels are ready; an unstated count
 over an open stream a ceiling at the quota, where an indexed file keeps a count; the dump's owner told how many of a
-fold's workers are scanning, a gzip pass taking the rest as tasks; and a first pass billed what it holds, every
-worker no longer a whole pass (`KD235`).
+fold's workers are scanning, a gzip pass taking the rest as tasks; and a first pass billed what it holds, once, and
+its readers their parcels ("D344").
 
 **Why P52 cares.** Its readers across entries are pieces in that queue. Its sketch's "a compressed archive recommends
-a count" is to be read against the ceiling, and two entries above against the new bill and the tasks' division: "An
-archive's count bills each worker a first pass most never run" and "First passes abreast share one chunk pool and
-split the tasks ahead evenly".
+a count" is to be read against the ceiling, and "First passes abreast share one chunk pool and split the tasks ahead
+evenly" (above) against the tasks' division.
 
 **Origin.** P51's grilling, 2026-12-27. *Contingent on* P51 landing as specified.
 

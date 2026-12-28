@@ -267,8 +267,8 @@ codec's checks unmet. Code: `source/entry/compressed.rs`, `source/directory/smal
 ### D333 An entry's index is the dump's once a read has finished the entry, and what a reader is charged covers either read
 `CompressedEntry` begins a first pass at its first read and, once the dump's table holds the entry's index, reads by
 that: the pass's, filed as it meets the end, or a cache's, loaded all or none. A pass short of the end is dropped with
-its last reader's reads and files nothing. One charge covers an archive's readers (D308): a first pass, or a task's
-where larger, a gzip file over one chunk, and the widest indexed entry's reader. Passes over one owner divide the tasks
+its last reader's reads and files nothing. One charge covers an archive's readers (D308): a first pass, mapping one at a
+time (D344), or a gzip file's a worker, and the widest indexed entry's reader. Passes over one owner divide the tasks
 its runs afford. A pass says it started once read past a spacing. Its last bytes are kept for the read past the rows
 (D306). Why: one machinery decodes every stream of rows; what a partial index saves is P51's to weigh; an archive is
 thousands of small entries, each a status line. Rejected: a partial row, a resume over it telling a stream's end unmet

@@ -20,14 +20,29 @@ pub(crate) struct Sizing {
     /// holds whatever its budget, which no floor shrinks
     /// (`docs/design/decisions.md`, "D288").
     pub(crate) decoder_bytes: u64,
-    /// What one task ahead of the frontier holds.
+    /// What one task ahead of the frontier holds, zero for a codec whose pass
+    /// runs none.
     pub(crate) task_bytes: u64,
-    /// What the pass's one partition costs while it is open.
-    pub(crate) reader_bytes: u64,
     /// A fetched download's piece.
     #[cfg(any(feature = "http", test))]
     pub(crate) piece: std::num::NonZeroU64,
     /// What a fetched download holds a worker.
     #[cfg(any(feature = "http", test))]
     pub(crate) download_bytes: u64,
+}
+
+impl Sizing {
+    /// Whether the codec's pass runs tasks ahead of its frontier, however few
+    /// chunks this file has: a gzip file's alone.
+    pub(crate) fn runs_tasks(&self) -> bool {
+        self.task_bytes > 0
+    }
+
+    /// What each worker of a pass that runs tasks holds: the pass, or a task
+    /// where that is more and the file has a chunk for one. `None` where the
+    /// pass is one decode whatever the count.
+    pub(crate) fn each(&self) -> Option<u64> {
+        let task = if self.chunks > 1 { self.task_bytes } else { 0 };
+        self.runs_tasks().then(|| self.pass_bytes.max(task))
+    }
 }

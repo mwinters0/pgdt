@@ -283,7 +283,7 @@ impl TableProvider for PgDumpTable {
             budget
                 .draw(
                     state.config().target_partitions(),
-                    source.default_worker_memory(read.chunk()),
+                    source.default_worker_memory(read.chunk(), pgdt_io::RowWork::Replayed),
                     pool_limit(state),
                     settings.memory,
                     line_charge,

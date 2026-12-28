@@ -202,7 +202,6 @@ pub(in crate::source::compressed) fn sizing(window: u64) -> Sizing {
         pass_bytes: 2 * decode + SKIP_SCRATCH as u64,
         decoder_bytes: decode,
         task_bytes: 0,
-        reader_bytes: decode + SKIP_SCRATCH as u64,
         #[cfg(any(feature = "http", test))]
         piece: PIECE,
         #[cfg(any(feature = "http", test))]

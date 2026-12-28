@@ -302,6 +302,7 @@ READ = tuple(
         "lib",
         "memory",
         "parallelism",
+        "parallelism/worker_memory",
         "partition",
         "source",
         "source/local",

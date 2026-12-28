@@ -21,7 +21,7 @@ use super::named::Named;
 use super::pass::{Pass, Route, Served};
 use super::sizing::Sizing;
 use crate::kept::Kept;
-use crate::parallelism::{WorkerMemory, worker_count};
+use crate::parallelism::{RowWork, WorkerMemory, worker_count};
 use crate::source::ByteRangeSource;
 use crate::source::compressed::parcels::DecodeBudget;
 use crate::source::compressed::{CompressedFileSource, short_read};
@@ -233,14 +233,73 @@ impl<C: PassCodec> Shared<C> {
     }
 
     /// What the pass holds besides its tasks, and what a task ahead holds: a
-    /// fetched file's download adds its pieces to each
-    /// ([`Sizing::download_bytes`]), a local file's nothing.
+    /// fetched file's download adds its pieces to each, a local file's nothing.
     pub(super) fn charges(&self) -> (u64, u64) {
+        let download = self.download_bytes();
+        (self.sizing.pass_bytes + download, self.sizing.task_bytes + download)
+    }
+
+    /// What a fetched file's download holds a worker
+    /// ([`Sizing::download_bytes`]), a local file having none.
+    fn download_bytes(&self) -> u64 {
         #[cfg(any(feature = "http", test))]
         let download = if self.download.is_some() { self.sizing.download_bytes } else { 0 };
         #[cfg(not(any(feature = "http", test)))]
         let download = 0;
-        (self.sizing.pass_bytes + download, self.sizing.task_bytes + download)
+        download
+    }
+
+    /// **What the workers doing `work` hold while the stream is open**, each
+    /// reading `chunk` bytes at a time.
+    ///
+    /// **A local pass of one decode is billed once**, its decodes and the skip
+    /// scratch, its windows being on disk: with the parcels it keeps ahead and
+    /// a parcel for each reader where the rows are recorded, and elsewhere, the
+    /// pass filing nothing, with a chunk for each
+    /// (`docs/design/decisions.md`, "D344").
+    ///
+    /// **A pass that runs tasks bills each worker alike**, the larger of the
+    /// whole pass and a task ([`Sizing::each`]): what one holds running and
+    /// waiting for the frontier, the pass's own inside the first's. The
+    /// frontier's decode alone is the one no floor shrinks
+    /// ([`Sizing::decoder_bytes`]; "D288").
+    ///
+    /// Deficiency register: `deficiency: KD235` — a fetched zstd or lz4 file
+    /// bills each worker a stated count names the whole pass and its download's
+    /// pieces, though one pass runs and files nothing ahead: at `N` workers,
+    /// `N - 1` passes nothing holds. Billed once, a run that reads blocks
+    /// again after its pass would do it inside one reader's budget. **(b) owned
+    /// by P51**, slice 51.11, which files its parcels.
+    pub(super) fn open_memory(&self, chunk: usize, work: RowWork) -> WorkerMemory {
+        let each = self.sizing.each();
+        let memory = if self.is_fetched() || each.is_some() {
+            let each = each.unwrap_or(self.sizing.pass_bytes);
+            WorkerMemory::per_worker(each + self.download_bytes())
+        } else {
+            match work {
+                RowWork::Recorded => self.filing(chunk),
+                RowWork::Passed | RowWork::Replayed => {
+                    WorkerMemory::one_pass(self.sizing.pass_bytes, chunk as u64)
+                }
+            }
+        };
+        memory.decoding(self.sizing.decoder_bytes)
+    }
+
+    /// What the pass and its readers hold where it files parcels ahead of them,
+    /// each reading `chunk` bytes at a time and an entry's read its archive's
+    /// frame beside.
+    pub(super) fn filing(&self, chunk: usize) -> WorkerMemory {
+        let read = match self.named.stream() {
+            Some(_) => self.holdings.dump().entry_charge().beside(chunk),
+            None => chunk,
+        };
+        WorkerMemory::filing(self.sizing.pass_bytes, self.ahead.slot as u64, read as u64)
+    }
+
+    /// Whether the stream is a fetched object's.
+    pub(super) fn is_fetched(&self) -> bool {
+        !matches!(self.feed, Feed::Pulled { .. })
     }
 
     /// Say the pass has started, once, at the first read, `to` where that ends,

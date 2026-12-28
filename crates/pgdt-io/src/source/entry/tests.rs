@@ -138,8 +138,8 @@ impl ByteRangeSource for Watched {
         self.note("default_workers");
         crate::Recommendation::Workers(9)
     }
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        self.file.default_worker_memory(chunk)
+    fn default_worker_memory(&self, chunk: usize, work: crate::RowWork) -> Option<WorkerMemory> {
+        self.file.default_worker_memory(chunk, work)
     }
     fn hint_floor(&self, _: Option<RunFloor>) {
         self.note("hint_floor");
@@ -377,5 +377,8 @@ async fn every_method_of_the_trait_is_answered() {
     let advice = entry.partitions(0..10, 1 << 10, crate::DEFAULT_MEMORY_BUDGET);
     assert_eq!(advice.max_partitions(), Some(1));
     assert_eq!(advice.partition_bytes(), 1 << 10);
-    assert_eq!(entry.default_worker_memory(1 << 10).unwrap().bytes_per_worker(), 1 << 10);
+    assert_eq!(
+        entry.default_worker_memory(1 << 10, crate::RowWork::Replayed).unwrap().bytes_per_worker(),
+        1 << 10
+    );
 }

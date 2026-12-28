@@ -48,9 +48,13 @@ class ZstdResident(unittest.TestCase):
     #: among them, are `runs/p55.6-probe/out.txt`'s, built at `27daa3ec` over
     #: the generated inputs, the `long` frame's parcel 24 MiB exactly, and the
     #: binding share's `runs/p55.6-probe-2pct/out.txt`'s, of the same build:
-    #: every bill at 2% the default's.
+    #: every bill at 2% the default's. The passes gathering statistics are
+    #: `runs/51.7.1-one-pass/c.sql.{zst,lz4}.data.log`'s, over files of the same
+    #: windows, an lz4 pass being charged one decode whatever its blocks.
     STATED_BILLS: dict[tuple[str, str, int], int] = {
         ("control_zst", "pass", 1): 20_780_530,
+        ("control_zst", "data", 4): 201_135_602,
+        ("control_zst", "data", 24): 809_309_682,
         ("control_zst", "parcel", 1): 112_069_369,
         ("control_zst", "parcel", 4): 221_785_060,
         ("control_zst", "parcel", 24): 1_456_539_480,
@@ -62,6 +66,8 @@ class ZstdResident(unittest.TestCase):
         ("control_zst_long", "parcel", 1): 640_551_673,
         ("control_zst_long", "parcel", 3): 1_770_660_075,
         ("control_lz4_cli", "pass", 1): 36_176_168,
+        ("control_lz4_cli", "data", 4): 216_531_240,
+        ("control_lz4_cli", "data", 24): 824_705_320,
         ("control_lz4_cli", "parcel", 1): 111_280_132,
         ("control_lz4_cli", "parcel", 4): 218_628_112,
         ("control_lz4_cli", "parcel", 24): 1_437_597_792,
@@ -365,15 +371,19 @@ class ZstdResident(unittest.TestCase):
                 shapes._script(f"{family}2")
 
     def test_a_pass_gathering_statistics_affords_its_widest_count(self):
-        # The `long` frame's is the one left out: four of its passes are past
-        # the budget, so a stated four would resolve lower.
-        def widest(name):
-            terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
-            return frame_charge.frame_first_pass_charge(1, terms.pass_bytes)
-
         for name in shapes.ZRSS_DATA_FILES:
-            self.assertLess(max(shapes.ZRSS_DATA_JOBS) * widest(name), shapes.GZPASS_BUDGET)
-        self.assertGreater(min(shapes.ZRSS_DATA_JOBS) * widest(zstd_resident.LONG_INPUT), shapes.GZPASS_BUDGET)
+            with self.subTest(input=name):
+                terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
+                billed = frame_charge.frame_first_pass_charge(max(shapes.ZRSS_DATA_JOBS), terms.pass_bytes, True)
+                self.assertLess(billed, shapes.GZPASS_BUDGET)
+
+    def test_a_pass_is_billed_once_and_its_parcels_where_it_gathers(self):
+        mib = 1 << 20
+        charge = frame_charge.frame_first_pass_charge
+        for gathers in (False, True):
+            self.assertEqual(charge(1, 20 * mib, gathers), 20 * mib)
+        self.assertEqual([charge(j, 20 * mib) // mib for j in (4, 24)], [23, 43])
+        self.assertEqual([charge(j, 20 * mib, True) // mib for j in (2, 4, 24)], [134, 192, 772])
 
     def test_a_resumed_pass_is_the_first_pass_over_the_cache_its_stopped_builders_left(self):
         script = shapes._script(shapes.ZRSS_RESUMED)
@@ -550,8 +560,11 @@ class ZstdResident(unittest.TestCase):
             f"max_source_span: Some({frame_charge.QUERY_SOURCE_SPAN >> 20} << 20),",
             (repo / "crates/pgdt-query/src/options.rs").read_text(),
         )
-        shell = (compressed / "first_pass.rs").read_text()
-        self.assertIn("let per_worker = if ahead { pass.max(task) } else { pass };", shell)
+        worker_memory = (repo / "crates/pgdt-io/src/parallelism/worker_memory.rs").read_text()
+        self.assertIn(f"const PARCELS_AHEAD: usize = {frame_charge.PARCELS_AHEAD};", worker_memory)
+        overrun = frame_charge.FIRST_PASS_PARCEL_SLOT - gzip_charge.LIBRARY_GZIP_SPACING
+        filing = (compressed / "first_pass/filing.rs").read_text()
+        self.assertIn(f"const OVERRUN: u64 = {overrun >> 20} << 20;", filing)
         self.assertEqual(frame_charge.FRAME_SKIP_SCRATCH, gzip_charge.GZIP_SKIP_SCRATCH)
 
     def test_the_headers_state_the_windows_and_blocks_the_spec_names(self):
@@ -576,8 +589,9 @@ class ZstdResident(unittest.TestCase):
         for (name, kind, jobs), stated in self.STATED_BILLS.items():
             terms = frame_charge.frame_terms(zstd_resident.frame_of(name))
             with self.subTest(input=name, kind=kind, jobs=jobs):
-                if kind in ("pass", "resumed", "settle"):
-                    self.assertEqual(frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), stated)
+                if kind in ("pass", "resumed", "settle", "data"):
+                    billed = frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes, kind == "data")
+                    self.assertEqual(billed, stated)
                 elif kind == "cold":
                     self.assertEqual(frame_charge.frame_cold_query_charge(terms.pass_bytes), stated)
                 else:

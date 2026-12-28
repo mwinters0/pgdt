@@ -12,7 +12,7 @@ use crate::memory::{
     DEFAULT_MEMORY_BUDGET, MEMORY_RESERVE, MemoryLimit, available_memory_in,
     discover_memory_limit_in, margin_allowance, margin_room,
 };
-use crate::parallelism::{BatchSpan, Lines, Parallelism, WorkerMemory};
+use crate::parallelism::{BatchSpan, Lines, Parallelism, RowWork, WorkerMemory};
 use crate::{ByteRangeSource, Recommendation};
 
 /// A resident allowance — the number a container is given — and where it
@@ -206,17 +206,22 @@ impl ArrangementRequest {
     }
 
     /// What `source` recommends to a mapping pass reading `chunk` bytes at a
-    /// time, with `stated` in place of its worker count where somebody stated
+    /// time and doing `work` with its rows, with `stated` in place of its worker count where somebody stated
     /// one — the source's answer is used only where none was (`docs/design/decisions.md`, "D64") — and a ceiling it
     /// recommends asked as [`Jobs::Ceiling`], which the pass's interior split
     /// probes ("D201").
-    pub fn of(source: &dyn ByteRangeSource, chunk: usize, stated: Option<usize>) -> Self {
+    pub fn of(
+        source: &dyn ByteRangeSource,
+        chunk: usize,
+        work: RowWork,
+        stated: Option<usize>,
+    ) -> Self {
         let jobs = match (stated, source.default_workers()) {
             (Some(jobs), _) => Jobs::Stated(jobs),
             (None, Recommendation::Workers(jobs)) => Jobs::Recommended(jobs),
             (None, Recommendation::Ceiling(jobs)) => Jobs::Ceiling(jobs),
         };
-        Self { jobs, ..Self::recommended(1, source.default_worker_memory(chunk)) }
+        Self { jobs, ..Self::recommended(1, source.default_worker_memory(chunk, work)) }
     }
 
     /// **What `source` recommends to a reader planning its cut before it
@@ -224,7 +229,7 @@ impl ArrangementRequest {
     /// ceiling taken at its floor, one worker recommended
     /// (`docs/design/decisions.md`, "D2", "D201").
     pub fn planned(source: &dyn ByteRangeSource, chunk: usize, stated: Option<usize>) -> Self {
-        let request = Self::of(source, chunk, stated);
+        let request = Self::of(source, chunk, RowWork::Replayed, stated);
         match request.jobs {
             Jobs::Ceiling(_) => Self { jobs: Jobs::Recommended(1), ..request },
             Jobs::Stated(_) | Jobs::Recommended(_) => request,

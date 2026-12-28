@@ -425,9 +425,9 @@ as for gzip. What differs:
 **The first pass is one reader, decompression included.** A zstd or lz4 file
 gives a worker nowhere to start decompressing until the pass has been there,
 so one worker decompresses, and with no `--jobs` it is the one that scans. Where
-`parse` gathers statistics, a `--jobs` of several (from 5 for lz4 and from 7 for
-zstd, as `pg_dump` writes them) lets it decompress on a second, ahead of the
-scan; more than that gain nothing further:
+`parse` gathers statistics, `--jobs 2` lets it decompress on a second, ahead of
+the scan, if the memory allowance holds the text it keeps ready; more than that
+gain nothing further. So does a compressed table's data in an archive:
 
 ```
 $ pgdt parse --source mydump.sql.zst
@@ -1535,8 +1535,8 @@ prints, below).
 
 A gzip file's first pass is one more until it ends: its scan is one reader
 whatever you set, and only its decompression runs on the workers (above,
-"gzip files: the first pass builds the index"); a zstd or lz4 file's runs its
-decompression on that one reader too (above, "zstd and lz4 files"). Once the
+"gzip files: the first pass builds the index"); a zstd or lz4 file is
+decompressed by one worker, its reader or one beside it (above, "zstd and lz4 files"). Once the
 index is built the file is split like any compressed one.
 
 A plain (uncompressed) file *is* split, each worker charged the one read

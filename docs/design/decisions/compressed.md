@@ -378,14 +378,14 @@ Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table
 
 ### D295 A first pass decodes ahead of its readers where their rows are gathered or checked, and inside its reader's read elsewhere
 A reader scanning rows it gathers or checks says so (`Holdings::scanning`). Where that leaves the pass a thread and the
-bill holds the parcels, the frontier decodes on the kept thread (D126), a parcel at a time into the parcel cache (D332):
-at most three unread, resting rather than waiting. A read finding its parcel unfiled waits for the one being decoded, or
-files it. Why: there the scan outweighs the decode. Elsewhere, at one worker or the metadata level, a thread ahead takes
-only the scan off the reader, a small share. Rejected: one there, which won no cell of `first-pass-thread`; a queue of
-the pass's own, a second store; a zstd or lz4 pass speculating as gzip's does (D125), failing at the first block reusing
-its predecessor's tables; a read across parcels in a chunk slot, waiting on itself (D5). Reopens: elsewhere, a scan no
-longer a small share: a zstd decode made much cheaper (D286's walk), or a dearer scan. Code: `first_pass/ahead.rs`.
-Evidence: its tests, `first-pass-thread`, `frame-first-pass`.
+run's budget its bill (D344), the frontier decodes on the kept thread (D126), a parcel at a time into the parcel cache
+(D332): at most three unread, resting rather than waiting. A read finding its parcel unfiled waits for the one being
+decoded, or files it. Why: there the scan outweighs the decode. Elsewhere, at one worker or the metadata level, a thread
+ahead takes only the scan off the reader, a small share. Rejected: one there, which won no cell of `first-pass-thread`;
+a queue of the pass's own, a second store; a zstd or lz4 pass speculating as gzip's does (D125), failing at the first
+block reusing its predecessor's tables; a read across parcels in a chunk slot, waiting on itself (D5). Reopens:
+elsewhere, a scan no longer a small share: a zstd decode made much cheaper (D286's walk), or a dearer scan. Code:
+`first_pass/ahead.rs`. Evidence: its tests, `first-pass-thread`, `frame-first-pass`.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,

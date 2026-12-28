@@ -308,7 +308,11 @@ impl ByteRangeSource for Parks {
     fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.inner.partitions(range, chunk, budget)
     }
-    fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
+    fn default_worker_memory(
+        &self,
+        _chunk: usize,
+        _work: pgdt_io::RowWork,
+    ) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
     }
 }
@@ -318,7 +322,12 @@ impl ByteRangeSource for Parks {
 /// the room, so the earliest, alone, parks the readers after it.
 fn parking(source: &dyn ByteRangeSource, jobs: usize) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
-    let stated = ArrangementRequest::of(source, pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES, Some(jobs));
+    let stated = ArrangementRequest::of(
+        source,
+        pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+        pgdt_io::RowWork::Recorded,
+        Some(jobs),
+    );
     let room = Arrangement::resolve(&allowance, stated).unwrap().ledger().capacity().unwrap();
     let arrangement =
         Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated }).unwrap();

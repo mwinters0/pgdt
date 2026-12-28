@@ -342,13 +342,14 @@ async fn a_reader_is_charged_a_first_pass_over_the_chunks() {
     let (_file, local) = source_of(&framed(&stream(EntryCodec::Gzip, &plain), 4096, 0, 7));
     let file = OwnedSource::from(local);
     let chunk = SCAN_CHUNK_DEFAULT_SIZE_BYTES;
-    assert_eq!(file.default_worker_memory(chunk).unwrap().decoder(), 0);
+    assert_eq!(file.default_worker_memory(chunk, crate::RowWork::Replayed).unwrap().decoder(), 0);
     let entry = entry(&file, 0, EntryCodec::Gzip).await;
-    let memory = file.default_worker_memory(chunk).unwrap();
-    assert_eq!(memory, file.dump().entry_charge().memory(chunk + FRAMED_READ));
+    let memory = file.default_worker_memory(chunk, crate::RowWork::Replayed).unwrap();
+    let charge = file.dump().entry_charge();
+    assert_eq!(memory, charge.memory(chunk + FRAMED_READ, 0, crate::RowWork::Replayed));
     assert_eq!(file.default_workers(), Recommendation::Workers(1));
     assert_eq!(entry.default_workers(), Recommendation::Workers(1));
-    assert_eq!(entry.default_worker_memory(chunk), Some(memory));
+    assert_eq!(entry.default_worker_memory(chunk, crate::RowWork::Replayed), Some(memory));
     let advice = entry.partitions(0..10, chunk, DEFAULT_MEMORY_BUDGET);
     assert!(advice.max_partitions() == Some(1) && advice.is_one_readers());
     assert_eq!(advice.partition_bytes(), memory.bytes_per_worker());
@@ -371,7 +372,12 @@ async fn a_wider_entry_past_the_runs_floor_is_refused_by_name() {
     let (_file, local) = source_of(&bytes);
     let file = OwnedSource::from(local);
     entry(&file, 0, EntryCodec::Zstd).await;
-    let request = ArrangementRequest::of(&*file, SCAN_CHUNK_DEFAULT_SIZE_BYTES, Some(1));
+    let request = ArrangementRequest::of(
+        &*file,
+        SCAN_CHUNK_DEFAULT_SIZE_BYTES,
+        crate::RowWork::Recorded,
+        Some(1),
+    );
     let reads = async |allowance: u64| {
         let arrangement = Arrangement::resolve(&Allowance::Stated(allowance), request).unwrap();
         let start = narrow.len() as u64;
@@ -395,5 +401,10 @@ fn a_local_file_takes_the_hint_of_its_archive() {
     let (file, _) = source_of(b"#");
     let file = LocalFileSource::open(file.path()).unwrap();
     file.dump().set_entry_charge(EntryCharge::passing(5, 5));
-    assert_eq!(file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES).unwrap().decoder(), 5);
+    assert_eq!(
+        file.default_worker_memory(SCAN_CHUNK_DEFAULT_SIZE_BYTES, crate::RowWork::Replayed)
+            .unwrap()
+            .decoder(),
+        5
+    );
 }

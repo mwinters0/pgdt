@@ -8,7 +8,7 @@ use clap::Args;
 use namespace_init::InitShutdown;
 use pgdt_dump::cache::Held;
 use pgdt_dump::preamble_only;
-use pgdt_io::Origin;
+use pgdt_io::{Origin, RowWork};
 use pgdt_mapping::StoppedIn;
 use pgdt_mapping::statistics::{
     ROW_GROUP_DEFAULT_MIN_ROWS, RowGroupSize, StatisticsLevel, StatisticsRequest,
@@ -233,8 +233,10 @@ pub(crate) async fn run(args: ParseArgs, init: &mut InitShutdown) -> Result<()> 
     };
     // The pass is carved at the chunk it will read by, a source pricing its
     // readers by it (D4).
+    let records = statistics.gathers() || postgres_invalid_values == PostgresInvalidValues::Strict;
+    let work = if records { RowWork::Recorded } else { RowWork::Passed };
     let parallel = stated
-        .resolve(source.as_ref(), read.options().chunk(), cached_statistics)
+        .resolve(source.as_ref(), read.options().chunk(), work, cached_statistics)
         .map_err(|e| refusal(e, &origin))?;
     parallel.announce();
     // Once, before the pass starts, as `query` says its replay's.

@@ -13,6 +13,12 @@ use crate::source::compressed::parcels::OpenParcels;
 /// longer still is filed in pieces.
 const OVERRUN: u64 = 4 << 20;
 
+/// **The slot a pass decodes a parcel into**, its parcels beginning `spacing`
+/// apart: what is billed for each parcel it files.
+pub(crate) const fn parcel_slot(spacing: u64) -> u64 {
+    spacing.saturating_add(if spacing < OVERRUN { spacing } else { OVERRUN })
+}
+
 /// What a pass has filed and what is filing it.
 pub(super) struct Ahead {
     /// The parcels filed, which the cache keeps under this value's address.
@@ -50,10 +56,9 @@ pub(super) enum Run {
 impl Ahead {
     /// Nothing filed, of a stream whose parcels begin `spacing` apart.
     pub(super) fn new(spacing: u64) -> Self {
-        let slot = usize::try_from(spacing.saturating_add(spacing.min(OVERRUN)));
         Self {
             parcels: Arc::default(),
-            slot: slot.unwrap_or(usize::MAX),
+            slot: usize::try_from(parcel_slot(spacing)).unwrap_or(usize::MAX),
             driver: Mutex::default(),
             moved: Condvar::new(),
         }

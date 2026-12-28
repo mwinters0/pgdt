@@ -1594,7 +1594,7 @@ def run_reserve(session: Session) -> str:
         f"`POOL_DEPTH` = {memory_model.LIBRARY_POOL_DEPTH} and `ParcelCache::slot` drains to one below it "
         "before taking the buffer `Decoding::land` pushes back, so the pool holds "
         "`(POOL_DEPTH.max(jobs) − 1) × parcel` on top of the block each reader has in flight — "
-        "billed at **every** count (`parallelism.rs`, `WorkerMemory`). What is left is what the charge "
+        "billed at **every** count (`worker_memory.rs`, `WorkerMemory`). What is left is what the charge "
         "does not bill, and this column does not name it: the instrument legs below attribute "
         "a remainder of their own, which is a different subtraction on a different build. A "
         "leg that declined the parcel path is absent, holding none of these "

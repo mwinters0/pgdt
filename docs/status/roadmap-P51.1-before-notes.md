@@ -26,14 +26,14 @@ gzip scan holds against its charge" and "What a zstd or lz4 scan holds against i
   worker against the tree before is read across builds, by `--baseline` at the phase's sitting.
 - **`gzip-resident` reads both single members' first pass gathering statistics**, at its three counts, the limit
   leg's among them; **`zstd-resident` the default zstd frame's and the lz4 CLI's**, at 4 and 24. The `long` frame has no
-  such leg: four of its passes are past the allowance while a pass is billed a worker (`KD235`), so 51.7.1 decides
-  whether it gains one with the bill.
+  such leg: its pass's decodes are its own first pass's cell's, and the parcels ahead of a reader the default frame's.
 - **What the statistics hold is in no worker's bill**, so it stands in a gathering cell's remainder. Over the limit
   member it is most of what `MEMORY_UNPOOLED_BOUND` allows, half of it interned text: a cell past the bound
   there is read against the run's own `statistics held` line before it is called a finding, a line the sitting keeps
   nowhere, so by a run beside it.
 - **At 4 and 24 jobs every one of those cells is an over-bill**, one reader running where the count is
-  billed. That publishes as a refuted model and is `KD235`'s and a gzip task's charge's, not the leg's. What a shared
+  billed. That publishes as a refuted model and is the bill's, not the leg's: a gzip file's a task a worker, and the
+  others' as it stood before "D344". What a shared
   parse must do is stay inside.
 - **Each check was met by real runs**: `runs/51.1-instrument/trial.sh` ran every file's parse at 4 and 24, `trial.log`
   its output, which the stand-ins copy. An archive opens a first pass over its entry too, and the check holds it to one.

@@ -741,7 +741,7 @@ class CompressedAccount(unittest.TestCase):
         # site, which is what is pinned here.
         src = test_support.read_path_source()
         self.assertIn(
-            "fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {\n"
+            "fn default_worker_memory(&self, chunk: usize, _work: RowWork) -> Option<WorkerMemory> {\n"
             "        self.charge.parcel_worker_memory(chunk)",
             src,
         )

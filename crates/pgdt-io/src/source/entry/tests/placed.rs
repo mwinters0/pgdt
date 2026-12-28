@@ -124,7 +124,7 @@ async fn an_entry_is_cut_at_its_places() {
     let inside: Vec<u64> = inside.iter().map(|place| place.offset).collect();
     assert!(inside.len() > 10 && cuts(&advice) == inside, "{advice:?}");
     assert!(!advice.is_one_readers());
-    let charge = told.default_worker_memory(READ).unwrap();
+    let charge = told.default_worker_memory(READ, crate::RowWork::Replayed).unwrap();
     assert_eq!(charge.bytes_per_worker(), (READ + FRAMED_READ) as u64);
     assert_eq!(advice.worker_memory(), charge);
     // A plain file keeps no parcel for a piece to hold.

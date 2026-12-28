@@ -13,7 +13,7 @@ use bytes::Bytes;
 use pgdt_core::{EntryName, Error, Result};
 
 use crate::cores;
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 use crate::source::holdings::{Holdings, OpenedDump, Sealed};
 use crate::source::pool::BufferPool;
@@ -610,7 +610,7 @@ impl ByteRangeSource for CompressedFileSource {
     /// **It is charged at the chunk the caller will read by**, which is what
     /// `StreamCharge::affordable` compares a budget against once the loop has
     /// announced it.
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
+    fn default_worker_memory(&self, chunk: usize, _work: RowWork) -> Option<WorkerMemory> {
         self.charge.parcel_worker_memory(chunk)
     }
 

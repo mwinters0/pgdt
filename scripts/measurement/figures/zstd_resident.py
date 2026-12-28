@@ -67,7 +67,13 @@ PASS_LEGS = (shapes.ZRSS_PASS, shapes.ZRSS_RESUMED)
 def is_first_pass(spec: runspec.RunSpec) -> bool:
     """Whether a leg is a first pass, billed as one: one of `PASS_LEGS`, or
     the pass gathering statistics at one of its counts."""
-    return spec.command in PASS_LEGS or spec.command.startswith(shapes.ZRSS_DATA)
+    return spec.command in PASS_LEGS or gathers(spec)
+
+
+def gathers(spec: runspec.RunSpec) -> bool:
+    """Whether a leg is a first pass gathering statistics, whose pass decodes
+    ahead of its readers."""
+    return spec.command.startswith(shapes.ZRSS_DATA)
 
 
 #: The counts `pgdt`'s introspection build reports of decodes a first pass
@@ -448,7 +454,7 @@ def cell_problems(
     by spec (each leg's `Session.reported`).
 
     A first pass must resolve its count, one but for the one gathering
-    statistics, bill the mirror's pass a worker, and say it opened a serial
+    statistics, bill the mirror's pass and those beside it, and say it opened a serial
     pass from the frame's start; a resumed one must also say it resumed, and
     at checkpoint `shapes.ZRSS_STOPPED` or later, short of which its scan
     crosses no pallet end behind the frontier (`RESUMED_CROSSED`). A parcel cell must be the read its
@@ -470,7 +476,7 @@ def cell_problems(
         jobs = jobs_of(spec)
         terms = frame_charge.frame_terms(frame_of(spec.input))
         if is_first_pass(spec):
-            billed = frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes)
+            billed = frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes, gathers(spec))
             if report.get("resolved_jobs") != str(jobs):
                 problems.append(
                     f"{spec.label}: the run resolved {report.get('resolved_jobs', 'no')} worker(s) "
@@ -524,7 +530,7 @@ def leg_bill(spec: runspec.RunSpec, report: Mapping[str, str]) -> tuple[int, int
     if spec.command == shapes.ZRSS_COLD:
         return frame_charge.frame_cold_query_charge(terms.pass_bytes), 0
     if is_first_pass(spec):
-        return frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes), 0
+        return frame_charge.frame_first_pass_charge(jobs, terms.pass_bytes, gathers(spec)), 0
     billed = int(report["cli_resolved_budget"])
     parcel = int(frame_charge.solved_parcel(billed, jobs, terms.pallet_decode))
     return billed, memory_model.pool_bytes(parcel, jobs)
@@ -566,7 +572,7 @@ def run_zstd_resident(session: Session) -> str:
     the bounds, refute D322's claim that what a reader holds stays put.
 
     **The bill is held to the run's own.** A first pass's `scan started`
-    states the budget its count spends, the mirror's pass a worker, and a
+    states the budget its count spends, the mirror's pass and those beside it, and a
     parcel cell's `resolved the arrangement` its charge, whose one unstated
     term, the largest parcel, every count of one file must solve to alike
     (`frame_charge.parcel_problem`), so a drifted mirror refuses the figure
@@ -584,7 +590,10 @@ def run_zstd_resident(session: Session) -> str:
     parcel spacing (`stand_ins.zstd_resident`).
 
     **The first pass gathering statistics** is a default parse's, the level
-    at which a second reader has work to share, billed a pass a worker. What
+    at which the pass decodes ahead of its readers, billed the pass, the
+    parcels it keeps ahead and one for each reader beside it. The `long` frame
+    has no such cell: its pass's decodes are its first pass's cell's to hold,
+    and the parcels beside them the default level's. What
     the statistics hold is in no worker's bill, as in `gzip-resident`'s
     gathering legs, so they stand in its remainder.
 
@@ -721,8 +730,8 @@ def run_zstd_resident(session: Session) -> str:
         f"**`MEMORY_RESERVE`** ({formatting._fmt_budget_bytes(memory_model.LIBRARY_MEMORY_RESERVE)}), above which "
         "the **rule** is. **A first pass** is a `parse` with no cache before it, at one worker, "
         "billed the pass with no pool, and **gathering** is that pass at the count its row names "
-        f"stating `{shapes.GATHER_STATISTICS}`, as a default `parse` gathers, billed the pass a "
-        "worker, its statistics charged to their own account and so in its `Unnamed`; "
+        f"stating `{shapes.GATHER_STATISTICS}`, as a default `parse` gathers, billed the pass once, "
+        "the parcels it keeps ahead and a parcel for each reader beside it, its statistics charged to their own account and so in its `Unnamed`; "
         "**a parcel cell** is a strict `parse` over the complete "
         "cache an untimed metadata-level `parse` wrote in the same container, every parcel re-read "
         "through the parcel cache, billed a reader its largest parcel, the scan's chunk and its "

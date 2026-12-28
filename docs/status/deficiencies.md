@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD266 -->
+rather than being deleted. <!-- deficiency-watermark: KD267 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -149,7 +149,7 @@ than reading as a phase nobody has sliced.
   MiB at the shipped chunk, 64 MiB against 16 billed at `--chunk-size 16m`,
   flat in the count and never above the stated budget unless one chunk is. **(c) unowned**;
   promoted by a caller announcing a large chunk, or by a phase reworking
-  `WorkerMemory`, which has no count-independent term to bill it with. Detail:
+  `WorkerMemory`, whose one term held once is a first pass's ("D344"). Detail:
   `crates/pgdt-io/src/source/compressed/charge.rs`.
 
 - **KD26** — no charge bills a compressed source's index (`.xz`'s seek table, a
@@ -434,12 +434,12 @@ than reading as a phase nobody has sliced.
   **(c) unowned**; promoted by such a file met, or a decode's events checked
   against its bound. Detail: `crates/pgdt-gzip-seek/src/chunk.rs`.
 
-- **KD157** — an open gzip, lz4 or zstd first pass's one partition costs one decode and the
-  skip scratch, where a pass read behind its frontier holds two, so a budget
-  between the two is not said to be below one reader's floor. **(c)
-  unowned**; promoted by a reading of a cold `.gz`, `.lz4` or `.zst` query's resident
-  under a tight `--memory`. Detail:
-  `crates/pgdt-io/src/source/compressed/first_pass.rs`.
+- **KD157** — an open gzip file's one partition is priced one decode and the skip
+  scratch, where a pass read behind its frontier holds two, so a plan over it may
+  seat more sub-streams than its budget holds. **(c) unowned**; promoted by a
+  reading of a cold `.gz` query's resident under a tight `--memory`, or by
+  whatever bills that pass what it holds. Detail:
+  `crates/pgdt-io/src/source/compressed/first_pass/ahead.rs`.
 
 - **KD158** — a `--load-via-partition-root` dump's partitions refuse under
   their own names, and every partitioned table below its root refuses read
@@ -716,12 +716,12 @@ than reading as a phase nobody has sliced.
   producer concatenating seekable files. Detail:
   `crates/pgdt-io/src/source/compressed/zstd/seekable.rs`.
 
-- **KD235** — a zstd or lz4 first pass bills every worker a stated `--jobs`
-  names a whole pass, two decodes and its scratch, where one serial pass runs,
-  so each worker past the first is an over-bill and a `long` frame's pass
+- **KD235** — a fetched zstd or lz4 dump's first pass bills every worker a stated
+  `--jobs` names a whole pass and its download's pieces, where one serial pass
+  runs, so each worker past the first is an over-bill and a `long` frame's pass
   admits fewer readers than an allowance affords. **(b) owned by P51**, slice
-  51.7.1. Detail:
-  `crates/pgdt-io/src/source/compressed/first_pass.rs`.
+  51.11. Detail:
+  `crates/pgdt-io/src/source/compressed/first_pass/shared.rs`.
 
 - **KD237** — dropping a `pgdt-xz-seek` range read waits out the block each
   worker is in, its whole decode being one decoder call and the cancel flag
@@ -834,3 +834,11 @@ than reading as a phase nobody has sliced.
   newlines `pg_dump` ends it with is refused as cut short, though every row is in
   it and `pg_restore` restores them all. **(c) unowned**; promoted by a user with
   such a file. Detail: `crates/pgdt-dump/src/block_source.rs`.
+
+- **KD267** — a run that finishes a zstd dump's first pass and then back-fills
+  blocks its cache mapped without statistics does so inside the pass's bill, so
+  where the frame's window is 8 MiB or wider, `--compress=zstd:long`'s among
+  them, it reads them with fewer workers than the next run over the finished
+  index would. **(c) unowned**; promoted by a run carved again as its pass ends,
+  or by a user resuming such a dump's `parse` at another level. Detail:
+  `crates/pgdt-mapping/src/whole_file.rs`.

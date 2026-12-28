@@ -839,7 +839,10 @@ const PARKED_TERM: u64 = 64 << 20;
 /// readers after it.
 fn parking(source: &dyn ByteRangeSource, jobs: usize, span: BatchSpan) -> Arrangement {
     let allowance = Allowance::Stated(1 << 30);
-    let stated = ArrangementRequest { span, ..ArrangementRequest::of(source, CHUNK, Some(jobs)) };
+    let stated = ArrangementRequest {
+        span,
+        ..ArrangementRequest::of(source, CHUNK, pgdt_io::RowWork::Recorded, Some(jobs))
+    };
     let room = Arrangement::resolve(&allowance, stated).unwrap().ledger().capacity().unwrap();
     let arrangement =
         Arrangement::resolve(&allowance, ArrangementRequest { drawn: room, ..stated }).unwrap();
@@ -906,7 +909,11 @@ impl ByteRangeSource for Parks {
     fn partitions(&self, range: std::ops::Range<u64>, chunk: usize, budget: u64) -> Partitioning {
         self.inner.partitions(range, chunk, budget)
     }
-    fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
+    fn default_worker_memory(
+        &self,
+        _chunk: usize,
+        _work: pgdt_io::RowWork,
+    ) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
     }
 }
@@ -1031,7 +1038,11 @@ impl ByteRangeSource for Gated {
         let len = self.bytes.len() as u64;
         Box::pin(async move { Ok(Extent::Exact(len)) })
     }
-    fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
+    fn default_worker_memory(
+        &self,
+        _chunk: usize,
+        _work: pgdt_io::RowWork,
+    ) -> Option<WorkerMemory> {
         Some(WorkerMemory::per_worker(PARKED_TERM))
     }
 }

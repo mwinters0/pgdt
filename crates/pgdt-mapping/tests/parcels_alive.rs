@@ -112,7 +112,12 @@ async fn read_in_pieces(
     let subscriber = tracing_subscriber::registry().with(split.clone());
     let _default = tracing::subscriber::set_default(subscriber);
     let read = ReadOptions::default().with_chunk_size(chunk);
-    let asked = ArrangementRequest::of(opened.source.as_ref(), chunk, Some(jobs));
+    let asked = ArrangementRequest::of(
+        opened.source.as_ref(),
+        chunk,
+        pgdt_io::RowWork::Recorded,
+        Some(jobs),
+    );
     let arrangement = Arrangement::resolve(&Allowance::Stated(1 << 30), asked).unwrap();
     assert_eq!(arrangement.parallelism().jobs(), jobs, "{what}");
     let (invalid, token) = (PostgresInvalidValues::Default, CancellationToken::new());

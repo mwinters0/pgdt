@@ -39,7 +39,7 @@ use tokio_util::sync::CancellationToken;
 use pgdt_core::Result;
 
 use crate::ledger::RunFloor;
-use crate::parallelism::{Parallelism, WorkerMemory};
+use crate::parallelism::{Parallelism, RowWork, WorkerMemory};
 use crate::partition::Partitioning;
 
 pub(crate) mod compressed;
@@ -291,12 +291,17 @@ pub trait ByteRangeSource: Send + Sync {
     /// It is a [`WorkerMemory`] rather than a scalar because one source's cost
     /// is not linear in the count (`docs/design/decisions.md`, "D4").
     ///
+    /// **It is asked for `work`, what the run does with the rows it reads**,
+    /// which alone decides whether a source still building its index decodes
+    /// ahead of the run's readers, and so what it holds for them; every other
+    /// source answers all three alike (`docs/design/decisions.md`, "D344").
+    ///
     /// **A parked reader's share of it is lent on**, a park's `Terms` crediting
     /// it ("D162"): every source of this crate holds it at its owner, or for
     /// its own readers, where the guard parking a reader reaches it
     /// ([`ParkedReader`]). A source of a caller's, which nothing parking
     /// reaches, credits bytes it never frees.
-    fn default_worker_memory(&self, _chunk: usize) -> Option<WorkerMemory> {
+    fn default_worker_memory(&self, _chunk: usize, _work: RowWork) -> Option<WorkerMemory> {
         None
     }
     /// **The floor of the run about to read**, announced once before its

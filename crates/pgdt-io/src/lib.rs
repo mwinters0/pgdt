@@ -26,7 +26,7 @@ mod test_support;
 pub use arrangement::{Allowance, Arrangement, ArrangementRequest, Jobs};
 pub use ledger::{Admission, Draw, Floor, Holder, Ledger, RunFloor};
 pub use memory::{DEFAULT_MEMORY_BUDGET, MemoryLimit, available_memory, discover_memory_limit};
-pub use parallelism::{BatchSpan, Parallelism, WorkerMemory};
+pub use parallelism::{BatchSpan, Parallelism, RowWork, WorkerMemory};
 pub use partition::{PartitionBoundaries, PartitionRead, Partitioning, RetainedUnit};
 pub use source::{
     BlockingRead, BuiltOver, ByteRangeSource, CONTENTS_FILE, CheckpointBudget, CompressedEntry,

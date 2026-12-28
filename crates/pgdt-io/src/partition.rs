@@ -272,6 +272,13 @@ impl Partitioning {
         self
     }
 
+    /// State that what concurrent readers of this source cost is `memory`,
+    /// whole, in place of the per-worker term its constructor took.
+    pub(crate) fn costing(mut self, memory: WorkerMemory) -> Self {
+        self.memory = memory;
+        self
+    }
+
     /// What concurrent readers of this source cost, as a shape a budget is
     /// solved against — [`Partitioning::partition_bytes`] is its per-worker
     /// term. `worker_count` solves against it,

@@ -197,7 +197,7 @@ Four bounds, and they are what keep this from being "take everything":
   the other. `pgdt_io`'s `BufferPool::slots`' clamp and `worker_count` are the
   two halves in code: resident saturates at `WorkerMemory::at` of the
   announced count — its readers' own terms plus the parcel pool's retention
-  list — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
+  list, or its one first pass's ("D344") — and what no pool holds, plus what `at` does not bill (`KD24`'s chunk
   free list), so budget above that is taken by nothing.
   Below it the bound is not the budget: where a stated `--jobs` outruns what
   the budget affords, the parcel pool's slot ceiling follows the announced count

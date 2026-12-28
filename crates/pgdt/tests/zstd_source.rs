@@ -95,6 +95,36 @@ fn stderr_ok(args: &[&str]) -> String {
     stderr
 }
 
+/// **A `parse` states what it does with the rows as it asks for its bill**
+/// (`docs/design/decisions.md`, "D344"): gathering statistics of them or
+/// checking them it is billed the parcels its pass keeps ahead, and doing
+/// neither the pass and a read for the worker beside it, each the library's
+/// own bill.
+#[tokio::test]
+async fn a_parse_is_billed_parcels_ahead_where_it_records_its_rows() {
+    use pgdt_io::{KnownCompression, Origin, Recognized, RowWork, WindowStore};
+    let dir = tempfile::tempdir().unwrap();
+    let zstd = dir.path().join("dump.sql.zst");
+    std::fs::copy(zstd_fixture(16, "edge_cases", "compress-zstd"), &zstd).unwrap();
+    let store = WindowStore::default();
+    let opened = pgdt_io::open(&Origin::local(&zstd), KnownCompression::Unknown, &store).await;
+    let Recognized::Source(source) = opened.unwrap() else { panic!("a zstd file is a source") };
+    let chunk = pgdt_io::SCAN_CHUNK_DEFAULT_SIZE_BYTES;
+    let bill = |work| source.default_worker_memory(chunk, work).unwrap().at(2);
+    let (recorded, passed) = (bill(RowWork::Recorded), bill(RowWork::Passed));
+    assert!(recorded > passed + (72 << 20), "three parcels more: {recorded}, {passed}");
+    let strict = ["--statistics-level", "metadata", "--postgres-invalid-values", "strict"];
+    for (flags, expected) in
+        [(&strict[..0], recorded), (&strict[..2], passed), (&strict[..], recorded)]
+    {
+        let stated = ["parse", "--source", zstd.to_str().unwrap(), "--cache"];
+        let cache = dir.path().join(format!("{}.pgdt", flags.len()));
+        let jobs = [cache.to_str().unwrap(), "--jobs", "2", "--memory", "4697620480"];
+        let stderr = stderr_ok(&[&stated[..], &jobs, flags].concat());
+        assert!(stderr.contains(&format!("memory_bytes={expected} ")), "{flags:?}: {stderr}");
+    }
+}
+
 /// **A zstd first pass says it ran, once, and that it reads serially**,
 /// however many workers are stated, its pass having no decode to run ahead
 /// (`docs/design/decisions.md`, "D64"): a cold `parse` says it started,

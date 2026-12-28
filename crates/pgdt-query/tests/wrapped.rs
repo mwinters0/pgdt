@@ -164,8 +164,8 @@ impl ByteRangeSource for Recorded {
     fn default_workers(&self) -> Recommendation {
         self.file.default_workers()
     }
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        self.file.default_worker_memory(chunk)
+    fn default_worker_memory(&self, chunk: usize, work: pgdt_io::RowWork) -> Option<WorkerMemory> {
+        self.file.default_worker_memory(chunk, work)
     }
 }
 

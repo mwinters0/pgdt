@@ -14,7 +14,7 @@ use bytes::Bytes;
 use pgdt_core::{ArchiveRefusal, Error, Result};
 
 use crate::ledger::RunFloor;
-use crate::parallelism::WorkerMemory;
+use crate::parallelism::{RowWork, WorkerMemory};
 
 use super::compressed::EntryCodec;
 use super::holdings::{Holdings, OpenedDump};
@@ -168,8 +168,8 @@ impl ByteRangeSource for DirectorySource {
         self.contents.default_workers()
     }
 
-    fn default_worker_memory(&self, chunk: usize) -> Option<WorkerMemory> {
-        self.contents.default_worker_memory(chunk)
+    fn default_worker_memory(&self, chunk: usize, work: RowWork) -> Option<WorkerMemory> {
+        self.contents.default_worker_memory(chunk, work)
     }
 
     fn hint_floor(&self, floor: Option<RunFloor>) {

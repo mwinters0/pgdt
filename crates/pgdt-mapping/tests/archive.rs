@@ -554,8 +554,14 @@ async fn an_archive_to_a_pipe_is_charged_its_entries_decode() {
         std::fs::write(&path, unplaced_archive(&bytes, &places)).unwrap();
         let mut charged = Vec::new();
         for path in [&fixture, &path] {
-            charged
-                .push(opened(path).await.source.default_worker_memory(1 << 10).unwrap().decoder());
+            charged.push(
+                opened(path)
+                    .await
+                    .source
+                    .default_worker_memory(1 << 10, pgdt_io::RowWork::Replayed)
+                    .unwrap()
+                    .decoder(),
+            );
         }
         assert!(charged[0] > 0 && charged[0] == charged[1], "{flag_set}: {charged:?}");
     }
