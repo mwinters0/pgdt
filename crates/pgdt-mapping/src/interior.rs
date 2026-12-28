@@ -66,10 +66,12 @@ pub(crate) struct Region<'a> {
 /// What the leader made of one open `COPY` region.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RegionScan {
-    /// The block closed, its recorder handed every row, and this is what the
-    /// serial scanner would have stated at its `CopyEnd`, byte for byte
-    /// (`docs/design/decisions.md`, "D52").
-    Closed(CopyEnd),
+    /// The block closed, its recorder handed every row: `end`, what the serial
+    /// scanner would have stated at its `CopyEnd`, byte for byte
+    /// (`docs/design/decisions.md`, "D52"), and the `lines` it counts past the
+    /// block's header, each row's and its `\.` line's, but one the file's end
+    /// closes with no LF.
+    Closed { end: CopyEnd, lines: u64 },
     /// The region was not cut at all, and the serial scanner still owns it:
     /// the caller allows one worker or the budget affords one, the source
     /// declines to be split here or does not know its end yet, what is left
@@ -234,7 +236,9 @@ pub(crate) fn report_arrangement(flag: &mut bool, report: ArrangementReport) {
 /// scanner as a source declining to be split is.
 /// [`Error::UnterminatedCopyBlock`] is this function's to raise: a
 /// `scan_piece` never claims end of file, and the leader is the only party
-/// that knows there is none left.
+/// that knows there is none left. A line that end closes is told to the leader
+/// by the piece it begins in, and judged as the serial scanner judges it
+/// ([`BlockEndings::hold`]).
 ///
 /// **The region's recorder is the block's.** Each partition records its rows
 /// into one [`Recorder::piece`] made, and every partition up to the one
@@ -305,21 +309,13 @@ pub(crate) async fn scan_region(
     let scanned = granting_wait(ctx, run_region(ctx, region, &arrangement)).await;
 
     let scan = match scanned? {
-        Some(end) => RegionScan::Closed(end),
+        Some((end, lines)) => RegionScan::Closed { end, lines },
         None if ctx.cancel.is_cancelled() => RegionScan::Cancelled,
         // Every piece was folded to the end of the file, or to the end the
         // block's map or entry states, and none held the terminator:
         // `UnterminatedCopyBlock`, reached the parallel way, which a caller
         // holding a map to its file says as a changed block
         // (`crate::backfill::reread_rows`).
-        // deficiency: KD177 — a file ending in `\.` or `\.` CR with no LF
-        // after it ends here too, a piece never consuming a line the file's
-        // end closes, so the refusal denies the marker the serial scanner
-        // names (`Error::UnendedCopyTerminator`), and `\.` CR in a block of
-        // bare-CR rows, which the serial scanner reads (`KD101`), is refused.
-        // The fix is the leader reading the unconsumed tail, two or three
-        // bytes, and judging it against `BlockEndings`' first row as
-        // `Scanner` does.
         None => return Err(Error::UnterminatedCopyBlock { header_offset }),
     };
     Ok(RegionOutcome { scan, report })
@@ -445,7 +441,8 @@ fn shortfall(
 /// out as its width, each folded in file order and the next cut as it is,
 /// until one holds the terminator. `None` is either cancellation or the end of
 /// what it cuts with no terminator, the file's or the one stated
-/// ([`Region::end`]), which [`scan_region`] tells apart.
+/// ([`Region::end`]), which [`scan_region`] tells apart; the block's end comes
+/// with the lines counted to it ([`RegionScan::Closed`]).
 ///
 /// **Nothing drains and nothing re-anchors.** A piece owns the lines through
 /// the first that ends past its limit, and the next, entered at that limit,
@@ -506,7 +503,7 @@ async fn run_region(
     ctx: &ReadContext<'_>,
     region: Region<'_>,
     arrangement: &Arrangement,
-) -> Result<Option<CopyEnd>> {
+) -> Result<Option<(CopyEnd, u64)>> {
     let Region { table, header, data_offset, end, recorder } = region;
     let Arrangement { advice, workers, size } = arrangement;
     let size = *size;
@@ -552,7 +549,7 @@ async fn run_region(
         // arranges it** (`docs/design/decisions.md`, "D52"). The pieces tile
         // the region in ascending order, so the order they were cut in *is*
         // file order and [`futures::stream::FuturesOrdered`] hands the results
-        // back in it: the `?` below fires on the earliest failing piece, not
+        // back in it: the `?`s below fire on the earliest failing piece, not
         // on the first to fail.
         let folds = poll_fn(|cx| match futures::StreamExt::poll_next_unpin(&mut out, cx) {
             Poll::Ready(folds) => Poll::Ready(Some(folds)),
@@ -562,27 +559,18 @@ async fn run_region(
             Poll::Pending => Poll::Pending,
         });
         let Some(folds) = folds.await else { continue };
-        let Some((limit, read)) = folds else { return Ok(None) };
-        let (scans, piece) = read.map_err(|e| e.in_copy_of(|| table.to_owned()))?;
+        let Some((limit, (scans, read))) = folds else { return Ok(None) };
+        // Held ahead of its piece's own failure, which lies past every scan it
+        // made, and in file order, so ahead of any later piece's.
+        for scan in &scans {
+            endings.hold(scan, (&header, table))?;
+        }
+        let piece = read.map_err(|e| e.in_copy_of(|| table.to_owned()))?;
         if let Some(own_read) = own_read {
             own_read.fetch_sub(1, Ordering::Relaxed);
         }
         if out.len() <= laps.seated() {
             drop(past.take());
-        }
-        // Held here, in file order, so a refusal is raised ahead of any
-        // later piece's error.
-        // deficiency: KD191 — but not ahead of a later error in its own
-        // piece: `scan_partition` returns at a line past the bound, a
-        // failed read or a scan error and drops the scans before it, so a
-        // row whose ending a restore refuses, followed in the same piece
-        // by such an error, raises the later error where the serial pass
-        // raises the refusal. **(b) owned by P51**.
-        for scan in &scans {
-            if let Some((line, line_offset, refusal)) = endings.hold(scan) {
-                let (table, line_offset) = (table.to_owned(), header.at(line_offset));
-                return Err(Error::RowEndingRefused { table, line, line_offset, refusal });
-            }
         }
         recorder.absorb(piece);
         if let Some(end) = merge(&scans) {
@@ -596,11 +584,14 @@ async fn run_region(
             folded.through(end.end_offset);
             while futures::StreamExt::next(&mut out).await.is_some() {}
             laps.closed(end.end_offset);
-            return Ok(Some(CopyEnd {
+            let end = CopyEnd {
                 row_count: rows + end.row_count,
                 longest_line: ScannedLine::fold(longest_line, end.longest_line),
                 ..end
-            }));
+            };
+            let ended = scans.iter().any(|scan| scan.terminator.is_some());
+            let lines = end.row_count + u64::from(ended);
+            return Ok(Some((end, lines)));
         }
         for scan in &scans {
             rows += scan.rows;
@@ -672,6 +663,10 @@ impl Drop for Folded<'_> {
 /// crosses the limit, since one that did would wait on the neighbour's parcel
 /// with rows of the piece's own unscanned, and the job reading there ends, so
 /// the leader hears of it before the next read.
+///
+/// **A piece that fails answers what it scanned before it did**, beside the
+/// failure, a refusal among those rows being the earlier: what recorded them
+/// goes with a piece that read to its end alone.
 async fn scan_partition(
     ctx: &ReadContext<'_>,
     how: PartitionRead,
@@ -680,14 +675,31 @@ async fn scan_partition(
     size: u64,
     recorder: Recorder<dyn RowObserver>,
     own_read: Option<&AtomicUsize>,
-) -> Result<(Vec<PieceScan>, Recorder<dyn RowObserver>)> {
-    let source = ctx.source;
+) -> (Vec<PieceScan>, Result<Recorder<dyn RowObserver>>) {
     let (chunk, bound) = (ctx.options.chunk(), ctx.options.line_bound());
-    let limit = range.end;
-    let reads = Reads { limit, size, chunk: (chunk as u64).max(1), bound, how };
-    let carry = ChunkCarry::new(chunk);
+    let reads = Reads { limit: range.end, size, chunk: (chunk as u64).max(1), bound, how };
+    let (at, mut scans) = ((header, range.start), Vec::new());
+    let read = read_partition(ctx, reads, entry, at, recorder, own_read, &mut scans).await;
+    (scans, read)
+}
+
+/// [`scan_partition`]'s reads, the first at `at` in what the header is in, each
+/// scan they make put in `scans` as it comes back from the piece's thread,
+/// before a next read can fail.
+async fn read_partition(
+    ctx: &ReadContext<'_>,
+    reads: Reads,
+    entry: PieceEntry,
+    (header, at): (&Position, u64),
+    recorder: Recorder<dyn RowObserver>,
+    own_read: Option<&AtomicUsize>,
+    scans: &mut Vec<PieceScan>,
+) -> Result<Recorder<dyn RowObserver>> {
+    let source = ctx.source;
+    let Reads { limit, size, bound, .. } = reads;
+    let carry = ChunkCarry::new(ctx.options.chunk());
     let holder = ctx.ledger.holder();
-    let (header, at) = (header.clone(), range.start);
+    let header = header.clone();
     let mut piece = Box::new(Piece {
         carry,
         recorder,
@@ -756,13 +768,14 @@ async fn scan_partition(
             })
             .await?;
         piece = returned;
+        scans.append(&mut piece.out);
         (next, begun) = left?;
         end = piece.reads.end(piece.at);
     }
     if let Some(own_read) = uncounted {
         own_read.fetch_add(1, Ordering::Relaxed);
     }
-    Ok((piece.out, piece.recorder))
+    Ok(piece.recorder)
 }
 
 /// **What a `COPY` piece holds**, carried to its thread with each job and
@@ -772,7 +785,7 @@ struct Piece {
     carry: ChunkCarry,
     recorder: Recorder<dyn RowObserver>,
     holder: Holder,
-    /// What its reads scanned, in file order.
+    /// What its last job's reads scanned, in file order.
     out: Vec<PieceScan>,
     /// How the next read's scan is entered.
     entry: PieceEntry,

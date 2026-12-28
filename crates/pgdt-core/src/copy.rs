@@ -30,7 +30,7 @@ const COPY_TEXT_DELIMITER: u8 = b'\t';
 const COPY_TEXT_NULL_MARKER: &[u8] = b"\\N";
 
 /// The line that terminates a COPY data block.
-const COPY_BLOCK_TERMINATOR: &[u8] = b"\\.";
+pub const COPY_BLOCK_TERMINATOR: &[u8] = b"\\.";
 
 /// **The longest line PostgreSQL writes or reads in `COPY`'s text format**,
 /// its terminator included: `MaxAllocSize - 1`, the most a `StringInfo`

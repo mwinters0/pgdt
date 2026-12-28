@@ -81,6 +81,30 @@ struct Reference {
     interior: Interior,
 }
 
+/// A region closed at `end` by a `\.` line an LF ends, each row a line too.
+fn closed(end: CopyEnd) -> RegionScan {
+    let lines = end.row_count + 1;
+    RegionScan::Closed { end, lines }
+}
+
+/// What the serial scanner answers of the block `file` opens with, one buffer:
+/// its region closed as the leader states it, or its refusal.
+fn serial(file: &[u8]) -> Result<RegionScan> {
+    let mut scanner = Scanner::new();
+    let mut from = scanner.line();
+    while let Some(event) = scanner.next_event(file, true)? {
+        match event {
+            Event::CopyStart(_) => from = scanner.line(),
+            Event::CopyEnd(end) => {
+                let lines = scanner.line().get() - from.get();
+                return Ok(RegionScan::Closed { end: *end, lines });
+            }
+            _ => {}
+        }
+    }
+    unreachable!("a block ends or is refused")
+}
+
 /// Drive the serial scanner and `map::Builder` over `file`, one buffer, as
 /// `crate::forward::map_forward` does over its chunks, and report every `COPY` block it found.
 /// Synchronous on purpose: the reference must not depend on a source, a
@@ -521,7 +545,7 @@ async fn a_scheduled_region_answers_what_the_serial_scanner_answers() {
                 .unwrap();
                 assert_eq!(
                     (got.scan, census),
-                    (RegionScan::Closed(block.interior.end.clone()), block.interior.census.clone()),
+                    (closed(block.interior.end.clone()), block.interior.census.clone()),
                     "{} block at {} under {jobs} jobs",
                     path.display(),
                     block.data_offset
@@ -668,7 +692,7 @@ async fn a_scheduled_region_whose_readers_wait_on_a_short_pool_answers_the_same(
             let context = format!("{} block at {}", path.display(), block.data_offset);
             assert_eq!(
                 (got.scan, census),
-                (RegionScan::Closed(block.interior.end.clone()), block.interior.census.clone()),
+                (closed(block.interior.end.clone()), block.interior.census.clone()),
                 "{context}"
             );
             blocks_checked += 1;
@@ -703,13 +727,27 @@ pub(crate) struct Recording {
     /// Whether it gives its synchronous read, as the local file does, or
     /// declines it, as a fetched source does.
     pub(crate) blocking: bool,
+    /// The offset a read beginning at or past fails.
+    fails_from: u64,
 }
 
 impl Recording {
     /// `inner`, recorded, its advice restated over `parcels` where given.
     pub(crate) fn new(inner: LocalFileSource, parcels: Option<Vec<u64>>) -> Self {
         let (reads, threads) = (Arc::default(), Arc::default());
-        Self { inner: Arc::new(inner), reads, threads, parcels, blocking: true }
+        Self {
+            inner: Arc::new(inner),
+            reads,
+            threads,
+            parcels,
+            blocking: true,
+            fails_from: u64::MAX,
+        }
+    }
+
+    /// The same, failing every read that begins at `offset` or past it.
+    fn failing_from(self, offset: u64) -> Self {
+        Self { fails_from: offset, ..self }
     }
 
     /// The same, declining the synchronous read: a piece reads it on the
@@ -724,28 +762,38 @@ struct RecordedRead {
     inner: Arc<dyn BlockingRead>,
     reads: Arc<std::sync::Mutex<Vec<(u64, usize)>>>,
     threads: Arc<std::sync::Mutex<Vec<std::thread::ThreadId>>>,
+    fails_from: u64,
+}
+
+/// The read at `offset` of a [`Recording`] failing those from `fails_from`.
+fn reads_at(offset: u64, fails_from: u64) -> Result<()> {
+    match offset < fails_from {
+        true => Ok(()),
+        false => Err(Error::Io(std::io::Error::other("a read that fails"))),
+    }
 }
 
 impl RecordedRead {
-    fn record(&self, offset: u64, len: usize) {
+    fn record(&self, offset: u64, len: usize) -> Result<()> {
         self.reads.lock().unwrap().push((offset, len));
         self.threads.lock().unwrap().push(std::thread::current().id());
+        reads_at(offset, self.fails_from)
     }
 }
 
 impl BlockingRead for RecordedRead {
     fn read_range(&self, offset: u64, len: usize) -> pgdt_core::Result<bytes::Bytes> {
-        self.record(offset, len);
+        self.record(offset, len)?;
         self.inner.read_range(offset, len)
     }
     fn read_at_most(&self, offset: u64, len: usize) -> pgdt_core::Result<bytes::Bytes> {
-        self.record(offset, len);
+        self.record(offset, len)?;
         self.inner.read_at_most(offset, len)
     }
     fn holding(self: Arc<Self>, hold: &Arc<pgdt_io::ParcelHold>) -> Arc<dyn BlockingRead> {
         let inner = Arc::clone(&self.inner).holding(hold);
         let (reads, threads) = (Arc::clone(&self.reads), Arc::clone(&self.threads));
-        Arc::new(Self { inner, reads, threads })
+        Arc::new(Self { inner, reads, threads, fails_from: self.fails_from })
     }
 }
 
@@ -758,7 +806,10 @@ impl pgdt_io::ByteRangeSource for Recording {
         Box<dyn std::future::Future<Output = pgdt_core::Result<bytes::Bytes>> + Send + '_>,
     > {
         self.reads.lock().unwrap().push((offset, len));
-        self.inner.read_range(offset, len)
+        match reads_at(offset, self.fails_from) {
+            Ok(()) => self.inner.read_range(offset, len),
+            Err(e) => Box::pin(async { Err(e) }),
+        }
     }
     fn extent(
         &self,
@@ -770,7 +821,7 @@ impl pgdt_io::ByteRangeSource for Recording {
     fn blocking_read(&self) -> Option<Arc<dyn BlockingRead>> {
         let inner = self.inner.blocking_read().filter(|_| self.blocking)?;
         let (reads, threads) = (Arc::clone(&self.reads), Arc::clone(&self.threads));
-        Some(Arc::new(RecordedRead { inner, reads, threads }))
+        Some(Arc::new(RecordedRead { inner, reads, threads, fails_from: self.fails_from }))
     }
     fn partitions(
         &self,
@@ -824,7 +875,7 @@ async fn no_read_a_worker_makes_exceeds_the_chunk_size() {
                 )
                 .await
                 .unwrap();
-                if matches!(got.scan, RegionScan::Closed(_)) {
+                if matches!(got.scan, RegionScan::Closed { .. }) {
                     scheduled_blocks += 1;
                 }
                 let reads = source.reads.lock().unwrap();
@@ -885,7 +936,7 @@ async fn no_read_a_worker_makes_past_a_chunk_crosses_a_parcels_end() {
                 )
                 .await
                 .unwrap();
-                if let RegionScan::Closed(end) = &got.scan {
+                if let RegionScan::Closed { end, .. } = &got.scan {
                     closed += 1;
                     assert_eq!(end.end_offset, block.end_offset, "{lengths:?}, {jobs} jobs");
                     assert_eq!(
@@ -1177,7 +1228,7 @@ async fn a_row_longer_than_a_tail_read_is_still_one_row() {
         .await
         .unwrap();
         let interior = Interior { census, end: block.interior.end.clone() };
-        assert_eq!(got.scan, RegionScan::Closed(block.interior.end.clone()), "{jobs} jobs");
+        assert_eq!(got.scan, closed(block.interior.end.clone()), "{jobs} jobs");
         assert_eq!(interior, block.interior, "{jobs} jobs");
     }
 }
@@ -1224,7 +1275,7 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
     let source = Arc::new(source);
     let file = source.owned();
     let options = scheduled(&source.inner, 2);
-    let (scans, _) = scan_partition(
+    let (scans, read) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
         PartitionRead::Chunked,
         PieceEntry::RowStart,
@@ -1233,8 +1284,8 @@ async fn a_worker_reads_a_line_longer_than_a_read_once() {
         recorder(Some(1), data_offset).piece(),
         None,
     )
-    .await
-    .unwrap();
+    .await;
+    read.unwrap();
     let past_long = data_offset + 2 + LONG as u64 + 1;
     assert_eq!(scans.iter().map(|scan| scan.rows).sum::<u64>(), 2, "`a` and the long row");
     assert_eq!(scans.last().map(|scan| scan.through), Some(past_long));
@@ -1258,7 +1309,7 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
     let options = scheduled(&source.inner, 2);
     let start = data_offset + 2 + 64;
     let limit = start + 64;
-    let (scans, _) = scan_partition(
+    let (scans, read) = scan_partition(
         &reads(&file, &options, &Ledger::unlimited(), &CancellationToken::new(), text.len() as u64),
         PartitionRead::Chunked,
         PieceEntry::Resync,
@@ -1267,8 +1318,8 @@ async fn a_piece_inside_a_line_reads_its_own_range_alone() {
         recorder(Some(1), data_offset).piece(),
         None,
     )
-    .await
-    .unwrap();
+    .await;
+    read.unwrap();
     assert_eq!(scans.iter().map(|scan| scan.rows).sum::<u64>(), 0);
     let last = scans.last().unwrap();
     assert_eq!((last.through, last.next), (limit, PieceEntry::Resync));
@@ -1304,7 +1355,7 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
             let mut options = scheduled(&source.inner, 2);
             options.read = with_line_bound(options.read, bound);
             source.reads.lock().unwrap().clear();
-            let scanned = scan_partition(
+            let (scans, read) = scan_partition(
                 &reads(
                     &file,
                     &options,
@@ -1319,10 +1370,10 @@ async fn a_worker_holds_a_line_to_the_bound_exactly() {
                 recorder(Some(1), data_offset).piece(),
                 None,
             )
-            .await
-            .map(|(scans, _)| scans.iter().map(|scan| scan.rows).sum::<u64>());
-            match (scanned, refused) {
-                (Ok(rows), false) => assert_eq!(rows, 3, "{how:?} at {bound}"),
+            .await;
+            let rows = scans.iter().map(|scan| scan.rows).sum::<u64>();
+            match (read.map(drop), refused) {
+                (Ok(()), false) => assert_eq!(rows, 3, "{how:?} at {bound}"),
                 (Err(Error::LineTooLong { offset, table: None, bound: b }), true) if b == bound => {
                     assert_eq!(offset, header.at(data_offset + 2), "{how:?} at {bound}");
                 }
@@ -1431,7 +1482,8 @@ async fn a_piece_reads_and_scans_every_chunk_on_one_thread() {
             None,
         );
         let (scanned_piece, jobs) = pgdt_io::internal::counting_jobs(piece).await;
-        let (scans, _) = scanned_piece.unwrap();
+        let (scans, read) = scanned_piece;
+        read.unwrap();
         let arm = if source.blocking { "kept" } else { "declined" };
         assert!(merge(&scans).is_some(), "{arm}: the piece reads to the terminator");
         let chunks = source.reads.lock().unwrap().len();
@@ -1640,7 +1692,8 @@ async fn a_piece_s_job_ends_on_a_draw_that_waits() {
         "a piece",
     )
     .await;
-    let (scans, _) = scanned.unwrap();
+    let (scans, read) = scanned;
+    read.unwrap();
     let rows: u64 = scans.iter().map(|scan| scan.rows).sum();
     assert_eq!(rows, 4, "every row read");
     let chunks = source.reads.lock().unwrap().len();
@@ -1789,7 +1842,7 @@ async fn a_split_block_refuses_the_row_a_serial_scan_refuses() {
                 match (odd_row, got) {
                     (None, Ok((outcome, census))) => {
                         let interior = reference(&file).remove(0).interior;
-                        assert_eq!(outcome.scan, RegionScan::Closed(interior.end), "{context}");
+                        assert_eq!(outcome.scan, closed(interior.end), "{context}");
                         assert_eq!(census, interior.census, "{context}");
                     }
                     (
@@ -1803,6 +1856,93 @@ async fn a_split_block_refuses_the_row_a_serial_scan_refuses() {
                         );
                     }
                     (_, other) => panic!("{context}: {other:?}"),
+                }
+            }
+        }
+    }
+}
+
+/// **A split block answers what a serial scan answers of a line the file's end
+/// closes** (I91): a `\.` refused, or read as the block's end where a restore
+/// reads it, a CR after it in a block of bare-CR rows (`KD101`), its line then no
+/// LF's; a last row held to the block's first row's ending, streamed or held, in
+/// one piece or running through several; and the block then unterminated.
+#[tokio::test]
+async fn a_split_block_answers_a_line_the_file_s_end_closes_as_a_serial_scan_does() {
+    let long = "x".repeat(1000);
+    let tails = ["", "\\.", "\\.\r", "y", "y\r", "y\rz", "\\.y", &long, &format!("{long}\r")];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ends.sql");
+    let (mut closes, mut refused) = (0, [0; 3]);
+    for ending in ["\n", "\r\n", "\r0\n"] {
+        for (tail, rows) in tails.iter().flat_map(|tail| (90..110u64).map(move |rows| (tail, rows)))
+        {
+            let mut file = b"COPY public.t (a) FROM stdin;\n".to_vec();
+            let data_offset = file.len() as u64;
+            (0..rows).for_each(|i| file.extend_from_slice(format!("{i}{ending}").as_bytes()));
+            file.extend_from_slice(tail.as_bytes());
+            std::fs::write(&path, &file).unwrap();
+            let serial = serial(&file);
+            match &serial {
+                Ok(_) => closes += 1,
+                Err(Error::UnendedCopyTerminator { .. }) => refused[0] += 1,
+                Err(Error::RowEndingRefused { .. }) => refused[1] += 1,
+                Err(Error::UnterminatedCopyBlock { .. }) => refused[2] += 1,
+                Err(other) => panic!("{other}"),
+            }
+            let source = Arc::new(LocalFileSource::open(&path).unwrap());
+            for jobs in [2usize, 3, 8] {
+                let options = scheduled(&source, jobs);
+                let (cancel, size) = (CancellationToken::new(), file.len() as u64);
+                let read = region(&source, &options, &cancel, 0, data_offset, Some(1), size).await;
+                assert_eq!(
+                    format!("{:?}", read.map(|outcome| outcome.scan)),
+                    format!("{serial:?}"),
+                    "{rows} rows ending {ending:?}, then {tail:?}, {jobs} jobs"
+                );
+            }
+        }
+    }
+    assert!(closes > 0 && refused.iter().all(|&met| met > 0), "{closes} closed, {refused:?}");
+}
+
+/// **A refused row ending is raised ahead of a later failure of its own piece**,
+/// as a serial scan raises it: a line past the bound, or a read that fails, on
+/// the piece's thread or on the runtime, wherever in its piece the row lies.
+#[tokio::test]
+async fn a_split_block_raises_a_refused_row_ahead_of_its_piece_s_later_failure() {
+    const BOUND: usize = 100;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refused.sql");
+    for before in 1..70u64 {
+        let mut file = b"COPY public.t (a) FROM stdin;\n".to_vec();
+        let data_offset = file.len() as u64;
+        (0..before).for_each(|_| file.extend_from_slice(b"1\n"));
+        let odd = file.len() as u64;
+        file.extend_from_slice(b"2\r\n");
+        let past = file.len() as u64;
+        file.extend_from_slice("x".repeat(2 * BOUND).as_bytes());
+        file.extend_from_slice(b"\n\\.\n");
+        std::fs::write(&path, &file).unwrap();
+        let open = || Recording::new(open_local(&path), None);
+        let sources = [
+            ("a line past the bound", open()),
+            ("a failed read on the piece's thread", open().failing_from(past)),
+            ("a failed read on the runtime", open().failing_from(past).declining()),
+        ];
+        for (failure, source) in sources {
+            let source = Arc::new(source);
+            for jobs in [2usize, 8] {
+                let mut options = scheduled(&source.inner, jobs);
+                options.read = with_line_bound(options.read, BOUND);
+                let (cancel, size) = (CancellationToken::new(), file.len() as u64);
+                let read = region(&source, &options, &cancel, 0, data_offset, Some(1), size).await;
+                let context = format!("{failure}, {before} rows before, {jobs} jobs");
+                match read {
+                    Err(Error::RowEndingRefused { line, line_offset, .. }) => {
+                        assert_eq!((line, line_offset.offset()), (before + 1, odd), "{context}");
+                    }
+                    other => panic!("{context}: {other:?}"),
                 }
             }
         }
@@ -2043,7 +2183,7 @@ async fn closed_ending(source: &Arc<Holding>, file: &[u8], jobs: usize, end: Opt
     let split = scan_region(&ctx, region, || false);
     let got = tokio::time::timeout(std::time::Duration::from_secs(60), split).await;
     let got = got.expect("no piece waits for one the leader has yet to cut").unwrap();
-    assert_eq!(got.scan, RegionScan::Closed(block.interior.end.clone()));
+    assert_eq!(got.scan, closed(block.interior.end.clone()));
     assert_eq!(source.ledger.past(), 0, "none is out past the count once it is read");
 }
 

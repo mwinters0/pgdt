@@ -169,14 +169,14 @@ reader; a refused field valued under `ignore`, as no server values it. Code: `re
 
 ### D52 The worker is fused, a block's pieces fold as they finish, and the earliest failing piece is the error
 A mapping pass's piece on a worker reads its range and parses each read on a thread it keeps (D281), `scan_piece` doing
-no I/O; a replay's sub-stream parses each read on one too, its batches yielded between jobs. Rejected: decode and parse
-pools over a channel (the ratio is a property of the command); cross-block pipelining. **A block's pieces tile it before
-any is read**, each finishing the line over its limit and the next entered past it, so one is cut as another folds, up
-to the width out, one whose own rows are read past it (D340). Rejected: a window of pieces drained before the next is
-cut, as an `INSERT` run's still is; that line left to the next window, a barrier still. Pieces fold in file order, so
-the same truncated file names the same byte. A failure only reading finds is the lowest-indexed failed sub-stream's,
-after the rows before it; a resolution refusal comes from the plan (D54). Across a DataFusion query's partitions the
-first refusal wins, each true; rejected: ordering them.
+no I/O; a replay's sub-stream parses each read on one too. Rejected: decode and parse pools over a channel (the ratio is
+the command's); cross-block pipelining. **A block's pieces tile it before any is read**, each finishing the line over its
+limit and the next entered past it, so one is cut as another folds, up to the width out, one whose own rows are read
+past it (D340). Rejected: a window of pieces drained before the next is cut, as an `INSERT` run's still is. Pieces fold
+in file order, a piece's scans before its own error, and a line the file's end closes is told by its piece and judged by
+the leader, so a damaged file is refused as serially (I91). A failure only reading finds is the
+lowest-indexed failed sub-stream's, after the rows before it; a resolution refusal comes from the plan (D54). Across a
+DataFusion query's partitions the first refusal wins, each true; rejected: ordering them.
 
 ### D340 A piece counts against the width until its own rows are read, over a source cut at its pallets
 Its last line ends in a parcel its neighbour decodes, so with only that line left it frees its reader for another, one

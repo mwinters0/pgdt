@@ -243,7 +243,7 @@ charged no decode; a descriptor held an entry from the open, as many as tables. 
 `every_table_of_a_directory_reads_as_its_plain_twin_s`.
 
 ### D312 A directory's file not whole condemns its entry alone, and its large objects are answered for by a `stat`
-Missing at the open, or ending before its `\.`, or past its `INSERT`s before their two newlines (`inserts_whole`,
+Missing at the open, or ending before its `\.` or that line's LF, or its `INSERT`s' two newlines (`inserts_whole`,
 I108), a file leaves its own entry `EntryData::Cut` (`mark_cut`), whose refusal `Archive::cut_refusal` says from the
 map, so every run over it says the same. A parse passes over its block (`Places::passes`), reads every other and is
 refused by the first not whole; a query, by its own table alone. Each listing of large objects is read a line at a

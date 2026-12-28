@@ -99,11 +99,10 @@ fn entry_of(span: &Span) -> Option<Arc<EntryName>> {
 
 /// **The entry `name` whose block a read refused with `error`, where that
 /// says its directory's file is not whole**: one ending before a `COPY`'s
-/// `\.` does, which a plain dump's reader takes for the file's end, before the
-/// newlines ending `INSERT`s ([`read_block`]), or inside its compressed stream;
-/// the error itself where it says anything else. A `\.` whose newline alone is
-/// gone is such an end to the interior split (`KD177`), and to the serial
-/// scanner an `UnendedCopyTerminator`, which is not.
+/// `\.` does, or before the newline after it, each of which a plain dump's
+/// reader takes for the file's end, before the newlines ending `INSERT`s
+/// ([`read_block`]), or inside its compressed stream; the error itself where it
+/// says anything else.
 fn not_whole(
     index: &DumpIndex,
     name: Option<&Arc<EntryName>>,
@@ -115,6 +114,7 @@ fn not_whole(
             Some(_),
             Some(name),
             Error::UnterminatedCopyBlock { .. }
+            | Error::UnendedCopyTerminator { .. }
             | Error::ArchiveRefused(ArchiveRefusal::EntryCut(_)),
         ) => Ok(Arc::clone(name)),
         _ => Err(error),

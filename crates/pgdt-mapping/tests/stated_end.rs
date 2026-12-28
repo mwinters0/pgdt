@@ -194,3 +194,23 @@ async fn a_block_ending_nowhere_near_its_map_s_end_is_refused_as_changed() {
         }
     }
 }
+
+/// **So is one whose `\.` has lost its LF to the file's end**, which its map says
+/// it had, at any number of readers.
+#[tokio::test]
+async fn a_block_whose_terminator_lost_its_newline_is_refused_as_changed() {
+    let header = "COPY public.t (a) FROM stdin;\n";
+    let rows = "1000\n".repeat(2000);
+    let (mapped, changed) = (format!("{header}{rows}\\.\n"), format!("{header}1{rows}\\."));
+    assert_eq!(mapped.len(), changed.len());
+    for jobs in [1, JOBS] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("changed.sql");
+        std::fs::write(&path, &mapped).unwrap();
+        parsed(&path, &StatisticsRequest::METADATA, 1).await.0.unwrap();
+        std::fs::write(&path, &changed).unwrap();
+        let (read, ..) = parsed(&path, &StatisticsRequest::DATA, jobs).await;
+        let refused = read.map(|_| ()).expect_err("the block changed");
+        assert!(matches!(refused, Error::CachedBlockChanged { .. }), "{jobs} readers: {refused}");
+    }
+}

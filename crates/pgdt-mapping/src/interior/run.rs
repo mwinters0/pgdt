@@ -291,6 +291,11 @@ pub(super) async fn record_piece(
             })
             .await?;
         (piece, recorder, holder) = (returned, kept, drawn);
+        // deficiency: KD265 — a line past the bound, a failed read or a scan
+        // error drops the recorder here, and with it the refusal an earlier
+        // statement of the piece raised, which the serial read raises first.
+        // The fix is the piece answering its recorder beside its failure, and
+        // `folded` absorbing it before raising that. **(b) owned by P51**.
         scanned?;
     }
     let end = piece.end().expect("a piece read to its exit or its run's end");

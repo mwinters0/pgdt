@@ -5881,7 +5881,7 @@ restoring psql's major being outside the file.
 v16.15 (observed).
 
 **Relied on by:** `scan.rs`, `Scanner::next_event` and `RowEnding`;
-`scan/piece.rs`, `BlockEndings`.
+`scan/piece.rs`, `BlockEndings` and `Unended`; `backfill/unread.rs`, `not_whole`.
 
 **Re-verify.**
 

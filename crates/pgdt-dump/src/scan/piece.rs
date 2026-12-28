@@ -61,14 +61,14 @@
 //! Synchronous, and no I/O: a piece is read out of a buffer its caller hands
 //! it.
 
-use pgdt_core::{Position, Result, RowEndingRefusal};
+use pgdt_core::{COPY_BLOCK_TERMINATOR, Error, Position, Result};
 use pgdt_model::internal::{Recorder, RowObserver};
 use pgdt_model::{Construct, FileLine, StandardStrings};
 
 use super::{
     BegunStatement, Checkpoint, ChunkCarry, ChunkPass, CopyEnd, Event, Excess, FieldFold, Met,
     PieceEnd, PieceEndings, RowEnding, RunEnd, RunEntry, RunRow, RunTuple, ScannedLine, Scanner,
-    StatementEnd, StatementStart, StreamedLine, Unwritten,
+    StatementEnd, StatementStart, StreamedLine, Unwritten, is_terminator, unended_refused,
 };
 
 /// Where a piece's first byte sits relative to the rows.
@@ -106,6 +106,9 @@ pub struct PieceScan {
     /// contiguous next piece's resync lands, and what a caller checks the
     /// tiling against.
     pub through: u64,
+    /// The line from [`PieceScan::through`] on that the file's end closes with
+    /// no LF, where this piece read there and the line is its own.
+    pub unended: Option<Unended>,
     /// How this piece's rows end against each other, which [`BlockEndings`]
     /// holds against the block's first row.
     pub endings: PieceEndings,
@@ -120,6 +123,46 @@ pub struct PieceScan {
     /// [`PieceEntry::Resync`] piece that found no LF leaves it mid-row, and the
     /// two can produce the same `(rows, through)` pair.
     pub next: PieceEntry,
+}
+
+impl PieceScan {
+    /// `(terminator_offset, end_offset)` where the block ends in this piece: at
+    /// its [`terminator`](Self::terminator), or at a `\.` line the file's end
+    /// closes, once [`BlockEndings::hold`] has refused it not.
+    fn end(&self) -> Option<(u64, u64)> {
+        self.terminator.or(match self.unended {
+            Some(Unended::Marker { cr }) => Some((
+                self.through,
+                self.through + COPY_BLOCK_TERMINATOR.len() as u64 + u64::from(cr),
+            )),
+            Some(Unended::Row(_)) | None => None,
+        })
+    }
+}
+
+/// **A line the file's end closes with no LF after it**, read by the piece it
+/// begins in and consumed by none. The serial scanner reads it as the block's
+/// last row or as its `\.` line, which only the block's first row can judge, so
+/// it is told to the leader ([`BlockEndings::hold`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unended {
+    /// `\.`, and a CR after it where `cr`.
+    Marker { cr: bool },
+    /// A row, by how its bytes end.
+    Row(RowEnding),
+}
+
+impl Unended {
+    /// What `tail` is, a line's start to the file's end; `None` where the file
+    /// ends at a line's.
+    fn of(tail: &[u8]) -> Option<Self> {
+        let line = tail.strip_suffix(b"\r").unwrap_or(tail);
+        match tail {
+            [] => None,
+            _ if is_terminator(line) => Some(Self::Marker { cr: line.len() < tail.len() }),
+            _ => Some(Self::Row(RowEnding::of(tail))),
+        }
+    }
 }
 
 /// Scan one piece of an open `COPY` block's interior.
@@ -148,6 +191,7 @@ pub fn scan_piece(
         rows: 0,
         terminator: None,
         through,
+        unended: None,
         endings: PieceEndings::default(),
         longest_line: None,
         next,
@@ -228,6 +272,7 @@ pub fn scan_piece(
         rows,
         terminator,
         through: scanner.position(),
+        unended: None,
         endings: scanner.piece_endings(),
         longest_line: scanner.longest(),
         next: PieceEntry::RowStart,
@@ -237,8 +282,9 @@ pub fn scan_piece(
 /// The piece a row streamed from `base` stands for ([`StreamedLine`]), as
 /// [`scan_piece`] answers a span holding that row alone: one row, its ending
 /// recorded, through its LF, its fields recorded as they went by — or, where
-/// the file's end ended it, nothing consumed, a piece never claiming end of
-/// file. What the recorder folded of such a row is past any block, a piece
+/// the file's end ended it, nothing consumed and the row told as
+/// [`PieceScan::unended`], never the `\.` line, which is shorter than any row
+/// streamed. What the recorder folded of such a row is past any block, a piece
 /// ending in the file's end with no terminator before it being either past
 /// the one an earlier piece holds, and discarded with everything there
 /// (`pgdt_mapping`'s `interior::run_region`), or the block unterminated.
@@ -248,6 +294,7 @@ fn streamed_piece(base: u64, line: StreamedLine) -> PieceScan {
         rows: u64::from(ended),
         terminator: None,
         through: if ended { base + line.bytes() } else { base },
+        unended: (!ended).then(|| Unended::Row(line.ending())),
         endings: PieceEndings { first: ended.then_some((line.ending(), base)), mismatch: None },
         longest_line: ended.then_some(ScannedLine { offset: base, len: line.bytes() }),
         next: PieceEntry::RowStart,
@@ -283,7 +330,7 @@ pub fn folding(recorder: &mut Recorder<dyn RowObserver>) -> Option<&mut dyn Fiel
 /// each read brings them, and is scanned once a read ends it. `eof` is
 /// whether `chunk` ends the file, which alone hands an unfinished line to
 /// the scanner — never consumed, a `scan_piece` never claiming end of
-/// file.
+/// file, but told where it is the piece's own ([`PieceScan::unended`]).
 ///
 /// **A block streams its rows**: a row outgrowing its read is counted
 /// without its bytes being kept ([`ChunkCarry`]), its fields folded into
@@ -323,14 +370,19 @@ pub fn scan_read(
             ChunkPass::Carry => line_base,
             ChunkPass::InPlace => offset + (chunk.len() - span.len()) as u64,
         };
-        let scan = scan_piece(span, base, entry, limit, recorder)?;
+        let mut scan = scan_piece(span, base, entry, limit, recorder)?;
         // A resync that found no line boundary short of the limit has none
         // in the piece at all: whatever row runs through it is an earlier
         // piece's.
         let done = scan.terminator.is_some()
             || scan.through > limit
             || (scan.next == PieceEntry::Resync && scan.through >= limit);
-        passes.consumed(pass, (scan.through - base) as usize);
+        let used = (scan.through - base) as usize;
+        // A resync that found no LF went through it all, telling no line.
+        if eof && !done {
+            scan.unended = Unended::of(&span[used..]);
+        }
+        passes.consumed(pass, used);
         entry = scan.next;
         if scan.through > base || done || eof {
             scans.push(scan);
@@ -344,44 +396,76 @@ pub fn scan_read(
 
 /// **The block's rows held to its first row's ending, piece by piece in file
 /// order** (I91): a piece's own rows are held to its first, which is held to
-/// the block's, so the first refusal found is the one a serial scan meets.
-/// Nothing past the piece holding the terminator is held, being past the
-/// block.
+/// the block's, so the first refusal found is the one a serial scan meets, a
+/// line the file's end closes held last. Nothing past the piece the block ends
+/// in is held, being past the block.
 #[derive(Debug, Default)]
 pub struct BlockEndings {
     /// The block's first row's ending, once a piece has held a row.
     first: Option<RowEnding>,
     /// The block's rows in the pieces held so far.
     rows: u64,
-    /// Whether a piece held so far held the terminator.
+    /// Whether the block ended in a piece held so far.
     closed: bool,
 }
 
 impl BlockEndings {
-    /// Hold `piece`, the next in file order: the `(line, offset, refusal)` of
-    /// the first row in it a restore refuses for its ending, if any.
-    pub fn hold(&mut self, piece: &PieceScan) -> Option<(u64, u64, RowEndingRefusal)> {
+    /// Hold `piece`, the next in file order of the block of `table` whose
+    /// header is at `header`: the first line of it a restore refuses for its
+    /// ending, a row or a `\.` line the file's end closes, raised as the serial
+    /// scanner raises it.
+    pub fn hold(&mut self, piece: &PieceScan, (header, table): (&Position, &str)) -> Result<()> {
         if self.closed {
-            return None;
+            return Ok(());
         }
-        let rows = self.rows;
+        let before = self.rows;
         self.rows += piece.rows;
-        self.closed = piece.terminator.is_some();
-        let (ending, offset) = piece.endings.first?;
-        let block = *self.first.get_or_insert(ending);
-        if let Some(refusal) = ending.refused_in(block) {
-            return Some((rows + 1, offset, refusal));
+        self.closed = piece.end().is_some();
+        if let Some((ending, offset)) = piece.endings.first {
+            self.first.get_or_insert(ending);
+            let mismatch = piece.endings.mismatch;
+            let odd = mismatch.map(|(index, offset, ending)| (before + index, offset, ending));
+            for row in [Some((before, offset, ending)), odd].into_iter().flatten() {
+                self.hold_row(row, (header, table))?;
+            }
         }
-        let (index, offset, row) = piece.endings.mismatch?;
-        row.refused_in(block).map(|refusal| (rows + index + 1, offset, refusal))
+        match piece.unended {
+            Some(Unended::Row(ending)) => {
+                self.hold_row((self.rows, piece.through, ending), (header, table))
+            }
+            Some(Unended::Marker { cr }) if unended_refused(cr, self.first) => {
+                let offset = header.at(piece.through);
+                Err(Error::UnendedCopyTerminator { offset, table: Some(table.to_owned()) })
+            }
+            Some(Unended::Marker { .. }) | None => Ok(()),
+        }
+    }
+
+    /// Hold the block's row `index`, at `offset`, ending as `ending`, to its
+    /// first's: the first row itself, where it has held none.
+    fn hold_row(
+        &self,
+        (index, offset, ending): (u64, u64, RowEnding),
+        (header, table): (&Position, &str),
+    ) -> Result<()> {
+        match self.first.and_then(|first| ending.refused_in(first)) {
+            Some(refusal) => Err(Error::RowEndingRefused {
+                table: table.to_owned(),
+                line: index + 1,
+                line_offset: header.at(offset),
+                refusal,
+            }),
+            None => Ok(()),
+        }
     }
 }
 
 /// Fold `pieces` — one open `COPY` block's interior, in file order — into the
 /// `CopyEnd` the serial scanner would have emitted, byte for byte
-/// (`docs/design/decisions.md`, "D52"), stopping at the first piece that held
-/// the terminator. `None` where none of them did: they end short of the end of the
-/// block, and the leader must hand out more of the interior.
+/// (`docs/design/decisions.md`, "D52"), stopping at the first piece the block
+/// ends in, each held to the block first ([`BlockEndings::hold`]). `None` where
+/// it ends in none of them: they stop short of its end, and the leader must hand
+/// out more of the interior.
 ///
 /// **The fold is order-dependent in where it stops, and in which of two
 /// lines as long is the longest.** Row counts sum. What the order decides is
@@ -395,7 +479,7 @@ pub fn merge(pieces: &[PieceScan]) -> Option<CopyEnd> {
     for piece in pieces {
         row_count += piece.rows;
         longest_line = ScannedLine::fold(longest_line, piece.longest_line);
-        if let Some((terminator_offset, end_offset)) = piece.terminator {
+        if let Some((terminator_offset, end_offset)) = piece.end() {
             return Some(CopyEnd { terminator_offset, end_offset, row_count, longest_line });
         }
     }

@@ -21,7 +21,8 @@ mod position;
 
 pub use amount::parse_bytes;
 pub use copy::{
-    LINE_BOUND, escape_field, is_terminator, parse_copy_header, split_fields, unescape_field,
+    COPY_BLOCK_TERMINATOR, LINE_BOUND, escape_field, is_terminator, parse_copy_header,
+    split_fields, unescape_field,
 };
 pub use error::{
     AllowanceFrom, ArchiveRefusal, Error, Holding, LineOf, NotWhole, OtherWriter, RowEndingRefusal,

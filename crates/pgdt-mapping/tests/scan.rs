@@ -326,6 +326,29 @@ async fn missing_trailing_newline_is_tolerated_but_after_the_terminator() {
     );
 }
 
+/// **A block a `\.` CR ends at the file's end maps alike at one reader and at
+/// four**, its line no LF's: one of bare-CR rows, where a restore reads it.
+#[tokio::test]
+async fn a_terminator_the_file_s_end_closes_maps_alike_at_any_number_of_readers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bare-cr.sql");
+    let file = format!("COPY public.t (a) FROM stdin;\n{}\\.\r", "1\r2\n".repeat(500));
+    std::fs::write(&path, &file).unwrap();
+    let (invalid, request) = (PostgresInvalidValues::Default, StatisticsRequest::METADATA);
+    let read = ReadOptions::default().with_chunk_size(64);
+    let mut maps = Vec::new();
+    for jobs in [1, 4] {
+        let source = OwnedSource::from(LocalFileSource::open(&path).unwrap());
+        let opened = CacheMode::DISABLED.open_source(source).await.unwrap();
+        let cancel = CancellationToken::new();
+        let run = map_file(opened, read, &arranged(jobs), invalid, &request, &cancel).await;
+        maps.push(run.unwrap().index);
+    }
+    assert_eq!(maps[0].blocks().next().unwrap().address.end_offset, file.len() as u64);
+    assert_eq!(maps[0].line.get(), 502);
+    assert_eq!(maps[0], maps[1]);
+}
+
 #[tokio::test]
 async fn crlf_line_endings_are_tolerated() {
     let dir = tempfile::tempdir().unwrap();

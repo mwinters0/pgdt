@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD264 -->
+rather than being deleted. <!-- deficiency-watermark: KD265 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -514,13 +514,6 @@ than reading as a phase nobody has sliced.
   promoted by P40, or a dump whose long field such a term reads. Detail:
   `crates/pgdt-query/src/predicate/resolve.rs`.
 
-- **KD177** — a `\.` line ending the file with no LF after it, in a block
-  the interior split cuts, is refused as a block with no terminator, where
-  the serial scanner names the marker a restore does not find, and `\.` CR
-  there is refused in a block of bare-CR rows too, which a restore reads.
-  **(b) owned by P51**, slice 51.5.
-  Detail: `crates/pgdt-mapping/src/interior.rs`.
-
 - **KD180** — under `standard_conforming_strings = off` an enum label holding
   a backslash is read with the backslash `pg_dump` doubled, the enum still
   exact, so a field holding the label is refused as undeclared. **(c)
@@ -574,11 +567,6 @@ than reading as a phase nobody has sliced.
   unkept run's record's inside one — so an introspecting build bills that free
   to the wrong scope. **(c) unowned**; promoted by an attribution reading
   short by them. Detail: `crates/pgdt-model/src/span.rs`.
-
-- **KD191** — the interior split raises a later error in a piece ahead of an
-  earlier row ending a restore refuses in the same piece, where the serial
-  pass raises the refusal. **(b) owned by P51**, slice 51.5. Detail:
-  `crates/pgdt-mapping/src/interior.rs`.
 
 - **KD192** — a bare `int8` or `numeric` constant, or a bit-string constant,
   in an `INSERT` into a `"char"` column is refused, where a restore on 13 or
@@ -855,3 +843,8 @@ than reading as a phase nobody has sliced.
   dump each is a request that long. **(c) unowned**; promoted by a back-fill of a
   fetched dump of many small tables, or a change to the lengths that re-read asks
   for. Detail: `crates/pgdt-mapping/src/backfill.rs`.
+
+- **KD265** — the interior split of an `INSERT` run raises a later error in a
+  piece ahead of an earlier value a strict parse refuses in the same piece,
+  where the serial pass raises the refusal. **(b) owned by P51**, slice 51.6.
+  Detail: `crates/pgdt-mapping/src/interior/run.rs`.

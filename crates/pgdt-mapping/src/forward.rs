@@ -466,14 +466,12 @@ pub(crate) async fn forward(
                     };
                     report_arrangement(&mut arrangement_reported, outcome.report);
                     match outcome.scan {
-                        RegionScan::Closed(end) => {
+                        RegionScan::Closed { end, lines } => {
                             // The serial scanner stands at the block's
-                            // `data_offset`, no row sets the strings, and
-                            // each row is a line, as is the `\.` a region
-                            // closes on, never the file's end (`KD177`).
+                            // `data_offset`, and no row sets the strings.
                             let scanner = serial.chunked.scanner();
                             let strings = scanner.standard_strings();
-                            let line = scanner.line().after(end.row_count + 1);
+                            let line = scanner.line().after(lines);
                             // The workers recorded the rows into the
                             // block's recorder, which this loop handed
                             // none.

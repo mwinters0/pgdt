@@ -412,6 +412,19 @@ pub struct PieceEndings {
 }
 
 impl Scanner {
+    /// The same scanner, resumed at the first row of a block of `table`,
+    /// holding each row to that row's ending and refusing one, as one entering
+    /// the block at its header does (I91): what a reader of the whole block
+    /// that no scanner entered so asks, an archive stating its header.
+    pub fn holding_endings(mut self, table: String) -> Self {
+        debug_assert!(
+            matches!(self.state, State::InCopy { rows: 0, .. }),
+            "at a block's first row"
+        );
+        self.endings = Endings::Refused { table, first: None };
+        self
+    }
+
     /// The same scanner, recording how the rows of the block it was resumed
     /// in end rather than checking nothing, for
     /// [`piece_endings`](Self::piece_endings): a piece of a block's interior
@@ -494,11 +507,19 @@ impl Endings {
     /// not split (`KD101`). A scanner resumed inside a block reads one its
     /// mapping pass entered at the header and so held already.
     fn refuses_unended(&self, marker: &[u8]) -> bool {
-        if !marker.ends_with(b"\r") {
-            return true;
-        }
-        matches!(self, Endings::Refused { first: Some(RowEnding::Lf | RowEnding::CrLf), .. })
+        let first = match self {
+            Endings::Refused { first, .. } => *first,
+            Endings::Unchecked | Endings::Recorded(_) => None,
+        };
+        unended_refused(marker.ends_with(b"\r"), first)
     }
+}
+
+/// Whether a restore refuses a `\.` line the file's end closes, a CR after it
+/// where `cr`, in a block whose first row ends as `first`
+/// ([`Endings::refuses_unended`]).
+fn unended_refused(cr: bool, first: Option<RowEnding>) -> bool {
+    !cr || matches!(first, Some(RowEnding::Lf | RowEnding::CrLf))
 }
 
 #[derive(Debug)]
@@ -678,7 +699,8 @@ impl Scanner {
     /// **A scanner resumed inside a block checks none of its row endings**:
     /// the pass that entered the block at its header did, and what is resumed
     /// is a block that pass mapped. One entered at a later header checks that
-    /// block's.
+    /// block's, and one resumed at a block's first row can be told to
+    /// ([`holding_endings`](Self::holding_endings)).
     ///
     /// **Every position it names is in what `at` is in** — the file, or an
     /// archive's entry, its offsets then that entry's

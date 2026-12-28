@@ -459,7 +459,7 @@ pub async fn reread_rows(
     let stated = Some(block.address.end_offset);
     let read = read_copy(ctx, ddl, &listed, stated, policy, arrangement_reported).await;
     let read = read.map_err(|e| match e {
-        Error::UnterminatedCopyBlock { .. } => moved(),
+        Error::UnterminatedCopyBlock { .. } | Error::UnendedCopyTerminator { .. } => moved(),
         e => e,
     });
     let Some((end, recorder)) = read? else { return Ok(None) };
@@ -528,7 +528,7 @@ async fn read_copy(
         scan = outcome.scan;
     }
     match scan {
-        RegionScan::Closed(end) => Ok(Some((end, recorder))),
+        RegionScan::Closed { end, .. } => Ok(Some((end, recorder))),
         RegionScan::Cancelled => Ok(None),
         RegionScan::Declined => record_rows(ctx, block, recorder, streams).await,
     }
@@ -565,7 +565,10 @@ async fn record_rows(
     let start = &block.start;
     let in_copy = Some((start.header_offset, 0));
     let line = start.first_row_line();
-    let scanner = Scanner::resume(start.data(), in_copy, StandardStrings::On, line);
+    // Its rows held to its first's ending as a split's are: an archive's block
+    // was entered by no scanner that did.
+    let scanner = Scanner::resume(start.data(), in_copy, StandardStrings::On, line)
+        .holding_endings(block.header.qualified_name());
     let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.options);
     let holder = ctx.ledger.holder();
     let mut rows = Box::new(Rows { chunked, recorder, streams, holder });

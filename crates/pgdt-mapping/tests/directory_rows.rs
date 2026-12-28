@@ -194,6 +194,8 @@ enum Damage {
     /// Ended before its `\.`, or under `--inserts` its two newlines.
     CutOnARow,
     CutInsideARow,
+    /// Ended short of the newline after its `\.`, or of its second.
+    CutOfANewline,
 }
 
 impl Damage {
@@ -208,6 +210,8 @@ impl Damage {
             Self::Emptied => Some(Vec::new()),
             Self::CutOnARow => Some(bytes[..rows].to_vec()),
             Self::CutInsideARow => Some(bytes[..rows.saturating_sub(3)].to_vec()),
+            Self::CutOfANewline if rows + 2 == bytes.len() => Some(bytes[..rows + 1].to_vec()),
+            Self::CutOfANewline => Some(bytes[..rows + 2].to_vec()),
         }
     }
 }
@@ -228,9 +232,13 @@ async fn a_file_not_whole_condemns_its_own_table_alone() {
             let bytes = std::fs::read(whole.join(name)).unwrap();
             // A file holding no row cut on its end is whole but for its own.
             let has_rows = tables.blocks().nth(nth).unwrap().record.row_count > 0;
-            for damage in
-                [Damage::Removed, Damage::Emptied, Damage::CutOnARow, Damage::CutInsideARow]
-            {
+            for damage in [
+                Damage::Removed,
+                Damage::Emptied,
+                Damage::CutOnARow,
+                Damage::CutInsideARow,
+                Damage::CutOfANewline,
+            ] {
                 if !has_rows && matches!(damage, Damage::CutInsideARow) {
                     continue;
                 }
@@ -275,6 +283,51 @@ async fn a_file_not_whole_condemns_its_own_table_alone() {
         }
     }
     assert!(refusals > 40, "{refusals}");
+}
+
+/// **A block no scanner entered at a header is held to its first row's ending all
+/// the same** (I91), its archive stating its header: by one reader and by four, a
+/// row ending otherwise refused by its line, and a `\.` CR the file's end closes
+/// taken for no end of a block of rows, so its file is cut short.
+#[tokio::test]
+async fn a_file_s_rows_are_held_to_one_ending_at_any_number_of_readers() {
+    let fixture = directory_fixture(16, "edge_cases", "directory-uncompressed");
+    let (_whole_dir, whole) = sandboxed_directory(&fixture, "a.dir");
+    let tables = parsed(&whole).await.unwrap().index;
+    std::fs::remove_file(colocated_path(&whole)).unwrap();
+    let mut refused = 0;
+    for (entry, block) in rows(&tables).into_iter().zip(tables.blocks()) {
+        let name = found(entry);
+        let rows = &std::fs::read(whole.join(name)).unwrap();
+        let rows = &rows[..block.address.terminator_offset as usize];
+        if rows.is_empty() {
+            continue;
+        }
+        // Enough of them that four readers share the block.
+        let bytes = rows.repeat(4096usize.div_ceil(rows.len()) + 1);
+        let (end, count) = (bytes.len(), bytes.iter().filter(|&&b| b == b'\n').count() as u64);
+        let last = bytes[..end - 1].iter().rposition(|&b| b == b'\n').unwrap() + 1;
+        let odd = [&bytes[..end - 1], b"\r\n\\.\n\n\n"].concat();
+        let cut = [&bytes[..], b"\\.\r"].concat();
+        for (jobs, damaged) in [1, 4].into_iter().flat_map(|jobs| [(jobs, &odd), (jobs, &cut)]) {
+            let (_dir, path) = sandboxed_directory(&whole, "a.dir");
+            std::fs::write(path.join(name), damaged).unwrap();
+            let read = ReadOptions::default().with_chunk_size(64);
+            match parsed_at(&path, jobs, read).await.map(drop) {
+                Err(Error::RowEndingRefused { line, line_offset, .. }) if *damaged == odd => {
+                    assert_eq!((line, line_offset.offset()), (count, last as u64), "{name}");
+                }
+                Err(Error::ArchiveRefused(ArchiveRefusal::FileNotWhole { how, .. }))
+                    if *damaged == cut =>
+                {
+                    assert_eq!(how, NotWhole::Short, "{name}");
+                }
+                other => panic!("{name}, {jobs} readers: {other:?}"),
+            }
+            refused += 1;
+        }
+    }
+    assert!(refused >= 4, "{refused}");
 }
 
 /// **A compressed file not whole condemns its own table alone, as one under
