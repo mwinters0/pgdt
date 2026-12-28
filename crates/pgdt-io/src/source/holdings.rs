@@ -84,6 +84,9 @@ struct Owned {
     decoding: OnceLock<Arc<DecodeBudget>>,
     /// How many first passes run over it ([`Holdings::pass_begun`]).
     passes: Arc<AtomicUsize>,
+    /// How many readers scan rows to gather or check them
+    /// ([`Holdings::scanning`]).
+    scanning: Arc<AtomicUsize>,
     /// The read length last stated, `0` for none ([`Holdings::set_read_size`]).
     read_size: AtomicUsize,
     /// The wait last permitted, as [`WaitPolicy`] encodes it
@@ -111,6 +114,8 @@ pub enum Told {
     ReadSize(usize),
     /// What the read loop about to start permits ([`Holdings::set_policy`]).
     Policy(WaitPolicy),
+    /// A reader begins scanning rows it gathers or checks ([`Holdings::scanning`]).
+    Scanning,
 }
 
 impl Holdings {
@@ -170,6 +175,24 @@ impl Holdings {
     pub(in crate::source) fn pass_begun(&self) -> PassUnderway {
         self.owned.passes.fetch_add(1, Ordering::Relaxed);
         PassUnderway(Arc::clone(&self.owned.passes))
+    }
+
+    /// **A reader begins scanning rows it gathers or checks**, until what it is
+    /// answered is dropped: a scan dearer than a read, which a first pass decodes
+    /// ahead of where the runs registered count a thread for each
+    /// (`docs/design/decisions.md`, "D295"). Told to the owner and not to a
+    /// source, the reader's source being another built over it, an entry or a
+    /// member of the file the pass reads ("D327").
+    pub fn scanning(&self) -> Scanning {
+        #[cfg(any(test, feature = "test-support"))]
+        self.told(Told::Scanning);
+        self.owned.scanning.fetch_add(1, Ordering::Relaxed);
+        Scanning(Arc::clone(&self.owned.scanning))
+    }
+
+    /// How many readers scan rows so now.
+    pub(in crate::source) fn scanned_by(&self) -> usize {
+        self.owned.scanning.load(Ordering::Relaxed)
     }
 
     /// How many first passes run over this owner now.
@@ -329,6 +352,16 @@ impl Holdings {
 pub(in crate::source) struct PassUnderway(Arc<AtomicUsize>);
 
 impl Drop for PassUnderway {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// A reader scanning rows it gathers or checks ([`Holdings::scanning`]).
+#[must_use]
+pub struct Scanning(Arc<AtomicUsize>);
+
+impl Drop for Scanning {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }

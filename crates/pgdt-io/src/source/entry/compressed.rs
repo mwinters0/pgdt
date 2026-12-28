@@ -100,10 +100,10 @@ struct Passing {
     pass: Option<Arc<dyn ByteRangeSource>>,
     /// The run's floor, where it has a limit.
     floor: Option<RunFloor>,
-    /// The entry's last bytes and where they begin, a pass over: what a reader
-    /// of every row reads next, to where the entry's checks are
-    /// (`pgdt_dump`'s `read_out`), without decoding their parcel again for
-    /// them.
+    /// The entry's last bytes and where they begin, a pass over whose last read
+    /// held them: what a reader of every row reads next, to where the entry's
+    /// checks are (`pgdt_dump`'s `read_out`), without decoding their parcel
+    /// again for them.
     tail: Option<(u64, Bytes)>,
 }
 
@@ -262,9 +262,13 @@ impl Reading {
         let pass = self.pass()?;
         let read = blocking(&*pass).read_at_most(offset, len);
         match &read {
-            // It met the end, and what it knew is the dump's.
-            Ok(read) if self.indexed().is_some() => self.passing().over(offset, read),
-            Ok(_) => {}
+            Ok(read) => {
+                // The pass met the end, and what it knew is the dump's: in this
+                // read, or decoding ahead of it.
+                if let Some(indexed) = self.indexed() {
+                    self.passing().over(offset, read, indexed.plaintext_size());
+                }
+            }
             // One that failed does not go on: the next read begins again.
             Err(_) => self.drop_pass(),
         }
@@ -304,9 +308,14 @@ impl Reading {
 }
 
 impl Passing {
-    /// A pass has met the end, `read` the bytes at `offset` it answered last.
-    fn over(&mut self, offset: u64, read: &Bytes) {
+    /// A pass has met the end of an entry `size` bytes long, `read` the bytes at
+    /// `offset` it answered last: the entry's last, unless it decoded ahead of
+    /// its reader, whose next reads are the index's.
+    fn over(&mut self, offset: u64, read: &Bytes, size: u64) {
         self.pass = None;
+        if offset + (read.len() as u64) < size {
+            return;
+        }
         let from = read.len().saturating_sub(TAIL);
         self.tail = Some((offset + from as u64, Bytes::copy_from_slice(&read[from..])));
     }

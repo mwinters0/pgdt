@@ -5,8 +5,8 @@
 //! "D326").
 //!
 //! **The frontier is serial**: one decode stepped under the pass's lock, a
-//! read at a time, inside its reader's read (`docs/design/decisions.md`,
-//! "D295"). A gzip file's alone has tasks run ahead of it, which it hands out
+//! read at a time inside its reader's read, or a parcel at a time ahead of its
+//! readers (`ahead.rs`; `docs/design/decisions.md`, "D295"). A gzip file's alone has tasks run ahead of it, which it hands out
 //! and takes back within its own steps ([`ForwardDecode::lift`]): the pass
 //! knows of them only that a step may need no input, or stand waiting for one.
 //!
@@ -58,6 +58,9 @@ pub(crate) enum Served {
     Needs(u64),
     /// The decode reached the file's end, the read holding what there was.
     Ended,
+    /// The frontier stands at a parcel's start, the read holding the one before
+    /// it ([`Pass::serve_parcel`]).
+    Parcel,
     /// The frontier stands waiting for a task ahead, whose landing the read
     /// awaits before serving on: a fetched feed's.
     Waits,
@@ -82,6 +85,9 @@ pub(crate) struct Pass<C: PassCodec> {
     /// How many checkpoints the frontier's pass holds: the next it places is
     /// this one.
     placed: usize,
+    /// Where in the plaintext the frontier last met a pallet's start, its own
+    /// first byte before it has met any.
+    opened: Option<u64>,
     /// The decode behind the frontier, kept across reads.
     behind: Option<Feeding<Behind<C>>>,
     /// What follows once the decode behind is left — set where a read it
@@ -128,6 +134,7 @@ impl<C: PassCodec> Pass<C> {
     ) -> Pass<C> {
         Pass {
             end,
+            opened: Some(frontier.position()),
             frontier: Some(Feeding::new(frontier)),
             ended: None,
             stopped: None,
@@ -156,19 +163,26 @@ impl<C: PassCodec> Pass<C> {
         C::compression_index(index, windows, spend)
     }
 
+    /// The frontier's decode on into `out`, no further than the next parcel's
+    /// start where `one`.
     fn serve_frontier(
         &mut self,
         offset: u64,
         out: &mut [u8],
         filled: &mut usize,
         parcel: &mut dyn FnMut(u64),
+        one: bool,
     ) -> Result<Served> {
-        let Pass { end, frontier, scratch, placed, ended, stopped, windows, codec, .. } = self;
+        let Pass { end, frontier, scratch, placed, ended, stopped, windows, codec, opened, .. } =
+            self;
         let decode = frontier.as_mut().expect("a frontier read has its decode");
         let served = decode.fill::<C>(offset, out, filled, *end, scratch, |forward, step| {
             if let Some(at) = step.checkpoint {
                 match windows.place(*placed, at, forward.window()) {
-                    Ok(true) => *placed += 1,
+                    Ok(true) => {
+                        *placed += 1;
+                        *opened = Some(forward.position());
+                    }
                     Ok(false) => forward.withdraw(),
                     // Its window is kept nowhere, so the index the pass stops
                     // at holds no checkpoint nothing can begin at.
@@ -179,7 +193,7 @@ impl<C: PassCodec> Pass<C> {
                 }
             }
             step.parcel.into_iter().for_each(&mut *parcel);
-            Ok(())
+            Ok(one)
         });
         codec.heard(&decode.decode);
         match served {
@@ -200,6 +214,7 @@ impl<C: PassCodec> Pass<C> {
             Ok(Filled::Full) => Ok(Served::Full),
             Ok(Filled::Needs(at)) => Ok(Served::Needs(at)),
             Ok(Filled::Waits) => Ok(Served::Waits),
+            Ok(Filled::Parcel) => Ok(Served::Parcel),
             Ok(Filled::PalletEnded) => unreachable!("the frontier is a forward pass"),
             Err(e) => {
                 let decode = frontier.take().expect("the frontier was decoding");
@@ -224,11 +239,11 @@ impl<C: PassCodec> Pass<C> {
                         &mut 0,
                         self.end,
                         &mut self.scratch,
-                        |_, _| Ok(()),
+                        |_, _| Ok(false),
                     )? {
                         Filled::PalletEnded => {}
                         Filled::Needs(at) => return Ok(Served::Needs(at)),
-                        Filled::Full | Filled::Ended | Filled::Waits => {
+                        Filled::Full | Filled::Ended | Filled::Waits | Filled::Parcel => {
                             return Err(Error::Io(std::io::Error::other(format!(
                                 "{} pallet's decode stopped short of its check",
                                 C::A_CODEC
@@ -250,11 +265,13 @@ impl<C: PassCodec> Pass<C> {
             }
             let Pass { end, behind, scratch, .. } = self;
             let decode = behind.as_mut().expect("a read behind has its decode");
-            match decode.fill::<C>(offset, out, filled, *end, scratch, |_, _| Ok(()))? {
+            match decode.fill::<C>(offset, out, filled, *end, scratch, |_, _| Ok(false))? {
                 Filled::Full => return Ok(Served::Full),
                 Filled::Needs(at) => return Ok(Served::Needs(at)),
                 Filled::Ended => return Ok(Served::Ended),
-                Filled::Waits => unreachable!("only the frontier waits for a task"),
+                Filled::Waits | Filled::Parcel => {
+                    unreachable!("only the frontier waits for a task or stops at a parcel")
+                }
                 Filled::PalletEnded => {
                     let Behind::Closed(read) = &decode.decode else {
                         unreachable!("only a closed pallet's decode ends at its pallet's end")
@@ -388,7 +405,7 @@ impl<C: PassCodec> Pass<C> {
         parcel: &mut dyn FnMut(u64),
     ) -> Result<Served> {
         match route {
-            Route::Frontier => self.serve_frontier(offset, out, filled, parcel),
+            Route::Frontier => self.serve_frontier(offset, out, filled, parcel, false),
             Route::Behind => {
                 let served = self.serve_behind(offset, out, filled);
                 served.map_err(|e| {
@@ -398,6 +415,31 @@ impl<C: PassCodec> Pass<C> {
                 })
             }
         }
+    }
+
+    /// Decode the frontier on into `out`, `filled` bytes there already, from
+    /// `from`, where it stood as the first of them was decoded, to where the next
+    /// parcel starts, or as [`Self::serve`] does where `out` is full or the
+    /// stream ends first.
+    pub(super) fn serve_parcel(
+        &mut self,
+        from: u64,
+        out: &mut [u8],
+        filled: &mut usize,
+        parcel: &mut dyn FnMut(u64),
+    ) -> Result<Served> {
+        self.serve_frontier(from, out, filled, parcel, true)
+    }
+
+    /// Whether plaintext offset `at`, where the frontier stands, begins a pallet,
+    /// its checkpoint kept.
+    pub(super) fn opens_pallet(&self, at: u64) -> bool {
+        self.opened == Some(at)
+    }
+
+    /// How far apart the parcels of the index it builds begin.
+    pub(super) fn parcel_spacing(&self) -> u64 {
+        self.index().parcel_spacing()
     }
 
     /// The routed decode's input, pulled from `stream` at `at`: short only

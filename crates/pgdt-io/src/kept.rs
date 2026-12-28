@@ -120,6 +120,15 @@ impl Kept {
         }
     }
 
+    /// Queue `work`, whose answer nobody awaits, on the kept thread after every
+    /// job sent to it before, from within a runtime: a panic in it is the job's
+    /// to hear as it unwinds, and leaves the thread kept.
+    pub(crate) fn start(&self, work: impl FnOnce() + Send + 'static) {
+        self.send(Box::new(move || {
+            drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+        }));
+    }
+
     /// Give the thread back to the runtime once the jobs sent so far are run.
     pub(crate) fn retire(&self) {
         if let Some(line) = lock(&self.line).take() {

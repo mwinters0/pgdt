@@ -422,7 +422,7 @@ impl Owned for ShortPool {
         owned.holdings().tap(move |told| match told {
             pgdt_io::internal::Told::ReadSize(len) => file.set_read_size(len),
             pgdt_io::internal::Told::Policy(policy) => file.set_policy(policy),
-            pgdt_io::internal::Told::Run(..) | pgdt_io::internal::Told::Parked(_) => {}
+            _ => {}
         });
         owned
     }

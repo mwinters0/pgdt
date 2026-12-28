@@ -48,7 +48,9 @@ rewrite of the one it changes, written as what is.
   frontier for an async read on one kept `spawn_blocking` so its decode state
   stays on one thread ([`decisions.md`](decisions.md), "D126"), and for a
   synchronous one on the caller's thread ([`decisions.md`](decisions.md),
-  "D280"), a gzip one's speculative decodes on the pool beside it
+  "D280"), or decodes ahead of its readers on the kept one where they gather
+  or check the rows ([`decisions.md`](decisions.md), "D295"), a gzip one's
+  speculative decodes on the pool beside it
   ([`decisions.md`](decisions.md), "D117"); and a mapping pass's readers read
   and scan each chunk on one kept for the reader's life
   ([`decisions.md`](decisions.md), "D281"): a piece on a worker, a `COPY`
@@ -92,10 +94,13 @@ shapes that takes:
 - **A local compressed source** decodes on the thread its read runs on, or
   hands out a slice of a retained block another thread decoded, copying only
   a read straddling two; a fetched one decodes on a blocking thread of its
-  own ([`decisions.md`](decisions.md), "D15"). A local gzip first pass's
-  frontier runs on the read's thread, and with tasks run ahead copies their
-  plaintext into the read's buffer, so the buffer is written where it is
-  scanned and the crossing moves into that sequential copy. The chunk then
+  own ([`decisions.md`](decisions.md), "D15"). A local first pass's
+  frontier runs on the read's thread, and with a gzip one's tasks run ahead
+  copies their plaintext into the read's buffer, so the buffer is written
+  where it is scanned and the crossing moves into that sequential copy.
+  Where the frontier runs ahead of its readers instead, they are handed the
+  parcels it filed, and the crossing is their line search's
+  ([`decisions.md`](decisions.md), "D295"). The chunk then
   goes where its caller's path sends it.
 - **A query's replay** takes the serial loop's shape under either runtime,
   `pgdt query`'s or `sql`'s ([`decisions.md`](decisions.md), "D52"): its scan

@@ -90,7 +90,7 @@ are `docs/process.md`, "The decision register".
 - **D290** A seekable zstd file's index is read from its seek table, every frame's header read for its window
 - **D291** A local seekable zstd file opens from its table, heads read by the chunk; a table not holding leaves a pass
 - **D292** A fetched seekable zstd file's pass is held to its table, read at open where it lists checksums
-- **D295** A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
+- **D295** A first pass decodes ahead of its readers where their rows are gathered or checked, and inside its reader's read elsewhere
 - **D296** Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 - **D326** Every codec's first pass is one pass, generic over what each adapter reads of its leaf crate
 - **D331** A stream's end is told or met, and the pass over it keeps which

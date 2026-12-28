@@ -138,6 +138,10 @@ impl PassCodec for Zstd {
 }
 
 impl PassIndex for pgdt_zstd_seek::Index {
+    fn parcel_spacing(&self) -> u64 {
+        self.spacing().parcel.get()
+    }
+
     fn checkpoint_count(&self) -> usize {
         self.checkpoints().len()
     }

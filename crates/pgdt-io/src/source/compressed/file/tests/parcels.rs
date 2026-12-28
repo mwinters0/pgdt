@@ -513,7 +513,7 @@ async fn a_held_parcel_is_not_decoded_again_and_is_let_go_before_the_next() {
         let what = coded.codec;
         let source = coded.source(coded.index(Some(CheckpointBudget::NONE)).await);
         let parcels = source.codec.parcels();
-        let key = |parcel| ParcelKey { index: Arc::clone(&source.codec), parcel };
+        let key = |parcel| ParcelKey { stream: (&source.codec).into(), parcel };
         let start = |parcel| parcels.plaintext(parcel).unwrap().start;
         let last = parcels.count() - 1;
         assert!(last > 6, "{what}: {last} parcels past the first");

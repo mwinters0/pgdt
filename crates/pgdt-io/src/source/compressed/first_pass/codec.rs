@@ -170,6 +170,8 @@ pub(crate) struct Mark {
 
 /// A codec's checkpoint index, as the pass reads it.
 pub(crate) trait PassIndex: Clone + Send {
+    /// How far apart its parcels begin, but for what of a block runs past.
+    fn parcel_spacing(&self) -> u64;
     /// How many checkpoints it holds, the file's start the first.
     fn checkpoint_count(&self) -> usize;
     /// Checkpoint `at`.

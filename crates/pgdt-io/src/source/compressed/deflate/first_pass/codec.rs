@@ -68,6 +68,10 @@ where
 }
 
 impl PassIndex for pgdt_gzip_seek::Index {
+    fn parcel_spacing(&self) -> u64 {
+        self.spacing().get()
+    }
+
     fn checkpoint_count(&self) -> usize {
         self.checkpoints().len()
     }

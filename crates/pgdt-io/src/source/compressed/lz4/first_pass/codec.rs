@@ -44,6 +44,10 @@ impl PassCodec for Lz4 {
 }
 
 impl PassIndex for pgdt_lz4_seek::Index {
+    fn parcel_spacing(&self) -> u64 {
+        self.spacing().get()
+    }
+
     fn checkpoint_count(&self) -> usize {
         self.checkpoints().len()
     }

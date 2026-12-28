@@ -238,7 +238,22 @@ impl CompressedFileSource {
         named: Option<Arc<EntryName>>,
         holdings: &Holdings,
     ) -> Result<Self> {
+        Self::handed_over(stream, stored_size, index, named, holdings, |_| ())
+    }
+
+    /// [`Self::with_index_in`], `built` told of the codec made of the index
+    /// before the dump holds it: what a first pass filed is that codec's by the
+    /// time another source of the stream reads by it.
+    pub(super) fn handed_over(
+        stream: Arc<dyn Positioned>,
+        stored_size: u64,
+        index: CompressionIndex,
+        named: Option<Arc<EntryName>>,
+        holdings: &Holdings,
+        built: impl FnOnce(&Arc<dyn Codec>),
+    ) -> Result<Self> {
         let codec = codec_over(index, stored_size)?;
+        built(&codec);
         holdings.dump().file_index(named, Arc::clone(&codec));
         Ok(Self::decoding_by(stream, codec, holdings))
     }
@@ -293,6 +308,11 @@ impl CompressedFileSource {
         Self { stream, codec, live, charge, holdings: holdings.clone() }
     }
 
+    /// How long the stream's plaintext is, as its index says.
+    pub(in crate::source) fn plaintext_size(&self) -> u64 {
+        self.codec.plaintext_size()
+    }
+
     /// The read both [`ByteRangeSource::read_range`] and
     /// [`ByteRangeSource::blocking_read`] make.
     fn file_read(&self) -> FileRead {
@@ -309,7 +329,7 @@ impl CompressedFileSource {
     /// ([`ParcelHold`]), and otherwise claimed, once whatever it held is let go.
     fn parcel(index: usize, read: &FileRead, cache: &ParcelCache) -> Result<Arc<DecodedParcel>> {
         let Some(hold) = &read.hold else { return Self::claimed(index, read, cache) };
-        let key = ParcelKey { index: Arc::clone(&read.codec), parcel: index };
+        let key = ParcelKey { stream: (&read.codec).into(), parcel: index };
         if let Some(held) = hold.take_up(|held: &HeldParcel| held.key.is(&key)) {
             return Ok(Arc::clone(&held.parcel));
         }

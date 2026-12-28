@@ -86,7 +86,7 @@ impl Pace {
                 self.split.store(policy == WaitPolicy::MayWait, Ordering::Relaxed);
                 self.time.lock().unwrap_or_else(PoisonError::into_inner).taken.clear();
             }
-            Told::ReadSize(_) => {}
+            Told::ReadSize(_) | Told::Scanning => {}
         }
     }
 

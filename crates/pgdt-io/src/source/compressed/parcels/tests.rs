@@ -376,7 +376,7 @@ fn streams_of_two_widths_are_held_inside_one_budget() {
 /// The numbers `cache` retains of `stream`, in file order.
 fn retained(cache: &ParcelCache, stream: &Arc<dyn Codec>) -> Vec<usize> {
     let retention = cache.retention.lock().unwrap();
-    let of_stream = retention.parcels.iter().filter(|held| same_index(&held.key.index, stream));
+    let of_stream = retention.parcels.iter().filter(|held| held.key.stream.is(&stream.into()));
     let mut numbers: Vec<_> = of_stream.map(|held| held.key.parcel).collect();
     numbers.sort_unstable();
     numbers
@@ -613,4 +613,133 @@ fn a_dropped_parcel_still_viewed_is_not_decoded_again() {
     assert!(!retained(&cache, &stream).contains(&0));
     drop((found, view));
     assert!(matches!(cache.claim(&stream, 0), Claim::Decode(_)));
+}
+
+/// What a first pass files of a stream of pallets of `of` parcels each, `count`
+/// of them, a [`PARCEL`] apiece from the stream's first byte, none read.
+fn file(cache: &ParcelCache, open: &Arc<OpenParcels>, of: usize, count: usize) {
+    for _ in 0..count {
+        let start = open.end();
+        let opens = (start / PARCEL as u64).is_multiple_of(of as u64);
+        let parcel = DecodedParcel { slot: cache.slot(PARCEL), len: PARCEL };
+        cache.file(open, start..start + PARCEL as u64, opens, parcel);
+    }
+}
+
+/// The numbers `cache` retains of those filed of `open`.
+fn kept(cache: &ParcelCache, open: &Arc<OpenParcels>) -> Vec<usize> {
+    let retention = cache.retention.lock().unwrap();
+    let of_stream = retention.parcels.iter().filter(|held| held.key.stream.is(&open.into()));
+    let mut numbers: Vec<_> = of_stream.map(|held| held.key.parcel).collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+/// **No parcel a first pass filed that no reader has taken is dropped for one
+/// nobody wants**, wherever it lies in its pallet
+/// (`docs/design/decisions.md`, "D342"): not for its own stream's gone by, with a
+/// fold reading it or none, nor for another stream's decodes, wanted or not; and
+/// once a read has come for it, it goes as any other does.
+#[test]
+fn a_parcel_filed_and_unread_outlives_every_one_nobody_wants() {
+    for of in [1, 4] {
+        for folds in [false, true] {
+            let what = format!("pallets of {of}, a fold: {folds}");
+            let (cache, open, other) = (deep(), Arc::<OpenParcels>::default(), fours());
+            file(&cache, &open, of, 3);
+            assert_eq!(cache.unread(&open), 3, "{what}");
+            if folds {
+                cache.folded(&open, Some(0));
+            }
+            // Another stream's, each dropped for the next, and a fold over it
+            // wanting none of those inside a pallet.
+            cache.folded(&other, folds.then_some(0));
+            read(&cache, &other, &[5, 6, 7]);
+            assert_eq!(kept(&cache, &open), [0, 1, 2], "{what}");
+            assert_eq!(retained(&cache, &other), [7], "{what}");
+
+            // The reader goes on, and the pass files past it.
+            for parcel in 0..3 {
+                assert!(cache.filed(&open, parcel).is_some(), "{what}: {parcel} taken");
+                file(&cache, &open, of, 1);
+                assert_eq!(cache.unread(&open), 3, "{what}");
+                let next = [parcel + 1, parcel + 2, parcel + 3];
+                assert!(next.iter().all(|next| kept(&cache, &open).contains(next)), "{what}");
+            }
+            assert!(cache.filed(&open, 0).is_none(), "{what}: gone by, and dropped");
+            assert_eq!(cache.unread(&open), 3, "{what}");
+        }
+    }
+}
+
+/// **Behind a fold of its stream a parcel is nobody's, read or not**, and so is
+/// one whose reader has gone past it, and any once no run is left reading.
+#[test]
+fn a_parcel_filed_where_nobody_is_coming_goes_by_use() {
+    let (cache, open, other) = (deep(), Arc::<OpenParcels>::default(), index());
+    file(&cache, &open, 4, 4);
+    cache.folded(&open, Some(2 * PARCEL as u64 + 1));
+    read(&cache, &other, &[0]);
+    assert_eq!(kept(&cache, &open), [1, 2, 3], "behind the fold, the first");
+    read(&cache, &other, &[1, 2, 3]);
+    assert_eq!(kept(&cache, &open), [2, 3], "and the other");
+
+    cache.folded(&open, None);
+    cache.gone_by(&open);
+    read(&cache, &other, &[4, 5, 6, 7]);
+    assert_eq!(kept(&cache, &open), [0; 0], "the reader is past them");
+
+    let seats = Arc::<Seats>::default();
+    let run = ReadingRun::new(Parallelism::default());
+    seats.hear(run, true, || ());
+    let cache = ParcelCache::over(Arc::clone(&seats));
+    cache.pool.widen(PARCEL);
+    cache.pool.set_limits(PARCEL * POOL_DEPTH, POOL_DEPTH);
+    let open = Arc::default();
+    file(&cache, &open, 1, 4);
+    seats.hear(run, false, || cache.give_back());
+    assert_eq!(cache.unread(&open), 0, "no run is reading");
+}
+
+/// **What a first pass filed is its index's once that is built**, by the number
+/// each parcel has there, unread as it was, and the place a fold stands with it;
+/// one the index cuts otherwise is dropped, and so is all of it with a pass that
+/// built none.
+#[test]
+fn a_pass_s_parcels_are_its_index_s_once_that_is_built() {
+    let (cache, open, index) = (cache(), Arc::<OpenParcels>::default(), fours());
+    cache.pool.widen(1 << 20);
+    cache.pool.set_limits(POOL_DEPTH << 20, POOL_DEPTH);
+    let filed = |plaintext: std::ops::Range<u64>, opens| {
+        let len = (plaintext.end - plaintext.start) as usize;
+        cache.file(&open, plaintext, opens, DecodedParcel { slot: cache.slot(len), len });
+    };
+    // From the fourth parcel on, the pass having begun there, one in two halves.
+    let extent = |parcel| index.parcels().plaintext(parcel).unwrap();
+    let middle = (extent(5).start + extent(5).end) / 2;
+    filed(extent(4), true);
+    filed(extent(5).start..middle, false);
+    filed(middle..extent(5).end, false);
+    filed(extent(6), false);
+    assert!(cache.filed(&open, 0).is_some());
+    cache.folded(&open, Some(extent(6).start + 1));
+
+    cache.indexed(&open, &index);
+    assert_eq!((retained(&cache, &index), kept(&cache, &open)), (vec![4, 6], vec![]));
+    let unread = || {
+        let retention = cache.retention.lock().unwrap();
+        let unread = retention.parcels.iter().filter(|held| held.unread);
+        unread.map(|held| held.key.parcel).collect::<Vec<_>>()
+    };
+    assert_eq!(unread(), [6]);
+    let folded = cache.retention.lock().unwrap().folded.clone().unwrap();
+    assert!(folded.is(&ParcelKey { stream: (&index).into(), parcel: 6 }));
+    read_again(&cache, &index, 6);
+    assert!(unread().is_empty());
+
+    let open = Arc::default();
+    file(&cache, &open, 1, 2);
+    cache.forget(&open);
+    assert_eq!(kept(&cache, &open), [0; 0]);
+    assert_eq!(retained(&cache, &index), [4, 6], "another stream's stay");
 }

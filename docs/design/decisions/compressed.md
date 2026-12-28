@@ -239,12 +239,12 @@ before it. Code: `Parallel::speculation_through`. Evidence:
 ### D126 A local gzip first pass's async reads keep its frontier on one blocking thread from read to read
 A `spawn_blocking` a read wakes the idle blocking thread the condvar picks, the longest idle in `pgdt`, so once the
 tasks ahead leave threads idle the frontier changes thread and core at every read, unlike a serial pass's. An async
-read's job runs in order on one `spawn_blocking`, ended at the hand-over, on drop, or by its runtime's shutdown,
-dropping the task holding its channel's sender (RT28); a reader with a thread of its own runs it there (D280). Rejected:
-a thread of our own (D12); pinning to a core, the operator's; keeping the fetched arm's (D15); a kept thread only where
-tasks run ahead, a second path; an idle timeout, a value nothing anchors; whichever thread calls, an async one's the
-pool's. Reopens: `gzip-first-pass` reading a default count no faster than before it. Code: `pgdt-io`'s `kept.rs`.
-Evidence: `every_job_runs_on_one_thread_while_other_blocking_threads_idle`,
+read's job, and the decode ahead of readers (D295), run in order on one `spawn_blocking`, ended at the hand-over, on
+drop, or by its runtime's shutdown, dropping the task holding its channel's sender (RT28); a reader with a thread of its
+own reads there (D280). Rejected: a thread of our own (D12); pinning to a core, the operator's; keeping the fetched
+arm's (D15); a kept thread only where tasks run ahead, a second path; an idle timeout, a value nothing anchors;
+whichever thread calls. Reopens: `gzip-first-pass` reading a default count no faster than before it. Code: `pgdt-io`'s
+`kept.rs`. Evidence: `every_job_runs_on_one_thread_while_other_blocking_threads_idle`,
 `a_runtime_shuts_down_at_once_with_a_pass_left_unretired`, `gzip-first-pass`.
 
 ### D127 `pgdt-gzip-seek` is a leaf crate of this workspace: a gzip index of our own over a bought inflater
@@ -376,16 +376,16 @@ checksum read, its lengths able only to warn; every head read, a round trip each
 several readers, D291's open serving it. Code: `pgdt_zstd_seek::Forward::check_against`, `pgdt_io`'s `fetch_table`.
 Evidence: `a_remote_seekable_zstd_file_s_pass_is_held_to_the_checksums_its_table_lists`.
 
-### D295 A zstd or lz4 first pass decodes inside its reader's read, no thread decoding ahead of it
-A frame's pass has one frontier, decoded inside its reader's read under the pass's lock, so a local chunk is read and
-scanned on one thread (D280, D281) and the pass charges a worker no task, its decodes, scratch and download alone. Why:
-all a thread ahead could take off the reader is the scan, a small share of a pass that is its decode or its device's
-read. Rejected: the frontier decoding ahead on a thread of its own, its lead a pallet charged as a task (D124) —
-it won no cell of `first-pass-thread` and lost one, its queue costing about as much CPU as it could save, and its pallet
-charged at every count; a parallel pass speculating as gzip's does (D125), failing at the first block reusing its
-predecessor's tables. Reopens: a pass whose scan is no longer a small share of it: a zstd decode made much cheaper
-(D286's walk), or a scan made dearer. Code: `pgdt_io`'s serial first pass (D326). Evidence:
-`first-pass-thread`, a record outside the register; `frame-first-pass` bounds the scan's share.
+### D295 A first pass decodes ahead of its readers where their rows are gathered or checked, and inside its reader's read elsewhere
+A reader scanning rows it gathers or checks says so (`Holdings::scanning`). Where that leaves the pass a thread and the
+bill holds the parcels, the frontier decodes on the kept thread (D126), a parcel at a time into the parcel cache (D332):
+at most three unread, resting rather than waiting. A read finding its parcel unfiled waits for the one being decoded, or
+files it. Why: there the scan outweighs the decode. Elsewhere, at one worker or the metadata level, a thread ahead takes
+only the scan off the reader, a small share. Rejected: one there, which won no cell of `first-pass-thread`; a queue of
+the pass's own, a second store; a zstd or lz4 pass speculating as gzip's does (D125), failing at the first block reusing
+its predecessor's tables; a read across parcels in a chunk slot, waiting on itself (D5). Reopens: elsewhere, a scan no
+longer a small share: a zstd decode made much cheaper (D286's walk), or a dearer scan. Code: `first_pass/ahead.rs`.
+Evidence: its tests, `first-pass-thread`, `frame-first-pass`.
 
 ### D296 Each codec's positioned read is a leaf crate of its own, its adapter the one production module of `pgdt-io` naming it
 `pgdt-zstd-seek` and `pgdt-lz4-seek` sit beside `pgdt-gzip-seek` and `pgdt-xz-seek` beneath `pgdt-io`, by D127's rule,

@@ -303,6 +303,13 @@ pub fn run_group_size(
     tracked.then(|| request.gathered_size())
 }
 
+/// Whether `pass` gathers or checks the rows of an `INSERT` run it gathers at
+/// `group_size` ([`run_group_size`]), as a `COPY` block's recorder says of its
+/// own (`Recorder::observes`).
+pub(crate) fn run_observed(group_size: Option<u64>, pass: Pass<'_>) -> bool {
+    group_size.is_some() || matches!(pass, Pass::Parse(gathering) if gathering.strict())
+}
+
 /// **What records an `INSERT` run's rows**, from its `RunStart` to its
 /// `RunEnd`, as a `COPY` block's [`Recorder`] records a block's
 /// (`docs/design/decisions.md`, "D182"): opened by [`open`] under its pass's

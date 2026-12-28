@@ -229,6 +229,12 @@ impl<O: ?Sized + RowObserver> Recorder<O> {
         self.census.is_some() || self.observer.is_some()
     }
 
+    /// Whether an observer folds the block's rows, to gather statistics of them
+    /// or to check them.
+    pub fn observes(&self) -> bool {
+        self.observer.is_some()
+    }
+
     /// Whether every row must reach [`Self::row`] whole: a block recording
     /// its rows as text, which no run of a field can be.
     pub fn holds_rows(&self) -> bool {

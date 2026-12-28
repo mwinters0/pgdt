@@ -292,7 +292,7 @@ def parse_probe_status(text: str) -> dict[str, int]:
         out.update((name, int(width)) for name, width in SETTLED_WIDTH_RE.findall(complete[-1]))
     return out
 
-#: A gzip first pass's started line (`first_pass.rs`, `announce`), and the
+#: A gzip first pass's started line (`first_pass/shared.rs`, `announce`), and the
 #: worker count it names where its inflate runs ahead. A serial pass names
 #: none, saying `reading serially` instead.
 FIRST_PASS_STARTED_RE = re.compile(r"\bfirst pass started\b([^\n]*)")

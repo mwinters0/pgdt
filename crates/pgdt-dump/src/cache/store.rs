@@ -21,7 +21,9 @@ use super::identity::{OriginMatch, SourceIdentity, WeakIdentity};
 use crate::map::derived_diagnostics;
 use pgdt_core::internal::StatisticsScope;
 use pgdt_core::{EntryName, Result, Unusable};
-use pgdt_io::{CompressionIndex, EntryStored, KnownCompression, OpenedDump, Origin, OwnedSource};
+use pgdt_io::{
+    CompressionIndex, EntryStored, Extent, KnownCompression, OpenedDump, Origin, OwnedSource,
+};
 use pgdt_model::{CACHE_FORMAT_VERSION, DataBlock, DumpIndex, SpanBody, calendar_end};
 
 /// The default cache location when no explicit path is given:
@@ -238,11 +240,26 @@ pub(super) async fn head_of<'a>(
     Ok(CacheFileRef {
         container_kind: ContainerKind::of(index),
         identity: SourceIdentity::observe(source.dump()).await?,
-        extent: source.extent().await?,
+        extent: stated_extent(source.extent().await?, index),
         streams: StreamIndex::of_dump(source.dump(), index),
         calendar_end: calendar_end(),
         index,
     })
+}
+
+/// **The length a save of `index` states**, `extent` being what its source says
+/// now: open, at what is mapped, where the source's end was met past the last
+/// span of a map that knew none — a first pass meets it by decoding, ahead of
+/// the scan by a few parcels — a map holding no span to the end it is stated
+/// with being a broken one to whoever loads it. An archive's map says where it
+/// ends itself (`docs/design/decisions.md`, "D315").
+fn stated_extent(extent: Extent, index: &DumpIndex) -> Extent {
+    let mapped = index.spans.last().map(|last| last.end);
+    let unmapped = extent.exact().zip(mapped).is_some_and(|(end, mapped)| mapped < end);
+    match unmapped && index.archive.is_none() {
+        true => Extent::Open { at_least: index.scanned_through },
+        false => extent,
+    }
 }
 
 /// Whether `cache`'s map is a finished parse's: it lists every block of its

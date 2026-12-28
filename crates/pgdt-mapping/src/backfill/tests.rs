@@ -509,7 +509,8 @@ async fn a_back_fill_reads_and_scans_every_chunk_on_one_thread() {
             }
         })
         .within(None, None);
-        let told = run::Told { opening, declared: declared.clone(), group_size: None };
+        let told =
+            run::Told { opening, declared: declared.clone(), group_size: None, observed: false };
         let reading = run::RunReading::new(&ctx, &run.unread(), told).held_to(run.clone());
         let moved = || panic!("{arm}: the run reads as recorded");
         let reread = run::read_run(&ctx, reading, moved);
@@ -599,7 +600,7 @@ async fn a_back_fill_s_job_ends_on_a_draw_that_waits() {
         offers_interior: false,
     })
     .within(None, None);
-    let told = run::Told { opening, declared, group_size: None };
+    let told = run::Told { opening, declared, group_size: None, observed: false };
     let reading = run::RunReading::new(&ctx, &run.unread(), told).held_to(run.clone());
     let reread = run::read_run(&ctx, reading, || panic!("the run reads as recorded"));
     let (reread, jobs) =

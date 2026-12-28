@@ -14,6 +14,8 @@ pub(super) enum Filled {
     Full,
     Needs(u64),
     Ended,
+    /// At a parcel's start, some of the read behind it.
+    Parcel,
     PalletEnded,
     Waits,
 }
@@ -80,7 +82,8 @@ impl<D: Decode> Feeding<D> {
 
     /// Decode on into `out[filled..]`, skipping the plaintext before
     /// `offset` through `scratch`, `placed` told of each step a forward pass
-    /// places a checkpoint or meets a parcel's start in, and failing the read
+    /// places a checkpoint or meets a parcel's start in, stopping the read there
+    /// where it says to and any of it is filled, and failing the read
     /// where it fails; a closed pallet's decode stops at the pallet's end,
     /// compared. `end` is where the stream ends, `None` while that is unmet:
     /// the decode then ends only once a read has met it.
@@ -98,7 +101,7 @@ impl<D: Decode> Feeding<D> {
         filled: &mut usize,
         end: Option<u64>,
         scratch: &mut [u8],
-        mut placed: impl FnMut(&mut D, &Step) -> Result<()>,
+        mut placed: impl FnMut(&mut D, &Step) -> Result<bool>,
     ) -> Result<Filled> {
         loop {
             let position = self.decode.position();
@@ -136,8 +139,8 @@ impl<D: Decode> Feeding<D> {
             if !skipping {
                 *filled += step.produced;
             }
-            if step.parcel.is_some() {
-                placed(&mut self.decode, &step)?;
+            if step.parcel.is_some() && placed(&mut self.decode, &step)? && *filled > 0 {
+                return Ok(Filled::Parcel);
             }
             if step.waits {
                 return Ok(Filled::Waits);

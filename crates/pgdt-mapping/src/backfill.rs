@@ -571,6 +571,7 @@ async fn record_rows(
         .holding_endings(block.header.qualified_name());
     let chunked = ChunkedScanner::to_source_end(scanner, ctx.extent, ctx.options);
     let holder = ctx.ledger.holder();
+    let _scanning = recorder.observes().then(|| ctx.source.holdings().scanning());
     let mut rows = Box::new(Rows { chunked, recorder, streams, holder });
     #[cfg(feature = "introspect")]
     rows.chunked.place(pgdt_core::internal::Reader::Backfill);

@@ -5648,8 +5648,9 @@ unmet by one file:
   its twin at four workers, one thread inflating and scanning beside a pass whose
   tasks inflate ahead. zstd's is level there.
 - **A stream whose decode is no floor is shared**: met by the gzip dump, unmet by
-  the lz4 dump, level at every count. Its first pass is one worker's decode and
-  one reader's scan ([`decisions.md`](decisions.md), "D295").
+  the lz4 dump, level at every count. Its first pass was one worker's decode
+  inside one reader's scan at this sitting; a decode ahead of the scan is
+  later than it ([`decisions.md`](decisions.md), "D295").
 
 **One reader's work on the rows is what the gzip dump falls to.** Every
 compressed row's parse has one reader (`jobs=1`, `bound_by="source"` at 4 and 24 jobs, in

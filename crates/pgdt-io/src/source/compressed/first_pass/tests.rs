@@ -10,6 +10,7 @@ use crate::{CheckpointBudget, OwnedSource, Parallelism, ReadingRun, WindowStore}
 
 use super::*;
 
+mod ahead;
 mod unmet;
 
 /// **The indexed source a pass hands over to is built over the pass's

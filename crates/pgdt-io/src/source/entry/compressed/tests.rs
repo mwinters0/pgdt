@@ -210,6 +210,59 @@ async fn the_end_of_an_entry_just_read_is_kept() {
     }
 }
 
+/// **Only a read that reaches the entry's end leaves its last bytes kept**: a
+/// pass ending ahead of its reader ends in a read short of it, whose own last
+/// bytes would answer the next read short.
+#[test]
+fn a_read_short_of_the_end_keeps_no_last_bytes() {
+    let read = Bytes::from(vec![7; 200]);
+    let mut passing = Passing::default();
+    passing.over(100, &read, 400);
+    assert_eq!(passing.tail_from(290, 20), None);
+    passing.over(100, &read, 300);
+    assert_eq!(passing.tail_from(290, 20), Some(read.slice(190..)));
+}
+
+/// **An entry whose pass decodes ahead of its reader is read whole**, the pass
+/// meeting its end while its reader is short of it: the next reads are the
+/// index's, the last bytes among them, and the index is the one a pass in step
+/// with its reader builds.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_s_pass_ends_ahead_of_its_reader() {
+    let plain = plaintext(WIDE);
+    let len = 64 << 10;
+    for codec in CODECS {
+        let stream = file_stream(codec, &plain);
+        let mut built = Vec::new();
+        for gathers in [false, true] {
+            let what = format!("{codec:?}, {gathers}");
+            let (_dir, archive) = directory(&[(7, &stream)]);
+            let entry = Arc::new(entry(&archive, 7, codec).await);
+            let own = OwnedSource::built(Arc::clone(&entry));
+            let _reading = ReadingRun::new(Parallelism::workers(8, 4 << 30)).register(&own);
+            let _scanning = gathers.then(|| own.holdings().scanning());
+            let near = WIDE - (400 << 10);
+            for from in (0..WIDE).step_by(len) {
+                let read = entry.read_at_most(from as u64, len).await.unwrap();
+                assert!(read[..] == plain[from..(from + len).min(WIDE)], "{what}: at {from}");
+                let started = std::time::Instant::now();
+                while gathers && from > near && archive.dump().compression_indexes().is_empty() {
+                    assert!(started.elapsed().as_secs() < 20, "{what}: no index at {from}");
+                    tokio::task::yield_now().await;
+                }
+                let over = !archive.dump().compression_indexes().is_empty();
+                assert!(gathers || !over, "{what}: over at {from}");
+            }
+            let end = entry.read_at_most(WIDE as u64 - 2, 9).await.unwrap();
+            assert!(end[..] == plain[WIDE - 2..], "{what}");
+            assert_eq!(archive.holdings().passes(), 0, "{what}");
+            built.push(archive.dump().compression_indexes());
+        }
+        let [(_, in_step), (_, ahead)] = [&built[0][0], &built[1][0]];
+        assert_eq!(in_step, ahead, "{codec:?}");
+    }
+}
+
 /// **A read stopped inside an entry keeps nothing of it**: its last reader's
 /// reads over, or parked, the pass is dropped and no index is the dump's; the
 /// next read begins at the entry's start and reads it whole.

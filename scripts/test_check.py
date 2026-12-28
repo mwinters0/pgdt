@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1490,6 +1491,24 @@ class Affected(unittest.TestCase):
             (repo / "Cargo.lock").unlink()
             plan = check.plan_affected(repo, check.tree_stamp(repo), check.head_tree(repo)[1], load)
             self.assertEqual(plan.checks, check.every_check(repo, load))
+
+    def test_a_same_size_edit_as_the_index_was_written_is_stamped(self):
+        """Git re-reads an entry no older than the index itself, so the copy
+        stamped through is to be as old as the index it copies."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = repo_with_runs_ignored(tmp)
+            # A write's change time, which no test can set, left out of it.
+            git(repo, "config", "core.trustctime", "false")
+            then = 1_700_000_000_000_000_000
+            edited, index = repo / "a.txt", repo / ".git" / "index"
+            edited.write_text("one\n")
+            os.utime(edited, ns=(then, then))
+            git(repo, "add", "-A")
+            os.utime(index, ns=(then, then))
+            before = check.tree_stamp(repo)
+            edited.write_text("two\n")
+            os.utime(edited, ns=(then, then))
+            self.assertNotEqual(check.tree_stamp(repo), before)
 
     def test_the_change_is_the_stamped_tree_against_head(self):
         with tempfile.TemporaryDirectory() as tmp:

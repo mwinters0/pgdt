@@ -406,6 +406,7 @@ async fn a_read_dropped_attaching_the_text_leaves_the_map_at_its_last_block() {
     let cancel = CancellationToken::new();
     let at_end = std::sync::atomic::AtomicBool::new(false);
     let dropping = Drops {
+        ahead: None,
         inner: Arc::clone(source.source()),
         when: Box::new(move |offset, len| {
             use std::sync::atomic::Ordering::Relaxed;
@@ -820,6 +821,9 @@ struct Drops {
     /// Whether the read completing the run's reads is dropped too, as a
     /// fetched source's may be ([`ByteRangeSource::complete_reads`]).
     completing: bool,
+    /// The end its extent states once it has dropped a read, met by then past
+    /// what any read has answered, as a first pass decoding ahead meets it.
+    ahead: Option<u64>,
     cancel: CancellationToken,
 }
 
@@ -828,7 +832,7 @@ impl Drops {
     fn past(trip: u64, inner: &OwnedSource, cancel: &CancellationToken) -> Self {
         let when = Box::new(move |offset, _| offset >= trip);
         let inner = Arc::clone(inner.source());
-        Self { inner, when, completing: false, cancel: cancel.clone() }
+        Self { inner, when, completing: false, ahead: None, cancel: cancel.clone() }
     }
 }
 
@@ -871,7 +875,10 @@ impl ByteRangeSource for Drops {
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = pgdt_core::Result<pgdt_io::Extent>> + Send + '_>,
     > {
-        self.inner.extent()
+        match self.ahead.filter(|_| self.cancel.is_cancelled()) {
+            Some(end) => Box::pin(std::future::ready(Ok(pgdt_io::Extent::Exact(end)))),
+            None => self.inner.extent(),
+        }
     }
 
     fn complete_reads(
@@ -1169,6 +1176,59 @@ async fn a_cancelled_map_file_reports_it_and_banks_what_it_scanned() {
     assert!(resumed.interrupted.is_none());
     assert_eq!(resumed.resumed_from, first_block_end);
     assert_matches_eager(&resumed.index, &eager, "resumed from a cancelled scan");
+}
+
+/// **An interrupt once the source has met its end past what was scanned leaves
+/// a cache that is short and not broken**: the source knows its end, the map ends
+/// at the last block to have closed, and the save states what is mapped and no
+/// length the map does not tile to.
+#[tokio::test]
+async fn an_interrupt_past_the_end_met_saves_a_map_that_tiles() {
+    let (_dir, dump) = sandboxed();
+    let mode = CacheMode::enabled(cache::colocated_path(&dump));
+    let source = OwnedSource::from(LocalFileSource::open(&dump).unwrap());
+    let size = source.extent().await.unwrap().exact().unwrap();
+    let eager = build_index(&source, &ScanOptions::default()).await.unwrap();
+
+    let first_block_end = eager.blocks().next().expect("the fixture has blocks").address.end_offset;
+    let cancel = CancellationToken::new();
+    let open = OpenUntilEnd::over(&dump);
+    // Past the read showing that the file goes on, without which no close is banked.
+    let trip = first_block_end + 1;
+    let dropping = Drops { ahead: Some(size), ..Drops::past(trip, &open, &cancel) };
+    let run = map_file(
+        mode.open_source(open.wrap(|_| Arc::new(dropping))).await.unwrap(),
+        ReadOptions::default().with_chunk_size(1),
+        &arranged(1),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::DATA,
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(run.interrupted, Some(StoppedIn::Mapping));
+
+    let status = pgdt_dump::internal::load(mode.path().unwrap(), source.dump()).await.unwrap();
+    let CacheStatus::Loaded(LoadedCache { index, extent, .. }) = status else {
+        panic!("a cancelled scan must leave an incomplete cache, got {status:?}");
+    };
+    let mapped = index.scanned_through;
+    assert_eq!(mapped, first_block_end);
+    assert_eq!(extent, pgdt_io::Extent::Open { at_least: mapped });
+    assert_eq!(check_tiling(&index.spans, mapped), []);
+
+    let resumed = map_file(
+        mode.open_source(source.clone()).await.unwrap(),
+        ReadOptions::default(),
+        &arranged(1),
+        PostgresInvalidValues::Default,
+        &StatisticsRequest::DATA,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resumed.resumed_from, mapped);
+    assert_matches_eager(&resumed.index, &eager, "resumed past an end met");
 }
 
 /// **The same guard, reached through a dropped read.** A source that answers
@@ -1501,9 +1561,9 @@ async fn a_read_dropped_past_a_close_ending_the_file_leaves_the_map_short_of_it(
                 at_end.fetch_or(offset + len as u64 >= size, Relaxed) && offset == 0 && !completing
             });
             let mut opened = mode.open_source(open(&dump)).await.unwrap();
-            opened.source = opened
-                .source
-                .wrap(|inner| Arc::new(Drops { inner, when, completing, cancel: cancel.clone() }));
+            opened.source = opened.source.wrap(|inner| {
+                Arc::new(Drops { inner, when, completing, ahead: None, cancel: cancel.clone() })
+            });
             let run = map_file(
                 opened,
                 read,

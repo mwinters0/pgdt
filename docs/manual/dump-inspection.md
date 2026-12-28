@@ -424,7 +424,10 @@ as for gzip. What differs:
 
 **The first pass is one reader, decompression included.** A zstd or lz4 file
 gives a worker nowhere to start decompressing until the pass has been there,
-so the pass decompresses on the one thread that scans, `--jobs` notwithstanding:
+so one worker decompresses, and with no `--jobs` it is the one that scans. Where
+`parse` gathers statistics, a `--jobs` of several (from 5 for lz4 and from 7 for
+zstd, as `pg_dump` writes them) lets it decompress on a second, ahead of the
+scan; more than that gain nothing further:
 
 ```
 $ pgdt parse --source mydump.sql.zst

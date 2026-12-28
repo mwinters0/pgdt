@@ -812,13 +812,6 @@ than reading as a phase nobody has sliced.
   `KD220`), by P58 attributing the query of 32 entries, or by a figure pricing
   the parse's. Detail: `crates/pgdt-io/src/source/compressed/parcels.rs`.
 
-- **KD261** — an interrupt landing as a compressed dump's read meets its end
-  saves a cache stating the file's length over a map with no span for the rest
-  of it, so `pgdt info` over that cache reports the map's tiling broken, an
-  error, where it is only short. The next parse resumes it and mends it. **(c)
-  unowned**; promoted by a report of it, or a change to what an interrupted
-  pass saves. Detail: `crates/pgdt-mapping/src/forward.rs`.
-
 - **KD262** — a block's piece out past the width over a compressed file, its
   reader freed while it waits for its last line, holds that line, up to a read
   chunk, and no charge bills it. **(b) owned by P51**, slice 51.10. Detail:

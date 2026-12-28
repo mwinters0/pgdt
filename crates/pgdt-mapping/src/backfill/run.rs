@@ -18,7 +18,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::context::ReadContext;
 use crate::forward::cancelled_read;
-use crate::open::{OpenBlock, OpenRun, Opener, Opening, Pass, Reread, open_run, run_group_size};
+use crate::open::{
+    OpenBlock, OpenRun, Opener, Opening, Pass, Reread, open_run, run_group_size, run_observed,
+};
 
 /// Whose thread a back-fill's reader keeps, as a panicking job names it.
 pub(super) const BACKFILL_READER: &str = "a back-fill's reader";
@@ -60,9 +62,10 @@ pub(super) async fn reread_run(
         Reread::Gathers(plan, _) => Some(plan.group_size),
         Reread::Checks(_) | Reread::Censuses => None,
     };
+    let observed = !matches!(reread, Reread::Censuses);
     // Its start is refused unless it names the block's table.
     let declared = open_run(&block.header.qualified_name(), metadata.map(Arc::as_ref), database);
-    let told = Told { opening, declared, group_size };
+    let told = Told { opening, declared, group_size, observed };
     let reading = RunReading::new(ctx, &block.unread(), told).held_to(block.clone());
     Ok(match read_run(ctx, reading, moved).await? {
         Some(Read::Run(_, record)) => Some(*record),
@@ -89,7 +92,8 @@ pub(super) async fn read_unread_run(
     let table = block.header.qualified_name();
     let declared = open_run(&table, metadata.map(Arc::as_ref), database);
     let group_size = run_group_size(&block.header, declared.as_deref(), pass);
-    let told = Told { opening: Arc::clone(&opening), declared, group_size };
+    let observed = run_observed(group_size, pass);
+    let told = Told { opening: Arc::clone(&opening), declared, group_size, observed };
     let UnreadBlock { syntax, mut header, partition_root, start } = block.clone();
     let (end, record) = match read_run(ctx, RunReading::new(ctx, block, told), moved).await? {
         None => return Ok(None),
@@ -120,6 +124,7 @@ pub(super) async fn read_run(
     #[cfg(feature = "introspect")]
     reading.chunked.place(pgdt_core::internal::Reader::Backfill);
     let thread = ReaderThread::new(ctx.source, BACKFILL_READER);
+    let _scanning = reading.told.observed.then(|| ctx.source.holdings().scanning());
     loop {
         if ctx.cancel.is_cancelled() {
             return Ok(None);
@@ -181,6 +186,9 @@ pub(super) struct Told {
     pub(super) declared: Option<Vec<DeclaredColumn>>,
     /// The size its rows are gathered at, which places its checkpoints.
     pub(super) group_size: Option<u64>,
+    /// Whether its rows are gathered or checked, which its source's owner hears
+    /// while they are scanned ([`Holdings::scanning`](pgdt_io::Holdings::scanning)).
+    pub(super) observed: bool,
 }
 
 /// **What a run's read holds**, carried to its thread with each job and
@@ -277,7 +285,7 @@ impl RunReading {
     /// events run out or the run ends.
     fn scan(&mut self, bytes: Bytes) -> Result<Scanned> {
         let Self { chunked, block, recorded, run, told, .. } = self;
-        let Told { opening, declared, group_size } = told;
+        let Told { opening, declared, group_size, .. } = told;
         let (start, listed) = (block.start.clone(), recorded.is_none());
         let mut chunk = chunked.feed(bytes, None);
         while let Some(event) = chunk.next_event()? {

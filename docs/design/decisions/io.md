@@ -229,13 +229,13 @@ archive's figure slower for one free list. Code: `source/holdings/`. Evidence: `
 ### D332 Every compressed source of a dump draws from its owner's one decode budget
 Every compressed source built over an owner (D327), a first pass among them, draws from the one `DecodeBudget` it holds:
 a chunk pool, a parcel cache, the standing decoders. A parcel retained or in flight, and a decoder standing, is keyed by
-its stream's index, the `Arc` its source decodes by, and its number. What a reader is charged and the arm it takes are
-its stream's own (`StreamCharge`), whatever else is open; the parcel pool counts its slots at the widest parcel decoded
-into it. Why: a query's plan holds a source a block, each filling a budget to every seated run's bytes. Rejected: the
-budget divided among live sources, starving the one read; a key by the stream's name, two indexes of it cut apart; a
-charge at the widest stream open, sending a narrow one's planned readers down the piecewise arm. Reopens: a smaller run
-after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, `charge.rs`. Evidence: `bills.rs`,
-`every_compressed_source_of_a_dump_draws_from_one_budget`.
+its stream's index, the `Arc` its source decodes by, and its number; one a pass files ahead (D295) by its filing till
+the index is built. What a reader is charged and the arm it takes are its stream's own (`StreamCharge`); the parcel pool
+counts its slots at the widest parcel decoded into it. Why: a query's plan holds a source a block, each filling every
+seated run's bytes. Rejected: the budget divided among live sources, starving the one read; a key by the stream's name,
+two indexes of it cut apart; a charge at the widest stream open, sending a narrow one's down the piecewise arm. Reopens:
+a smaller run after a wide stream's short of slots. Code: `Holdings::decoding`, `parcels.rs`, `charge.rs`. Evidence:
+`bills.rs`, `every_compressed_source_of_a_dump_draws_from_one_budget`.
 
 ### D343 A piece read by chunks holds the parcel it is in from one to the next, by a read its reader asks for
 An uncompressed custom entry in a file compressed whole is read in chunks copied out of a parcel no view keeps, so its
@@ -249,15 +249,15 @@ and a run's fold tells no place. Code: `ParcelHold`, `ReaderThread::let_go`, `Pi
 `tests/parcels_alive.rs`, `a_reader_waiting_or_parked_holds_no_parcel`.
 
 ### D342 A fold tells its source how far it has come, and a compressed one keeps the parcels still wanted
-`hint_folded` states the byte a fold has come to, at its end ahead of the wait for the rest. The parcel cache
-drops, by use, those behind it and other streams', then those ahead nobody wants, inside a pallet or the first of
-several both its reads have taken and nobody views, then the other firsts, furthest first; the one it stands in last,
-until read. With no fold, by use. Why: a block ends with more decoded past it than is kept, and a pallet's first is read
-twice, by its piece and for the last line before. On `ByteRangeSource`: only it places an offset in its file. Rejected:
-on the advice, whose asking announces nothing (D7); the order read off the parcel decoded; more parcels kept, past the
-bill; the furthest ahead first, or such a first kept, one wanted decoded again; a pallet's only parcel dropped so, the
-next block's; a block's end told, no faster. Reopens: a fold over several streams. Code:
-`Retention::first_dropped`, `interior.rs`'s `Folded`. Evidence: `tests/parcels_alive.rs`.
+`hint_folded` states the byte a fold has come to, at its end ahead of the wait for the rest. The parcel cache drops, by
+use, those behind it and other streams', then those ahead nobody wants, inside a pallet or the first of several both its
+reads have taken and nobody views, then the other firsts, furthest first, and with them any not behind that a first pass
+filed (D295) and no read has come for; the one it stands in last, until read. With no fold, by use. Why: a block ends
+with more decoded past it than is kept, and a pallet's first is read twice, by its piece and for the last line before.
+Rejected: on the advice, whose asking announces nothing (D7); the order read off the parcel decoded; more parcels kept,
+past the bill; the furthest ahead first, or such a first kept, one wanted decoded again; a pallet's only parcel dropped
+so, the next block's. Reopens: a fold over several streams. Code: `Retention::first_dropped`, `interior.rs`'s `Folded`.
+Evidence: `tests/parcels_alive.rs`, `parcels/tests.rs`.
 
 ### D330 What a dump is, is asked of the opened dump, its indexes by stream with it, a source answering for reads alone
 `OpenedDump`, which a dump's owner carries (D327), answers what identifies it (`Identity`), a directory's files, what a
@@ -322,11 +322,11 @@ reader's crossing. Code: `ByteRangeSource::blocking_read`. Evidence:
 A reader holds a `ReaderThread`, each synchronous stretch a job on it: a chunk's scan, then the next chunk's read (D280)
 and draw, scanning on where the draw waits on nothing. A draw that would wait, park or give up ends the job, a pending
 one reaching the runtime registered, as every other await does (D157, D158, D163). Why: a chunk scanned in another cache
-domain than wrote it pays the crossing in its line search (`threading.md`); one thread places it on any topology.
-Rejected: a read job and a scan job a chunk (`chunk-size`); a job a chunk, a round each; a try-admission beside the
-draw; a pending draw dropped and redrawn, a later line taking its room; affinity or a scheduler knob (D1, D12); a pool
-per domain; a `Holder` in `ChunkedRunPiece`. Reopens: a placement sitting reading a reader's chunks crossing domains on
-its kept thread as a pool's did. Code: `kept/reader.rs`, `read_here`, `draw_here`, `Holder::begin`, the readers' loops.
+domain than wrote it pays the crossing in its line search (`threading.md`); one thread places it on any topology. A
+parcel another thread decoded, a first pass's ahead (D295) too, pays it. Rejected: a read job and a scan job a chunk
+(`chunk-size`); a pending draw dropped and redrawn, a later line taking its room; affinity or a scheduler knob (D1,
+D12); a pool per domain; a `Holder` in `ChunkedRunPiece`. Reopens: a placement sitting reading a reader's chunks
+crossing domains on its kept thread as a pool's did. Code: `kept/reader.rs`, `read_here`, `draw_here`, `Holder::begin`.
 Evidence: the readers' `…_on_one_thread` and `…_ends_on_a_draw_that_waits` tests.
 
 ### D7 `partitions()` says where and at what cost, never whether

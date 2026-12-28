@@ -663,8 +663,9 @@ def tree_stamp(repo: Path) -> str:
         env["GIT_INDEX_FILE"] = str(scratch)
         if index.exists():
             # A copy keeps the real index's stat cache, so unchanged files are
-            # not re-hashed.
-            shutil.copyfile(index, scratch)
+            # not re-hashed, and its time, by which git re-reads a file written
+            # as the index was.
+            shutil.copy2(index, scratch)
         _git(repo, "add", "-A", env=env)
         return _git(repo, "write-tree", env=env)
 

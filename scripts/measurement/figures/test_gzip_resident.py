@@ -576,7 +576,7 @@ class GzipResident(unittest.TestCase):
 
     def test_the_library_spells_the_line_the_harness_reads(self):
         source = (
-            config.REPO / "crates/pgdt-io/src/source/compressed/first_pass.rs"
+            config.REPO / "crates/pgdt-io/src/source/compressed/first_pass/shared.rs"
         ).read_text()
         self.assertEqual(source.count('"first pass started, '), 4)
         self.assertIn("reading serially", source)

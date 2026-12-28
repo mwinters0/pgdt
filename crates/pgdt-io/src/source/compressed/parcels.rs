@@ -3,6 +3,7 @@
 //! zero-copy or copied into a read straddling it, and the one budget they are
 //! held under, its dump's owner's.
 
+use std::ops::Range;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 
 use bytes::Bytes;
@@ -17,8 +18,11 @@ use crate::source::runs::Seats;
 use super::{Codec, piece_of, short_read};
 
 mod standing;
+mod stream;
 
 pub(super) use self::standing::{InHand, Standing};
+use self::stream::same_index;
+pub(super) use self::stream::{OpenParcels, Stream};
 
 /// One parcel's plaintext, decoded into a pooled slot.
 ///
@@ -83,12 +87,13 @@ impl AsRef<[u8]> for ParcelView {
 }
 
 /// The parcel slot's pool, and the decoded parcels it is currently holding, of
-/// every stream of the dump, each keyed by its stream's index and its number
-/// there ([`ParcelKey`]).
+/// every stream of the dump, each keyed by its stream and its number there
+/// ([`ParcelKey`]).
 ///
-/// **What is dropped first is the least recently used, but for a stream a fold
-/// is reading**, whose parcels still wanted are kept past those a piece has
-/// gone by ([`Retention::first_dropped`]; `docs/design/decisions.md`, "D342").
+/// **What is dropped first is the least recently used, but for a parcel still
+/// wanted**: one a first pass filed ahead of its readers, or one a fold is still
+/// to come to, kept past those a piece has gone by
+/// ([`Retention::first_dropped`]; `docs/design/decisions.md`, "D342").
 ///
 /// **This is the second pool a budget with two slot sizes takes**, not a
 /// second size announced into the chunk pool: [`BufferPool::hinted`] is one
@@ -128,32 +133,21 @@ pub(crate) struct ParcelCache {
     seats: Arc<Seats>,
 }
 
-/// **Which parcel of the dump**: its stream's index, the very one its source
-/// decodes by, and its number in that stream.
+/// **Which parcel of the dump**: its stream, by the index its source decodes
+/// by or what its first pass has filed, and its number there ([`Stream`]).
 ///
 /// Two streams' parcels of one number are two parcels, and two sources sharing
-/// a stream's index share its parcels. **Holding the index is what makes its
-/// address a name**: none is freed, and its address given to another, while a
-/// parcel is kept under it (`docs/design/decisions.md`, "D332"). *Rejected:*
-/// the stream's name, under which two indexes of one stream, their parcels cut
-/// apart, answer each other's numbers.
+/// a stream's index share its parcels (`docs/design/decisions.md`, "D332").
 #[derive(Clone)]
 pub(super) struct ParcelKey {
-    pub(super) index: Arc<dyn Codec>,
+    pub(super) stream: Stream,
     pub(super) parcel: usize,
 }
 
 impl ParcelKey {
     pub(super) fn is(&self, other: &ParcelKey) -> bool {
-        self.parcel == other.parcel && same_index(&self.index, &other.index)
+        self.parcel == other.parcel && self.stream.is(&other.stream)
     }
-}
-
-/// Whether `one` and `other` are one stream's index held twice, rather than
-/// two that may say the same: what a decoded parcel and a standing decoder of
-/// one stream are told from another's by (`docs/design/decisions.md`, "D332").
-fn same_index(one: &Arc<dyn Codec>, other: &Arc<dyn Codec>) -> bool {
-    std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(other))
 }
 
 /// What [`ParcelCache`] holds behind its lock.
@@ -196,19 +190,25 @@ pub(super) struct Held<T> {
     /// line longer than a read claims it twice, and sets it early: a parcel
     /// then dropped too soon is decoded again.
     taken: bool,
+    /// **Whether a first pass filed it and no read has come for it**: decoded
+    /// ahead of whoever will read it, it is wanted wherever in its pallet it lies
+    /// (`docs/design/decisions.md`, "D342").
+    pub(super) unread: bool,
 }
 
 impl Retention {
     /// **Which retained parcel a drain drops first**, by its place in the list
     /// (`docs/design/decisions.md`, "D342"):
     ///
-    /// 1. by use, one no fold is still to come to — behind the parcel it has
-    ///    come to, or another stream's;
+    /// 1. by use, one nobody is still to come to — behind the parcel its
+    ///    stream's fold has come to, or of a stream no fold reads, and no parcel
+    ///    a first pass filed that is still unread ([`Held::unread`]);
     /// 2. by use, one ahead that nobody wants: inside a pallet, which a piece has
     ///    gone by, or the first of several in its pallet that its own piece and
     ///    the last line of the piece before have both come for ([`Held::taken`])
     ///    and nobody views;
-    /// 3. any other pallet's first, the furthest first.
+    /// 3. any other pallet's first and any parcel filed and unread, the furthest
+    ///    first.
     ///
     /// **A pallet's only parcel is kept though both have come for it**: where
     /// each pallet is one parcel, those past a block's end have been read by
@@ -226,20 +226,42 @@ impl Retention {
     /// there by the next, and a block entered one piece wide reads it for a last
     /// line before the piece it begins is cut ("D341").
     fn first_dropped(&self) -> usize {
-        let Some(folded) = &self.folded else { return 0 };
         let order = |(at, held): &(usize, &Held<Arc<DecodedParcel>>)| {
-            let Held { key: ParcelKey { index, parcel }, what, taken } = held;
-            if *parcel < folded.parcel || !same_index(index, &folded.index) {
-                return (0, *at);
+            let Held { key: ParcelKey { stream, parcel }, what, taken, unread } = held;
+            let folded = self.folded.as_ref().filter(|folded| folded.stream.is(stream));
+            let behind = folded.is_some_and(|folded| *parcel < folded.parcel);
+            let last = (2, usize::MAX - parcel);
+            if *unread && !behind {
+                return last;
             }
-            let (stood_in, parcels) = (*parcel == folded.parcel, index.parcels());
-            let (pallet, nth) = parcels.place(*parcel);
-            let gone_by = || parcels.in_pallet(pallet) > 1 && Arc::strong_count(what) == 1;
-            let done = *taken && (stood_in || gone_by());
+            let Some(folded) = folded.filter(|_| !behind) else { return (0, *at) };
+            let stood_in = *parcel == folded.parcel;
+            let (nth, in_pallet) = stream.place(*parcel);
+            let done = *taken && (stood_in || in_pallet > 1 && Arc::strong_count(what) == 1);
             let wanted = !done && (stood_in || nth == 0);
-            if wanted { (2, usize::MAX - parcel) } else { (1, *at) }
+            if wanted { last } else { (1, *at) }
         };
         self.parcels.iter().enumerate().min_by_key(order).map_or(0, |(at, _)| at)
+    }
+
+    /// The parcel `key` names, where it is retained, promoted then to
+    /// most-recently-used, or dropped and still viewed, and left dropped: a
+    /// read come for it.
+    fn found(&mut self, key: &ParcelKey) -> Option<Arc<DecodedParcel>> {
+        if let Some(at) = self.parcels.iter().position(|held| held.key.is(key)) {
+            let held = self.parcels.remove(at);
+            let parcel = Arc::clone(&held.what);
+            // One filed was decoded for no read, so its first is its own piece's.
+            let taken = !held.unread || self.stands_in(key);
+            self.parcels.push(Held { taken, unread: false, ..held });
+            return Some(parcel);
+        }
+        self.viewed.iter().find(|(dropped, _)| dropped.is(key)).and_then(|(_, at)| at.upgrade())
+    }
+
+    /// Whether the fold stands in the parcel `key` names.
+    fn stands_in(&self, key: &ParcelKey) -> bool {
+        self.folded.as_ref().is_some_and(|folded| folded.is(key))
     }
 }
 
@@ -367,12 +389,12 @@ impl Decoding<'_> {
             return;
         };
         {
-            let mut retention = self.cache.retention.lock().unwrap_or_else(|e| e.into_inner());
+            let mut retention = self.cache.retention();
             let at = retention.decoding.iter().position(|held| held.key.is(&self.key));
             let taken = at.is_some_and(|at| retention.decoding.remove(at).taken);
             if let Some(parcel) = &parcel {
                 let (key, what) = (self.key.clone(), Arc::clone(parcel));
-                retention.parcels.push(Held { key, what, taken });
+                retention.parcels.push(Held { key, what, taken, unread: false });
                 self.cache.pool.reserve(retention.parcels.len());
             }
         }
@@ -399,16 +421,9 @@ impl ParcelCache {
     /// caller's to decode — one acquisition of the lock deciding which
     /// ([`Retention`]).
     pub(super) fn claim(&self, index: &Arc<dyn Codec>, parcel: usize) -> Claim<'_> {
-        let key = ParcelKey { index: Arc::clone(index), parcel };
-        let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(at) = retention.parcels.iter().position(|held| held.key.is(&key)) {
-            let held = retention.parcels.remove(at);
-            let parcel = Arc::clone(&held.what);
-            retention.parcels.push(Held { taken: true, ..held });
-            return Claim::Hit(parcel);
-        }
-        let viewed = retention.viewed.iter().find(|(dropped, _)| dropped.is(&key));
-        if let Some(parcel) = viewed.and_then(|(_, parcel)| parcel.upgrade()) {
+        let key = ParcelKey { stream: index.into(), parcel };
+        let mut retention = self.retention();
+        if let Some(parcel) = retention.found(&key) {
             return Claim::Hit(parcel);
         }
         if let Some(held) = retention.decoding.iter_mut().find(|held| held.key.is(&key)) {
@@ -416,36 +431,118 @@ impl ParcelCache {
             return Claim::Wait(Arc::clone(&held.what));
         }
         let flight = Arc::new(Flight::new());
-        let taken = retention.folded.as_ref().is_some_and(|folded| folded.is(&key));
-        retention.decoding.push(Held { key: key.clone(), what: Arc::clone(&flight), taken });
+        let (taken, what) = (retention.stands_in(&key), Arc::clone(&flight));
+        retention.decoding.push(Held { key: key.clone(), what, taken, unread: false });
         Claim::Decode(Decoding { cache: self, key, flight: Some(flight) })
     }
 
-    /// **A fold over the stream `index` is of has come to its byte `through`**,
+    /// **File `parcel`, decoded ahead of its readers**, as the one of `open`
+    /// holding `plaintext`, the first of its pallet where it `opens` one:
+    /// retained unread, the slot it was decoded into the one
+    /// [`ParcelCache::slot_among`] made room for.
+    pub(super) fn file(
+        &self,
+        open: &Arc<OpenParcels>,
+        plaintext: Range<u64>,
+        opens: bool,
+        parcel: DecodedParcel,
+    ) {
+        let mut retention = self.retention();
+        // Under the lock, so no drain meets a parcel its stream does not number
+        // and no read finds one named and not kept.
+        let key = ParcelKey { stream: open.into(), parcel: open.file(plaintext, opens) };
+        let what = Arc::new(parcel);
+        retention.parcels.push(Held { key, what, taken: false, unread: true });
+        self.pool.reserve(retention.parcels.len());
+    }
+
+    /// Parcel `parcel` of those filed of `open`, or `None` where it has been
+    /// dropped, which nothing decodes into a slot again: its reader is answered
+    /// by the pass that filed it.
+    pub(super) fn filed(
+        &self,
+        open: &Arc<OpenParcels>,
+        parcel: usize,
+    ) -> Option<Arc<DecodedParcel>> {
+        self.retention().found(&ParcelKey { stream: open.into(), parcel })
+    }
+
+    /// How many parcels filed of `open` are retained and no read has come for.
+    pub(super) fn unread(&self, open: &Arc<OpenParcels>) -> usize {
+        let (retention, open) = (self.retention(), open.into());
+        let unread = |held: &&Held<_>| held.unread && held.key.stream.is(&open);
+        retention.parcels.iter().filter(unread).count()
+    }
+
+    /// No read is coming for any parcel filed of `open` that none has come for.
+    pub(super) fn gone_by(&self, open: &Arc<OpenParcels>) {
+        let (mut retention, open) = (self.retention(), Stream::from(open));
+        let filed = retention.parcels.iter_mut().filter(|held| held.key.stream.is(&open));
+        filed.for_each(|held| held.unread = false);
+    }
+
+    /// **The pass that filed `open`'s parcels has built `index`**: each is that
+    /// index's from here on, by the number it has there, so the source decoding
+    /// by it finds what the pass decoded, and where a fold stands is that index's
+    /// too. A parcel that is none of the index's is dropped.
+    pub(super) fn indexed(&self, open: &Arc<OpenParcels>, index: &Arc<dyn Codec>) {
+        let (stream, indexed) = (Stream::from(open), Stream::from(index));
+        let renamed = |key: &ParcelKey| {
+            let plaintext = open.plaintext(key.parcel)?;
+            let (parcel, _) = indexed.holding(plaintext.start);
+            (index.parcels().plaintext(parcel)? == plaintext)
+                .then(|| ParcelKey { stream: indexed.clone(), parcel })
+        };
+        let rename = |key: &mut ParcelKey| {
+            if !key.stream.is(&stream) {
+                return true;
+            }
+            renamed(key).map(|name| *key = name).is_some()
+        };
+        let mut retention = self.retention();
+        let Retention { parcels, folded, viewed, .. } = &mut *retention;
+        parcels.retain_mut(|held| rename(&mut held.key));
+        viewed.retain_mut(|(key, _)| rename(key));
+        if let Some(at) = folded.as_mut().filter(|at| at.stream.is(&stream)) {
+            // Where no parcel is filed, the fold is past all of them.
+            let through = open.plaintext(at.parcel).map_or(open.end(), |within| within.start);
+            *at = ParcelKey { stream: indexed.clone(), parcel: indexed.holding(through).0 };
+        }
+        self.pool.reserve(retention.parcels.len());
+    }
+
+    /// Drop what is retained of `open`'s parcels, its pass having gone.
+    pub(super) fn forget(&self, open: &Arc<OpenParcels>) {
+        let (mut retention, open) = (self.retention(), Stream::from(open));
+        retention.parcels.retain(|held| !held.key.stream.is(&open));
+        self.pool.reserve(retention.parcels.len());
+    }
+
+    /// **A fold over `stream` has come to its byte `through`**,
     /// or has ended ([`ByteRangeSource::hint_folded`](crate::ByteRangeSource::hint_folded)):
     /// what a drain drops first is read off it ([`Retention::first_dropped`]).
     /// One ending leaves another stream's as it was.
-    pub(super) fn folded(&self, index: &Arc<dyn Codec>, through: Option<u64>) {
-        let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
-        match through {
-            Some(through) => {
-                let parcels = index.parcels();
-                let parcel = parcels.within(through..through.saturating_add(1)).start;
-                let key = ParcelKey { index: Arc::clone(index), parcel };
-                if parcels.plaintext(parcel).is_some_and(|within| within.start < through) {
-                    let Retention { parcels, decoding, .. } = &mut *retention;
-                    let decoded = parcels.iter_mut().map(|held| (&held.key, &mut held.taken));
-                    let flying = decoding.iter_mut().map(|held| (&held.key, &mut held.taken));
-                    let standing = decoded.chain(flying).filter(|(held, _)| held.is(&key));
-                    standing.for_each(|(_, taken)| *taken = false);
-                }
-                retention.folded = Some(key);
-            }
-            None => {
-                retention.folded =
-                    retention.folded.take().filter(|at| !same_index(&at.index, index))
-            }
+    pub(super) fn folded(&self, stream: impl Into<Stream>, through: Option<u64>) {
+        let stream = stream.into();
+        let mut retention = self.retention();
+        let Some(through) = through else {
+            retention.folded = retention.folded.take().filter(|at| !at.stream.is(&stream));
+            return;
+        };
+        let (parcel, inside) = stream.holding(through);
+        let key = ParcelKey { stream, parcel };
+        if inside {
+            let Retention { parcels, decoding, .. } = &mut *retention;
+            let decoded = parcels.iter_mut().map(|held| (&held.key, &mut held.taken));
+            let flying = decoding.iter_mut().map(|held| (&held.key, &mut held.taken));
+            let standing = decoded.chain(flying).filter(|(held, _)| held.is(&key));
+            standing.for_each(|(_, taken)| *taken = false);
         }
+        retention.folded = Some(key);
+    }
+
+    fn retention(&self) -> std::sync::MutexGuard<'_, Retention> {
+        self.retention.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// A slot of `len` bytes to decode into, its stream's largest parcel, after
@@ -487,8 +584,16 @@ impl ParcelCache {
     // closing it an allowance divided among the scans that share it, or a
     // retention that knows which of a query's parcels are still to be read.
     pub(super) fn slot(&self, len: usize) -> PooledBuffer {
+        self.slot_among(len, usize::MAX)
+    }
+
+    /// [`ParcelCache::slot`], leaving no more than `most` parcels retained once
+    /// the one decoded into it is, however many the pool has slots for: a first
+    /// pass's, whose readers hold what the pass was billed for and no parcel
+    /// more a reader.
+    pub(super) fn slot_among(&self, len: usize, most: usize) -> PooledBuffer {
         self.pool.widen(len);
-        self.give_back();
+        self.drain(self.pool.slots().min(most).saturating_sub(1));
         self.pool.obtain(len)
     }
 
@@ -508,8 +613,16 @@ impl ParcelCache {
     /// dropped, they are parcels a sibling's drain cannot count, and it takes a
     /// buffer beside them, past what [`WorkerMemory`](crate::WorkerMemory) bills.
     pub(super) fn give_back(&self) {
-        let keep = self.pool.slots().saturating_sub(1);
-        let mut retention = self.retention.lock().unwrap_or_else(|e| e.into_inner());
+        self.drain(self.pool.slots().saturating_sub(1));
+    }
+
+    /// Drop parcels until `keep` are retained. Where no run is left reading, none
+    /// is wanted, and those a first pass filed go by use as any other does.
+    fn drain(&self, keep: usize) {
+        let mut retention = self.retention();
+        if self.seats.reading() == 0 {
+            retention.parcels.iter_mut().for_each(|held| held.unread = false);
+        }
         let over = retention.parcels.len().saturating_sub(keep);
         let mut evicted = Vec::with_capacity(over);
         for _ in 0..over {

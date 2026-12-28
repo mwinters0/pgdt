@@ -27,7 +27,7 @@ use crate::interior::width::{Shape, Width};
 use crate::interior::{
     ArrangementReport, Region, RegionOutcome, RegionScan, arrange, report_arrangement, scan_region,
 };
-use crate::open::{OpenRun, Opener, Pass, open_run, run_group_size};
+use crate::open::{OpenRun, Opener, Pass, open_run, run_group_size, run_observed};
 
 mod save;
 #[cfg(test)]
@@ -165,14 +165,6 @@ pub(crate) fn cancelled_read(error: &Error, cancel: &CancellationToken) -> bool 
 /// bank `index`, its map ending at the last block or run to have closed
 /// whatever the scanner's buffer holds, and stop ([`MapStop::Interrupted`]).
 async fn interrupted(ctx: &PassContext<'_>, index: &DumpIndex) -> Result<MapStop> {
-    // deficiency: KD261 — where the source's end was not known at the pass's
-    // start and the job just ended met it ([`ChunkedScanner::read_here`]), the
-    // save states that end, asked of the source, over a map whose last
-    // `splice` knew none, so with no `SpanBody::Unscanned` tail: a load holds
-    // its tiling to that end and reports it broken. The loop asks for the end
-    // only past its next read. **(c) unowned**; promoted by a report of it, or
-    // a change to what an interrupted pass saves. The fix is this asking for
-    // the end and splicing the tail before it saves.
     ctx.save(index).await?;
     Ok(MapStop::Interrupted)
 }
@@ -320,6 +312,9 @@ pub(crate) async fn forward(
     // A close at the last chunk's end, where the file may end too: owed what
     // `close_block` does once the next read shows that it does not.
     let mut held: Option<(Option<Target<'_>>, Frontier)> = None;
+    // Told to the source's owner while this loop itself scans the rows of a
+    // block or run the pass gathers or checks, and dropped as it closes.
+    let mut scanning = None;
 
     'chunks: loop {
         // Once per chunk, the close of a block carrying the other check
@@ -423,6 +418,7 @@ pub(crate) async fn forward(
                     let opened = serial.opener.open(&header, at, metadata, db.as_deref());
                     serial.chunked.events().stream_rows(opened.streams);
                     let (header, recorder) = serial.open.insert((header, opened.recorder));
+                    let observes = recorder.observes();
                     // **The offer, and this loop is the leader making it**
                     // ([`scan_region`]): everything from
                     // `data_offset` until `\.` is line-structured rows, so
@@ -514,7 +510,9 @@ pub(crate) async fn forward(
                         }
                         // Nothing happened: the serial scanner owns the
                         // region and reads on into it.
-                        RegionScan::Declined => {}
+                        RegionScan::Declined => {
+                            scanning = observes.then(|| source.holdings().scanning());
+                        }
                         // Cancelled before its end was folded, so nothing about
                         // this block is known. `index`'s map ends at the
                         // last block or run to have closed, before it.
@@ -547,9 +545,12 @@ pub(crate) async fn forward(
                     let db = serial.builder.database();
                     let declared = open_run(&table, index.metadata.as_deref(), db);
                     let mut chunk = serial.chunked.events();
-                    if let Some(size) = run_group_size(&header, declared.as_deref(), mapping) {
+                    let group_size = run_group_size(&header, declared.as_deref(), mapping);
+                    if let Some(size) = group_size {
                         chunk.gather_run(size);
                     }
+                    scanning =
+                        run_observed(group_size, mapping).then(|| source.holdings().scanning());
                     chunk.declare_run(declared);
                     // **The offer, as at `CopyStart`**: the run whole, from
                     // its first line, every one but a TimescaleDB catalog
@@ -578,6 +579,7 @@ pub(crate) async fn forward(
                     }
                     // The line this loop drew for lies before the run, as
                     // before a region, and the chunk in hand is let go.
+                    drop(scanning.take());
                     serial.holder.release();
                     serial.chunked.let_go();
                     let db = serial.builder.database().map(str::to_owned);
@@ -622,6 +624,7 @@ pub(crate) async fn forward(
                 // A block or run the serial scanner read closed: the splice,
                 // the throttled save and the early-stop check.
                 Stop::Closed(watermark, strings, line) => {
+                    drop(scanning.take());
                     let settles = target.filter(|_| open_block_targets);
                     open_block_targets = false;
                     // At the end of all that is read of a file whose end is
