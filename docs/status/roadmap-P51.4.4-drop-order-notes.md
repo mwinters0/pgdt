@@ -34,11 +34,16 @@ By hand and in no figure, `runs/51.4.4-first-gone-by/`: `README.txt` holds each 
 
 **A first parse of `mid.sql.xz`, blocks of five and a half such pallets, is about 4% slower for it**: at four jobs and the
 metadata level 9.21 s against 8.85 by one binary with the condition and without, slower in each of 6 pairs, and 9.08
-against 8.84 by the two builds, in 11 of 12. It decodes as many parcels either way, 133 to 138 of 111. Read off the code
-and not traced: there every parcel is a pallet's first, so those past a block's end that two pieces have read go nearest
-first, and the next block, entered one piece wide, waits for the decode of the one it begins with. Against 51.4.3's
-binary, 8.70 s, it is level only in that the middle halves overlap. STATUS's "Decisions worth another look" asks whether
-the condition should be held to pallets of several parcels.
+against 8.84 by the two builds, in 11 of 12. It decodes as many parcels either way, 133 to 138 of 111; which one it
+decodes again is what costs. There every parcel is a pallet's first, so those past a block's end that its pieces have read
+go nearest first. Traced (`runs/51.4.4-one-parcel-review/`), the next block finds the parcel it begins in and the one
+after, and waits for its third while it is still narrow; without the condition it loses its fourth and fifth instead.
+Against 51.4.3's binary, 8.70 s, it is level only in that the middle halves overlap. 51.4.5 holds the condition to pallets
+of several parcels.
+
+**An uncompressed custom archive inside a zstd file is slower than before the phase at eight jobs**, over such pallets, which
+this slice did not read: [2026-12-28](history/2026-12-28.md), "A framed entry loses the parcel it is reading". 51.4.6
+mends it.
 
 ## A test mended beside it
 

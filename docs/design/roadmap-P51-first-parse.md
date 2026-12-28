@@ -91,24 +91,34 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   files its parcels in the same cache.
 - **No parcel a reader is in the middle of is dropped for the place a fold tells**, so blocks over pallets of several
   parcels are read no slower than where the parcels are dropped by use alone. It holds for an `INSERT` run's piece, which
-  reads by chunks from its start, before a run's fold tells its place. *Rejected:* the drop by use alone put back, four
+  reads by chunks from its start, before a run's fold tells its place. **And for a framed entry's**, an uncompressed
+  custom archive's inside a whole-file codec, whose piece reads by chunks while its place is told: such a piece holds
+  the parcel it is in from one chunk to the next, the one its reader is billed. It holds one and lets go before it claims
+  another, wherever its loop drops a chunk to wait, a park or a draw, and as it ends; over a file that is not compressed
+  it holds nothing between reads ("D5"). *Rejected:* the drop by use alone put back, four
   readers slower than one again over blocks a few pallets long; the cache told which parcels are being read, a second
-  record of what a reader is billed for.
+  record of what a reader is billed for; a framed entry telling no place, a first then decoded again at nearly every
+  pallet, and its parcels ordered by use alone in an open stream.
 - **A parcel somebody still wants is kept past one nobody does.** Over pallets of several parcels each pallet's first is
   wanted twice, by its own piece and by the last line of the piece before, and those a piece has gone by are wanted by
   nobody; dropped by nearness to the fold, it is decoded again at nearly every pallet, and a reader can lose its place
   in another for it. So a drain drops, in order: by use, the parcels behind the fold and other streams'; by use, those
-  ahead that nobody wants, one inside a pallet that a piece has gone by and a pallet's first that both those reads have
-  come for and nobody views; then each pallet's first, the furthest first. The one the fold stands in
+  ahead that nobody wants, one inside a pallet that a piece has gone by and, in a pallet of several parcels, its first
+  once both those reads have come for it and nobody views it; then each pallet's first, the furthest first. Where a
+  pallet is one parcel every parcel is a first, and by the condition those past a block's end that its pieces have read
+  would go nearest first, the next block's third among them. The one the fold stands in
   is wanted, and dropped last, while the fold is strictly inside it and no read has come for it since; at its very start
   it is wanted only until its own piece takes it, which a block entered one piece wide may not have cut yet. It amends
   "D342", keeps as many parcels, and leaves a source no fold reads dropping by use. *Rejected:* no piece past the width
   over such pallets, a reader waiting again where a decode is dearest and the first decoded twice still; room for that
   decode beside the readers', the bill wider by one; a first both have taken kept until the fold is past it, one still
   wanted decoded again for it; such a first dropped while it is viewed, which frees no slot and puts one more parcel
-  past the bill. **It binds an open stream too**: no parcel a pass filed and no
-  reader has taken is dropped for one nobody wants, wherever it lies in its pallet, and the parcels kept are those a
-  piece begins in, a pallet's first or not.
+  past the bill; the source told that a place is a block's end, so that a claim made before it is forgotten there, level
+  on every file with the condition's scope and a wider contract for it, reopened if an open stream's short blocks are
+  found to decode parcels again past an end. Who wants a parcel, until when, and what is unread is
+  [2026-12-28](../status/history/2026-12-28.md)'s, "Who wants a retained parcel". **It binds an open stream too**: no
+  parcel a pass filed and no reader has taken is dropped for one nobody wants, wherever it lies in its pallet, and the
+  parcels kept are those a piece begins in, a pallet's first or not.
 - **The probe times a lap**, the pieces folded while one width held, where it timed a drained window ("D201", "D202").
   The table its margin was read off is sat again.
 - **A piece's row groups are merged up as it is absorbed.** Groups are cut by offset, so a piece made at a finer size
@@ -221,7 +231,8 @@ No concept is added ([`concepts.md`](concepts.md)).
   parcels decoded again counted before and after.
 - **Blocks over pallets of several parcels** are back-filled no slower than by the tree before the fold's place was
   told, by hand and in no figure, and a test counts their decodes; and, once each pallet's first is kept, no slower than
-  by the tree before the phase.
+  by the tree before the phase. An uncompressed custom archive inside a zstd file is one of them, no slower than by
+  51.4.1's build, the last to tell no place.
 - **Each cache a shared parse writes is the serial reader's**, by `pgdt info --json --detail`, over the fixtures, an
   `--inserts` dump's among them: a run owes no figure leg, `first-parse-readers` reading none, and the `INSERT` parse's
   own figures hold the plain path at the sitting.
@@ -257,8 +268,9 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 4. **The ramp**, with the counting-source test, and `KD22`'s probe re-taken after it. Then 51.4.1, **one piece wider a
    fold, a block ending in the leader's chunk left to it, and one whose end is stated entered at the width** (`KD22`, a
    block's part); 51.4.2, **blocks a few pallets long no slower at four readers than at one**, the parcels decoded
-   again counted first; 51.4.3, **no parcel a reader is in the middle of dropped for the fold's place**; and 51.4.4, **a
-   parcel still wanted kept past one nobody wants** (`KD258`, a fold's part).
+   again counted first; 51.4.3, **no parcel a reader is in the middle of dropped for the fold's place**; 51.4.4, **a
+   parcel still wanted kept past one nobody wants** (`KD258`, a fold's part); 51.4.5, **its last condition held to pallets
+   of several parcels**; and 51.4.6, **a framed entry's piece holding the parcel it is in**.
 5. **The fold answers as the serial scan does** (`KD177`, `KD191`).
 6. **A run's loop joined to the fold**, a short run read as a short block is (`KD252`, `KD22`), its pieces' parcels held
    to 51.4.3's rule.

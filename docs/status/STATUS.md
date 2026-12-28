@@ -110,6 +110,12 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.4.4** A fold's parcels are dropped by who still wants them: each pallet's first is kept past those nobody
   wants, so a block over pallets of several parcels is back-filled no slower than before the phase
   ([notes](roadmap-P51.4.4-drop-order-notes.md)).
+- [ ] **51.4.5** The drop order's last condition, a first both its reads have taken, held to pallets of several parcels,
+  so a dump of blocks a few pallets long over `.xz` waits no longer for a parcel read past a block's end and dropped. Its
+  checks are [2026-12-28](history/2026-12-28.md)'s, "What 51.4.5 and 51.4.6 are held to".
+- [ ] **51.4.6** A framed entry's piece holds the parcel it is in from one chunk to the next, its place told as now, so an
+  uncompressed custom archive inside a whole-file codec is back-filled no slower than before the place was told. Checked
+  by the same section.
 - [ ] **51.5** The fold answers as the serial scan does at a block's end and at a piece's first error (`KD177`,
   `KD191`).
 - [ ] **51.6** An `INSERT` run's loop joined to the fold: a run's part of `KD252`, leaving it a framed entry's alone,
@@ -165,13 +171,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **51.4.4's last condition is built over pallets of one parcel too, where it costs a dump of short blocks about 4%.** A
-  pallet's first that both its readers have taken and nobody views goes with the parcels gone by, by use (P51's spec,
-  "The scheduler"). Where a pallet is one parcel every parcel is a first, so the ones decoded past a block's end go
-  nearest first, and the next block begins with those. `mid.sql.xz` at four jobs and the metadata level takes 9.21 s with
-  the condition and 8.85 without, one binary, slower in all six pairs, with as many decodes
-  (`runs/51.4.4-first-gone-by/README.txt`). It is built as chosen, the review having read no leg of that file, and it
-  passes the slice's check against 51.4.3's binary, 9.08 s against 8.70, only in that their middle halves overlap.
-  *Reconsidering:* the condition held to pallets of several parcels, one test more in `Retention::first_dropped`. By the
-  code that file is then read as without the condition and every gain of it stays, each being over such pallets; the
-  spec's order, "D342" and the unit tests say so.
+*(None open.)*
