@@ -15,7 +15,7 @@ function whether a `\.` with no LF is refused (`unended_refused`).
   too** (`Scanner::holding_endings`). A split held it already, so the same archive was refused at four readers and mapped
   at one. An archive holding such a row, which no `pg_dump` writes, no longer maps at one reader.
 - **A directory's file cut between its `\.` and the LF after it condemns its own table alone, at any count of readers**
-  ("D312"). One reader failed the run on it. The call is under STATUS's "Decisions worth another look".
+  ("D312"). One reader failed the run on it.
 - **A back-fill of a block that has lost that LF says the block changed**, as for one that lost its `\.` whole.
 
 ## Evidence

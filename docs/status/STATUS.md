@@ -172,10 +172,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **A directory's file cut between its `\.` and the newline after it condemns its own table alone** (51.5, "D312").
-  The call: `parse` reads every other table, then fails naming the file as cut short, and a `query` of another table
-  answers, at any number of readers. Before, four readers did this and one failed the whole run, naming a `\.` a restore
-  does not find; the code's comment held one reader's answer to be the right one. Why: the file is a byte short, as one
-  cut before its `\.` is, and a directory's files are damaged apart. Reconsidering would make both counts fail the run, by
-  striking `UnendedCopyTerminator` from `not_whole` (`backfill/unread.rs`) and D312's words for it, so that no other
-  table of that directory is read until the file is mended.
+*(None open.)*

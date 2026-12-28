@@ -243,14 +243,14 @@ charged no decode; a descriptor held an entry from the open, as many as tables. 
 `every_table_of_a_directory_reads_as_its_plain_twin_s`.
 
 ### D312 A directory's file not whole condemns its entry alone, and its large objects are answered for by a `stat`
-Missing at the open, or ending before its `\.` or that line's LF, or its `INSERT`s' two newlines (`inserts_whole`,
-I108), a file leaves its own entry `EntryData::Cut` (`mark_cut`), whose refusal `Archive::cut_refusal` says from the
-map, so every run over it says the same. A parse passes over its block (`Places::passes`), reads every other and is
-refused by the first not whole; a query, by its own table alone. Each listing of large objects is read a line at a
-time and each object found as `pg_restore` finds it, opening none; one missing cuts the listing's entry. Why: a
-directory's files are written and lost apart, and one cut on a row's end restores silently (I121). Rejected: a cut
-condemning every later entry, as a custom archive's file does; each object opened for its length, an open an object
-for bytes nothing reads. Code: `backfill/places.rs`, `backfill/unread.rs`, `DirectoryFiles::object_missing`. Evidence:
+Missing at the open, or ending before its `\.`, that line's LF or its `INSERT`s' two newlines (I108), a file leaves its
+own entry `EntryData::Cut` (`mark_cut`), refused alike by every run, from the map. A parse passes over its block
+(`Places::passes`), reads every other and is refused by the first not whole; a query, by its own table alone. Each
+large-object listing is read by lines and each object found as `pg_restore` finds it; one missing cuts the listing's
+entry. Why: a directory's files are written and lost apart, and one cut on a row's end restores silently (I121).
+Rejected: a cut condemning every later entry, as a custom archive's; a `\.` with no LF failing the run, more than a file
+gone costs, or proving its rows, which no restore keeps (I121); each object opened for its length, bytes nothing reads.
+Code: `backfill/places.rs`, `backfill/unread.rs`, `inserts_whole`, `DirectoryFiles::object_missing`. Evidence:
 `a_file_not_whole_condemns_its_own_table_alone`, `the_large_objects_are_answered_for_by_their_files`.
 
 ### D313 A directory's compressed file is read as a compressed dump is, its stream the whole file, and ending inside it is a cut

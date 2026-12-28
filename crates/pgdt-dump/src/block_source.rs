@@ -239,6 +239,14 @@ async fn stored(
 /// newlines `pg_dump` ends them with** (`docs/design/postgres-invariants.md`,
 /// I108): a file cut on a statement's end lacks them, and nothing else says it
 /// is short.
+// deficiency: KD266 — one of the two is enough, and a file ending at the first
+// is refused here. `pg_dump` writes both after the last statement (I108) and
+// begins no statement with a newline, so where `end` is followed by one newline
+// every statement was written; a file cut between two statements has none
+// there. `pg_restore` restores such a file whole, and a `COPY` file short of
+// the blank lines after its `\.` is read. Accepting it must hold that newline
+// to be the file's last byte: followed by anything but the second, it is no cut
+// of a file `pg_dump` wrote. **(c) unowned**; promoted by a user with such a file.
 pub async fn inserts_whole(source: &dyn ByteRangeSource, end: u64) -> Result<bool> {
     Ok(source.read_at_most(end, 2).await?[..] == *b"\n\n")
 }

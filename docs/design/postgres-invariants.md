@@ -5881,7 +5881,7 @@ restoring psql's major being outside the file.
 v16.15 (observed).
 
 **Relied on by:** `scan.rs`, `Scanner::next_event` and `RowEnding`;
-`scan/piece.rs`, `BlockEndings` and `Unended`; `backfill/unread.rs`, `not_whole`.
+`scan/piece.rs`, `BlockEndings` and `Unended`.
 
 **Re-verify.**
 
@@ -7355,26 +7355,34 @@ and the server's `COPY` from a client ends with the data as well as at `\.`. So 
 uncompressed file cut on a row's end restores the rows before the cut and exits 0, with no
 message, as one compressed again after such a cut does, and one of `INSERT` statements cut
 on a statement's end. The `\.` line of I108, or under `--inserts` its two newlines, not
-being there is all that says so. A file cut inside its compressed stream is not alike
-across codecs: under gzip it fails and the restore stops there, no later table restored,
-even where only the stream's trailer is gone; under lz4 or zstd, through v18, it restores
-what decoded before the cut and exits 0, with no message, as an uncompressed one does,
-unless the cut leaves a part of a row, which fails its table's `COPY` alone. v19 fails
-there as under gzip.
+being there is all that says so. **A `\.` ending the file with no LF after it is
+refused**, `end-of-copy marker corrupt` (`… is not alone on its line` from 18), as `\.` CR
+there is in a file whose rows end in LF, `… does not match previous newline style`: that
+table's `COPY` fails, none of its rows kept, and the restore goes on to the next and exits
+1; but under `--exit-on-error` it stops there, and under `--single-transaction` nothing is
+restored. A file cut inside its compressed stream is not alike across codecs: under gzip
+it fails and the restore stops there, no later table restored, even where only the
+stream's trailer is gone; under lz4 or zstd, through v18, it restores what decoded before
+the cut and exits 0, with no message, as an uncompressed one does, unless the cut leaves a
+part of a row, which fails its table's `COPY` alone. v19 fails there as under gzip.
 
 **Proof.** `pg_backup_directory.c`, `_PrintFileData`, whose loop ends where a read answers
 nothing; `pg_backup_archiver.c`, `restore_toc_entry`, whose `EndDBCopyMode` sends
-`PQputCopyEnd` after it. Under gzip, `gzclose` reports the stream unfinished and
-`_PrintFileData` exits on it (`could not close data file`); `compress_lz4.c`'s
-`LZ4Stream_read_internal` and `compress_zstd.c`'s `Zstd_read_internal` stop at the file's
-end and, before v19's `frame_finished`, ask nothing of the stream there.
+`PQputCopyEnd` after it and passes the server's refusal to `warn_or_exit_horribly`, which
+stops only under `--exit-on-error`, `--single-transaction` implying it. `copyfromparse.c`
+(`copy.c` at v13), `CopyReadLineText`, refuses a `\.` that neither CR nor LF follows.
+Under gzip, `gzclose` reports the stream unfinished and `_PrintFileData` exits on it
+(`could not close data file`); `compress_lz4.c`'s `LZ4Stream_read_internal` and
+`compress_zstd.c`'s `Zstd_read_internal` stop at the file's end and, before v19's
+`frame_finished`, ask nothing of the stream there.
 
 **Verified against:** v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
 (source); 13.23, 14.25, 15.20, 16.16, 17.12 and 18.7 run, lz4's and zstd's cut
-streams at 16.16, 17.12 and 18.7.
+streams at 16.16, 17.12 and 18.7; v19 not run.
 
 **Relied on by:** [`decisions.md`](decisions.md), "D312", a file
-whole only where its `\.` ends it, and "D313", a compressed one so too.
+whole only where its `\.` and an LF end it, and "D313", a compressed one so too;
+`backfill/unread.rs`, `not_whole`.
 
 **Re-verify.**
 
@@ -7398,6 +7406,11 @@ truncate -s -20 $(ls inside/[0-9]*.gz); restore inside
   pg_dump -Fd -Z $z -f end_$z; truncate -s -4 $(ls end_$z/[0-9]*.*); restore end_$z
   pg_dump -Fd -Z $z -f half_$z; f=$(ls half_$z/[0-9]*.*); truncate -s $(($(stat -c %s $f) / 2)) $f; restore half_$z
 done
+psql -qc "create table b as select * from a"; pg_dump -Fd -Z0 -f marker
+truncate -s -3 $(ls marker/[0-9]*.dat | head -1); cp -r marker cr; printf '\r' >>$(ls cr/[0-9]*.dat | head -1)
+rows() { psql -Atc "select count(*) from $2" $1 2>/dev/null || echo none; }
+both() { n=$1$2; createdb $n; pg_restore $2 -d $n $1 2>err; echo "$n: $? $(rows $n a) $(rows $n b) $(grep -m 1 ERROR err)"; }
+both marker; both marker -e; both marker -1; both cr
 IN
 done
 ```
@@ -7406,4 +7419,5 @@ It prints `0 100` for the first three at every major and `1 0` with an error for
 From v16, both gzip ones print `1 0`, `could not close data file`; the four under lz4 and
 zstd `0` and fewer rows than 2000, none where the cut leaves no block whole, with no error.
 A cut leaving part of a row instead prints `1 0` and its `COPY`'s failure: 20,000 rows of
-`a` cut halfway under lz4 do.
+`a` cut halfway under lz4 do. Last, at every major, `marker` and `cr` print `1 0 2000` and each
+its refusal of the marker, `marker-e` `1 0 0` and `marker-1` `1 none none`.

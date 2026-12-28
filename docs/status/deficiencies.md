@@ -24,7 +24,7 @@ only by naming one.
 
 An entry is struck by the change that closes its last part, not at a phase
 boundary, and a part closing into a *property* migrates beside its mechanism
-rather than being deleted. <!-- deficiency-watermark: KD265 -->
+rather than being deleted. <!-- deficiency-watermark: KD266 -->
 **Every number up to that watermark is allocated, and none is reused** — a
 number the index below does not carry is a struck entry, not a typo. That
 watermark is what keeps a `KD<k>` in an old commit message resolvable, and the
@@ -848,3 +848,8 @@ than reading as a phase nobody has sliced.
   piece ahead of an earlier value a strict parse refuses in the same piece,
   where the serial pass raises the refusal. **(b) owned by P51**, slice 51.6.
   Detail: `crates/pgdt-mapping/src/interior/run.rs`.
+
+- **KD266** — a directory's file of `INSERT`s that lost only the last of the two
+  newlines `pg_dump` ends it with is refused as cut short, though every row is in
+  it and `pg_restore` restores them all. **(c) unowned**; promoted by a user with
+  such a file. Detail: `crates/pgdt-dump/src/block_source.rs`.
