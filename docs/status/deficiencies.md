@@ -720,7 +720,7 @@ than reading as a phase nobody has sliced.
   names a whole pass, two decodes and its scratch, where one serial pass runs,
   so each worker past the first is an over-bill and a `long` frame's pass
   admits fewer readers than an allowance affords. **(b) owned by P51**, slice
-  51.10. Detail:
+  51.7.1. Detail:
   `crates/pgdt-io/src/source/compressed/first_pass.rs`.
 
 - **KD237** — dropping a `pgdt-xz-seek` range read waits out the block each

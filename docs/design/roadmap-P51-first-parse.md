@@ -142,13 +142,17 @@ first, and each thing it takes on rests on a named finding, cited where it is se
   which bills workers a stream held at its decode has no work for.
 - **A source's recommendation is asked with whether the pass gathers or checks rows**, so a pass doing neither keeps
   today's counts: gzip its physical cores, the others one. **A fetched source keeps one**, "D2" standing.
-- **Text ahead of the scan is bounded by a few parcels whatever the count.**
+- **Text ahead of the scan is bounded by a few parcels whatever the count**, one number for every run, read and not
+  assumed ("What is checked"). A run whose allowance does not hold the pass ahead and one reader is one worker.
+  *Rejected:* a depth that gives way to the allowance, a second rule for how deep a run goes and a bill stating less than
+  the pass holds; reopened if one parcel ahead reads slower than three and is still well worth having.
 - **The bill is what is held.** The pass, once: its forward decode, the decode behind it and its scratch, as one pass is
   charged today, and the parcels it holds ahead of the scan. A seated reader: the parcel it scans and its carry. A
   reader not seated: nothing, credited as a parked reader is. A piece out past the width: the line it carries, once a
   pass, and no reader's bill, holding neither parcel nor decoder. The ceiling is cut to the readers the allowance
-  affords, as any count is. It closes `KD235`; `KD157` stays unowned unless the bill closes it. *Rejected:* every worker
-  billed a pass.
+  affords, as any count is. It closes `KD235`; `KD157` stays unowned unless the bill closes it. A fold's width
+  is solved against the same formula. *Rejected:* every worker billed a pass; one reader billed until several are seated,
+  a run's back-fill after its pass reading inside the same budget.
 
 ### Which streams
 
@@ -225,6 +229,10 @@ No concept is added ([`concepts.md`](concepts.md)).
   half a piece, at two, four and twenty-four readers, reads no more than about twice the file, but for blocks from one
   chunk to two, about three times just past one; and over dumps of `INSERT` runs from a sixteenth of a chunk to two
   chunks, about twice at most for a run the leader's chunk holds whole.
+- **How many parcels a pass keeps ahead**: one, two and three, by hand and in no figure, at 2, 4, 8 and 24 jobs, over
+  `control`'s zstd, lz4 and gzip archive and a dump of blocks a few pallets long. The least whose median is no more than
+  3% over three's in every cell is taken, its reps enough that the ranges could show 3%, a cell too noisy to say counting
+  against it. 24 is among them because text queued ahead is the one thing that grew where the prototype read slower.
 - **No piece is cut past a stated end**, read by the same source over a block read again and over an archive's unread
   one.
 - **Blocks a few pallets long over `.xz`** are read at four readers no slower than at one, by hand and in no figure, the
@@ -275,10 +283,11 @@ uses it. **Slice 1 exists to produce evidence**, and slices 13 and 14 are the tw
 6. **A run's loop joined to the fold**, a short run read as a short block is (`KD252`, `KD22`), its pieces' parcels held
    to 51.4.3's rule.
 7. **A pass decodes ahead on its kept thread and files its parcels**, none dropped untaken for one nobody wants; "one
-   partition until the end" goes.
-8. **The fold over an open stream**: zstd, lz4, an archive's entry, a tar's member.
+   partition until the end" goes. Then 51.7.1, **a zstd, lz4 or entry's first pass billed what it holds**, the
+   recommendation asked with the level (`KD235`): before 8, whose width the old bill would hold to one reader at four jobs.
+8. **The fold over an open stream**: zstd, lz4, an archive's entry, a tar's member; how far ahead the pass runs, read.
 9. **Gzip**: a task's text handed on, workers dividing themselves, the reach.
-10. **Counts and the bill**: the ceiling, the recommendation asked with the level (`KD235`).
+10. **Counts and the rest of the bill**: the ceiling, gzip's pass, a piece out past the width.
 11. **A fetched source under a stated count.**
 12. **The figure re-taken**, one build: the archive's trigger read.
 13. **The sitting and its reading.**

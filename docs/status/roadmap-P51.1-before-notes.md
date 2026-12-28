@@ -14,7 +14,7 @@ gzip scan holds against its charge" and "What a zstd or lz4 scan holds against i
 - **A gzip pass gathering at 24 jobs holds less than one gathering nothing**, unattributed: a drop in that cell after
   51.9 is not by itself the shared parse's.
 - **A zstd pass's step in resident between 4 and 24 jobs is its budget's, by arithmetic and no recording**: past the
-  hand-over a parcel is read whole where the budget affords one. 51.10 moves the bill, so it moves which cells do.
+  hand-over a parcel is read whole where the budget affords one. 51.7.1 moves the bill, so it moves which cells do.
 
 ## What is there to build on
 
@@ -26,7 +26,7 @@ gzip scan holds against its charge" and "What a zstd or lz4 scan holds against i
   worker against the tree before is read across builds, by `--baseline` at the phase's sitting.
 - **`gzip-resident` reads both single members' first pass gathering statistics**, at its three counts, the limit
   leg's among them; **`zstd-resident` the default zstd frame's and the lz4 CLI's**, at 4 and 24. The `long` frame has no
-  such leg: four of its passes are past the allowance while a pass is billed a worker (`KD235`), so 51.10 decides
+  such leg: four of its passes are past the allowance while a pass is billed a worker (`KD235`), so 51.7.1 decides
   whether it gains one with the bill.
 - **What the statistics hold is in no worker's bill**, so it stands in a gathering cell's remainder. Over the limit
   member it is most of what `MEMORY_UNPOOLED_BOUND` allows, half of it interned text: a cell past the bound

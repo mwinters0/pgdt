@@ -121,17 +121,22 @@ Spec: [`../design/roadmap-P51-first-parse.md`](../design/roadmap-P51-first-parse
 - [x] **51.6** An `INSERT` run's loop joined to the fold: a run ending in the chunk the leader holds read on by it, a
   piece's first refusal raised ahead of its later error, and no parcel a run's piece is in the middle of dropped for the
   place its fold tells ([notes](roadmap-P51.6-run-fold-notes.md)).
-- [x] **51.7** A first pass decodes ahead of its readers on its kept thread and files its parcels in the parcel cache;
-  "one partition until the end" goes. No parcel it filed and no reader has taken is dropped for one nobody wants, wherever
-  it lies in its pallet, and a test holds it ([notes](roadmap-P51.7-ahead-notes.md)).
+- [x] **51.7** A first pass decodes ahead of its readers on its kept thread, where the bill its run was carved holds the
+  parcels, and files them in the parcel cache; "one partition until the end" goes. No parcel it filed and no reader has
+  taken is dropped for one nobody wants, wherever it lies in its pallet, and a test holds it ([notes](roadmap-P51.7-ahead-notes.md)).
+- [ ] **51.7.1** A local zstd, lz4 or archive entry's first pass billed what it holds (`KD235`): the recommendation asked
+  with whether rows are gathered or checked, the pass and its parcels ahead billed once, each reader its parcel and carry,
+  and the advice on an open stream the same formula, so the pass runs ahead from two stated jobs. Gzip's file behaves as it
+  does at every count. What a run that back-fills after its pass loses by it is worked out, and shown not to matter or
+  registered ([2026-12-28](history/2026-12-28.md), "What 51.7.1 is held to").
 - [ ] **51.8** The fold over a stream still being indexed, wherever a block's rows are gathered or checked: zstd, lz4,
   an archive's entry, a tar's member; "D333" says
   what refuses an entry's partial index and what reopens it. The parcels the drop order keeps are those a piece begins in,
-  each cut's where the stream is cut finer than its pallets.
+  each cut's where the stream is cut finer than its pallets. How many parcels a pass keeps ahead is read, and the least
+  level with three kept (the spec, "What is checked").
 - [ ] **51.9** Gzip: a task's text handed on uncopied, its workers dividing themselves, a task's reach.
-- [ ] **51.10** Counts and the bill: an open stream's ceiling, the recommendation asked with whether rows are
-  gathered or checked, a first pass billed what it holds (`KD235`), a piece out past the width what it holds (`KD262`,
-  `KD263`).
+- [ ] **51.10** Counts and the rest of the bill: an open stream's ceiling, gzip's first pass billed what it holds, a piece
+  out past the width what it holds (`KD262`, `KD263`).
 - [ ] **51.11** A fetched compressed dump shared under a stated count.
 - [ ] **51.12** `first-parse-readers` re-taken, one build: the archive's trigger read.
 - [ ] **51.13** The phase's sitting, and its reading.
@@ -171,10 +176,4 @@ answer; where the review affirms a call and changes nothing, its reasoning goes
 beside the mechanism it governs first. Full rules:
 [`../process.md`](../process.md), "Decisions worth another look".
 
-- **Whether 51.10's bill comes before 51.8.** 51.7 runs a pass ahead only where the bill a run was carved holds its
-  four parcels, so as not to hold what nobody billed. The bill is still a whole pass a worker for zstd and lz4, and one
-  small decode a worker for an archive, so with `--jobs` stated lz4 gains from 5 jobs, zstd from 7 and a gzip custom
-  archive only somewhere past 32; at the default count none of the three does (`runs/51.7-ahead/README.txt`). 51.8 inherits
-  that: shared over an archive, it would show nothing at 4 jobs. **Left as sliced**, the spec's order being the
-  maintainer's. Reconsidering moves the first-pass part of 51.10 ahead of 51.8, or lets the pass hold four parcels past
-  its bill, about 112 MiB, until 51.10.
+*(None open.)*
